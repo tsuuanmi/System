@@ -45,3 +45,8 @@ test('the checks run smoke on pull_request and smoke-full on merge_group and rel
   assert.match(block('smoke'), /on: \[pull_request, release\][\s\S]*run: corepack pnpm smoke\n/)
   assert.match(block('smoke-full'), /on: \[merge_group, release\][\s\S]*run: corepack pnpm smoke:full\n/)
 })
+
+test('the check script runs smoke, smoke:full, test and test:tools (the GitHub CI runs pnpm check)', () => {
+  const steps = [...(scripts.check ?? '').matchAll(/run ([\w:]+)/g)].map((m) => m[1])
+  for (const s of ['smoke', 'smoke:full', 'test', 'test:tools']) assert.ok(steps.includes(s), `check runs ${s}`)
+})
