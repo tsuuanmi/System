@@ -187,7 +187,7 @@ test('ready: true needs approval, then marks the draft ready; other parameters a
   const outcome = await publisher.apply(i)
   assert.equal(outcome.detail.draft, 'false')
   assert.equal(pulls[0]!.draft, false)
-  assert.throws(() => publisher.validate('git.publish', { base: 'dev' }), /unknown parameter base/)
+  assert.throws(() => publisher.validate('git.publish', { branch: 'dev' }), /unknown parameter branch/)
   assert.throws(() => publisher.validate('git.publish', { ready: 'yes' }), /ready must be true or false/)
   assert.doesNotThrow(() => publisher.validate('git.publish', { ready: false }))
 })
@@ -866,4 +866,30 @@ test('ckt-6: a conflict is still refused, and criteria that are not a checks fil
   const other = await publisher.apply({ ...intent(m.subject, merging), required: [{ capability: 'unit', criteria: m.subject, verifier: { ref: 'v', version: '1' } }] })
   assert.equal(other.state, 'applied', other.reason)
   assert.equal(checked.length, 1)
+})
+
+test('ckt-7: params.base m/<name> merges into that branch and leaves the configured base alone; any other base is refused', async () => {
+  fresh()
+  const artifacts = store()
+  const open = githubPublisher(artifacts, { token: async () => undefined }, mergeConfig())
+  assert.doesNotThrow(() => open.validate('git.publish', { merge: true, base: 'm/demo' }))
+  for (const bad of ['main', 'dev', 'm/', 'm/a/b', 'x/y', 7]) assert.throws(() => open.validate('git.publish', { merge: true, base: bad }), /base must be m\/<name>/, String(bad))
+  // A profile that does not let System merge into its base lets it into no milestone branch either.
+  assert.throws(() => githubPublisher(artifacts, { token: async () => undefined }, config()).validate('git.publish', { merge: true, base: 'm/demo' }), /not in mergeInto/)
+
+  const { work, bare, remoteRef, run } = setup()
+  run('push', '--quiet', 'origin', 'origin/main:refs/heads/m/demo')
+  const { publisher } = queue(artifacts)
+  const main = remoteRef('main')
+  const outcome = await publisher.apply(intent(await subjectOf(artifacts, work), { merge: true, base: 'm/demo' }))
+  const commit = (await snapshot(work)).commit
+  assert.equal(outcome.state, 'applied', outcome.reason)
+  assert.match(outcome.reason, /into m\/demo/)
+  assert.equal(remoteRef('m/demo'), commit)
+  assert.equal(remoteRef('main'), main, 'the configured base did not move')
+  assert.equal(pulls[0]!.base, 'm/demo')
+  assert.equal(outcome.detail.merged, 'true')
+  const again = await publisher.reconcile(intent(await subjectOf(artifacts, work), { merge: true, base: 'm/demo' }))
+  assert.equal(again.state, 'applied')
+  void bare
 })

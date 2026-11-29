@@ -8,7 +8,7 @@ export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
 
 export interface Item {
   id: string
-  /** Without the `(after: ...)`, `(intent: ...)` and `(workflow: ...)` markers. */
+  /** Without the `(after: ...)`, `(intent: ...)`, `(workflow: ...)` and `(branch: ...)` markers. */
   title: string
   done: boolean
   /** The IDs of the Items this one comes after, from `(after: id, id)` at the end of its line; absent when it has none. */
@@ -17,7 +17,12 @@ export interface Item {
   intent?: string
   /** The Workflow name (without `.yaml`) from `(workflow: <name>)` at the end of its line; absent when it has none. */
   workflow?: string
+  /** The milestone branch (`m/<name>`) the Item's Work takes its base from and merges into instead of `dev`, from `(branch: m/<name>)` at the end of its line; absent when it has none. Kept as written even when it is not `m/<name>`: `task.new` refuses that. */
+  branch?: string
 }
+
+/** The branch names a Work may merge into besides `dev`: a milestone branch. */
+export const MILESTONE_BRANCH = /^m\/[a-z0-9][a-z0-9-]*$/
 
 export interface ParsedStatus {
   aim: string[]
@@ -29,8 +34,8 @@ export interface ParsedStatus {
 /** `STATUS.md` is about this long at most; details go elsewhere, as links. */
 const MAX_LINES = 100
 const MAX_AIM = 3
-/** Markers end the Item line, each at most once and in any order: `(after: cm-1, cm-3)`, `(intent: 0123456789ab)`, `(workflow: develop)`. Without the colon it is title text. */
-const MARKER = /^(.*?)\s*\((after|intent|workflow):\s*([^)]*)\)$/
+/** Markers end the Item line, each at most once and in any order: `(after: cm-1, cm-3)`, `(intent: 0123456789ab)`, `(workflow: develop)`, `(branch: m/demo)`. Without the colon it is title text. */
+const MARKER = /^(.*?)\s*\((after|intent|workflow|branch):\s*([^)]*)\)$/
 const INTENT_PREFIX = /^[0-9a-f]{12}$/
 const WORKFLOW_NAME = /^[a-z0-9][a-z0-9-]*$/
 
@@ -126,10 +131,12 @@ export function parseStatus(text: string, options: { strict?: boolean } = {}): P
       const after = list === undefined ? [] : [...new Set(list.split(',').map((id) => id.trim()).filter(Boolean))]
       const intent = seen.get('intent')?.trim()
       const workflow = seen.get('workflow')?.trim()
+      const branch = seen.get('branch')?.trim()
       if (list !== undefined && !after.length) problems.push(`${here}: Item ${item[2]} has an empty (after: ) list`)
       if (intent !== undefined && !INTENT_PREFIX.test(intent)) problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
       if (workflow !== undefined && !WORKFLOW_NAME.test(workflow)) problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
-      items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}) })
+      if (branch !== undefined && !MILESTONE_BRANCH.test(branch)) problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected m/<name> (lower case letters, digits and -)`)
+      items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}), ...(branch ? { branch } : {}) })
       at.set(item[2]!, n + 1)
       if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
     }
