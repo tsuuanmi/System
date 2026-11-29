@@ -7,13 +7,14 @@
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
+import { parseWorkflow } from '@system/work/contract'
 import { errorLine, explain, operatorId } from './io.ts'
 import type { WorkersView } from './cli.ts'
 import { bundledWorkflowPath, readWorkflowFile, type HostClient } from './remote.ts'
@@ -71,6 +72,23 @@ function workflowPathFor(repository: string, itemLine: string): string {
   const file = `${match?.[1] ?? 'develop'}.yaml`
   const repoFile = join(repository, 'workflows', file)
   return existsSync(repoFile) ? repoFile : bundledWorkflowPath(match?.[1] ?? 'develop')
+}
+
+/** The capabilities of each Worker step of the Workflow an Item names; undefined when the Workflow cannot be read (then nothing is known and every Account counts). */
+function workerStepNeeds(repository: string, itemLine: string): string[][] | undefined {
+  try {
+    return parseWorkflow(readFileSync(workflowPathFor(repository, itemLine), 'utf8')).steps.flatMap((s) => ('capabilities' in s ? [s.capabilities] : []))
+  } catch {
+    return undefined
+  }
+}
+
+/** Accounts whose `capabilities` cover every Worker step of one of `items`' Workflows; undefined when some Account's capabilities or some Workflow is unknown. */
+function capableAccounts<A extends { capabilities?: string[] }>(accounts: A[], items: { repository: string; itemLine: string }[]): A[] | undefined {
+  if (accounts.length === 0 || accounts.some((a) => a.capabilities === undefined)) return undefined
+  const needs = items.map((i) => workerStepNeeds(i.repository, i.itemLine))
+  if (needs.length === 0 || needs.some((n) => n === undefined)) return undefined
+  return accounts.filter((a) => needs.some((steps) => steps!.every((caps) => caps.every((c) => a.capabilities!.includes(c)))))
 }
 
 const isMerged = (record: WorkRecord): boolean =>
@@ -604,7 +622,9 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
             if (startable.length > 0) {
               const workers = await host.call('workers.list', {})
               const room = workers.room
-              const totalAccounts = room && room.accounts > 0 ? room.accounts : workers.registered.length
+              const capable = capableAccounts((workers.accounts ?? []) as WorkersView['accounts'], startable)
+              const registeredAccounts = room && room.accounts > 0 ? room.accounts : workers.registered.length
+              const totalAccounts = capable ? Math.min(registeredAccounts, capable.length) : registeredAccounts
               const freeFromRoom = room && room.accounts > 0 ? room.free : Math.max(0, totalAccounts - inFlight.size)
               const cap = Math.min(totalAccounts, options.maxParallel ?? Infinity)
               let canStart = Math.max(0, Math.min(freeFromRoom, cap - inFlight.size))
@@ -770,7 +790,16 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
       }
     }
     if (ready > 0) {
-      for (const a of workers.accounts) if (!a.available) findings.push(`${a.ref} is not available: ${singleLine(a.reason)}`)
+      const wanted: { repository: string; itemLine: string }[] = []
+      for (const entry of room?.ready ?? []) {
+        if (entry.error !== undefined || !(entry.count && entry.count > 0)) continue
+        try {
+          const lines = await host.call('status', { repository: entry.repository })
+          for (const item of parseStatusItems(entry.repository, lines)) if (item.kind === 'ready') wanted.push(item)
+        } catch { /* unreadable here: every Account counts */ }
+      }
+      const capable = capableAccounts(workers.accounts, wanted)
+      for (const a of capable ?? workers.accounts) if (!a.available) findings.push(`${a.ref} is not available: ${singleLine(a.reason)}`)
       if (room && room.free === 0) findings.push(`${ready} Ready Item${ready === 1 ? '' : 's'} and no free Account (${room.free} of ${room.accounts} free)`)
     }
     for (const w of await heldWorks(host, repos)) {

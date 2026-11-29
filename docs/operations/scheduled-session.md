@@ -30,8 +30,9 @@ A pass applies fixed rules:
    `Carry out Item <id> of STATUS.md: <line>`, then claim the Item. A failure in any of these is that Item's result
    (`failed` with the cause, in the report and the notifier line); the pass goes on with the next Item. A Host that
    stops answering still ends the pass.
-3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) and `maxParallel` when
-   set. When a merged Item unblocks another Ready Item, the pass takes it too.
+3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) that can do the Worker
+   steps of a Ready Item's Workflow (their `capabilities`) and `maxParallel` when set.
+   When a merged Item unblocks another Ready Item, the pass takes it too.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
    has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded. Only a
    Work admitted in the last 7 days that failed for a cause of the change itself counts: one whose failures are all
@@ -87,8 +88,8 @@ Enable a timer with `systemctl --user enable --now system-schedule-<name>.timer`
 
 - the Host does not answer;
 - a repository's status cannot be read;
-- Items are Ready and an Account is not available (for example signed out) or no Account is free (under its Ceiling,
-  with a slot);
+- Items are Ready and an Account that can do the Worker steps of a Ready Item's Workflow is not available (for
+  example signed out) or no Account is free (under its Ceiling, with a slot);
 - an available Account whose sign-in the Runtime says ends within 3 days (`credentialExpiresAt` of the Account, when
   the Host reports it);
 - a Ready Item the two-failed-Works rule makes a Pass skip, named with its two Works;

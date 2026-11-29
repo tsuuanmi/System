@@ -442,6 +442,46 @@ test('sch-2: pass bounds parallel Works by workers.list room and --max-parallel'
   }
 })
 
+test('pass-5: a pass starts at most as many Works as there are capable free Accounts', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const done = new Set<string>()
+    let running = 0
+    let peak = 0
+    let seq = 0
+    const workItem = new Map<string, string>()
+    let lastItem = ''
+    const develop = ['repo.write', 'develop.implement', 'tier.standard']
+    const accounts = Array.from({ length: 10 }, (_, n) => ({ ref: `x/${n}`, runtime: 'claude', available: true, reason: 'ready', capabilities: n < 2 ? develop : ['research.web'] }))
+    const host = fakeHost({
+      status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
+      'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, room: { accounts: 10, free: 10 - running, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
+      'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
+      'artifact.put': () => ({ id: 'sha256:report-cap' }),
+    }, {
+      run: async (id) => {
+        running += 1
+        peak = Math.max(peak, running)
+        await new Promise((r) => setTimeout(r, 25))
+        running -= 1
+        const item = workItem.get(id)!
+        done.add(item)
+        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      },
+    })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(res.code, 0, res.err)
+    assert.equal(peak, 2)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('sch-2: pass lock rejects a second concurrent pass for the same repositories and releases when the first ends', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repoA = makeRepo()

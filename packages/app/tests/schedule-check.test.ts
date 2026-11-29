@@ -93,6 +93,18 @@ test('sch-5: a signed-out Account exits 1 when Items are Ready, and names it', a
   assert.match(r.notified, /claude\/b is not available: signed out/)
 })
 
+test('pass-5: a signed-out Account that cannot do the Ready Items\' Worker steps does not fail the check', async () => {
+  const develop = ['repo.write', 'develop.implement', 'tier.standard']
+  const accounts = [account('claude/a', { capabilities: develop }), account('web/w', { runtime: 'web', available: false, reason: 'signed out', capabilities: ['research.web'] })]
+  const status = () => ['[ ] i-1 An Item - todo: nobody']
+  const workList = () => []
+  const ok = await check(fakeHost({ 'workers.list': view({ accounts }), status, 'work.list': workList }))
+  assert.deepEqual({ code: ok.code, err: ok.err, notified: ok.notified }, { code: 0, err: '', notified: '' })
+  const bad = await check(fakeHost({ 'workers.list': view({ accounts: [account('claude/b', { available: false, reason: 'signed out', capabilities: develop }), account('claude/a', { capabilities: develop })] }), status, 'work.list': workList }))
+  assert.equal(bad.code, 1)
+  assert.match(bad.err, /claude\/b is not available: signed out/)
+})
+
 test('sch-5: a sign-in the Runtime says ends within 3 days exits 1; later does not', async () => {
   const soon = await check(hostOf(view({ accounts: [account('claude/a', { credentialExpiresAt: new Date(Date.now() + 2 * 86_400_000).toISOString() })] })))
   assert.equal(soon.code, 1)
