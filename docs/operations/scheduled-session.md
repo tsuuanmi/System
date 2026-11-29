@@ -91,7 +91,12 @@ Enable a timer with `systemctl --user enable --now system-schedule-<name>.timer`
   with a slot);
 - an available Account whose sign-in the Runtime says ends within 3 days (`credentialExpiresAt` of the Account, when
   the Host reports it);
-- a Ready Item the two-failed-Works rule makes a Pass skip, named with its two Works.
+- a Ready Item the two-failed-Works rule makes a Pass skip, named with its two Works;
+- a Work of the Schedule's repositories that has been held (awaiting approval or a decision) for more than 12 hours.
+
+A hold younger than 12 hours is not a finding, but `--check` still lists it on stderr. Every held Work is named with
+its Item, the Work ID, since when, and the command `system approve <work>`, in `--check` and in a Pass report's
+`## Held Works` section (a Pass with a held Work stores a report even when it took no Item).
 
 When all is well it prints nothing and exits 0 (no Ready Item is not a finding). Otherwise it writes each finding to
 stderr, sends one line to the notifier (below), and exits 1. With `checkAt`, `system init` also writes

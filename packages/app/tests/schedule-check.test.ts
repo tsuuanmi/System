@@ -134,3 +134,36 @@ test('pass-3: --check names a Ready Item with two recent failed Works of the cha
   assert.doesNotMatch(r.err, /x-2|x-3/)
   assert.match(r.notified, /x-1/)
 })
+
+/** A Host with one held Work whose last event is `hours` hours before the check's clock. */
+function heldHost(hours: number, status = 'held') {
+  const at = new Date(Date.now() - hours * 3_600_000).toISOString()
+  const record = {
+    id: 'work:held1',
+    events: [
+      { type: 'admitted', seq: 0, at: '2026-11-01T00:00:00.000Z', item: { id: 'a-4', repository: '/w/A' } },
+      { type: 'terminal', seq: 1, at, outcome: 'held', reason: 'awaits operator approval' },
+    ],
+    state: { status, steps: {}, results: {}, effects: {} },
+  }
+  return fakeHost({
+    'workers.list': view(),
+    status: () => [],
+    'work.list': () => [{ id: 'work:held1', status, specId: 'sha256:s', item: 'a-4' }],
+    'work.show': () => record as any,
+  })
+}
+
+test('pass-4: a Work held for 13 hours exits 1 and names the Work, since when and system approve', async () => {
+  const r = await check(heldHost(13))
+  assert.equal(r.code, 1)
+  assert.match(r.err, /a-4.*work:held1.*held since \d{4}-.*system approve work:held1/)
+  assert.match(r.notified, /system approve work:held1/)
+})
+
+test('pass-4: a Work held for 1 hour is listed on stderr but does not fail the check', async () => {
+  const r = await check(heldHost(1))
+  assert.equal(r.code, 0)
+  assert.match(r.err, /work:held1.*system approve work:held1/)
+  assert.equal(r.notified, '')
+})

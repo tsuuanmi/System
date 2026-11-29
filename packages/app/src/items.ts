@@ -338,7 +338,27 @@ const formatShare = (share: number | null | undefined): string =>
 
 const formatCost = (cost: number | null): string => (cost === null ? 'unknown' : `$${cost.toFixed(2)}`)
 
-function formatPassReport(date: string, repositories: string[], results: ItemCarryResult[], errors: string[]): string {
+/** A hold older than this is a finding of `--check` (ADR-0020 decision 5): the Operator has had time to answer it. */
+const HELD_FINDING_MS = 12 * 3_600_000
+
+interface HeldWork { id: string; item: string; repository: string; since: string }
+
+/** Every Work of the repositories that is held (awaiting approval or a decision), with the time of its last event. */
+async function heldWorks(host: HostClient, repositories: string[]): Promise<HeldWork[]> {
+  const held: HeldWork[] = []
+  for (const listed of await host.call('work.list', {})) {
+    if (listed.status !== 'held') continue
+    const record = await host.call('work.show', { workId: listed.id })
+    const repository = repositories.find((r) => sameRepository(record, r))
+    if (!repository || record.state.status !== 'held') continue
+    held.push({ id: record.id, item: listed.item ?? '-', repository, since: record.events.at(-1)?.at ?? '' })
+  }
+  return held
+}
+
+const heldLine = (w: HeldWork): string => `${w.item} (${basename(w.repository) || w.repository}): Work ${w.id} held since ${w.since || 'unknown'}; run \`system approve ${w.id}\``
+
+function formatPassReport(date: string, repositories: string[], results: ItemCarryResult[], errors: string[], held: HeldWork[] = []): string {
   const taken = results.filter((r) => r.outcome !== 'skipped')
   const skipped = results.filter((r) => r.outcome === 'skipped')
   const lines: string[] = [
@@ -369,6 +389,10 @@ function formatPassReport(date: string, repositories: string[], results: ItemCar
       const where = r.repository ? ` (${r.repository})` : ''
       lines.push(`- ${r.item}${where}: ${r.reason ?? 'skipped'}${r.works.length ? `; Works ${r.works.join(', ')}` : ''}`)
     }
+  }
+  if (held.length > 0) {
+    lines.push('', '## Held Works', '')
+    for (const w of held) lines.push(`- ${heldLine(w)}`)
   }
   if (errors.length > 0) {
     lines.push('', '## Errors', '')
@@ -665,9 +689,20 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     const anyItemFailed = results.some((r) => r.outcome !== 'merged' && r.outcome !== 'held' && r.outcome !== 'skipped')
     let passFailed = hostDown || errors.length > 0 || noRoom || interrupted || anyItemFailed
 
+    let held: HeldWork[] = []
+    if (!hostDown) {
+      try { held = await heldWorks(host, repos) } catch (error) {
+        const explained = explain(error, home)
+        const message = `held Works cannot be listed: ${singleLine(explained instanceof Error ? explained.message : String(explained))}`
+        errors.push(message)
+        io.err(`${message}\n`)
+        passFailed = true
+      }
+    }
+
     let reportId: string | undefined
-    if (!hostDown && (results.length > 0 || errors.length > 0)) {
-      const report = formatPassReport(date, repos, results, errors)
+    if (!hostDown && (results.length > 0 || errors.length > 0 || held.length > 0)) {
+      const report = formatPassReport(date, repos, results, errors, held)
       try {
         const envelope = await host.call('artifact.put', {
           data: Buffer.from(report, 'utf8').toString('base64'),
@@ -737,6 +772,11 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
     if (ready > 0) {
       for (const a of workers.accounts) if (!a.available) findings.push(`${a.ref} is not available: ${singleLine(a.reason)}`)
       if (room && room.free === 0) findings.push(`${ready} Ready Item${ready === 1 ? '' : 's'} and no free Account (${room.free} of ${room.accounts} free)`)
+    }
+    for (const w of await heldWorks(host, repos)) {
+      const line = heldLine(w)
+      if (now.getTime() - Date.parse(w.since) > HELD_FINDING_MS) findings.push(line)
+      else io.err(`${line}\n`)
     }
     for (const a of workers.accounts) {
       const ends = a.credentialExpiresAt === undefined ? NaN : Date.parse(a.credentialExpiresAt)

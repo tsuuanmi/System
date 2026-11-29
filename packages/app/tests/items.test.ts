@@ -491,6 +491,7 @@ test('sch-2: pass lock rejects a second concurrent pass for the same repositorie
 
     const pass3 = await system(['items', 'carry', '--repo', repoA], fakeHost({
       status: () => ['[x] a-1 One - done'],
+      'work.list': () => [],
     }), home)
     assert.equal(pass3.code, 0, pass3.err)
   } finally {
@@ -521,7 +522,7 @@ test('sch-2: pass lock is gone when a process holding it is SIGKILLed', async ()
     child.kill('SIGKILL')
     await new Promise<void>((resolve) => child.once('exit', () => resolve()))
 
-    const afterKill = await system(['items', 'carry', '--repo', repo], fakeHost({ status: () => [] }), home)
+    const afterKill = await system(['items', 'carry', '--repo', repo], fakeHost({ status: () => [], 'work.list': () => [] }), home)
     assert.equal(afterKill.code, 0, afterKill.err)
   } finally {
     child.kill('SIGKILL')
@@ -849,6 +850,7 @@ test('sch-3: pass that finds nothing Ready exits 0, stores no report, and never 
   try {
     const host = fakeHost({
       status: () => ['[x] a-1 Already done - done', '[ ] a-2 Blocked - todo (blocked by a-3)'],
+      'work.list': () => [],
       'artifact.put': () => { throw new Error('must not store report when nothing Ready') },
     })
     const res = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], host, home))
@@ -1036,6 +1038,7 @@ test('pass-1: --schedule waits for the Host before giving up, then sends one not
         if (recoveringAttempts < 3) throw new NotRunning('starting')
         return []
       },
+      'work.list': () => [],
     })
     const ok = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--schedule', file], recoveringHost, home))
     assert.equal(ok.code, 0, ok.err)
