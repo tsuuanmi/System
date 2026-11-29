@@ -32,7 +32,7 @@ const SE = join(home, 'software-engineering-checks.yaml')
 
 before(async () => {
   assert.equal((await system(['init'])).status, 0)
-  writeFileSync(SE, readFileSync(join(repo, 'workflows', 'develop.yaml'), 'utf8')
+  writeFileSync(SE, readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8')
     .replace(/  - id: publish[\s\S]*?(?=  - id: accept)/, '')
     .replace('dependsOn: [publish]', 'dependsOn: [checks]')
     .replace('checks.checks, publish', 'checks.checks'))
@@ -91,7 +91,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
 
   // Caller operation `work.trace` through `system mcp`
   const client = new Client({ name: 'trace-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [join(repo, 'bin', 'system'), 'mcp'], env: { ...process.env, DSH_HOME: home } })
+  const transport = new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], env: { ...process.env, DSH_HOME: home } })
   await client.connect(transport)
   try {
     const res = await client.callTool({ name: 'work.trace', arguments: { workId } }) as { isError?: boolean; content: { text: string }[] }

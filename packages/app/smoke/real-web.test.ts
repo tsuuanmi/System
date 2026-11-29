@@ -45,7 +45,7 @@ after(async () => {
 test('a Research Work runs on web/chatgpt/default and its sources are checked', { skip: !enabled && 'set SYSTEM_REAL_WEB=1', timeout: 1_500_000 }, () => {
   assert.match(system(['workers']).stdout, /web\/chatgpt\/default\s+available/)
   const question = system(['task', 'new', '--text', 'What is the capital of France? Cite one page that says so.']).stdout.trim().split('\n').at(-1)!
-  const ran = system(['work', 'submit', '--workflow', join(import.meta.dirname, '..', '..', '..', 'workflows', 'research.yaml'), '--input', question])
+  const ran = system(['work', 'submit', '--workflow', join(import.meta.dirname, '..', '..', '..', 'packages', 'app', 'workflows', 'research.yaml'), '--input', question])
   assert.ok([0, 3].includes(ran.status ?? -1), ran.stderr + ran.stdout)
   const record = JSON.parse(system(['work', 'show', ran.stdout.trim().split('\n')[0]!]).stdout) as { events: { type: string; worker?: { ref: string }; status?: string; stepId?: string }[] }
   const observed = record.events.filter((e) => e.type === 'observed' && e.stepId === 'investigate')

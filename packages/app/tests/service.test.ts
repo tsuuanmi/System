@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_NODE, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
+import { MIN_NODE, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, releaseEntry, releaseWorkflow, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
 
 test('a Node that is new enough runs the command itself', () => {
   assert.deepEqual(nodeChoice('24.9.0', ['v24.21.0']), { use: 'current' })
@@ -192,4 +192,16 @@ test('safeup-1: unitOverlays reads --patch overlay paths from ExecStart, unquoti
   assert.deepEqual(unitOverlays(multi), ['/a.yml', '/b.yml'])
   const none = unitText({ node: '/n', entry: '/e', home: '/h', path: '/p' })
   assert.deepEqual(unitOverlays(none), [])
+})
+
+test('a release is run through packages/app/bin/system, else its root bin/system (lay-3)', () => {
+  const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  assert.equal(releaseEntry('/i/releases/a', has('/i/releases/a/packages/app/bin/system', '/i/releases/a/bin/system')), '/i/releases/a/packages/app/bin/system')
+  assert.equal(releaseEntry('/i/releases/a', has('/i/releases/a/bin/system')), '/i/releases/a/bin/system')
+})
+
+test('a release Workflow is packages/app/workflows/<name>, else the root workflows/<name> (lay-3)', () => {
+  const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/app/workflows/x.yaml')
+  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/workflows/x.yaml')), '/r/workflows/x.yaml')
 })

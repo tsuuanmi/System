@@ -24,7 +24,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
   const base = mkdtempSync('/tmp/sm-pic-')
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('pic', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'bin', 'system'))
+  const cli = systemCli('pic', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'packages', 'app', 'bin', 'system'))
   delete cli.env.SYSTEM_CODE
   try {
     const source = join(base, 'src')
@@ -55,7 +55,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
     renameSync(join(base, 'current.tmp'), current)
     assert.equal(cli.run(['init']).status, 0)
     const oldHost = await cli.start()
-    const driver = spawn(process.execPath, [join(repo, 'packages', 'test-support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'bin', 'system'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const driver = spawn(process.execPath, [join(repo, 'packages', 'test-support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'app', 'bin', 'system'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
     let logged = ''
     driver.stderr.on('data', (d) => { logged += d })
     await until('the update to wait for the Host', () => /waiting for the Host to drain/.test(logged))

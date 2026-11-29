@@ -31,7 +31,7 @@ export function bareSpawns(): string[] {
       if (pattern.test(line)) found.push(`${relative(root, path)}:${i + 1}: ${line.trim()}`)
     })
   const js = [
-    ...files(join(root, 'bin'), (n) => n === 'system' || n.endsWith('.mjs')),
+    ...files(join(root, 'packages', 'app', 'bin'), (n) => n === 'system' || n.endsWith('.mjs')),
     ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => d.name).flatMap((p) => files(join(root, 'packages', p, 'src'), (n) => /\.(ts|mjs|js)$/.test(n))),
     ...files(join(root, 'tools'), (n) => /\.(mjs|ts)$/.test(n)),
   ]

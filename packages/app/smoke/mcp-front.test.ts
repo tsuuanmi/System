@@ -16,7 +16,7 @@ test('after the install moves to a second release and the Host restarts, status 
   const base = realpathSync(mkdtempSync('/tmp/sm-front-'))
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('mcp-front', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'bin', 'system'))
+  const cli = systemCli('mcp-front', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'packages', 'app', 'bin', 'system'))
   delete cli.env.SYSTEM_CODE
   const client = new Client({ name: 'front-smoke', version: '0' })
   const move = (n: number) => {
@@ -47,7 +47,7 @@ test('after the install moves to a second release and the Host restarts, status 
     assert.equal(cli.run(['init']).status, 0)
     writeFileSync(join(home, '.dsh', 'profiles', 'system', 'cordis.patch.yml'), FAKES)
     let host = await cli.start()
-    const transport = new StdioClientTransport({ command: process.execPath, args: [join(current, 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string>, stderr: 'pipe' })
+    const transport = new StdioClientTransport({ command: process.execPath, args: [join(current, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string>, stderr: 'pipe' })
     let log = ''
     transport.stderr!.on('data', (data) => { log += data })
     await client.connect(transport)
@@ -67,7 +67,7 @@ test('after the install moves to a second release and the Host restarts, status 
     host = await cli.start()
     await tool('status', { repository: project, state: 'todo' })
     assert.match(log, new RegExp(`client code ${v2}`), `the new release's client serves the session: ${log}`)
-    const submitted = await tool('work.submit', { workflow: join(repo, 'workflows', 'develop.yaml'), input: task })
+    const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), input: task })
     assert.match(submitted.id, /^work/)
   } finally {
     await client.close()

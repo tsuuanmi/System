@@ -14,7 +14,7 @@ const client = new Client({ name: 'defect', version: '0' })
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   await cli.start()
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
 })
 
 after(async () => {
