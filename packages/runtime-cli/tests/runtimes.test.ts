@@ -135,6 +135,10 @@ test('Claude Code reads the structured final result of the last result event: do
   assert.match(invalid.message, /invalid structured final result/)
   const last = claude.parse([structuredStream({ status: 'done', reason: 'first' }), structuredStream({ status: 'blocked', reason: 'second' })].join('\n'))
   assert.deepEqual([last.ok, last.message], [false, 'second'])
+  // A later turn that only answers a background notification in prose does not erase the structured result.
+  const later = claude.parse([structuredStream({ status: 'done', reason: 'first' }), structuredStream(undefined)].join('\n'))
+  assert.deepEqual([later.ok, later.message, later.finalResult], [true, 'first', { status: 'done', reason: 'first' }])
+  assert.deepEqual(later.usage?.outputTokens, 8)
 })
 
 test('Claude Code passes the final-result schema as --json-schema', () => {
