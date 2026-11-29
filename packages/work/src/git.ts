@@ -56,6 +56,21 @@ export async function ensureOriginBranch(repository: string, branch: string, tim
 }
 
 /**
+ * ckt-8: the Items merged into `branch` since it was cut from `dev`: the `Item: <id>` trailers of the commits of `origin/<branch>` that
+ * `origin/dev` lacks, oldest first, each once. Fetches both first (a failed fetch is no refusal: the refs as last fetched are read).
+ * Throws a `WorkError` when `origin` has no `branch`.
+ */
+export async function milestoneItems(repository: string, branch: string): Promise<string[]> {
+  await fetchOrigin(repository, 'dev')
+  const fetched = await fetchOrigin(repository, branch)
+  const have = await git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)
+  if (!have) throw new WorkError(`${branch} does not exist on origin${fetched.state === 'failed' ? ` (fetch failed: ${fetched.error})` : ''}`)
+  const log = await git(repository, ['log', '--reverse', '--format=%B%x00', `refs/remotes/origin/dev..refs/remotes/origin/${branch}`])
+  const items = [...log.matchAll(/^Item: (\S+)\s*$/gm)].map((m) => m[1]!)
+  return [...new Set(items)]
+}
+
+/**
  * A `ref` that names a local branch with an `origin/<branch>` counterpart is checked against the origin: fetch it
  * (bounded; a failure is no refusal and comes back as the note), and refuse when the origin has commits the local
  * branch lacks, naming both commits and `origin/<branch>`. An explicit `origin/<branch>` is fetched too (never refused; the note on failure). A commit or `HEAD` is left alone.

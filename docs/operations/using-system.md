@@ -45,7 +45,19 @@ records it in the Task; `status` shows it; any other branch name is refused. The
 so it checks an intent prefix only against `--intents <file>` (stored `intent@1` IDs, one per line) and
 otherwise prints a `note:` that the prefixes were not checked.
 
+**A milestone** (ADR-0021 decision 4) is opened by the first Item whose line ends `(branch: m/<name>)`: its `task
+new` cuts `m/<name>` from `origin/dev`, and each Work of such an Item runs its `pull_request` checks and merges
+into the branch with no full re-check. When the milestone is done, `system milestone merge m/<name> [--repo
+<path>]` (or the MCP tool `milestone.merge`) submits one integration Work (the bundled `integrate` Workflow): its
+Task's base is the tip of `origin/dev`, a Worker merges the branch into that tree and resolves conflicts, the
+checks of the `merge_group` event run on the result (every unit check, `smoke-full`, not the `pull_request`-only
+ones such as `lint`) and System merges that exact commit into `dev` only when they pass. When the Work does not
+succeed, `dev` is unchanged and the command prints the Items merged into `m/<name>` since it was cut (read from the
+`Item:` trailers of its commits; `milestone.merge` returns them as `items`), so the Item that broke the checks is
+among them. The merge lands on `dev` as one commit of the merged tree; `m/<name>` is not deleted by it.
+
 ```
+system milestone merge m/<name> [--repo .] [--worker <ref>] [--no-run]
 system task new --text "..." --repo . --ref dev --item df-3   # prints the Task ID alone
 system claim df-3 [--repo .] [--force]   # before a Work exists: shown as doing
 system status [--repo <path>] [--state todo|doing|done] [--item <id>]

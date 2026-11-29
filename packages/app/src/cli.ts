@@ -470,6 +470,24 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         return 0
       })
     })
+  const milestone = program.command('milestone').description('milestone branches m/<name>: an Item line ending (branch: m/<name>) merges there; the integration Work merges the branch into dev')
+  milestone.command('merge <branch>')
+    .description('submit the integration Work of milestone branch m/<name> and follow it: its Worker merges the branch into the tip of dev and resolves conflicts, the checks of the merge_group event run, and dev takes the result only when they pass; when the Work does not succeed, the Items merged into the branch since it was cut are listed')
+    .option('--repo <path>', 'a git repository of the project', '.')
+    .option('--worker <ref>', 'only this Worker may take its Worker steps (see system workers)')
+    .option('--no-run', 'admit only')
+    .option('--cancel-on-interrupt', 'at Ctrl-C cancel the Work and follow it to its end (without it, Ctrl-C detaches and the Work goes on in the Host)')
+    .action((branch: string, options: { repo: string; worker?: string; run: boolean; cancelOnInterrupt?: boolean }) => {
+      select(async () => {
+        const made = await host.call('milestone.merge', given({ repository: resolve(options.repo), branch, ...readWorkflowFile('integrate'), worker: options.worker, run: false }))
+        io.out(`${made.work.id}\n`)
+        if (!options.run) return 0
+        const followed = await host.run(made.work.id, { cancelOnInterrupt: options.cancelOnInterrupt })
+        const code = exitOf(followed)
+        if (code !== 0 && typeof followed !== 'string') io.err(`${branch} was not merged into dev. Items merged into ${branch} since it was cut: ${made.items.length ? made.items.join(', ') : 'none found'}\n`)
+        return code
+      })
+    })
   const credentials = program.command('credentials').description('store Worker tokens in the DSH credential store; values are never printed')
   credentials.command('set <name>')
     .description('read a value without echo (or from piped stdin) and store it under <name>')

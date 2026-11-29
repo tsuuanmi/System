@@ -344,4 +344,6 @@ before the code (Charter 12, fixture first).
 
 A Task that names a milestone branch (`task.new` for an Item with `(branch: m/<name>)`, ckt-7) takes its base from
 `origin/<branch>`, which `task.new` creates from `origin/dev` when missing; the controller then publishes the Work's
-effects against that branch, not the configured base ([operations](../operations/using-system.md)).
+effects against that branch, not the configured base ([operations](../operations/using-system.md)). The integration Work
+of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
+names the `merge_group` event, and its publish merges into the configured base.

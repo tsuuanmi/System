@@ -132,6 +132,26 @@ test('a verify step\'s further inputs reach the verifier as exact Artifact IDs (
   assert.deepEqual(seen, [{ report: done.state.steps.investigate!.outputs.report! }])
 })
 
+test('a verify step\'s `event` (ckt-8) reaches the verifier in its request; without it the request names none', async () => {
+  const seen: (string | undefined)[] = []
+  const run = async (event?: string) => {
+    seen.length = 0
+    const h = harness({ verifier: { async verify(request) {
+      seen.push(request.event)
+      const evidence = id(`evidence/${request.attemptId}`)
+      h.specs.stored.add(evidence)
+      return { verdict: 'pass', reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+    } } })
+    const text = fixture('research.yaml').replace(/(\n\s+)criteria: (\S+)/, `$1criteria: $2${event ? `$1event: ${event}` : ''}`)
+    const spec = resolve(parseWorkflow(text), h.capabilities.available())
+    const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
+    assert.equal((await h.controller.run(admitted.id)).state.status, 'succeeded')
+    return [...seen]
+  }
+  assert.deepEqual(await run('merge_group'), ['merge_group'])
+  assert.deepEqual(await run(), [undefined])
+})
+
 /** A Worker whose every output is stored; the ones in `same` are a git tree equal to its base commit. */
 function treeWorker(h: () => Harness, same: (slot: string) => boolean, message?: string): Partial<WorkerPort> {
   return {

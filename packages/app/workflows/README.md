@@ -5,7 +5,7 @@ read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file
 changes future admissions only.
 
 The canonical Workflows are `develop.yaml`, `hygiene.yaml`, `research.yaml`, `research-source.yaml`, `plan-items.yaml` and
-`brainstorm.yaml`, and the Sub-workflow `code-checks.yaml`.
+`brainstorm.yaml`, `integrate.yaml` and the Sub-workflow `code-checks.yaml`.
 
 **The Item's line is the brief.** The Task of an Item is the Item's line (ADR-0020 decision 2): the Item names its files, its tests and what shows it is done, and the Workflow is `develop.yaml` unless the line ends with `(workflow: <name>)`, which picks that Workflow. A context pack is for a Task that names no Item.
 
@@ -38,6 +38,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   that show the Item already holds at the base; then `satisfied-check` runs exactly
   those tests on the Task's base, `checks`, `publish` and `accept` are skipped, and a
   pass ends the Work succeeded with the result "satisfied", publishing nothing.
+- [integrate.yaml](integrate.yaml) — the Work that merges a milestone branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `checks` verifies the exact result with `event: merge_group` (a verify step's optional `event`: the `on:` event whose checks run; without it the criteria's default), `publish` merges it into `dev` (`merge: true`; `retry` on `publish` once), `accept`. A failing `checks` leaves `dev` unchanged.
 - [hygiene.yaml](hygiene.yaml) — `scout-docs`, `scout-code` and `scout-tree`
   (`repo.write`, `tier.economy`, in parallel, read-only) → `plan` (picks what
   is worth doing) → `implement` (`retry` on `checks.checks` and `publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `checks` → `publish` → `accept`: one pull
