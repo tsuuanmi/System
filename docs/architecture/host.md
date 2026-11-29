@@ -108,8 +108,9 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   Its README is the protocol (hello, 1 MiB frames, table rows, long calls) and the API reference, the latter generated
   from the
   table and checked by a test. `work.submit` takes the Workflow file's
-  contents, never a path (`system mcp` reads a path and sends its contents;
-  see [the app README](../../packages/app/README.md)), and `work.run`, `work.retry` and `approval.decide`
+  contents, never a path (`system mcp` and the CLI read a path, or a bundled
+  Workflow's bare name, and send its contents; see
+  [the app README](../../packages/app/README.md)), and `work.run`, `work.retry` and `approval.decide`
   answer once the Work is being driven, so a refusal still reaches the caller
   and a long run does not hold the call. `work.retry` refuses a verify step whatever the
   caller type; asking a check again is `work.verifyAgain`, an `operator` operation served only on the operator
@@ -125,7 +126,8 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
     `bin/system` for every command but `init`, `host` and `doctor`, without
     booting DSH). `buildProgram` is its commands; `doctor` and `host` are a program of their own (`buildHostProgram`),
     run in the DSH process.
-  - It reads the Workflow file and sends its contents. A call that changes
+  - It reads the Workflow file (a path, or the bare name of a bundled Workflow)
+    and sends its contents. A call that changes
     something carries a fresh `commandId`, sent once more with the same one
     after a timeout (10 s: "not answering"); a write never goes over the
     read-only connection a Host upgrading to other code serves reads on.

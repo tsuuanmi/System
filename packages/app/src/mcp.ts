@@ -20,7 +20,7 @@ import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
 import { explain, operatorId } from './io.ts'
-import { readWorkflowFile, repeatable, rowsOf, withCommandId, type Row } from './remote.ts'
+import { isWorkflowName, readWorkflowFile, repeatable, rowsOf, withCommandId, type Row } from './remote.ts'
 
 /** What a code root offers `system mcp`: its operation table builder. */
 export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
@@ -42,15 +42,16 @@ const rowsOfCode = ({ operations, tableOf }: Code): Map<string, Row> => rowsOf(t
  * What a session is told when it connects (the MCP `instructions`), so that
  * it can use System from any repository without reading System's docs.
  */
-/** `work.submit`'s `workflow` as a path: one line ending in .yaml or .yml. The MCP server runs on the Host's machine, so it reads the file as the CLI does; anything else is contents. */
+/** `work.submit`'s `workflow` as a bundled Workflow's name, or a path: one line ending in .yaml or .yml. The MCP server runs on the Host's machine, so it reads the file as the CLI does; anything else is contents. */
 function withWorkflowFile(method: string, args: Record<string, unknown>): Record<string, unknown> {
   const path = typeof args.workflow === 'string' ? args.workflow.trim() : ''
-  if (method !== 'work.submit' || !path || /[\r\n]/.test(path) || !/\.ya?ml$/i.test(path)) return args
+  if (method !== 'work.submit' || !path || /[\r\n]/.test(path) || !(/\.ya?ml$/i.test(path) || isWorkflowName(path))) return args
   try {
     const { workflow, uses } = readWorkflowFile(path)
     const sent = args.uses && typeof args.uses === 'object' ? args.uses : {}
     return { ...args, workflow, uses: { ...uses, ...sent } }
   } catch (error) {
+    if (isWorkflowName(path)) throw error
     throw new Error(`workflow ${path}: not a readable file (${(error as NodeJS.ErrnoException).code ?? (error as Error).message}); give the path of a Workflow .yaml file on this machine, or the Workflow's contents`)
   }
 }
@@ -78,7 +79,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    The Task of an Item is the Item's line: the Item names its files, its tests
    and what shows it is done, so the Worker needs nothing more; write no
    context pack for it. \`(workflow: <name>)\` at the end of the line picks the
-   Workflow (develop.yaml unless the line says otherwise).
+   Workflow (develop unless the line says otherwise).
    For a Task that names no Item, write the instructions as a context pack,
    prose under these headings, so the Worker reads the named files first
    instead of exploring: Goal (what and why); Files to change and why (the
@@ -86,15 +87,15 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    change; Out of scope; Done when (what shows it is finished).
    One Item fits one Worker attempt (about an hour): split a Done when with
    several independent parts into several Items. Template:
-   ~/.system/current/workflows/README.md.
-3. \`work_submit\` with the Workflow file
-   ~/.system/current/workflows/develop.yaml for any change to a repository
+   packages/app/workflows/README.md of System.
+3. \`work_submit\` with the Workflow name \`develop\` for any change to a repository
    (the Worker writes the tests first, then the code, and runs the checks);
-   \`workflow\` is that file's path on this machine (\`~\` expanded), or the
-   Workflow's contents. The others there: hygiene.yaml (a cleanup that keeps
-   behaviour), research.yaml (questions answered from the web),
-   research-source.yaml (questions about a repository's source),
-   plan-items.yaml (Item lines proposed from an Intent), brainstorm.yaml, and code-checks.yaml (the Sub-workflow the others use to
+   \`workflow\` is a bundled Workflow's name, the path of a file on this
+   machine (\`~\` expanded), or the Workflow's contents. The others bundled:
+   hygiene (a cleanup that keeps
+   behaviour), research (questions answered from the web),
+   research-source (questions about a repository's source),
+   plan-items (Item lines proposed from an Intent), brainstorm, and code-checks (the Sub-workflow the others use to
    check a change).
 4. Follow it with \`work_watch\` or \`work_events\`; read details by ID
    (\`work_show\`, \`artifact_show\`). To know when a Work is done without
