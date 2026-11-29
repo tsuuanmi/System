@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fold, traceWork, type TraceStore, type WorkEvent } from '@system/work/contract'
+import { citationSupport, fold, traceWork, type TraceStore, type WorkEvent } from '@system/work/contract'
 
 const HASH_A = `sha256:${'a'.repeat(64)}`
 const HASH_B = `sha256:${'b'.repeat(64)}`
@@ -162,4 +162,24 @@ test('traceWork records attempts, logs across all three runtimes, failed checks,
   const plainAttempt = plainTrace.timeline[0]!
   assert.equal(plainAttempt.kind, 'attempt')
   assert.deepEqual(plainAttempt.log, { id: HASH_1, size: Buffer.byteLength(plainLog) })
+})
+
+test('citationSupport tells how many sources a research verdict confirmed, did not confirm and could not read', async () => {
+  const results = [
+    ...Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, url: 'https://e.org', status: 200, found: true, readable: true })),
+    ...Array.from({ length: 13 }, (_, i) => ({ id: `n${i}`, url: 'https://e.org', status: 200, found: false, readable: true })),
+    { id: 'u0', url: 'https://e.org', status: 404, found: false, readable: false },
+  ]
+  const events: WorkEvent[] = [
+    { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'op' }, specId: HASH_A, source: { kind: 'direct-task' } },
+    { type: 'verified', seq: 2, at: '2026-11-28T00:00:10.000Z', stepId: 'citations', attemptId: 'att-v', subject: HASH_C, criteria: HASH_D, verdict: 'pass', reason: '20 of 33 readable confirmed', verdictId: HASH_E, evidence: [HASH_1] },
+    { type: 'terminal', seq: 3, at: '2026-11-28T00:00:11.000Z', outcome: 'succeeded', reason: 'ok', results: {} },
+  ]
+  const store = storeOf({ [HASH_1]: { kind: 'citation-check', content: { problems: [], minConfirmedRatio: 0.5, confirmedRatio: 20 / 33, results } } })
+  const want = [{ stepId: 'citations', verdict: 'pass', evidence: HASH_1, confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 }]
+  assert.deepEqual(citationSupport(recordOf(events), store), want)
+  const verdict = (await traceWork(recordOf(events), store)).timeline.find((e) => e.kind === 'verdict')
+  assert.deepEqual(verdict?.kind === 'verdict' && verdict.citations, { evidence: HASH_1, confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 })
+  // A verdict with no citation-check evidence has none.
+  assert.deepEqual(citationSupport(recordOf(events), storeOf({})), [])
 })

@@ -750,6 +750,10 @@ export function formatTrace(trace: WorkTrace): string {
       if (entry.reason) lines.push(`  reason: ${entry.reason}`)
     } else if (entry.kind === 'verdict') {
       lines.push(`verdict ${entry.stepId}: ${entry.verdict} (${entry.at}) - ${entry.reason}`)
+      if (entry.citations) {
+        const c = entry.citations
+        lines.push(`  sources: ${c.confirmed} confirmed, ${c.notConfirmed} not confirmed, ${c.unreadable} unreadable${c.confirmedRatio !== undefined ? `  confirmed ratio: ${c.confirmedRatio.toFixed(2)}${c.minConfirmedRatio !== undefined ? ` (minimum ${c.minConfirmedRatio})` : ''}` : ''}  evidence: ${c.evidence}`)
+      }
       for (const check of entry.failedChecks) {
         const exit = check.exitCode !== null ? `exit ${check.exitCode}` : `signal ${check.signal}`
         lines.push(`  failed check: ${check.name} (${check.id})  ${exit}${check.timedOut ? ' (timed out)' : ''}  cmd: ${check.run}`)

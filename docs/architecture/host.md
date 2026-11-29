@@ -180,7 +180,10 @@ Old records carry `rateLimited` on a failed step, which stays failed.
 restart starts it again. The report also classes each failure as an Outside
 failure or a failure of the change, from the recorded reason
 ([GLOSSARY](../../GLOSSARY.md); patterns in
-`packages/work/src/outside.ts`).
+`packages/work/src/outside.ts`). For each `research.citation-check` verdict, the
+report (`citations`) and `system work trace` give the sources confirmed, not
+confirmed and unreadable and the confirmed ratio against the criteria's
+minimum, read from the stored `citation-check` Artifact.
 
 Brainstorm's two proposals use different Accounts, so they run at the same
 time. Steps after them in the same Work wait, as their `dependsOn` already
