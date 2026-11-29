@@ -164,9 +164,28 @@ export function itemLines(
   return lines
 }
 
-/** How many Items of the repository's STATUS.md are Ready: todo, with nobody on them and not Blocked (the `todo: nobody` lines of `itemLines`). */
+/** The window in which a failed Work counts toward the two-failed-Works rule (ADR-0020 decision 4). */
+export const FAILED_WORKS_WINDOW_MS = 7 * 86_400_000
+
+/**
+ * The two-failed-Works rule, the one copy: the Works of one Item admitted in the last 7 days that failed for a cause of the change
+ * itself (not an Outside failure). Two or more, and a Pass skips the Item; `readyCount` leaves it out too.
+ */
+export const recentFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
+  works.filter((r) => r.state.status === 'failed' && now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && !summarize(r).failures.at(-1)?.outside)
+
+/** Whether a Pass skips the Item by the two-failed-Works rule. */
+export const skippedByFailures = (works: WorkRecord[], now?: number): boolean => recentFailedWorks(works, now).length >= 2
+
+/**
+ * How many Items of the repository's STATUS.md are Ready: todo, with nobody on them, not Blocked (the `todo: nobody` lines of
+ * `itemLines`) and not skipped by the two-failed-Works rule. A Claim of a Scheduled session (`scheduled/<name>`) is the Pass's own, so its Item is Ready.
+ */
 export const readyCount = (status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[], claims: Claim[] = []): number =>
-  itemLines(status, repository, records, undefined, { state: 'todo' }, claims).filter((line) => line.endsWith(' - todo: nobody')).length
+  itemLines(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')))
+    .filter((line) => line.endsWith(' - todo: nobody'))
+    .filter((line) => { const id = /^\[ \] (\S+) /.exec(line)?.[1]; return !id || !skippedByFailures(worksFor(records, { id, repository })) })
+    .length
 
 /** The most recent earlier Works a Worker is told of in detail. */
 const MAX_EARLIER = 3
