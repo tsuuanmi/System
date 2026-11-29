@@ -683,7 +683,7 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
   assert.equal(readyCount(status, dir, recent), 1, 'df-4 only: df-3 has two recent failures')
   assert.equal(readyCount(status, dir, [await fail('wrong before', old), await fail('wrong earlier', old)]), 2, 'old failures do not count')
   assert.equal(readyCount(status, dir, [await fail('Your workspace is out of credits', now), await fail('timed out after 600s', now)]), 2, 'Outside failures do not count')
-  assert.equal(readyCount(status, dir, recent, [{ repository: dir, item: 'df-4', who: 'scheduled/nightly', at: now }]), 1, 'a Scheduled claim is Ready (df-4 counted), df-3 stays skipped')
+  assert.equal(readyCount(status, dir, recent, [{ repository: dir, item: 'df-4', who: 'scheduled/daily', at: now }]), 1, 'a Scheduled claim is Ready (df-4 counted), df-3 stays skipped')
   assert.equal(readyCount(status, dir, [], [{ repository: dir, item: 'df-4', who: 'tan', at: now }]), 1)
 })
 
