@@ -31,7 +31,7 @@ test('Claude Code preflight refuses without a token; with one it stages the toke
   assert.deepEqual(await adapter.preflight(account('claude-code', { token: async () => undefined })), { failed: 'claude-code/a: its token is not configured (system credentials set)' })
   const pre = await adapter.preflight(account('claude-code', { token: async () => 'tok' }))
   assert.ok('stage' in pre)
-  assert.deepEqual(pre.stage(tempDir()).env, { CLAUDE_CODE_OAUTH_TOKEN: 'tok' })
+  assert.deepEqual((await pre.stage(tempDir())).env, { CLAUDE_CODE_OAUTH_TOKEN: 'tok' })
 })
 
 test('Codex preflight refuses without auth.json; staging copies it into a fresh home, and a refreshed login is kept', async () => {
@@ -42,13 +42,29 @@ test('Codex preflight refuses without auth.json; staging copies it into a fresh 
   const pre = await adapter.preflight(account('codex', { codexHome: home }))
   assert.ok('stage' in pre)
   const dir = tempDir()
-  const staged = pre.stage(dir)
+  const staged = await pre.stage(dir)
   assert.equal(staged.env.CODEX_HOME, join(dir, 'codex-home'))
   const before = readFileSync(join(home, 'auth.json'), 'utf8')
   assert.equal(readFileSync(join(staged.env.CODEX_HOME!, 'auth.json'), 'utf8'), before)
   writeFileSync(join(staged.env.CODEX_HOME!, 'auth.json'), '{"refreshed":true}')
-  staged.finish()
+  await staged.finish()
   assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"refreshed":true}')
+})
+
+test('two Attempts of one Codex Account that end together both keep their refresh (codexhome-1)', async () => {
+  const adapter = adapterFor('codex')!
+  const home = fakeCodexHome(undefined, 'acct')
+  const pre = await adapter.preflight(account('codex', { codexHome: home }))
+  assert.ok('stage' in pre)
+  const a = await pre.stage(tempDir())
+  const b = await pre.stage(tempDir())
+  writeFileSync(join(a.env.CODEX_HOME!, 'auth.json'), '{"refresh":"a"}')
+  writeFileSync(join(b.env.CODEX_HOME!, 'auth.json'), '{"refresh":"b"}')
+  await Promise.all([a.finish(), b.finish()])
+  assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"refresh":"b"}')
+  // A third Attempt staged afterwards starts from the kept refresh.
+  const c = await pre.stage(tempDir())
+  assert.equal(readFileSync(join(c.env.CODEX_HOME!, 'auth.json'), 'utf8'), '{"refresh":"b"}')
 })
 
 test('a turn with no tools: Claude Code gets no tools, Codex a read-only sandbox', () => {

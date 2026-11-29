@@ -134,8 +134,8 @@ restart the Host:
 
 A web account always runs one attempt at a time: the `runtime-cli` row's value does not
 apply to it, and an own value other than 1 makes it unavailable. Codex accounts
-share one `auth.json`; with several attempts at once only the first refresh is
-copied back.
+share one `auth.json`; it is copied in, copied back and read for quota one at a time per
+home, so with several attempts at once the last refresh is the one kept.
 
 A Host that stops with attempts running holds their Account slots until the
 process is gone ([host.md](../architecture/host.md)). If a

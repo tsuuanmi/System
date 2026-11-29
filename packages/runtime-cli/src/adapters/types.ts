@@ -23,10 +23,10 @@ export interface InvocationInput {
 /** A credential staged in a directory: its variables, and what to do once the CLI is done (keep a refreshed login). */
 export interface Staged {
   env: Record<string, string>
-  finish(): void
+  finish(): void | Promise<void>
 }
 
-export type Preflight = { failed: string } | { stage(dir: string): Staged }
+export type Preflight = { failed: string } | { stage(dir: string): Staged | Promise<Staged> }
 
 /** What an adapter reads from an account's profile entry to register it. */
 export interface RegisterInput {

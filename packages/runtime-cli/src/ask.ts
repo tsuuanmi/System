@@ -45,7 +45,7 @@ export async function askAccount(account: Account, spawner: Spawner, root: strin
     env.HOME = home
     env.TMPDIR = home
     env.GIT_SSH_COMMAND = GIT_SSH_REFUSAL
-    const staged = pre.stage(dir)
+    const staged = await pre.stage(dir)
     Object.assign(env, staged.env)
     const argv = adapter.askArgv({ command: account.command, prompt, model, work })
     const stop = new AbortController()
@@ -63,7 +63,7 @@ export async function askAccount(account: Account, spawner: Spawner, root: strin
     const events = adapter.rateLimitEvents?.(stdout)
     if (events?.length && account.onRateLimit) try { account.onRateLimit(events) } catch { /* a bad hook cannot fail the turn */ }
     const parsed = adapter.parse(stdout, { structured: false })
-    staged.finish()
+    await staged.finish()
     if (timedOut) return { ok: false, reason: `${account.ref}: the turn timed out` }
     if (stop.signal.aborted) return { ok: false, reason: `${account.ref}: the turn was stopped` }
     if (outcome.exitCode !== 0 || !parsed.ok) {

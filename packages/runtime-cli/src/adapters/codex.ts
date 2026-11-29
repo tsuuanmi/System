@@ -1,9 +1,10 @@
 /** The Codex Runtime: how its CLI is invoked, staged, read and measured (ADR-0005). */
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { AttemptSummary, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
+import { exclusiveHome } from '../exclusive-home.ts'
 import { createQuotaCache, readCodexQuota } from '../quota.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
@@ -115,12 +116,14 @@ function summarize(output: string): AttemptSummary {
 
 const digest = (path: string) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : '')
 
-/** Copy a refreshed `auth.json` back, unless the account's file changed meanwhile. */
-export function keepRefreshedAuth(auth: { attempt: string; account: string; before: string }): void {
-  if (!existsSync(auth.attempt) || digest(auth.attempt) === auth.before || digest(auth.account) !== auth.before) return
-  const staged = join(dirname(auth.account), `.auth.json.${process.pid}`)
-  copyFileSync(auth.attempt, staged)
-  renameSync(staged, auth.account)
+/** Copy a refreshed `auth.json` back, one at a time for the Account's home: a later refresh replaces an earlier one, none is dropped (codexhome-1). */
+export function keepRefreshedAuth(auth: { attempt: string; account: string; before: string }): Promise<void> {
+  return exclusiveHome(resolve(dirname(auth.account)), async () => {
+    if (!existsSync(auth.attempt) || digest(auth.attempt) === auth.before) return
+    const staged = join(dirname(auth.account), `.auth.json.${process.pid}`)
+    copyFileSync(auth.attempt, staged)
+    renameSync(staged, auth.account)
+  })
 }
 
 export const codex: CliAdapter = {
@@ -133,11 +136,13 @@ export const codex: CliAdapter = {
       stage(dir) {
         const home = join(dir, 'codex-home')
         mkdirSync(home, { mode: 0o700 })
-        // A fresh CODEX_HOME per attempt holding only auth.json: no memories or history carry over (ADR-0005).
-        copyFileSync(source, join(home, 'auth.json'))
         writeFileSync(join(dir, SCHEMA_FILE), FINAL_RESULT_SCHEMA)
-        const auth = { attempt: join(home, 'auth.json'), account: source, before: digest(source) }
-        return { env: { CODEX_HOME: home }, finish: () => keepRefreshedAuth(auth) }
+        // A fresh CODEX_HOME per attempt holding only auth.json: no memories or history carry over (ADR-0005); the copy is not made while another copies the file back.
+        return exclusiveHome(resolve(dirname(source)), async () => {
+          copyFileSync(source, join(home, 'auth.json'))
+          const auth = { attempt: join(home, 'auth.json'), account: source, before: digest(source) }
+          return { env: { CODEX_HOME: home }, finish: () => keepRefreshedAuth(auth) }
+        })
       },
     }
   },
