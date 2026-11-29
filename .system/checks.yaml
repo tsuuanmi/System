@@ -89,7 +89,7 @@ checks:
     # Item rb-1: rehearse the release. An install of the last release (`origin/main`) in temporary homes runs ITS `system update` to this
     # commit and must keep it, with its afterInstall Verdict passed (Escaped defects 3, 7, 8 and fl-6 showed only on such an update).
     # Offline; tools/upgrade-rehearsal.mjs says what it replaces (each check's `run`, so the update does not run the suite and itself).
-    # tools/tests/upgrade-rehearsal.test.ts runs it twice: this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
+    # tools/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
     run: node --test --test-timeout=850000 tools/tests/upgrade-rehearsal.test.ts
     timeoutSeconds: 900
     paths: [bin, workflows, packages/host/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
