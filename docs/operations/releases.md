@@ -44,7 +44,10 @@ Part of the [runbook](runbook.md).
   client of the new code, which makes the Host drain and restart on it (below);
 - if the Host does not run the new code within `--wait` (default 75 minutes,
   more than one attempt's time limit), it switches `current` back, and the
-  unit's next start runs the code before;
+  unit's next start runs the code before. While it waits it reads the unit
+  (`systemctl --user is-failed system`): once the unit has failed it does not
+  wait on, but switches `current` back at once, runs `reset-failed` and `start`
+  on the unit, and prints the last lines of the unit's journal as the reason;
 - once the Host runs it, the commit's `.system/checks.yaml` may list
   `afterInstall` checks (the schema of `checks`): `system update` runs them as a
   Work of the verifier `release.install-check`, with the installed `system` on
