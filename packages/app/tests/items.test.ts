@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -476,6 +476,56 @@ test('pass-5: a pass starts at most as many Works as there are capable free Acco
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
     assert.equal(peak, 2)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('pass-8: Ready Items whose lines name the same tracked path run one after the other, others run together', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' })
+    git('init', '-q')
+    mkdirSync(join(repo, 'packages/host/src'), { recursive: true })
+    mkdirSync(join(repo, 'packages/app/src'), { recursive: true })
+    writeFileSync(join(repo, 'packages/host/src/operations.ts'), '')
+    writeFileSync(join(repo, 'packages/app/src/items.ts'), '')
+    git('add', '.')
+    async function peakFor(lines: Record<string, string>) {
+      const done = new Set<string>()
+      let running = 0
+      let peak = 0
+      let seq = 0
+      const workItem = new Map<string, string>()
+      let lastItem = ''
+      const host = fakeHost({
+        status: () => Object.entries(lines).map(([id, text]) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} ${text} - todo: nobody`)),
+        'workers.list': () => ({ registered: ['a', 'b', 'c', 'd'], accounts: [], room: { accounts: 4, free: Math.max(0, 4 - running), unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
+        'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
+        'artifact.put': () => ({ id: 'sha256:report-p8' }),
+      }, {
+        run: async (id) => {
+          running += 1
+          peak = Math.max(peak, running)
+          await new Promise((r) => setTimeout(r, 25))
+          running -= 1
+          const item = workItem.get(id)!
+          done.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      })
+      const res = await system(['items', 'carry', '--repo', repo], host, home)
+      assert.equal(res.code, 0, res.err)
+      assert.equal(done.size, Object.keys(lines).length, 'every Item is taken in the same Pass')
+      return peak
+    }
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts;', 'i-2': 'Also (packages/host/src/operations.ts)' }), 1)
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts', 'i-2': 'Change packages/app/src/items.ts' }), 2)
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })

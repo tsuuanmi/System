@@ -33,7 +33,9 @@ A pass applies fixed rules:
    pass goes on with the next Item. A Host that stops answering still ends the pass.
 3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) that can do the Worker
    steps of a Ready Item's Workflow (their `capabilities`) and `maxParallel` when set.
-   When a merged Item unblocks another Ready Item, the pass takes it too.
+   When a merged Item unblocks another Ready Item, the pass takes it too. A Ready Item whose line names a tracked
+   path (a word of the line that `git ls-files` lists) that the line of an Item with a running Work also names waits
+   until that Work has ended, and the same pass then takes it.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
    has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded. Only a
    Work admitted in the last 7 days that failed for a cause of the change itself counts: one whose failures are all

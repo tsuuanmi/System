@@ -343,6 +343,22 @@ interface ParsedStatusItem {
   claimedBy?: string
 }
 
+const trackedFiles = (repository: string): Promise<Set<string>> =>
+  new Promise((done) => {
+    execFile('git', ['-C', repository, 'ls-files', '-z'], { maxBuffer: 256 * 1024 * 1024 }, (error, stdout) =>
+      done(new Set(error ? [] : stdout.split('\0').filter(Boolean))))
+  })
+
+/** The words of an Item's line that are tracked paths of the repository (pass-8: two Items naming one path do not run at once). */
+function namedPaths(line: string, tracked: Set<string>): Set<string> {
+  const named = new Set<string>()
+  for (const word of line.split(/\s+/)) {
+    const path = word.replace(/^[(\[{'"`]+/, '').replace(/[)\]}'"`,;:.]+$/, '')
+    if (tracked.has(path)) named.add(path)
+  }
+  return named
+}
+
 function parseStatusItems(repository: string, lines: string[]): ParsedStatusItem[] {
   const canonical = canonicalRepo(repository)
   const items: ParsedStatusItem[] = []
@@ -578,6 +594,29 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     let interrupted = false
     let noRoom = false
 
+    const trackedByRepo = new Map<string, Promise<Set<string>>>()
+    const pathsByItem = new Map<string, Set<string>>()
+    const pathsOf = async (item: ParsedStatusItem): Promise<Set<string>> => {
+      let paths = pathsByItem.get(item.key)
+      if (!paths) {
+        let tracked = trackedByRepo.get(item.canonical)
+        if (!tracked) trackedByRepo.set(item.canonical, (tracked = trackedFiles(item.repository)))
+        paths = namedPaths(item.itemLine, await tracked)
+        pathsByItem.set(item.key, paths)
+      }
+      return paths
+    }
+    const conflictsWithRunning = async (item: ParsedStatusItem): Promise<boolean> => {
+      const mine = await pathsOf(item)
+      if (mine.size === 0) return false
+      for (const key of inFlight.keys()) {
+        if (key.split('\0', 1)[0] !== item.canonical) continue
+        const theirs = pathsByItem.get(key)
+        if (theirs && [...mine].some((path) => theirs.has(path))) return true
+      }
+      return false
+    }
+
     const skipItem = (item: ParsedStatusItem, reason: string, works: string[] = []) => {
       io.err(`skipping ${item.id}: ${reason}\n`)
       const record: ItemCarryResult = { repository: item.repository, item: item.id, works, outcome: 'skipped', reason, account: null, tokens: 0, cost: null }
@@ -588,6 +627,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     try {
       for (;;) {
         if (!interrupted) {
+          trackedByRepo.clear() // merges move the base: read the tracked paths again
           const candidates: ParsedStatusItem[] = []
           for (const repository of repos) {
             if (unreadableRepos.has(repository)) continue
@@ -650,6 +690,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 settled.add(item.key)
                 continue
               }
+              await pathsOf(item)
               const failedCount = countedFailedWorks(records, nowMs()).length
               const mode = active.events.length === 1 ? 'run' : 'wait'
               const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
@@ -675,6 +716,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 const active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
                 if (active) {
                   if (active.state.status === 'running') {
+                    await pathsOf(item)
                     const failedCount = countedFailedWorks(records, nowMs()).length
                     const mode = active.events.length === 1 ? 'run' : 'wait'
                     const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
@@ -690,6 +732,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   skipItem(item, skipReason(item.id, failed), failed.map((r) => r.id))
                   continue
                 }
+                if (await conflictsWithRunning(item)) continue
                 if (canStart <= 0) {
                   deferred = true
                   break
