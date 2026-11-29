@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from '../../test-support/cli.ts'
+import { repo } from '../../packages/test-support/cli.ts'
 
 const rehearse = (...args: string[]) => {
   const ran = spawnSync(process.execPath, [join(repo, 'tools', 'upgrade-rehearsal.mjs'), ...args], { cwd: repo, encoding: 'utf8', timeout: 800_000 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { PENDING, finishPending, update } from '../../../bin/update.mjs'
+import { PENDING, finishPending, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)

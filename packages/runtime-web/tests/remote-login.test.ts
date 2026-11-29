@@ -4,7 +4,7 @@
  * server (x11vnc or x0vncserver; skipped, with that as the reason, where there
  * is none), the WebSocket reaches the VNC socket, real pointer input arrives
  * in the page, Save, Cancel and expiry; an attempt runs headed on its own Xvfb.
- * No network and no account. A headed Chrome that cannot start fails it (test-support/headed.ts). Every test stops what it starts.
+ * No network and no account. A headed Chrome that cannot start fails it (packages/test-support/headed.ts). Every test stops what it starts.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -16,8 +16,8 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FakeChatGpt } from '../../web-driver/tests/fake-chatgpt.ts'
-import { CHROME, skipHeaded } from '../../../test-support/headed.ts'
-import { memoryArtifacts } from '../../../test-support/memory.ts'
+import { CHROME, skipHeaded } from '../../test-support/headed.ts'
+import { memoryArtifacts } from '../../test-support/memory.ts'
 import { TASK_KIND, CONVERSATION_KIND, conversationSchema, taskSchema, type WorkerRequest } from '@system/work'
 import { profileLockPid, webDefaults, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
 import { apply } from '../src/index.ts'

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_NODE, UPGRADE_EXIT, hostCommand, installRoot, nodeChoice, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../../../bin/service.mjs'
+import { MIN_NODE, UPGRADE_EXIT, hostCommand, installRoot, nodeChoice, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
 
 test('a Node that is new enough runs the command itself', () => {
   assert.deepEqual(nodeChoice('24.9.0', ['v24.21.0']), { use: 'current' })

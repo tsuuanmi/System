@@ -86,9 +86,9 @@ test('relgate-1: releaseViolations lists the not-delegated paths a caller\'s rel
   } finally { r.done() }
 })
 
-test('relgate-1: notDelegated matches packages/verifiers/src, packages/effects/src and workflows/*.yaml only, and only for a caller\'s release', () => {
-  const files = ['workflows/develop.yaml', 'workflows/README.md', 'workflows/experiments/x.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts', 'packages/verifiers/tests/t.ts', 'packages/app/src/cli.ts']
-  assert.deepEqual(releaseViolationPaths(files, true), ['workflows/develop.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts'])
+test('relgate-1: notDelegated matches packages/verifiers/src, packages/effects/src and the Workflow files (packages/app/workflows/*.yaml, before that workflows/*.yaml) only, and only for a caller\'s release', () => {
+  const files = ['workflows/develop.yaml', 'workflows/README.md', 'workflows/experiments/x.yaml', 'packages/app/workflows/develop.yaml', 'packages/app/workflows/README.md', 'packages/app/workflows/experiments/x.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts', 'packages/verifiers/tests/t.ts', 'packages/app/src/cli.ts']
+  assert.deepEqual(releaseViolationPaths(files, true), ['workflows/develop.yaml', 'packages/app/workflows/develop.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts'])
   assert.deepEqual(releaseViolationPaths(files, false), [])
 })
 

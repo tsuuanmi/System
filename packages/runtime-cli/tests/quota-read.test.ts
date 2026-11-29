@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { tempDir } from '../../../test-support/accounts.ts'
-import { until } from '../../../test-support/memory.ts'
-import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../../test-support/quota.ts'
+import { tempDir } from '../../test-support/accounts.ts'
+import { until } from '../../test-support/memory.ts'
+import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
 import { probeClaudeQuota, readClaudeQuota, readCodexQuota } from '../src/quota.ts'
 
 const OBS = Date.parse('2026-11-10T12:00:00.000Z')

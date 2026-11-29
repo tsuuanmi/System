@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
 import { RELEASE_APPROVAL_KIND, addReleaseApproval, releaseApprovalSchema, storedReleaseApprovals } from '../src/release-approval.ts'
 
 const producer = { type: 'operator' as const, ref: 'tan' }

@@ -33,8 +33,8 @@ export function isCallerRelease(message: string): boolean {
   return CALLER_RELEASE_MARKER.test(message) || (pr !== null && CALLER_RELEASE_PRS.has(Number(pr[1])))
 }
 
-/** relgate-1: what a caller's release may not touch (PLAN "Release delegated", 2026-11-27): those take effect only at a release. */
-const NOT_DELEGATED = /^(packages\/(verifiers|effects)\/src\/|workflows\/[^/]+\.yaml$)/
+/** relgate-1: what a caller's release may not touch (PLAN "Release delegated", 2026-11-27): those take effect only at a release. The Workflow files are in `packages/app/workflows/`, at the root `workflows/` before that. */
+const NOT_DELEGATED = /^(packages\/(verifiers|effects)\/src\/|(packages\/app\/)?workflows\/[^/]+\.yaml$)/
 
 /** The paths of a release's changed files that a caller's release may not touch; none for the Operator's release. */
 export function releaseViolationPaths(files: readonly string[], byCaller: boolean): string[] {

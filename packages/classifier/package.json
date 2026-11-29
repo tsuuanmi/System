@@ -11,7 +11,8 @@
   },
   "files": [
     "lib",
-    "schemas"
+    "schemas",
+    "classifiers"
   ],
   "engines": {
     "dsh": "0.2.2-rc.5"

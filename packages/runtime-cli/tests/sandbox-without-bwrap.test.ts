@@ -49,7 +49,7 @@ const hosts = {
 const children = new Map<string, Promise<{ code: number; stdout: string; stderr: string }>>()
 for (const file of LAYER_TEST_FILES) {
   for (const [name, env] of Object.entries(hosts)) {
-    const args = ['--import', './test-support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
+    const args = ['--import', './packages/test-support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
     children.set(`${file}\0${name}`, run(process.execPath, args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 }).then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code as number, stdout: String(e.stdout), stderr: String(e.stderr) })))
   }
 }

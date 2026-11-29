@@ -3,14 +3,14 @@ type: architecture
 status: active
 reviewed: 2026-11-27
 decided-by: [ADR-0002, ADR-0006]
-covers: [packages/work/src/workflow.ts, workflows/*.yaml]
+covers: [packages/work/src/workflow.ts, packages/app/workflows/*.yaml]
 ---
 
 # Work primitive and declarative Workflow composition
 
 **Accepted architecture; `system.workflow/v1` is implemented** by
 [`@system/work`](../../packages/work/README.md); its compiler and the
-[executable configs](../../workflows/README.md) are the authority for exact
+[executable configs](../../packages/app/workflows/README.md) are the authority for exact
 v1 syntax. The examples below are conceptual sketches, **not runnable v1
 examples**. The [Brainstorm composition](brainstorm-composition.md) adds a
 third domain without a new controller. Work/Task
@@ -87,20 +87,21 @@ output that step does not declare, an accept step on a non-verify step, more
 than one accept step, and any Worker or verifier capability the **effective**
 composition does not provide.
 
-The repository's canonical files are [`workflows/develop.yaml`](../../workflows/develop.yaml) (the default for any
-change to a repository), [`workflows/hygiene.yaml`](../../workflows/hygiene.yaml),
-[`workflows/research.yaml`](../../workflows/research.yaml) and
-[`workflows/brainstorm.yaml`](../../workflows/brainstorm.yaml). They differ
+The repository's canonical files are
+[`workflows/develop.yaml`](../../packages/app/workflows/develop.yaml) (the default for any change
+to a repository), [`workflows/hygiene.yaml`](../../packages/app/workflows/hygiene.yaml),
+[`workflows/research.yaml`](../../packages/app/workflows/research.yaml) and
+[`workflows/brainstorm.yaml`](../../packages/app/workflows/brainstorm.yaml). They differ
 only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and routes its two independent proposals to different providers through
 role capabilities (`brainstorm.idea-a`, `brainstorm.idea-b`) that the profile
 gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 [Ability](../../GLOSSARY.md) not a [Role](../../GLOSSARY.md) (see
-[workflows/README.md](../../workflows/README.md)). Since the B3 evaluation (RES-0008,
+[workflows/README.md](../../packages/app/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;
 the one-shared-prompt variant and other non-canonical Workflows (such as `review-replay.yaml`) are kept in
-[workflows/experiments/](../../workflows/experiments/README.md).
+[workflows/experiments/](../../packages/app/workflows/experiments/README.md).
 The `implement` instructions of `develop.yaml` and `hygiene.yaml` also tell the Worker to run the
 repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
 finishing, only when the repository has `tools/docs.py`, so Workflows stay generic.

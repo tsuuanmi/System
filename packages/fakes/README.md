@@ -2,7 +2,7 @@
 
 The `fakes` row: a scripted Worker (`fake-worker`) and verifier
 (`fake-verifier`) for offline tests. It is **not in** the
-[System bundle](../bundle/README.md); a test inserts it through its profile patch (`withFakes` in `test-support/fakes.ts`):
+[System bundle](../bundle/README.md); a test inserts it through its profile patch (`withFakes` in `packages/test-support/fakes.ts`):
 
 ```yaml
 - insert:

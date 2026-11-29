@@ -11,9 +11,9 @@ const fromDsh = createRequire(fromRoot.resolve('@deepseek-ai/dsh/package.json'))
 const presetPkgPath = fromDsh.resolve('@deepseek-ai/dsh-agent-preset/package.json')
 const presetDir = path.dirname(presetPkgPath)
 const srcSkillDir = path.join(presetDir, 'skills', 'dsh-doc')
-const dstSkillDir = path.join(repoRoot, '.claude', 'skills', 'dsh-doc')
+const dstSkillDir = path.join(repoRoot, '.agents', 'skills', 'dsh-doc')
 const refreshHint =
-  'Refresh the copy from node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/ to .claude/skills/dsh-doc/ (keeping NOTICE).'
+  'Refresh the copy from node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/ to .agents/skills/dsh-doc/ (keeping NOTICE).'
 
 function listFiles(dir: string, prefix = ''): string[] {
   const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
@@ -44,10 +44,10 @@ test('installed @deepseek-ai/dsh-agent-preset version matches packages/bundle/pa
   )
 })
 
-test('.claude/skills/dsh-doc/ is a byte-for-byte copy of @deepseek-ai/dsh-agent-preset/skills/dsh-doc/ with NOTICE only', () => {
+test('.agents/skills/dsh-doc/ is a byte-for-byte copy of @deepseek-ai/dsh-agent-preset/skills/dsh-doc/ with NOTICE only', () => {
   assert.ok(
     existsSync(dstSkillDir),
-    `Missing .claude/skills/dsh-doc/. ${refreshHint}`,
+    `Missing .agents/skills/dsh-doc/. ${refreshHint}`,
   )
 
   const srcFiles = listFiles(srcSkillDir)
@@ -58,12 +58,12 @@ test('.claude/skills/dsh-doc/ is a byte-for-byte copy of @deepseek-ai/dsh-agent-
   assert.deepEqual(
     extra,
     [],
-    `Extra file(s) in .claude/skills/dsh-doc/: ${extra.join(', ')}. ${refreshHint}`,
+    `Extra file(s) in .agents/skills/dsh-doc/: ${extra.join(', ')}. ${refreshHint}`,
   )
 
   assert.ok(
     dstFiles.includes('NOTICE'),
-    `Missing .claude/skills/dsh-doc/NOTICE. ${refreshHint}`,
+    `Missing .agents/skills/dsh-doc/NOTICE. ${refreshHint}`,
   )
 
   for (const rel of srcFiles) {
@@ -71,7 +71,7 @@ test('.claude/skills/dsh-doc/ is a byte-for-byte copy of @deepseek-ai/dsh-agent-
     const dstPath = path.join(dstSkillDir, rel)
     assert.ok(
       existsSync(dstPath),
-      `Missing file in .claude/skills/dsh-doc/: ${rel}. ${refreshHint}`,
+      `Missing file in .agents/skills/dsh-doc/: ${rel}. ${refreshHint}`,
     )
     const srcBytes = readFileSync(srcPath)
     const dstBytes = readFileSync(dstPath)

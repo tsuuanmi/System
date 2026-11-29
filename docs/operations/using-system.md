@@ -79,7 +79,7 @@ and the steps. A change uses `develop.yaml`; a cleanup that keeps behaviour uses
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base
-commit, else beside its own code.
+commit, else from its own bundled Workflows (`packages/app/workflows`).
 
 `system approve` and `system deny` print, once the typed confirmation is accepted and the Host has recorded it, what was
 decided (`approved ship of work:… (commit 1c2e7cda5f3b)`), then follow the Work with one line per event; Ctrl-C only

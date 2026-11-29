@@ -201,7 +201,7 @@ events survive a Host restart (see Cache under [Quota](#quota)).
 
 ## Software Engineering policy and the attempt budget
 
-`develop.implement` is a role: the plan and implement steps of the code Workflows ask for it (see the [Workflows README](../../workflows/README.md)), so the Claude Code account above takes them. `repo.write` is an ability, not a role.
+`develop.implement` is a role: the plan and implement steps of the code Workflows ask for it (see the [Workflows README](../app/workflows/README.md)), so the Claude Code account above takes them. `repo.write` is an ability, not a role.
 
 A `repo.write` attempt runs every command in the foreground (PROP-0007
 decision 1): Claude Code gets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and

@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { fakeCodexHome } from '../../../test-support/accounts.ts'
-import { systemCli } from '../../../test-support/cli.ts'
-import { codexRateLimits, fakeQuotaCli, object } from '../../../test-support/quota.ts'
+import { fakeCodexHome } from '../../test-support/accounts.ts'
+import { systemCli } from '../../test-support/cli.ts'
+import { codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
 
 test('workers.list through MCP returns each account quota without a token or a model turn', async (t) => {
   const reset = Math.floor(Date.now() / 1000) + 3600
@@ -32,7 +32,7 @@ test('workers.list through MCP returns each account quota without a token or a m
 
   const client = new Client({ name: 'quota-smoke', version: '0' })
   t.after(() => client.close())
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [new URL('../../../bin/system', import.meta.url).pathname, 'mcp'], env: { ...cli.env } as Record<string, string> }))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [new URL('../bin/system', import.meta.url).pathname, 'mcp'], env: { ...cli.env } as Record<string, string> }))
   const read = async () => {
     const result = await client.callTool({ name: 'workers.list', arguments: {} })
     assert.ok(!result.isError, JSON.stringify(result))

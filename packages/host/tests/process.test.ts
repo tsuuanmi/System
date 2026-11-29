@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { fixture } from '../../../test-support/fixture.ts'
+import { fixture } from '../../test-support/fixture.ts'
 import type { Services } from '../src/operations.ts'
 import { operatorSocketPath, serveHost, socketPath } from '../src/process.ts'
 

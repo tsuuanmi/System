@@ -1,7 +1,7 @@
 /**
  * WW4: the report of tools/web-canary. The runs and the report are read through a fake `system` (SYSTEM_BIN) that serves
  * scripted records, so the arithmetic and the gate are checked without an account, a Host or a browser. Moved from
- * tests/web-canary.test.ts (web-3a), which keeps the tests that need a Host.
+ * packages/app/smoke/web-canary.test.ts (web-3a), which keeps the tests that need a Host.
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -10,7 +10,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { repo } from '../../../test-support/cli.ts'
+import { repo } from '../../test-support/cli.ts'
 
 const canary = join(repo, 'tools', 'web-canary')
 // Async, so the tests of this file run concurrently: each one spends its time waiting on the canary's many `system` spawns, not on CPU.

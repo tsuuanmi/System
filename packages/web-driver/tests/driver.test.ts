@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
-import { skipHeaded } from '../../../test-support/headed.ts'
+import { skipHeaded } from '../../test-support/headed.ts'
 import { page, release } from './shared-chrome.ts'
 import { ChatGptWebDriver, Procedures, ProviderError, shippedMap, type DriverTimeouts } from '../src/index.ts'
 import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'

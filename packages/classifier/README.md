@@ -6,7 +6,7 @@ code path routes, retries, holds or verifies on one. Only `system work report` r
 
 - **Injects:** `artifacts`, `storageDomain`, `agents`. **Provides:** `ctx.classifier` (`failures`: what `work report` reads).
   Listed after `runtime-cli` in the bundle; a profile patch turns it on with `disabled: false`.
-- **A question** is a versioned YAML file under [`classifiers/`](../../classifiers/failure-cause.yaml): instructions, labels
+- **A question** is a versioned YAML file under [`classifiers/`](classifiers/failure-cause.yaml): instructions, labels
   with descriptions (always including `unknown`), a few examples, `samples`.
 - **Asking:** the question goes `samples` times, one turn each with no tools, to an economy-tier Account of the `runtime-cli`
   row (`AgentsService.ask`), never the Account whose failure it classifies. A turn that fails records nothing, so a later
@@ -69,4 +69,4 @@ The gate says when a Classification may be used for more than the report. It is 
   `examples` (a new question version) or to the set.
 
 Tests: [vote](tests/vote.test.ts), [the core with a fake Runtime](tests/classifier.test.ts), [the schemas](tests/schemas.test.ts), [the gate](tests/eval.test.ts);
-the booted profile is [tests/classifier.test.ts](../../tests/classifier.test.ts).
+the booted profile is [tests/classifier.test.ts](../app/smoke/classifier.test.ts).

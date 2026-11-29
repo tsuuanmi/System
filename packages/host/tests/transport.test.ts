@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
-import { fixture } from '../../../test-support/fixture.ts'
+import { fixture } from '../../test-support/fixture.ts'
 import { MAX_FRAME, NotAnswering, NotRunning, PACKAGE_VERSION, VERSION, codeRoot, codeVersion, codeVersionAt, connect, serve, type Methods, type Served } from '../src/index.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-host-api-'))

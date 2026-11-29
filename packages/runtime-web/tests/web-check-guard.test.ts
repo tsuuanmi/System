@@ -1,6 +1,6 @@
 /**
  * web-3a: the `web` check (`pnpm test:web`) is for tests that start a browser, Xvfb or a Host-driven site, so each file its
- * script lists must use the shared helper test-support/headed.ts (CHROME, skipHeaded) or the marker test-support/browser-test.ts, directly or through chatgpt-support.ts,
+ * script lists must use the shared helper packages/test-support/headed.ts (CHROME, skipHeaded) or the marker packages/test-support/browser-test.ts, directly or through chatgpt-support.ts,
  * which imports it. A logic-only test belongs in the unit run (a `*.unit.test.ts` file beside it, matched by `pnpm test`):
  * it runs in seconds on every change instead of waiting for the web check.
  */
@@ -27,5 +27,5 @@ test('test:web lists files, and every one exists', () => {
 
 test('every file the web check runs uses the shared headed-browser helper; a logic-only test belongs in the unit run', () => {
   const logicOnly = webFiles().filter((file) => !usesHeadedHelper(file))
-  assert.deepEqual(logicOnly, [], 'these files in test:web start no browser: move each to <name>.unit.test.ts, which `pnpm test` runs, or use test-support/headed.ts or browser-test.ts')
+  assert.deepEqual(logicOnly, [], 'these files in test:web start no browser: move each to <name>.unit.test.ts, which `pnpm test` runs, or use packages/test-support/headed.ts or browser-test.ts')
 })

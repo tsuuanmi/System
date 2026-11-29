@@ -14,7 +14,8 @@ Intent `25a45ced0d2a`). **Measurement only: nothing is gated or held on it.**
 
 ## Format
 
-One JSON file per case in [tests/fixtures/review-evalset](../../tests/fixtures/review-evalset), named `<defect>.json`:
+One JSON file per case in
+[tools/tests/fixtures/review-evalset](../../tools/tests/fixtures/review-evalset), named `<defect>.json`:
 `defect` (the Item's ID, the defect's ID until the Host's Escaped-defect Artifact ID is added), `works` (the Work IDs),
 `commit` and `base` (the merged change and the commit it was made on, to replay on), `diff` (the change) and
 `answerKey` (one sentence naming the defect). The files are the set: they are content in the repository, the Artifact
@@ -26,9 +27,9 @@ checks that the set loads and each case has a defect ID, a diff and an answer ke
 
 | Case | File | Answer key |
 | --- | --- | --- |
-| st-1 | [st-1.json](../../tests/fixtures/review-evalset/st-1.json) | the room line that broke the `workers` check |
-| ag-2 | [ag-2.json](../../tests/fixtures/review-evalset/ag-2.json) | the missing inputs `--add-dir` |
-| finish-1 | [finish-1.json](../../tests/fixtures/review-evalset/finish-1.json) | the Worker's end without a structured result |
+| st-1 | [st-1.json](../../tools/tests/fixtures/review-evalset/st-1.json) | the room line that broke the `workers` check |
+| ag-2 | [ag-2.json](../../tools/tests/fixtures/review-evalset/ag-2.json) | the missing inputs `--add-dir` |
+| finish-1 | [finish-1.json](../../tools/tests/fixtures/review-evalset/finish-1.json) | the Worker's end without a structured result |
 
 The wording of each answer key was written from the Item lines and [RES-0016](RES-0016-orca-study-round-2.md), not from
 the Host's defect records, which this repository does not hold: the operator corrects a key that misstates its defect.

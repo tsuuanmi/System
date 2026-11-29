@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryArtifacts } from '../../../test-support/memory.ts'
+import { memoryArtifacts } from '../../test-support/memory.ts'
 import { laterPasses } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import type { Ask } from '@system/runtime-cli/contract'

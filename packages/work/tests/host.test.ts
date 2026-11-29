@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { assertConsistent, caller, fixture, seeded, unfinished, type Fixture } from '../../../test-support/fixture.ts'
+import { assertConsistent, caller, fixture, seeded, unfinished, type Fixture } from '../../test-support/fixture.ts'
 import { commitLane } from '../src/lane.ts'
 import { fold, workRecordSchema, type WorkRecord } from '../src/record.ts'
 

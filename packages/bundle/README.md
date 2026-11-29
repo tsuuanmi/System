@@ -25,12 +25,12 @@ agent loop, model adapter, sandbox, web server or telemetry row is mounted
 | `credentials` | `@deepseek-ai/dsh-credentials-local` | `credentials` | no | Worker tokens (`system credentials`, ADR-0005); may be disabled when no real Worker runs |
 | `system-app` | `@system/app` | — | yes | the CLI |
 
-The test-only `fakes` plugin (`@system/fakes`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`test-support/fakes.ts`](../../test-support/fakes.ts).
+The test-only `fakes` plugin (`@system/fakes`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).
 
 Each row is mounted because a System contract needs it; adding a row adds a
 line here, to `ROWS` in [`packages/app/src/doctor.ts`](../app/src/doctor.ts)
 when it provides a service and is on by default (`runtime-web` is off, so it is not
-there), and to `EXPECTED_ROWS` in the [smoke test](../../tests/smoke.test.ts). `classifier` is listed after `runtime-cli`, which provides the service it reads when it starts.
+there), and to `EXPECTED_ROWS` in the [smoke test](../app/smoke/smoke.test.ts). `classifier` is listed after `runtime-cli`, which provides the service it reads when it starts.
 
 Row ids are configuration identity: `runtime-cli` and `runtime-web` replaced `agents` and `web-worker` in rt-4 (ADR-0018), and a profile that still patches the old ids is refused at start ([how to move](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web)).
 
@@ -87,7 +87,7 @@ the runtime. Install scripts of DSH dependencies are denied in
 
 DSH's SQLite backend sets `journal_mode` (WAL) but not `synchronous`. The
 effective level on a booted profile's `state.sqlite` is FULL (2), the default
-of the bundled SQLite (`DEFAULT_WAL_SYNCHRONOUS=2`); `tests/work.test.ts`
+of the bundled SQLite (`DEFAULT_WAL_SYNCHRONOUS=2`); `packages/app/smoke/work.test.ts`
 reads it from that file.
 
 ## Known limitations

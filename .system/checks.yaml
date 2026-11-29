@@ -52,7 +52,7 @@ checks:
   - name: install
     run: corepack pnpm install --frozen-lockfile
     timeoutSeconds: 300
-    paths: &code [packages/**, tests/**, test-support/**, bin/**, workflows/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md, '!.system/docs-waivers']
+    paths: &code [packages/**, bin, workflows, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md, '!.system/docs-waivers']
   - name: build
     run: corepack pnpm build
     timeoutSeconds: 300
@@ -75,7 +75,7 @@ checks:
     # Item tt-1: the tools/tests/ tests that need no booted profile.
     run: corepack pnpm test:tools
     timeoutSeconds: 300
-    paths: [tools/**, tests/fixtures/**, test-support/layer-gate.ts, package.json, .system/checks.yaml, '!**/*.md']
+    paths: [tools/**, tools/tests/fixtures/**, packages/test-support/layer-gate.ts, package.json, .system/checks.yaml, '!**/*.md']
   - name: smoke
     on: [pull_request, release]
     # The booted-profile smoke tests (bin/system against throwaway DSH homes,
@@ -92,16 +92,16 @@ checks:
     # tools/tests/upgrade-rehearsal.test.ts runs it twice: this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
     run: node --test --test-timeout=850000 tools/tests/upgrade-rehearsal.test.ts
     timeoutSeconds: 900
-    paths: [bin/**, packages/host/**, packages/app/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, workflows/**, '!**/*.md']
+    paths: [bin, workflows, packages/host/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
     # the commands of the runbook's "Install and start" page (the `sh install` block: tools/install.sh), registers the fake Worker,
-    # starts the Host without systemd and runs one Work to `succeeded`; tests/install-guide.test.ts also shows a broken command fails.
+    # starts the Host without systemd and runs one Work to `succeeded`; packages/app/smoke/install-guide.test.ts also shows a broken command fails.
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
-    run: node --test --test-timeout=840000 tests/install-guide.test.ts
+    run: node --test --test-timeout=840000 packages/app/smoke/install-guide.test.ts
     timeoutSeconds: 900
-    paths: [bin/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, tests/install-guide.test.ts, .system/checks.yaml]
+    paths: [bin, packages/app/bin/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb
@@ -114,7 +114,7 @@ checks:
     # only when one of these paths differs between the two.
     run: corepack pnpm test:web
     timeoutSeconds: 600
-    paths: [packages/runtime-web/**, packages/web-driver/**, tests/chatgpt-web.test.ts, test-support/headed.ts, '!**/*.md']
+    paths: [packages/runtime-web/**, packages/web-driver/**, packages/app/smoke/chatgpt-web.test.ts, packages/test-support/headed.ts, '!**/*.md']
 
 # Item fl-6: what `system update` runs on the installed release (Item fl-5, `release.install-check`), one check per
 # user-visible surface that broke only on the install (2026-11-14/15). Each is read-only. The command runs in a
