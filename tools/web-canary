@@ -12,8 +12,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const system = process.env.SYSTEM_BIN || join(repo, 'bin', 'system')
-const workflow = join(repo, 'workflows', 'research.yaml')
+const system = process.env.SYSTEM_BIN || join(repo, 'packages', 'app', 'bin', 'system')
+const workflow = join(repo, 'packages', 'app', 'workflows', 'research.yaml')
 
 // A question with a stable answer and one page the citation verifier can read: the
 // canary measures the Website Worker, not whatever third-party page it picks. The

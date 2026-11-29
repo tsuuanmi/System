@@ -10,6 +10,7 @@ import { parse } from 'yaml'
 import { checksFileSchema } from '../src/checks.ts'
 
 const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
+const units = checks.map((check) => check.name).filter((name) => name.startsWith('unit-'))
 const running = (word: string) => checks.filter((check) => new RegExp(`pnpm (${word})\\b`).test(check.run)).map((check) => check.name)
 
 test('the install and the build each run once, in a check of their own name', () => {
@@ -20,7 +21,8 @@ test('the install and the build each run once, in a check of their own name', ()
 test('the parts run in order: install, build, then the checks that need them', () => {
   const order = checks.map((check) => check.name)
   assert.ok(order.indexOf('install') < order.indexOf('build'))
-  for (const name of ['typecheck', 'unit', 'smoke']) assert.ok(order.indexOf('build') < order.indexOf(name), name)
+  for (const name of ['typecheck', 'unit-work', 'smoke']) assert.ok(order.indexOf('build') < order.indexOf(name), name)
+  assert.ok(!order.includes('unit'), 'the one `unit` check is replaced by the generated unit-<package> checks (ADR-0021)')
 })
 
 test('lint runs after install, on TypeScript files and the config', () => {
@@ -37,13 +39,13 @@ const runsOn = (event: 'pull_request' | 'merge_group' | 'release') => checks.fil
 test('pull_request runs neither upgrade nor install-guide', () => {
   const names = runsOn('pull_request')
   assert.ok(!names.includes('upgrade') && !names.includes('install-guide'))
-  for (const name of ['secrets', 'lint', 'smoke', 'web', 'unit']) assert.ok(names.includes(name), name)
+  for (const name of ['secrets', 'lint', 'smoke', 'web', ...units]) assert.ok(names.includes(name), name)
 })
 
 test('merge_group runs neither smoke, lint, secrets nor web', () => {
   const names = runsOn('merge_group')
   for (const name of ['smoke', 'lint', 'secrets', 'web', 'upgrade', 'install-guide']) assert.ok(!names.includes(name), name)
-  for (const name of ['docs', 'statusmd', 'install', 'build', 'typecheck', 'unit']) assert.ok(names.includes(name), name)
+  for (const name of ['docs', 'statusmd', 'install', 'build', 'typecheck', ...units]) assert.ok(names.includes(name), name)
 })
 
 test('release runs every check', () => {

@@ -6,9 +6,10 @@
 // release, so it needs no change to pick up later fixes; its own code is read once, when the session starts (an update of this
 // file reaches the sessions started after it).
 import { spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { releaseEntry } from './service.mjs'
 
 /** Newline-delimited JSON messages: the line, and its parsed form when it is a JSON object. */
 const parse = (line) => { try { const value = JSON.parse(line); return value && typeof value === 'object' ? value : undefined } catch { return undefined } }
@@ -39,7 +40,7 @@ export function front({ install, args = [], env = process.env, stdin = process.s
       if (release === undefined) { stderr.write('system mcp: the install has no current release\n'); finish(1); return }
       starts = [...starts.filter((at) => Date.now() - at < 10_000), Date.now()]
       if (starts.length > 5) { stderr.write('system mcp: the server keeps exiting; giving up\n'); finish(1); return }
-      const spawned = spawn(node, [join(release, 'bin', 'system'), 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
+      const spawned = spawn(node, [releaseEntry(release, existsSync), 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
       child = spawned
       spawned.stdin.on('error', () => {})
       createInterface({ input: spawned.stdout }).on('line', (line) => {

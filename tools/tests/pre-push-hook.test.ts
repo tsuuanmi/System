@@ -1,12 +1,18 @@
-/** Item rb-2: tools/hooks/pre-push refuses a push to dev while a fast check fails, and ignores other refs. */
+/** Item ckt-4: the hook runs only the `unit-<package>` checks the push touches. Item rb-2: tools/hooks/pre-push refuses a push to dev while a fast check fails, and ignores other refs. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 
 const hook = resolve('tools/hooks/pre-push')
+const CHECKS = [
+  'checks:',
+  '  - name: unit-web-driver\n    run: echo unit-web-driver >> "$UNITLOG"\n    paths: [packages/web-driver/**, pnpm-lock.yaml]',
+  '  - name: unit-work\n    run: echo unit-work >> "$UNITLOG"\n    paths: [packages/work/**, pnpm-lock.yaml]',
+  '  - name: lint\n    run: echo lint >> "$UNITLOG"',
+].join('\n')
 let root: string
 let repo: string
 let env: NodeJS.ProcessEnv
@@ -30,7 +36,7 @@ before(() => {
   // The repository's Node, as the finder finds it under HOME's nvm layout.
   const home = join(root, 'home')
   const nodeDir = join(home, '.nvm', 'versions', 'node', 'v99.0.0', 'bin')
-  stub(nodeDir, 'node', check)
+  stub(nodeDir, 'node', `case "$1" in *pre-push-units.ts) exec "${process.execPath}" "$@";; esac\n${check}`) // the unit-check selector runs on the real Node (Item ckt-4)
   stub(nodeDir, 'corepack', check) // corepack is run beside the chosen Node, not from PATH (Item ns-2)
   const remote = join(root, 'remote.git')
   // `origin` must not be a local path (the hook skips those, Escaped defect 01d80c6a): an ssh URL, reached through a stand-in that runs the command on the bare repository.
@@ -80,4 +86,54 @@ test('no installed Node satisfying engines.node refuses the push, with the reaso
   } finally {
     writeFileSync(join(repo, 'package.json'), JSON.stringify({ engines: { node: '>=99' } }))
   }
+})
+
+// Item ckt-4: the unit checks run for the files changed between origin/dev and the pushed commit, read from .system/checks.yaml.
+const commit = (name: string, files: Record<string, string>) => {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true })
+    writeFileSync(join(repo, file), text)
+  }
+  sh(repo, 'git', ['add', '-A'])
+  sh(repo, 'git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', name])
+}
+const unitsRan = (): string[] => { try { return readFileSync(join(root, 'units.log'), 'utf8').split('\n').filter(Boolean).sort() } catch { return [] } }
+const pushUnits = (markOriginDev: boolean) => {
+  rmSync(join(root, 'units.log'), { force: true })
+  if (markOriginDev) sh(repo, 'git', ['update-ref', 'refs/remotes/origin/dev', 'HEAD~1'])
+  else sh(repo, 'git', ['update-ref', '-d', 'refs/remotes/origin/dev'])
+  const r = sh(repo, 'git', ['push', '--force', 'origin', 'HEAD:refs/heads/dev'], { ...env, UNITLOG: join(root, 'units.log') })
+  assert.equal(r.status, 0, r.stderr)
+  return unitsRan()
+}
+
+test('a push that changes only packages/web-driver/src runs unit-web-driver and not unit-work', () => {
+  commit('checks', { '.system/checks.yaml': CHECKS })
+  commit('web-driver', { 'packages/web-driver/src/a.ts': 'export {}\n' })
+  assert.deepEqual(pushUnits(true), ['unit-web-driver'])
+})
+
+test('a push that changes pnpm-lock.yaml runs every unit check', () => {
+  commit('lock', { 'pnpm-lock.yaml': 'lock\n' })
+  assert.deepEqual(pushUnits(true), ['unit-web-driver', 'unit-work'])
+})
+
+test('a push that changes only Markdown or an unrelated path runs no unit check', () => {
+  commit('docs', { 'docs/a.md': 'x\n' })
+  assert.deepEqual(pushUnits(true), [])
+})
+
+test('a push with origin/dev missing runs every unit check', () => {
+  commit('docs2', { 'docs/b.md': 'x\n' })
+  assert.deepEqual(pushUnits(false), ['unit-web-driver', 'unit-work'])
+})
+
+test('a failing unit check refuses the push, naming it', () => {
+  commit('web-driver2', { 'packages/web-driver/src/b.ts': 'export {}\n' })
+  writeFileSync(join(repo, '.system/checks.yaml'), CHECKS.replace('echo unit-web-driver >> "$UNITLOG"', 'exit 1'))
+  commit('fail', {})
+  sh(repo, 'git', ['update-ref', 'refs/remotes/origin/dev', 'HEAD~2'])
+  const r = sh(repo, 'git', ['push', '--force', 'origin', 'HEAD:refs/heads/dev'], { ...env, UNITLOG: join(root, 'units.log') })
+  assert.notEqual(r.status, 0)
+  assert.match(r.stderr, /refusing the push to dev: 'unit-web-driver' failed/)
 })

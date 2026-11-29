@@ -19,6 +19,8 @@ export interface Services {
   artifact(id: string): unknown
   readBytes(id: string): Promise<Uint8Array>
   newTask(instructions: string, repository: string | undefined, ref: string | undefined, context: string[], caller: Caller, item?: string, against?: string): Promise<{ task: string; base?: string; note?: string }>
+  /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
+  milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
   /** Store an `intent@1` Artifact. */
   newIntent(intent: { title: string; body: string; supersedes?: string; settledBy?: 'operator' }, caller: Caller): Promise<{ intent: string }>
   /** Store a `confirmation@1` Artifact. */
@@ -96,28 +98,33 @@ function watch(host: Host, p: z.infer<typeof watching>, link: Link, on: boolean)
   return { status: record.state.status, outcome: record.state.status, seq: record.events.at(-1)!.seq }
 }
 
+/** What `work.submit` and `milestone.merge` ask: the Workflow (contents and the files it uses) or a single Task by capability, and what to do with the Work. */
+interface SubmitParams { workflow?: string; uses: Record<string, string>; capabilities?: string[]; input?: string; worker?: string; force?: boolean; run: boolean; commandId?: string }
+
 export function operations(services: Services) {
+  /** Admit a Work and, unless `run` is false, start it: `work.submit`, and the integration Work of `milestone.merge`. */
+  const submit = (host: Host, p: SubmitParams, caller: Caller) => {
+    const available = services.capabilities.available()
+    const parsed = (text: string) => {
+      try {
+        return parseWorkflow(text)
+      } catch (error) {
+        if (error instanceof WorkflowError && error.message.includes('expected object, received')) throw new Error('workflow is neither the path of a readable .yaml file nor the contents of a Workflow file')
+        throw error
+      }
+    }
+    const admission: Admission = p.workflow
+      ? { spec: resolve(parsed(p.workflow), available, usedFile(p.uses, (name) => services.workflowFile(name, p.input))), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'workflow-file', fileHash: `sha256:${createHash('sha256').update(p.workflow).digest('hex')}` } }
+      : { spec: directTask(p.capabilities!, p.input !== undefined, available), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'direct-task' } }
+    return host.submit(admission, { commandId: p.commandId }).then((work) => (p.run ? started(host, work.id, (go) => host.run(work.id, { commandId: p.commandId && `${p.commandId}:run`, started: go })) : work))
+  }
   return {
     'work.submit': {
       authority: 'caller',
       summary: 'Admit a Work and run it (unless `run` is false), from the contents of a Workflow file (through MCP, `system mcp`, `workflow` may instead be a bundled Workflow\'s name (`develop`) or the path of a Workflow .yaml file on this machine, `~` expanded, and the Sub-workflows beside it are read too; the Host\'s own call takes contents only), or a single Task by capability, and return its record; with `run` false it only admits, and `work.run` starts it later. `uses` may hold the contents of the Workflow files it uses (Sub-workflows), by file name; a file not sent is read from `workflows/` at the input Task\'s base commit, else beside the Host\'s code. They are joined into the pinned spec now. With `worker`, only that Worker may take the Worker steps of the Work; it is refused when that Worker is not registered or lacks the capabilities of a step. Without `worker`, it is refused when no registered Account provides all capabilities of a Worker step. When the input Task names an Item that already has a running or held Work, or is Blocked (it comes after Items not done: `blocked by ...`), it is refused, naming the Work and its Account or what blocks it, unless `force` is true.',
       params: z.object({ workflow: z.string().min(1).optional(), uses: z.record(z.string(), z.string()).default({}), capabilities: z.array(z.string().min(1)).min(1).optional(), input: artifactId.optional(), worker: z.string().min(1).optional(), force: z.boolean().optional(), run: z.boolean().default(true), commandId }).strict()
         .refine((p) => Boolean(p.workflow) !== Boolean(p.capabilities), 'give exactly one of workflow and capabilities'),
-      handler(host, p, caller) {
-        const available = services.capabilities.available()
-        const parsed = (text: string) => {
-          try {
-            return parseWorkflow(text)
-          } catch (error) {
-            if (error instanceof WorkflowError && error.message.includes('expected object, received')) throw new Error('workflow is neither the path of a readable .yaml file nor the contents of a Workflow file')
-            throw error
-          }
-        }
-        const admission: Admission = p.workflow
-          ? { spec: resolve(parsed(p.workflow), available, usedFile(p.uses, (name) => services.workflowFile(name, p.input))), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'workflow-file', fileHash: `sha256:${createHash('sha256').update(p.workflow).digest('hex')}` } }
-          : { spec: directTask(p.capabilities, p.input !== undefined, available), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'direct-task' } }
-        return host.submit(admission, { commandId: p.commandId }).then((work) => (p.run ? started(host, work.id, (go) => host.run(work.id, { commandId: p.commandId && `${p.commandId}:run`, started: go })) : work))
-      },
+      handler: submit,
     },
     'work.run': {
       authority: 'caller',
@@ -270,11 +277,22 @@ export function operations(services: Services) {
     },
     'task.new': {
       authority: 'caller',
-      summary: 'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository\'s STATUS.md (see `status`); it is refused when the repository\'s STATUS.md cannot be read, when its `dev` has no line for the Item, and when the Item is Blocked (it comes after Items not done: `(after: id, id)` in its line; the refusal says "blocked by ...") unless `force` is true. When the Item\'s line has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task\'s `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result\'s `note` says so. An explicit `origin/...` ref or a commit is not checked.',
+      summary: 'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository\'s STATUS.md (see `status`); it is refused when the repository\'s STATUS.md cannot be read, when its `dev` has no line for the Item, and when the Item is Blocked (it comes after Items not done: `(after: id, id)` in its line; the refusal says "blocked by ...") unless `force` is true. When the Item\'s line has `(branch: m/<name>)`, the Task records that milestone branch and its base is the tip of `origin/<branch>`, created from `origin/dev` when the origin has none (a branch name other than `m/<name>` is refused); its Work merges into that branch. When the Item\'s line has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task\'s `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result\'s `note` says so. An explicit `origin/...` ref or a commit is not checked.',
       params: z.object({ instructions: z.string().min(1), repository: z.string().min(1).optional(), ref: z.string().min(1).optional(), context: z.array(artifactId).default([]), item: z.string().regex(ITEM_ID).optional(), against: z.string().min(1).optional(), force: z.boolean().optional(), commandId }).strict(),
       async handler(host, p, caller) {
         await host.gate.checkTask(p.item, p.repository, p.force)
         return services.newTask(p.instructions, p.repository, p.repository ? p.ref ?? 'HEAD' : undefined, p.context, caller, p.item, p.repository ? p.against : undefined)
+      },
+    },
+    'milestone.merge': {
+      authority: 'caller',
+      summary: 'Submit the integration Work of milestone branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`\'s is and omitted means the bundled `integrate`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work\'s record. Refused when the branch is not `m/<name>` or `origin` has none.',
+      params: z.object({ repository: z.string().min(1), branch: z.string().min(1), workflow: z.string().min(1).optional(), uses: z.record(z.string(), z.string()).default({}), worker: z.string().min(1).optional(), run: z.boolean().default(true), commandId }).strict(),
+      async handler(host, p, caller) {
+        if (!p.workflow) throw new Error('milestone.merge needs the contents of the integration Workflow (`integrate`); `system mcp` and the CLI send the bundled one')
+        const made = await services.milestoneTask(p.repository, p.branch, caller)
+        const work = await submit(host, { workflow: p.workflow, uses: p.uses, input: made.task, worker: p.worker, run: p.run, commandId: p.commandId }, caller)
+        return { items: made.items, work }
       },
     },
     'intent.new': {

@@ -2,6 +2,7 @@
 // A stand-in for `claude -p` and `codex exec` in tests. Behavior comes from
 // markers in the prompt's instructions:
 //   FAKE:edit     write NOTE.md in the working directory
+//   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --squash` on it in the working directory, as the integrate Workflow's Worker is told to)
 //   FAKE:append   with FAKE:edit, add to NOTE.md instead of replacing it, so an attempt on an earlier change is a change again
 //   FAKE:outputs  write every listed output file
 //   FAKE:satisfied  write the optional output listed (the one named `satisfied`) with the line `t/ok.test.mjs "holds"`, and change nothing
@@ -31,7 +32,7 @@
 //   (agy: told by `--mode`; prints the init and result events of `--output-format stream-json`, and FAKE:fail prints an ERROR result)
 //   FAKE:refresh  (codex) rewrite $CODEX_HOME/auth.json, as a token refresh does
 // The model given with --model / -m is written into ENV.json and reported as served.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -129,6 +130,8 @@ if (agy && has('brain')) {
   brain = { before, realHome: realpathSync(process.env.HOME), real: realpathSync(file), content: readFileSync(file, 'utf8'), token: readFileSync(join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8') }
 }
 if (has('env')) writeFileSync(join(cwd, 'ENV.json'), JSON.stringify({ ...(brain ? { brain } : {}), keys: Object.keys(process.env).sort(), home: process.env.HOME, path: process.env.PATH, codexHome: process.env.CODEX_HOME, dbus: process.env.DBUS_SESSION_BUS_ADDRESS, codexHomeFiles: process.env.CODEX_HOME ? readdirSync(process.env.CODEX_HOME) : [], ...(homeFilesBefore ? { homeFilesBefore } : {}), model }))
+const merged = /Merge `(origin\/m\/[a-z0-9-]+)` into this tree/.exec(prompt)?.[1]
+if (merged) try { execFileSync('git', ['merge', '--squash', merged], { cwd, stdio: 'pipe' }) } catch { /* conflicts stay in the tree, as a Worker would find them */ }
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
 /** An output naming who wrote it and quoting each input file, so a test can see what a step read. */
 function signed(slot) {

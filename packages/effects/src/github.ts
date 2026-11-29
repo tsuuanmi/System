@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit } from '@system/git'
-import { gatedFiles, gatesOf, GIT_TREE_KIND, pin, type EffectPort } from '@system/work/contract'
+import { disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, MILESTONE_BRANCH, pin, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -172,6 +172,9 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     return read.envelope.content as GitTreeContent
   }
 
+  /** ckt-7: the branch an intent publishes against: its `base` param (a milestone branch) or the configured base. */
+  const baseOf = (params: EffectIntent['params']): string => (typeof params.base === 'string' ? params.base : config.base)
+
   async function target(intent: EffectIntent) {
     const tree = treeOf(intent.subject)
     const url = (await git(tree.repository, ['remote', 'get-url', config.remote])).trim()
@@ -181,7 +184,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const env: Record<string, string> = token && url.startsWith('https://')
       ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` }
       : {}
-    return { tree, url, slug, token, env, branch: branchOf(intent.workId) }
+    return { tree, url, slug, token, env, branch: branchOf(intent.workId), base: baseOf(intent.params) }
   }
 
   /** fl-8: the build or cache files the change adds to its base (its parent, else the merge base with the remote-tracking base branch). */
@@ -190,7 +193,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     let base = t.tree.parent
     if (!base) {
       // No network: the remote-tracking ref this repository already holds.
-      base = (await git(repository, ['merge-base', `refs/remotes/${config.remote}/${config.base}`, t.tree.commit]).catch(() => '')).trim()
+      base = (await git(repository, ['merge-base', `refs/remotes/${config.remote}/${t.base}`, t.tree.commit]).catch(() => '')).trim()
     }
     const against = base || (await git(repository, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
     const added = (await git(repository, ['diff', '--no-renames', '--name-only', '-z', '--diff-filter=A', against, t.tree.commit])).split('\0').filter(Boolean)
@@ -228,12 +231,12 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   /** The open pull request for the branch that targets the configured base. */
   const openPull = async (t: Awaited<ReturnType<typeof target>>): Promise<Pull | undefined> =>
-    (await pullsOf(t)).find((p) => p.base?.ref === config.base)
+    (await pullsOf(t)).find((p) => p.base?.ref === t.base)
 
   /** The base's tip on the remote, fetched so it can be merged with; '' when the base does not exist. */
   async function baseTip(t: Awaited<ReturnType<typeof target>>): Promise<string> {
-    const tip = (await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${config.base}`], t.env)).trim().split(/\s+/)[0] ?? ''
-    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, `refs/heads/${config.base}`], t.env)
+    const tip = (await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).trim().split(/\s+/)[0] ?? ''
+    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, `refs/heads/${t.base}`], t.env)
     return tip
   }
 
@@ -246,7 +249,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const ref = `refs/heads/${t.branch}`
     const gone = async () => !(await remoteCommit(t))
     try {
-      if (!t.branch.startsWith('system/') || t.branch === `system/${config.base}`) throw new Error(`${t.branch} is not a System work branch`)
+      if (!t.branch.startsWith('system/') || t.branch === `system/${t.base}`) throw new Error(`${t.branch} is not a System work branch`)
       if (await gone()) return { branchDeleted: 'true' }
       await git(t.tree.repository, ['push', '--quiet', t.url, '--delete', ref], t.env)
       return { branchDeleted: 'true' }
@@ -272,8 +275,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const merge = intent.params.merge === true
     pull ??= await api<Pull>(t, 'POST', `/repos/${t.slug}/pulls`, {
       title: `System ${t.branch.slice('system/'.length, 'system/'.length + 8)}: ${t.tree.commit.slice(0, 12)}`,
-      head: t.branch, base: config.base, draft: !merge,
-      body: [`Opened by System for Work \`${intent.workId}\`.`, '', `- commit: \`${t.tree.commit}\``, `- operation: \`${intent.operationId}\``, '', ...changedTestsSection(intent), merge ? `System merges this change into ${config.base} through its merge queue once the checks have passed on the merge with ${config.base}.` : 'System does not merge this pull request; review and merge by hand.'].join('\n'),
+      head: t.branch, base: t.base, draft: !merge,
+      body: [`Opened by System for Work \`${intent.workId}\`.`, '', `- commit: \`${t.tree.commit}\``, `- operation: \`${intent.operationId}\``, '', ...changedTestsSection(intent), merge ? `System merges this change into ${t.base} through its merge queue once the checks have passed on the merge with ${t.base}.` : 'System does not merge this pull request; review and merge by hand.'].join('\n'),
     })
     if (ready && pull.draft) {
       await api(t, 'POST', '/graphql', {
@@ -321,16 +324,35 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       if ((commits[2] ?? commits[0]) !== change) return []
       return gatedPaths(t, tip, change, content.parent).catch(() => [])
     }
+    /** ckt-6: the checks that select the Work's files when none selects both them and a file the target changed since the Work's base (pinned checks read from the intent's criteria); else undefined. */
+    const disjoint = async (tip: string): Promise<string[] | undefined> => {
+      if (!intent.required?.length) return undefined
+      const base = (await git(t.tree.repository, ['merge-base', tip, change]).catch(() => '')).trim()
+      if (!base) return undefined
+      const files = (a: string, b: string) => git(t.tree.repository, ['diff', '--name-only', '--no-renames', '-z', `${a}..${b}`]).then((out) => out.split('\0').filter(Boolean))
+      const [work, target] = [await files(base, change), await files(base, tip)]
+      const names = new Set<string>()
+      for (const { criteria } of intent.required) {
+        const read = artifacts.get(criteria)
+        const checks = read.state === 'stored' && read.envelope.kind === 'checks' ? (read.envelope.content as { checks?: { name: string; paths?: string[]; on?: ('pull_request' | 'merge_group' | 'release')[] }[] }).checks : undefined
+        if (!Array.isArray(checks)) return undefined
+        const found = disjointChecks(checks, work, target)
+        if (!found) return undefined
+        for (const name of found) names.add(name)
+      }
+      return [...names]
+    }
     const named = (ids: string[]): Record<string, string> => (ids.length ? { verdicts: ids.join(',') } : {})
     for (let round = 0; round < MERGE_ROUNDS; round++) {
       const tip = await baseTip(t)
-      if (!tip) return failed(`${config.base} does not exist on ${config.remote}`)
-      if (await holds(t, change, tip)) return { state: 'applied', reason: `${config.base} already holds ${change}`, detail: { repository: t.slug, branch: t.branch, commit: change, merged: 'true', mergeCommit: tip, ...(await deleteBranch(t)) } }
+      if (!tip) return failed(`${t.base} does not exist on ${config.remote}`)
+      if (await holds(t, change, tip)) return { state: 'applied', reason: `${t.base} already holds ${change}`, detail: { repository: t.slug, branch: t.branch, commit: change, merged: 'true', mergeCommit: tip, ...(await deleteBranch(t)) } }
       let commit = change
       let checkedOn: string | undefined
       let approvedMerge = false
       let verdicts: string[] = []
       let mergeSubject: string | undefined
+      let skippedChecks: string[] | undefined
       // The merge commit an operator approved is pushed as it is while the base is still the tip it was made on; any other is checked.
       const approved = intent.approvedMerge ? approvedOn(intent.approvedMerge, tip) : undefined
       if (!(await holds(t, tip, change))) {
@@ -339,23 +361,27 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
           approvedMerge = true
         } else {
           const merged = await mergeTree(t.tree.repository, tip, change)
-          if ('conflicts' in merged) return rejected('conflict', tip, `merge conflict with ${config.base} at ${tip.slice(0, 12)}: ${merged.conflicts.join(', ')}`)
-          commit = (await git(t.tree.repository, ['commit-tree', merged.tree, '-p', tip, '-p', change, '-m', `Merge ${t.branch} into ${config.base}`])).trim()
+          if ('conflicts' in merged) return rejected('conflict', tip, `merge conflict with ${t.base} at ${tip.slice(0, 12)}: ${merged.conflicts.join(', ')}`)
+          commit = (await git(t.tree.repository, ['commit-tree', merged.tree, '-p', tip, '-p', change, '-m', `Merge ${t.branch} into ${t.base}`])).trim()
           await pin(t.tree.repository, commit)
           const subject = mergeSubject = (await artifacts.put({
             ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: merged.tree, parent: tip }, subject: { type: 'git-commit', ref: commit },
             classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
           })).id
-          if (!deps.check) return failed('the merge queue has no checks to run on the merge')
-          const checked = await deps.check(subject, intent)
-          verdicts = checked.verdicts ?? []
-          const why = `checks on the merge with ${config.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
-          if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
-          if (checked.verdict !== 'pass') {
-            const refused = await rejected('merge-check', tip, why)
-            return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
+          const skipped = await disjoint(tip).catch(() => undefined)
+          if (skipped) skippedChecks = skipped
+          else {
+            if (!deps.check) return failed('the merge queue has no checks to run on the merge')
+            const checked = await deps.check(subject, intent)
+            verdicts = checked.verdicts ?? []
+            const why = `checks on the merge with ${t.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
+            if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
+            if (checked.verdict !== 'pass') {
+              const refused = await rejected('merge-check', tip, why)
+              return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
+            }
+            checkedOn = tip
           }
-          checkedOn = tip
         }
       } else if (approved === change) approvedMerge = true
       // Item gate-1: a change touching a gate path (the base's list, never the change's own) waits for the Operator's Approval of the commit that would go in.
@@ -376,18 +402,18 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       const { pull } = await publishBranch(t, intent, commit, open, true)
       open = pull
       try {
-        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${config.base}`, `--force-with-lease=refs/heads/${config.base}:${tip}`], t.env)
+        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${t.base}`, `--force-with-lease=refs/heads/${t.base}:${tip}`], t.env)
       } catch (error) {
         // The lease failed only if the base moved: merge again with the new tip.
-        if ((await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${config.base}`], t.env)).startsWith(tip)) throw error
+        if ((await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).startsWith(tip)) throw error
         continue
       }
       return {
-        state: 'applied', reason: `merged ${change} into ${config.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${approvedMerge ? ', approved by the operator' : ''}`,
+        state: 'applied', reason: `merged ${change} into ${t.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${skippedChecks ? `, re-check skipped: disjoint (${skippedChecks.join(', ')})` : ''}${approvedMerge ? ', approved by the operator' : ''}`,
         detail: { ...detail(t, pull, false, commit), ...(await deleteBranch(t)), ...(checkedOn ? { checkedOn } : {}), ...named(verdicts) },
       }
     }
-    return failed(`${config.base} kept moving during ${MERGE_ROUNDS} merges; run the step again`)
+    return failed(`${t.base} kept moving during ${MERGE_ROUNDS} merges; run the step again`)
   }
 
   const detail = (t: Awaited<ReturnType<typeof target>>, pull: Pull, draft: boolean, merge?: string): Record<string, string> => ({
@@ -401,10 +427,12 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     capabilities: ['git.publish'],
     accepts: [GIT_TREE_KIND.kind],
     validate(_capability, params) {
-      for (const key of Object.keys(params)) if (key !== 'ready' && key !== 'merge') throw new Error(`unknown parameter ${key}; git.publish takes only ready and merge`)
+      for (const key of Object.keys(params)) if (key !== 'ready' && key !== 'merge' && key !== 'base') throw new Error(`unknown parameter ${key}; git.publish takes only ready, merge and base`)
       if ('ready' in params && typeof params.ready !== 'boolean') throw new Error('ready must be true or false')
       if ('merge' in params && typeof params.merge !== 'boolean') throw new Error('merge must be true or false')
+      if ('base' in params && (typeof params.base !== 'string' || !MILESTONE_BRANCH.test(params.base))) throw new Error('base must be m/<name>, a milestone branch (ckt-7)')
       if (params.merge === true && params.ready === true) throw new Error('merge and ready cannot be combined; a merged pull request is already ready')
+      // A milestone branch is merged into on the same allowlist entry as the configured base: the branch is cut from it.
       if (params.merge === true && !config.mergeInto.includes(config.base)) {
         throw new Error(`merge: true is refused: base ${config.base} is not in mergeInto [${config.mergeInto.join(', ')}], the branches System may merge into`)
       }
@@ -419,12 +447,12 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       }
       // ADR-0008 decision 2: a pull request for the branch aimed elsewhere is never merged or retargeted.
       const open = await pullsOf(t)
-      let pull = open.find((p) => p.base?.ref === config.base)
-      const elsewhere = open.find((p) => p.base?.ref !== config.base)
+      let pull = open.find((p) => p.base?.ref === t.base)
+      const elsewhere = open.find((p) => p.base?.ref !== t.base)
       if (!pull && elsewhere) {
-        return { state: 'failed', reason: `pull request #${elsewhere.number} for ${t.branch} targets ${elsewhere.base?.ref ?? 'an unknown base'}, not ${config.base}; resolve it by hand`, detail: detail(t, elsewhere, elsewhere.draft) }
+        return { state: 'failed', reason: `pull request #${elsewhere.number} for ${t.branch} targets ${elsewhere.base?.ref ?? 'an unknown base'}, not ${t.base}; resolve it by hand`, detail: detail(t, elsewhere, elsewhere.draft) }
       }
-      if (merge) return inQueue(`${t.url}#${config.base}`, () => mergeIn(t, intent, pull))
+      if (merge) return inQueue(`${t.url}#${t.base}`, () => mergeIn(t, intent, pull))
       const published = await publishBranch(t, intent, t.tree.commit, pull, intent.params.ready === true)
       const draft = published.draft
       pull = published.pull
@@ -438,8 +466,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
         t = await target(intent)
         if (merge) {
           const tip = await baseTip(t)
-          if (tip && await holds(t, t.tree.commit, tip)) return { state: 'applied', reason: `${config.base} holds ${t.tree.commit}`, detail: { repository: t.slug, branch: t.branch, commit: t.tree.commit, merged: 'true', mergeCommit: tip, ...(await deleteBranch(t)) } }
-          return { state: 'absent', reason: `${config.base} does not hold ${t.tree.commit}` }
+          if (tip && await holds(t, t.tree.commit, tip)) return { state: 'applied', reason: `${t.base} holds ${t.tree.commit}`, detail: { repository: t.slug, branch: t.branch, commit: t.tree.commit, merged: 'true', mergeCommit: tip, ...(await deleteBranch(t)) } }
+          return { state: 'absent', reason: `${t.base} does not hold ${t.tree.commit}` }
         }
         current = await remoteCommit(t)
       } catch (error) {

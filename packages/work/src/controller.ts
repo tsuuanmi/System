@@ -283,11 +283,12 @@ export class WorkController {
       }
       if (!this.specs.exists(criteria[s.id]!)) throw new WorkError(`step ${s.id}: ${verifier.ref} returned criteria ${criteria[s.id]} that is not stored`)
     }
+    const branch = admission.input ? this.specs.taskOf(admission.input)?.task.branch : undefined
     for (const s of admission.spec.steps.filter(isEffectStep)) {
       const provider = this.capabilities.routeEffect(s.effect.capability).selected
       if (!provider) throw new WorkError(`no enabled provider offers ${s.effect.capability}`)
       try {
-        provider.validate(s.effect.capability, { ...s.effect.params })
+        provider.validate(s.effect.capability, withBranch(s.effect.capability, s.effect.params, branch))
       } catch (error) {
         throw new WorkError(`step ${s.id}: ${provider.ref} refuses its params: ${(error as Error).message}`)
       }
@@ -950,7 +951,7 @@ export class WorkController {
   /** Outside the lane: ask the verifier, touching no Work state. */
   private async executeVerifier({ workId, attemptId, step: s, verifier, subject, criteria, inputs, earlier, pin }: VerifierAttempt): Promise<VerifyResult> {
     // A changed pin refuses the step with `error` (the merge check holds instead, for an Approval).
-    const asked = await askVerifier(this.specs, { verifier, pin, onPinMismatch: 'error', request: { workId, attemptId, stepId: s.id, capability: s.verify.capability, subject, criteria, ...(Object.keys(inputs).length ? { inputs } : {}), ...(earlier.length ? { earlier } : {}) } })
+    const asked = await askVerifier(this.specs, { verifier, pin, onPinMismatch: 'error', request: { workId, attemptId, stepId: s.id, capability: s.verify.capability, subject, criteria, ...(s.verify.event ? { event: s.verify.event } : {}), ...(Object.keys(inputs).length ? { inputs } : {}), ...(earlier.length ? { earlier } : {}) } })
     return 'refusal' in asked ? refusedResult(asked.refusal, subject, criteria) : asked.result
   }
 
@@ -999,9 +1000,11 @@ export class WorkController {
     const kind = this.specs.kindOf(subject)
     if (!kind || !provider.accepts.includes(kind)) return { record: await this.finish(record, 'failed', `${provider.ref} publishes ${provider.accepts.join(', ')}, not ${kind ?? 'a missing Artifact'}`) }
     const changedTests = record.state.changedTests?.[subject]
+    const first = record.events[0]
+    const read = first?.type === 'admitted' && first.input ? this.specs.taskOf(first.input) : undefined
     const intent: EffectIntent = {
       operationId: `op:${createHash('sha256').update(`${record.id}\n${s.id}\n${subject}`).digest('hex')}`,
-      workId: record.id, stepId: s.id, capability: s.effect.capability, subject, params: { ...s.effect.params }, required: this.requiredOf(record, s),
+      workId: record.id, stepId: s.id, capability: s.effect.capability, subject, params: withBranch(s.effect.capability, s.effect.params, read?.task.branch), required: this.requiredOf(record, s),
       ...(changedTests ? { changedTests } : {}),
     }
     const why = provider.approval(intent)
@@ -1065,4 +1068,9 @@ function refsOf(s: Step): string[] {
 
 function pick(outputs: Record<string, string>, slots: readonly string[]): Record<string, string> {
   return Object.fromEntries(slots.map((slot) => [slot, outputs[slot]!]))
+}
+
+/** ckt-7: the params of an effect step. When the Task names a milestone branch, `git.publish` publishes against it (`base`); that is the only capability this names, and a step's own `base` is kept. */
+function withBranch(capability: string, params: Readonly<Record<string, string | number | boolean>> | undefined, branch: string | undefined): Record<string, string | number | boolean> {
+  return capability === 'git.publish' && branch && !(params && 'base' in params) ? { ...params, base: branch } : { ...params }
 }

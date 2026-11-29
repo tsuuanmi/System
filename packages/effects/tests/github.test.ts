@@ -187,7 +187,7 @@ test('ready: true needs approval, then marks the draft ready; other parameters a
   const outcome = await publisher.apply(i)
   assert.equal(outcome.detail.draft, 'false')
   assert.equal(pulls[0]!.draft, false)
-  assert.throws(() => publisher.validate('git.publish', { base: 'dev' }), /unknown parameter base/)
+  assert.throws(() => publisher.validate('git.publish', { branch: 'dev' }), /unknown parameter branch/)
   assert.throws(() => publisher.validate('git.publish', { ready: 'yes' }), /ready must be true or false/)
   assert.doesNotThrow(() => publisher.validate('git.publish', { ready: false }))
 })
@@ -803,4 +803,93 @@ test('waivers: two changes editing the same line differently keep both versions,
   const text = w.waivers(w.tip())
   assert.ok(text.includes('- one\n') && text.includes('- two\n'))
   assert.ok(!text.includes('<<<<<<<'))
+})
+
+// ckt-6: the merge re-check is skipped when no check of the pinned checks file selects both a file the Work changed and a file the target changed.
+const CHECKS_KIND_SPEC = { kind: 'checks', schemaVersion: 1, content: { safeParse: (v: unknown) => ({ success: true, data: v }) } } as unknown as Parameters<typeof memoryArtifacts>[0]
+
+/** A change under `change`, then main moved by a commit under `target`; the intent requires the pinned checks `unit-web-driver`, `unit-classifier`, `unit-work` (each limited to its package) and `docs` (no `paths`, only `pull_request`). */
+async function movedTarget(change: string, target: string) {
+  const artifacts = memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }, CHECKS_KIND_SPEC).artifacts
+  const w = setup()
+  w.run('reset', '--quiet', '--hard', 'origin/main')
+  mkdirSync(join(w.work, dirname(change)), { recursive: true })
+  writeFileSync(join(w.work, change), 'x\n')
+  w.run('add', '.')
+  w.run('commit', '--quiet', '-m', 'work')
+  const subject = await subjectOf(artifacts, w.work)
+  const head = w.run('rev-parse', 'HEAD')
+  w.run('reset', '--quiet', '--hard', 'origin/main')
+  mkdirSync(join(w.work, dirname(target)), { recursive: true })
+  writeFileSync(join(w.work, target), 'y\n')
+  w.run('add', '.')
+  w.run('commit', '--quiet', '-m', 'target moves')
+  w.run('push', '--quiet', 'origin', 'HEAD:main')
+  w.run('checkout', '--quiet', '--detach', head)
+  const criteria = (await artifacts.put({
+    kind: 'checks', schemaVersion: 1, classification: 'local-private', producer: { type: 'system', ref: 't' },
+    content: { name: 'repo-checks-v2', source: { repository: w.work, commit: head, path: '.system/checks.yaml' }, checks: [
+      { name: 'unit-web-driver', run: 'true', timeoutSeconds: 60, paths: ['packages/web-driver/**', 'packages/work/**'] },
+      { name: 'unit-classifier', run: 'true', timeoutSeconds: 60, paths: ['packages/classifier/**'] },
+      { name: 'unit-work', run: 'true', timeoutSeconds: 60, paths: ['packages/work/**'] },
+      { name: 'docs', run: 'true', timeoutSeconds: 60, on: ['pull_request'] },
+    ] },
+  })).id
+  return { ...w, artifacts, subject, required: [{ capability: 'unit', criteria, verifier: { ref: 'v', version: '1' } }] }
+}
+
+test('ckt-6: a Work changing packages/web-driver while the target changed only packages/classifier merges with no re-check', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const done = await publisher.apply({ ...intent(m.subject, merging), required: m.required })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.deepEqual(checked, [])
+  assert.match(done.reason, /re-check skipped: disjoint \(unit-web-driver\)/)
+  assert.equal(parents(m.bare, m.remoteRef('main')).length, 2, 'main is the merge commit')
+})
+
+test('ckt-6: a Work changing packages/web-driver while the target changed packages/work re-checks', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/work/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const done = await publisher.apply({ ...intent(m.subject, merging), required: m.required })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.equal(checked.length, 1)
+  assert.doesNotMatch(done.reason, /re-check skipped/)
+})
+
+test('ckt-6: a conflict is still refused, and criteria that are not a checks file re-check', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const other = await publisher.apply({ ...intent(m.subject, merging), required: [{ capability: 'unit', criteria: m.subject, verifier: { ref: 'v', version: '1' } }] })
+  assert.equal(other.state, 'applied', other.reason)
+  assert.equal(checked.length, 1)
+})
+
+test('ckt-7: params.base m/<name> merges into that branch and leaves the configured base alone; any other base is refused', async () => {
+  fresh()
+  const artifacts = store()
+  const open = githubPublisher(artifacts, { token: async () => undefined }, mergeConfig())
+  assert.doesNotThrow(() => open.validate('git.publish', { merge: true, base: 'm/demo' }))
+  for (const bad of ['main', 'dev', 'm/', 'm/a/b', 'x/y', 7]) assert.throws(() => open.validate('git.publish', { merge: true, base: bad }), /base must be m\/<name>/, String(bad))
+  // A profile that does not let System merge into its base lets it into no milestone branch either.
+  assert.throws(() => githubPublisher(artifacts, { token: async () => undefined }, config()).validate('git.publish', { merge: true, base: 'm/demo' }), /not in mergeInto/)
+
+  const { work, bare, remoteRef, run } = setup()
+  run('push', '--quiet', 'origin', 'origin/main:refs/heads/m/demo')
+  const { publisher } = queue(artifacts)
+  const main = remoteRef('main')
+  const outcome = await publisher.apply(intent(await subjectOf(artifacts, work), { merge: true, base: 'm/demo' }))
+  const commit = (await snapshot(work)).commit
+  assert.equal(outcome.state, 'applied', outcome.reason)
+  assert.match(outcome.reason, /into m\/demo/)
+  assert.equal(remoteRef('m/demo'), commit)
+  assert.equal(remoteRef('main'), main, 'the configured base did not move')
+  assert.equal(pulls[0]!.base, 'm/demo')
+  assert.equal(outcome.detail.merged, 'true')
+  const again = await publisher.reconcile(intent(await subjectOf(artifacts, work), { merge: true, base: 'm/demo' }))
+  assert.equal(again.state, 'applied')
+  void bare
 })

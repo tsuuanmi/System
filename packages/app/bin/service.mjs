@@ -96,6 +96,21 @@ export function installEntry(repo, exists) {
 }
 
 /**
+ * The entry of the release directory `release` (lay-3): its `packages/app/bin/system`, else the `bin/system` of a release from before
+ * the layout change. The one function that runs a release by path; `exists` is the file test.
+ */
+export function releaseEntry(release, exists) {
+  const entry = join(release, 'packages', 'app', 'bin', 'system')
+  return exists(entry) ? entry : join(release, 'bin', 'system')
+}
+
+/** The Workflow file `name` of a release (lay-3): `packages/app/workflows/<name>`, else the root `workflows/<name>` of an older one. */
+export function releaseWorkflow(release, name, exists) {
+  const file = join(release, 'packages', 'app', 'workflows', name)
+  return exists(file) ? file : join(release, 'workflows', name)
+}
+
+/**
  * The text of `<install>/bin/system` (lay-2): runs `current/packages/app/bin/system`, else `current/bin/system` (a rollback to a release
  * before the layout change), with the same arguments and exit status; a signal it gets goes to that child.
  */

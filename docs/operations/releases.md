@@ -20,9 +20,10 @@ Part of the [runbook](runbook.md).
   `corepack pnpm build` there;
 - when the Host's systemd user unit exists, it runs the new release's own
   composition with the overlays read from the unit `system init` wrote
-  (`node <release>/bin/system --patch <overlay> --dump-config`); when that
+  (`node <release>/packages/app/bin/system --patch <overlay> --dump-config`, else the
+  root `bin/system` of a release before the layout change); when that
   exits non-zero, it prints its output, leaves `current` where it was and exits 1;
-- it checks that commit by a Work, `workflows/code-checks.yaml` on a task whose
+- it checks that commit by a Work, `packages/app/workflows/code-checks.yaml` on a task whose
   base is the commit, and prints the Work ID: the evidence, bound to the exact
   commit. Both the release check and the `afterInstall` check below are judged
   by the Work's recorded terminal state (`succeeded` passes; `failed`,
@@ -80,10 +81,11 @@ gh pr create --base main --head release/<commit> --body-file report.md
 takes more Works, and writes the release report to stdout as Markdown, from records: the Items and Works merged in
 `main..<commit>` with each Work's Account and cost (as `work report` gives them), the Escaped defects recorded for
 those Items, the docs waivers of the range (the lines of `.system/docs-waivers` the range adds), the paths of the
-range under `packages/verifiers/src`, `packages/effects/src` and `workflows/*.yaml`, and "How to revert" with the
+range under `packages/verifiers/src`, `packages/effects/src` and
+`packages/app/workflows/*.yaml`, and "How to revert" with the
 commit `~/.system/current` runs. It never merges and never opens the pull request: the caller does, then the
 operator merges it, then `system update`. `system release approve <commit>` is the Operator's approval of a commit.
-A release that touches `packages/verifiers/src`, `packages/effects/src` or `workflows/*.yaml` is the
+A release that touches `packages/verifiers/src`, `packages/effects/src` or `packages/app/workflows/*.yaml` is the
 Operator's own, not delegated ([PLAN.md](../../PLAN.md), "Release delegated"), unless the Operator approved its commit;
 `system work report` lists a caller's release that did (`releaseViolations`).
 The docs CI's `impact` check fails when the release changes a path a doc `covers:` without changing

@@ -63,7 +63,7 @@ section of the runbook; it is this one, on this page.
 
 The socket accepts connections but a call got no answer in 10 seconds. A call
 that changes something (every write: `submit`, `run`, `retry`, `cancel`,
-`approve`, `task new`, `intent new`, `claim`, ...) carries a fresh
+`approve`, `task new`, `milestone merge`, `intent new`, `claim`, ...) carries a fresh
 `commandId` and is sent once more with the same one, so the Host does it once:
 look at `system work list` before sending it again yourself.
 

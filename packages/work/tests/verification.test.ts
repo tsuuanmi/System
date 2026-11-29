@@ -110,3 +110,15 @@ test('flaky: one definition for the controller re-run, the verifier re-run and t
   assert.equal(firstRunOf(events.slice(0, 1), 's'), undefined)
   assert.deepEqual([...flakyFirstRuns(events)], [first.verdictId])
 })
+
+test('ckt-6: disjointChecks names the checks of the Work when none selects a file of both sides, and is undefined when one does', async () => {
+  const { disjointChecks } = await import('../src/verification.ts')
+  const checks = [
+    { name: 'unit-web-driver', paths: ['packages/web-driver/**'] },
+    { name: 'unit-classifier', paths: ['packages/classifier/**'] },
+    { name: 'docs', on: ['pull_request' as const] },
+  ]
+  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), ['unit-web-driver'])
+  assert.equal(disjointChecks([...checks, { name: 'all' }], ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
+  assert.equal(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/web-driver/b.ts']), undefined)
+})

@@ -14,7 +14,7 @@ import { withFakes } from '../../test-support/fakes.ts'
 
 const cli = systemCli('system-pipe')
 const home = cli.home
-const entry = join(repo, 'bin', 'system')
+const entry = join(repo, 'packages', 'app', 'bin', 'system')
 const system = (...args: string[]) => cli.run(args)
 
 before(async () => {

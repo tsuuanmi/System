@@ -10,11 +10,7 @@ row: it reads the launcher's inner arguments through
 prints `system: the System Host is not running for <home>: ...` and exits 1.
 
 This package also holds the [`system` wrapper](bin/README.md) and the bundled
-[Workflows](workflows/README.md). The repository root keeps `bin` and `workflows` as links
-to them, because outside callers name those paths in an install: the systemd unit and
-the `system` link on PATH (`~/.system/current/bin/system`), the MCP front of a running
-session, an older release's `system update`, and callers that pass
-`~/.system/current/workflows/develop.yaml`.
+[Workflows](workflows/README.md). Outside callers do not name a path of the repository: they submit a Workflow by name and run the install's own entry `~/.system/bin/system`.
 
 | Command | Result |
 |---|---|

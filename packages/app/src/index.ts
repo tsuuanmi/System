@@ -238,6 +238,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       }),
       artifact: (id) => artifacts.get(id),
       readBytes: (id) => artifacts.readBytes(id),
+      milestoneTask: (repository, branch, who) => work.milestoneTask(repository, branch, who),
       newTask: (instructions, repository, ref, context, who, item, against) => work.newTask(instructions, repository, ref, who, context, item, against),
       newIntent: (intent, who) => work.newIntent(intent, who),
       newDefect: (defect, who) => work.newDefect(defect, who),

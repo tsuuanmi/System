@@ -39,7 +39,10 @@ The controller records `effect-intended` before `apply` and
   request is open (and ready, if asked) or, with `merge: true`, when the base
   holds the change; `absent` otherwise; `unknown` when the remote or the API
   cannot be read. It only reads the remote, but for the branch deletion after a merge.
-- **Parameters:** `ready: true|false` and `merge: true|false`. `ready: true`
+- **Parameters:** `ready: true|false`, `merge: true|false` and `base: m/<name>`
+  (a milestone branch the Work publishes against instead of the configured `base`; the
+  controller sets it from the Task's `branch`, ckt-7; it needs the same `mergeInto` entry
+  as the configured base to merge, and the branch must exist on the remote). `ready: true`
   marks the pull request ready for review and needs an operator's approval.
   `merge: true` needs none (ADR-0008 authorises it), but `validate` refuses it
   unless `base` is in `mergeInto`, and refuses it together with `ready`.
@@ -54,7 +57,10 @@ The controller records `effect-intended` before `apply` and
   `.system/docs-waivers` (`.gitattributes`: `merge=union`) merges by union
   whatever is checked out; the merge commit is pinned, stored as a
   `git-tree@1` and checked with the effect's `required` checks and their
-  pinned criteria. The re-check is a verification like any other
+  pinned criteria. When the target moved but no check of the pinned checks file
+  (`paths` and `on:` as the verifier reads them, `merge_group`) selects both a file the Work
+  changed and a file the target changed since the Work's base, the re-check is skipped and
+  the merge record says `re-check skipped: disjoint (<checks>)` (ckt-6). The re-check is a verification like any other
   (`mergeCheck`): it runs the verifier ref and version pinned at admission,
   binds subject, criteria and evidence through Verification (`packages/work/src/verification.ts`, shared with the controller)
   (a pass without stored evidence is refused) and stores a verdict Artifact

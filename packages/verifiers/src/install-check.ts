@@ -9,7 +9,7 @@
  * first failing line), `error` when the commit cannot be checked out. `system update` uses it after the Host runs the release; no Workflow
  * file of the repository pins it (the Q0 rule: the running Host's verifiers must know what a release is checked with).
  */
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
@@ -24,8 +24,12 @@ export const INSTALL_CHECK_V1 = 'install-check-v1'
 const TAIL = 16 * 1024
 const tail = (text: string) => (text.length > TAIL ? text.slice(-TAIL) : text)
 
-/** The `bin` of the install's `current` link (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it). */
-const installedBin = (): string => join(process.env.SYSTEM_INSTALL || join(homedir(), '.system'), 'current', 'bin')
+/** The directory of `system` in the install's `current` release (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): `packages/app/bin`, else the root `bin` of an older release (lay-3). */
+const installedBin = (): string => {
+  const current = join(process.env.SYSTEM_INSTALL || join(homedir(), '.system'), 'current')
+  const app = join(current, 'packages', 'app', 'bin')
+  return existsSync(join(app, 'system')) ? app : join(current, 'bin')
+}
 
 export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'release.install-check' }

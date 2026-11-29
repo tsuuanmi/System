@@ -27,6 +27,7 @@ export interface FinishDeps {
   read: UpdateDeps['read']
   write: UpdateDeps['write']
   remove: UpdateDeps['remove']
+  exists: UpdateDeps['exists']
   switchLink: UpdateDeps['switchLink']
   log: UpdateDeps['log']
   sleep?: UpdateDeps['sleep']

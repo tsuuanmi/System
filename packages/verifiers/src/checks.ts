@@ -17,11 +17,11 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, matchesGlob, normalize, sep } from 'node:path'
+import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { verifierRerunReason, TASK_KIND, type VerifierPort } from '@system/work/contract'
+import { checkSelected, verifierRerunReason, TASK_KIND, type VerifierPort } from '@system/work/contract'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { failureLine, interrupted, nodeBin } from './reasons.ts'
@@ -164,21 +164,11 @@ export function stopLeftovers(home: string): string[] {
   return found
 }
 
-/**
- * Whether a check runs for `event` on a change touching `touched` (paths relative to the repository): always without `on` and `paths`.
- * `on` names the events the check runs on; both must select it.
- * As GitHub Actions: the patterns are read in order, a file is included when the last pattern matching it is a positive one and
- * excluded when it is a `!` pattern; the check runs when at least one touched file is included.
- */
-export const selected = (check: { paths?: string[]; on?: readonly CheckEvent[] }, touched: readonly string[], event: CheckEvent = 'pull_request'): boolean => {
-  if (check.on && !check.on.includes(event)) return false
-  const paths = check.paths
-  if (!paths) return true
-  return touched.some((file) => pathIncluded(paths, file))
-}
+/** Whether a check runs for `event` on a change touching `touched` (the rule is `checkSelected` of `@system/work`, shared with the merge queue). */
+export const selected = checkSelected
 
-/** Whether `paths` (read in order, `!` excludes, the last pattern matching `file` decides) include `file`. */
-const pathIncluded = (paths: readonly string[], file: string): boolean => paths.reduce((in_, glob) => glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : (matchesGlob(file, glob) ? true : in_), false)
+/** Whether `paths` include `file`: the same rule as `selected` reads. */
+const pathIncluded = (paths: readonly string[], file: string): boolean => checkSelected({ paths }, [file])
 
 /** Item chk-reuse-1: the files whose change invalidates every check's pass when the checks install dependencies: package manifests and the lockfile. */
 const isManifest = (file: string): boolean => /(^|\/)package\.json$/.test(file) || file === 'pnpm-lock.yaml' || file === 'pnpm-workspace.yaml'

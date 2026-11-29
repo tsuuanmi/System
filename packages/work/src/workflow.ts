@@ -65,7 +65,8 @@ const verifyStep = z.object({
   /** A pass of this step ends the Work succeeded with this result, and the steps after it do not matter: the Item already holds (GLOSSARY: Satisfied). */
   result: z.literal('satisfied').optional(),
   /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
-  verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional() }).strict(),
+  /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
+  verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: z.enum(['pull_request', 'merge_group', 'release']).optional() }).strict(),
 }).strict()
 
 const acceptStep = z.object({

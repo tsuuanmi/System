@@ -36,6 +36,41 @@ export async function fetchOrigin(repository: string, branch: string, timeoutMs 
 }
 
 /**
+ * ckt-7: make sure `origin` has `branch`: fetch it, and when it is missing create it from `origin/dev` (a push that never
+ * forces, so a branch another caller created meanwhile is fetched and used). Throws a `WorkError` when it cannot be done.
+ */
+export async function ensureOriginBranch(repository: string, branch: string, timeoutMs = FETCH_MS): Promise<void> {
+  const have = () => git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)
+  const remote = await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch((error: Error) => { throw new WorkError(`cannot read origin for ${branch}: ${error.message.replace(/\s+/g, ' ').slice(0, 300)}`) })
+  if (!remote.trim()) {
+    try {
+      await git(repository, ['push', '--quiet', 'origin', `refs/remotes/origin/dev:refs/heads/${branch}`], remoteEnv(), timeoutMs)
+    } catch (error) {
+      if (!(await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch(() => '')).trim()) {
+        throw new WorkError(`cannot create ${branch} from origin/dev on origin: ${(error as Error).message.replace(/\s+/g, ' ').slice(0, 300)}`)
+      }
+    }
+  }
+  const fetched = await fetchOrigin(repository, branch, timeoutMs)
+  if (fetched.state === 'failed' || !(await have())) throw new WorkError(`cannot fetch ${branch} from origin${fetched.state === 'failed' ? `: ${fetched.error}` : ''}`)
+}
+
+/**
+ * ckt-8: the Items merged into `branch` since it was cut from `dev`: the `Item: <id>` trailers of the commits of `origin/<branch>` that
+ * `origin/dev` lacks, oldest first, each once. Fetches both first (a failed fetch is no refusal: the refs as last fetched are read).
+ * Throws a `WorkError` when `origin` has no `branch`.
+ */
+export async function milestoneItems(repository: string, branch: string): Promise<string[]> {
+  await fetchOrigin(repository, 'dev')
+  const fetched = await fetchOrigin(repository, branch)
+  const have = await git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)
+  if (!have) throw new WorkError(`${branch} does not exist on origin${fetched.state === 'failed' ? ` (fetch failed: ${fetched.error})` : ''}`)
+  const log = await git(repository, ['log', '--reverse', '--format=%B%x00', `refs/remotes/origin/dev..refs/remotes/origin/${branch}`])
+  const items = [...log.matchAll(/^Item: (\S+)\s*$/gm)].map((m) => m[1]!)
+  return [...new Set(items)]
+}
+
+/**
  * A `ref` that names a local branch with an `origin/<branch>` counterpart is checked against the origin: fetch it
  * (bounded; a failure is no refusal and comes back as the note), and refuse when the origin has commits the local
  * branch lacks, naming both commits and `origin/<branch>`. An explicit `origin/<branch>` is fetched too (never refused; the note on failure). A commit or `HEAD` is left alone.

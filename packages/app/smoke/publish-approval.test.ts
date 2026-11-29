@@ -21,7 +21,7 @@ const hasScript = spawnSync('script', ['--version']).status === 0
 
 /** Run `system` on a real pseudo-terminal, typing `input`. */
 function onTerminal(args: string[], input: string) {
-  const command = [process.execPath, join(repo, 'bin', 'system'), ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')
+  const command = [process.execPath, join(repo, 'packages', 'app', 'bin', 'system'), ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')
   return spawnSync('script', ['-qec', command, '/dev/null'], { env: { ...env, SYSTEM_CALLER: '' }, input, encoding: 'utf8', timeout: 180_000 })
 }
 
