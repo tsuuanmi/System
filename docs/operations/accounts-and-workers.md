@@ -199,7 +199,8 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
 4. Restart the Host (`systemctl --user restart system`) and check `system workers`: both refs are
    `available` with a `quota:` line.
 5. System writes `<home>/.gemini/antigravity-cli/settings.json` before each attempt (allow `command(*)`,
-   deny `command(git push)` and `command(gh)`); do not edit it.
+   deny `command(git push)` and `command(gh)`) and, in each attempt's own home, the same rules plus
+   `read_file` and `write_file` under that attempt's directory; do not edit them.
 
 Two Accounts of one sign-in share its login; until agyconc-1 (STATUS) they must not run at once.
 To sign in again: `HOME=<agyHome> env -u DBUS_SESSION_BUS_ADDRESS agy`, then the login flow; check `system workers`.
