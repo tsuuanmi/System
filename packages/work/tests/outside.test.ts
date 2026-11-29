@@ -112,3 +112,26 @@ test('a step failing with an Account signed-out text is an Outside failure with 
   assert.equal(outsideCause('tests failed: authentication tests'), undefined)
   assert.equal(outsideCause('exit 1: authentication failed or timed out', 'verdict'), undefined, 'a verdict is Outside only by its marker')
 })
+
+test('Antigravity start-up toolchain and adapter failures classify as Outside causes toolchain and adapter (agyf-1)', () => {
+  for (const reason of [
+    'Node 24 ... and corepack/pnpm are not accessible inside the sandbox',
+    'only /usr/bin/node v10.19.0 is present',
+    'The sandbox has only Node 10.19',
+  ]) {
+    assert.equal(outsideCause(reason), 'toolchain', reason)
+    assert.equal(attemptCause(reason), 'toolchain', reason)
+    assert.equal(outsideCause(reason, 'verdict'), undefined, 'a verdict is Outside only by its marker')
+  }
+  for (const reason of [
+    'agy denied read_file (headless mode cannot prompt) and ended with no response',
+    'agy denied write_file (headless mode cannot prompt) and ended with no response',
+    'invalid structured final result: not JSON',
+    'invalid model selection',
+  ]) {
+    assert.equal(outsideCause(reason), 'adapter', reason)
+    assert.equal(attemptCause(reason), 'adapter', reason)
+    assert.equal(outsideCause(reason, 'verdict'), undefined, 'a verdict is Outside only by its marker')
+  }
+  assert.equal(outsideCause('failed: unit: a.test.ts "x": invalid model selection'), undefined)
+})

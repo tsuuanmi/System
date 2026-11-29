@@ -174,6 +174,9 @@ spending an attempt or retry, or waits (`waiting: quota`) when none is left.
 An Account whose quota read fails with an authentication error is `unavailable` with the
 reason `signed out`: routing skips it until a later read succeeds, and a step failing with
 that text is an Outside failure with cause `signed-out`.
+A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
+(headless tool denial, non-JSON structured final result, or invalid model selection) is tried again
+on another capable Account; when no other Account is left, the Work fails with that reason.
 Old records carry `rateLimited` on a failed step, which stays failed.
 `system work report` sums the waits and limits as `waitedForSlotMs` and
 `rateLimitedAttempts`. The wait is measured in the Host's memory, so a Host

@@ -1,2 +1,3 @@
 # Waivers for the docs check (Item dc-1), one line each: the word docs-unchanged, a colon, the doc path, a dash, the reason. Cleared at release (docs/operations/releases.md, "The dev branch").
 docs-unchanged: docs/operations/recovery.md - the CLI change only prints more of a verdict in work trace; no recovery step changes
+docs-unchanged: docs/operations/scheduled-session.md - agyf-1 lint fix only moves an import of items.ts to the '@system/work/contract' subpath; behaviour and its doc are unchanged

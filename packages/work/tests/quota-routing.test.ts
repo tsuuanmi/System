@@ -281,6 +281,29 @@ test('with one Account a limited step waits on quota', async (t) => {
   assert.deepEqual(dispatched(f.record()).map((event) => event.selected), ['P', 'P'])
 })
 
+test('agyf-1: toolchain and adapter failures try again on another Account, and fail when none is left', async (t) => {
+  for (const reason of [
+    'only /usr/bin/node v10.19.0 is present',
+    'agy denied read_file (headless mode cannot prompt) and ended with no response',
+  ]) {
+    const f = await setup(t, [
+      { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason }) },
+      { ref: 'S', quota: async () => reading(20) },
+    ])
+    const done = await f.run()
+    assert.equal(done.state.status, 'succeeded', reason)
+    assert.deepEqual(f.ran.map((r) => r.worker), ['P', 'S'])
+    assert.equal(done.events.filter((e) => e.type === 'reopened').length, 0)
+  }
+
+  const single = await setup(t, [
+    { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: 'invalid model selection' }) },
+  ])
+  const failed = await single.run()
+  assert.equal(failed.state.status, 'failed')
+  assert.deepEqual(single.ran.map((r) => r.worker), ['P'])
+})
+
 test('a limited attempt drops the cached quota reading', async (t) => {
   let attempted = false
   let cached = reading(30)

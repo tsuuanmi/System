@@ -33,7 +33,8 @@ A pass applies fixed rules:
 3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) and `maxParallel` when
    set. When a merged Item unblocks another Ready Item, the pass takes it too.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
-   has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded.
+   has two failed Works (excluding Works whose failures are all `toolchain` or `adapter`), is blocked, or has a
+   running or held Work is skipped with the reason recorded.
 
 Each pass is independent and re-enterable. A pass holds a per-repository lock under `$DSH_HOME/system` (released by the
 kernel when the process exits), so an overlapping start is not a failure: it exits 0 at once and sends nothing to the
