@@ -11,6 +11,8 @@ the header of each file says what it does.
   with the caller that runs it.
 - **The pre-push hook** is `tools/hooks/pre-push`. Enable it once per clone with
   `git config core.hooksPath tools/hooks`; skip it once with `git push --no-verify`.
+  It runs docs, STATUS, typecheck and only the `unit-<package>` checks of `.system/checks.yaml`
+  that `tools/pre-push-units.ts` selects for the files changed since `origin/dev` (all when it is missing).
 - **`tools/*.ts` run by Node's type stripping** (`node tools/<file>.ts`): no build
   step, so they use erasable TypeScript syntax only (no enums, no parameter
   properties) and import with explicit extensions.

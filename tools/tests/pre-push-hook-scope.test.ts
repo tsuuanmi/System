@@ -28,13 +28,14 @@ before(() => {
   copyFileSync(resolve('tools/hooks/pre-push'), join(root, 'tools', 'hooks', 'pre-push'))
   chmodSync(join(root, 'tools', 'hooks', 'pre-push'), 0o755)
   copyFileSync(resolve('tools/node-bin.ts'), join(root, 'tools', 'node-bin.ts'))
+  copyFileSync(resolve('tools/pre-push-units.ts'), join(root, 'tools', 'pre-push-units.ts'))
   symlinkSync(resolve('packages'), join(root, 'packages')) // what node-bin.ts imports
   const bin = join(root, 'bin')
   stub(bin, 'python3', 'exit 0')
   stub(bin, 'node', `case "$1" in *node-bin.ts) exec "${process.execPath}" "$@";; esac\nexit 1`)
   const home = join(root, 'home')
   const nodeDir = join(home, '.nvm', 'versions', 'node', 'v99.0.0', 'bin')
-  stub(nodeDir, 'node', 'exit 0')
+  stub(nodeDir, 'node', `case "$1" in *pre-push-units.ts) exec "${process.execPath}" "$@";; esac\nexit 0`)
   // `pnpm test` is the test command; here it runs `git init --bare` in a scratch directory with the inherited environment, as a test did.
   stub(nodeDir, 'corepack', `case "$*" in *test*) echo ran >> "${join(root, 'test-ran')}"; mkdir -p "${join(root, 'scratch.git')}"; (cd "${join(root, 'scratch.git')}" && git init --quiet --bare);; esac\nexit 0`)
   env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
@@ -45,10 +46,13 @@ before(() => {
   mkdirSync(main)
   git(root, 'init', '--quiet', '--bare', remote)
   writeFileSync(join(main, 'package.json'), JSON.stringify({ engines: { node: '>=99' } }))
+  // Item ckt-4: the one unit check the hook runs (no origin/dev here, so every unit check); it is the `corepack` stand-in below.
+  mkdirSync(join(main, '.system'))
+  writeFileSync(join(main, '.system', 'checks.yaml'), 'checks:\n  - name: unit-x\n    run: corepack pnpm test\n')
   git(main, 'init', '--quiet', '-b', 'main')
   git(main, 'remote', 'add', 'origin', remote)
   git(main, 'config', 'core.hooksPath', join(root, 'tools', 'hooks'))
-  git(main, 'add', 'package.json')
+  git(main, 'add', 'package.json', '.system')
   git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'c')
   git(main, 'branch', 'dev')
   git(main, 'worktree', 'add', '--quiet', '-b', 'attempt', tree)
