@@ -91,7 +91,8 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
       continue
     }
   }
-  const last = results.at(-1)
+  /** The Attempt is judged by its last result that has a structured output; a later prose-only turn does not erase it. */
+  const last = results.findLast((r) => r.structured_output !== undefined) ?? results.at(-1)
   if (!last) return { ok: false, message: `unreadable Claude Code output: ${stdout.slice(0, 200)}`, usageGap: 'claude-code printed no result event' }
   /** `modelUsage` counts subagents, `usage` does not; use it when every result has it (a result that has none leaves the whole stream on `usage`). */
   const byModel = results.every((r) => r.modelUsage && Object.keys(r.modelUsage).length > 0)
