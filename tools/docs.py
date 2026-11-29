@@ -46,6 +46,7 @@ BLOCK = re.compile(r"(<!-- docs:begin ([^ ]+) -->\n)(.*?)(<!-- docs:end \2 -->)"
 HEADER = re.compile(r"^# (.+)$", re.MULTILINE)
 ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*-\d{4}$")
 WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*(\S.*)")
+TRAILER = re.compile(r"\s*(\S+)\s*[-—–]+\s*(\S.*)")
 
 def prose_only(text: str) -> str:
     """Ignore examples and code when checking authored document links."""
@@ -434,6 +435,11 @@ class Graph:
                 ["git", "ls-files", "-z", "--others", "--exclude-standard"],
                 cwd=ROOT, text=True, stderr=subprocess.PIPE
             )
+            # ADR-0019 decision 4: a waiver is a `Docs-Unchanged: <path> — <reason>` trailer of a commit in base..HEAD.
+            trailers = subprocess.check_output(
+                ["git", "log", f"{base}..HEAD", "--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)"],
+                cwd=ROOT, text=True, stderr=subprocess.PIPE
+            )
         except subprocess.CalledProcessError as exc:
             print(exc.stderr.strip(), file=sys.stderr)
             return 1
@@ -443,6 +449,7 @@ class Graph:
             with open(waiver_file, encoding="utf-8") as handle:
                 text += "\n" + handle.read()
         waivers = {m.group(1) for m in WAIVER.finditer(text)}
+        waivers |= {m.group(1) for line in trailers.splitlines() if (m := TRAILER.fullmatch(line))}
         errors = []
         for doc in self.docs:
             patterns = doc.meta.get("covers", [])
@@ -455,7 +462,7 @@ class Graph:
                 if doc_path not in changed and doc_path not in waivers:
                     errors.append(
                         f"DOC-IMP-001 {doc_path}: covered path changed ({', '.join(hits)}); "
-                        "update it or waive it (PR body or .system/docs-waivers)"
+                        "update it or waive it (a `Docs-Unchanged: <path> — <reason>` trailer of a commit, or the PR body)"
                     )
         if errors:
             print("\n".join(errors), file=sys.stderr)
