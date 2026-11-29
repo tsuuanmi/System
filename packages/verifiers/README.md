@@ -30,7 +30,7 @@ Item fl-5. Runs the `afterInstall` list of `.system/checks.yaml` at a release co
 - **Accepts:** `git-tree`, and a `task` (`code-checks.yaml` on its own), whose base commit is checked as it is.
 - **Criteria:** `.system/checks.yaml` read **from the task's base commit** at
   admission, stored as `checks@1`. A Worker editing that file cannot change
-  the pinned checks. No file, or an invalid one, refuses admission.
+  the pinned checks. No file, or an invalid one, refuses admission. A file holds up to 40 checks (`afterInstall` up to 20); a release that allows fewer refuses a larger file at every admission, so a raise is released before a file uses it.
 
 ```yaml
 checks:
@@ -97,8 +97,8 @@ checks:
   check), a check that failed earlier in the Work runs again, and `install` and `build`
   still run when a later check chosen needs them. A run where no check is chosen is
   `inconclusive`. This repository's `.system/checks.yaml` uses `on:` to run
-  the heavy checks (upgrade, install-guide) on `release` only and smoke, lint, secrets and web
-  not on `merge_group`; which checks each event runs is
+  the heavy checks (upgrade, install-guide) on `release` only and smoke (core set), lint, secrets and web
+  not on `merge_group` (`smoke-full` runs there and on `release`, Item ckt-3); which checks each event runs is
   [ADR-0014](../../docs/decisions/ADR-0014-checks-in-tiers-by-event.md) decision 2.
 - **Paths** (decision 5): a check with `paths` (globs, as GitHub Actions'
   `paths` filter, matched by `path.matchesGlob`) runs only when

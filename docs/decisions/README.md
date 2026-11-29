@@ -77,4 +77,11 @@ acceptance does not imply its code exists.
   re-enterable, it runs outside the bubblewrap layer, the next Attempt of a step must be able to run on any capable
   Account (so a Worker's session is never resumed), and it carries out a Release only for a commit the Operator
   approved.
+- [ADR-0021 — Checks by affected package, a core smoke set and milestone
+  branches](ADR-0021-checks-by-affected-package-and-milestone-branches.md) — accepted — The unit check becomes one
+  generated check per package selected by the package, its transitive @system dependencies and the root files; smoke on
+  pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the
+  pre-push hook runs only the unit checks of the packages affected since origin/dev; a milestone has an m/<name> branch
+  whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration
+  Work merges it into dev with the full tier.
 <!-- docs:end index:decision -->
