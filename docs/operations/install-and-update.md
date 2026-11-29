@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-reviewed: 2026-11-28
+reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
 covers: [tools/install.sh, bin/system, bin/service.mjs, packages/host/src/process.ts]
 ---
@@ -44,6 +44,7 @@ place), apart from any checkout you develop in:
 The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update` installs the newest commit of `main` ([Upgrading](releases.md#upgrading));
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
+`system init --help` and `system update --help` (or `-h`) print usage and run nothing.
 `system init`, run from the install, links the profile to `current` and writes
 the user unit, which it never enables or starts
 ([bin/README.md](../../bin/README.md)):
@@ -53,10 +54,10 @@ systemctl --user enable --now system
 ```
 
 Run `system init` again after changing Node or `PATH` (the unit holds those of
-the last init) or adding `profile.yml`. `system init` also writes, for each
-file in `~/.system/schedules/`, a timer and service unit (plus a `-check` pair
-when the file sets `checkAt`) it never enables
-([scheduled session](scheduled-session.md)). A development checkout runs as itself:
+the last init) or adding `profile.yml`. `system init` also writes (and rewrites
+when the file or unit template changed), for each file in `~/.system/schedules/`,
+a timer and service unit (plus a `-check` pair when the file sets `checkAt`) it
+never enables ([scheduled session](scheduled-session.md)). A development checkout runs as itself:
 `bin/system host --supervise` with a `DSH_HOME` of its own, never the default
 home while the installed Host runs.
 

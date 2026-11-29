@@ -11,9 +11,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "SYSTEM_NO_BROWSER=1 node --import ./test-support/clean-git-env.mjs --test $(ls packages/*/tests/*.test.ts | grep -Ev '^packages/runtime-web/tests/(chatgpt-(a|b|c|health)|chrome|remote-login)\\.test\\.ts$|/(driver|conformance)\\.test\\.ts$')",
     "test:web": "node --import ./test-support/clean-git-env.mjs --test --test-timeout=300000 packages/runtime-web/tests/chatgpt-a.test.ts packages/runtime-web/tests/chatgpt-b.test.ts packages/runtime-web/tests/chatgpt-c.test.ts packages/runtime-web/tests/chatgpt-health.test.ts packages/runtime-web/tests/chrome.test.ts packages/runtime-web/tests/remote-login.test.ts packages/web-driver/tests/driver.test.ts packages/web-driver/tests/conformance.test.ts tests/chatgpt-web.test.ts",
-    "smoke": "SYSTEM_NO_BROWSER=1 node --import ./test-support/clean-git-env.mjs --test --test-timeout=300000 --test-concurrency=16 $(ls tests/*.test.ts | grep -Ev '/(chatgpt-web|upgrade-rehearsal|install-guide)\\.test\\.ts$')",
+    "test:tools": "SYSTEM_NO_BROWSER=1 node --import ./test-support/clean-git-env.mjs --test $(ls tools/tests/*.test.ts | grep -Ev '/upgrade-rehearsal\\.test\\.ts$')",
+    "smoke": "SYSTEM_NO_BROWSER=1 node --import ./test-support/clean-git-env.mjs --test --test-timeout=300000 --test-concurrency=16 $(ls tests/*.test.ts | grep -Ev '/(chatgpt-web|install-guide)\\.test\\.ts$')",
     "lint": "eslint .",
-    "check": "\"$npm_execpath\" run build && \"$npm_execpath\" run typecheck && \"$npm_execpath\" run lint && \"$npm_execpath\" run test && \"$npm_execpath\" run smoke && \"$npm_execpath\" run test:web"
+    "check": "\"$npm_execpath\" run build && \"$npm_execpath\" run typecheck && \"$npm_execpath\" run lint && \"$npm_execpath\" run test && \"$npm_execpath\" run test:tools && \"$npm_execpath\" run smoke && \"$npm_execpath\" run test:web"
   },
   "devDependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.5",

@@ -1,13 +1,15 @@
 # Tests
 
-The booted-profile smoke tests, run by `corepack pnpm smoke`. Each test file
+Profile integration tests only: the booted-profile smoke tests, run by `corepack pnpm smoke`. Each test file
 creates a throwaway `DSH_HOME`, runs `bin/system init`, starts `bin/system host`
 for it ([test-support](../test-support/README.md) `start()`; the Host reads its
 profile and credentials when it starts, so a test restarts it after changing
 them), and drives the real CLI, which is a thin client of that Host. They need
 no model or GitHub credentials. The unit tests of each package are in
-`packages/*/tests` and run by `corepack pnpm test`; a test belongs here when it
-needs the booted profile and `bin/system`.
+`packages/*/tests` and run by `corepack pnpm test`; tests of `tools/` that need
+no booted profile are in [`tools/tests/`](../tools/tests) and run by
+`corepack pnpm test:tools`. A test belongs here only when it needs the booted
+profile and `bin/system`.
 
 Run them after `corepack pnpm install` and `corepack pnpm build`. The files run
 in parallel (`--test-concurrency=16`), which is safe because each file owns its
@@ -22,7 +24,6 @@ filter names it. The check that runs each of the others is named in
 [`.system/checks.yaml`](../.system/checks.yaml):
 
 - `chatgpt-web.test.ts` needs a headed Chrome: `corepack pnpm test:web`, the `web` check.
-- `upgrade-rehearsal.test.ts` builds two releases: the `upgrade` check.
 - `install-guide.test.ts`: the `install-guide` check.
 
 ## Layer tests without bubblewrap
