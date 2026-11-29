@@ -23,7 +23,7 @@
 // The releases other than the current one and the one before are removed.
 // `system update --to <release>` (Item revert-1) is the way back: it switches `current` to a kept release through steps 4-6 only.
 import { dirname, join } from 'node:path'
-import { unitOverlays } from './service.mjs'
+import { launcherText, unitOverlays } from './service.mjs'
 
 /** The Work of the install check: a verify step of `release.install-check`, its input the release commit's task. */
 const INSTALL_CHECK_WORKFLOW = `# Written by \`system update\` (Item fl-5); not a file of the repository, so no Workflow pins the verifier (Q0).
@@ -151,6 +151,11 @@ const lastLine = (text) => text.trim().split('\n').at(-1) ?? ''
  * was installed. A release not in `releases/` is refused and nothing changes. A failed afterInstall check, or a Host that does not come
  * up, switches back to the release the revert left. `to` is a commit or a unique prefix of one.
  */
+/** The install's entry `<install>/bin/system` (lay-2), written before `current` is switched, so it is there for the new code. */
+function writeLauncher(write, install) {
+  write(join(install, 'bin', 'system'), launcherText(), 0o755)
+}
+
 async function revert({ install, to, cli, run, write, read, remove, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
   const repo = join(install, 'source')
   const link = join(install, 'current')
@@ -178,6 +183,7 @@ async function revert({ install, to, cli, run, write, read, remove, readlink, sw
       write(join(install, 'install-check.yaml'), INSTALL_CHECK_WORKFLOW)
       write(join(install, PENDING), JSON.stringify({ commit, previous: before, task, workflow: join(install, 'install-check.yaml'), updatePid: process.pid }, null, 2))
     }
+    writeLauncher(write, install)
     switchLink(link, `releases/${commit}`)
     log(`reverted: current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
     if (before === undefined) return 0
@@ -281,9 +287,10 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       write(join(install, 'install-check.yaml'), INSTALL_CHECK_WORKFLOW)
       write(join(install, PENDING), JSON.stringify({ commit, previous: before, task, releaseCheck: work, workflow: join(install, 'install-check.yaml'), updatePid: process.pid }, null, 2))
     }
+    writeLauncher(write, install)
     switchLink(link, `releases/${commit}`)
     if (!before) {
-      log(`current is ${commit.slice(0, 12)}, the first install: link \`${join(link, 'bin', 'system')}\` as \`system\` on PATH, run \`system init\` and \`systemctl --user enable --now system\` (docs/operations/install-and-update.md, "Install and start")`)
+      log(`current is ${commit.slice(0, 12)}, the first install: link \`${join(install, 'bin', 'system')}\` as \`system\` on PATH, run \`system init\` and \`systemctl --user enable --now system\` (docs/operations/install-and-update.md, "Install and start")`)
       return 0
     }
     log(`current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)

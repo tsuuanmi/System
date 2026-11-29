@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { test } from 'node:test'
+import { launcherText } from '../bin/service.mjs'
 import { PENDING, finishPending, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
@@ -13,6 +17,7 @@ function machine(options: { current?: string; checks?: number; build?: number; h
   const dirs = new Set<string>(['/i/source', ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`)])
   const log: string[] = []
   const written = new Map<string, string>()
+  const modes = new Map<string, number | undefined>()
   let probes = 0
   let clock = 0
   const deps = {
@@ -21,7 +26,7 @@ function machine(options: { current?: string; checks?: number; build?: number; h
     origin: 'git@example:o/System.git',
     waitMs: 60_000,
     log: (line: string) => { log.push(line) },
-    write: (path: string, text: string) => { written.set(path, text) },
+    write: (path: string, text: string, mode?: number) => { written.set(path, text); modes.set(path, mode) },
     read: (path: string) => written.get(path),
     remove: (path: string) => { written.delete(path) },
     exists: (path: string) => dirs.has(path) || links.has(path),
@@ -55,7 +60,7 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       return { status: 0, stdout: '' }
     },
   }
-  return { deps, ran, links, dirs, log, written, probes: () => probes }
+  return { deps, ran, links, dirs, log, written, modes, probes: () => probes }
 }
 
 test('a new commit of main is built, checked by a System Work on that commit, then made current; the Host is asked until it runs it', async () => {
@@ -114,6 +119,50 @@ test('the first install makes current and says how to start the Host, without as
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
   assert.equal(m.probes(), 0)
   assert.ok(m.log.some((line) => line.includes('system init')))
+  assert.ok(m.log.some((line) => line.includes('/i/bin/system') && !line.includes('current/bin/system')))
+})
+
+test('the switch of current writes the install-owned launcher <install>/bin/system, executable', async () => {
+  const m = machine({ current: OLD })
+  assert.equal(await update(m.deps), 0)
+  assert.equal(m.written.get('/i/bin/system'), launcherText())
+  assert.equal(m.modes.get('/i/bin/system'), 0o755)
+  const first = machine()
+  assert.equal(await update(first.deps), 0)
+  assert.equal(first.written.get('/i/bin/system'), launcherText())
+})
+
+test('a revert writes the launcher too', async () => {
+  const m = machine({ current: SHA, releases: [SHA, OLD] })
+  assert.equal(await update({ ...m.deps, to: OLD }), 0)
+  assert.equal(m.written.get('/i/bin/system'), launcherText())
+})
+
+test('the launcher runs packages/app/bin/system of current, else the bin/system of an older release, with the arguments and exit status', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'launcher-'))
+  try {
+    mkdirSync(join(dir, 'bin'))
+    writeFileSync(join(dir, 'bin', 'system'), launcherText(), { mode: 0o755 })
+    const old = join(dir, 'releases', 'old')
+    mkdirSync(join(old, 'bin'), { recursive: true })
+    writeFileSync(join(old, 'bin', 'system'), '#!/usr/bin/env node\nconsole.log("old", process.argv.slice(2).join(" "));process.exit(3)\n')
+    symlinkSync('releases/old', join(dir, 'current'))
+    const ran = spawnSync(process.execPath, [join(dir, 'bin', 'system'), '--help', 'x'], { encoding: 'utf8' })
+    assert.equal(ran.stdout, 'old --help x\n')
+    assert.equal(ran.status, 3)
+    const fresh = join(dir, 'releases', 'new')
+    mkdirSync(join(fresh, 'packages', 'app', 'bin'), { recursive: true })
+    mkdirSync(join(fresh, 'bin'))
+    writeFileSync(join(fresh, 'bin', 'system'), 'console.log("root")\n')
+    writeFileSync(join(fresh, 'packages', 'app', 'bin', 'system'), 'console.log("app", process.argv.slice(2).join(" "))\n')
+    rmSync(join(dir, 'current'))
+    symlinkSync('releases/new', join(dir, 'current'))
+    const next = spawnSync(process.execPath, [join(dir, 'bin', 'system'), 'a'], { encoding: 'utf8' })
+    assert.equal(next.stdout, 'app a\n')
+    assert.equal(next.status, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a missing repository is cloned from the origin first', async () => {
@@ -152,7 +201,7 @@ test('the first install checks the whole commit: no --against', async () => {
 test('without afterInstall in the release checks file, nothing more is run or written', async () => {
   const m = machine({ current: OLD })
   assert.equal(await update(m.deps), 0)
-  assert.equal(m.written.size, 0)
+  assert.deepEqual([...m.written.keys()], ['/i/bin/system'])
   assert.ok(!m.ran.some((line) => line.includes('install-check')))
 })
 

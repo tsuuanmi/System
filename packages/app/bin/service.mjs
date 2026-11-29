@@ -88,6 +88,41 @@ export function installRoot(repo, exists) {
 }
 
 /**
+ * The entry a unit runs (lay-2): `<install>/bin/system`, the launcher the install owns, for a release of an install; for a checkout,
+ * its own `packages/app/bin/system`.
+ */
+export function installEntry(repo, exists) {
+  return installRoot(repo, exists) === repo ? join(repo, 'packages', 'app', 'bin', 'system') : join(dirname(dirname(repo)), 'bin', 'system')
+}
+
+/**
+ * The text of `<install>/bin/system` (lay-2): runs `current/packages/app/bin/system`, else `current/bin/system` (a rollback to a release
+ * before the layout change), with the same arguments and exit status; a signal it gets goes to that child.
+ */
+export function launcherText() {
+  return `#!/usr/bin/env node
+// Written by \`system update\` and \`system init\`: the install's entry. It follows the \`current\` link, so a switch of it is new code.
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const current = join(dirname(dirname(fileURLToPath(import.meta.url))), 'current')
+const entry = [join(current, 'packages', 'app', 'bin', 'system'), join(current, 'bin', 'system')].find((path) => existsSync(path))
+if (!entry) {
+  process.stderr.write(\`system: no release is current under \${current}: run \\\`system update\\\`\\n\`)
+  process.exit(1)
+}
+const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], { stdio: 'inherit' })
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal))
+child.on('error', (error) => { process.stderr.write(\`system: \${error.message}\\n\`); process.exit(127) })
+child.on('exit', (code, signal) => {
+  if (signal) { process.removeAllListeners(signal); process.kill(process.pid, signal) } else process.exit(code ?? 1)
+})
+`
+}
+
+/**
  * The install's profile file (`<install>/profile.yml`, beside `releases/` and `current`) for the release
  * directory `repo`, or undefined for a checkout. The one place that path is decided: `bin/system` (the
  * unit's patch) asks here.
