@@ -129,6 +129,7 @@ class Document:
 
 class Graph:
     def __init__(self) -> None:
+        self._repository_files: list[str] | None = None
         self.errors: list[str] = []
         if not (DOCS / PROFILE).is_file():
             raise ValueError(f"missing docs/{PROFILE}")
@@ -267,6 +268,22 @@ class Graph:
                         f"DOC-LNK-001 {file.relative_to(ROOT)}: broken link {raw}"
                     )
 
+    def repository_files(self) -> list[str]:
+        """Repository-relative paths git does not ignore, listed once (a walk per document took 108 s on CI)."""
+        if self._repository_files is None:
+            try:
+                out = subprocess.run(
+                    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                    cwd=ROOT, check=True, capture_output=True, text=True,
+                ).stdout
+                self._repository_files = [n for n in out.split("\0") if n]
+            except (OSError, subprocess.CalledProcessError):
+                self._repository_files = [
+                    p.relative_to(ROOT).as_posix()
+                    for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts
+                ]
+        return self._repository_files
+
     def check_identity_links(self) -> None:
         for doc in self.docs:
             path = f"docs/{doc.rel}"
@@ -301,8 +318,7 @@ class Graph:
             for relation in RELATIONS:
                 for target in doc.meta.get(relation, []):
                     if relation in ("covers", "verified-by") and any(
-                        fnmatch.fnmatch(p.relative_to(ROOT).as_posix(), target)
-                        for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts
+                        fnmatch.fnmatch(name, target) for name in self.repository_files()
                     ):
                         continue
                     if self.resolve(target) is None:
