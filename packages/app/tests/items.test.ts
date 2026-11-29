@@ -308,6 +308,50 @@ test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items 
   }
 })
 
+test('pass-2: an Item whose Workflow file does not exist is that Item\'s failure; it leaves no Claim and the Pass goes on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    // The marker is written here only: on an Item's line it is read as that Item's Workflow.
+    const marker = '(workflow:' + ' no-such-flow)'
+    const claimed: string[] = []
+    const submitted: string[] = []
+    const stored: string[] = []
+    const notes: string[] = []
+    const host = fakeHost({
+      status: () => [`[ ] bad-1 Names a missing Workflow ${marker} - todo: nobody`, '[ ] ok-2 Fine - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': ({ item }) => { claimed.push(item); return { who: 'tan', at: 'T' } },
+      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
+      'work.submit': () => ({ id: 'work:ok' }),
+      'artifact.put': (p) => { stored.push(Buffer.from(p.data, 'base64').toString('utf8')); return { id: 'sha256:rep' } },
+    }, {
+      run: async (id) => workRecord(id, repo, 'ok-2', 'succeeded', { merged: true, account: 'claude/a' }),
+    })
+    const savedCommand = process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
+    process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND = 'printf "%s" "$1" > ' + join(home, 'notified')
+    try {
+      const res = await system(['items', 'carry', '--repo', repo], host, home)
+      assert.equal(res.code, 1)
+      notes.push(readFileSync(join(home, 'notified'), 'utf8'))
+    } finally {
+      if (savedCommand === undefined) delete process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
+      else process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND = savedCommand
+    }
+    assert.deepEqual(claimed, ['ok-2'])
+    assert.deepEqual(submitted, ['ok-2'])
+    assert.match(stored[0]!, /\| bad-1 \|.*\| failed \|/)
+    assert.match(stored[0]!, /\| ok-2 \|.*\| merged \|/)
+    assert.match(stored[0]!, /bad-1: .*no-such-flow/)
+    assert.match(notes[0]!, /merged 1, held 0, failed 1/)
+    assert.match(notes[0]!, /no-such-flow/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('sch-2: pass bounds parallel Works by workers.list room and --max-parallel', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
