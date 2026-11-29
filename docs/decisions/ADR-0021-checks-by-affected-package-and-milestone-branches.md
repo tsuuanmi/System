@@ -28,7 +28,9 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
    `unit-<package>` checks (ckt-9); those ran one after another, so a change to `packages/work` took 227 s on
    2026-11-29 where the one `unit` check took 82 s, and they were replaced.
 2. **Smoke in two sets.** `smoke` runs a fixed core set of 5 to 10 files on `pull_request`; `smoke-full` runs the
-   other offline files on the merge into `dev` (`merge_group`) and on `release`.
+   other offline files on the merge into `dev` (`merge_group`) and on `release`. When the Work's files and the files
+   the target changed since the Work's base are disjoint for every check that needs `install` or `build`, the merge
+   queue runs no check on the merge, the checks before `install` (docs, statusmd, ratchets, secrets) included.
 3. **Light pre-push.** The hook runs docs, statusmd, typecheck and the unit tests of the packages affected since
    `origin/dev` (every package when `origin/dev` is missing). DSH's lefthook pre-push runs typecheck only.
 4. **Milestone branches.** A milestone has a branch `m/<name>` cut from `dev`.
