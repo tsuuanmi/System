@@ -33,8 +33,11 @@ A pass applies fixed rules:
 3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) and `maxParallel` when
    set. When a merged Item unblocks another Ready Item, the pass takes it too.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
-   has two failed Works (excluding Works whose failures are all `toolchain` or `adapter`), is blocked, or has a
-   running or held Work is skipped with the reason recorded.
+   has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded. Only a
+   Work admitted in the last 7 days that failed for a cause of the change itself counts: one whose failures are all
+   Outside failures (`packages/work/src/outside.ts`) does not, and a Pass does not spend its retry on it (the Item
+   waits for the next Pass). A skipped Item is in the Pass report with its two Works; a Pass that only skipped still
+   sends nothing (below).
 
 Each pass is independent and re-enterable. A pass holds a per-repository lock under `$DSH_HOME/system` (released by the
 kernel when the process exits), so an overlapping start is not a failure: it exits 0 at once and sends nothing to the
@@ -87,7 +90,8 @@ Enable a timer with `systemctl --user enable --now system-schedule-<name>.timer`
 - Items are Ready and an Account is not available (for example signed out) or no Account is free (under its Ceiling,
   with a slot);
 - an available Account whose sign-in the Runtime says ends within 3 days (`credentialExpiresAt` of the Account, when
-  the Host reports it).
+  the Host reports it);
+- a Ready Item the two-failed-Works rule makes a Pass skip, named with its two Works.
 
 When all is well it prints nothing and exits 0 (no Ready Item is not a finding). Otherwise it writes each finding to
 stderr, sends one line to the notifier (below), and exits 1. With `checkAt`, `system init` also writes

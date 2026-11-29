@@ -12,7 +12,7 @@ import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { isAccountRetryableOutside, summarize } from '@system/work/contract'
+import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { errorLine, explain, operatorId } from './io.ts'
 import type { WorkersView } from './cli.ts'
@@ -79,12 +79,27 @@ const isMerged = (record: WorkRecord): boolean =>
 const verdictOf = (record: WorkRecord): string | undefined =>
   record.events.findLast((e): e is Extract<WorkEvent, { type: 'verified' }> => e.type === 'verified' && e.verdict !== 'pass' && !!e.verdictId)?.verdictId
 
-/** A failed Work whose non-touch failures are all `toolchain` or `adapter` does not count toward a Pass's two-failed-Works rule (agyf-1). */
-function countsAsFailedWork(record: WorkRecord): boolean {
+/** Failed Works older than this no longer count toward the two-failed-Works rule (ADR-0020 decision 4). */
+const FAILED_WORK_WINDOW_MS = 7 * 86_400_000
+
+/** A failed Work with a failure of the change itself: one whose non-touch failures are all Outside failures (outside.ts) is not (agyf-1, pass-3). */
+function failedForTheChange(record: WorkRecord): boolean {
   if (record.state.status !== 'failed') return false
   const nonTouch = summarize(record).failures.filter((f) => f.kind !== 'touch')
-  return nonTouch.length === 0 || !nonTouch.every((f) => isAccountRetryableOutside(f.outside))
+  return nonTouch.length === 0 || !nonTouch.every((f) => f.outside !== undefined)
 }
+
+/** The Works the two-failed-Works rule counts at `now`: admitted in the last 7 days and failed for the change itself. */
+function countedFailedWorks(records: WorkRecord[], now: number): WorkRecord[] {
+  return records.filter((r) => {
+    const first = r.events[0]
+    const at = first?.type === 'admitted' ? Date.parse(first.at) : NaN
+    return !(at < now - FAILED_WORK_WINDOW_MS) && failedForTheChange(r)
+  })
+}
+
+const skipReason = (id: string, failed: WorkRecord[]): string =>
+  `Item ${id} already has ${failed.length} failed Works (${failed.map((r) => r.id).join(', ')})`
 
 function summaryOf(records: WorkRecord[]): { account: string | null; tokens: number; cacheReadShare: number | null; cost: number | null } {
   let account: string | null = null
@@ -201,7 +216,7 @@ async function runAndMaybeRetry(
     }
     outcome = followed.state.status
     if (followed.state.status !== 'failed') break
-    if (!countsAsFailedWork(followed)) break
+    if (!failedForTheChange(followed)) break
     failedCount += 1
     if (failedCount >= 2) break
     priorVerdict = verdictOf(followed)
@@ -251,8 +266,8 @@ export async function carryItem(host: HostClient, id: string, repoPath: string, 
   if (statePart.startsWith('doing: ') && !statePart.startsWith('doing: claimed by ')) {
     return skip(`Item ${id} has a running or held Work`)
   }
-  const failed = records.filter(countsAsFailedWork)
-  if (failed.length >= 2) return skip(`Item ${id} already has ${failed.length} failed Works`)
+  const failed = countedFailedWorks(records, Date.now())
+  if (failed.length >= 2) return skip(skipReason(id, failed))
 
   await host.call('item.claim', { repository, item: id })
   const firstWorkId = await submitWork(host, repository, id, itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
@@ -352,7 +367,7 @@ function formatPassReport(date: string, repositories: string[], results: ItemCar
   } else {
     for (const r of skipped) {
       const where = r.repository ? ` (${r.repository})` : ''
-      lines.push(`- ${r.item}${where}: ${r.reason ?? 'skipped'}`)
+      lines.push(`- ${r.item}${where}: ${r.reason ?? 'skipped'}${r.works.length ? `; Works ${r.works.join(', ')}` : ''}`)
     }
   }
   if (errors.length > 0) {
@@ -439,6 +454,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
   }
 
   const home = options.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const nowMs = () => (options.now ?? (() => new Date()))().getTime()
   const lock = await acquirePassLock(home, repos)
   if ('busy' in lock) {
     io.err(`another pass is already running for ${lock.busy}\n`)
@@ -483,9 +499,9 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     let interrupted = false
     let noRoom = false
 
-    const skipItem = (item: ParsedStatusItem, reason: string) => {
+    const skipItem = (item: ParsedStatusItem, reason: string, works: string[] = []) => {
       io.err(`skipping ${item.id}: ${reason}\n`)
-      const record: ItemCarryResult = { repository: item.repository, item: item.id, works: [], outcome: 'skipped', reason, account: null, tokens: 0, cost: null }
+      const record: ItemCarryResult = { repository: item.repository, item: item.id, works, outcome: 'skipped', reason, account: null, tokens: 0, cost: null }
       results.push(record)
       settled.add(item.key)
     }
@@ -552,7 +568,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 settled.add(item.key)
                 continue
               }
-              const failedCount = records.filter(countsAsFailedWork).length
+              const failedCount = countedFailedWorks(records, nowMs()).length
               const mode = active.events.length === 1 ? 'run' : 'wait'
               const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
                 .then((result) => ({ key: item.key, result }))
@@ -575,7 +591,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 const active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
                 if (active) {
                   if (active.state.status === 'running') {
-                    const failedCount = records.filter(countsAsFailedWork).length
+                    const failedCount = countedFailedWorks(records, nowMs()).length
                     const mode = active.events.length === 1 ? 'run' : 'wait'
                     const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
                       .then((result) => ({ key: item.key, result }))
@@ -585,9 +601,9 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   }
                   continue
                 }
-                const failed = records.filter(countsAsFailedWork)
+                const failed = countedFailedWorks(records, nowMs())
                 if (failed.length >= 2) {
-                  skipItem(item, `Item ${item.id} already has ${failed.length} failed Works`)
+                  skipItem(item, skipReason(item.id, failed), failed.map((r) => r.id))
                   continue
                 }
                 if (canStart <= 0) {
@@ -684,6 +700,20 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
 /** A sign-in that ends within this long is worth a warning while the Operator can still act (ADR-0020 decision 5). */
 const SIGN_IN_WARNING_MS = 3 * 86_400_000
 
+/** The findings for the Ready Items of `repository` that a Pass would skip by the two-failed-Works rule, each with its Works (pass-3). */
+async function skippedByTheRule(host: HostClient, repository: string, now: number): Promise<string[]> {
+  const items = parseStatusItems(repository, await host.call('status', { repository })).filter((i) => i.kind === 'ready')
+  if (items.length === 0) return []
+  const listed = await host.call('work.list', {})
+  const findings: string[] = []
+  for (const item of items) {
+    const records = (await Promise.all(listed.filter((w) => w.item === item.id).map((w) => host.call('work.show', { workId: w.id })))).filter((r) => sameRepository(r, repository))
+    const failed = countedFailedWorks(records, now)
+    if (failed.length >= 2) findings.push(`${repository}: ${skipReason(item.id, failed)}; a Pass skips it`)
+  }
+  return findings
+}
+
 /**
  * The check before a pass (ADR-0020 decision 5): starts nothing, asks `workers.list` once (the Host answers, each
  * repository's status reads, how many Items are Ready, which Accounts can take them) and is silent when all is well.
@@ -699,7 +729,10 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
     const room = workers.room
     for (const entry of room?.ready ?? []) {
       if (entry.error !== undefined) findings.push(`${entry.repository}: status cannot be read: ${singleLine(entry.error)}`)
-      else ready += entry.count ?? 0
+      else {
+        ready += entry.count ?? 0
+        if ((entry.count ?? 0) > 0) findings.push(...await skippedByTheRule(host, entry.repository, now.getTime()))
+      }
     }
     if (ready > 0) {
       for (const a of workers.accounts) if (!a.available) findings.push(`${a.ref} is not available: ${singleLine(a.reason)}`)
