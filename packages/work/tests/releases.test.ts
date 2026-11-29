@@ -87,9 +87,18 @@ test('relgate-1: releaseViolations lists the not-delegated paths a caller\'s rel
 })
 
 test('relgate-1: notDelegated matches packages/verifiers/src, packages/effects/src and the Workflow files (packages/app/workflows/*.yaml, before that workflows/*.yaml) only, and only for a caller\'s release', () => {
-  const files = ['workflows/develop.yaml', 'workflows/README.md', 'workflows/experiments/x.yaml', 'packages/app/workflows/develop.yaml', 'packages/app/workflows/README.md', 'packages/app/workflows/experiments/x.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts', 'packages/verifiers/tests/t.ts', 'packages/app/src/cli.ts']
-  assert.deepEqual(releaseViolationPaths(files, true), ['workflows/develop.yaml', 'packages/app/workflows/develop.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts'])
-  assert.deepEqual(releaseViolationPaths(files, false), [])
+  const entries = ['workflows/develop.yaml', 'workflows/README.md', 'workflows/experiments/x.yaml', 'packages/app/workflows/develop.yaml', 'packages/app/workflows/README.md', 'packages/app/workflows/experiments/x.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts', 'packages/verifiers/tests/t.ts', 'packages/app/src/cli.ts'].map((f) => `M\t${f}`)
+  assert.deepEqual(releaseViolationPaths(entries, true), ['workflows/develop.yaml', 'packages/app/workflows/develop.yaml', 'packages/verifiers/src/checks.ts', 'packages/effects/src/a/b.ts'])
+  assert.deepEqual(releaseViolationPaths(entries, false), [])
+})
+
+test('relgate-2: a Workflow file renamed with no change is no violation; any other change of one, or a rename of a verifiers or effects source, is', () => {
+  assert.deepEqual(releaseViolationPaths(['R100\tworkflows/develop.yaml\tpackages/app/workflows/develop.yaml'], true), [])
+  assert.deepEqual(releaseViolationPaths(['M\tpackages/app/workflows/develop.yaml'], true), ['packages/app/workflows/develop.yaml'])
+  assert.deepEqual(releaseViolationPaths(['R095\tworkflows/develop.yaml\tpackages/app/workflows/develop.yaml'], true), ['workflows/develop.yaml', 'packages/app/workflows/develop.yaml'])
+  assert.deepEqual(releaseViolationPaths(['D\tworkflows/a.yaml', 'A\tpackages/app/workflows/b.yaml'], true), ['workflows/a.yaml', 'packages/app/workflows/b.yaml'])
+  assert.deepEqual(releaseViolationPaths(['R100\tpackages/verifiers/src/a.ts\tpackages/verifiers/src/b.ts'], true), ['packages/verifiers/src/a.ts', 'packages/verifiers/src/b.ts'])
+  assert.deepEqual(releaseViolationPaths(['R100\tworkflows/a.yaml\tpackages/verifiers/src/a.yaml'], true), ['workflows/a.yaml', 'packages/verifiers/src/a.yaml'])
 })
 
 test('rel-2: a caller\'s release of an approved commit is not a violation; one of another commit is', async () => {
