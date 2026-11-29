@@ -26,7 +26,7 @@ const account = (ref: string, extra: Record<string, unknown> = {}) => ({ ref, ru
 
 /** A Host that answers `workers.list` with `view`, and fails the test on anything that would start something. */
 function hostOf(view: (p: any) => unknown, calls: string[] = []) {
-  return fakeHost({ 'workers.list': (p: any) => { calls.push('workers.list'); return view(p) } })
+  return fakeHost({ 'workers.list': (p: any) => { calls.push('workers.list'); return view(p) }, status: () => [], 'work.list': () => [] })
 }
 const view = (over: { ready?: unknown[]; room?: Record<string, unknown>; accounts?: unknown[] } = {}) => () => ({
   registered: ['claude/a'],
@@ -103,4 +103,34 @@ test('sch-5: a sign-in the Runtime says ends within 3 days exits 1; later does n
 
 test('sch-5: --check without --schedule is refused', async () => {
   await assert.rejects(system(['items', 'carry', '--check', '--repo', '/w/A'], hostOf(view())), /--check goes with --schedule/)
+})
+
+test('pass-3: --check names a Ready Item with two recent failed Works of the change, and not one with old or Outside failures', async () => {
+  const failed = (id: string, item: string, at: string, reason: string) => ({
+    id,
+    events: [
+      { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:s', item: { id: item, repository: '/w/A' }, source: { kind: 'workflow-file' } },
+      { type: 'observed', seq: 2, at, stepId: 'implement', attemptId: 'a', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+      { type: 'terminal', seq: 3, at, outcome: 'failed', reason, results: {} },
+    ],
+    state: { status: 'failed', specId: 'sha256:s', reason, steps: {}, results: {}, effects: {} },
+  })
+  const recent = new Date(Date.now() - 3_600_000).toISOString()
+  const old = new Date(Date.now() - 9 * 86_400_000).toISOString()
+  const works = [
+    ['work:r1', 'x-1', recent, 'checks failed'], ['work:r2', 'x-1', recent, 'checks failed'],
+    ['work:o1', 'x-2', old, 'checks failed'], ['work:o2', 'x-2', old, 'checks failed'],
+    ['work:s1', 'x-3', recent, 'host restart'], ['work:s2', 'x-3', recent, 'host restart'],
+  ] as const
+  const host = fakeHost({
+    'workers.list': view(),
+    status: () => ['[ ] x-1 One - todo: nobody', '[ ] x-2 Two - todo: nobody', '[ ] x-3 Three - todo: nobody'],
+    'work.list': () => works.map(([id, item]) => ({ id, status: 'failed', specId: 'sha256:s', item })),
+    'work.show': ({ workId }) => { const w = works.find(([id]) => id === workId)!; return failed(w[0], w[1], w[2], w[3]) },
+  })
+  const r = await check(host)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /x-1 already has 2 failed Works \(work:r1, work:r2\)/)
+  assert.doesNotMatch(r.err, /x-2|x-3/)
+  assert.match(r.notified, /x-1/)
 })

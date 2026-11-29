@@ -31,10 +31,14 @@ function makeRepo(workflows: Record<string, string> = {}) {
   return dir
 }
 
+/** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
+const RECENT = new Date(Date.now() - 3_600_000).toISOString()
+const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
+
 const workRecord = (id: string, repository: string, item: string, status: string, extra: { merged?: boolean; verdictId?: string; account?: string; inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; reason?: string } = {}) => ({
   id,
   events: [
-    { type: 'admitted', seq: 0, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: item, repository }, source: { kind: 'workflow-file' } },
+    { type: 'admitted', seq: 0, at: RECENT, caller: { type: 'agent', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: item, repository }, source: { kind: 'workflow-file' } },
     ...(extra.account ? [{ type: 'dispatched', seq: 1, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'a1', executor: 'worker', capability: 'repo.write', selected: extra.account, candidates: [], inputs: {} }] : []),
     ...(extra.inputTokens !== undefined ? [{ type: 'observed', seq: 2, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'a1', status: 'succeeded', outputs: {}, usage: { state: 'observed', inputTokens: extra.inputTokens, ...(extra.cacheReadTokens !== undefined ? { cacheReadTokens: extra.cacheReadTokens } : {}), outputTokens: extra.outputTokens ?? 0, ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}), source: 'test' } }] : []),
     ...(extra.verdictId ? [{ type: 'verified', seq: 3, at: '2026-11-28T00:00:03.000Z', stepId: 'checks', attemptId: 'v1', subject: 'sha256:sub', criteria: 'sha256:crit', verdict: 'fail', reason: 'tests failed', verdictId: extra.verdictId }] : []),
@@ -246,7 +250,7 @@ test('agyf-1: toolchain and adapter failed Works do not count toward the two-fai
     const failedOutsideWork = (id: string, reason: string) => ({
       id,
       events: [
-        { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
+        { type: 'admitted', seq: 1, at: RECENT, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
         { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
         { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
         { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
@@ -1110,6 +1114,83 @@ test('pass-1: --schedule pass that finds an earlier pass still running exits 0 a
   } finally {
     await listener.close()
     rmSync(dir, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+/** A failed Work admitted at `at`, its one attempt failing with `reason`. */
+const failedWorkAt = (id: string, repo: string, at: string, reason: string) => ({
+  id,
+  events: [
+    { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'p-3', repository: repo }, source: { kind: 'workflow-file' } },
+    { type: 'dispatched', seq: 2, at, stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'claude/a', candidates: [], inputs: {} },
+    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+    { type: 'terminal', seq: 4, at, outcome: 'failed', reason, results: {} },
+  ],
+  state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
+}) as any
+
+async function carryWith(reasons: [string, string][]) {
+  const repo = makeRepo()
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  try {
+    let submitted = 0
+    let report = ''
+    const host = fakeHost({
+      status: () => ['[ ] p-3 Item - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => reasons.map((_, i) => ({ id: `work:f${i}`, status: 'failed', specId: 'sha256:s', item: 'p-3' })),
+      'work.show': ({ workId }) => { const i = Number(workId.slice(6)); return failedWorkAt(workId, repo, reasons[i]![0], reasons[i]![1]) },
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': () => ({ task: 'sha256:t' }),
+      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
+      'artifact.put': (p) => { report = Buffer.from(p.data, 'base64').toString('utf8'); return { id: 'sha256:rep' } },
+    }, { run: async (id) => workRecord(id, repo, 'p-3', 'succeeded', { merged: true, account: 'claude/a' }) })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    return { res, submitted, report }
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+test('pass-3: two failed Works older than 7 days are carried, not skipped', async () => {
+  const { res, submitted } = await carryWith([[OLD, 'checks failed'], [OLD, 'checks failed']])
+  assert.equal(res.code, 0, res.err)
+  assert.equal(submitted, 1)
+})
+
+test('pass-3: two Outside failures are carried, not skipped', async () => {
+  const { res, submitted } = await carryWith([[RECENT, 'host restart'], [RECENT, 'timed out after 600s']])
+  assert.equal(res.code, 0, res.err)
+  assert.equal(submitted, 1)
+})
+
+test('pass-3: two recent failures of the change are skipped and the report names their Works', async () => {
+  const { res, submitted, report } = await carryWith([[RECENT, 'checks failed'], [RECENT, 'checks failed']])
+  assert.equal(submitted, 0)
+  assert.match(report, /p-3.*already has 2 failed Works.*work:f0, work:f1/)
+  assert.equal(res.code, 0, 'a Pass that only skipped is not a failure')
+})
+
+test('pass-3: a Pass does not spend its retry when the first Work failed for an Outside cause', async () => {
+  const repo = makeRepo()
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  try {
+    let submitted = 0
+    const host = fakeHost({
+      status: () => ['[ ] p-3 Item - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': () => ({ task: 'sha256:t' }),
+      'work.submit': () => { submitted += 1; return { id: `work:${submitted}` } },
+      'artifact.put': () => ({ id: 'sha256:rep' }),
+    }, { run: async (id) => failedWorkAt(id, repo, RECENT, 'host restart') })
+    await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(submitted, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
   }
 })
