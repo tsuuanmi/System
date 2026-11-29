@@ -133,13 +133,14 @@ export async function acquirePassLock(home: string, repositories: string[]): Pro
   return { release }
 }
 
-async function submitWork(
+/** Resolves the Item's Workflow file and stores its Task: everything a Work needs that does not change the Item's state. */
+async function prepareWork(
   host: HostClient,
   repository: string,
   id: string,
   itemLine: string,
   priorVerdict: string | undefined,
-): Promise<string> {
+): Promise<() => Promise<string>> {
   const workflow = readWorkflowFile(workflowPathFor(repository, itemLine))
   const instructions = `Carry out Item ${id} of STATUS.md: ${itemLine}`
   const created = await host.call('task.new', {
@@ -148,8 +149,17 @@ async function submitWork(
     item: id,
     ...(priorVerdict ? { context: [priorVerdict] } : {}),
   })
-  const admitted = await host.call('work.submit', { ...workflow, input: created.task, run: false })
-  return admitted.id
+  return async () => (await host.call('work.submit', { ...workflow, input: created.task, run: false })).id
+}
+
+async function submitWork(
+  host: HostClient,
+  repository: string,
+  id: string,
+  itemLine: string,
+  priorVerdict: string | undefined,
+): Promise<string> {
+  return (await prepareWork(host, repository, id, itemLine, priorVerdict))()
 }
 
 async function runAndMaybeRetry(
@@ -575,14 +585,20 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   deferred = true
                   break
                 }
+                let firstWorkId: string
                 try {
+                  const submit = await prepareWork(host, item.repository, item.id, item.itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
                   await host.call('item.claim', { repository: item.repository, item: item.id })
+                  firstWorkId = await submit()
                 } catch (error) {
                   if (isHostDown(error)) throw error
-                  skipItem(item, (error as Error).message)
+                  const reason = singleLine(error instanceof Error ? error.message : String(error))
+                  io.err(`${item.id} failed: ${reason}\n`)
+                  errors.push(`${item.id}: ${reason}`)
+                  results.push({ repository: item.repository, item: item.id, works: [], outcome: 'failed', reason, account: null, tokens: 0, cost: null })
+                  settled.add(item.key)
                   continue
                 }
-                const firstWorkId = await submitWork(host, item.repository, item.id, item.itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
                 const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'run', failed.length, true)
                   .then((result) => ({ key: item.key, result }))
                 inFlight.set(item.key, promise)

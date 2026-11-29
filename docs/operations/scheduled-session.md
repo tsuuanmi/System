@@ -25,9 +25,11 @@ retries a verify step, releases, or writes Items.
 A pass applies fixed rules:
 
 1. Read `status` of each repository in the order given and take Ready Items in `STATUS.md` order.
-2. Claim the Item, store the Task `Carry out Item <id> of STATUS.md: <line>`, and pick the Workflow (`develop.yaml`, or
-   `<name>.yaml` when the line carries `(workflow: <name>)`; from `<repo>/workflows/` when present, else the
-   bundled Workflow of that name, `packages/app/workflows/`).
+2. Pick the Workflow (`develop.yaml`, or `<name>.yaml` when the line carries `(workflow: <name>)`; from
+   `<repo>/workflows/` when present, else the bundled Workflow of that name, `packages/app/workflows/`), store the Task
+   `Carry out Item <id> of STATUS.md: <line>`, then claim the Item. A failure in any of these is that Item's result
+   (`failed` with the cause, in the report and the notifier line); the pass goes on with the next Item. A Host that
+   stops answering still ends the pass.
 3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) and `maxParallel` when
    set. When a merged Item unblocks another Ready Item, the pass takes it too.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
