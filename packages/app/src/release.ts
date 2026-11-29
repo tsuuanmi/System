@@ -59,7 +59,7 @@ export async function prepareRelease(host: HostClient, repository: string, given
   const before = new Set(await waiversAt(main))
   const waivers = (await waiversAt(commit)).filter((l) => !before.has(l))
 
-  const notDelegated = releaseViolationPaths(lines(await git(repository, ['diff', '--name-only', `${main}...${commit}`])), true)
+  const notDelegated = releaseViolationPaths(lines(await git(repository, ['diff', '--name-status', '--find-renames=100%', `${main}...${commit}`])), true)
   const running = runningCommit()
 
   const list = (rows: string[]) => (rows.length ? rows : ['None.'])

@@ -36,9 +36,20 @@ export function isCallerRelease(message: string): boolean {
 /** relgate-1: what a caller's release may not touch (PLAN "Release delegated", 2026-11-27): those take effect only at a release. The Workflow files are in `packages/app/workflows/`, at the root `workflows/` before that. */
 const NOT_DELEGATED = /^(packages\/(verifiers|effects)\/src\/|(packages\/app\/)?workflows\/[^/]+\.yaml$)/
 
-/** The paths of a release's changed files that a caller's release may not touch; none for the Operator's release. */
-export function releaseViolationPaths(files: readonly string[], byCaller: boolean): string[] {
-  return byCaller ? files.filter((f) => NOT_DELEGATED.test(f)) : []
+const WORKFLOW_FILE = /^(packages\/app\/)?workflows\/[^/]+\.yaml$/
+
+/**
+ * The paths of a release's changed files that a caller's release may not touch; none for the Operator's release.
+ * `entries` are `git diff --name-status --find-renames=100%` lines (`M\tpath`, `R100\told\tnew`): a rename with no change
+ * of content between two Workflow files (relgate-2) is left out.
+ */
+export function releaseViolationPaths(entries: readonly string[], byCaller: boolean): string[] {
+  if (!byCaller) return []
+  return entries.flatMap((entry) => {
+    const [status, ...paths] = entry.split('\t')
+    if (status === 'R100' && paths.length === 2 && paths.every((p) => WORKFLOW_FILE.test(p))) return []
+    return paths.filter((p) => NOT_DELEGATED.test(p))
+  })
 }
 
 /** A caller's release that touched what is not delegated: the merge commit, the paths, the merge time. */
@@ -94,7 +105,7 @@ export async function releasesBy(repository: string, approved: readonly string[]
     const releases = releaseMerges(await git(repository, ['log', '--merges', '--first-parent', '--format=%cI%x1f%P%x1f%B%x1f%H%x1e', main]), devCommits)
     const violations: ReleaseViolation[] = []
     for (const r of releases.filter((x) => x.caller && !approved.some((a) => a.length >= 7 && x.second.startsWith(a)))) {
-      const paths = releaseViolationPaths((await git(repository, ['diff', '--name-only', r.first, r.merge])).split('\n').filter(Boolean), true)
+      const paths = releaseViolationPaths((await git(repository, ['diff', '--name-status', '--find-renames=100%', r.first, r.merge])).split('\n').filter(Boolean), true)
       if (paths.length) violations.push({ merge: r.merge, paths, at: r.at })
     }
     return { operator: releases.filter((r) => !r.caller).map((r) => r.at), caller: releases.filter((r) => r.caller).map((r) => r.at), violations }
