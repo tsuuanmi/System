@@ -11,9 +11,11 @@
 // of `.system/checks.yaml` replaced by `true` (the update's own run of the whole suite, `upgrade` included, would recurse). Every key,
 // every `paths` and the `afterInstall` list are kept, so the old Host still reads the file as it would. `--add-check-key <name>` adds
 // that key to the first check: the shape of Escaped defect 7, a key the running release refuses.
-//   node tools/upgrade-rehearsal.mjs [--release <ref>] [--commit <ref>] [--add-check-key <name>] [--keep]
+//   node tools/upgrade-rehearsal.mjs [--release <ref>] [--commit <ref>] [--add-check-key <name>] [--release-cache <dir>] [--keep]
+//   `--release-cache <dir>` builds the last release once per commit in <dir>; a later rehearsal against the same commit copies the built
+//   tree (and the pnpm store it filled) and runs no `pnpm install` or `pnpm build` for it. Both installs use one pnpm store in the scratch directory.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from '../packages/verifiers/node_modules/yaml/dist/index.js'
@@ -99,15 +101,52 @@ async function rehearse(scratch) {
   sh('git', ['clone', '-q', '--no-checkout', ORIGIN_URL, join(install, 'source')], { env: { ...process.env, ...gitEnv } })
   const release = join(install, 'releases', old)
   sh('git', ['-C', join(install, 'source'), 'worktree', 'add', '-q', '--detach', release, old])
-  log(`building the last release in ${release}`)
-  // corepack beside this Node, and that Node first on PATH for its shim (Item ns-2).
+  // corepack beside this Node, and that Node first on PATH for its shim (Item ns-2). One pnpm store in the scratch directory serves
+  // this build and the install of the update (Item ckt-5).
   const corepack = join(dirname(process.execPath), 'corepack')
-  const nodeEnv = { ...process.env, PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(':') }
-  sh(corepack, ['pnpm', 'install', '--frozen-lockfile'], { cwd: release, env: nodeEnv })
-  sh(corepack, ['pnpm', 'build'], { cwd: release, env: nodeEnv })
+  const store = join(scratch, 'pnpm-store')
+  const nodeEnv = { ...process.env, PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(':'), npm_config_store_dir: store }
+  const build = () => {
+    log(`building the last release in ${release}`)
+    sh(corepack, ['pnpm', 'install', '--frozen-lockfile'], { cwd: release, env: nodeEnv })
+    sh(corepack, ['pnpm', 'build'], { cwd: release, env: nodeEnv })
+  }
+  const cache = option('--release-cache')
+  if (!cache) build()
+  else {
+    const entry = join(cache, old)
+    const lock = `${entry}.lock`
+    mkdirSync(cache, { recursive: true })
+    const deadline = Date.now() + 700_000
+    for (;;) {
+      if (existsSync(join(entry, 'tree'))) {
+        log(`reusing the built last release ${old.slice(0, 12)}`)
+        sh('cp', ['-a', '--reflink=auto', `${join(entry, 'tree')}/.`, release])
+        if (existsSync(join(entry, 'store'))) sh('cp', ['-a', '--reflink=auto', join(entry, 'store'), store])
+        break
+      }
+      let mine = false
+      try { mkdirSync(lock); mine = true } catch { /* another rehearsal is building it */ }
+      if (mine) {
+        try {
+          build()
+          const partial = `${entry}.partial-${process.pid}`
+          rmSync(partial, { recursive: true, force: true })
+          mkdirSync(partial, { recursive: true })
+          sh('cp', ['-a', '--reflink=auto', release, join(partial, 'tree')])
+          rmSync(join(partial, 'tree', '.git'), { force: true })
+          if (existsSync(store)) sh('cp', ['-a', '--reflink=auto', store, join(partial, 'store')])
+          renameSync(partial, entry)
+        } finally { rmSync(lock, { recursive: true, force: true }) }
+        break
+      }
+      if (Date.now() > deadline) throw new Error(`waited too long for another rehearsal to build the last release in ${cache}`)
+      await new Promise((again) => setTimeout(again, 1000))
+    }
+  }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
   const cli = join(install, 'current', 'bin', 'system')
-  const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', ...gitEnv }
+  const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', npm_config_store_dir: store, ...gitEnv }
   delete env.SYSTEM_CODE
   sh(process.execPath, [cli, 'init'], { env })
   const host = startHost(cli, env)
