@@ -30,7 +30,7 @@ Item fl-5. Runs the `afterInstall` list of `.system/checks.yaml` at a release co
 - **Accepts:** `git-tree`, and a `task` (`code-checks.yaml` on its own), whose base commit is checked as it is.
 - **Criteria:** `.system/checks.yaml` read **from the task's base commit** at
   admission, stored as `checks@1`. A Worker editing that file cannot change
-  the pinned checks. No file, or an invalid one, refuses admission.
+  the pinned checks. No file, or an invalid one, refuses admission. A file holds up to 40 checks (`afterInstall` up to 20); a release that allows fewer refuses a larger file at every admission, so a raise is released before a file uses it.
 
 ```yaml
 checks:

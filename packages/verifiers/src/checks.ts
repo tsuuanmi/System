@@ -65,7 +65,7 @@ const checkSchema = z.object({
   red: z.enum(['pass', 'fail']).optional(),
 } satisfies Record<(typeof CHECK_KEYS)[number], z.ZodTypeAny>).strict()
 export const checksFileSchema = z.object({
-  checks: z.array(checkSchema).min(1).max(20),
+  checks: z.array(checkSchema).min(1).max(40),
   /** Item fl-5: checks `system update` runs on the installed release (`release.install-check`); same schema as `checks`. */
   afterInstall: z.array(checkSchema).min(1).max(20).optional(),
   /** Item gate-1: globs of paths whose change is held for the Operator's Approval after its checks pass (read from the base commit by the merge queue, packages/effects). */

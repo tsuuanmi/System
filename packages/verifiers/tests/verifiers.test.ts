@@ -1134,6 +1134,19 @@ test('on: the schema accepts the three events and refuses an unknown one, an emp
   }
 })
 
+test('a checks file holds up to 40 checks and refuses 41, naming the limit; afterInstall stays at 20', () => {
+  const file = (n: number, key = 'checks') => `${key}:\n${Array.from({ length: n }, (_, i) => `  - name: c${i}\n    run: x\n`).join('')}`
+  const ok = parseChecksFile(file(30))
+  assert.ok(!('problem' in ok) && ok.checks.length === 30)
+  assert.ok(!('problem' in parseChecksFile(file(40))))
+  const bad = parseChecksFile(file(41))
+  assert.ok('problem' in bad)
+  assert.match((bad as { problem: string }).problem, /40/)
+  const after = parseChecksFile(`${file(1)}${file(21, 'afterInstall')}`)
+  assert.ok('problem' in after)
+  assert.match((after as { problem: string }).problem, /20/)
+})
+
 // Item chk-reuse-1: a pass is reused when the inputs of the check are byte-identical.
 const REUSE = 'checks:\n  - name: install\n    run: "true"\n  - name: unit\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n  - name: smoke\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
 const reuseRepo = () => repo(REUSE, { 'ok.txt': 'ok\n', 'pnpm-lock.yaml': 'lock: 1\n', 'package.json': '{"packageManager":"pnpm@1.0.0"}\n' })
