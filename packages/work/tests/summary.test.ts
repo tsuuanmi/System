@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 import { summarize } from '../src/summary.ts'
+import { failureClass } from '../src/failure-class.ts'
 
 const human = { type: 'human' as const, operatorId: 'tan' }
 const agent = { type: 'agent' as const, operatorId: 'tan' }
@@ -265,4 +266,29 @@ test('the controller markers decide a hold and a no-change; the text is the fall
     { event: 'verified#0', kind: 'verdict', reason: 'the base fails it too (base abc)', outside: 'load' },
     { event: 'terminal#1', kind: 'hold', reason, outside: 'load' },
   ], 2, 0)
+})
+
+// fclass-1: a failure class says what failed.
+test('fclass-1: a docs-impact failure at publish and a hold after two failures take the class of their check', () => {
+  const docs = 'checks on the merge with main at 0123456789ab: fail: failed: docs: impact: a doc states a changed behaviour'
+  const twice = 'failed twice on the same change, held for an operator decision (verifier said fail: failed: unit: a.test.ts "x": boom); first run verdict:1'
+  assert.equal(failureClass({ kind: 'publish', reason: docs }), 'change:docs:')
+  assert.equal(failureClass({ kind: 'verdict', reason: twice }), 'change:unit:a.test.ts "x"')
+  const s = summarize(record([
+    { type: 'effect-observed', at, stepId: 'publish', operationId: 'op:1', state: 'failed', rejected: 'merge-check', reason: docs },
+    verdict('inconclusive', twice),
+    held('inconclusive verification needs an operator decision: verify', 'verify'),
+  ] as Unnumbered[], 'held'))
+  assert.deepEqual(s.failures.map(failureClass), ['change:docs:', 'change:unit:a.test.ts "x"', 'change:unit:a.test.ts "x"'])
+})
+
+test('fclass-1: a hold that waits for the Approval of a Gate path change is no failure; it is counted apart', () => {
+  const s = summarize(record([
+    held('publish awaits operator approval: the change touches a gate path', 'publish'),
+  ], 'held'))
+  assert.deepEqual(s.failures, [])
+  assert.equal(s.approvalHolds, 1)
+  const merge = summarize(record([held('publish: merge commit abc awaits operator approval: gate paths', 'publish')], 'held'))
+  assert.deepEqual(merge.failures, [])
+  assert.equal(merge.approvalHolds, 1)
 })

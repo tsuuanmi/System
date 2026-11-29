@@ -49,6 +49,8 @@ export interface RangeReport {
   /** Failures (not operator touches) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause are counted apart (`unknownFailures`), in neither. */
   recurringFailureRate: { rate: number | Unknown; recurring: number; failures: number }
   unknownFailures: number
+  /** fclass-1: holds that only waited for the Operator's Approval (a Gate path change); they are no failure round and are in neither `recurringFailureRate` nor `recurringClasses`. */
+  approvalHolds: number
   /** The active core's lines (.ts of packages/work/src and packages/artifacts/src on `dev`) at the range's start and end; `unknown` without git. A trend (ADR-0015). */
   activeCoreLines: CoreLines
   /** The failure classes (as `failureClass`; `unknown` is one class) seen 2 or more times in the range, most frequent first (ties: latest example first), at most 10; `example` is the latest Work that had the class. Turn each into a root-cause Item. */
@@ -97,6 +99,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   let failures = 0
   let recurring = 0
   let unknownFailures = 0
+  let approvalHolds = 0
   const classifiedUnknown: Record<string, number> = {}
   let knownCostUsd = 0
   let worksWithUnknownCost = 0
@@ -133,6 +136,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     if (status === 'succeeded') toPass.push(summary.reopenRounds)
     if (status === 'failed' && record.events.some((e) => e.type === 'reopened' && e.automatic)) failedAfterCap.push(record.id)
     operatorTouches += summary.operatorTouches
+    approvalHolds += summary.approvalHolds ?? 0
     const counted = summary.failures.filter((f) => f.kind !== 'touch')
     unknownFailures += counted.filter((f) => f.unknown).length
     for (const f of counted) if (f.classified) classifiedUnknown[f.classified.label] = (classifiedUnknown[f.classified.label] ?? 0) + 1
@@ -180,7 +184,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   toPass.sort((a, b) => a - b)
   const recurringClasses = [...tally].filter(([, t]) => t.count >= 2).sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last).slice(0, 10).map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
   return {
-    since, ...(until === undefined ? {} : { until }), works: inRange.length, activeCoreLines: activeCoreLines ?? 'unknown', unknownFailures, recurringClasses, ...(Object.keys(classifiedUnknown).length ? { classifiedUnknownFailures: classifiedUnknown } : {}),
+    since, ...(until === undefined ? {} : { until }), works: inRange.length, activeCoreLines: activeCoreLines ?? 'unknown', unknownFailures, approvalHolds, recurringClasses, ...(Object.keys(classifiedUnknown).length ? { classifiedUnknownFailures: classifiedUnknown } : {}),
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },
     recurringFailureRate: { rate: ratio(recurring, failures), recurring, failures },
     headline: { itemsMerged: merged.size, parts, operatorActs, itemsPerAct: operatorActs === 0 ? 'no acts' : merged.size / operatorActs, releasesByCaller: callerReleases?.filter(inRangeAt).length ?? 0 },

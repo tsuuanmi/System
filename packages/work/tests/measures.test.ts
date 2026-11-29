@@ -285,3 +285,11 @@ test('rangeReport carries usage totals of the Works in the range; the Work witho
   assert.deepEqual(r.usage.total.attempts, { known: 0, partial: 2, unavailable: 1 })
   assert.deepEqual(Object.keys(r.usage.byRuntime), ['w'])
 })
+
+test('fclass-1: approval holds are counted apart and leave recurring failures alone', () => {
+  const hold = (name: string, day: string) => record(name, 'held', [admitted(T(day)), { type: 'terminal', at: T(day, '01:00:00'), outcome: 'held', reason: 'publish awaits operator approval: gate path', results: {}, awaiting: 'publish' } as Unnumbered])
+  const r = rangeReport([hold('a', '15'), hold('b', '16')], { since: '2026-11-15' })
+  assert.equal(r.approvalHolds, 2)
+  assert.deepEqual(r.recurringClasses, [])
+  assert.deepEqual(r.recurringFailureRate, { rate: 'unknown', recurring: 0, failures: 0 })
+})
