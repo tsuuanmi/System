@@ -1,7 +1,7 @@
 /** in-2: the `statusmd` check and the Item's `(intent: ...)` marker. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -39,4 +39,60 @@ test('statusmd: without a reachable store the intent check is skipped and says s
   assert.doesNotMatch(plain.stdout, /note:/)
   const bad = run(STATUS('- [ ] a-1 One (after: a-9)'))
   assert.equal(bad.status, 1)
+})
+
+test('itemlint-1: warns on stderr for open Items missing a tracked path or red first/tests, without changing exit code', () => {
+  const missingBoth = run(STATUS('- [ ] bad-1 Make things better'))
+  assert.equal(missingBoth.status, 0, missingBoth.stderr)
+  assert.match(missingBoth.stdout, /no problems/)
+  const warnLines = missingBoth.stderr.trim().split('\n').filter(Boolean)
+  assert.equal(warnLines.length, 2, missingBoth.stderr)
+  assert.match(warnLines[0]!, /^warning: bad-1: /)
+  assert.match(warnLines[1]!, /^warning: bad-1: /)
+
+  const okRedFirst = run(STATUS('- [ ] ok-1 Update `tools/check-status.ts`; red first: fixture warns'))
+  assert.equal(okRedFirst.status, 0, okRedFirst.stderr)
+  assert.equal(okRedFirst.stderr, '')
+
+  const okTests = run(STATUS('- [ ] ok-2 Update .system/checks.yaml and its tests'))
+  assert.equal(okTests.status, 0, okTests.stderr)
+  assert.equal(okTests.stderr, '')
+
+  const onlyPathMissing = run(STATUS('- [ ] miss-1 Fix the thing; red first: fails on base'))
+  assert.equal(onlyPathMissing.status, 0, onlyPathMissing.stderr)
+  assert.equal(onlyPathMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyPathMissing.stderr)
+  assert.match(onlyPathMissing.stderr, /^warning: miss-1: /)
+
+  const onlyTestMissing = run(STATUS('- [ ] miss-2 Update tools/check-status.ts'))
+  assert.equal(onlyTestMissing.status, 0, onlyTestMissing.stderr)
+  assert.equal(onlyTestMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyTestMissing.stderr)
+  assert.match(onlyTestMissing.stderr, /^warning: miss-2: /)
+
+  const doneItem = run(STATUS('- [x] done-1 Already finished without paths or test cue'))
+  assert.equal(doneItem.status, 0, doneItem.stderr)
+  assert.equal(doneItem.stderr, '')
+})
+
+test('itemlint-1: uses git ls-files of the STATUS file repository when checking another repo', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'check-status-repo-'))
+  const git = (...args: string[]) => {
+    const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+  }
+  git('init', '-q')
+  mkdirSync(join(repo, 'src'), { recursive: true })
+  writeFileSync(join(repo, 'src', 'app.ts'), 'export const x = 1\n')
+  git('add', 'src/app.ts')
+  const statusFile = join(repo, 'STATUS.md')
+  writeFileSync(statusFile, [
+    'Aim: other repo',
+    '- [ ] other-1 Change src/app.ts; red first: fails on base',
+    '- [ ] foreign-1 Change tools/check-status.ts; red first: fails on base',
+    '',
+  ].join('\n'))
+
+  const res = run(statusFile)
+  assert.equal(res.status, 0, res.stderr)
+  assert.doesNotMatch(res.stderr, /warning: other-1:/)
+  assert.match(res.stderr, /^warning: foreign-1: /m)
 })
