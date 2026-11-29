@@ -587,7 +587,7 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
     const host = fakeHost({
       status: () => [
         // Claimed by killed pass before work.submit -> should submit once
-        merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by tan since T; idle since T',
+        merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by scheduled/pass since T; idle since T',
         // Already running Work from killed pass -> should wait, NOT submit again
         merged.has('a-2') ? '[x] a-2 Running - done' : '[ ] a-2 Running - doing: work:prev step implement on claude/a since T',
         // Blocked by a-2 -> becomes Ready once work:prev merges!
@@ -617,7 +617,7 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
         assert.notEqual(item, 'a-2', 'must not re-claim item with running Work')
         assert.notEqual(item, 'a-4', 'must not claim held item')
         assert.notEqual(item, 'a-5', 'must not re-claim item with admitted Work')
-        return { who: 'tan', at: 'T' }
+        return { who: 'scheduled/pass', at: 'T' }
       },
       'task.new': ({ item }) => {
         submittedItems.push(item!)
@@ -663,6 +663,47 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
   }
 })
 
+test('pass-6: a Pass adopts only its own Claims: scheduled/daily is adopted, the operator\'s is skipped, saying so', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  const prevOp = process.env.SYSTEM_OPERATOR_ID
+  process.env.SYSTEM_OPERATOR_ID = 'tan'
+  try {
+    const claims: Array<Record<string, unknown>> = []
+    const submitted: string[] = []
+    const merged = new Set<string>()
+    const host = fakeHost({
+      status: () => [
+        merged.has('a-1') ? '[x] a-1 Mine - done' : '[ ] a-1 Mine - doing: claimed by scheduled/daily since T; idle since T',
+        '[ ] a-2 Theirs - doing: claimed by tan since T; idle since T',
+        merged.has('a-3') ? '[x] a-3 Free - done' : '[ ] a-3 Free - todo: nobody',
+      ],
+      'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': (p) => { claims.push(p as any); return { who: (p as any).who, at: 'T' } },
+      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
+      'work.submit': () => ({ id: `work:${submitted.length}` }),
+      'artifact.put': () => ({ id: 'sha256:report' }),
+    }, {
+      run: async (id) => {
+        const item = submitted[Number(id.slice(5)) - 1]!
+        merged.add(item)
+        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      },
+    })
+    const file = join(home, 'daily.yaml')
+    writeFileSync(file, `kind: items\nrepositories:\n  - ${repo}\nat: daily\n`)
+    const res = await system(['items', 'carry', '--schedule', file], host, home)
+    assert.deepEqual(submitted.sort(), ['a-1', 'a-3'], res.err)
+    assert.ok(claims.every((c) => c.who === 'scheduled/daily'), JSON.stringify(claims))
+    assert.match(res.err, /skipping a-2: Item a-2 is claimed by tan; a Pass takes only its own Claims \(scheduled\/daily\)/)
+  } finally {
+    if (prevOp === undefined) delete process.env.SYSTEM_OPERATOR_ID
+    else process.env.SYSTEM_OPERATOR_ID = prevOp
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
 
 async function startNotifyListener(statusCode = 200) {
   const received: { method: string; body: string }[] = []

@@ -15,7 +15,7 @@ import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { parseWorkflow } from '@system/work/contract'
-import { errorLine, explain, operatorId } from './io.ts'
+import { errorLine, explain } from './io.ts'
 import type { WorkersView } from './cli.ts'
 import { bundledWorkflowPath, readWorkflowFile, type HostClient } from './remote.ts'
 import { readSchedule } from './schedule.ts'
@@ -33,6 +33,8 @@ export interface CarryPassOptions {
   waitForHostMs?: number
   /** Delay between Host checks while waiting (ms). */
   waitIntervalMs?: number
+  /** The Schedule name; the Pass claims as `scheduled/<name>` (`scheduled/pass` without one). */
+  name?: string
 }
 
 export interface CarryScheduleOptions {
@@ -504,7 +506,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
   }
 
   try {
-    const me = operatorId()
+    const me = `scheduled/${options.name || 'pass'}`
     const waitForHostMs = options.waitForHostMs ?? 0
     const waitIntervalMs = options.waitIntervalMs ?? Math.min(SCHEDULE_HOST_WAIT_INTERVAL_MS, waitForHostMs || SCHEDULE_HOST_WAIT_INTERVAL_MS)
     let hostAnswered = false
@@ -576,7 +578,10 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
             }
             for (const item of parseStatusItems(repository, statusLines)) {
               if (inFlight.has(item.key) || settled.has(item.key)) continue
-              if (item.kind === 'claimed' && item.claimedBy !== me) continue
+              if (item.kind === 'claimed' && item.claimedBy !== me) {
+                skipItem(item, `Item ${item.id} is claimed by ${item.claimedBy}; a Pass takes only its own Claims (${me})`)
+                continue
+              }
               candidates.push(item)
             }
           }
@@ -657,7 +662,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 let firstWorkId: string
                 try {
                   const submit = await prepareWork(host, item.repository, item.id, item.itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
-                  await host.call('item.claim', { repository: item.repository, item: item.id })
+                  await host.call('item.claim', { repository: item.repository, item: item.id, who: me })
                   firstWorkId = await submit()
                 } catch (error) {
                   if (isHostDown(error)) throw error
@@ -836,7 +841,7 @@ export async function carrySchedule(host: HostClient, file: string, options: Car
     if (options.check) return await carryCheck(host, schedule.repositories, { home, now }, io)
     const waitForHostMs = options.waitForHostMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_MS') ?? SCHEDULE_HOST_WAIT_MS
     const waitIntervalMs = options.waitIntervalMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS')
-    return await carryPass(host, schedule.repositories, { maxParallel: schedule.maxParallel, home, now, waitForHostMs, waitIntervalMs }, io)
+    return await carryPass(host, schedule.repositories, { maxParallel: schedule.maxParallel, home, now, waitForHostMs, waitIntervalMs, name: basename(file, '.yaml') || file }, io)
   } catch (error) {
     const explained = explain(error, home)
     const message = explained instanceof Error ? explained.message : String(explained)

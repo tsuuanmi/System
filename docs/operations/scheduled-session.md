@@ -43,7 +43,8 @@ A pass applies fixed rules:
 Each pass is independent and re-enterable. A pass holds a per-repository lock under `$DSH_HOME/system` (released by the
 kernel when the process exits), so an overlapping start is not a failure: it exits 0 at once and sends nothing to the
 notifier. After a killed pass, the next pass reads the Claims and Works left in `status`, adopts any running Work, and
-submits nothing twice.
+submits nothing twice. A pass claims as `scheduled/<schedule name>` (`scheduled/pass` without a Schedule) and adopts
+only Claims with that `who`; an Item claimed by anyone else is skipped, saying so.
 
 ## Schedules
 

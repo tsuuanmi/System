@@ -105,6 +105,13 @@ test('gate: a claim is refused for another session unless force, for a busy Item
   await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a'), true), (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude)`)
 })
 
+test('gate: a claim may carry who scheduled/<name>; any other who is refused; a session\'s claim is not the Pass\'s', async () => {
+  const { gate } = setup()
+  assert.equal((await gate.claim(REPO, 'a-2', caller('session-a'), false, 'scheduled/daily')).who, 'scheduled/daily')
+  await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a'), false, 'session-b'), /who must be scheduled\/<name>, not session-b/)
+  await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a')), /claimed by scheduled\/daily/)
+})
+
 test('gate: item.claim needs a readable STATUS.md with a line for the Item; force goes on and names the repository as it is', async () => {
   const { gate } = setup()
   assert.equal(await gate.claimTarget(REPO, 'a-2'), REPO)

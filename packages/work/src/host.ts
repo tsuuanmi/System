@@ -168,10 +168,10 @@ export class Host {
   }
 
   /** Claim an Item for a session before it submits a Work for it. */
-  claim(repository: string, item: string, caller: Caller, force?: boolean, options: Idempotent = {}): Promise<Claim> {
-    return this.once({ commandId: options.commandId, op: 'claim', args: { repository, item, who: caller.operatorId, force: force === true } }, async () => {
+  claim(repository: string, item: string, caller: Caller, force?: boolean, options: Idempotent = {}, who?: string): Promise<Claim> {
+    return this.once({ commandId: options.commandId, op: 'claim', args: { repository, item, who: who ?? caller.operatorId, force: force === true } }, async () => {
       const top = await this.gate.claimTarget(repository, item, force)
-      return this.lane(() => this.gate.claim(top, item, caller, force))
+      return this.lane(() => this.gate.claim(top, item, caller, force, who))
     })
   }
 

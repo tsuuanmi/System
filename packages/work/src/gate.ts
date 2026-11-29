@@ -85,6 +85,9 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
   return { repository, commit, ref, note, ...parsed }
 }
 
+/** The `who` a Pass claims as: `scheduled/<schedule name>`. */
+export const SCHEDULED_WHO = /^scheduled\/[A-Za-z0-9._-]+$/
+
 const claimKey = (repository: string, item: string): string => `${repository}\n${item}`
 
 /** A claim table in memory, for a gate built without one. */
@@ -193,12 +196,14 @@ export class ItemGate {
    * Claim an Item for `caller` before submitting a Work for it. Refused while a Work for the Item is running or held,
    * and while another caller holds the claim unless `force`. Call it in the commit lane.
    */
-  async claim(repository: string, item: string, caller: Caller, force = false): Promise<Claim> {
+  async claim(repository: string, item: string, caller: Caller, force = false, who?: string): Promise<Claim> {
+    if (who !== undefined && !SCHEDULED_WHO.test(who)) throw new WorkError(`who must be scheduled/<name>, not ${who}`)
+    const holder = who ?? caller.operatorId
     const busy = this.busy({ id: item, repository })
     if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'})`)
     const held = this.claimed.get(claimKey(repository, item))
-    if (held && held.who !== caller.operatorId && !force) throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
-    const claim: Claim = { repository, item, who: caller.operatorId, at: new Date().toISOString() }
+    if (held && held.who !== holder && !force) throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
+    const claim: Claim = { repository, item, who: holder, at: new Date().toISOString() }
     await this.claimed.put(claimKey(repository, item), claim)
     return claim
   }

@@ -342,10 +342,10 @@ export function operations(services: Services) {
     },
     'item.claim': {
       authority: 'caller',
-      summary: 'Claim an Item of the repository\'s STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller\'s operator ID. `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.',
-      params: z.object({ repository: z.string().min(1), item: z.string().regex(ITEM_ID), force: z.boolean().optional(), commandId }).strict(),
+      summary: 'Claim an Item of the repository\'s STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller\'s operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.',
+      params: z.object({ repository: z.string().min(1), item: z.string().regex(ITEM_ID), force: z.boolean().optional(), who: z.string().regex(/^scheduled\/[A-Za-z0-9._-]+$/, 'who must be scheduled/<name>').optional(), commandId }).strict(),
       async handler(host, p, caller) {
-        return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId })
+        return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
       },
     },
     'artifact.put': {
