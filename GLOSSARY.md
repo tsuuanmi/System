@@ -284,7 +284,9 @@ _Avoid_: false positive, regression
 **Recurring failure**:
 A failure that an earlier Work already had: the same check failing on the
 same first test, or the same Outside cause. Two failures of one step are not
-the same failure for that alone.
+the same failure for that alone. A hold that only waits for the Operator's
+Approval (a Gate path change) is no failure; `work report` counts it apart
+(`approvalHolds`).
 _Avoid_: repeat, regression
 
 **Guardrail**:

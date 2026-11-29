@@ -14,7 +14,8 @@ interface CheckFailure { check: string; test?: string }
  * A failure without a test names the check alone. Undefined when the reason is not a check failure.
  */
 export function parseCheckFailure(reason: string): CheckFailure | undefined {
-  const head = /^failed: ([^:;(]+?)(?:: | \(|;|$)/.exec(reason)
+  // The check's own reason, or that reason inside the publish step's merge check or the hold after a change failed twice.
+  const head = /^(?:checks on the merge with \S+ at \w+: (?:fail|inconclusive): |failed twice on the same change[^(]*\(verifier said fail: )?failed: ([^:;(]+?)(?:: | \(|;|$)/.exec(reason)
   if (!head) return undefined
   const rest = reason.slice(head[0].length)
   const test = /^[^\s"]+ "(.*?)"(?=: |;| \(|$)/.exec(rest)?.[0] ?? /^timed out after \d+ s while running ([^\s"]+ "(.*?)")(?=, |: |;| \(|$)/.exec(rest)?.[1]
@@ -22,14 +23,15 @@ export function parseCheckFailure(reason: string): CheckFailure | undefined {
 }
 
 /** The class of one failure (not a touch): the cause when Outside (`flaky` adds its check and test), `unknown`, else the check and first failing test, else the kind. */
-export function failureClass(f: Pick<Failure, 'kind' | 'reason' | 'outside' | 'unknown'>): string {
+export function failureClass(f: Pick<Failure, 'kind' | 'reason' | 'outside' | 'unknown' | 'checkReason'>): string {
+  const checkOf = () => parseCheckFailure(f.reason) ?? (f.checkReason ? parseCheckFailure(f.checkReason) : undefined)
   if (f.outside === 'flaky') {
-    const parsed = parseCheckFailure(f.reason)
+    const parsed = checkOf()
     return parsed ? `flaky:${parsed.check}:${parsed.test ?? ''}` : 'flaky'
   }
   if (f.outside) return f.outside
   if (f.unknown) return 'unknown'
-  const parsed = parseCheckFailure(f.reason)
+  const parsed = checkOf()
   return parsed ? `change:${parsed.check}:${parsed.test ?? ''}` : `change-${f.kind}`
 }
 
