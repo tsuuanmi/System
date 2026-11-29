@@ -19,8 +19,8 @@ One JSON file per case in [tests/fixtures/review-evalset](../../tests/fixtures/r
 `commit` and `base` (the merged change and the commit it was made on, to replay on), `diff` (the change) and
 `answerKey` (one sentence naming the defect). The files are the set: they are content in the repository, the Artifact
 form of the set (an Artifact set of the operator's Host) can be made from them.
-[tests/review-evalset.test.ts](../../tests/review-evalset.test.ts) checks that the set loads and each case has a
-defect ID, a diff and an answer key.
+[tools/tests/review-evalset.test.ts](../../tools/tests/review-evalset.test.ts)
+checks that the set loads and each case has a defect ID, a diff and an answer key.
 
 ## Cases
 

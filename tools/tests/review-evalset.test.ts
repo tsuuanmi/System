@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const dir = join(import.meta.dirname, 'fixtures', 'review-evalset')
+const dir = join(import.meta.dirname, '..', '..', 'tests', 'fixtures', 'review-evalset')
 const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
 const cases = files.map((f) => ({ file: f, ...JSON.parse(readFileSync(join(dir, f), 'utf8')) }))
 
@@ -25,6 +25,6 @@ test('each case has a defect ID, a diff and a one-sentence answer key', () => {
 })
 
 test('the research note lists every case', () => {
-  const note = readFileSync(join(import.meta.dirname, '..', 'docs', 'research', 'RES-0020-review-eval-set.md'), 'utf8')
+  const note = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'research', 'RES-0020-review-eval-set.md'), 'utf8')
   for (const c of cases) assert.ok(note.includes(`fixtures/review-evalset/${c.file}`), `${c.defect} listed`)
 })

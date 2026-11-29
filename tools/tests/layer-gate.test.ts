@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { layerDecision, layerSkip } from '../test-support/layer-gate.ts'
+import { layerDecision, layerSkip } from '../../test-support/layer-gate.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-layer-gate-'))
 after(() => rmSync(dir, { recursive: true, force: true }))

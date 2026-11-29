@@ -15,7 +15,7 @@ const setSource = (count: number) => {
   execFileSync('git', ['add', '-A'], { cwd: dir })
 }
 const run = (...args: string[]) => {
-  const r = spawnSync('node', [tool, ...args], { cwd: dir, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: 'utf8' })
   return { status: r.status, out: r.stdout + r.stderr }
 }
 

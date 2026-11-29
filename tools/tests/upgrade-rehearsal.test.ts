@@ -1,13 +1,13 @@
 /**
  * Item rb-1: the `upgrade` check. The rehearsal (tools/upgrade-rehearsal.mjs) builds the last release (`origin/main`) in a temporary
- * install, starts its Host, and runs THAT install's `system update` to the commit under check. Not in the smoke glob (`tests/*.test.ts`):
+ * install, starts its Host, and runs THAT install's `system update` to the commit under check. Not in `test:tools` (`tools/tests/*.test.ts`):
  * it builds two releases, so only the `upgrade` check of .system/checks.yaml runs it.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo } from '../test-support/cli.ts'
+import { repo } from '../../test-support/cli.ts'
 
 const rehearse = (...args: string[]) => {
   const ran = spawnSync(process.execPath, [join(repo, 'tools', 'upgrade-rehearsal.mjs'), ...args], { cwd: repo, encoding: 'utf8', timeout: 800_000 })

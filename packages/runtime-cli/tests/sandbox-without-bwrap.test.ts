@@ -18,7 +18,7 @@ const self = 'packages/runtime-cli/tests/sandbox-without-bwrap.test.ts'
 /** Every test file that exercises the layer. A new such file is added here; the last test keeps the list honest. */
 export const LAYER_TEST_FILES = [
   'packages/runtime-cli/tests/sandbox.test.ts',
-  'tests/layer-gate.test.ts',
+  'tools/tests/layer-gate.test.ts',
 ]
 
 const broken = mkdtempSync(join(tmpdir(), 'system-nobwrap-'))
@@ -74,6 +74,6 @@ test('the list holds every test file that mentions bwrap', () => {
       else if (/\.test\.ts$/.test(e.name) && path !== self && /bwrap/.test(readFileSync(join(repo, path), 'utf8'))) found.push(path)
     }
   }
-  for (const dir of ['tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
+  for (const dir of ['tests', 'tools/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
   assert.deepEqual([...found].sort(), [...LAYER_TEST_FILES].sort(), `${relative(repo, self)} lists the layer test files`)
 })
