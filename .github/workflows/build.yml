@@ -5,8 +5,29 @@ on:
     branches: [main]
   pull_request:
 
+# The parts of `pnpm check` run side by side; each job installs and builds once.
+# `build` is the one context the branch protection of main requires (with `docs`).
 jobs:
-  build:
+  static:
+    # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+
+  unit:
     # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
     runs-on: ubuntu-24.04
     steps:
@@ -22,7 +43,118 @@ jobs:
         run: |
           command -v bwrap >/dev/null || sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Build, typecheck, unit and offline smoke tests
-        run: pnpm check
+      - name: Build
+        run: pnpm build
+      - name: Run pnpm test
+        run: pnpm test
         env:
           SYSTEM_REQUIRE_SANDBOX: '1'
+
+  tools:
+    # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Make bubblewrap usable (ADR-0016 layer tests)
+        run: |
+          command -v bwrap >/dev/null || sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: pnpm build
+      - name: Run pnpm test:tools
+        run: pnpm test:tools
+        env:
+          SYSTEM_REQUIRE_SANDBOX: '1'
+
+  smoke:
+    # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Make bubblewrap usable (ADR-0016 layer tests)
+        run: |
+          command -v bwrap >/dev/null || sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: pnpm build
+      - name: Run pnpm smoke
+        run: pnpm smoke
+        env:
+          SYSTEM_REQUIRE_SANDBOX: '1'
+
+  smoke-full:
+    # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Make bubblewrap usable (ADR-0016 layer tests)
+        run: |
+          command -v bwrap >/dev/null || sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: pnpm build
+      - name: Run pnpm smoke:full
+        run: pnpm smoke:full
+        env:
+          SYSTEM_REQUIRE_SANDBOX: '1'
+
+  web:
+    # pinned like node-version; 26.04 changes how a timed-out check's kill is reported (exit 137), see PLAN section 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Make bubblewrap usable (ADR-0016 layer tests)
+        run: |
+          command -v bwrap >/dev/null || sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: pnpm build
+      - name: Run pnpm test:web
+        run: pnpm test:web
+        env:
+          SYSTEM_REQUIRE_SANDBOX: '1'
+
+  build:
+    name: build
+    needs: [static, unit, tools, smoke, smoke-full, web]
+    # A job skipped because a needed job failed counts as passing a required check,
+    # so this job always runs and fails unless every part succeeded.
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every part must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "part results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "a part did not succeed: $r"; exit 1; }
+          done
