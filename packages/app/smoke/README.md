@@ -1,6 +1,6 @@
 # Smoke tests
 
-Profile integration tests only: the booted-profile smoke tests, run by `corepack pnpm smoke`. Each test file
+Profile integration tests only: the booted-profile smoke tests, run by `corepack pnpm smoke` and `corepack pnpm smoke:full`. Each test file
 creates a throwaway `DSH_HOME`, runs `bin/system init`, starts `bin/system host`
 for it ([test-support](../../test-support/README.md) `start()`; the Host reads its
 profile and credentials when it starts, so a test restarts it after changing
@@ -18,11 +18,13 @@ nothing else.
 
 ## Which file runs where
 
-Every `packages/app/smoke/*.test.ts` is run by `smoke`, except the ones the `smoke` script in
-[package.json](../../../package.json) filters out; a new file is smoke unless that
-filter names it. The check that runs each of the others is named in
-[`.system/checks.yaml`](../../../.system/checks.yaml):
+Every `packages/app/smoke/*.test.ts` is in exactly one set, named in [package.json](../../../package.json) or
+[`.system/checks.yaml`](../../../.system/checks.yaml); a new file in none fails
+[smoke-sets.test.ts](../../../tools/tests/smoke-sets.test.ts), so add it to one:
 
+- `corepack pnpm smoke`, the `smoke` check on `pull_request` and `release`: the core set (init, Host start, `work submit`
+  through verify to merge, MCP front, authority): `smoke`, `work`, `verify`, `cli-host`, `intent`, `authority`, `mcp-front`, `publish`.
+- `corepack pnpm smoke:full`, the `smoke-full` check on `merge_group` and `release`: every other offline file.
 - `chatgpt-web.test.ts` needs a headed Chrome: `corepack pnpm test:web`, the `web` check.
 - `install-guide.test.ts`: the `install-guide` check.
 
