@@ -1,6 +1,7 @@
 /**
- * Item dc-1: `tools/docs.py impact <base> --waivers <file>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
- * that edits a covered path without its doc (DOC-IMP-001), passes with a waiver line, and ignores a change touching no covered path.
+ * Item dc-1: `tools/docs.py impact <base>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
+ * that edits a covered path without its doc (DOC-IMP-001), passes when a commit of `<base>..HEAD` carries a `Docs-Unchanged:` trailer
+ * for it (rel-4, ADR-0019 decision 4) or with `--waivers <file>`, and ignores a change touching no covered path.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -19,7 +20,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** tools/, docs/ and the covered file as a one-commit repository, then `change` (committed by default); returns the impact run. */
-function impact(change: (root: string) => void, waivers?: string, commit = true): { status: number | null; stderr: string } {
+function impact(change: (root: string) => void, waivers?: string, commit = true, trailer?: string): { status: number | null; stderr: string } {
   const root = mkdtempSync(join(tmpdir(), 'docs-impact-'))
   try {
     for (const path of ['tools', 'docs']) cpSync(path, join(root, path), { recursive: true, filter: (src) => !src.includes('__pycache__') })
@@ -32,7 +33,7 @@ function impact(change: (root: string) => void, waivers?: string, commit = true)
     if (waivers !== undefined) writeFileSync(join(root, 'waivers'), waivers)
     if (commit) {
       git(root, 'add', '-A')
-      git(root, 'commit', '-qm', 'change')
+      git(root, 'commit', '-qm', trailer === undefined ? 'change' : `change\n\n${trailer}`)
     }
     const argv = ['tools/docs.py', 'impact', base, ...(waivers !== undefined ? ['--waivers', 'waivers'] : [])]
     const run = spawnSync('python3', argv, { cwd: root, encoding: 'utf8' })
@@ -99,6 +100,21 @@ test('committed and uncommitted changes to multiple covered paths name every cha
   }, undefined, false)
   assert.equal(run.status, 1)
   assert.match(run.stderr, new RegExp(`DOC-IMP-001 docs/architecture/host\\.md:.*${a}.*${b}`))
+})
+
+test('a commit with the Docs-Unchanged trailer for the covered doc passes it', () => {
+  const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, `Item: x\nDocs-Unchanged: ${DOC} — still true`)
+  assert.equal(run.status, 0, run.stderr)
+})
+
+test('a trailer for another doc does not pass it', () => {
+  const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, 'Docs-Unchanged: docs/other.md — x')
+  assert.equal(run.status, 1)
+})
+
+test('the waiver line outside the trailer block (in the body) does not pass it', () => {
+  const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, `Docs-Unchanged: ${DOC} — x\n\nmore text`)
+  assert.equal(run.status, 1)
 })
 
 test('a waiver line in the waivers file passes it', () => {

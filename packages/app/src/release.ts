@@ -9,8 +9,6 @@ import { git } from '@system/git'
 import { mergeCommitOf, releaseViolationPaths } from '@system/work/contract'
 import type { HostClient } from './remote.ts'
 
-const WAIVER = /^docs-unchanged:\s*\S/i
-
 /** The first of `refs` that names a commit in the repository. */
 async function firstRef(repository: string, refs: string[]): Promise<string | undefined> {
   for (const ref of refs) {
@@ -55,9 +53,7 @@ export async function prepareRelease(host: HostClient, repository: string, given
   const gone = new Set<string>([...defects.flatMap((d) => (d.supersedes ? [d.supersedes] : [])), ...withdrawals.map((w) => w.withdraws)])
   const escaped = defects.filter((d) => !gone.has(d.id) && ((d.item !== undefined && items.has(d.item)) || (d.commit !== undefined && merged.some((m) => m.commit.startsWith(d.commit!)))))
 
-  const waiversAt = async (ref: string) => { try { return lines(await git(repository, ['show', `${ref}:.system/docs-waivers`])).filter((l) => WAIVER.test(l)) } catch { return [] } }
-  const before = new Set(await waiversAt(main))
-  const waivers = (await waiversAt(commit)).filter((l) => !before.has(l))
+  const waivers = lines(await git(repository, ['log', `${main}..${commit}`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)'])).map((l) => `Docs-Unchanged: ${l}`)
 
   const notDelegated = releaseViolationPaths(lines(await git(repository, ['diff', '--name-status', '--find-renames=100%', `${main}...${commit}`])), true)
   const running = runningCommit()
