@@ -27,7 +27,7 @@ tools/install.sh
 ```
 
 It builds the install below for the commit you cloned and runs `system init`.
-Then link `~/.system/current/bin/system` as `system` on `PATH` and enable the
+Then link `~/.system/bin/system` as `system` on `PATH` and enable the
 unit (the next paragraphs); `system update` takes it from there.
 
 System runs from an install under `~/.system` (`SYSTEM_INSTALL` for another
@@ -37,6 +37,8 @@ place), apart from any checkout you develop in:
 ~/.system/
   source/                        the clone of the origin that releases are built from
   releases/<commit>/             one built install per commit of main; never edit one
+  bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs
+                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release)
   current -> releases/<commit>   the code the Host runs
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
 ```
@@ -46,7 +48,9 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
 `system init --help` and `system update --help` (or `-h`) print usage and run nothing.
 `system init`, run from the install, links the profile to `current` and writes
-the user unit, which it never enables or starts
+the launcher `bin/system` and the user unit (which runs the launcher; a checkout
+that is not an install keeps its own `packages/app/bin/system`); it never enables
+or starts the unit
 ([bin/README.md](../../packages/app/bin/README.md)):
 
 ```

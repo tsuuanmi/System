@@ -3,7 +3,7 @@ export interface UpdateDeps {
   cli: string
   origin: string
   run(command: string, args: string[], cwd?: string): Promise<{ status: number; stdout: string }>
-  write(path: string, text: string): void
+  write(path: string, text: string, mode?: number): void
   read(path: string): string | undefined
   remove(path: string): void
   exists(path: string): boolean

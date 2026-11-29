@@ -5,11 +5,11 @@
 // `doctor` run `dsh --profile system "$@"`, and every other command is a thin
 // client of the Host (packages/app/src/client.ts).
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { constants, homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { MIN_NODE, hostCommand, installProfile, installRoot, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from './service.mjs'
+import { MIN_NODE, hostCommand, installEntry, installProfile, installRoot, launcherText, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from './service.mjs'
 import { finishPending, update } from './update.mjs'
 
 const PROFILE = 'system'
@@ -47,6 +47,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 // A release of the install runs as the install's `current` link, so the profile, the unit and the Host's
 // look for new code all follow a switch of that link (`system update`); a checkout runs as itself.
 const install = installRoot(repo, existsSync)
+// What units run: an install's own launcher (lay-2), a checkout's own entry.
+const entry = installEntry(repo, existsSync)
 process.env.SYSTEM_CODE ??= install
 const home = process.env.DSH_HOME || join(homedir(), '.dsh')
 const profileDir = join(home, 'profiles', PROFILE)
@@ -122,7 +124,7 @@ async function installService(args) {
   mkdirSync(dirname(unit), { recursive: true })
   // An install's profile file (`~/.system/profile.yml`: the Accounts and Effects of this machine) is the Host's patch.
   const profile = installProfile(repo, existsSync)
-  writeFileSync(unit, unitText({ node: process.execPath, entry: join(install, 'bin', 'system'), home, path: process.env.PATH ?? '', patch: profile && existsSync(profile) ? profile : undefined }))
+  writeFileSync(unit, unitText({ node: process.execPath, entry, home, path: process.env.PATH ?? '', patch: profile && existsSync(profile) ? profile : undefined }))
   process.stdout.write(`service unit written: ${unit}\n`)
   await installSchedules(dirname(unit))
   for (const [command, ...rest] of [['systemctl', '--user', 'daemon-reload'], ['loginctl', 'enable-linger', userInfo().username]]) {
@@ -154,11 +156,20 @@ async function installSchedules(unitDir) {
       process.exitCode = 1
     }
   }
-  const wanted = scheduleUnits({ node: process.execPath, entry: join(install, 'bin', 'system'), home, path: process.env.PATH ?? '', schedules })
+  const wanted = scheduleUnits({ node: process.execPath, entry, home, path: process.env.PATH ?? '', schedules })
   const { written, removed } = syncScheduleUnits(unitDir, wanted, keep)
   for (const file of written) process.stdout.write(`schedule unit written: ${join(unitDir, file)}\n`)
   for (const file of removed) process.stdout.write(`schedule unit removed: ${join(unitDir, file)}\n`)
   if (written.length) process.stdout.write('to run a Schedule: systemctl --user enable --now system-schedule-<name>.timer\n')
+}
+
+/** The install's launcher (lay-2), for a release of an install; a checkout runs its own entry. */
+function installLauncher() {
+  if (entry === join(repo, 'packages', 'app', 'bin', 'system')) return
+  mkdirSync(dirname(entry), { recursive: true })
+  writeFileSync(entry, launcherText(), { mode: 0o755 })
+  chmodSync(entry, 0o755)
+  process.stdout.write(`launcher written: ${entry} (link it as \`system\` on PATH)\n`)
 }
 
 async function init(args) {
@@ -183,6 +194,7 @@ async function init(args) {
   const status = await dsh(['plugin', '--profile', PROFILE, 'install'])
   if (status !== 0) fail(`dsh plugin install failed with status ${status}`)
   process.stdout.write(`profile ready: ${profileDir}\n`)
+  installLauncher()
   await installService(args)
 }
 
@@ -213,7 +225,7 @@ async function runUpdate(args) {
     origin,
     unit: unitPath(homedir()),
     run: capture,
-    write: (path, text) => writeFileSync(path, text),
+    write: (path, text, mode) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode !== undefined) chmodSync(path, mode) },
     read: (path) => { try { return readFileSync(path, 'utf8') } catch { return undefined } },
     remove: (path) => rmSync(path, { force: true }),
     exists: existsSync,

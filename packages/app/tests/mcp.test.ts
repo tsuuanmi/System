@@ -119,6 +119,18 @@ test('work.submit with contents still admits the Work', { timeout: 120_000 }, as
   assert.ok(submitted.value.id)
 })
 
+test('work.submit with a bare name sends the bundled Workflow of that name', { timeout: 120_000 }, async () => {
+  const client = await mcp()
+  // This Host has no Task Artifact to give; the bundled research.yaml reaching it shows as its own refusal, for the input it uses.
+  const submitted = await call(client, 'work.submit', { workflow: 'research', run: false })
+  assert.match(submitted.error ?? '', /the workflow uses \$work\.input, but no input Artifact was given/)
+})
+
+test('work.submit with an unknown bare name is refused naming the bundled names', { timeout: 120_000 }, async () => {
+  const submitted = await call(await mcp(), 'work.submit', { workflow: 'no-such-workflow', run: false })
+  assert.match(submitted.error ?? '', /unknown workflow "no-such-workflow".*develop.*research/)
+})
+
 test('work.submit with a missing path reports an unreadable file', { timeout: 120_000 }, async () => {
   const path = join(mkdtempSync(join(home, 'wf-missing-')), 'missing.yaml')
   const submitted = await call(await mcp(), 'work.submit', { workflow: path, run: false })
@@ -128,7 +140,7 @@ test('work.submit with a missing path reports an unreadable file', { timeout: 12
 })
 
 test('work.submit with neither a file nor Workflow contents explains both accepted forms', { timeout: 120_000 }, async () => {
-  const submitted = await call(await mcp(), 'work.submit', { workflow: 'hello', run: false })
+  const submitted = await call(await mcp(), 'work.submit', { workflow: 'hello world', run: false })
   assert.equal(typeof submitted.error, 'string')
   assert.match(submitted.error!, /neither the path of a readable \.yaml file nor the contents of a Workflow/)
 })
@@ -136,7 +148,7 @@ test('work.submit with neither a file nor Workflow contents explains both accept
 test('the instructions and the work.submit description agree on paths and contents', { timeout: 120_000 }, async () => {
   const client = await mcp()
   const instructions = client.getInstructions() ?? ''
-  assert.ok(instructions.includes('workflows/develop.yaml'))
+  assert.ok(instructions.includes('Workflow name `develop`'))
   const { tools } = await client.listTools()
   const submit = tools.find((tool) => tool.name === 'work.submit')
   assert.ok(submit)
@@ -285,8 +297,10 @@ test('the initialize result carries instructions: the steps, the checks file and
 
 test('the instructions name develop.yaml as the Workflow for any change and only the canonical others', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
-  assert.ok(text.includes('workflows/develop.yaml'))
-  for (const name of ['hygiene', 'research', 'research-source', 'plan-items', 'brainstorm', 'code-checks']) assert.ok(text.includes(`${name}.yaml`), name)
+  assert.ok(text.includes('Workflow name `develop`'))
+  for (const name of ['hygiene', 'research', 'research-source', 'plan-items', 'brainstorm', 'code-checks']) assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
+  assert.ok(!text.includes('develop.yaml'), 'names, not files')
+  assert.ok(!text.includes('current/workflows'))
   for (const gone of ['feature', 'software-engineering', 'debate', 'second-opinion', 'research-fanout', 'red:']) assert.ok(!text.includes(gone), gone)
 })
 
@@ -310,7 +324,7 @@ test('the instructions say the Task of an Item is the Item\'s line, the pack is 
   assert.match(text, /names its files, its tests and what shows it is done/)
   assert.match(text, /For a Task that names no Item, write the instructions as a context pack/)
   assert.match(text, /\(workflow: <name>\)/)
-  assert.match(text, /develop\.yaml unless/)
+  assert.match(text, /develop unless/)
 })
 
 test('an MCP server of older code than the Host recovers on the code under SYSTEM_CODE, and its session keeps working', { timeout: 120_000 }, async () => {

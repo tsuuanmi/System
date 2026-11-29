@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_NODE, UPGRADE_EXIT, hostCommand, installRoot, nodeChoice, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
+import { MIN_NODE, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
 
 test('a Node that is new enough runs the command itself', () => {
   assert.deepEqual(nodeChoice('24.9.0', ['v24.21.0']), { use: 'current' })
@@ -115,6 +115,12 @@ test('a release under <install>/releases runs as the install, through its curren
   assert.equal(installRoot('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/current')
   assert.equal(installRoot('/home/tan/workspaces/System', exists), '/home/tan/workspaces/System')
   assert.equal(installRoot('/other/releases/0123abc', exists), '/other/releases/0123abc')
+})
+
+test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own packages/app/bin/system', () => {
+  const exists = (path: string) => path === '/home/tan/.system/current'
+  assert.equal(installEntry('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/bin/system')
+  assert.equal(installEntry('/home/tan/workspaces/System', exists), '/home/tan/workspaces/System/packages/app/bin/system')
 })
 
 test('with a profile file, the unit runs the Host with it as a patch', () => {

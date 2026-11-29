@@ -38,7 +38,8 @@ Part of the [runbook](runbook.md).
   checks do not run ([ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
   failure there leaves `current` where it was, and `system work report` counts it as a
   late-caught defect;
-- it switches `current` (a new link renamed over it), then asks the Host as a
+- it writes the install's launcher `~/.system/bin/system` (see [Install and start](install-and-update.md)),
+  switches `current` (a new link renamed over it), then asks the Host as a
   client of the new code, which makes the Host drain and restart on it (below);
 - if the Host does not run the new code within `--wait` (default 75 minutes,
   more than one attempt's time limit), it switches `current` back, and the

@@ -41,4 +41,4 @@ echo "install: building $commit in $release"
 (cd "$release" && corepack pnpm install --frozen-lockfile && corepack pnpm build)
 ln -sfn "releases/$commit" "$install/current.new" && mv -T "$install/current.new" "$install/current"
 "$node" "$install/current/bin/system" init
-echo "install: done. Put $install/current/bin/system on PATH as \`system\`, then run: systemctl --user enable --now system"
+echo "install: done. Put $install/bin/system (the launcher system init wrote) on PATH as \`system\`, then run: systemctl --user enable --now system"

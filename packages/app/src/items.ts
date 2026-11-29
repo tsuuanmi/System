@@ -11,11 +11,11 @@ import { existsSync, realpathSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { NotAnswering, NotRunning, RpcError, UPGRADING, codeRoot } from '@system/host'
+import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { errorLine, explain, operatorId } from './io.ts'
 import type { WorkersView } from './cli.ts'
-import { readWorkflowFile, type HostClient } from './remote.ts'
+import { bundledWorkflowPath, readWorkflowFile, type HostClient } from './remote.ts'
 import { readSchedule } from './schedule.ts'
 
 export interface ItemsIo {
@@ -69,7 +69,7 @@ function workflowPathFor(repository: string, itemLine: string): string {
   const match = /\(workflow:\s*([a-z0-9][a-z0-9-]*)\)/.exec(head)
   const file = `${match?.[1] ?? 'develop'}.yaml`
   const repoFile = join(repository, 'workflows', file)
-  return existsSync(repoFile) ? repoFile : join(codeRoot(), 'workflows', file)
+  return existsSync(repoFile) ? repoFile : bundledWorkflowPath(match?.[1] ?? 'develop')
 }
 
 const isMerged = (record: WorkRecord): boolean =>
