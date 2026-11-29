@@ -16,7 +16,7 @@ export { TIERS, requestedTier, tierCapability, writesRepository } from './regist
 export type { WorkerPort, WorkerStatus, AccountListing, AccountView, SignInStep, SignInReport, RemoteSignIn, RecheckReport, VerifierPort, EffectPort } from './registry.ts'
 export { profileMigration, profileMigrationOfFiles } from './profile-migration.ts'
 export { callerSchema, fold, TERMINAL, type WorkEvent } from './record.ts'
-export { traceWork, type AttemptLogTrace, type FailedCheckTrace, type TraceEntry, type TraceStore, type WorkTrace } from './trace.ts'
+export { traceWork, citationSupport, type CitationSupport, type AttemptLogTrace, type FailedCheckTrace, type TraceEntry, type TraceStore, type WorkTrace } from './trace.ts'
 export { ITEM_ID } from './status-parse.ts'
 export { WorkError } from './errors.ts'
 export { WorkflowError } from './workflow.ts'
