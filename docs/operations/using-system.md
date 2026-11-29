@@ -74,8 +74,10 @@ A session keeps `system mcp` for days: it follows the release `current` points t
 `system update` reaches it without a restart ([Host](../architecture/host.md)).
 
 The server's `instructions` tell a session in any repository when to use System
-and the steps. A change uses `develop.yaml`; a cleanup that keeps behaviour uses
-`hygiene.yaml`.
+and the steps. A change uses the Workflow `develop`; a cleanup that keeps behaviour uses
+`hygiene`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
+its bare name (`develop`, the file `develop.yaml` of `packages/app/workflows` in the
+installed release), a path or the contents; callers never name the install's layout.
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base

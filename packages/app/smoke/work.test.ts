@@ -61,6 +61,20 @@ test('a direct Task, Software Engineering and Research all succeed through one c
   }
 })
 
+test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
+  const byName = system(['work', 'submit', '--workflow', 'research', '--input', input, '--no-run'])
+  assert.equal(byName.status, 0, byName.stderr)
+  const byFile = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'research.yaml'), '--input', input, '--no-run'])
+  assert.equal(byFile.status, 0, byFile.stderr)
+  const [a, b] = [byName, byFile].map((out) => (show(out.stdout.trim().split('\n')[0]!).events[0] as { specId?: string }).specId)
+  assert.match(a ?? '', /^sha256:/)
+  for (const out of [byName, byFile]) assert.equal(system(['work', 'cancel', out.stdout.trim().split('\n')[0]!]).status, 5) // a later Host would run an admitted Work
+  assert.equal(a, b)
+  const unknown = system(['work', 'submit', '--workflow', 'no-such-workflow', '--input', input, '--no-run'])
+  assert.equal(unknown.status, 1)
+  assert.match(unknown.stderr, /unknown workflow "no-such-workflow".*research/)
+})
+
 test('an invalid Workflow is refused before any Worker runs, and no Work is created', () => {
   rmSync(log, { force: true })
   const broken = join(home, 'broken.yaml')

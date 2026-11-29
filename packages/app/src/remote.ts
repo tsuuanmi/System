@@ -9,12 +9,12 @@
  * files itself and sends their contents.
  */
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseWorkflow, TERMINAL, type z } from '@system/work/contract'
 import type { Caller, WorkRecord, WorkState } from '@system/work'
-import { NotAnswering, NotRunning, RpcError, UPGRADING, type Client, type Methods } from '@system/host'
+import { NotAnswering, NotRunning, RpcError, UPGRADING, codeRoot, type Client, type Methods } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
 import { caller } from './io.ts'
 
@@ -166,9 +166,24 @@ export function usedFiles(text: string, dir: string, found: Record<string, strin
   return found
 }
 
-/** The Workflow file at `path` (`~` expanded) as the CLI sends it: its contents and the Sub-workflow files beside it. */
+/** A Workflow's bare name: how a caller names a bundled Workflow without knowing where the install keeps it. */
+export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.test(text)
+
+/** The bundled Workflows' directory, under the code of this install or checkout. */
+export const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'app', 'workflows')
+
+/** The path of the bundled Workflow `name` (`develop` is `develop.yaml`); refused naming the bundled names when there is none. */
+export function bundledWorkflowPath(name: string): string {
+  const dir = bundledWorkflowsDir()
+  const file = `${name}.yaml`
+  const names = (): string[] => { try { return readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5)).sort() } catch { return [] } }
+  if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
+  throw new Error(`unknown workflow "${name}": the bundled Workflows are ${names().join(', ')}; or give the path of a Workflow .yaml file`)
+}
+
+/** The Workflow at `path` (`~` expanded) or, for a bare name, the bundled Workflow of that name, as the CLI sends it: its contents and the Sub-workflow files beside it. */
 export function readWorkflowFile(path: string): { workflow: string; uses: Record<string, string> } {
-  const expanded = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
+  const expanded = isWorkflowName(path) ? bundledWorkflowPath(path) : path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
   const workflow = readFileSync(expanded, 'utf8')
   return { workflow, uses: usedFiles(workflow, dirname(expanded)) }
 }

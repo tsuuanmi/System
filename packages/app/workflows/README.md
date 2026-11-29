@@ -67,8 +67,10 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
 The Workflows that are not canonical (comparison configurations and measurements)
 are in [experiments](experiments/README.md); it lists them.
 
+A Workflow is submitted by its bare name (`research`, the file `research.yaml` here) or by a path.
+
 ```sh
-bin/system work submit --workflow workflows/research.yaml --input <artifactId>
+system work submit --workflow research --input <artifactId>
 ```
 
 [`tools/web-canary`](../../../tools/web-canary) runs it on a fixed question for the
