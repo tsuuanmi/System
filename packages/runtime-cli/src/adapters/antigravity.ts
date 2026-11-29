@@ -14,10 +14,19 @@ import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
 const CONFIG = ['.gemini', 'antigravity-cli'] as const
 const TOKEN = 'antigravity-oauth-token'
 /**
- * Headless permissions are file rules, not flags: without an allow rule a shell command is auto-denied. Deny wins; `command(git push:*)` and
+ * Headless permissions are file rules, not flags: a tool no `permissions.allow` rule names is auto-denied with no prompt (Item agyf-2: `read_file` and `write_file` were,
+ * only `command(*)` was allowed). agy documents the file forms as `read_file(<absolute path>)` and `write_file(<absolute path>)`, never `*` or `/`. Deny wins; `command(git push:*)` and
  * `command(gh *)` do not match, these exact forms do (verified on agy 1.5.18). System owns this file and writes it before each attempt.
  */
-const SETTINGS = `${JSON.stringify({ permissions: { allow: ['command(*)'], deny: ['command(git push)', 'command(gh)'] } }, null, 2)}\n`
+const rules = (root?: string) => ({
+  permissions: {
+    allow: ['command(*)', ...(root ? [`read_file(${root})`, `write_file(${root})`] : [])],
+    deny: ['command(git push)', 'command(gh)'],
+  },
+})
+/** The Account's file (read by `agy -p /usage` and kept as the base rules): commands only. The attempt's own file adds files under its root (`work`, `in`, `out`, `home`). */
+const SETTINGS = `${JSON.stringify(rules(), null, 2)}\n`
+const attemptSettings = (root: string) => `${JSON.stringify(rules(root), null, 2)}\n`
 
 const MODE = 'accept-edits'
 
@@ -31,8 +40,8 @@ function invocation({ command, ws, prompt, model, env, sandbox }: InvocationInpu
   return {
     argv: [command, '-p', prompt, '--output-format', 'stream-json', ...(model ? ['--model', model] : []), '--mode', MODE, ...(sandbox ? [] : ['--sandbox']), '--add-dir', ws.inputs, '--add-dir', ws.outputs, '--json-schema', FINAL_RESULT_SCHEMA],
     env: { ...baseEnv(ws), ...env },
-    // The settings bytes `writeSettings` stages are SETTINGS.
-    scope: { permissionMode: MODE, sandbox: sandbox ? 'bubblewrap' : true, settingsSha256: createHash('sha256').update(SETTINGS).digest('hex') },
+    // The settings bytes `stage` writes into the attempt's home are `attemptSettings(resolve(ws.root))`.
+    scope: { permissionMode: MODE, sandbox: sandbox ? 'bubblewrap' : true, settingsSha256: createHash('sha256').update(attemptSettings(resolve(ws.root))).digest('hex') },
   }
 }
 
@@ -137,13 +146,15 @@ export const antigravity: CliAdapter = {
       stage(dir) {
         writeSettings(home)
         // Run with the attempt's throwaway HOME so caches, stores and agy's working files (`brain/`) do not accumulate in agyHome. `.gemini/antigravity-cli`
-        // is a real directory of the attempt; only the login token and the staged settings are linked to the Account's files (a link to the whole
+        // is a real directory of the attempt; only the login token is linked to the Account's file (a link to the whole
         // `.gemini` made `brain/` resolve into agyHome, where agy's own permission check refuses it).
         const attemptHome = join(dir, 'home')
         const config = join(attemptHome, ...CONFIG)
         rmSync(join(attemptHome, '.gemini'), { recursive: true, force: true })
         mkdirSync(config, { recursive: true, mode: 0o700 })
-        for (const name of [TOKEN, 'settings.json']) symlinkSync(resolve(home, ...CONFIG, name), join(config, name))
+        symlinkSync(resolve(home, ...CONFIG, TOKEN), join(config, TOKEN))
+        // The rules name this attempt's root, so the file is the attempt's own, not a link to the Account's shared one.
+        writeFileSync(join(config, 'settings.json'), attemptSettings(resolve(dir)))
         return { env: {}, finish() {} }
       },
     }

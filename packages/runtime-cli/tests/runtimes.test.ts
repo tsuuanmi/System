@@ -146,7 +146,7 @@ test('Claude Code passes the final-result schema as --json-schema', () => {
   assert.equal(argv[argv.indexOf('--json-schema') + 1], FINAL_RESULT_SCHEMA)
 })
 
-const ws = { inputs: '/ws/in', outputs: '/ws/out', work: '/ws/work' } as never
+const ws = { inputs: '/ws/in', outputs: '/ws/out', work: '/ws/work', root: '/ws', home: '/ws/home' } as never
 
 test('the Claude Code Runtime asks for acceptEdits, allows Bash and the web tools, and denies git push and gh', () => {
   const { argv } = claudeInvocation('claude', ws, 'do it', 'token')
