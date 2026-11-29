@@ -16,7 +16,6 @@ the header of each file says what it does.
 - **`tools/unit-affected.ts`** is the `unit` check of `.system/checks.yaml`: it selects the packages changed
   since `$SYSTEM_CHECK_BASE` and those that depend on them (every package for a root file), prints them and runs
   their tests in one `node --test` as the `test` script does.
-- **`tools/gen-unit-checks.ts`** is a shim that prints it is retired and exits 0: a `tools` check pinned before ckt-11 runs it; ckt-12 deletes it.
 - **`tools/*.ts` run by Node's type stripping** (`node tools/<file>.ts`): no build
   step, so they use erasable TypeScript syntax only (no enums, no parameter
   properties) and import with explicit extensions.
