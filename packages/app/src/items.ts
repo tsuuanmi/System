@@ -176,6 +176,41 @@ export async function acquirePassLock(home: string, repositories: string[]): Pro
   return { release }
 }
 
+const run = (file: string, args: string[], cwd: string) =>
+  new Promise<string>((done, refuse) => {
+    execFile(file, args, { cwd, timeout: 30_000, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
+      if (error) refuse(new Error(stderr.trim() || error.message))
+      else done(stdout)
+    })
+  })
+
+/**
+ * Lines naming the docs to keep in step: for each word of the Item's line that is a tracked path
+ * at the repository's HEAD, the docs `tools/docs.py trace` lists for it (those whose `covers:` has
+ * it). No model. A repository without tools/docs.py adds nothing; a failing tool adds nothing and is said on stderr.
+ */
+async function docsToKeepInStep(repository: string, itemLine: string): Promise<string[]> {
+  if (!existsSync(join(repository, 'tools', 'docs.py'))) return []
+  const lines: string[] = []
+  try {
+    const tracked = new Set((await run('git', ['ls-tree', '-r', '--name-only', 'HEAD'], repository)).split('\n'))
+    const paths = [...new Set(itemLine.split(/\s+/).map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, '')).filter((word) => tracked.has(word)))]
+    const seen = new Set<string>()
+    for (const path of paths) {
+      const out = await run('python3', ['tools/docs.py', 'trace', path], repository)
+      for (const doc of out.split('\n').map((line) => line.trim().split(/\s+/)[0]!).filter(Boolean)) {
+        if (seen.has(doc)) continue
+        seen.add(doc)
+        lines.push(`Keep ${doc} in step: it covers ${path}`)
+      }
+    }
+  } catch (error) {
+    process.stderr.write(`docs to keep in step not added for ${repository}: ${(error as Error).message}\n`)
+    return []
+  }
+  return lines
+}
+
 /** Resolves the Item's Workflow file and stores its Task: everything a Work needs that does not change the Item's state. */
 async function prepareWork(
   host: HostClient,
@@ -185,7 +220,7 @@ async function prepareWork(
   priorVerdict: string | undefined,
 ): Promise<() => Promise<string>> {
   const workflow = readWorkflowFile(workflowPathFor(repository, itemLine))
-  const instructions = `Carry out Item ${id} of STATUS.md: ${itemLine}`
+  const instructions = [`Carry out Item ${id} of STATUS.md: ${itemLine}`, ...(await docsToKeepInStep(repository, itemLine))].join('\n')
   const created = await host.call('task.new', {
     instructions,
     repository,

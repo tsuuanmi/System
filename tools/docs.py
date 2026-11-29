@@ -402,6 +402,14 @@ class Graph:
         name = name[: -len(".md")] if name.endswith(".md") else name
         source = self.resolve(name)
         if source is None:
+            covering = list(
+                d for d in sorted(self.docs, key=lambda d: d.rel)
+                if any(fnmatch.fnmatch(target, pattern) for pattern in d.meta.get("covers", []))
+            )
+            if covering:
+                for doc in covering:
+                    print(f"docs/{doc.rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
+                return 0
             print(f"Unknown document or ID: {target}", file=sys.stderr)
             return 1
         adjacency: dict[str, set[str]] = defaultdict(set)

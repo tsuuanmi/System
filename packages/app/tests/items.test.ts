@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -1276,5 +1276,63 @@ test('pass-3: a Pass does not spend its retry when the first Work failed for an 
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+function gitRepoWith(files: Record<string, string>) {
+  const dir = makeRepo()
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, '..'), { recursive: true })
+    writeFileSync(join(dir, path), content)
+  }
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  return dir
+}
+
+async function taskInstructions(repo: string, line: string): Promise<string> {
+  let instructions = ''
+  const host = fakeHost({
+    status: () => [line],
+    'work.list': () => [],
+    'item.claim': () => ({ who: 'tan', at: 'T' }),
+    'task.new': (p) => { instructions = p.instructions; return { task: 'sha256:t' } },
+    'work.submit': () => ({ id: 'work:1' }),
+  }, { run: async (workId) => workRecord(workId, repo, 'b-1', 'succeeded', { merged: true }) })
+  const res = await system(['items', 'carry', 'b-1', '--repo', repo], host)
+  assert.equal(res.code, 0, res.err)
+  return instructions
+}
+
+const DOCS_STUB = `import sys\nprint({'packages/app/src/cli.ts': 'docs/operations/recovery.md [X]\\ndocs/a.md'}.get(sys.argv[2], ''))\n`
+
+test('brief-1: an Item naming a tracked path gets the docs covering it in its Task, and not for untracked words', async () => {
+  const repo = gitRepoWith({ 'tools/docs.py': DOCS_STUB, 'packages/app/src/cli.ts': 'x', 'packages/app/src/other.ts': 'y' })
+  try {
+    const line = '[ ] b-1 Change `packages/app/src/cli.ts`, not packages/app/src/missing.ts (intent: abc) - todo: nobody'
+    const instructions = await taskInstructions(repo, line)
+    assert.ok(instructions.startsWith(`Carry out Item b-1 of STATUS.md: ${line}`))
+    assert.match(instructions, /docs\/operations\/recovery\.md/)
+    assert.match(instructions, /docs\/a\.md/)
+    assert.equal(instructions.split('\n').filter((l) => l.includes('recovery.md')).length, 1)
+    const plain = await taskInstructions(repo, '[ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+    assert.equal(plain, 'Carry out Item b-1 of STATUS.md: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothing', async () => {
+  const noTool = gitRepoWith({ 'packages/app/src/cli.ts': 'x' })
+  const failing = gitRepoWith({ 'tools/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
+  try {
+    const line = '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'
+    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+  } finally {
+    rmSync(noTool, { recursive: true, force: true })
+    rmSync(failing, { recursive: true, force: true })
   }
 })
