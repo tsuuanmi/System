@@ -4,6 +4,7 @@
  * exact Artifact ID, criteria and verifier version). Also the one definition of
  * when a verdict is flaky.
  */
+import { matchesGlob } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { VERDICT_KIND, type Verdict } from './kinds.ts'
 import type { WorkEvent } from './record.ts'
@@ -120,4 +121,30 @@ export async function putVerdict(artifacts: Artifacts, verdict: Verdict): Promis
     subject: { type: 'artifact', ref: verdict.subject },
     classification: 'operator-shared', producer: { type: 'verifier', ref: verdict.verifier.ref },
   })).id
+}
+
+/** Whether `paths` (read in order, `!` excludes, the last pattern matching `file` decides, as GitHub Actions) include `file`. */
+const pathIncluded = (paths: readonly string[], file: string): boolean => paths.reduce((in_, glob) => glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : (matchesGlob(file, glob) ? true : in_), false)
+
+/** The events a check can run on (`on:` of a check). */
+export type CheckEvent = 'pull_request' | 'merge_group' | 'release'
+
+/**
+ * Whether a check runs for `event` on a change touching `touched` (paths relative to the repository): always without `on` and `paths`.
+ * `on` names the events the check runs on; both must select it. The verifier selects its checks by this, and the merge queue weighs a re-check by it.
+ */
+export const checkSelected = (check: { paths?: readonly string[]; on?: readonly CheckEvent[] }, touched: readonly string[], event: CheckEvent = 'pull_request'): boolean => {
+  if (check.on && !check.on.includes(event)) return false
+  const paths = check.paths
+  if (!paths) return true
+  return touched.some((file) => pathIncluded(paths, file))
+}
+
+/**
+ * ckt-6: the names of the `merge_group` checks that select a file the Work changed when no check selects both that and a file the target
+ * changed since the Work's base (the re-check would judge nothing the two share); `undefined` when one does, so the re-check runs.
+ */
+export function disjointChecks(checks: readonly { name: string; paths?: readonly string[]; on?: readonly CheckEvent[] }[], work: readonly string[], target: readonly string[]): string[] | undefined {
+  if (checks.some((check) => checkSelected(check, work, 'merge_group') && checkSelected(check, target, 'merge_group'))) return undefined
+  return checks.filter((check) => checkSelected(check, work, 'merge_group')).map((check) => check.name)
 }

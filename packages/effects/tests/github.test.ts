@@ -804,3 +804,66 @@ test('waivers: two changes editing the same line differently keep both versions,
   assert.ok(text.includes('- one\n') && text.includes('- two\n'))
   assert.ok(!text.includes('<<<<<<<'))
 })
+
+// ckt-6: the merge re-check is skipped when no check of the pinned checks file selects both a file the Work changed and a file the target changed.
+const CHECKS_KIND_SPEC = { kind: 'checks', schemaVersion: 1, content: { safeParse: (v: unknown) => ({ success: true, data: v }) } } as unknown as Parameters<typeof memoryArtifacts>[0]
+
+/** A change under `change`, then main moved by a commit under `target`; the intent requires the pinned checks `unit-web-driver`, `unit-classifier`, `unit-work` (each limited to its package) and `docs` (no `paths`, only `pull_request`). */
+async function movedTarget(change: string, target: string) {
+  const artifacts = memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }, CHECKS_KIND_SPEC).artifacts
+  const w = setup()
+  w.run('reset', '--quiet', '--hard', 'origin/main')
+  mkdirSync(join(w.work, dirname(change)), { recursive: true })
+  writeFileSync(join(w.work, change), 'x\n')
+  w.run('add', '.')
+  w.run('commit', '--quiet', '-m', 'work')
+  const subject = await subjectOf(artifacts, w.work)
+  const head = w.run('rev-parse', 'HEAD')
+  w.run('reset', '--quiet', '--hard', 'origin/main')
+  mkdirSync(join(w.work, dirname(target)), { recursive: true })
+  writeFileSync(join(w.work, target), 'y\n')
+  w.run('add', '.')
+  w.run('commit', '--quiet', '-m', 'target moves')
+  w.run('push', '--quiet', 'origin', 'HEAD:main')
+  w.run('checkout', '--quiet', '--detach', head)
+  const criteria = (await artifacts.put({
+    kind: 'checks', schemaVersion: 1, classification: 'local-private', producer: { type: 'system', ref: 't' },
+    content: { name: 'repo-checks-v2', source: { repository: w.work, commit: head, path: '.system/checks.yaml' }, checks: [
+      { name: 'unit-web-driver', run: 'true', timeoutSeconds: 60, paths: ['packages/web-driver/**', 'packages/work/**'] },
+      { name: 'unit-classifier', run: 'true', timeoutSeconds: 60, paths: ['packages/classifier/**'] },
+      { name: 'unit-work', run: 'true', timeoutSeconds: 60, paths: ['packages/work/**'] },
+      { name: 'docs', run: 'true', timeoutSeconds: 60, on: ['pull_request'] },
+    ] },
+  })).id
+  return { ...w, artifacts, subject, required: [{ capability: 'unit', criteria, verifier: { ref: 'v', version: '1' } }] }
+}
+
+test('ckt-6: a Work changing packages/web-driver while the target changed only packages/classifier merges with no re-check', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const done = await publisher.apply({ ...intent(m.subject, merging), required: m.required })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.deepEqual(checked, [])
+  assert.match(done.reason, /re-check skipped: disjoint \(unit-web-driver\)/)
+  assert.equal(parents(m.bare, m.remoteRef('main')).length, 2, 'main is the merge commit')
+})
+
+test('ckt-6: a Work changing packages/web-driver while the target changed packages/work re-checks', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/work/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const done = await publisher.apply({ ...intent(m.subject, merging), required: m.required })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.equal(checked.length, 1)
+  assert.doesNotMatch(done.reason, /re-check skipped/)
+})
+
+test('ckt-6: a conflict is still refused, and criteria that are not a checks file re-check', async () => {
+  fresh()
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const { publisher, checked } = queue(m.artifacts)
+  const other = await publisher.apply({ ...intent(m.subject, merging), required: [{ capability: 'unit', criteria: m.subject, verifier: { ref: 'v', version: '1' } }] })
+  assert.equal(other.state, 'applied', other.reason)
+  assert.equal(checked.length, 1)
+})
