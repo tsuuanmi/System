@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { WorkflowError, directTask, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const fixture = (name: string) => readFileSync(join(repo, 'workflows', name), 'utf8')
+const fixture = (name: string) => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8')
 
 const available: AvailableCapabilities = {
   workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'web.browse', 'tier.standard']),
@@ -70,7 +70,7 @@ test('plan-items.yaml compiles to one read-only Worker step writing items', () =
 })
 
 test('experiments/review-replay.yaml is one read-only frontier step that reads REVIEW.md and lists findings with severity, with no verify, accept or effect', () => {
-  const file = readFileSync(join(repo, 'workflows', 'experiments', 'review-replay.yaml'), 'utf8')
+  const file = readFileSync(join(repo, 'packages', 'app', 'workflows', 'experiments', 'review-replay.yaml'), 'utf8')
   const spec = resolve(parseWorkflow(file), { ...available, workers: new Set([...available.workers, 'tier.frontier']) })
   assert.equal(spec.workflow.id, 'review-replay')
   assert.deepEqual(spec.steps.map((s) => s.id), ['review'])
@@ -366,7 +366,7 @@ test('hygiene.yaml declares the retry with rerunUnchanged on its implement step'
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
-  for (const file of readdirSync(join(repo, 'workflows')).filter((f) => f.endsWith('.yaml') && fixture(f).includes('uses: code-checks.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f.endsWith('.yaml') && fixture(f).includes('uses: code-checks.yaml'))) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
       const checks = steps.filter((s) => s.id.endsWith('checks.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)

@@ -23,7 +23,7 @@
 // The releases other than the current one and the one before are removed.
 // `system update --to <release>` (Item revert-1) is the way back: it switches `current` to a kept release through steps 4-6 only.
 import { dirname, join } from 'node:path'
-import { launcherText, unitOverlays } from './service.mjs'
+import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
 /** The Work of the install check: a verify step of `release.install-check`, its input the release commit's task. */
 const INSTALL_CHECK_WORKFLOW = `# Written by \`system update\` (Item fl-5); not a file of the repository, so no Workflow pins the verifier (Q0).
@@ -99,11 +99,11 @@ async function waitForWork({ show, workId, sleep, now, waitMs }) {
  * (the Host then upgrades to that code). Called by `system update` once the Host runs the release, and by the Host that starts on it
  * when the update was killed (`system update --finish-pending`). Resolves whether the check passed (true when no record).
  */
-export async function finishInstallCheck({ install, run, read, write, remove, switchLink, log, sleep = defaultSleep, now = Date.now, waitMs = DEFAULT_WAIT_MS }) {
+export async function finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep = defaultSleep, now = Date.now, waitMs = DEFAULT_WAIT_MS }) {
   const text = read(join(install, PENDING))
   if (!text) return true
   const { commit, previous, task, workflow } = JSON.parse(text)
-  const newCli = join(install, 'releases', commit, 'bin', 'system')
+  const newCli = releaseEntry(join(install, 'releases', commit), exists)
   // The workflow file is written by the update; a killed one may not have left it intact, so write it again.
   write(workflow, INSTALL_CHECK_WORKFLOW)
   log(`verifying the install of ${commit.slice(0, 12)} with its afterInstall checks, as a System Work`)
@@ -156,7 +156,7 @@ function writeLauncher(write, install) {
   write(join(install, 'bin', 'system'), launcherText(), 0o755)
 }
 
-async function revert({ install, to, cli, run, write, read, remove, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
+async function revert({ install, to, cli, run, write, read, remove, exists, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
   const repo = join(install, 'source')
   const link = join(install, 'current')
   const kept = releases().filter((name) => name === to || (to.length >= 7 && name.startsWith(to)))
@@ -199,7 +199,7 @@ async function revert({ install, to, cli, run, write, read, remove, readlink, sw
       await sleep(5000)
     }
     log(`the Host runs ${commit.slice(0, 12)}`)
-    if (pending && !(await finishInstallCheck({ install, run, read, write, remove, switchLink, log, sleep, now, waitMs }))) {
+    if (pending && !(await finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep, now, waitMs }))) {
       const back = now() + waitMs
       while (!(await probe(join(install, before))) && now() < back) await sleep(5000)
       return 1
@@ -247,7 +247,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     if (installedUnit !== undefined) {
       const patchArgs = unitOverlays(installedUnit).flatMap((overlay) => ['--patch', overlay])
       log(`checking ${commit.slice(0, 12)} against the Host unit's profile`)
-      const composed = await run(process.execPath, [join(release, 'bin', 'system'), ...patchArgs, '--dump-config'])
+      const composed = await run(process.execPath, [releaseEntry(release, exists), ...patchArgs, '--dump-config'])
       if (composed.status !== 0) {
         const output = composed.stdout.trim()
         log(`the new release ${commit.slice(0, 12)} failed to compose with the Host unit's profile (status ${composed.status})${output ? `:\n${output}` : ''}; current stays ${before ?? 'unset'}`)
@@ -262,7 +262,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     // The release event (ct-1) only when the Host that runs now knows its criteria: its checks.ts names it.
     const knowsRelease = running !== undefined && (read(join(install, 'releases', running, 'packages', 'verifiers', 'src', 'checks.ts')) ?? '').includes('repo-checks-release-v1')
     if (knowsRelease) write(join(install, 'release-check.yaml'), RELEASE_CHECK_WORKFLOW)
-    const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : join(release, 'workflows', 'code-checks.yaml'), '--input', task])
+    const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'code-checks.yaml', exists), '--input', task])
     const work = checked.stdout.split('\n').find((line) => line.startsWith('work:'))?.trim()
     if (!work) {
       const compared = running ? `compared with ${running.slice(0, 12)}; skipped: none` : 'whole commit, none skipped'
@@ -308,7 +308,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     log(`the Host runs ${commit.slice(0, 12)}`)
 
     if (pending) {
-      if (!(await finishInstallCheck({ install, run, read, write, remove, switchLink, log, sleep, now, waitMs }))) {
+      if (!(await finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep, now, waitMs }))) {
         const back = now() + waitMs
         while (!(await probe(join(install, before))) && now() < back) await sleep(5000)
         return 1

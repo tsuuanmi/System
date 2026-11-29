@@ -145,7 +145,8 @@ async function rehearse(scratch) {
     }
   }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
-  const cli = join(install, 'current', 'bin', 'system')
+  const appCli = join(install, 'current', 'packages', 'app', 'bin', 'system')
+  const cli = existsSync(appCli) ? appCli : join(install, 'current', 'bin', 'system')
   const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', npm_config_store_dir: store, ...gitEnv }
   delete env.SYSTEM_CODE
   sh(process.execPath, [cli, 'init'], { env })

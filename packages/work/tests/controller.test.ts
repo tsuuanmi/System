@@ -13,7 +13,7 @@ import { Capabilities, type EffectIntent, type VerifierPort, type VerifyResult, 
 import { WorkflowError, directTask, parseWorkflow, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const fixture = (name: string) => readFileSync(join(repo, 'workflows', name), 'utf8')
+const fixture = (name: string) => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8')
 const caller = { type: 'human', operatorId: 'tan' } as const
 const id = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`
 

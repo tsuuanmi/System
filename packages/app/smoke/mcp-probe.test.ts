@@ -52,7 +52,7 @@ test('a command that is not there fails', () => {
 
 test('the real bin/system mcp answers initialize and tools/list', () => {
   const cli = systemCli('mcp-probe')
-  const r = run(['--', process.execPath, join(repo, 'bin', 'system'), 'mcp'], cli.env)
+  const r = run(['--', process.execPath, join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], cli.env)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /\d+ tools?/)
 })

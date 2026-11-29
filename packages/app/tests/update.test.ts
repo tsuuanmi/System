@@ -273,7 +273,7 @@ test('finishPending: runs the check for a record of its own commit once the upda
   for (const [status, current, left] of [[0, `releases/${SHA}`, false], [1, `releases/${OLD}`, false]] as const) {
     const m = machine({ current: SHA, installCheck: status })
     m.written.set(`/i/${PENDING}`, record(SHA))
-    const deps = { install: '/i', commit: SHA, alive: () => false, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, switchLink: m.deps.switchLink, log: m.deps.log }
+    const deps = { install: '/i', commit: SHA, alive: () => false, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, exists: m.deps.exists, switchLink: m.deps.switchLink, log: m.deps.log }
     assert.equal(await finishPending(deps), status)
     assert.equal(m.links.get('/i/current'), current)
     assert.equal(m.written.has(`/i/${PENDING}`), left)
@@ -282,7 +282,7 @@ test('finishPending: runs the check for a record of its own commit once the upda
   for (const [commit, alive] of [[SHA, true], [OLD, false]] as const) {
     const m = machine({ current: SHA })
     m.written.set(`/i/${PENDING}`, record(commit))
-    const deps = { install: '/i', commit: SHA, alive: () => alive, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, switchLink: m.deps.switchLink, log: m.deps.log }
+    const deps = { install: '/i', commit: SHA, alive: () => alive, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, exists: m.deps.exists, switchLink: m.deps.switchLink, log: m.deps.log }
     assert.equal(await finishPending(deps), 0)
     assert.ok(!m.ran.some((line) => line.includes('work submit')))
     assert.equal(m.written.has(`/i/${PENDING}`), true)
@@ -507,4 +507,13 @@ test('safeup-1: when the new release composes with the Host unit overlays, the u
   assert.equal(await update({ ...m.deps, unit }), 0)
   assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/bin/system --patch /i/profile.yml --dump-config`))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
+})
+
+test('a release that has packages/app/bin/system is run through it, and its workflow is read from packages/app/workflows (lay-3)', async () => {
+  const m = machine({ current: OLD })
+  const exists = m.deps.exists
+  m.deps.exists = (path: string) => path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
+  assert.equal(await update(m.deps), 0)
+  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/app/workflows/code-checks.yaml`)))
+  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
 })

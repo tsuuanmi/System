@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { releaseEntry } from '../bin/service.mjs'
 
 const PENDING_INSTALL_CHECK = 'pending-install-check.json'
 
@@ -16,7 +17,7 @@ export function completePendingInstallCheck(root: string, log: (line: string) =>
   const install = dirname(root)
   if (!existsSync(join(install, PENDING_INSTALL_CHECK))) return false
   log(`a pending install check of this release: running \`system update --finish-pending\``)
-  const child = start(process.execPath, [join(realpathSync(root), 'bin', 'system'), 'update', '--finish-pending'], { env: { ...process.env, SYSTEM_INSTALL: install }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = start(process.execPath, [releaseEntry(realpathSync(root), existsSync), 'update', '--finish-pending'], { env: { ...process.env, SYSTEM_INSTALL: install }, stdio: ['ignore', 'ignore', 'pipe'] })
   child.stderr?.on('data', (data: Buffer) => { process.stderr.write(data) })
   child.on('error', (error) => { log(`could not run it: ${error.message}`) })
   child.unref()

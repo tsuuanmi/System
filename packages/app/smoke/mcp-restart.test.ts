@@ -18,7 +18,7 @@ before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), FAKES)
   await cli.start()
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
 })
 
 after(async () => {
@@ -50,7 +50,7 @@ test('status and work.submit succeed at the first call after a Host restart, and
 
   const before = (await tool('work.list', {})).length
   await cli.start()
-  const submitted = await tool('work.submit', { workflow: join(repo, 'workflows', 'develop.yaml'), input: task })
+  const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), input: task })
   assert.match(submitted.id, /^work/)
   const list = await tool('work.list', {})
   assert.equal(list.length - before, 1)

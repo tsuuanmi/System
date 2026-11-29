@@ -20,7 +20,7 @@ export const fakeAgent = join(repo, 'packages', 'runtime-cli', 'tests', 'fake-ag
  */
 export function copyRelease(dest: string): void {
   mkdirSync(dest, { recursive: true })
-  execFileSync('cp', ['-al', ...['bin', 'packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches', 'workflows'].map((name) => join(repo, name)), dest], { timeout: 60_000 })
+  execFileSync('cp', ['-al', ...['packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches'].map((name) => join(repo, name)), dest], { timeout: 60_000 })
 }
 
 export interface Ran {
@@ -71,7 +71,7 @@ export interface SystemCli {
  * A throwaway DSH home (or `home`, such as the operator's own) and a runner for it.
  * A socket path is limited to about 100 bytes, and tmpdir() may be longer.
  */
-export function systemCli(prefix: string, base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' }, home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)), entry = join(repo, 'bin', 'system')): SystemCli {
+export function systemCli(prefix: string, base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' }, home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)), entry = join(repo, 'packages', 'app', 'bin', 'system')): SystemCli {
   const env = { ...process.env, DSH_HOME: home, ...base }
   const socket = join(home, 'system', 'host.sock')
   const hosts: RunningHost[] = []

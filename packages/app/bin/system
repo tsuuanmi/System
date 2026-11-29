@@ -221,7 +221,7 @@ async function runUpdate(args) {
   return update({
     to,
     install: base,
-    cli: join(repo, 'bin', 'system'),
+    cli: join(repo, 'packages', 'app', 'bin', 'system'),
     origin,
     unit: unitPath(homedir()),
     run: capture,
@@ -268,6 +268,7 @@ async function finishPendingCheck() {
     write: (path, text) => writeFileSync(path, text),
     read: (path) => { try { return readFileSync(path, 'utf8') } catch { return undefined } },
     remove: (path) => rmSync(path, { force: true }),
+    exists: existsSync,
     switchLink: (link, target) => { rmSync(`${link}.new`, { force: true }); symlinkSync(target, `${link}.new`); renameSync(`${link}.new`, link) },
     log: (line) => process.stderr.write(`system update: ${line}\n`),
   }
@@ -277,7 +278,7 @@ async function finishPendingCheck() {
 const args = process.argv.slice(2)
 if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
   // Item mcp-2: a small front keeps the session's stdio and runs the MCP server of the release `current` points to (mcp-front.mjs).
-  const { front } = await import(pathToFileURL(join(repo, 'bin', 'mcp-front.mjs')).href)
+  const { front } = await import(pathToFileURL(join(repo, 'packages', 'app', 'bin', 'mcp-front.mjs')).href)
   await finish(await front({ install, args: args.slice(1) }))
 } else if (args[0] === 'init') await init(args.slice(1))
 else if (args[0] === 'update' && args[1] === '--finish-pending') await finish(await finishPendingCheck())
@@ -294,7 +295,7 @@ else if (thin(args)) {
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { stopped = true })
     const inner = args.filter((arg) => arg !== '--supervise')
     // Each run starts `bin/system` of the install afresh, so after an upgrade it runs the code `current` points to now.
-    await finish(await supervise({ run: () => run(process.execPath, [join(install, 'bin', 'system'), ...inner], process.env), stopped: () => stopped, log: (line) => process.stderr.write(`system host: ${line}\n`) }))
+    await finish(await supervise({ run: () => run(process.execPath, [entry, ...inner], process.env), stopped: () => stopped, log: (line) => process.stderr.write(`system host: ${line}\n`) }))
   }
   await finish(await dsh(['--profile', PROFILE, ...args]))
 }

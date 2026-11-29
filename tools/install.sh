@@ -40,5 +40,5 @@ git -C "$install/source" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$
 echo "install: building $commit in $release"
 (cd "$release" && corepack pnpm install --frozen-lockfile && corepack pnpm build)
 ln -sfn "releases/$commit" "$install/current.new" && mv -T "$install/current.new" "$install/current"
-"$node" "$install/current/bin/system" init
+"$node" "$install/current/packages/app/bin/system" init
 echo "install: done. Put $install/bin/system (the launcher system init wrote) on PATH as \`system\`, then run: systemctl --user enable --now system"

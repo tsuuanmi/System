@@ -4,6 +4,8 @@ export function unitPath(homedir: string): string
 export function unitOverlays(text: string): string[]
 export function unitText(options: { node: string; entry: string; home: string; path: string; patch?: string }): string
 export function installEntry(repo: string, exists: (path: string) => boolean): string
+export function releaseEntry(release: string, exists: (path: string) => boolean): string
+export function releaseWorkflow(release: string, name: string, exists: (path: string) => boolean): string
 export function launcherText(): string
 export function installRoot(repo: string, exists: (path: string) => boolean): string
 export function serviceMode(options: { home: string; homedir: string; platform: NodeJS.Platform; args: string[]; env: Record<string, string | undefined> }): 'install' | 'skip' | 'foreground'

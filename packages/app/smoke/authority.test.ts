@@ -36,7 +36,7 @@ test('through a real Host, operator operations are absent from system mcp and re
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [join(repo, 'bin', 'system'), 'mcp'],
+    args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'],
     env: cli.env as Record<string, string>,
   })
   const client = new Client({ name: 'authority-smoke', version: '0' })

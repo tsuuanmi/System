@@ -41,7 +41,7 @@ test('the runbook page installs System on an empty HOME and runs one Work to suc
   const { scratch, home, env, ran } = runPage()
   try {
     assert.equal(ran.status, 0, `${ran.stdout}\n${ran.stderr}`)
-    const cli = systemCli('system-install', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home }, env.DSH_HOME!, join(env.SYSTEM_INSTALL!, 'current', 'bin', 'system'))
+    const cli = systemCli('system-install', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home }, env.DSH_HOME!, join(env.SYSTEM_INSTALL!, 'current', 'packages', 'app', 'bin', 'system'))
     try {
       writeFileSync(join(env.DSH_HOME!, 'profiles', 'system', 'cordis.patch.yml'), FAKES_ON)
       await cli.start()

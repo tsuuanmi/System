@@ -15,7 +15,7 @@ export function createPublishEnv(prefix: string) {
   const { home, env } = cli
   /** The process ID of the running Host, for a fake remote or a hook to kill. */
   const hostPid = join(home, 'host.pid')
-  const SE_MERGE = join(repo, 'workflows', 'develop.yaml')
+  const SE_MERGE = join(repo, 'packages', 'app', 'workflows', 'develop.yaml')
   /** The Software Engineering Workflow publishing a draft pull request: its `merge: true` removed. */
   const SE = join(home, 'software-engineering-draft.yaml')
   const servers: ChildProcess[] = []
@@ -91,7 +91,7 @@ export function createPublishEnv(prefix: string) {
     const merging = readFileSync(SE_MERGE, 'utf8')
     assert.ok(merging.includes('      params: { merge: true }\n'))
     writeFileSync(SE, merging.replace('      params: { merge: true }\n', ''))
-    copyFileSync(join(repo, 'workflows', 'code-checks.yaml'), join(home, 'code-checks.yaml'))
+    copyFileSync(join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml'), join(home, 'code-checks.yaml'))
     for (const [name, value] of [['CLAUDE_CODE_OAUTH_TOKEN', 'fake'], ['GITHUB_TOKEN', 'ghs_test']]) {
       assert.equal(cli.run(['credentials', 'set', name!], { input: `${value}\n`, terminal: true }).status, 0)
     }

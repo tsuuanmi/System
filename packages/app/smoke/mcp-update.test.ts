@@ -13,7 +13,7 @@ test('a running system mcp calls tools through the current release after two rea
   const base = mkdtempSync('/tmp/sm-update-')
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('mcp-update', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'bin', 'system'))
+  const cli = systemCli('mcp-update', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'packages', 'app', 'bin', 'system'))
   // Let bin/system infer SYSTEM_CODE from the install, regardless of the test runner's environment.
   delete cli.env.SYSTEM_CODE
   const client = new Client({ name: 'update-smoke', version: '0' })
@@ -39,7 +39,7 @@ test('a running system mcp calls tools through the current release after two rea
     const init = cli.run(['init'])
     assert.equal(init.status, 0, init.stderr)
     let host = await cli.start()
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(current, 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(current, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
     for (const n of [1, 2, 3]) {
       if (n > 1) {
         move(n)
