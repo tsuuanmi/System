@@ -158,7 +158,7 @@ export function itemLines(
       ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${merged.length && released?.(mergeCommitOf(merged.at(-1)!) ?? '') === false ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outside ? `; outside failures: ${outside}` : ''}`
       : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
         : blocked ? `todo (${blockedText(blocked)})` : 'todo: nobody'
-    const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}`
+    const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}${'branch' in item && item.branch ? ` (branch: ${item.branch})` : ''}`
     lines.push(`${item.listed ? `[${state === 'done' ? 'x' : ' '}] ${item.id} ${item.title}${markers}` : `${item.id} (not in STATUS.md)`} - ${text}`)
   }
   return lines

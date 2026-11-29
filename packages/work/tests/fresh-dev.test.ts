@@ -40,7 +40,7 @@ function setup() {
     git(other, 'push', '-q', 'origin', 'dev')
     return git(other, 'rev-parse', 'HEAD')
   }
-  return { root, origin, local, land, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  return { root, origin, local, other, land, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
 
 function service() {
@@ -182,5 +182,43 @@ test('task.new with origin/dev goes on with a note when the fetch fails', async 
     const made = await service().newTask('x', s.local, 'origin/dev', caller)
     assert.ok(made.base)
     assert.match(made.note ?? '', /fetch of origin dev failed/)
+  } finally { s.cleanup() }
+})
+
+test('ckt-7: task.new for an Item with (branch: m/<name>) creates the branch from origin/dev when it is missing, takes the base from it and records it in the Task', async () => {
+  const s = setup()
+  try {
+    s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const work = new WorkService(undefined as never, artifacts, undefined as never)
+    const dev = git(s.origin, 'rev-parse', 'dev')
+    const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
+    assert.equal(git(s.origin, 'rev-parse', 'refs/heads/m/demo'), dev, 'created from dev on the origin')
+    const task = (artifacts.get(made.task) as { envelope: { content: { branch?: string } } }).envelope.content
+    assert.equal(task.branch, 'm/demo')
+    assert.equal(((artifacts.get(made.base!) as { envelope: { content: { commit: string } } }).envelope.content).commit, dev)
+    // A commit on the milestone branch is the next Task's base, and dev stays where it was.
+    git(s.other, 'fetch', '-q', 'origin')
+    git(s.other, 'switch', '-q', '-c', 'm/demo', 'origin/m/demo')
+    writeFileSync(join(s.other, 'f.txt'), 'x')
+    git(s.other, 'add', '.')
+    git(s.other, 'commit', '-qm', 'on demo')
+    git(s.other, 'push', '-q', 'origin', 'm/demo')
+    const again = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
+    assert.equal(((artifacts.get(again.base!) as { envelope: { content: { commit: string } } }).envelope.content).commit, git(s.other, 'rev-parse', 'HEAD'))
+    assert.equal(git(s.origin, 'rev-parse', 'refs/heads/dev'), dev)
+  } finally { s.cleanup() }
+})
+
+test('ckt-7: task.new refuses an Item whose (branch: ) is not m/<name>, and creates nothing', async () => {
+  const s = setup()
+  try {
+    s.land('Aim: x\n- [ ] a-1 First (branch: main)\n')
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    await assert.rejects(new WorkService(undefined as never, artifacts, undefined as never).newTask('x', s.local, 'origin/dev', caller, [], 'a-1'), /branch: main.*other than m\/<name>/)
   } finally { s.cleanup() }
 })

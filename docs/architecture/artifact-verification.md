@@ -62,7 +62,8 @@ records only what the operator asserts and a fixed notice that System has not
 verified the bytes, plus its parts as `file@1` inputs, so the same files give
 the same ID; who stored it and when are occurrences. A `task@1`
 may list `context` Artifacts, which are also its inputs, so their
-classification floors the task's.
+classification floors the task's. It may also name a milestone `branch` (`m/<name>`, ckt-7),
+which the controller hands to `git.publish` as its `base`.
 
 **Implemented rule, `artifact-id/v1`** ([`@system/artifacts`](../../packages/artifacts/README.md)):
 the ID is `sha256` over the domain tag `system.artifact/v1`, a newline, and the

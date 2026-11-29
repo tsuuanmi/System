@@ -7,7 +7,7 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
-import { ITEM_ID } from './status-parse.ts'
+import { ITEM_ID, MILESTONE_BRANCH } from './status-parse.ts'
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 
@@ -22,6 +22,8 @@ export const taskSchema = z.object({
   context: z.array(contentIdSchema).min(1).max(16).optional(),
   /** The Item of the repository's STATUS.md this Task is for; absent in Tasks stored before Items. */
   item: z.string().regex(ITEM_ID).optional(),
+  /** ckt-7: the milestone branch (`m/<name>`) the Item's Work merges into; its `base` is that branch's tip. Absent: the Work merges into the configured base (`dev`). */
+  branch: z.string().regex(MILESTONE_BRANCH).optional(),
 }).strict()
 export type Task = z.infer<typeof taskSchema>
 

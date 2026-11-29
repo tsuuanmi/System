@@ -36,6 +36,26 @@ export async function fetchOrigin(repository: string, branch: string, timeoutMs 
 }
 
 /**
+ * ckt-7: make sure `origin` has `branch`: fetch it, and when it is missing create it from `origin/dev` (a push that never
+ * forces, so a branch another caller created meanwhile is fetched and used). Throws a `WorkError` when it cannot be done.
+ */
+export async function ensureOriginBranch(repository: string, branch: string, timeoutMs = FETCH_MS): Promise<void> {
+  const have = () => git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)
+  const remote = await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch((error: Error) => { throw new WorkError(`cannot read origin for ${branch}: ${error.message.replace(/\s+/g, ' ').slice(0, 300)}`) })
+  if (!remote.trim()) {
+    try {
+      await git(repository, ['push', '--quiet', 'origin', `refs/remotes/origin/dev:refs/heads/${branch}`], remoteEnv(), timeoutMs)
+    } catch (error) {
+      if (!(await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch(() => '')).trim()) {
+        throw new WorkError(`cannot create ${branch} from origin/dev on origin: ${(error as Error).message.replace(/\s+/g, ' ').slice(0, 300)}`)
+      }
+    }
+  }
+  const fetched = await fetchOrigin(repository, branch, timeoutMs)
+  if (fetched.state === 'failed' || !(await have())) throw new WorkError(`cannot fetch ${branch} from origin${fetched.state === 'failed' ? `: ${fetched.error}` : ''}`)
+}
+
+/**
  * A `ref` that names a local branch with an `origin/<branch>` counterpart is checked against the origin: fetch it
  * (bounded; a failure is no refusal and comes back as the note), and refuse when the origin has commits the local
  * branch lacks, naming both commits and `origin/<branch>`. An explicit `origin/<branch>` is fetched too (never refused; the note on failure). A commit or `HEAD` is left alone.
