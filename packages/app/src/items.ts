@@ -159,7 +159,7 @@ async function submitWork(
   itemLine: string,
   priorVerdict: string | undefined,
 ): Promise<string> {
-  return await (await prepareWork(host, repository, id, itemLine, priorVerdict))()
+  return (await prepareWork(host, repository, id, itemLine, priorVerdict))()
 }
 
 async function runAndMaybeRetry(
