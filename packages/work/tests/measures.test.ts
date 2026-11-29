@@ -121,6 +121,16 @@ test('recurringClasses: classes seen 2+ times, by count, latest example, top 10,
     { class: failureClass({ kind: 'verdict', reason: unit('t1') }), count: 3, example: 'work:r' },
     { class: 'unknown', count: 2, example: 'work:q' },
   ])
+  const agy = rangeReport([
+    work('t1', '15', [attempt(T('15', '00:00:01'), 1, 'only /usr/bin/node v10.19.0 is present')]),
+    work('t2', '16', [attempt(T('16', '00:00:01'), 1, 'The sandbox has only Node 10.19')]),
+    work('a1', '15', [attempt(T('15', '00:00:02'), 1, 'agy denied read_file (headless mode cannot prompt) and ended with no response')]),
+    work('a2', '16', [attempt(T('16', '00:00:02'), 1, 'invalid model selection')]),
+  ], { since: '2026-11-15' })
+  assert.deepEqual(agy.recurringClasses, [
+    { class: 'toolchain', count: 2, example: 'work:t2' },
+    { class: 'adapter', count: 2, example: 'work:a2' },
+  ])
   assert.deepEqual(rangeReport([A, C], { since: '2026-11-15' }).recurringClasses.length, 0, 'a class seen once is not listed')
   const many = Array.from({ length: 12 }, (_, i) => [work(`m${i}a`, '15', [fail('15', `k${i}`)]), work(`m${i}b`, '16', [fail('16', `k${i}`)])]).flat()
   assert.equal(rangeReport(many, { since: '2026-11-15' }).recurringClasses.length, 10)

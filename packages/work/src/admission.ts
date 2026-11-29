@@ -36,12 +36,12 @@ export class AccountAdmission {
   onWake(fn: () => void): void { this.wake = fn }
 
   /** The Account that may take the step now, else `quotaWait` (a wake-up timer is set) or `full`. `readings` are the caller's, for the record. */
-  route(capabilities: Capabilities, step: Step, needs: readonly string[], only: string | undefined, free: (worker: WorkerPort) => boolean, readings: ReadonlyMap<string, QuotaReading>, prefer?: string): Route<WorkerPort> {
+  route(capabilities: Capabilities, step: Step, needs: readonly string[], only: string | undefined, free: (worker: WorkerPort) => boolean, readings: ReadonlyMap<string, QuotaReading>, prefer?: string, excluded?: ReadonlySet<string>): Route<WorkerPort> {
     const now = this.clock.now()
     for (const [ref, until] of this.limited) if (until <= now) this.limited.delete(ref)
     // A fresh readable reading of an Account is believed over the record of its limit.
     const limited = new Set([...this.limited.keys()].filter((ref) => !('windows' in (readings.get(ref) ?? {}))))
-    const route = capabilities.routeWorker(needs, only, free, readings, limited, this.attemptsToday(), prefer)
+    const route = capabilities.routeWorker(needs, only, free, readings, limited, this.attemptsToday(), prefer, excluded)
     const until = route.quotaWait?.resetsAt
     const was = this.waits.get(step.key)
     if (route.quotaWait && (!was || was.until !== until)) {

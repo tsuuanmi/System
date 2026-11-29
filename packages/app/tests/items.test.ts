@@ -240,6 +240,44 @@ test('sch-1: skips Blocked, running/held Work, or >= 2 failed Works without clai
   }
 })
 
+test('agyf-1: toolchain and adapter failed Works do not count toward the two-failed-Works rule', async () => {
+  const repo = makeRepo()
+  try {
+    const failedOutsideWork = (id: string, reason: string) => ({
+      id,
+      events: [
+        { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
+        { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
+        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+        { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
+      ],
+      state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
+    }) as any
+
+    let submitted = 0
+    const res = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
+      status: () => ['[ ] a-2 Two - todo: nobody'],
+      'work.list': () => [
+        { id: 'work:t1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+        { id: 'work:a1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+      ],
+      'work.show': ({ workId }) => workId === 'work:t1'
+        ? failedOutsideWork('work:t1', 'only /usr/bin/node v10.19.0 is present')
+        : failedOutsideWork('work:a1', 'invalid model selection'),
+      'item.claim': () => ({ who: 'tan', at: '2026-11-28T00:00:00.000Z' }),
+      'task.new': () => ({ task: 'sha256:task1' }),
+      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
+    }, {
+      run: async (workId) => workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/main' }),
+    }))
+    assert.equal(res.code, 0, res.err)
+    assert.equal(submitted, 1)
+    assert.equal(JSON.parse(res.out).outcome, 'merged')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
 test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items unblocked by a merge', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repoA = makeRepo()

@@ -6,7 +6,7 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
-import { outsideNext, type OutsideRun } from './outside.ts'
+import { isAccountRetryableOutside, outsideCause, outsideNext, type OutsideRun } from './outside.ts'
 
 const at = z.string()
 const TERMINAL_STATUSES = ['succeeded', 'failed', 'held', 'cancelled'] as const
@@ -321,6 +321,7 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
       case 'observed': {
         const s = steps[event.stepId]!
         if (event.limited) { s.state = 'pending'; break }
+        if (event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.reason ?? '', undefined, event.cause))) { s.state = 'pending'; break }
         s.state = event.status
         if (event.status === 'succeeded') s.outputs = { ...event.outputs }
         for (const subject of event.status === 'succeeded' ? Object.values(event.outputs) : []) if (event.changedTests || !changedTests[subject]) changedTests[subject] = event.changedTests ?? []

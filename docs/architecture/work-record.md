@@ -37,7 +37,9 @@ the `observed`, `verified` and `effect-observed` events; the controller's own
 failures carry `noChange` on `observed` and `hold` (`approval`, `inconclusive`)
 on `terminal`. `outside.ts` is the only reader: it takes `cause` first and
 matches the reason's words only for events without one, so old records
-classify as before and a rewording elsewhere changes no hold.
+classify as before and a rewording elsewhere changes no hold. A failed attempt
+classified as `toolchain` or `adapter` keeps the step `pending` in `fold` so the
+controller tries another Account.
 
 **Attempt tool scope (scope-1).** An `observed` event's `worker` record may
 carry an optional `scope` describing the tool bounds the attempt ran with

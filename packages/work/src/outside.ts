@@ -10,7 +10,7 @@ import { isQuotaLimited } from './limits.ts'
 import type { PortCause, WorkEvent } from './record.ts'
 
 /** `flaky` and `process` (cls-3) are placed by structure in `summarize`, never by a reason's text: a check that passed on the re-run of the same change, and a "no change" after a correct change (a Process failure, GLOSSARY). */
-export type OutsideCause = 'quota' | 'restart' | 'conflict' | 'load' | 'slow-host' | 'attach' | 'flaky' | 'process' | 'signed-out'
+export type OutsideCause = 'quota' | 'restart' | 'conflict' | 'load' | 'slow-host' | 'attach' | 'flaky' | 'process' | 'signed-out' | 'toolchain' | 'adapter'
 
 /** What the Runtimes print when the Account is signed out: Antigravity "authentication failed or timed out" and "Authentication required", Claude Code "Invalid API key · Please run /login" and "OAuth token has expired", Codex "Not logged in" and "...please log out and sign in again" (authgate-1). */
 const SIGNED_OUT = /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth token (?:has )?expired|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
@@ -23,7 +23,12 @@ const PATTERNS: [OutsideCause, RegExp][] = [
   ['load', /the base fails it too/i],
   ['attach', /attach text failed/i],
   ['slow-host', /timed out after|timeout/i],
+  ['toolchain', /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+/i],
+  ['adapter', /agy denied .+ \(headless mode cannot prompt\) and ended with no response|invalid structured final result:|invalid model selection/i],
 ]
+
+/** Whether `cause` is a Worker start-up/adapter Outside failure that tries again on another Account and is not counted by a Pass's two-failed-Works rule (agyf-1). */
+export const isAccountRetryableOutside = (cause?: OutsideCause): boolean => cause === 'toolchain' || cause === 'adapter'
 
 /** Outside failures in a row on one step that hold the Work (cm-2); `OutsideRun` is the run kept in the step's state. */
 export type OutsideRun = { count: number; cause: OutsideCause; reason: string }

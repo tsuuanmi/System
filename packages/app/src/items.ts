@@ -12,7 +12,7 @@ import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import type { WorkEvent, WorkRecord } from '@system/work'
+import { isAccountRetryableOutside, summarize, type WorkEvent, type WorkRecord } from '@system/work'
 import { errorLine, explain, operatorId } from './io.ts'
 import type { WorkersView } from './cli.ts'
 import { bundledWorkflowPath, readWorkflowFile, type HostClient } from './remote.ts'
@@ -77,6 +77,13 @@ const isMerged = (record: WorkRecord): boolean =>
 
 const verdictOf = (record: WorkRecord): string | undefined =>
   record.events.findLast((e): e is Extract<WorkEvent, { type: 'verified' }> => e.type === 'verified' && e.verdict !== 'pass' && !!e.verdictId)?.verdictId
+
+/** A failed Work whose non-touch failures are all `toolchain` or `adapter` does not count toward a Pass's two-failed-Works rule (agyf-1). */
+function countsAsFailedWork(record: WorkRecord): boolean {
+  if (record.state.status !== 'failed') return false
+  const nonTouch = summarize(record).failures.filter((f) => f.kind !== 'touch')
+  return nonTouch.length === 0 || !nonTouch.every((f) => isAccountRetryableOutside(f.outside))
+}
 
 function summaryOf(records: WorkRecord[]): { account: string | null; tokens: number; cacheReadShare: number | null; cost: number | null } {
   let account: string | null = null
@@ -183,6 +190,7 @@ async function runAndMaybeRetry(
     }
     outcome = followed.state.status
     if (followed.state.status !== 'failed') break
+    if (!countsAsFailedWork(followed)) break
     failedCount += 1
     if (failedCount >= 2) break
     priorVerdict = verdictOf(followed)
@@ -232,7 +240,7 @@ export async function carryItem(host: HostClient, id: string, repoPath: string, 
   if (statePart.startsWith('doing: ') && !statePart.startsWith('doing: claimed by ')) {
     return skip(`Item ${id} has a running or held Work`)
   }
-  const failed = records.filter((r) => r.state.status === 'failed')
+  const failed = records.filter(countsAsFailedWork)
   if (failed.length >= 2) return skip(`Item ${id} already has ${failed.length} failed Works`)
 
   await host.call('item.claim', { repository, item: id })
@@ -533,7 +541,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 settled.add(item.key)
                 continue
               }
-              const failedCount = records.filter((r) => r.state.status === 'failed').length
+              const failedCount = records.filter(countsAsFailedWork).length
               const mode = active.events.length === 1 ? 'run' : 'wait'
               const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
                 .then((result) => ({ key: item.key, result }))
@@ -556,7 +564,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 const active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
                 if (active) {
                   if (active.state.status === 'running') {
-                    const failedCount = records.filter((r) => r.state.status === 'failed').length
+                    const failedCount = records.filter(countsAsFailedWork).length
                     const mode = active.events.length === 1 ? 'run' : 'wait'
                     const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
                       .then((result) => ({ key: item.key, result }))
@@ -566,7 +574,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   }
                   continue
                 }
-                const failed = records.filter((r) => r.state.status === 'failed')
+                const failed = records.filter(countsAsFailedWork)
                 if (failed.length >= 2) {
                   skipItem(item, `Item ${item.id} already has ${failed.length} failed Works`)
                   continue
