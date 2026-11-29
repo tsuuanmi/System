@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit } from '@system/git'
-import { gatedFiles, gatesOf, GIT_TREE_KIND, pin, type EffectPort } from '@system/work/contract'
+import { disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -321,6 +321,24 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       if ((commits[2] ?? commits[0]) !== change) return []
       return gatedPaths(t, tip, change, content.parent).catch(() => [])
     }
+    /** ckt-6: the checks that select the Work's files when none selects both them and a file the target changed since the Work's base (pinned checks read from the intent's criteria); else undefined. */
+    const disjoint = async (tip: string): Promise<string[] | undefined> => {
+      if (!intent.required?.length) return undefined
+      const base = (await git(t.tree.repository, ['merge-base', tip, change]).catch(() => '')).trim()
+      if (!base) return undefined
+      const files = (a: string, b: string) => git(t.tree.repository, ['diff', '--name-only', '--no-renames', '-z', `${a}..${b}`]).then((out) => out.split('\0').filter(Boolean))
+      const [work, target] = [await files(base, change), await files(base, tip)]
+      const names = new Set<string>()
+      for (const { criteria } of intent.required) {
+        const read = artifacts.get(criteria)
+        const checks = read.state === 'stored' && read.envelope.kind === 'checks' ? (read.envelope.content as { checks?: { name: string; paths?: string[]; on?: ('pull_request' | 'merge_group' | 'release')[] }[] }).checks : undefined
+        if (!Array.isArray(checks)) return undefined
+        const found = disjointChecks(checks, work, target)
+        if (!found) return undefined
+        for (const name of found) names.add(name)
+      }
+      return [...names]
+    }
     const named = (ids: string[]): Record<string, string> => (ids.length ? { verdicts: ids.join(',') } : {})
     for (let round = 0; round < MERGE_ROUNDS; round++) {
       const tip = await baseTip(t)
@@ -331,6 +349,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       let approvedMerge = false
       let verdicts: string[] = []
       let mergeSubject: string | undefined
+      let skippedChecks: string[] | undefined
       // The merge commit an operator approved is pushed as it is while the base is still the tip it was made on; any other is checked.
       const approved = intent.approvedMerge ? approvedOn(intent.approvedMerge, tip) : undefined
       if (!(await holds(t, tip, change))) {
@@ -346,16 +365,20 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
             ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: merged.tree, parent: tip }, subject: { type: 'git-commit', ref: commit },
             classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
           })).id
-          if (!deps.check) return failed('the merge queue has no checks to run on the merge')
-          const checked = await deps.check(subject, intent)
-          verdicts = checked.verdicts ?? []
-          const why = `checks on the merge with ${config.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
-          if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
-          if (checked.verdict !== 'pass') {
-            const refused = await rejected('merge-check', tip, why)
-            return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
+          const skipped = await disjoint(tip).catch(() => undefined)
+          if (skipped) skippedChecks = skipped
+          else {
+            if (!deps.check) return failed('the merge queue has no checks to run on the merge')
+            const checked = await deps.check(subject, intent)
+            verdicts = checked.verdicts ?? []
+            const why = `checks on the merge with ${config.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
+            if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
+            if (checked.verdict !== 'pass') {
+              const refused = await rejected('merge-check', tip, why)
+              return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
+            }
+            checkedOn = tip
           }
-          checkedOn = tip
         }
       } else if (approved === change) approvedMerge = true
       // Item gate-1: a change touching a gate path (the base's list, never the change's own) waits for the Operator's Approval of the commit that would go in.
@@ -383,7 +406,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
         continue
       }
       return {
-        state: 'applied', reason: `merged ${change} into ${config.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${approvedMerge ? ', approved by the operator' : ''}`,
+        state: 'applied', reason: `merged ${change} into ${config.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${skippedChecks ? `, re-check skipped: disjoint (${skippedChecks.join(', ')})` : ''}${approvedMerge ? ', approved by the operator' : ''}`,
         detail: { ...detail(t, pull, false, commit), ...(await deleteBranch(t)), ...(checkedOn ? { checkedOn } : {}), ...named(verdicts) },
       }
     }
