@@ -951,7 +951,7 @@ export class WorkController {
   /** Outside the lane: ask the verifier, touching no Work state. */
   private async executeVerifier({ workId, attemptId, step: s, verifier, subject, criteria, inputs, earlier, pin }: VerifierAttempt): Promise<VerifyResult> {
     // A changed pin refuses the step with `error` (the merge check holds instead, for an Approval).
-    const asked = await askVerifier(this.specs, { verifier, pin, onPinMismatch: 'error', request: { workId, attemptId, stepId: s.id, capability: s.verify.capability, subject, criteria, ...(Object.keys(inputs).length ? { inputs } : {}), ...(earlier.length ? { earlier } : {}) } })
+    const asked = await askVerifier(this.specs, { verifier, pin, onPinMismatch: 'error', request: { workId, attemptId, stepId: s.id, capability: s.verify.capability, subject, criteria, ...(s.verify.event ? { event: s.verify.event } : {}), ...(Object.keys(inputs).length ? { inputs } : {}), ...(earlier.length ? { earlier } : {}) } })
     return 'refusal' in asked ? refusedResult(asked.refusal, subject, criteria) : asked.result
   }
 

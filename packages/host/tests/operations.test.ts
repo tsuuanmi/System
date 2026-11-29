@@ -50,6 +50,7 @@ function services(f: Fixture, artifacts: Artifacts): Services & { seen: Record<s
     releaseApprovals: () => [],
     defectWithdrawals: () => [],
     async newTask(instructions, repository, ref, context) { return { task: `task:${instructions}:${repository ?? ''}:${ref ?? ''}:${context.join(',')}` } },
+    async milestoneTask(repository, branch) { return { task: input(f), items: [`item-of:${repository}:${branch}`] } },
     workflowFile: (name) => { try { return workflowFile(name) } catch { return undefined } },
     credentials: {
       async set(name, value) { seen.credentials!.push([name, value]) },
@@ -234,6 +235,11 @@ test('every method of the table round-trips over the socket', async () => {
   assert.equal(status.works, 4)
   assert.ok(status.recordBytes > 0)
 
+  // ckt-8: the integration Work: the Items of the branch come back with the admitted Work; without the Workflow's contents it is refused.
+  const milestone = await call('milestone.merge', { repository: '/r', branch: 'm/demo', workflow, run: false }) as { items: string[]; work: { id: string; state: { status: string } } }
+  assert.deepEqual(milestone.items, ['item-of:/r:m/demo'])
+  assert.equal(milestone.work.state.status, 'running')
+  await assert.rejects(call('milestone.merge', { repository: '/r', branch: 'm/demo' }), /needs the contents of the integration Workflow/)
   assert.deepEqual([...called].sort(), Object.keys(tableOf(table)).sort(), 'a method of the table has no round trip in this test')
 })
 
