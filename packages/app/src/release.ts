@@ -82,7 +82,7 @@ export async function prepareRelease(host: HostClient, repository: string, given
     '',
     '## Paths not delegated',
     '',
-    '`packages/verifiers/src`, `packages/effects/src` and `workflows/*.yaml` take effect only at a release: a caller releases a range that touches them only for a commit the Operator approved (`system release approve`).',
+    '`packages/verifiers/src`, `packages/effects/src` and `packages/app/workflows/*.yaml` take effect only at a release: a caller releases a range that touches them only for a commit the Operator approved (`system release approve`).',
     '',
     ...list(notDelegated.map((p) => `- ${p}`)),
     '',

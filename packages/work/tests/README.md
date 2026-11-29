@@ -7,7 +7,7 @@
   over a Work whose first host died mid-attempt, verdict binding, pinned
   criteria and verifier versions, and a crash during admission.
 - `seam.test.ts` — the controller's dispatch, execute and observe phases
-  with the [fixture](../../../test-support/README.md): Brainstorm and Software
+  with the [fixture](../../test-support/README.md): Brainstorm and Software
   Engineering event sequences, a cancel request while an attempt is held at a
   barrier, and seeds 1 to 50 of random delays (replay matches, no event lost
   or repeated).
@@ -39,6 +39,6 @@
 - `summary.test.ts` — operator touches, usage, classified failures and counts from a Work's events.
 - `outside.test.ts` — classification of the recorded failure reasons of 2026-11-10/11.
 
-Shared stand-ins come from [test-support](../../../test-support/README.md).
+Shared stand-ins come from [test-support](../../test-support/README.md).
 
-The booted profile is covered by [tests/work.test.ts](../../../tests/README.md).
+The booted profile is covered by [packages/app/smoke/work.test.ts](../../app/smoke/README.md).

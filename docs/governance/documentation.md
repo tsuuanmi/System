@@ -2,7 +2,7 @@
 level: 1
 areas: [governance=governance, requirements=requirement, architecture=architecture, decisions=decision, research=research, proposals=proposal, operations=operations]
 id-prefixes: [proposal=PROP, research=RES, decision=ADR]
-source-roots: [packages, bin, tests, test-support, workflows]
+source-roots: [packages]
 forbidden-names: [archive, archives, deprecated, history, legacy, old, temp, temporary]
 ledger: governance/retired.md
 reachability-depth: 3
@@ -39,8 +39,8 @@ or engineering knowledge actually exists.
 
 Typed IDs: `PROP-NNNN` for proposals, `RES-NNNN` for research and
 `ADR-NNNN` for decisions. Never reuse IDs. The local `source-roots` are
-`packages`, `bin`, `tests`, `test-support` and `workflows`: every directory under them that holds files git
-does not ignore needs an ownership README, and relevant documents declare
+`packages` (the root `bin` and `workflows` are links into `packages/app`): every directory
+under them that holds files git does not ignore needs an ownership README, and relevant documents declare
 `covers` edges to the source they describe. Use wikilinks for typed
 document references and normal Markdown links in routers and for source files.
 

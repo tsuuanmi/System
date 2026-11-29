@@ -15,6 +15,8 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   over a Unix socket, the version handshake and the caller.
 - [fakes](fakes/README.md) — `@system/fakes`, a scripted Worker and verifier,
   test-only and not in the shipped bundle.
+- [test-support](test-support/README.md) — `@system/test-support`, the
+  helpers and stand-ins shared by the tests; never shipped.
 - [web-driver](web-driver/README.md) — `@system/web-driver`, System 1's ChatGPT
   web driver, its UI map and its UI engine, ported whole; the page logic of the
   `web` Runtime (used by runtime-web).
@@ -31,4 +33,5 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [effects](effects/README.md) — `@system/effects`, the `effects` row:
   `git.publish`, push and one pull request, merged only into the `mergeInto` allowlist.
 - [app](app/README.md) — `@system/app`, the CLI app row: the `system` commands, a thin
-  client of the Host.
+  client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
+  (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.

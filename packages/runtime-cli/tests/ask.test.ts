@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { processSpawner } from '../../../test-support/process.ts'
+import { processSpawner } from '../../test-support/process.ts'
 import { GIT_SSH_REFUSAL } from '../src/runtimes.ts'
 import { askAccount, chooseAsker, type Account } from '../src/index.ts'
 

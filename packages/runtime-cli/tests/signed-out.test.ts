@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../../test-support/accounts.ts'
-import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../../test-support/quota.ts'
-import { memoryArtifacts } from '../../../test-support/memory.ts'
+import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test-support/accounts.ts'
+import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
+import { memoryArtifacts } from '../../test-support/memory.ts'
 import { apply, type AccountConfig, type AgentsService } from '../src/index.ts'
 import { readAntigravityQuota } from '../src/quota.ts'
-import { observed, viewOf } from '../../../test-support/accounts-view.ts'
+import { observed, viewOf } from '../../test-support/accounts-view.ts'
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }

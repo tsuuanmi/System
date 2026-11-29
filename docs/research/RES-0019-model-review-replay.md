@@ -16,7 +16,7 @@ merges
 
 ## Method
 
-[review-replay.yaml](../../workflows/experiments/review-replay.yaml): one read-only step, `repo.read` and
+[review-replay.yaml](../../packages/app/workflows/experiments/review-replay.yaml): one read-only step, `repo.read` and
 `tier.frontier`, whose Task has the diff as its context and the commit the diff was made on as its base, so the Worker
 reads that commit's `REVIEW.md` (if it has none, the first line of its findings says so). It writes `findings`, one line
 each with a severity (blocker, major, minor, nit), a location and the input that breaks it. It has no verify, accept or

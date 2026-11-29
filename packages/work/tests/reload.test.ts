@@ -10,7 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { Artifacts } from '@system/artifacts'
 import { Capabilities } from '../src/registry.ts'
-import { memoryBlobStore, memoryRecordTable } from '../../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
 
 test('reloading the verifiers plugin while artifacts stays up succeeds without duplicate-kind error', async () => {
   const root = new Context()

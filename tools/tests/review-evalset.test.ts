@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const dir = join(import.meta.dirname, '..', '..', 'tests', 'fixtures', 'review-evalset')
+const dir = join(import.meta.dirname, 'fixtures', 'review-evalset')
 const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
 const cases = files.map((f) => ({ file: f, ...JSON.parse(readFileSync(join(dir, f), 'utf8')) }))
 

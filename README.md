@@ -57,8 +57,8 @@ bin/system doctor    # check the mounted rows and durable storage
 corepack pnpm check  # build, typecheck, unit tests, offline smoke tests
 ```
 
-The source is described in [packages](packages/README.md), [bin](bin/README.md)
-and [tests](tests/README.md). Releases and `system update`:
+The source is described in [packages](packages/README.md), [bin](packages/app/bin/README.md)
+and [tests](packages/app/smoke/README.md). Releases and `system update`:
 [releases](docs/operations/releases.md).
 
 ## Operating System
@@ -76,7 +76,7 @@ bin/system work show <work>          # events, verdicts, the published branch an
 ```
 
 `workflows/develop.yaml` is the default for a change to a repository; the
-others are in [workflows](workflows/).
+others are in [workflows](packages/app/workflows/).
 
 **System develops System:** [`.system/checks.yaml`](.system/checks.yaml) is
 this repository's own required checks.

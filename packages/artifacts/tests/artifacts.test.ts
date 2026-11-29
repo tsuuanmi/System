@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { z } from 'zod'
-import { memoryBlobStore, memoryRecordTable } from '../../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
 import { Artifacts, ArtifactError, type PutContent } from '../src/artifacts.ts'
 import { artifactId } from '../src/envelope.ts'
 

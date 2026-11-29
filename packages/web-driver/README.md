@@ -219,5 +219,5 @@ legacy driver turn and the account option `procedures` are gone, see the
 - `conversation: 'temporary'` is the Runtime's default (`temporaryChat: true`).
 
 Tests: `corepack pnpm test` runs them; the driver tests need a headed Chrome on
-a private Xvfb like the Runtime's ([test-support](../../test-support/README.md)).
-The real-site test is `SYSTEM_REAL_WEB=1 node --test tests/real-web.test.ts`.
+a private Xvfb like the Runtime's ([test-support](../test-support/README.md)).
+The real-site test is `SYSTEM_REAL_WEB=1 node --test packages/app/smoke/real-web.test.ts`.

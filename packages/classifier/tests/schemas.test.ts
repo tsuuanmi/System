@@ -4,11 +4,11 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { memoryArtifacts } from '../../../test-support/memory.ts'
+import { memoryArtifacts } from '../../test-support/memory.ts'
 import { answerSchema, createClassifier, generatedSchemas, loadQuestions, parseQuestion, questionSchema } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const root = join(here, '..', '..', '..')
+const root = join(here, '..')
 const require_ = createRequire(import.meta.url)
 const Ajv = require_('ajv').default as new (options: object) => { compile(schema: object): ((data: unknown) => boolean) & { errors?: unknown } }
 const ajv = new Ajv({ strict: false, allErrors: true })

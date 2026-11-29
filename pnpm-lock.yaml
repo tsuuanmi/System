@@ -465,6 +465,18 @@ importers:
         specifier: 8.18.2
         version: 8.18.2
 
+  packages/test-support:
+    dependencies:
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/runtime-cli':
+        specifier: workspace:*
+        version: link:../runtime-cli
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
   packages/verifiers:
     dependencies:
       '@deepseek-ai/dsh-subprocess':

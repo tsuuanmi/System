@@ -77,7 +77,7 @@ export async function probeStorage(ctx: Pick<Context, 'get'>): Promise<StorageSt
 }
 
 /** The Workflow files beside the Host's own code. */
-const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../../../workflows/', import.meta.url))
+const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../workflows/', import.meta.url))
 
 /**
  * A Workflow file a Workflow uses (PROP-0007 decision 7): `workflows/<name>` at

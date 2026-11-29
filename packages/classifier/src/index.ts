@@ -27,8 +27,8 @@ export const inject = ['artifacts', 'storageDomain', 'agents']
 /** The question `work report` asks about a failure whose rules answer `unknown`. */
 export const FAILURE_CAUSE = 'failure-cause'
 
-/** `classifiers/` of the repository this code is in (from `packages/classifier/{src,lib}`). */
-export const DEFAULT_DIRECTORY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'classifiers')
+/** `classifiers/` of this package (from `packages/classifier/{src,lib}`). */
+export const DEFAULT_DIRECTORY = join(dirname(fileURLToPath(import.meta.url)), '..', 'classifiers')
 
 export interface Config {
   /** The directory of question files; default `classifiers/` beside the Host's own code. */
