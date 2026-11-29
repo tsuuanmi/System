@@ -661,6 +661,32 @@ test('readyCount does not count an Item a session has claimed', () => {
   assert.equal(readyCount(status, '/r', [], [{ repository: '/r', item: 'a-1', who: 'tan', at: '2026-01-01T00:00:00.000Z' }]), 1)
 })
 
+test('pass-7: readyCount leaves out an Item with two recent failed Works of its own, but not old or Outside failures, and counts a Scheduled session\'s claim', async () => {
+  const dir = repository(STATUS)
+  const { table, task, admit } = setup()
+  const status = await readStatus(dir)
+  const fail = async (reason: string, at: string) => {
+    const w = await admit(task(dir, 'df-3', reason))
+    const events: WorkEvent[] = [
+      ...w.events.map((e, i) => (i === 0 ? { ...e, at } : e)),
+      { type: 'dispatched', seq: 1, at, stepId: 'task', attemptId: `a:${reason}`, executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
+      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+      { type: 'terminal', seq: 3, at, outcome: 'failed', reason: 'step task failed', results: {} },
+    ] as WorkEvent[]
+    const record = { ...w, events, state: fold(['task'], events) }
+    await table.put(w.id, record)
+    return record
+  }
+  const now = new Date().toISOString()
+  const old = new Date(Date.now() - 10 * 86_400_000).toISOString()
+  const recent = [await fail('the change is wrong', now), await fail('still wrong', now)]
+  assert.equal(readyCount(status, dir, recent), 1, 'df-4 only: df-3 has two recent failures')
+  assert.equal(readyCount(status, dir, [await fail('wrong before', old), await fail('wrong earlier', old)]), 2, 'old failures do not count')
+  assert.equal(readyCount(status, dir, [await fail('Your workspace is out of credits', now), await fail('timed out after 600s', now)]), 2, 'Outside failures do not count')
+  assert.equal(readyCount(status, dir, recent, [{ repository: dir, item: 'df-4', who: 'scheduled/nightly', at: now }]), 1, 'a Scheduled claim is Ready (df-4 counted), df-3 stays skipped')
+  assert.equal(readyCount(status, dir, [], [{ repository: dir, item: 'df-4', who: 'tan', at: now }]), 1)
+})
+
 test('sch-1: an Item line may end with (workflow: <name>) beside (after: ...) and (intent: ...), once each, and status shows it', () => {
   const hex = 'abc123def456'
   const parsed = parseStatus(AFTER('- [ ] a-1 One (workflow: research)', `- [ ] a-2 Two (after: a-1) (workflow: hygiene) (intent: ${hex})`, `- [ ] a-3 Three (intent: ${hex}) (workflow: plan-items)`))
