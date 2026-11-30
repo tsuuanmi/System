@@ -3,7 +3,7 @@ id: ADR-0021
 type: decision
 status: accepted
 date: 2026-11-29
-summary: One unit check runs the packages selected by their files, their transitive @system dependencies and the root files, in one process; smoke on pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the pre-push hook runs only the unit tests of the packages affected since origin/dev; a milestone has an m/<name> branch whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration Work merges it into dev with the full tier.
+summary: One unit check runs the packages selected by their files, their transitive @system dependencies and the root files, in one process; smoke on pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the pre-push hook runs only the unit tests of the packages affected since origin/dev; a Batch has a Batch branch m/<name> whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration Work merges it into dev with the full tier.
 related: [ADR-0014, ADR-0016, ADR-0015]
 ---
 
@@ -33,11 +33,12 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
    queue runs no check on the merge, the checks before `install` (docs, statusmd, ratchets, secrets) included.
 3. **Light pre-push.** The hook runs docs, statusmd, typecheck and the unit tests of the packages affected since
    `origin/dev` (every package when `origin/dev` is missing). DSH's lefthook pre-push runs typecheck only.
-4. **Milestone branches.** A milestone has a branch `m/<name>` cut from `dev`.
+4. **Batch branches.** A Batch (GLOSSARY) has a Batch branch `m/<name>` cut from `dev`
+   (named milestone branch before 2026-11-30; the `m/` prefix stays).
    - Its Works merge into it after their `pull_request` checks, with no re-check when the target moved only in
      paths the Work's checks do not select.
    - One integration Work merges `m/<name>` into `dev` with the full tier and conflict resolution, and names the
-     milestone's Items when it fails.
+     Batch's Items when it fails.
 5. **Tiers per event** (replaces the table of ADR-0014 decision 2):
 
    | Events | Checks |

@@ -66,7 +66,6 @@ test('the bootstrapped docs workflow runs only tools that the bootstrap copied',
     const tools = [...yml.matchAll(/\btools\/[\w.-]+\.(?:py|sh)\b/g)].map((m) => m[0])
     assert.ok(tools.includes('tools/docs.py'))
     for (const t of tools) assert.ok(existsSync(join(dir, t)), `workflow runs ${t}, which is not bootstrapped`)
-    if (yml.includes('docs-waivers')) assert.ok(existsSync(join(dir, '.system/docs-waivers')))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

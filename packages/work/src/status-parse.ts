@@ -8,11 +8,13 @@ export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
 
 export interface Item {
   id: string
-  /** Without the `(after: ...)`, `(intent: ...)`, `(workflow: ...)` and `(branch: ...)` markers. */
+  /** Without the `(after: ...)`, `(released: ...)`, `(intent: ...)`, `(workflow: ...)` and `(branch: ...)` markers. */
   title: string
   done: boolean
   /** The IDs of the Items this one comes after, from `(after: id, id)` at the end of its line; absent when it has none. */
   after?: string[]
+  /** The IDs of the Items this one waits to be released, from `(released: id, id)` at the end of its line; absent when it has none. */
+  released?: string[]
   /** The first 12 hex characters of the `intent@1` Artifact ID the Item carries out, from `(intent: <12 hex>)` at the end of its line; absent when it has none. */
   intent?: string
   /** The Workflow name (without `.yaml`) from `(workflow: <name>)` at the end of its line; absent when it has none. */
@@ -34,12 +36,15 @@ export interface ParsedStatus {
 /** `STATUS.md` is about this long at most; details go elsewhere, as links. */
 const MAX_LINES = 100
 const MAX_AIM = 3
-/** Markers end the Item line, each at most once and in any order: `(after: cm-1, cm-3)`, `(intent: 0123456789ab)`, `(workflow: develop)`, `(branch: m/demo)`. Without the colon it is title text. */
-const MARKER = /^(.*?)\s*\((after|intent|workflow|branch):\s*([^)]*)\)$/
+/** Markers end the Item line, each at most once and in any order: `(after: cm-1, cm-3)`, `(released: cm-1)`, `(intent: 0123456789ab)`, `(workflow: develop)`, `(branch: m/demo)`. Without the colon it is title text. */
+const MARKER = /^(.*?)\s*\((after|released|intent|workflow|branch):\s*([^)]*)\)$/
 const INTENT_PREFIX = /^[0-9a-f]{12}$/
 const WORKFLOW_NAME = /^[a-z0-9][a-z0-9-]*$/
 
-/** The cycles of the `after` relation (each once, as `a -> b -> a`), found from the Items in file order. */
+/** The IDs of Items this one depends on (via `after` or `released`), deduplicated. */
+const deps = (item: Item | undefined): string[] => (item ? [...new Set([...(item.after ?? []), ...(item.released ?? [])])] : [])
+
+/** The cycles of the dependency relation (`after` and `released`, each once, as `a -> b -> a`), found from the Items in file order. */
 function cycles(items: Item[]): string[][] {
   const by = new Map(items.map((i) => [i.id, i]))
   const found: string[][] = []
@@ -49,41 +54,58 @@ function cycles(items: Item[]): string[][] {
     if (at >= 0) { found.push([...path.slice(at), id]); return }
     if (seen.has(id)) return
     seen.add(id)
-    for (const next of by.get(id)?.after ?? []) if (by.has(next)) walk(next, [...path, id])
+    for (const next of deps(by.get(id))) if (by.has(next)) walk(next, [...path, id])
   }
   for (const item of items) walk(item.id, [])
   return found
 }
 
-/** The IDs of Items that come after themselves, directly or through others. */
+/** The IDs of Items that come after themselves, directly or through others (`after` or `released`). */
 function cyclic(items: Item[]): Set<string> {
   const by = new Map(items.map((i) => [i.id, i]))
   const result = new Set<string>()
   for (const item of items) {
     const seen = new Set<string>()
-    const stack = [...item.after ?? []]
+    const stack = deps(item)
     while (stack.length) {
       const id = stack.pop()!
       if (id === item.id) { result.add(id); break }
-      if (!seen.has(id)) { seen.add(id); stack.push(...by.get(id)?.after ?? []) }
+      if (!seen.has(id)) { seen.add(id); stack.push(...deps(by.get(id))) }
     }
   }
   return result
 }
 
+export type BlockedReason = 'cycle' | { after?: string[]; released?: string[] }
+
 /**
  * Why an Item that is not done is Blocked, or undefined when it is Ready: `cycle`, or the IDs of the Items it comes after
- * that are not done (an ID with no line is never done). `done` says which listed Items are done.
+ * that are not done and/or the IDs it waits to be released that are not done and in the running release (an ID with no line
+ * is never done or released). `done` says which listed Items are done; `isReleased` defaults to `done`.
  */
-export function blockedBy(items: Item[], item: Item, done: (id: string) => boolean): 'cycle' | string[] | undefined {
-  if (!item.after?.length) return undefined
+export function blockedBy(
+  items: Item[],
+  item: Item,
+  done: (id: string) => boolean,
+  isReleased: (id: string) => boolean = done,
+): BlockedReason | undefined {
+  if (!item.after?.length && !item.released?.length) return undefined
   if (cyclic(items).has(item.id)) return 'cycle'
-  const open = item.after.filter((id) => !done(id))
-  return open.length ? open : undefined
+  const after = (item.after ?? []).filter((id) => !done(id))
+  const released = (item.released ?? []).filter((id) => !isReleased(id))
+  if (!after.length && !released.length) return undefined
+  return { ...(after.length ? { after } : {}), ...(released.length ? { released } : {}) }
 }
 
-/** The text a Blocked Item's state carries: `blocked: cycle` or `blocked by cm-1, cm-3`. */
-export const blockedText = (why: 'cycle' | string[]): string => (why === 'cycle' ? 'blocked: cycle' : `blocked by ${why.join(', ')}`)
+/** The text a Blocked Item's state carries: `blocked: cycle`, `blocked by cm-1, cm-3`, or `blocked until released: cm-1`. */
+export function blockedText(why: BlockedReason): string {
+  if (why === 'cycle') return 'blocked: cycle'
+  const parts = [
+    ...(why.after?.length ? [`by ${why.after.join(', ')}`] : []),
+    ...(why.released?.length ? [`until released: ${why.released.join(', ')}`] : []),
+  ]
+  return `blocked ${parts.join('; ')}`
+}
 
 /**
  * Read a `STATUS.md` leniently: what is well-formed is used, and each line that is not gets a reason. With `strict`, any
@@ -129,20 +151,28 @@ export function parseStatus(text: string, options: { strict?: boolean } = {}): P
       }
       const list = seen.get('after')
       const after = list === undefined ? [] : [...new Set(list.split(',').map((id) => id.trim()).filter(Boolean))]
+      const releasedList = seen.get('released')
+      const released = releasedList === undefined ? [] : [...new Set(releasedList.split(',').map((id) => id.trim()).filter(Boolean))]
       const intent = seen.get('intent')?.trim()
       const workflow = seen.get('workflow')?.trim()
       const branch = seen.get('branch')?.trim()
       if (list !== undefined && !after.length) problems.push(`${here}: Item ${item[2]} has an empty (after: ) list`)
+      if (releasedList !== undefined && !released.length) problems.push(`${here}: Item ${item[2]} has an empty (released: ) list`)
       if (intent !== undefined && !INTENT_PREFIX.test(intent)) problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
       if (workflow !== undefined && !WORKFLOW_NAME.test(workflow)) problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
       if (branch !== undefined && !MILESTONE_BRANCH.test(branch)) problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected m/<name> (lower case letters, digits and -)`)
-      items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}), ...(branch ? { branch } : {}) })
+      items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(released.length ? { released } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}), ...(branch ? { branch } : {}) })
       at.set(item[2]!, n + 1)
       if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
     }
   }
-  for (const item of items) for (const id of item.after ?? []) {
-    if (!at.has(id)) problems.push(`line ${at.get(item.id)}: Item ${item.id} comes after unknown id ${id}`)
+  for (const item of items) {
+    for (const id of item.after ?? []) {
+      if (!at.has(id)) problems.push(`line ${at.get(item.id)}: Item ${item.id} comes after unknown id ${id}`)
+    }
+    for (const id of item.released ?? []) {
+      if (!at.has(id)) problems.push(`line ${at.get(item.id)}: Item ${item.id} waits for release of unknown id ${id}`)
+    }
   }
   for (const cycle of cycles(items)) problems.push(`cycle: ${cycle.join(' -> ')}`)
   if (!aim.length) problems.push('no Aim: line')

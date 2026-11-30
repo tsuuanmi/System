@@ -217,6 +217,12 @@ accepts a Batch in one act and notes the product's own measure before and after
 it.
 _Avoid_: lot, sprint; merge group (changes a merge queue checks together)
 
+**Batch branch**:
+The branch a Batch's Works merge into instead of `dev`, cut from `dev`; one
+integrating Work merges it into `dev` once its checks pass, and names the
+Batch's Items when they fail. Its name starts with `m/`.
+_Avoid_: milestone branch, feature branch
+
 **Scheduled session**:
 A caller session started on a schedule, with no operator present, that picks
 Ready Items and carries them through Works within fixed limits; it never

@@ -20,7 +20,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** tools/, docs/ and the covered file as a one-commit repository, then `change` (committed by default); returns the impact run. */
-function impact(change: (root: string) => void, waivers?: string, commit = true, trailer?: string): { status: number | null; stderr: string } {
+function impact(change: (root: string) => void, waivers?: string, commit = true, trailer?: string, prBody?: string): { status: number | null; stderr: string } {
   const root = mkdtempSync(join(tmpdir(), 'docs-impact-'))
   try {
     for (const path of ['tools', 'docs']) cpSync(path, join(root, path), { recursive: true, filter: (src) => !src.includes('__pycache__') })
@@ -36,7 +36,8 @@ function impact(change: (root: string) => void, waivers?: string, commit = true,
       git(root, 'commit', '-qm', trailer === undefined ? 'change' : `change\n\n${trailer}`)
     }
     const argv = ['tools/docs.py', 'impact', base, ...(waivers !== undefined ? ['--waivers', 'waivers'] : [])]
-    const run = spawnSync('python3', argv, { cwd: root, encoding: 'utf8' })
+    const env = prBody === undefined ? process.env : { ...process.env, PR_BODY: prBody }
+    const run = spawnSync('python3', argv, { cwd: root, encoding: 'utf8', env })
     return { status: run.status, stderr: run.stderr }
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -122,6 +123,11 @@ test('a waiver line in the waivers file passes it', () => {
   assert.equal(run.status, 0, run.stderr)
 })
 
+test('a PR_BODY line in the trailer form `Docs-Unchanged: <path> — <reason>` waives the doc', () => {
+  const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, undefined, `Summary\n\nDocs-Unchanged: ${DOC} — still true\n`)
+  assert.equal(run.status, 0, run.stderr)
+})
+
 test('a waiver for another doc does not pass it', () => {
   const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), 'docs-unchanged: docs/other.md — x\n')
   assert.equal(run.status, 1)
@@ -137,7 +143,8 @@ test('a change touching no covered path is unaffected', () => {
   assert.equal(run.status, 0, run.stderr)
 })
 
-test('the docs check runs the impact check against SYSTEM_CHECK_BASE with the committed waivers', () => {
+test('the docs check runs the impact check against SYSTEM_CHECK_BASE, with no waivers file (a waiver is a trailer)', () => {
   const checks = readFileSync('.system/checks.yaml', 'utf8')
-  assert.match(checks, /docs\.py impact "\$SYSTEM_CHECK_BASE" --waivers \.system\/docs-waivers/)
+  assert.match(checks, /docs\.py impact "\$SYSTEM_CHECK_BASE"/)
+  assert.doesNotMatch(checks, /--waivers|docs-waivers/)
 })

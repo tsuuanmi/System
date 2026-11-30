@@ -3,12 +3,12 @@
  * and the Works that carry them out, derived from a STATUS.md already read (see gate.ts, which reads it).
  * Nothing here is stored.
  */
-import { blockedBy, blockedText, type Item, type ParsedStatus } from './status-parse.ts'
+import { blockedBy, blockedText, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkEvent, WorkRecord } from './record.ts'
 import { summarize } from './summary.ts'
 
-export { parseStatus, type Item, type ParsedStatus } from './status-parse.ts'
+export { parseStatus, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 export { blockedText }
 
 type Admitted = Extract<WorkEvent, { type: 'admitted' }>
@@ -101,14 +101,34 @@ const finalArtifactOf = (record: WorkRecord): string | undefined => {
 /** Whether an Item is done: ticked by hand (done outside System), a Work for it was merged into `dev`, or one ended Satisfied. */
 const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || r.state.result === 'satisfied')
 
+/** Whether an Item's last merged Work is known not to be in the running release. */
+const isNotYetReleased = (works: WorkRecord[], released?: (mergeCommit: string) => boolean | undefined): boolean => {
+  const merged = works.filter(wasMerged)
+  return merged.length > 0 && released?.(mergeCommitOf(merged.at(-1)!) ?? '') === false
+}
+
 /**
- * Why an Item of the repository's STATUS.md that is not done is Blocked (`cycle`, or the IDs it comes after that are not done), or
- * undefined when it is Ready, done, or has no line. Derived from the records, never stored.
+ * Why an Item of the repository's STATUS.md that is not done is Blocked (`cycle`, the IDs it comes after that are not done,
+ * and/or the IDs it waits to be released that are not done and in the running release), or undefined when it is Ready, done,
+ * or has no line. Derived from the records, never stored.
  */
-export function itemBlockedBy(status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[], id: string): 'cycle' | string[] | undefined {
-  const done = (other: string) => { const i = status.items.find((x) => x.id === other); return !!i && isDone(i, worksFor(records, { id: other, repository })) }
+export function itemBlockedBy(
+  status: Pick<ParsedStatus, 'items'>,
+  repository: string | undefined,
+  records: WorkRecord[],
+  id: string,
+  released?: (mergeCommit: string) => boolean | undefined,
+): BlockedReason | undefined {
+  const worksOf = (other: string) => worksFor(records, { id: other, repository })
+  const done = (other: string) => { const i = status.items.find((x) => x.id === other); return !!i && isDone(i, worksOf(other)) }
+  const inRelease = (other: string) => {
+    const i = status.items.find((x) => x.id === other)
+    if (!i) return false
+    const works = worksOf(other)
+    return isDone(i, works) && !isNotYetReleased(works, released)
+  }
   const item = status.items.find((i) => i.id === id)
-  return item && !done(id) ? blockedBy(status.items, item, done) : undefined
+  return item && !done(id) ? blockedBy(status.items, item, done, inRelease) : undefined
 }
 
 /**
@@ -151,11 +171,11 @@ export function itemLines(
     const state = isDone(item, works) ? 'done' : active.length || claim ? 'doing' : 'todo'
     if (filter.state && filter.state !== state) continue
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
-    const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id) : undefined
+    const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released) : undefined
     const last = merged.at(-1) ?? satisfied.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
     const outside = works.reduce((n, r) => n + summarize(r).outsideFailures, 0)
     const text = state === 'done'
-      ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${merged.length && released?.(mergeCommitOf(merged.at(-1)!) ?? '') === false ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outside ? `; outside failures: ${outside}` : ''}`
+      ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outside ? `; outside failures: ${outside}` : ''}`
       : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
         : blocked ? `todo (${blockedText(blocked)})` : 'todo: nobody'
     const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}${'branch' in item && item.branch ? ` (branch: ${item.branch})` : ''}`
@@ -181,8 +201,14 @@ export const skippedByFailures = (works: WorkRecord[], now?: number): boolean =>
  * How many Items of the repository's STATUS.md are Ready: todo, with nobody on them, not Blocked (the `todo: nobody` lines of
  * `itemLines`) and not skipped by the two-failed-Works rule. A Claim of a Scheduled session (`scheduled/<name>`) is the Pass's own, so its Item is Ready.
  */
-export const readyCount = (status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[], claims: Claim[] = []): number =>
-  itemLines(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')))
+export const readyCount = (
+  status: Pick<ParsedStatus, 'items'>,
+  repository: string | undefined,
+  records: WorkRecord[],
+  claims: Claim[] = [],
+  released?: (mergeCommit: string) => boolean | undefined,
+): number =>
+  itemLines(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released)
     .filter((line) => line.endsWith(' - todo: nobody'))
     .filter((line) => { const id = /^\[ \] (\S+) /.exec(line)?.[1]; return !id || !skippedByFailures(worksFor(records, { id, repository })) })
     .length
@@ -213,10 +239,16 @@ function earlierText(r: WorkRecord, commitOf: ((id: string) => string | undefine
 }
 
 /** What a Worker is told of an Item beyond its Task: the Item's line, and what each of the last earlier Works did and why it ended. */
-export function itemNote(item: ItemRef, records: WorkRecord[], commitOf: ((id: string) => string | undefined) | undefined, status: Pick<ParsedStatus, 'items'> | undefined): string {
+export function itemNote(
+  item: ItemRef,
+  records: WorkRecord[],
+  commitOf: ((id: string) => string | undefined) | undefined,
+  status: Pick<ParsedStatus, 'items'> | undefined,
+  released?: (mergeCommit: string) => boolean | undefined,
+): string {
   const earlier = worksFor(records, item).slice(-MAX_EARLIER).reverse().flatMap((r) => earlierText(r, commitOf))
   return [
-    itemLines(status ?? { items: [] }, item.repository, records, undefined, { item: item.id })[0]!,
+    itemLines(status ?? { items: [] }, item.repository, records, undefined, { item: item.id }, [], released)[0]!,
     `(Item ${item.id}${item.repository ? ` of ${item.repository}` : ''}, from STATUS.md on dev; done once a Work for it is merged into dev; a Work never ticks or edits its Item line in STATUS.md.)`,
     '',
     ...(earlier.length ? [

@@ -40,7 +40,7 @@ The controller records `effect-intended` before `apply` and
   holds the change; `absent` otherwise; `unknown` when the remote or the API
   cannot be read. It only reads the remote, but for the branch deletion after a merge.
 - **Parameters:** `ready: true|false`, `merge: true|false` and `base: m/<name>`
-  (a milestone branch the Work publishes against instead of the configured `base`; the
+  (a Batch branch the Work publishes against instead of the configured `base`; the
   controller sets it from the Task's `branch`, ckt-7; it needs the same `mergeInto` entry
   as the configured base to merge, and the branch must exist on the remote). `ready: true`
   marks the pull request ready for review and needs an operator's approval.
@@ -52,10 +52,7 @@ The controller records `effect-intended` before `apply` and
 - **Merge (`merge: true`), the merge queue** ([ADR-0008 amendment](../../docs/decisions/ADR-0008-dev-integration-branch.md)):
   one change at a time per base. A change that holds the base's tip goes in
   as it is. Any other is merged with the tip by `git merge-tree` (a conflict
-  is `failed`, naming the files); the merge reads attributes from the base tip
-  (`--attr-source`, git 2.40 or newer, else the publish fails naming it), so
-  `.system/docs-waivers` (`.gitattributes`: `merge=union`) merges by union
-  whatever is checked out; the merge commit is pinned, stored as a
+  is `failed`, naming the files); the merge commit is pinned, stored as a
   `git-tree@1` and checked with the effect's `required` checks and their
   pinned criteria. When the target moved but no check of the pinned checks file
   (`paths` and `on:` as the verifier reads them, `merge_group`) selects both a file the Work
