@@ -45,7 +45,7 @@ BLOCK = re.compile(r"(<!-- docs:begin ([^ ]+) -->\n)(.*?)(<!-- docs:end \2 -->)"
                    re.DOTALL)
 HEADER = re.compile(r"^# (.+)$", re.MULTILINE)
 ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*-\d{4}$")
-WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*(\S.*)")
+WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*(\S.*)", re.IGNORECASE)
 TRAILER = re.compile(r"\s*(\S+)\s*[-—–]+\s*(\S.*)")
 
 def prose_only(text: str) -> str:
