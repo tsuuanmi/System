@@ -56,8 +56,8 @@ test('a change to pnpm-lock.yaml, or an unset base, selects every package', () =
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'no-such-ref' }), ['a', 'b', 'c', 'd'])
 })
 
-test('Markdown and the docs waivers select nothing; test-support selects every package', () => {
-  change({ 'packages/a/README.md': 'x', '.system/docs-waivers': 'x' })
+test('Markdown selects nothing; test-support selects every package', () => {
+  change({ 'packages/a/README.md': 'x' })
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'base' }), [])
   change({ 'packages/test-support/x.ts': 'x' })
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'base' }), ['a', 'b', 'c', 'd'])

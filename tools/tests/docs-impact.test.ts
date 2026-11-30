@@ -143,7 +143,8 @@ test('a change touching no covered path is unaffected', () => {
   assert.equal(run.status, 0, run.stderr)
 })
 
-test('the docs check runs the impact check against SYSTEM_CHECK_BASE with the committed waivers', () => {
+test('the docs check runs the impact check against SYSTEM_CHECK_BASE, with no waivers file (a waiver is a trailer)', () => {
   const checks = readFileSync('.system/checks.yaml', 'utf8')
-  assert.match(checks, /docs\.py impact "\$SYSTEM_CHECK_BASE" --waivers \.system\/docs-waivers/)
+  assert.match(checks, /docs\.py impact "\$SYSTEM_CHECK_BASE"/)
+  assert.doesNotMatch(checks, /--waivers|docs-waivers/)
 })
