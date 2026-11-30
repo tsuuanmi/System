@@ -353,3 +353,7 @@ A Task that names a Batch branch (`task.new` for an Item with `(branch: m/<name>
 effects against that branch, not the configured base ([operations](../operations/using-system.md)). The integration Work
 of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
 names the `merge_group` event, and its publish merges into the configured base.
+
+For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` checks whether each named Item's merge
+commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
+`work.submit` without `force` while it is not; `status` and `workers.list` (`ready`) use the same check.

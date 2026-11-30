@@ -716,3 +716,59 @@ test('ckt-7: an Item line may end with (branch: m/<name>); any other branch name
   assert.ok(parseStatus(AFTER('- [ ] a-1 One (branch: m/a) (branch: m/b)')).problems.some((p) => /branch/.test(p)))
   assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), ['[ ] a-2 Two (workflow: hygiene) (branch: m/v-2) - todo (blocked by a-1)'])
 })
+
+test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown ids and cycles, and blocks until done and in the running release', () => {
+  const dir = '/project'
+  const hex = 'abc123def456'
+  const parsed = parseStatus(AFTER(
+    '- [ ] a-1 First',
+    `- [ ] a-2 Second (released: a-1) (intent: ${hex})`,
+    '- [ ] a-3 Third (after: a-1) (released: a-2)',
+  ))
+  assert.deepEqual(parsed.problems, [])
+  assert.deepEqual(parsed.items, [
+    { id: 'a-1', title: 'First', done: false },
+    { id: 'a-2', title: 'Second', done: false, released: ['a-1'], intent: hex },
+    { id: 'a-3', title: 'Third', done: false, after: ['a-1'], released: ['a-2'] },
+  ])
+  assert.ok(parseStatus(AFTER('- [ ] a-1 One (released: a-9)')).problems.some((p) => /unknown id a-9/.test(p)))
+  assert.ok(parseStatus(AFTER('- [ ] a-1 One (released: )')).problems.some((p) => /released/.test(p)))
+  assert.ok(parseStatus(AFTER('- [ ] a-1 One', '- [ ] a-2 Two (released: a-1) (released: a-1)')).problems.some((p) => /released/.test(p)))
+  assert.deepEqual(parseStatus(AFTER('- [ ] a-1 One (released: a-2)', '- [ ] a-2 Two (after: a-1)')).problems, ['cycle: a-1 -> a-2 -> a-1'])
+
+  const mergeCommit = 'a'.repeat(40)
+  const mergedA1: WorkRecord = {
+    id: 'work:a1',
+    events: [
+      { type: 'admitted', seq: 0, at: '2026-11-30T00:00:00.000Z', caller, specId: id('spec'), source: { kind: 'direct-task' }, item: { id: 'a-1', repository: dir } },
+      { type: 'terminal', seq: 1, at: '2026-11-30T00:01:00.000Z', outcome: 'succeeded', reason: 'ok', results: {} },
+    ],
+    state: {
+      status: 'succeeded', specId: id('spec'), criteria: {}, steps: {}, results: {},
+      effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } },
+    },
+  }
+
+  // While a-1 is open, a-2 is blocked until released: a-1
+  assert.deepEqual(
+    itemLines(parsed, dir, [], undefined, { item: 'a-2' }, [], () => false),
+    [`[ ] a-2 Second (intent: ${hex}) - todo (blocked until released: a-1)`],
+  )
+  // Both after and released open on a-3
+  assert.deepEqual(
+    itemLines(parsed, dir, [], undefined, { item: 'a-3' }, [], () => false),
+    ['[ ] a-3 Third - todo (blocked by a-1; until released: a-2)'],
+  )
+  // Once a-1 is merged into dev, but NOT yet in the running release: a-2 stays Blocked and readyCount is 0
+  assert.deepEqual(
+    itemLines(parsed, dir, [mergedA1], undefined, { item: 'a-2' }, [], (c) => c !== mergeCommit),
+    [`[ ] a-2 Second (intent: ${hex}) - todo (blocked until released: a-1)`],
+  )
+  assert.equal(readyCount(parsed, dir, [mergedA1], [], (c) => c !== mergeCommit), 0)
+  // Once the running release holds a-1's merge commit: a-2 is Ready and readyCount is 1
+  assert.deepEqual(
+    itemLines(parsed, dir, [mergedA1], undefined, { item: 'a-2' }, [], (c) => c === mergeCommit),
+    [`[ ] a-2 Second (intent: ${hex}) - todo: nobody`],
+  )
+  assert.equal(readyCount(parsed, dir, [mergedA1], [], (c) => c === mergeCommit), 1)
+})

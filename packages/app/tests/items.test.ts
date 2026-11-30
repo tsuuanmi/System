@@ -1386,3 +1386,56 @@ test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothi
     rmSync(failing, { recursive: true, force: true })
   }
 })
+
+test('relmark-1: a Pass skips an Item whose (released: a-1) is done but not in the running release, and carries it once released', async () => {
+  const { itemLines, parseStatus } = await import('@system/work/contract')
+  const home = mkdtempSync(join(tmpdir(), 'system-relmark-home-'))
+  const repo = makeRepo()
+  try {
+    const parsed = parseStatus('Aim: relmark\n- [ ] a-1 First\n- [ ] a-2 Second (released: a-1)\n')
+    const mergeCommit = 'c'.repeat(40)
+    const mergedA1: any = {
+      ...workRecord('work:a1', repo, 'a-1', 'succeeded', { merged: true }),
+      state: {
+        ...workRecord('work:a1', repo, 'a-1', 'succeeded', { merged: true }).state,
+        effects: { publish: { stepId: 'publish', state: 'applied' as const, detail: { merged: 'true', mergeCommit } } },
+      },
+    }
+    const records: any[] = [mergedA1]
+    let inRelease = false
+    const claimed: string[] = []
+    const submitted: string[] = []
+    const host = fakeHost({
+      status: () => itemLines(parsed, repo, records, undefined, {}, [], (c) => c === mergeCommit && inRelease),
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => records.map((r) => ({ id: r.id, status: r.state.status, specId: 'sha256:s', item: r.events[0]?.item?.id })),
+      'work.show': (p) => records.find((r) => r.id === p.workId) ?? workRecord(p.workId, repo, 'a-2', 'succeeded', { merged: true }),
+      'item.claim': (p) => { claimed.push(p.item); return { who: p.who ?? 'tan', at: 'T' } },
+      'task.new': () => ({ task: 'sha256:t' }),
+      'work.submit': () => { submitted.push('a-2'); return { id: 'work:a2' } },
+      'artifact.put': () => ({ id: 'sha256:report' }),
+    }, {
+      run: async (workId) => {
+        const done = workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
+        records.push(done)
+        return done
+      },
+    })
+
+    // Not yet released: a-2 is Blocked, so Pass skips it (claims nothing, submits nothing).
+    const skipped = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(skipped.code, 0, skipped.err)
+    assert.deepEqual(claimed, [])
+    assert.deepEqual(submitted, [])
+
+    // Released: a-2 is Ready, so Pass claims and carries it.
+    inRelease = true
+    const carried = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(carried.code, 0, carried.err)
+    assert.deepEqual(claimed, ['a-2'])
+    assert.deepEqual(submitted, ['a-2'])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(repo, { recursive: true, force: true })
+  }
+})

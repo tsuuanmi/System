@@ -11,7 +11,7 @@ import { git } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, whoHas, type ItemRef } from './status.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote, itemOf, mergeCommitOf, whoHas, type ItemRef } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -97,7 +97,7 @@ function memoryClaims(): ClaimTable {
 }
 
 /** A STATUS.md read for an Item's repository: the file, or why there is none (never thrown, so the decision can word it). */
-interface Reading { repository?: string; status?: StatusFile; error?: unknown }
+interface Reading { repository?: string; status?: StatusFile; error?: unknown; released?: (mergeCommit: string) => boolean | undefined }
 
 /** What deciding an Item for a Work gives the controller: the note for its Task, and what to do once the Work's record is written. */
 export interface Decision {
@@ -117,6 +117,8 @@ export interface GateOptions {
   readStatus?: (path: string) => Promise<StatusFile>
   /** The commit of a stored change, for the note's earlier Works. */
   commitOf?: (id: string) => string | undefined
+  /** Whether `commit` is in the running release of `repository`: false when not, undefined when unknown. */
+  releaseHolds?: (repository: string, commit: string) => Promise<boolean | undefined>
 }
 
 const unreadable = (repository: string, error: unknown): string =>
@@ -135,8 +137,29 @@ export class ItemGate {
     this.read = options.readStatus ?? readStatus
   }
 
-  private async reading(repository: string): Promise<Reading> {
-    try { return { repository, status: await this.read(repository) } } catch (error) { return { repository, error } }
+  private async releaseMap(status: StatusFile, item?: string): Promise<((mergeCommit: string) => boolean | undefined) | undefined> {
+    if (!this.options.releaseHolds) return undefined
+    const target = item ? status.items.find((i) => i.id === item) : undefined
+    const needed = target?.released ?? []
+    if (!needed.length) return undefined
+    const wanted = new Set(needed)
+    const commits = new Set(
+      this.options.records()
+        .filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) })
+        .flatMap((r) => mergeCommitOf(r) ?? []),
+    )
+    if (!commits.size) return undefined
+    const held = new Map<string, boolean | undefined>()
+    for (const commit of commits) held.set(commit, await this.options.releaseHolds(status.repository, commit).catch(() => undefined))
+    return (commit) => held.get(commit)
+  }
+
+  private async reading(repository: string, item?: string): Promise<Reading> {
+    try {
+      const status = await this.read(repository)
+      const released = await this.releaseMap(status, item)
+      return { repository, status, released }
+    } catch (error) { return { repository, error } }
   }
 
   /** The line check for an Item of a repository: STATUS.md readable, a line for the Item, not Blocked. */
@@ -144,7 +167,7 @@ export class ItemGate {
     if (!reading.status) throw new WorkError(unreadable(reading.repository!, reading.error))
     const { status } = reading
     if (!status.items.some((i) => i.id === item)) throw new WorkError(noLine(item, status))
-    const why = itemBlockedBy(status, status.repository, this.options.records(), item)
+    const why = itemBlockedBy(status, status.repository, this.options.records(), item, reading.released)
     if (why) throw new WorkError(`Item ${item} is ${blockedText(why)}; ${blockedEnd}`)
   }
 
@@ -158,7 +181,7 @@ export class ItemGate {
    */
   async deciding(item: ItemRef | undefined, force?: boolean): Promise<Decide | undefined> {
     if (!item) return undefined
-    const reading: Reading = item.repository ? await this.reading(item.repository) : {}
+    const reading: Reading = item.repository ? await this.reading(item.repository, item.id) : {}
     return (named) => {
       if (!force) {
         const busy = this.busy(named)
@@ -166,7 +189,7 @@ export class ItemGate {
         if (named.repository) this.refuse(named.id, reading, 'to run it on purpose, give force (--force)')
       }
       return {
-        note: itemNote(named, this.options.records(), this.options.commitOf, reading.status),
+        note: itemNote(named, this.options.records(), this.options.commitOf, reading.status, reading.released),
         taken: async () => { if (named.repository) await this.claimed.delete(claimKey(named.repository, named.id)) },
       }
     }
@@ -175,7 +198,7 @@ export class ItemGate {
   /** `task.new`: refuse an Item of a repository that is Blocked, has no line or has no readable STATUS.md, unless `force`. */
   async checkTask(item: string | undefined, repository: string | undefined, force?: boolean): Promise<void> {
     if (!item || !repository || force) return
-    this.refuse(item, await this.reading(repository), 'to store its Task on purpose, give force')
+    this.refuse(item, await this.reading(repository, item), 'to store its Task on purpose, give force')
   }
 
   /** Before the lane, for `item.claim`: the repository as STATUS.md names it; refused without a line unless `force`. */

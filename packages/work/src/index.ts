@@ -17,7 +17,7 @@ import { DEFECT_KIND, WITHDRAWAL_KIND, addDefect, defectSchema, storedDefects, s
 import { INTENT_KIND, addIntent, intentSchema, storedIntents, type Intent } from './intent.ts'
 import { RELEASE_APPROVAL_KIND, addReleaseApproval, releaseApprovalSchema, storedReleaseApprovals } from './release-approval.ts'
 import { CONFIRMATION_KIND, addConfirmation, confirmationSchema, storedConfirmations, type ConfirmationInput } from './confirmation.ts'
-import { readStatus, type ClaimTable } from './gate.ts'
+import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { WorkError } from './errors.ts'
 import { Host } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
@@ -104,8 +104,8 @@ export class WorkService {
   }
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */
-  startHost(home: string): Promise<Host> {
-    return Host.start({ home, capabilities: this.capabilities, ...this.storage, stallMinutes: this.config.stallMinutes })
+  startHost(home: string, options: { releaseHolds?: GateOptions['releaseHolds'] } = {}): Promise<Host> {
+    return Host.start({ home, capabilities: this.capabilities, ...this.storage, stallMinutes: this.config.stallMinutes, ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}) })
   }
 
   /** The Work table's keys and records, read-only, for the operator's store walk (`system doctor --store`). */

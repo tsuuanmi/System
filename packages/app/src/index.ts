@@ -215,7 +215,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     process.on(signal, onSignal)
     for (const listener of launcher) process.off(signal, listener)
   }
-  const host = await work.startHost(home)
+  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit) })
   // The optional classifier row (cls-1): a Work that ends has the failures no rule places classified, for `work report`; never in the controller's way.
   const classifier = mounted.get('classifier')
   const stopClassifying = classifier && host.view.onChange((change) => {

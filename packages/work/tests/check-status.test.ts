@@ -39,6 +39,14 @@ test('statusmd: without a reachable store the intent check is skipped and says s
   assert.doesNotMatch(plain.stdout, /note:/)
   const bad = run(STATUS('- [ ] a-1 One (after: a-9)'))
   assert.equal(bad.status, 1)
+  const relOk = run(STATUS('- [ ] a-1 One', '- [ ] a-2 Two (released: a-1)'))
+  assert.equal(relOk.status, 0, relOk.stderr)
+  const relBad = run(STATUS('- [ ] a-1 One (released: a-9)'))
+  assert.equal(relBad.status, 1)
+  assert.match(relBad.stderr, /unknown id a-9/)
+  const relCycle = run(STATUS('- [ ] a-1 One (released: a-2)', '- [ ] a-2 Two (after: a-1)'))
+  assert.equal(relCycle.status, 1)
+  assert.match(relCycle.stderr, /cycle: a-1 -> a-2 -> a-1/)
 })
 
 test('itemlint-1: warns on stderr for open Items missing a tracked path or red first/tests, without changing exit code', () => {

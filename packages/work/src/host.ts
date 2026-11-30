@@ -29,6 +29,8 @@ export interface HostOptions {
   claims?: ClaimTable
   /** Reads a repository's STATUS.md for the Item gate; default git (a test replaces it). */
   readStatus?: GateOptions['readStatus']
+  /** Whether a merge commit is in the running release of a repository, for `(released: ...)` in STATUS.md. */
+  releaseHolds?: GateOptions['releaseHolds']
   specs: SpecStore
   capabilities: Capabilities
   /** How long a running attempt may be quiet before it is reported stalled; default `DEFAULT_STALL_MINUTES`. */
@@ -83,7 +85,7 @@ export class Host {
     options.capabilities.slots = this.slots
     this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes)
     const c = this.controller
-    this.gate = new ItemGate({ records: () => c.list(), claims: options.claims, readStatus: options.readStatus, commitOf: options.specs.commitOf?.bind(options.specs) })
+    this.gate = new ItemGate({ records: () => c.list(), claims: options.claims, readStatus: options.readStatus, commitOf: options.specs.commitOf?.bind(options.specs), releaseHolds: options.releaseHolds })
     this.view = { get: c.get.bind(c), list: c.list.bind(c), live: c.live.bind(c), replay: c.replay.bind(c), onChange: c.onChange.bind(c), drain: c.drain.bind(c), held: c.held.bind(c), claims: () => this.gate.claims() }
   }
 
