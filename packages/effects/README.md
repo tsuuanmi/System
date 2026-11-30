@@ -40,7 +40,7 @@ The controller records `effect-intended` before `apply` and
   holds the change; `absent` otherwise; `unknown` when the remote or the API
   cannot be read. It only reads the remote, but for the branch deletion after a merge.
 - **Parameters:** `ready: true|false`, `merge: true|false` and `base: m/<name>`
-  (a milestone branch the Work publishes against instead of the configured `base`; the
+  (a Batch branch the Work publishes against instead of the configured `base`; the
   controller sets it from the Task's `branch`, ckt-7; it needs the same `mergeInto` entry
   as the configured base to merge, and the branch must exist on the remote). `ready: true`
   marks the pull request ready for review and needs an operator's approval.

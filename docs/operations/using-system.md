@@ -38,7 +38,7 @@ is a problem (`cycle: a -> b -> a`, `unknown id`). `(intent: <12 hex>)` beside i
 the first 12 hex characters of its ID: `status` shows it, and `task new --item`
 adds that Intent to the Task's `context` (refused when the prefix is not exactly
 one stored `intent@1`). `(branch: m/<name>)` beside them (ADR-0021 decision 4) makes
-the Item's Work take its base from and merge into that milestone branch instead of `dev`:
+the Item's Work take its base from and merge into that Batch branch instead of `dev`:
 `task new --item` creates the branch from `origin/dev` when the origin has none, and
 records it in the Task; `status` shows it; any other branch name is refused. The check
 `statusmd` fails a change whose `STATUS.md` has any problem; it cannot open the Artifact store,
