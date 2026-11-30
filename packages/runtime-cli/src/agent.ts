@@ -199,7 +199,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       const { ws } = ctx
       const text = prompt(ws, request)
       promptText = text
-      const staged = pre.stage(ws.root)
+      const staged = await pre.stage(ws.root)
       const invocation = adapter.invocation({ command: account.command, ws, prompt: text, model, codeWrite: writesRepository(request.capabilities), env: staged.env, ...(account.sandbox ? { sandbox: account.sandbox } : {}) })
       executor.scope = invocation.scope
       // The layer is part of the spawn: when it cannot start the attempt fails Outside and the Runtime never runs unwrapped (ADR-0016 decision 3).
@@ -235,7 +235,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       const events = adapter.rateLimitEvents?.(out)
       if (events?.length && account.onRateLimit) try { account.onRateLimit(events) } catch { /* a bad hook cannot fail the attempt */ }
       const parsed = adapter.parse(out, { ws })
-      staged.finish()
+      await staged.finish()
       if (parsed.servedModels?.length) executor.servedModels = parsed.servedModels
       const summary = adapter.summarize(out)
       const finalResult = parsed.finalResult ? { finalResult: parsed.finalResult } : {}

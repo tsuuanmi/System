@@ -271,3 +271,15 @@ test('work trace prints the trace in order and --json prints the same as data; a
   const json = await system(['work', 'trace', 'work:t1', '--json'], host)
   assert.deepEqual(JSON.parse(json.out), sampleTrace)
 })
+
+test('work trace prints, under a citation verdict, the sources confirmed, not confirmed and unreadable and the ratio against the minimum', async () => {
+  const trace = {
+    id: 'work:t2', status: 'succeeded', specId: 'sha256:spec', admittedAt: '2026-11-28T00:00:00.000Z',
+    timeline: [{
+      kind: 'verdict', stepId: 'citations', attemptId: 'v1', at: '2026-11-28T00:00:03.000Z', verdict: 'pass', reason: '20 of 33 readable confirmed', subject: 'sha256:sub1', failedChecks: [],
+      citations: { evidence: 'sha256:cc1', confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 },
+    }],
+  }
+  const text = await system(['work', 'trace', 'work:t2'], fakeHost({ 'work.trace': () => trace }))
+  assert.match(text.out, /sources: 20 confirmed, 13 not confirmed, 1 unreadable {2}confirmed ratio: 0\.61 \(minimum 0\.5\)/)
+})

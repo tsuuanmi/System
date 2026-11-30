@@ -46,6 +46,7 @@ BLOCK = re.compile(r"(<!-- docs:begin ([^ ]+) -->\n)(.*?)(<!-- docs:end \2 -->)"
 HEADER = re.compile(r"^# (.+)$", re.MULTILINE)
 ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*-\d{4}$")
 WAIVER = re.compile(r"docs-unchanged:\s*(\S+)\s*[-—–]+\s*(\S.*)")
+TRAILER = re.compile(r"\s*(\S+)\s*[-—–]+\s*(\S.*)")
 
 def prose_only(text: str) -> str:
     """Ignore examples and code when checking authored document links."""
@@ -129,6 +130,7 @@ class Document:
 
 class Graph:
     def __init__(self) -> None:
+        self._repository_files: list[str] | None = None
         self.errors: list[str] = []
         if not (DOCS / PROFILE).is_file():
             raise ValueError(f"missing docs/{PROFILE}")
@@ -267,6 +269,22 @@ class Graph:
                         f"DOC-LNK-001 {file.relative_to(ROOT)}: broken link {raw}"
                     )
 
+    def repository_files(self) -> list[str]:
+        """Repository-relative paths git does not ignore, listed once (a walk per document took 108 s on CI)."""
+        if self._repository_files is None:
+            try:
+                out = subprocess.run(
+                    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                    cwd=ROOT, check=True, capture_output=True, text=True,
+                ).stdout
+                self._repository_files = [n for n in out.split("\0") if n]
+            except (OSError, subprocess.CalledProcessError):
+                self._repository_files = [
+                    p.relative_to(ROOT).as_posix()
+                    for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts
+                ]
+        return self._repository_files
+
     def check_identity_links(self) -> None:
         for doc in self.docs:
             path = f"docs/{doc.rel}"
@@ -301,8 +319,7 @@ class Graph:
             for relation in RELATIONS:
                 for target in doc.meta.get(relation, []):
                     if relation in ("covers", "verified-by") and any(
-                        fnmatch.fnmatch(p.relative_to(ROOT).as_posix(), target)
-                        for p in ROOT.rglob("*") if p.is_file() and ".git" not in p.parts
+                        fnmatch.fnmatch(name, target) for name in self.repository_files()
                     ):
                         continue
                     if self.resolve(target) is None:
@@ -385,6 +402,14 @@ class Graph:
         name = name[: -len(".md")] if name.endswith(".md") else name
         source = self.resolve(name)
         if source is None:
+            covering = list(
+                d for d in sorted(self.docs, key=lambda d: d.rel)
+                if any(fnmatch.fnmatch(target, pattern) for pattern in d.meta.get("covers", []))
+            )
+            if covering:
+                for doc in covering:
+                    print(f"docs/{doc.rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
+                return 0
             print(f"Unknown document or ID: {target}", file=sys.stderr)
             return 1
         adjacency: dict[str, set[str]] = defaultdict(set)
@@ -418,6 +443,11 @@ class Graph:
                 ["git", "ls-files", "-z", "--others", "--exclude-standard"],
                 cwd=ROOT, text=True, stderr=subprocess.PIPE
             )
+            # ADR-0019 decision 4: a waiver is a `Docs-Unchanged: <path> — <reason>` trailer of a commit in base..HEAD.
+            trailers = subprocess.check_output(
+                ["git", "log", f"{base}..HEAD", "--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)"],
+                cwd=ROOT, text=True, stderr=subprocess.PIPE
+            )
         except subprocess.CalledProcessError as exc:
             print(exc.stderr.strip(), file=sys.stderr)
             return 1
@@ -427,6 +457,7 @@ class Graph:
             with open(waiver_file, encoding="utf-8") as handle:
                 text += "\n" + handle.read()
         waivers = {m.group(1) for m in WAIVER.finditer(text)}
+        waivers |= {m.group(1) for line in trailers.splitlines() if (m := TRAILER.fullmatch(line))}
         errors = []
         for doc in self.docs:
             patterns = doc.meta.get("covers", [])
@@ -439,7 +470,7 @@ class Graph:
                 if doc_path not in changed and doc_path not in waivers:
                     errors.append(
                         f"DOC-IMP-001 {doc_path}: covered path changed ({', '.join(hits)}); "
-                        "update it or waive it (PR body or .system/docs-waivers)"
+                        "update it or waive it (a `Docs-Unchanged: <path> — <reason>` trailer of a commit, or the PR body)"
                     )
         if errors:
             print("\n".join(errors), file=sys.stderr)

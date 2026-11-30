@@ -44,7 +44,10 @@ Part of the [runbook](runbook.md).
   client of the new code, which makes the Host drain and restart on it (below);
 - if the Host does not run the new code within `--wait` (default 75 minutes,
   more than one attempt's time limit), it switches `current` back, and the
-  unit's next start runs the code before;
+  unit's next start runs the code before. While it waits it reads the unit
+  (`systemctl --user is-failed system`): once the unit has failed it does not
+  wait on, but switches `current` back at once, runs `reset-failed` and `start`
+  on the unit, and prints the last lines of the unit's journal as the reason;
 - once the Host runs it, the commit's `.system/checks.yaml` may list
   `afterInstall` checks (the schema of `checks`): `system update` runs them as a
   Work of the verifier `release.install-check`, with the installed `system` on
@@ -80,7 +83,7 @@ gh pr create --base main --head release/<commit> --body-file report.md
 `dev` (refused for a commit not on `dev`'s first-parent history), so the pull request's head does not move while `dev`
 takes more Works, and writes the release report to stdout as Markdown, from records: the Items and Works merged in
 `main..<commit>` with each Work's Account and cost (as `work report` gives them), the Escaped defects recorded for
-those Items, the docs waivers of the range (the lines of `.system/docs-waivers` the range adds), the paths of the
+those Items, the docs waivers of the range (the `Docs-Unchanged:` trailers of its commits), the paths of the
 range under `packages/verifiers/src`, `packages/effects/src` and
 `packages/app/workflows/*.yaml`, and "How to revert" with the
 commit `~/.system/current` runs. It never merges and never opens the pull request: the caller does, then the
@@ -90,11 +93,10 @@ Operator's own, not delegated ([PLAN.md](../../PLAN.md), "Release delegated"), u
 `system work report` lists a caller's release that did (`releaseViolations`).
 The docs CI's `impact` check fails when the release changes a path a doc `covers:` without changing
 that doc ([the tool](../../tools/docs.py), [governance](../governance/documentation.md)). When the doc
-is still true, a line `docs-unchanged: <path> — <reason>` in the pull request body waives it. System's
-`docs` check runs the same impact check on every Work, so most are found earlier; its waivers are the
-lines of `.system/docs-waivers`, committed with the change. Clear that file's waiver lines in the release
-pull request (keep its comment line); the docs CI fails a pull request into `main` that leaves one.
-Editing the body does not rerun CI: close and reopen the pull request.
+is still true, a `Docs-Unchanged: <path> — <reason>` trailer of a commit of the range (or a line
+`docs-unchanged: <path> — <reason>` in the pull request body) waives it. System's `docs` check runs the same
+impact check on every Work, reading the trailers of `<base>..HEAD`, so most are found earlier; nothing is
+cleared at a release. Editing the body does not rerun CI: close and reopen the pull request.
 
 The release report, the pull request body, ends with a "How to revert" part: the command
 `system update --to <commit>` with the commit of the release before (the `main` commit the install runs now), and

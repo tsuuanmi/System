@@ -151,13 +151,30 @@ test('under the bubblewrap layer agy own --sandbox is left out (it hides the too
   assert.equal(on.scope?.sandbox, 'bubblewrap')
 })
 
+test('the staged settings allow read_file and write_file under the Attempt root and nowhere wider (agyf-2: agy denies what no rule allows, with no prompt)', async () => {
+  const home = join(root, 'files-home')
+  const attemptDir = join(root, 'files-attempt')
+  const pre = await adapter.preflight(account({ agyHome: home }))
+  assert.ok('stage' in pre)
+  await pre.stage(attemptDir)
+  const { permissions } = JSON.parse(readFileSync(join(attemptDir, 'home', '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
+  for (const tool of ['read_file', 'write_file']) {
+    assert.ok(permissions.allow.includes(`${tool}(${attemptDir})`), `${tool} is allowed under the attempt root`)
+    const rules = permissions.allow.filter((rule: string) => rule.startsWith(`${tool}(`))
+    assert.deepEqual(rules, [`${tool}(${attemptDir})`], `no ${tool} rule outside the attempt root, no wildcard`)
+  }
+  assert.ok(permissions.allow.includes('command(*)'))
+  assert.deepEqual(permissions.deny, ['command(git push)', 'command(gh)'])
+})
+
 test('the recorded scope is the mode and sandbox of the argv and the sha256 of the staged settings bytes', async () => {
-  const { argv, scope } = adapter.invocation({ command: 'agy', ws, prompt: 'p', codeWrite: false, env: {} })
+  const attemptDir = join(root, 'attempt')
+  const { argv, scope } = adapter.invocation({ command: 'agy', ws: { ...(ws as object), root: attemptDir } as never, prompt: 'p', codeWrite: false, env: {} })
   const home = join(root, 'scope-home')
   const pre = await adapter.preflight(account({ agyHome: home }))
   assert.ok('stage' in pre)
-  pre.stage(join(root, 'attempt'))
-  const bytes = readFileSync(join(home, '.gemini', 'antigravity-cli', 'settings.json'))
+  await pre.stage(attemptDir)
+  const bytes = readFileSync(join(attemptDir, 'home', '.gemini', 'antigravity-cli', 'settings.json'))
   assert.deepEqual(scope, { permissionMode: argv[argv.indexOf('--mode') + 1], sandbox: argv.includes('--sandbox'), settingsSha256: createHash('sha256').update(bytes).digest('hex') })
 })
 
@@ -170,13 +187,13 @@ test('preflight needs an agyHome; staging writes the settings file and links it 
   const attemptDir = join(root, 'attempt')
   const linked = join(attemptDir, 'home', '.gemini')
   for (const _ of [1, 2]) {
-    const staged = pre.stage(attemptDir)
+    const staged = await pre.stage(attemptDir)
     assert.deepEqual(staged.env, {})
     assert.ok(lstatSync(linked).isDirectory() && lstatSync(join(linked, 'antigravity-cli')).isDirectory())
-    assert.ok(lstatSync(join(linked, 'antigravity-cli', 'settings.json')).isSymbolicLink())
+    assert.ok(lstatSync(join(linked, 'antigravity-cli', 'settings.json')).isFile(), 'the attempt rules name its root, so they are its own file')
     assert.ok(lstatSync(join(linked, 'antigravity-cli', 'antigravity-oauth-token')).isSymbolicLink())
     assert.equal(readFileSync(file, 'utf8'), fixture('settings.json'))
-    assert.equal(readFileSync(join(linked, 'antigravity-cli', 'settings.json'), 'utf8'), fixture('settings.json'))
+    assert.deepEqual(JSON.parse(readFileSync(join(linked, 'antigravity-cli', 'settings.json'), 'utf8')).permissions.allow, [...SETTINGS.permissions.allow, `read_file(${attemptDir})`, `write_file(${attemptDir})`])
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), SETTINGS)
   }
   assert.deepEqual(JSON.parse(fixture('settings.json')), SETTINGS)
@@ -298,7 +315,7 @@ test('antigravity blocked result fails the attempt with the Worker own reason (n
 })
 
 test('two Accounts of one agyHome never run attempts at once; two of different homes do (agyconc-1)', async () => {
-  const { exclusiveHome } = await import('../src/agy-home.ts')
+  const { exclusiveHome } = await import('../src/exclusive-home.ts')
   const active = { now: 0, max: 0 }
   const job = () => exclusiveHome('/h/one', async () => { active.max = Math.max(active.max, ++active.now); await new Promise((r) => setTimeout(r, 30)); active.now-- })
   await Promise.all([job(), job(), job()])
@@ -313,7 +330,7 @@ test('two Accounts of one agyHome never run attempts at once; two of different h
 })
 
 test('a quota read waits while an attempt of the same agyHome runs, not for another home', async () => {
-  const { exclusiveHome } = await import('../src/agy-home.ts')
+  const { exclusiveHome } = await import('../src/exclusive-home.ts')
   const home = join(root, 'quota-home')
   const other = join(root, 'quota-other')
   mkdirSync(home); mkdirSync(other)

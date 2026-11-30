@@ -134,8 +134,8 @@ restart the Host:
 
 A web account always runs one attempt at a time: the `runtime-cli` row's value does not
 apply to it, and an own value other than 1 makes it unavailable. Codex accounts
-share one `auth.json`; with several attempts at once only the first refresh is
-copied back.
+share one `auth.json`; it is copied in, copied back and read for quota one at a time per
+home, so with several attempts at once the last refresh is the one kept.
 
 A Host that stops with attempts running holds their Account slots until the
 process is gone ([host.md](../architecture/host.md)). If a
@@ -199,7 +199,8 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
 4. Restart the Host (`systemctl --user restart system`) and check `system workers`: both refs are
    `available` with a `quota:` line.
 5. System writes `<home>/.gemini/antigravity-cli/settings.json` before each attempt (allow `command(*)`,
-   deny `command(git push)` and `command(gh)`); do not edit it.
+   deny `command(git push)` and `command(gh)`) and, in each attempt's own home, the same rules plus
+   `read_file` and `write_file` under that attempt's directory; do not edit them.
 
 Two Accounts of one sign-in share its login; until agyconc-1 (STATUS) they must not run at once.
 To sign in again: `HOME=<agyHome> env -u DBUS_SESSION_BUS_ADDRESS agy`, then the login flow; check `system workers`.

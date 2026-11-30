@@ -6,9 +6,36 @@
  * Host and without an install, and the Artifact store is a DSH storage domain that only a running DSH opens, so it does not
  * open the store. `--intents <file>` names the stored `intent@1` IDs (one `sha256:<hex>` per line) to check against; without
  * it the existence check is skipped and the result says so in a `note:` line (never a silent pass).
+ *
+ * Item itemlint-1: warns on stderr (`warning: <id>: ...`) for an open Item whose line cannot be a brief (names no tracked
+ * path from `git ls-files`, or has neither `red first` nor `tests`), without changing the exit code.
  */
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { parseStatus } from '../packages/work/src/status-parse.ts'
+
+const HAS_TEST_CUE = /\b(?:red first|tests)\b/i
+
+function trackedPaths(statusPath: string): Set<string> | undefined {
+  for (const cwd of [dirname(resolve(statusPath)), process.cwd()]) {
+    const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' })
+    if (top.status !== 0) continue
+    const listed = spawnSync('git', ['ls-files', '-z'], { cwd: top.stdout.trim(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    if (listed.status !== 0) continue
+    return new Set(listed.stdout.split('\0').filter(Boolean))
+  }
+  return undefined
+}
+
+function namesTrackedPath(title: string, tracked: Set<string>): boolean {
+  for (const token of title.split(/[\s()[\]{}<>,"'`;]+/)) {
+    if (!token) continue
+    const candidate = token.replace(/^\.\//, '').replace(/[:.]+$/, '')
+    if (tracked.has(token) || (candidate && tracked.has(candidate))) return true
+  }
+  return false
+}
 
 const args = process.argv.slice(2)
 const flag = args.indexOf('--intents')
@@ -32,6 +59,16 @@ try {
     note = `\nnote: ${withIntent.length} intent prefix${withIntent.length === 1 ? '' : 'es'} not checked: no Artifact store is reachable from this check (pass --intents <file> of stored intent@1 IDs)`
   }
   if (problems.length) throw new Error(`STATUS.md has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
+  const tracked = trackedPaths(path)
+  for (const item of items) {
+    if (item.done) continue
+    if (tracked && !namesTrackedPath(item.title, tracked)) {
+      console.error(`warning: ${item.id}: line names no tracked path of the repository`)
+    }
+    if (!HAS_TEST_CUE.test(item.title)) {
+      console.error(`warning: ${item.id}: line names neither "red first" nor "tests"`)
+    }
+  }
   console.log(`${path}: ${items.length} Items, no problems${note}`)
 } catch (error) {
   console.error(`${path}: ${(error as Error).message}`)

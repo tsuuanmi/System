@@ -13,6 +13,7 @@ import { noLane, type Lane } from './lane.ts'
 import { acceptMove, decisionOf, dependentsOf, nextMove, rerunOf, resolveRef, retryMove, settled, verdictOf, type Finish } from './next-move.ts'
 import { AccountAdmission, QUOTA_RETRY_MS } from './admission.ts'
 import { isQuotaLimited, quotaResetFrom } from './limits.ts'
+import { isAccountRetryableOutside, outsideCause } from './outside.ts'
 import { DEFAULT_STALL_MINUTES, LiveAttempts, type LiveAttempt } from './live.ts'
 import type { Task, Verdict } from './kinds.ts'
 import { askVerifier, firstRunOf, refusedResult, settleVerdict, type VerifierPin } from './verification.ts'
@@ -748,10 +749,16 @@ export class WorkController {
     const admitted = record.events[0]
     const only = takeover?.worker ?? (admitted?.type === 'admitted' ? admitted.worker : undefined)
     const waitKey = `${record.id}/${s.id}`
+    const excluded = failedOutsideAccounts(record, s.id)
+    const capableAny = this.capabilities.rankable(s.capabilities, only)
+    if (capableAny.length > 0 && capableAny.every((w) => excluded.has(w.ref))) {
+      const last = record.events.findLast((e) => e.type === 'observed' && e.stepId === s.id && e.status === 'failed')
+      return { record: await this.finish(record, 'failed', last?.type === 'observed' && last.reason ? last.reason : `step ${s.id} failed`) }
+    }
     // The readings are taken here, once, and recorded with the choice: replay reads the record, never the provider.
-    const capable = this.capabilities.rankable(s.capabilities, only, (w) => this.slots.hasFree(w))
+    const capable = this.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && this.slots.hasFree(w))
     const readings = await this.readQuotas(capable)
-    const route = this.accounts.route(this.capabilities, { workId: record.id, stepId: s.id, key: waitKey }, s.capabilities, only, (w) => this.slots.hasFree(w), readings, s.prefer)
+    const route = this.accounts.route(this.capabilities, { workId: record.id, stepId: s.id, key: waitKey }, s.capabilities, only, (w) => this.slots.hasFree(w), readings, s.prefer, excluded)
     if (route.quotaWait) {
       // The wait is shown durably once, and again only when its reset changes; the step's dispatch ends it.
       const was = record.state.steps[s.id]!.waiting
@@ -1073,4 +1080,22 @@ function pick(outputs: Record<string, string>, slots: readonly string[]): Record
 /** ckt-7: the params of an effect step. When the Task names a milestone branch, `git.publish` publishes against it (`base`); that is the only capability this names, and a step's own `base` is kept. */
 function withBranch(capability: string, params: Readonly<Record<string, string | number | boolean>> | undefined, branch: string | undefined): Record<string, string | number | boolean> {
   return capability === 'git.publish' && branch && !(params && 'base' in params) ? { ...params, base: branch } : { ...params }
+}
+
+/** Accounts that already failed `stepId` with a `toolchain` or `adapter` Outside failure since the last reopen (agyf-1). */
+function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<string> {
+  const excluded = new Set<string>()
+  const accountByAttempt = new Map<string, string>()
+  for (const event of record.events) {
+    if (event.type === 'reopened' && (event.stepId === stepId || event.reset?.includes(stepId))) {
+      excluded.clear()
+      accountByAttempt.clear()
+    } else if (event.type === 'dispatched' && event.stepId === stepId && event.executor === 'worker') {
+      accountByAttempt.set(event.attemptId, event.selected)
+    } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.reason ?? '', undefined, event.cause))) {
+      const ref = accountByAttempt.get(event.attemptId)
+      if (ref) excluded.add(ref)
+    }
+  }
+  return excluded
 }

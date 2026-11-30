@@ -11,7 +11,7 @@ const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
 
 /** A fake machine: a filesystem of paths and links, the commands run and their answers, the Host's probes. */
-function machine(options: { current?: string; checks?: number; build?: number; hostUp?: boolean; releases?: string[]; afterInstall?: boolean; installCheck?: number; skew?: boolean } = {}) {
+function machine(options: { current?: string; checks?: number; build?: number; hostUp?: boolean; releases?: string[]; afterInstall?: boolean; installCheck?: number; skew?: boolean; unitFailed?: boolean } = {}) {
   const ran: string[] = []
   const links = new Map<string, string>(options.current ? [['/i/current', `releases/${options.current}`]] : [])
   const dirs = new Set<string>(['/i/source', ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`)])
@@ -40,6 +40,11 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       // corepack is run by the path beside this Node (Item ns-2); the log keeps its name.
       const line = [command === join(dirname(process.execPath), 'corepack') ? 'corepack' : command, ...args].join(' ') + (cwd ? ` @${cwd}` : '')
       ran.push(line)
+      if (command === 'systemctl') {
+        if (args.includes('is-failed')) return { status: options.unitFailed ? 0 : 1, stdout: options.unitFailed ? 'failed\n' : 'active\n' }
+        return { status: 0, stdout: '' }
+      }
+      if (command === 'journalctl') return { status: 0, stdout: 'May 1 system[1]: boom: cannot load plugin\nMay 1 system[1]: exited\n' }
       if (args.includes('rev-parse')) return { status: 0, stdout: `${SHA}\n` }
       if (args.includes('worktree') && args.includes('remove')) { dirs.delete(args.at(-1)!); return { status: 0, stdout: '' } }
       if (args.includes('worktree')) { dirs.add(`/i/releases/${SHA}`); return { status: 0, stdout: '' } }
@@ -105,6 +110,18 @@ test('when the Host does not come up on the new code in time, current is switche
   assert.equal(await update(m.deps), 1)
   assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
   assert.ok(m.log.some((line) => /switched back/.test(line)))
+})
+
+test('a Host unit that has failed switches current back at once, restarts the unit and prints its journal', async () => {
+  const m = machine({ current: OLD, hostUp: false, unitFailed: true })
+  assert.equal(await update({ ...m.deps, unit: '/u/system.service', waitMs: 75 * 60_000 }), 1)
+  assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
+  assert.ok(m.ran.some((line) => line.startsWith('systemctl --user is-failed system')))
+  const reset = m.ran.findIndex((line) => line.startsWith('systemctl --user reset-failed system'))
+  const start = m.ran.findIndex((line) => line.startsWith('systemctl --user start system'))
+  assert.ok(reset >= 0 && start > reset)
+  assert.ok(m.log.some((line) => /switched back/.test(line) && line.includes('boom: cannot load plugin')))
+  assert.ok(m.probes() <= 1)
 })
 
 test('the commit already current is nothing to do', async () => {

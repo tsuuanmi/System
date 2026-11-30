@@ -5,14 +5,14 @@
  * is. Usage an attempt did not report, or did not split into cache and fresh input, is counted apart, never as zero.
  */
 import type { LaterPass } from './later-pass.ts'
-import { defaultChange } from './failure-class.ts'
+import { defaultChange, parseCheckFailure } from './failure-class.ts'
 import { attemptCause, outsideCause, type OutsideCause } from './outside.ts'
 import type { WorkRecord } from './record.ts'
 import { cacheReadShare } from './usage.ts'
 import { flakyFirstRuns } from './verification.ts'
 
 /** One failed attempt, failed or inconclusive verdict, hold, failed publish or operator touch, read from `event` (`<type>#<index>`); `outside` when its reason is an Outside failure, `unknown` when its cause cannot be placed, absent for a failure of the change. */
-export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; outside?: OutsideCause; unknown?: true; classified?: ClassifiedFailure }
+export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; /** A hold's own reason names no check: the reason of the verdict it holds on, which does. */ checkReason?: string; outside?: OutsideCause; unknown?: true; classified?: ClassifiedFailure }
 
 export interface ClassifiedFailure { label: string; confidence: number; /** The `classification@1` Artifact. */ classification: string }
 /** The recorded Classification of a failure, if any; never asks a model. */
@@ -41,6 +41,8 @@ interface WorkSummary {
   failures: Failure[]
   /** The `unknown` failures that carry a Classification, counted by its label; absent when none does (the Classifier row is off, or has classified none). */
   classifiedFailures?: Record<string, number>
+  /** fclass-1: holds that only wait for the Operator's Approval (a Gate path change); not failures. Absent when none. */
+  approvalHolds?: number
   outsideFailures: number
   changeFailures: number
   /** Failures whose cause System cannot place: neither Outside nor a failure of the change. */
@@ -65,8 +67,9 @@ export function summarize(record: WorkRecord, classified?: ClassifiedLookup, lat
   let waitedForSlotMs = 0
   let rateLimitedAttempts = 0
   const failures: Failure[] = []
-  const add = (index: number, kind: Failure['kind'], reason: string, cause: OutsideCause | 'unknown' | undefined = kind === 'verdict' ? undefined : outsideCause(reason)) => {
-    failures.push({ event: `${record.events[index]!.type}#${index}`, kind, reason, ...(cause === 'unknown' ? { unknown: true as const } : cause ? { outside: cause } : {}) })
+  let approvalHolds = 0
+  const add = (index: number, kind: Failure['kind'], reason: string, cause: OutsideCause | 'unknown' | undefined = kind === 'verdict' ? undefined : outsideCause(reason), checkReason?: string) => {
+    failures.push({ event: `${record.events[index]!.type}#${index}`, kind, reason, ...(checkReason ? { checkReason } : {}), ...(cause === 'unknown' ? { unknown: true as const } : cause ? { outside: cause } : {}) })
   }
   // cls-3: a check that failed and then passed on the re-run of the same change (`rerunOf`) is flaky.
   const flakyVerdicts = flakyFirstRuns(record.events)
@@ -83,8 +86,13 @@ export function summarize(record: WorkRecord, classified?: ClassifiedLookup, lat
     if (event.type === 'attempt-lost') add(index, 'attempt-lost', event.reason, 'restart')
     if (event.type === 'verified' && (event.verdict === 'fail' || event.verdict === 'inconclusive')) add(index, 'verdict', event.reason, (event.verdictId && flakyVerdicts.has(event.verdictId)) || (event.verdict === 'fail' && later?.(event.subject, event.stepId, record, index)) ? 'flaky' : event.verdict === 'fail' ? (event.cause === 'load' ? 'load' : undefined) : outsideCause(event.reason, 'verdict', event.cause))
     if (event.type === 'effect-observed' && event.state === 'failed') add(index, 'publish', event.reason, event.rejected === 'conflict' ? 'conflict' : event.cause)
-    if (event.type === 'terminal' && event.outcome === 'held' && (event.hold ?? (event.reason === 'verification passed; awaiting operator approval' ? 'approval' : undefined)) !== 'approval') {
-      add(index, 'hold', event.reason, (event.hold ?? (/^inconclusive verification/.test(event.reason) ? 'inconclusive' : undefined)) === 'inconclusive' ? (lastVerdict()?.unknown ? 'unknown' : lastVerdict()?.outside) : undefined)
+    if (event.type === 'terminal' && event.outcome === 'held') {
+      // A hold that waits for the Operator's Approval (marked, or by its text in old records, including a Gate path change's) is a correct stop, not a failure round.
+      if ((event.hold ?? (/ awaits operator approval\b|^verification passed; awaiting operator approval$/.test(event.reason) ? 'approval' : undefined)) === 'approval') approvalHolds += 1
+      else {
+        const inconclusive = (event.hold ?? (/^inconclusive verification/.test(event.reason) ? 'inconclusive' : undefined)) === 'inconclusive'
+        add(index, 'hold', event.reason, inconclusive ? (lastVerdict()?.unknown ? 'unknown' : lastVerdict()?.outside) : undefined, (inconclusive && parseCheckFailure(lastVerdict()?.reason ?? '')) ? lastVerdict()!.reason : undefined)
+      }
     }
     if (event.type === 'dispatched') {
       if (event.executor === 'worker') attempts += 1
@@ -128,5 +136,5 @@ export function summarize(record: WorkRecord, classified?: ClassifiedLookup, lat
       counts[answer.label] = (counts[answer.label] ?? 0) + 1
     }
   }
-  return { id: record.id, status: record.state.status, durationMs: last - first, attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(Object.keys(counts).length ? { classifiedFailures: counts } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
+  return { id: record.id, status: record.state.status, durationMs: last - first, attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), ...(Object.keys(counts).length ? { classifiedFailures: counts } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
 }

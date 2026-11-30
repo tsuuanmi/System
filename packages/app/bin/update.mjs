@@ -142,6 +142,27 @@ export async function finishPending({ install, commit, alive, ...deps }) {
   return (await finishInstallCheck({ install, ...deps })) ? 0 : 1
 }
 
+/**
+ * Wait until a Host runs `release` (Item safeup-2). Resolves undefined when it does, else `{ failed, journal }` once `waitMs` is
+ * over or, sooner, once the systemd unit `system` has failed (`systemctl --user is-failed`), with the last lines of its journal.
+ * Without a `unit` (no systemd) only the time limit applies.
+ */
+async function waitForHost({ unit, run, probe, release, sleep, now, waitMs }) {
+  const until = now() + waitMs
+  for (;;) {
+    if (await probe(release)) return undefined
+    if (unit !== undefined) {
+      const state = await run('systemctl', ['--user', 'is-failed', 'system'])
+      if (state.status === 0 && state.stdout.trim() === 'failed') {
+        const journal = (await run('journalctl', ['--user', '-u', 'system', '-n', '20', '--no-pager'])).stdout.trim()
+        return { failed: true, journal }
+      }
+    }
+    if (now() >= until) return { failed: false }
+    await sleep(5000)
+  }
+}
+
 /** The last line of a command's output. */
 const lastLine = (text) => text.trim().split('\n').at(-1) ?? ''
 
@@ -156,7 +177,7 @@ function writeLauncher(write, install) {
   write(join(install, 'bin', 'system'), launcherText(), 0o755)
 }
 
-async function revert({ install, to, cli, run, write, read, remove, exists, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
+async function revert({ install, to, unit, cli, run, write, read, remove, exists, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
   const repo = join(install, 'source')
   const link = join(install, 'current')
   const kept = releases().filter((name) => name === to || (to.length >= 7 && name.startsWith(to)))
@@ -187,16 +208,13 @@ async function revert({ install, to, cli, run, write, read, remove, exists, read
     switchLink(link, `releases/${commit}`)
     log(`reverted: current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
     if (before === undefined) return 0
-    const until = now() + waitMs
-    for (;;) {
-      if (await probe(release)) break
-      if (now() >= until) {
-        switchLink(link, before)
-        remove(join(install, PENDING))
-        log(`the Host did not come up on ${commit.slice(0, 12)} within ${Math.round(waitMs / 60_000)} min; switched back to ${before}`)
-        return 1
-      }
-      await sleep(5000)
+    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
+    if (down) {
+      switchLink(link, before)
+      remove(join(install, PENDING))
+      if (down.failed) await run('systemctl', ['--user', 'reset-failed', 'system']).then(() => run('systemctl', ['--user', 'start', 'system']))
+      log(`the Host did not come up on ${commit.slice(0, 12)} (${down.failed ? `the unit failed:\n${down.journal}` : `not within ${Math.round(waitMs / 60_000)} min`}); switched back to ${before}`)
+      return 1
     }
     log(`the Host runs ${commit.slice(0, 12)}`)
     if (pending && !(await finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep, now, waitMs }))) {
@@ -294,16 +312,13 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       return 0
     }
     log(`current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
-    const until = now() + waitMs
-    for (;;) {
-      if (await probe(release)) break
-      if (now() >= until) {
-        switchLink(link, before)
-        remove(join(install, PENDING))
-        log(`the Host did not come up on ${commit.slice(0, 12)} within ${Math.round(waitMs / 60_000)} min; switched back to ${before}`)
-        return 1
-      }
-      await sleep(5000)
+    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
+    if (down) {
+      switchLink(link, before)
+      remove(join(install, PENDING))
+      if (down.failed) await run('systemctl', ['--user', 'reset-failed', 'system']).then(() => run('systemctl', ['--user', 'start', 'system']))
+      log(`the Host did not come up on ${commit.slice(0, 12)} (${down.failed ? `the unit failed:\n${down.journal}` : `not within ${Math.round(waitMs / 60_000)} min`}); switched back to ${before}`)
+      return 1
     }
     log(`the Host runs ${commit.slice(0, 12)}`)
 

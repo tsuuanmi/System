@@ -31,6 +31,9 @@ export interface FailedCheckTrace {
   stderrTail: string
 }
 
+/** The sources a `citation-check` Artifact confirmed, did not confirm and could not read (an unreadable page counts neither way), and the ratio against the criteria's minimum. */
+export interface CitationSupport { evidence: string; confirmed: number; notConfirmed: number; unreadable: number; confirmedRatio?: number; minConfirmedRatio?: number }
+
 export type TraceEntry =
   | {
       kind: 'attempt'
@@ -60,6 +63,8 @@ export type TraceEntry =
       verifier?: { ref: string; version: string }
       rerunOf?: string
       failedChecks: FailedCheckTrace[]
+      /** rsrc-1: how well a `research.citation-check` verdict's sources held, from its stored `citation-check` evidence. */
+      citations?: CitationSupport
     }
   | {
       kind: 'reopened'
@@ -252,7 +257,7 @@ async function readAttemptLog(id: string, store: TraceStore): Promise<AttemptLog
   return hasEvents ? { id, size, ...parsed } : { id, size }
 }
 
-function readFailedChecks(event: Extract<WorkEvent, { type: 'verified' }>, store: TraceStore): FailedCheckTrace[] {
+function evidenceIds(event: Extract<WorkEvent, { type: 'verified' }>, store: TraceStore): string[] {
   let ids = event.evidence ?? []
   if (!ids.length && event.verdictId) {
     const verdict = store.artifact(event.verdictId)
@@ -261,6 +266,38 @@ function readFailedChecks(event: Extract<WorkEvent, { type: 'verified' }>, store
       if (Array.isArray(ev)) ids = ev.filter((x): x is string => typeof x === 'string')
     }
   }
+  return ids
+}
+
+/** The citation support of a verdict: read from its stored `citation-check` evidence; absent when it has none. */
+function readCitations(event: Extract<WorkEvent, { type: 'verified' }>, store: TraceStore): CitationSupport | undefined {
+  for (const id of evidenceIds(event, store)) {
+    const read = store.artifact(id)
+    if (!read || read.state !== 'stored' || read.envelope?.kind !== 'citation-check') continue
+    const check = read.envelope.content as { results?: { found: boolean; readable?: boolean }[]; confirmedRatio?: number; minConfirmedRatio?: number } | undefined
+    if (!Array.isArray(check?.results)) continue
+    const readable = check.results.filter((r) => r.readable !== false)
+    const confirmed = readable.filter((r) => r.found).length
+    return {
+      evidence: id, confirmed, notConfirmed: readable.length - confirmed, unreadable: check.results.length - readable.length,
+      ...(typeof check.confirmedRatio === 'number' ? { confirmedRatio: check.confirmedRatio } : {}),
+      ...(typeof check.minConfirmedRatio === 'number' ? { minConfirmedRatio: check.minConfirmedRatio } : {}),
+    }
+  }
+  return undefined
+}
+
+/** rsrc-1: for each verdict of the Work that has `citation-check` evidence, how many sources were confirmed, not confirmed and unreadable. */
+export function citationSupport(record: WorkRecord, store: TraceStore): ({ stepId: string; verdict: string } & CitationSupport)[] {
+  return record.events.flatMap((e) => {
+    if (e.type !== 'verified') return []
+    const c = readCitations(e, store)
+    return c ? [{ stepId: e.stepId, verdict: e.verdict, ...c }] : []
+  })
+}
+
+function readFailedChecks(event: Extract<WorkEvent, { type: 'verified' }>, store: TraceStore): FailedCheckTrace[] {
+  const ids = evidenceIds(event, store)
   const failed: FailedCheckTrace[] = []
   for (const id of ids) {
     const read = store.artifact(id)
@@ -332,6 +369,7 @@ export async function traceWork(record: WorkRecord, store: TraceStore): Promise<
         ...(log ? { log } : {}),
       })
     } else if (event.type === 'verified') {
+      const citations = readCitations(event, store)
       timeline.push({
         kind: 'verdict',
         stepId: event.stepId,
@@ -344,6 +382,7 @@ export async function traceWork(record: WorkRecord, store: TraceStore): Promise<
         ...(event.verifier ? { verifier: event.verifier } : {}),
         ...(event.rerunOf ? { rerunOf: event.rerunOf } : {}),
         failedChecks: readFailedChecks(event, store),
+        ...(citations ? { citations } : {}),
       })
     } else if (event.type === 'reopened') {
       timeline.push({

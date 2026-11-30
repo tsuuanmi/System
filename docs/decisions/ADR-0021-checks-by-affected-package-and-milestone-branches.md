@@ -3,7 +3,7 @@ id: ADR-0021
 type: decision
 status: accepted
 date: 2026-11-29
-summary: The unit check becomes one generated check per package selected by the package, its transitive @system dependencies and the root files; smoke on pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the pre-push hook runs only the unit checks of the packages affected since origin/dev; a milestone has an m/<name> branch whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration Work merges it into dev with the full tier.
+summary: One unit check runs the packages selected by their files, their transitive @system dependencies and the root files, in one process; smoke on pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the pre-push hook runs only the unit tests of the packages affected since origin/dev; a milestone has an m/<name> branch whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration Work merges it into dev with the full tier.
 related: [ADR-0014, ADR-0016, ADR-0015]
 ---
 
@@ -20,14 +20,19 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
 
 ## Decision
 
-1. **Unit by package.** The `unit` check is replaced by one check `unit-<package>` per package that has tests. Its
-   `paths` are the package, the `@system/*` packages it depends on (transitively) and the root files
-   (`package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `packages/test-support/**`, `packages/fakes/**`, `.system/**`).
-   The block is generated from the package manifests, never hand-written; `--check` fails on drift.
+1. **Unit by package, in one process.** The `unit` check runs `tools/unit-affected.ts`. It selects the packages whose
+   files, or whose `@system/*` dependencies (transitively), changed between `$SYSTEM_CHECK_BASE` and HEAD. It selects
+   every package when the base is unset or a root file changed (`package.json`, `pnpm-lock.yaml`, `tsconfig.json`,
+   `packages/test-support/**`, `packages/fakes/**`, `.system/**`; Markdown excepted). It runs their tests in one
+   `node --test`, with the import, env and exclusions of the `test` script. It first ran as 12 generated
+   `unit-<package>` checks (ckt-9); those ran one after another, so a change to `packages/work` took 227 s on
+   2026-11-29 where the one `unit` check took 82 s, and they were replaced.
 2. **Smoke in two sets.** `smoke` runs a fixed core set of 5 to 10 files on `pull_request`; `smoke-full` runs the
-   other offline files on the merge into `dev` (`merge_group`) and on `release`.
-3. **Light pre-push.** The hook runs docs, statusmd, typecheck and the unit checks of the packages affected since
-   `origin/dev` (every unit check when `origin/dev` is missing). DSH's lefthook pre-push runs typecheck only.
+   other offline files on the merge into `dev` (`merge_group`) and on `release`. When the Work's files and the files
+   the target changed since the Work's base are disjoint for every check that needs `install` or `build`, the merge
+   queue runs no check on the merge, the checks before `install` (docs, statusmd, ratchets, secrets) included.
+3. **Light pre-push.** The hook runs docs, statusmd, typecheck and the unit tests of the packages affected since
+   `origin/dev` (every package when `origin/dev` is missing). DSH's lefthook pre-push runs typecheck only.
 4. **Milestone branches.** A milestone has a branch `m/<name>` cut from `dev`.
    - Its Works merge into it after their `pull_request` checks, with no re-check when the target moved only in
      paths the Work's checks do not select.
@@ -37,7 +42,7 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
 
    | Events | Checks |
    | --- | --- |
-   | `pull_request`, `merge_group`, `release` | docs, statusmd, install, build, typecheck, unit-<package> |
+   | `pull_request`, `merge_group`, `release` | docs, statusmd, install, build, typecheck, unit |
    | `pull_request`, `release` | secrets, lint, smoke (core), web |
    | `merge_group`, `release` | smoke-full |
    | `release` only | upgrade, install-guide |
@@ -50,4 +55,4 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
 
 - **Given up:** a Work's `pull_request` run no longer covers the non-core smoke files; a defect only they catch is
   found on the merge into `dev` or at release, as ADR-0014 accepted for the heavy checks.
-- **Gain:** a change to one leaf package runs its own tests, not the whole suite.
+- **Gain:** a change to one leaf package runs its own tests, not the whole suite, in one process.

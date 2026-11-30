@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
+import { readyCount, roomOf, activeCoreLines, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, FailureClassifier, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
@@ -201,7 +201,7 @@ export function operations(services: Services) {
     'work.report': {
       read: true,
       authority: 'caller',
-      summary: 'With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events; with the classifier row on, an `unknown` failure that has a Classification shows it as `classified`, and `classify` first asks for those it lacks (`classifying` is true while that goes on). With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts\' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow\'s `retry` had reopened).',
+      summary: 'With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria\'s minimum; with the classifier row on, an `unknown` failure that has a Classification shows it as `classified`, and `classify` first asks for those it lacks (`classifying` is true while that goes on). With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts\' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow\'s `retry` had reopened).',
       params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional(), classify: z.boolean().optional() }).strict(),
       async handler(host, p) {
         if ((p.workId === undefined) === (p.since === undefined)) throw new Error('give `workId`, or `since` for a range')
@@ -220,7 +220,8 @@ export function operations(services: Services) {
             clearTimeout(timer)
             classifying = !finished
           }
-          return { ...summarize(record, classifier?.lookup), ...(classifying ? { classifying: true } : {}) }
+          const citations = citationSupport(record, { artifact: (id) => services.artifact(id) as ReturnType<TraceStore['artifact']>, readBytes: (id) => services.readBytes(id) })
+          return { ...summarize(record, classifier?.lookup), ...(citations.length ? { citations } : {}), ...(classifying ? { classifying: true } : {}) }
         }
         const records = host.view.list()
         // Releases are merges of `dev` into `main` seen in each repository the Host knows Items for.
@@ -341,10 +342,10 @@ export function operations(services: Services) {
     },
     'item.claim': {
       authority: 'caller',
-      summary: 'Claim an Item of the repository\'s STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller\'s operator ID. `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.',
-      params: z.object({ repository: z.string().min(1), item: z.string().regex(ITEM_ID), force: z.boolean().optional(), commandId }).strict(),
+      summary: 'Claim an Item of the repository\'s STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller\'s operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.',
+      params: z.object({ repository: z.string().min(1), item: z.string().regex(ITEM_ID), force: z.boolean().optional(), who: z.string().regex(/^scheduled\/[A-Za-z0-9._-]+$/, 'who must be scheduled/<name>').optional(), commandId }).strict(),
       async handler(host, p, caller) {
-        return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId })
+        return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
       },
     },
     'artifact.put': {

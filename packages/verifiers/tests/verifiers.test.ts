@@ -842,17 +842,11 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   const secrets = own.checks.find((c) => c.name === 'secrets')!
   for (const touched of [['docs/architecture/host.md'], ['packages/work/src/controller.ts'], ['STATUS.md']]) assert.ok(selected(secrets, touched, 'release'), touched.join())
   // `paths` are checked on the `release` event here, which `on:` leaves every check (ADR-0014; the per-event selection is tests/repo-checks.test.ts).
-  // The generated `unit-<package>` checks (Item ckt-2, ADR-0021) are selected per package: left out of `run` and `all`, asserted separately below.
-  const run = (touched: string[]) => own.checks.filter((c) => c.name !== 'secrets' && !c.name.startsWith('unit-') && selected(c, touched, 'release')).map((c) => c.name)
-  const units = (touched: string[]) => own.checks.filter((c) => c.name.startsWith('unit-') && selected(c, touched, 'release')).map((c) => c.name)
-  assert.deepEqual(units(['docs/architecture/host.md', 'packages/work/README.md']), [])
-  assert.deepEqual(units(['packages/git/src/index.ts']), ['unit-app', 'unit-bundle', 'unit-classifier', 'unit-effects', 'unit-git', 'unit-host', 'unit-runtime-cli', 'unit-runtime-web', 'unit-verifiers', 'unit-work'])
-  assert.ok(!units(['packages/classifier/src/index.ts']).includes('unit-work') && units(['packages/classifier/src/index.ts']).includes('unit-classifier'))
-  assert.equal(units(['pnpm-lock.yaml']).length, own.checks.filter((c) => c.name.startsWith('unit-')).length)
+  const run = (touched: string[]) => own.checks.filter((c) => c.name !== 'secrets' && selected(c, touched, 'release')).map((c) => c.name)
   assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs'])
   // Markdown among code paths runs no code check (2026-11-17), unless the check names it (the runbook, the Charter).
   assert.deepEqual(run(['packages/runtime-web/README.md', 'packages/web-driver/README.md']), ['docs'])
-  const all = own.checks.map((c) => c.name).filter((name) => name !== 'secrets' && !name.startsWith('unit-'))
+  const all = own.checks.map((c) => c.name).filter((name) => name !== 'secrets')
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
   const main = all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools')

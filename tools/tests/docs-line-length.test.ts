@@ -49,3 +49,27 @@ test('the checker reports docs lines as DOC-LEN-001 and the repository has none'
   const run = spawnSync('python3', ['tools/docs.py', 'check'], { encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
 })
+
+test('the checker lists the repository once, not once per covers/verified-by target', () => {
+  const code = [
+    'import importlib.util, sys, pathlib',
+    'spec = importlib.util.spec_from_file_location("docs", "tools/docs.py")',
+    'mod = importlib.util.module_from_spec(spec); sys.modules["docs"] = mod; spec.loader.exec_module(mod)',
+    'walks = [0]',
+    'orig = pathlib.Path.rglob',
+    'def counted(self, *a, **k):',
+    '    walks[0] += 1',
+    '    return orig(self, *a, **k)',
+    'pathlib.Path.rglob = counted',
+    'sys.argv = ["docs.py", "check"]',
+    'try:',
+    '    mod.main()',
+    'except SystemExit:',
+    '    pass',
+    'print(walks[0])',
+  ].join('\n')
+  const run = spawnSync('python3', ['-c', code], { encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const walks = Number(run.stdout.trim().split('\n').pop())
+  assert.ok(walks < 100, `${walks} directory walks`)
+})

@@ -37,10 +37,13 @@ steps:
       If the repository has tools/docs.py, before you finish run the cheap docs
       checks the Verifier runs: `python3 tools/docs.py check`,
       `python3 tools/docs.py sync --check` and
-      `python3 tools/docs.py impact <base> --waivers .system/docs-waivers`, where
+      `python3 tools/docs.py impact <base>`, where
       <base> is the commit the workspace lists as "the working directory starts
       from commit X" (the Task's base, or the new tip on a reopen). Fix every
-      finding by updating the doc; waive one only with a reason the Task allows.
+      finding by updating the doc; waive one only with a reason the Task allows, as
+      a git trailer `Docs-Unchanged: <path> — <reason>` of a commit you make in the working
+      directory (`git commit -m` with the trailer after a blank line; System keeps the trailers of
+      your commits in the commit it records).
       A repository without tools/docs.py is not affected. This does not lift the
       rule against running the full suite or the other checks.
 

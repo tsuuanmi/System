@@ -122,3 +122,19 @@ test('ckt-6: disjointChecks names the checks of the Work when none selects a fil
   assert.equal(disjointChecks([...checks, { name: 'all' }], ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
   assert.equal(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/web-driver/b.ts']), undefined)
 })
+
+test('ckt-11: a check before `install` and `build` (needs neither) is left out of the overlap, though it has no `paths`', async () => {
+  const { disjointChecks } = await import('../src/verification.ts')
+  const checks = [
+    { name: 'docs' },
+    { name: 'secrets', on: ['pull_request' as const] },
+    { name: 'install', paths: ['pnpm-lock.yaml'] },
+    { name: 'build', paths: ['pnpm-lock.yaml'] },
+    { name: 'unit-web-driver', paths: ['packages/web-driver/**'] },
+    { name: 'unit-classifier', paths: ['packages/classifier/**'] },
+  ]
+  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), ['docs', 'unit-web-driver'])
+  // a check after them still overlaps; without `install` or `build` in the list nothing is left out
+  assert.equal(disjointChecks([...checks, { name: 'lint' }], ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
+  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'install' && c.name !== 'build'), ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
+})

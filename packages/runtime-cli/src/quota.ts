@@ -27,7 +27,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { isSignedOut } from '@system/work/contract'
-import { exclusiveHome } from './agy-home.ts'
+import { exclusiveHome } from './exclusive-home.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 
 export interface QuotaWindow {
@@ -465,7 +465,12 @@ interface CodexQuotaOptions extends ReadOptions {
 }
 
 /** `codex app-server`: `initialize`, then `account/rateLimits/read`, with the account's CODEX_HOME. */
-export async function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport> {
+export function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport> {
+  // Not while an attempt copies the same `auth.json` in or out (codexhome-1).
+  return exclusiveHome(resolvePath(options.codexHome), () => readCodexQuotaNow(options))
+}
+
+async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaReport> {
   try {
     const { cliVersion, failed: notRun } = await cliVersionOf(options.command, options.codexHome, CODEX_VERSION, options.signal)
     if (notRun) return { unreadable: notRun }

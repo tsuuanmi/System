@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -31,10 +31,14 @@ function makeRepo(workflows: Record<string, string> = {}) {
   return dir
 }
 
+/** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
+const RECENT = new Date(Date.now() - 3_600_000).toISOString()
+const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
+
 const workRecord = (id: string, repository: string, item: string, status: string, extra: { merged?: boolean; verdictId?: string; account?: string; inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; reason?: string } = {}) => ({
   id,
   events: [
-    { type: 'admitted', seq: 0, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: item, repository }, source: { kind: 'workflow-file' } },
+    { type: 'admitted', seq: 0, at: RECENT, caller: { type: 'agent', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: item, repository }, source: { kind: 'workflow-file' } },
     ...(extra.account ? [{ type: 'dispatched', seq: 1, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'a1', executor: 'worker', capability: 'repo.write', selected: extra.account, candidates: [], inputs: {} }] : []),
     ...(extra.inputTokens !== undefined ? [{ type: 'observed', seq: 2, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'a1', status: 'succeeded', outputs: {}, usage: { state: 'observed', inputTokens: extra.inputTokens, ...(extra.cacheReadTokens !== undefined ? { cacheReadTokens: extra.cacheReadTokens } : {}), outputTokens: extra.outputTokens ?? 0, ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}), source: 'test' } }] : []),
     ...(extra.verdictId ? [{ type: 'verified', seq: 3, at: '2026-11-28T00:00:03.000Z', stepId: 'checks', attemptId: 'v1', subject: 'sha256:sub', criteria: 'sha256:crit', verdict: 'fail', reason: 'tests failed', verdictId: extra.verdictId }] : []),
@@ -240,6 +244,44 @@ test('sch-1: skips Blocked, running/held Work, or >= 2 failed Works without clai
   }
 })
 
+test('agyf-1: toolchain and adapter failed Works do not count toward the two-failed-Works rule', async () => {
+  const repo = makeRepo()
+  try {
+    const failedOutsideWork = (id: string, reason: string) => ({
+      id,
+      events: [
+        { type: 'admitted', seq: 1, at: RECENT, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
+        { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
+        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+        { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
+      ],
+      state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
+    }) as any
+
+    let submitted = 0
+    const res = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
+      status: () => ['[ ] a-2 Two - todo: nobody'],
+      'work.list': () => [
+        { id: 'work:t1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+        { id: 'work:a1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+      ],
+      'work.show': ({ workId }) => workId === 'work:t1'
+        ? failedOutsideWork('work:t1', 'only /usr/bin/node v10.19.0 is present')
+        : failedOutsideWork('work:a1', 'invalid model selection'),
+      'item.claim': () => ({ who: 'tan', at: '2026-11-28T00:00:00.000Z' }),
+      'task.new': () => ({ task: 'sha256:task1' }),
+      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
+    }, {
+      run: async (workId) => workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/main' }),
+    }))
+    assert.equal(res.code, 0, res.err)
+    assert.equal(submitted, 1)
+    assert.equal(JSON.parse(res.out).outcome, 'merged')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
 test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items unblocked by a merge', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repoA = makeRepo()
@@ -308,6 +350,50 @@ test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items 
   }
 })
 
+test('pass-2: an Item whose Workflow file does not exist is that Item\'s failure; it leaves no Claim and the Pass goes on', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    // The marker is written here only: on an Item's line it is read as that Item's Workflow.
+    const marker = '(workflow:' + ' no-such-flow)'
+    const claimed: string[] = []
+    const submitted: string[] = []
+    const stored: string[] = []
+    const notes: string[] = []
+    const host = fakeHost({
+      status: () => [`[ ] bad-1 Names a missing Workflow ${marker} - todo: nobody`, '[ ] ok-2 Fine - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': ({ item }) => { claimed.push(item); return { who: 'tan', at: 'T' } },
+      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
+      'work.submit': () => ({ id: 'work:ok' }),
+      'artifact.put': (p) => { stored.push(Buffer.from(p.data, 'base64').toString('utf8')); return { id: 'sha256:rep' } },
+    }, {
+      run: async (id) => workRecord(id, repo, 'ok-2', 'succeeded', { merged: true, account: 'claude/a' }),
+    })
+    const savedCommand = process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
+    process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND = 'printf "%s" "$1" > ' + join(home, 'notified')
+    try {
+      const res = await system(['items', 'carry', '--repo', repo], host, home)
+      assert.equal(res.code, 1)
+      notes.push(readFileSync(join(home, 'notified'), 'utf8'))
+    } finally {
+      if (savedCommand === undefined) delete process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
+      else process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND = savedCommand
+    }
+    assert.deepEqual(claimed, ['ok-2'])
+    assert.deepEqual(submitted, ['ok-2'])
+    assert.match(stored[0]!, /\| bad-1 \|.*\| failed \|/)
+    assert.match(stored[0]!, /\| ok-2 \|.*\| merged \|/)
+    assert.match(stored[0]!, /bad-1: .*no-such-flow/)
+    assert.match(notes[0]!, /merged 1, held 0, failed 1/)
+    assert.match(notes[0]!, /no-such-flow/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('sch-2: pass bounds parallel Works by workers.list room and --max-parallel', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
@@ -350,6 +436,96 @@ test('sch-2: pass bounds parallel Works by workers.list room and --max-parallel'
     assert.equal(await runWith(2, []), 2, 'bounded by room.free = 2')
     assert.equal(await runWith(3, ['--max-parallel', '2']), 2, 'bounded by --max-parallel 2 when room.free = 3')
     assert.equal(await runWith(2, ['--max-parallel', '4']), 2, 'bounded by room.free = 2 when --max-parallel 4')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('pass-5: a pass starts at most as many Works as there are capable free Accounts', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const done = new Set<string>()
+    let running = 0
+    let peak = 0
+    let seq = 0
+    const workItem = new Map<string, string>()
+    let lastItem = ''
+    const develop = ['repo.write', 'develop.implement', 'tier.standard']
+    const accounts = Array.from({ length: 10 }, (_, n) => ({ ref: `x/${n}`, runtime: 'claude', available: true, reason: 'ready', capabilities: n < 2 ? develop : ['research.web'] }))
+    const host = fakeHost({
+      status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
+      'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, room: { accounts: 10, free: 10 - running, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
+      'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
+      'artifact.put': () => ({ id: 'sha256:report-cap' }),
+    }, {
+      run: async (id) => {
+        running += 1
+        peak = Math.max(peak, running)
+        await new Promise((r) => setTimeout(r, 25))
+        running -= 1
+        const item = workItem.get(id)!
+        done.add(item)
+        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      },
+    })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(res.code, 0, res.err)
+    assert.equal(peak, 2)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('pass-8: Ready Items whose lines name the same tracked path run one after the other, others run together', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' })
+    git('init', '-q')
+    mkdirSync(join(repo, 'packages/host/src'), { recursive: true })
+    mkdirSync(join(repo, 'packages/app/src'), { recursive: true })
+    writeFileSync(join(repo, 'packages/host/src/operations.ts'), '')
+    writeFileSync(join(repo, 'packages/app/src/items.ts'), '')
+    git('add', '.')
+    async function peakFor(lines: Record<string, string>) {
+      const done = new Set<string>()
+      let running = 0
+      let peak = 0
+      let seq = 0
+      const workItem = new Map<string, string>()
+      let lastItem = ''
+      const host = fakeHost({
+        status: () => Object.entries(lines).map(([id, text]) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} ${text} - todo: nobody`)),
+        'workers.list': () => ({ registered: ['a', 'b', 'c', 'd'], accounts: [], room: { accounts: 4, free: Math.max(0, 4 - running), unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
+        'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
+        'artifact.put': () => ({ id: 'sha256:report-p8' }),
+      }, {
+        run: async (id) => {
+          running += 1
+          peak = Math.max(peak, running)
+          await new Promise((r) => setTimeout(r, 25))
+          running -= 1
+          const item = workItem.get(id)!
+          done.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      })
+      const res = await system(['items', 'carry', '--repo', repo], host, home)
+      assert.equal(res.code, 0, res.err)
+      assert.equal(done.size, Object.keys(lines).length, 'every Item is taken in the same Pass')
+      return peak
+    }
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts;', 'i-2': 'Also (packages/host/src/operations.ts)' }), 1)
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts', 'i-2': 'Change packages/app/src/items.ts' }), 2)
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
@@ -405,6 +581,7 @@ test('sch-2: pass lock rejects a second concurrent pass for the same repositorie
 
     const pass3 = await system(['items', 'carry', '--repo', repoA], fakeHost({
       status: () => ['[x] a-1 One - done'],
+      'work.list': () => [],
     }), home)
     assert.equal(pass3.code, 0, pass3.err)
   } finally {
@@ -435,7 +612,7 @@ test('sch-2: pass lock is gone when a process holding it is SIGKILLed', async ()
     child.kill('SIGKILL')
     await new Promise<void>((resolve) => child.once('exit', () => resolve()))
 
-    const afterKill = await system(['items', 'carry', '--repo', repo], fakeHost({ status: () => [] }), home)
+    const afterKill = await system(['items', 'carry', '--repo', repo], fakeHost({ status: () => [], 'work.list': () => [] }), home)
     assert.equal(afterKill.code, 0, afterKill.err)
   } finally {
     child.kill('SIGKILL')
@@ -460,7 +637,7 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
     const host = fakeHost({
       status: () => [
         // Claimed by killed pass before work.submit -> should submit once
-        merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by tan since T; idle since T',
+        merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by scheduled/pass since T; idle since T',
         // Already running Work from killed pass -> should wait, NOT submit again
         merged.has('a-2') ? '[x] a-2 Running - done' : '[ ] a-2 Running - doing: work:prev step implement on claude/a since T',
         // Blocked by a-2 -> becomes Ready once work:prev merges!
@@ -490,7 +667,7 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
         assert.notEqual(item, 'a-2', 'must not re-claim item with running Work')
         assert.notEqual(item, 'a-4', 'must not claim held item')
         assert.notEqual(item, 'a-5', 'must not re-claim item with admitted Work')
-        return { who: 'tan', at: 'T' }
+        return { who: 'scheduled/pass', at: 'T' }
       },
       'task.new': ({ item }) => {
         submittedItems.push(item!)
@@ -536,6 +713,47 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
   }
 })
 
+test('pass-6: a Pass adopts only its own Claims: scheduled/daily is adopted, the operator\'s is skipped, saying so', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  const prevOp = process.env.SYSTEM_OPERATOR_ID
+  process.env.SYSTEM_OPERATOR_ID = 'tan'
+  try {
+    const claims: Array<Record<string, unknown>> = []
+    const submitted: string[] = []
+    const merged = new Set<string>()
+    const host = fakeHost({
+      status: () => [
+        merged.has('a-1') ? '[x] a-1 Mine - done' : '[ ] a-1 Mine - doing: claimed by scheduled/daily since T; idle since T',
+        '[ ] a-2 Theirs - doing: claimed by tan since T; idle since T',
+        merged.has('a-3') ? '[x] a-3 Free - done' : '[ ] a-3 Free - todo: nobody',
+      ],
+      'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': (p) => { claims.push(p as any); return { who: (p as any).who, at: 'T' } },
+      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
+      'work.submit': () => ({ id: `work:${submitted.length}` }),
+      'artifact.put': () => ({ id: 'sha256:report' }),
+    }, {
+      run: async (id) => {
+        const item = submitted[Number(id.slice(5)) - 1]!
+        merged.add(item)
+        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      },
+    })
+    const file = join(home, 'daily.yaml')
+    writeFileSync(file, `kind: items\nrepositories:\n  - ${repo}\nat: daily\n`)
+    const res = await system(['items', 'carry', '--schedule', file], host, home)
+    assert.deepEqual(submitted.sort(), ['a-1', 'a-3'], res.err)
+    assert.ok(claims.every((c) => c.who === 'scheduled/daily'), JSON.stringify(claims))
+    assert.match(res.err, /skipping a-2: Item a-2 is claimed by tan; a Pass takes only its own Claims \(scheduled\/daily\)/)
+  } finally {
+    if (prevOp === undefined) delete process.env.SYSTEM_OPERATOR_ID
+    else process.env.SYSTEM_OPERATOR_ID = prevOp
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
 
 async function startNotifyListener(statusCode = 200) {
   const received: { method: string; body: string }[] = []
@@ -763,6 +981,7 @@ test('sch-3: pass that finds nothing Ready exits 0, stores no report, and never 
   try {
     const host = fakeHost({
       status: () => ['[x] a-1 Already done - done', '[ ] a-2 Blocked - todo (blocked by a-3)'],
+      'work.list': () => [],
       'artifact.put': () => { throw new Error('must not store report when nothing Ready') },
     })
     const res = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], host, home))
@@ -950,6 +1169,7 @@ test('pass-1: --schedule waits for the Host before giving up, then sends one not
         if (recoveringAttempts < 3) throw new NotRunning('starting')
         return []
       },
+      'work.list': () => [],
     })
     const ok = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--schedule', file], recoveringHost, home))
     assert.equal(ok.code, 0, ok.err)
@@ -1029,5 +1249,140 @@ test('pass-1: --schedule pass that finds an earlier pass still running exits 0 a
     await listener.close()
     rmSync(dir, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+/** A failed Work admitted at `at`, its one attempt failing with `reason`. */
+const failedWorkAt = (id: string, repo: string, at: string, reason: string) => ({
+  id,
+  events: [
+    { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'p-3', repository: repo }, source: { kind: 'workflow-file' } },
+    { type: 'dispatched', seq: 2, at, stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'claude/a', candidates: [], inputs: {} },
+    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+    { type: 'terminal', seq: 4, at, outcome: 'failed', reason, results: {} },
+  ],
+  state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
+}) as any
+
+async function carryWith(reasons: [string, string][]) {
+  const repo = makeRepo()
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  try {
+    let submitted = 0
+    let report = ''
+    const host = fakeHost({
+      status: () => ['[ ] p-3 Item - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => reasons.map((_, i) => ({ id: `work:f${i}`, status: 'failed', specId: 'sha256:s', item: 'p-3' })),
+      'work.show': ({ workId }) => { const i = Number(workId.slice(6)); return failedWorkAt(workId, repo, reasons[i]![0], reasons[i]![1]) },
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': () => ({ task: 'sha256:t' }),
+      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
+      'artifact.put': (p) => { report = Buffer.from(p.data, 'base64').toString('utf8'); return { id: 'sha256:rep' } },
+    }, { run: async (id) => workRecord(id, repo, 'p-3', 'succeeded', { merged: true, account: 'claude/a' }) })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    return { res, submitted, report }
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+test('pass-3: two failed Works older than 7 days are carried, not skipped', async () => {
+  const { res, submitted } = await carryWith([[OLD, 'checks failed'], [OLD, 'checks failed']])
+  assert.equal(res.code, 0, res.err)
+  assert.equal(submitted, 1)
+})
+
+test('pass-3: two Outside failures are carried, not skipped', async () => {
+  const { res, submitted } = await carryWith([[RECENT, 'host restart'], [RECENT, 'timed out after 600s']])
+  assert.equal(res.code, 0, res.err)
+  assert.equal(submitted, 1)
+})
+
+test('pass-3: two recent failures of the change are skipped and the report names their Works', async () => {
+  const { res, submitted, report } = await carryWith([[RECENT, 'checks failed'], [RECENT, 'checks failed']])
+  assert.equal(submitted, 0)
+  assert.match(report, /p-3.*already has 2 failed Works.*work:f0, work:f1/)
+  assert.equal(res.code, 0, 'a Pass that only skipped is not a failure')
+})
+
+test('pass-3: a Pass does not spend its retry when the first Work failed for an Outside cause', async () => {
+  const repo = makeRepo()
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  try {
+    let submitted = 0
+    const host = fakeHost({
+      status: () => ['[ ] p-3 Item - todo: nobody'],
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => [],
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': () => ({ task: 'sha256:t' }),
+      'work.submit': () => { submitted += 1; return { id: `work:${submitted}` } },
+      'artifact.put': () => ({ id: 'sha256:rep' }),
+    }, { run: async (id) => failedWorkAt(id, repo, RECENT, 'host restart') })
+    await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(submitted, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+function gitRepoWith(files: Record<string, string>) {
+  const dir = makeRepo()
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, '..'), { recursive: true })
+    writeFileSync(join(dir, path), content)
+  }
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  return dir
+}
+
+async function taskInstructions(repo: string, line: string): Promise<string> {
+  let instructions = ''
+  const host = fakeHost({
+    status: () => [line],
+    'work.list': () => [],
+    'item.claim': () => ({ who: 'tan', at: 'T' }),
+    'task.new': (p) => { instructions = p.instructions; return { task: 'sha256:t' } },
+    'work.submit': () => ({ id: 'work:1' }),
+  }, { run: async (workId) => workRecord(workId, repo, 'b-1', 'succeeded', { merged: true }) })
+  const res = await system(['items', 'carry', 'b-1', '--repo', repo], host)
+  assert.equal(res.code, 0, res.err)
+  return instructions
+}
+
+const DOCS_STUB = `import sys\nprint({'packages/app/src/cli.ts': 'docs/operations/recovery.md [X]\\ndocs/a.md'}.get(sys.argv[2], ''))\n`
+
+test('brief-1: an Item naming a tracked path gets the docs covering it in its Task, and not for untracked words', async () => {
+  const repo = gitRepoWith({ 'tools/docs.py': DOCS_STUB, 'packages/app/src/cli.ts': 'x', 'packages/app/src/other.ts': 'y' })
+  try {
+    const line = '[ ] b-1 Change `packages/app/src/cli.ts`, not packages/app/src/missing.ts (intent: abc) - todo: nobody'
+    const instructions = await taskInstructions(repo, line)
+    assert.ok(instructions.startsWith(`Carry out Item b-1 of STATUS.md: ${line}`))
+    assert.match(instructions, /docs\/operations\/recovery\.md/)
+    assert.match(instructions, /docs\/a\.md/)
+    assert.equal(instructions.split('\n').filter((l) => l.includes('recovery.md')).length, 1)
+    const plain = await taskInstructions(repo, '[ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+    assert.equal(plain, 'Carry out Item b-1 of STATUS.md: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothing', async () => {
+  const noTool = gitRepoWith({ 'packages/app/src/cli.ts': 'x' })
+  const failing = gitRepoWith({ 'tools/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
+  try {
+    const line = '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'
+    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+  } finally {
+    rmSync(noTool, { recursive: true, force: true })
+    rmSync(failing, { recursive: true, force: true })
   }
 })

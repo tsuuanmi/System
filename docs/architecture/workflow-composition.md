@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-reviewed: 2026-11-27
+reviewed: 2026-11-30
 decided-by: [ADR-0002, ADR-0006]
 covers: [packages/work/src/workflow.ts, packages/app/workflows/*.yaml]
 ---
@@ -104,7 +104,9 @@ the one-shared-prompt variant and other non-canonical Workflows (such as `review
 [workflows/experiments/](../../packages/app/workflows/experiments/README.md).
 The `implement` instructions of `develop.yaml` and `hygiene.yaml` also tell the Worker to run the
 repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
-finishing, only when the repository has `tools/docs.py`, so Workflows stay generic.
+finishing, only when the repository has `tools/docs.py`, so Workflows stay generic, and to waive a
+docs finding with a `Docs-Unchanged: <path> — <reason>` git trailer of its commit (ADR-0019), not a
+waivers file.
 Compared with the earlier
 sketch, `inputs` binds Artifacts explicitly, `version` is required, and
 `approval: operator` replaces `operator-merge`, because System never merges

@@ -174,13 +174,19 @@ spending an attempt or retry, or waits (`waiting: quota`) when none is left.
 An Account whose quota read fails with an authentication error is `unavailable` with the
 reason `signed out`: routing skips it until a later read succeeds, and a step failing with
 that text is an Outside failure with cause `signed-out`.
+A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
+(headless tool denial, non-JSON structured final result, or invalid model selection) is tried again
+on another capable Account; when no other Account is left, the Work fails with that reason.
 Old records carry `rateLimited` on a failed step, which stays failed.
 `system work report` sums the waits and limits as `waitedForSlotMs` and
 `rateLimitedAttempts`. The wait is measured in the Host's memory, so a Host
 restart starts it again. The report also classes each failure as an Outside
 failure or a failure of the change, from the recorded reason
 ([GLOSSARY](../../GLOSSARY.md); patterns in
-`packages/work/src/outside.ts`).
+`packages/work/src/outside.ts`). For each `research.citation-check` verdict, the
+report (`citations`) and `system work trace` give the sources confirmed, not
+confirmed and unreadable and the confirmed ratio against the criteria's
+minimum, read from the stored `citation-check` Artifact.
 
 Brainstorm's two proposals use different Accounts, so they run at the same
 time. Steps after them in the same Work wait, as their `dependsOn` already

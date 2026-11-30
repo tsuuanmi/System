@@ -25,18 +25,29 @@ retries a verify step, releases, or writes Items.
 A pass applies fixed rules:
 
 1. Read `status` of each repository in the order given and take Ready Items in `STATUS.md` order.
-2. Claim the Item, store the Task `Carry out Item <id> of STATUS.md: <line>`, and pick the Workflow (`develop.yaml`, or
-   `<name>.yaml` when the line carries `(workflow: <name>)`; from `<repo>/workflows/` when present, else the
-   bundled Workflow of that name, `packages/app/workflows/`).
-3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) and `maxParallel` when
-   set. When a merged Item unblocks another Ready Item, the pass takes it too.
+2. Pick the Workflow (`develop.yaml`, or `<name>.yaml` when the line carries `(workflow: <name>)`; from
+   `<repo>/workflows/` when present, else the bundled Workflow of that name, `packages/app/workflows/`), store the Task
+   `Carry out Item <id> of STATUS.md: <line>` (plus a line `Keep <doc> in step` for each doc that `tools/docs.py trace`
+   says covers a tracked path the line names, when the repository has that tool), then claim the Item.
+   A failure in any of these is that Item's result (`failed` with the cause, in the report and the notifier line); the
+   pass goes on with the next Item. A Host that stops answering still ends the pass.
+3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) that can do the Worker
+   steps of a Ready Item's Workflow (their `capabilities`) and `maxParallel` when set.
+   When a merged Item unblocks another Ready Item, the pass takes it too. A Ready Item whose line names a tracked
+   path (a word of the line that `git ls-files` lists) that the line of an Item with a running Work also names waits
+   until that Work has ended, and the same pass then takes it.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
-   has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded.
+   has two failed Works, is blocked, or has a running or held Work is skipped with the reason recorded. Only a
+   Work admitted in the last 7 days that failed for a cause of the change itself counts: one whose failures are all
+   Outside failures (`packages/work/src/outside.ts`) does not, and a Pass does not spend its retry on it (the Item
+   waits for the next Pass). A skipped Item is in the Pass report with its two Works; a Pass that only skipped still
+   sends nothing (below).
 
 Each pass is independent and re-enterable. A pass holds a per-repository lock under `$DSH_HOME/system` (released by the
 kernel when the process exits), so an overlapping start is not a failure: it exits 0 at once and sends nothing to the
 notifier. After a killed pass, the next pass reads the Claims and Works left in `status`, adopts any running Work, and
-submits nothing twice.
+submits nothing twice. A pass claims as `scheduled/<schedule name>` (`scheduled/pass` without a Schedule) and adopts
+only Claims with that `who`; an Item claimed by anyone else is skipped, saying so.
 
 ## Schedules
 
@@ -81,10 +92,16 @@ Enable a timer with `systemctl --user enable --now system-schedule-<name>.timer`
 
 - the Host does not answer;
 - a repository's status cannot be read;
-- Items are Ready and an Account is not available (for example signed out) or no Account is free (under its Ceiling,
-  with a slot);
+- Items are Ready and an Account that can do the Worker steps of a Ready Item's Workflow is not available (for
+  example signed out) or no Account is free (under its Ceiling, with a slot);
 - an available Account whose sign-in the Runtime says ends within 3 days (`credentialExpiresAt` of the Account, when
-  the Host reports it).
+  the Host reports it);
+- a Ready Item the two-failed-Works rule makes a Pass skip, named with its two Works;
+- a Work of the Schedule's repositories that has been held (awaiting approval or a decision) for more than 12 hours.
+
+A hold younger than 12 hours is not a finding, but `--check` still lists it on stderr. Every held Work is named with
+its Item, the Work ID, since when, and the command `system approve <work>`, in `--check` and in a Pass report's
+`## Held Works` section (a Pass with a held Work stores a report even when it took no Item).
 
 When all is well it prints nothing and exits 0 (no Ready Item is not a finding). Otherwise it writes each finding to
 stderr, sends one line to the notifier (below), and exits 1. With `checkAt`, `system init` also writes
