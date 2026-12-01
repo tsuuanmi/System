@@ -48,7 +48,7 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
     capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox)),
-    capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), undefined, undefined, sandbox)),
+    capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]
   ctx.effect(() => () => { for (const d of dispose) d() }, 'verifier registrations')

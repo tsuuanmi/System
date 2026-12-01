@@ -869,6 +869,10 @@ export class WorkController {
             // The step was reopened by a failing check and changed nothing: the check runs again on the change it failed.
             outputs[s.outputs[0]] = this.require(workId).state.steps[s.id]!.reopening!.previous!
             reason = `no change: ran the check again on the same change${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`
+          } else if (this.require(workId).state.steps[s.id]?.reopening?.previous) {
+            // The attempt started from the change it was handed and left it as it is: the Worker confirms that change is complete.
+            outputs[s.outputs[0]] = this.require(workId).state.steps[s.id]!.reopening!.previous!
+            reason = `no change: the carried change is complete${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`
           } else [status, reason] = ['failed', `no change: the working tree is the same as the base commit ${base.slice(0, 7)}${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`]
         }
       }

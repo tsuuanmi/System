@@ -4,7 +4,7 @@
  * the page-driven tests (an attempt on the fake site, the recheck) are in chatgpt-health.test.ts.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -12,7 +12,13 @@ import { Capabilities, type WorkerPort } from '@system/work'
 import { AccountHealth, classify, healthWorker, unavailableReason, type HealthSettings } from '../src/health.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-health-'))
-after(() => rmSync(root, { recursive: true, force: true }))
+/** Every AccountHealth a test made: a failure() writes state.json in the background (temp file, then rename), so the directory is removed only once all of them have settled. */
+const made: AccountHealth[] = []
+const settledAll = () => Promise.all(made.map((h) => h.settled()))
+after(async () => {
+  await settledAll()
+  rmSync(root, { recursive: true, force: true })
+})
 
 let count = 0
 /** The clock's time as the Host prints it: local, hours and minutes. */
@@ -22,7 +28,11 @@ const SETTINGS: HealthSettings = { cooldownSeconds: [120, 300] }
 function health(dir = join(root, `account-${count++}`)) {
   const clock = { now: START }
   const notices: string[] = []
-  const make = () => new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (line) => notices.push(line), settings: SETTINGS })
+  const make = () => {
+    const h = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (line) => notices.push(line), settings: SETTINGS })
+    made.push(h)
+    return h
+  }
   return { health: make(), make, clock, notices, dir }
 }
 const failed = (reason: string, failedStage = 'wait') => ({ failedStage, reason, reachedSite: true })
@@ -179,6 +189,7 @@ test('the state is a durable, owner-only file in the Account directory and survi
   // The same state seen after the restart gives no new notice.
   const lines: string[] = []
   const third = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (l) => lines.push(l), settings: SETTINGS })
+  made.push(third)
   third.failure(failed('chatgpt-web: signed out', 'auth'))
   assert.deepEqual(lines, [])
 })
@@ -221,4 +232,14 @@ test('unavailableReason is the line `system workers` shows', () => {
   assert.equal(unavailableReason(h), undefined)
   h.failure(failed('chatgpt-web: signed out', 'auth'))
   assert.match(unavailableReason(h)!, new RegExp(`^needs sign-in since ${hhmm(START)}`))
+})
+
+test('an unsettled save is finished before the directory is removed: no temp file is left to make the removal fail', async () => {
+  const { health: h, dir } = health()
+  h.failure(failed('chatgpt-web: signed out', 'auth'))
+  h.failure(failed('the site shows a challenge', 'auth'))
+  // The writes are still in flight here; the way the file's cleanup waits for them is the thing under test.
+  await settledAll()
+  assert.deepEqual(readdirSync(dir), ['state.json'])
+  rmSync(dir, { recursive: true, maxRetries: 0 })
 })

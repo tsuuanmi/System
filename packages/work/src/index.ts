@@ -45,6 +45,7 @@ export * from './defect.ts'
 export * from './confirmation.ts'
 export * from './core-lines.ts'
 export * from './late-checks.ts'
+export * from './hand-merges.ts'
 export * from './releases.ts'
 export * from './kinds.ts'
 export * from './lane.ts'
@@ -80,6 +81,8 @@ export const workDomain = defineDomain({
 export interface Config {
   /** How long a running attempt may be quiet before the Host reports it stalled; default `DEFAULT_STALL_MINUTES` (10). */
   stallMinutes: number
+  /** sysfix-10: task.new takes `origin/<branch>` as last fetched when the bound passes only if that fetch is younger than this many minutes; else it waits for the fetch (default 2). */
+  baseMaxAgeMinutes?: number
   /** Admission of attempts (psi-1). */
   admission: {
     /** The Host opens no new attempt while `/proc/pressure/cpu` "some avg60" is above this percent; default `DEFAULT_MAX_CPU_PRESSURE` (30). Off without that file. */
@@ -88,6 +91,7 @@ export interface Config {
 }
 export const Config: Schema<Config> = Schema.object({
   stallMinutes: Schema.number().min(0).default(DEFAULT_STALL_MINUTES),
+  baseMaxAgeMinutes: Schema.number().min(0).default(2),
   admission: Schema.object({ maxCpuPressure: Schema.number().min(0).default(DEFAULT_MAX_CPU_PRESSURE) }).default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE }),
 })
 
@@ -101,6 +105,8 @@ export interface HostStorage {
 /** What the Host serves besides Works: inputs for Tasks, and the Host core itself. */
 /** What task.new may spend on one call to the origin: a few of them (status, ls-remote, fetch) stay below the 10 s of the MCP/CLI client (packages/app/src/remote.ts). */
 const TASK_NEW_FETCH_MS = 2500
+/** What a task.new whose base ref is stale may spend waiting for its fetch, after status's own bound: still inside the client's 10 s. */
+const TASK_NEW_WAIT_MS = 6500
 
 export class WorkService {
   private readonly capabilities: Capabilities
@@ -183,6 +189,8 @@ export class WorkService {
     return { task: made.task, base: made.base, items }
   }
 
+  private fetchOptions() { return { waitMs: TASK_NEW_WAIT_MS, maxAgeMs: (this.config.baseMaxAgeMinutes ?? 2) * 60_000 } }
+
   /**
    * Store a `task@1` input; with a repository, first snapshot `ref` there as a
    * `git-tree@1` Artifact the task starts from.
@@ -203,7 +211,7 @@ export class WorkService {
         // ckt-7: the Item's Work takes its base from, and merges into, a milestone branch of the origin, made from origin/dev when missing.
         if (!MILESTONE_BRANCH.test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than m/<name> is refused`)
         branch = line.branch
-        note = await ensureOriginBranch(status.repository, branch, TASK_NEW_FETCH_MS)
+        note = await ensureOriginBranch(status.repository, branch, TASK_NEW_FETCH_MS, this.fetchOptions())
         ref = `origin/${branch}`
       }
       if (line.intent) {
@@ -215,7 +223,7 @@ export class WorkService {
     }
     if (repository) {
       // On a Batch branch ensureOriginBranch has just fetched it; fetching again would only spend the client's time.
-      if (!branch) note = await freshBranch(repository, ref, TASK_NEW_FETCH_MS)
+      if (!branch) note = await freshBranch(repository, ref, TASK_NEW_FETCH_MS, this.fetchOptions())
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit

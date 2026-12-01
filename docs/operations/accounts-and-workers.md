@@ -116,7 +116,9 @@ parts and the ratio. It also prints `unassistedRate`: the share of Items that
 ended in the range whose Works had no assisting act (GLOSSARY: Unassisted Item),
 and for each other Item its Works and acts: a caller's retry (`reopened`), a
 caller's cancel, `forced` admission, a pinned `worker`, a Work of `land.yaml`
-and, when the Host passes them, a merge no Work made. Approving a Gate path or a
+and a merge no Work made (`hand-merge`: a first-parent merge of `dev` or an `m/*`
+branch in the range whose commit no Work recorded, for the Item its commits name
+with `<item>:` at the start of a subject). Approving a Gate path or a
 release and System's own retries are not acts. Conversation with a caller session is not seen by System
 and not counted.
 

@@ -1,5 +1,5 @@
 /**
- * A verifier's check in DSH's Sandbox (`ctx.sandbox.confine`, ADR-0023, Item sbx-6): the policy is the Attempt's builder of
+ * A `code.required-checks` check in DSH's Sandbox (`ctx.sandbox.confine`, ADR-0023, Item sbx-6; `release.install-check` is not confined, Item sbx-7): the policy is the Attempt's builder of
  * runtime-cli (`attemptPolicy`) with the check's scratch directory as the Attempt root, so the worktree and the scratch HOME are writable,
  * the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only and the network is kept.
  * A Sandbox that is not mounted, cannot start or enforces less than `full` refuses the check (cause `load`): it never runs unconfined.
@@ -19,16 +19,16 @@ export const stateDir = (): string => join(process.env.DSH_HOME || join(homedir(
 
 /**
  * `argv` wrapped for the Sandbox, with the paths the check needs: `scratch` is its root and HOME, `cwd` its worktree, `env` its variables
- * (PATH names the toolchain), `extraFiles` files bound back read-write (a socket the check must reach). Throws `SandboxRefused`.
+ * (PATH names the toolchain). Throws `SandboxRefused`.
  */
-export async function confine(sandbox: SandboxGetter, argv: string[], where: { scratch: string; cwd: string; env: Record<string, string | undefined>; extraFiles?: string[]; signal?: AbortSignal }): Promise<string[]> {
+export async function confine(sandbox: SandboxGetter, argv: string[], where: { scratch: string; cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal }): Promise<string[]> {
   const confiner = sandbox()
   if (!confiner) throw new SandboxRefused('the sandbox layer cannot start: the sandbox service (the sandbox-local row) is not mounted')
   const ws = { root: where.scratch, home: where.scratch, work: where.cwd } as Workspace
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env })
-    const confined = await confiner.confine(argv, { ...policy, writableFiles: [...policy.writableFiles, ...(where.extraFiles ?? [])] }, where.signal)
+    const confined = await confiner.confine(argv, policy, where.signal)
     if (confined.enforcement !== 'full') throw new SandboxRefused(`the sandbox layer cannot start: the runner enforces ${confined.enforcement}, not full`)
     return confined.argv
   } catch (error) {

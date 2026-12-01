@@ -3,7 +3,7 @@
  * (dsh-3): the Xvfb is spawned through it, and a stop or a cancel leaves no process of it. Needs Xvfb, not a browser.
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,18 @@ test('an Xvfb is spawned through the subprocess service, and stop leaves no proc
   await display.stop()
   assert.equal(subprocess.terminated, 1)
   assert.equal(alive(display.pid), false, 'Xvfb is still running after stop')
+})
+
+test('stop removes the X socket and lock of an Xvfb that was killed instead of exiting (web-1)', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 30_000 }, async () => {
+  delete process.env.SYSTEM_NO_BROWSER
+  const display = await startXvfb(nodeSubprocess() as never)
+  const number = display.display.slice(1)
+  assert.ok(existsSync(`/tmp/.X11-unix/X${number}`))
+  // A SIGKILL (the grace of a loaded Host ran out) leaves Xvfb's socket and lock behind; stop must not.
+  process.kill(display.pid, 'SIGKILL')
+  await display.stop()
+  assert.equal(existsSync(`/tmp/.X11-unix/X${number}`), false, 'the X socket is removed')
+  assert.equal(existsSync(`/tmp/.X${number}-lock`), false, 'the X lock is removed')
 })
 
 test('a spawn the service refuses is the display\'s failure, and nothing is left running', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 30_000 }, async () => {

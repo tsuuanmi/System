@@ -166,8 +166,10 @@ changes nothing does not fail with "no change": the check runs again once on the
 (the `observed` event names the first verdict as `unchangedAfter`). A pass goes on and its
 reason says it is flaky (`rerunOf` names the first run); a second `fail` is recorded
 `inconclusive` with both runs' evidence, so the Work is held for the operator to approve,
-deny or retry, as for any `inconclusive` verdict. Without a failing check behind the
-reopening, no change still fails the step.
+deny or retry, as for any `inconclusive` verdict. Any other reopen given a
+`previous` change (a manual `work retry`, a reopen without `rerunUnchanged`) that changes nothing
+takes `previous` as its change and goes on to the checks (sysfix-9); only an Attempt with
+no `previous` fails with "no change".
 It is no operator touch in `work report`.
 
 **Effects** (ADR-0004 decision 10): an effect step's provider validates its

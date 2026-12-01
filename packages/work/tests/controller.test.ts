@@ -847,25 +847,29 @@ test('a no-change implement that no check reopened keeps failing with "no change
   assert.equal(h.verdicts.length, 0)
 })
 
-test('a manual reopen of implement does not qualify for rerunUnchanged', async () => {
+test('a manual reopen of implement given a previous change that the Attempt leaves as it is runs the checks on that change (sysfix-9)', async () => {
   const h: Harness = harness({ verdict: 'inconclusive', worker: nthUnchanged(() => h, 2) })
   const held = await runRerunUnchanged(h)
   assert.equal(held.state.status, 'held')
-  const done = await h.controller.retry(held.id, { step: 'implement', caller, reason: 'inspect again' })
-  assert.equal(done.state.status, 'failed')
+  const first = held.state.steps.implement!.outputs.change
+  const done = await h.controller.retry(held.id, { step: 'implement', caller, reason: 'the carried change is complete' })
   const reopened = done.events.findLast((e) => e.type === 'reopened')
   assert.ok(reopened?.type === 'reopened')
   assert.equal(reopened.automatic, undefined)
-  assert.equal(reopened.failure, undefined)
+  assert.equal(reopened.previous, first)
   const observed = done.events.findLast((e) => e.type === 'observed')
   assert.ok(observed?.type === 'observed')
-  assert.match(observed.reason ?? '', /no change:/)
-  assert.equal('unchangedAfter' in observed, false)
+  assert.equal(observed.status, 'succeeded')
+  assert.equal(observed.outputs.change, first, 'the carried change is the change')
+  assert.match(observed.reason ?? '', /^no change: .*carried change/)
+  assert.equal('unchangedAfter' in observed, false, 'only a check\'s rerun settles against the first run')
   assert.equal(h.calls.length, 2)
-  assert.equal(h.verdicts.length, 1)
+  assert.equal(h.verdicts.length, 2)
+  assert.equal(h.verdicts[1], h.verdicts[0], 'the checks ran on the carried change')
+  assert.equal(h.controller.replay(done.id).matches, true)
 })
 
-test('without rerunUnchanged a failing check followed by no change still fails the Work', async () => {
+test('without rerunUnchanged a failing check followed by no change runs the checks on the carried change (sysfix-9)', async () => {
   const specs = memorySpecs()
   const verifier = scripted(specs, ['fail', 'pass'])
   const h: Harness = harness({ specs, worker: nthUnchanged(() => h, 2), verifier: { async verify(request) {
@@ -873,13 +877,13 @@ test('without rerunUnchanged a failing check followed by no change still fails t
     return verifier.verify!(request)
   } } })
   const done = await runRetrying(h)
-  assert.equal(done.state.status, 'failed')
+  assert.equal(done.state.status, 'succeeded')
   const observed = done.events.findLast((e) => e.type === 'observed')
   assert.ok(observed?.type === 'observed')
-  assert.match(observed.reason ?? '', /no change:/)
+  assert.match(observed.reason ?? '', /^no change: the carried change is complete/)
   assert.equal('unchangedAfter' in observed, false)
   assert.equal(h.calls.length, 2)
-  assert.equal(h.verdicts.length, 1)
+  assert.equal(h.verdicts.length, 2)
 })
 
 function byStep(specs: ReturnType<typeof memorySpecs>, verdicts: Record<string, VerifyResult['verdict'][]>): Partial<VerifierPort> {

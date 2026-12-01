@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
+import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
@@ -215,7 +215,7 @@ export function operations(services: Services) {
         const callerReleases = releasesByMaker.flatMap((r) => r.caller)
         const violations = releasesByMaker.flatMap((r) => r.violations)
         const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals() })
+        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals() })
       },
     },
     'work.events': {

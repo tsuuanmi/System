@@ -48,7 +48,7 @@ test('the defaults of today are the schema defaults', () => {
   return import('../src/index.ts').then(async (work) => {
     const effects = await import('../../effects/src/index.ts')
     const verifiers = await import('../../verifiers/src/index.ts')
-    assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, admission: { maxCpuPressure: 30 } })
+    assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, baseMaxAgeMinutes: 2, admission: { maxCpuPressure: 30 } })
     assert.deepEqual(parse(effects.Config, undefined), { remote: 'origin', base: 'main', mergeInto: [], apiUrl: 'https://api.github.com', tokenRef: 'GITHUB_TOKEN' })
     assert.equal((parse(verifiers.Config, undefined) as { maxConcurrentChecks: number }).maxConcurrentChecks, 2)
   })

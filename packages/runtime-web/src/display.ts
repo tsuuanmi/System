@@ -112,6 +112,17 @@ const owns = (number: number, pid: number) => {
   }
 }
 
+/** An Xvfb that is killed (its SIGTERM grace ran out on a loaded Host) leaves its socket and lock behind: remove them, only when the lock still names `pid`, never another Xvfb's that took the number since. */
+function sweep(number: number, pid: number): void {
+  try {
+    if (Number(readFileSync(`/tmp/.X${number}-lock`, 'utf8')) !== pid) return
+  } catch {
+    return
+  }
+  rmSync(socketOf(number), { force: true })
+  rmSync(`/tmp/.X${number}-lock`, { force: true })
+}
+
 /** Start an Xvfb on the first free display number from a random start; one that loses a race for a number exits, and the next number is tried. */
 export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display> {
   refuseBrowser()
@@ -134,6 +145,7 @@ export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display>
           display: `:${number}`, pid: child.pid()!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
           async stop() {
             await child.stop()
+            sweep(number, child.pid()!)
             rmSync(dir, { recursive: true, force: true })
           },
         }
