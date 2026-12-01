@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { WorkflowError, directTask, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const fixture = (name: string) => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8')
+const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 
 const available: AvailableCapabilities = {
   workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'web.browse', 'tier.standard']),
@@ -70,8 +70,8 @@ test('plan.yaml compiles to one read-only Worker step writing items', () => {
 })
 
 test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
-  const dir = join(repo, 'packages', 'app', 'workflows')
-  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
+  const dir = join(repo, 'packages', 'workflows')
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'package.json', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
@@ -357,7 +357,7 @@ test('maintain.yaml declares the retry with rerunUnchanged on its implement step
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
-  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'))) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
       const checks = steps.filter((s) => s.id.endsWith('ship.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
