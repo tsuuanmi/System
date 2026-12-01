@@ -13,7 +13,9 @@ export const NO_CPU_LIMIT = `- id: work
 /** A profile patch with `NO_CPU_LIMIT` added, unless it already sets `maxCpuPressure` (a test of the limit sets its own). */
 export function withoutCpuLimit(patch: string): string {
   if (/maxCpuPressure/.test(patch)) return patch
-  return `${patch.trim() === '[]' ? '' : patch.endsWith('\n') || patch === '' ? patch : `${patch}\n`}${NO_CPU_LIMIT}`
+  // The profile's empty patch is a `[]` line (after comments); it must go, or the list that follows is not one YAML document.
+  const kept = patch.replace(/^\[\]\s*$/m, '')
+  return `${kept === '' || kept.endsWith('\n') ? kept : `${kept}\n`}${NO_CPU_LIMIT}`
 }
 
 export interface FakesConfig {

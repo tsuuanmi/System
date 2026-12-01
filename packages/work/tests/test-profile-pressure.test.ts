@@ -22,4 +22,6 @@ test('withoutCpuLimit adds it to a patch that lacks it, once, and keeps a patch 
   assert.equal(work(added).length, 1)
   assert.equal(withoutCpuLimit(added), added)
   assert.equal(work(withoutCpuLimit('[]\n'))[0]?.config?.admission?.maxCpuPressure, 100)
+  const commented = withoutCpuLimit('# Operator overrides\n[]\n')
+  assert.equal(work(commented)[0]?.config?.admission?.maxCpuPressure, 100)
 })
