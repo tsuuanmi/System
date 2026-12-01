@@ -179,6 +179,13 @@ test('work show of a Work that is not held prints only the record JSON', async (
   assert.doesNotThrow(() => JSON.parse(result.out))
 })
 
+test('work show --ndjson reads several Works in one call: one compact record per line, in the order given', async () => {
+  const result = await system(['work', 'show', '--ndjson', 'work:a', 'work:b'], fakeHost({ 'work.show': ({ workId }) => record(workId, 'running') }))
+  const lines = result.out.split('\n').filter(Boolean)
+  assert.deepEqual(lines.map((l) => JSON.parse(l).id), ['work:a', 'work:b'])
+  assert.equal(result.out.split('\n').length, 3)
+})
+
 test('approve prints the decision before asking for the typed confirmation', async () => {
   let printedBeforePrompt = ''
   let out = ''

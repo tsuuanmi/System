@@ -628,10 +628,21 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         return exitCode(worst(waited.records.map((record) => record.state.status)))
       })
     })
-  work.command('show <workId>')
-    .description('print the Work record (events and state) as JSON; a held Work first states its decision on stderr: the step, reason, options and the command for each')
-    .action((workId: string) => {
+  work.command('show <workId...>')
+    .description('print the Work record (events and state) as JSON; a held Work first states its decision on stderr: the step, reason, options and the command for each. With --ndjson, any number of Works, one compact record per line in the order given (one process for many reads)')
+    .option('--ndjson', 'print one compact JSON record per line')
+    .action((workIds: string[], options: { ndjson?: boolean }) => {
       select(async () => {
+        if (options.ndjson) {
+          for (const workId of workIds) {
+            const record = await host.call('work.show', { workId })
+            if (!record) throw new Error(`no Work ${workId}`)
+            io.out(`${JSON.stringify(record)}\n`)
+          }
+          return 0
+        }
+        if (workIds.length !== 1) throw new Error('work show takes one Work ID; give --ndjson to read several')
+        const workId = workIds[0]!
         const record = await host.call('work.show', { workId })
         if (!record) throw new Error(`no Work ${workId}`)
         // On stderr, above the record in a terminal: stdout stays the record's JSON for every reader that parses it.

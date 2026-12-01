@@ -38,6 +38,7 @@ if (a === 'workers') process.stdout.write(db.workers)
 else if (a === 'task') process.stdout.write((args.at(-1).includes('Cite one page') ? db.oldTask : db.task) + '\\n')
 else if (a === 'work' && b === 'list') for (const [id, r] of Object.entries(db.works)) process.stdout.write(id + '  ' + r.state.status.padEnd(9) + '  sha256:spec\\n')
 else if (a === 'artifact' && b === 'cat') process.stdout.write(db.artifacts[args[2]])
+else if (a === 'work' && b === 'show' && args[2] === '--ndjson') for (const id of args.slice(3)) process.stdout.write(JSON.stringify(db.works[id]) + '\\n')
 else if (a === 'work' && b === 'show') process.stdout.write(JSON.stringify(db.works[args[2]]))
 else if (a === 'work' && b === 'submit') {
   const worker = args[args.indexOf('--worker') + 1]
@@ -148,12 +149,14 @@ test('the report classifies each run, counts the Worker step apart, and holds th
     assert.match(all.stdout, /work:12 {2}web\/chatgpt\/a {2}verifier: 0 of 1 confirmed: s1 \(HTTP 403, quote unreadable\)/)
     assert.match(all.stdout, /work:37 {2}web\/chatgpt\/b {2}worker-failed: investigate: timed out/)
     assert.match(all.stdout, /gate: holds/)
-    // The cause of the timeouts under load was the number of `system` processes: each Work was read once per Task series
-    // (the current and each older one). Each Work is read once now: one `work list`, one `work show` per Work (54), the Task stores.
+    // The cause of the timeouts under load was the number of `system` processes (one per Work, 50+). The Works are read
+    // in one `work show --ndjson`, so a report costs a handful of processes however many runs there are.
     const made = s.calls()
-    const shows = made.filter((c) => c[0] === 'work' && c[1] === 'show').map((c) => c[2])
-    assert.equal(new Set(shows).size, shows.length, 'a Work is shown more than once')
-    assert.ok(made.length <= 60, `the report made ${made.length} system calls for the 52 Works, at most 60 allowed`)
+    const shown = made.filter((c) => c[0] === 'work' && c[1] === 'show')
+    assert.equal(shown.length, 1, 'the Works are read in one call')
+    const ids = shown[0]!.filter((a) => a.startsWith('work:'))
+    assert.equal(new Set(ids).size, ids.length, 'a Work is shown more than once')
+    assert.ok(made.length <= 6, `the report of 52 Works made ${made.length} system calls, at most 6 allowed`)
   } finally {
     rmSync(s.dir, { recursive: true, force: true })
   }

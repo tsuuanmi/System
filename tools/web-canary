@@ -69,10 +69,18 @@ function accounts() {
 const OLD_REF = /^chatgpt-web\/([^/]+)$/
 const accountOf = (ref) => ref.replace(OLD_REF, 'web/chatgpt/$1')
 
-// The report reads the Works of each Task series from one list; a Work is read once, not once per series (each read is a process).
-const shown = new Map()
+// The report reads every listed Work in one `work show --ndjson` (each spawn is a process: one per Work timed out under load).
+let listedWorks
+let shown
 const show = (workId) => {
-  if (!shown.has(workId)) shown.set(workId, JSON.parse(ok(['work', 'show', workId])))
+  if (!shown) {
+    shown = new Map()
+    const ids = listedWorks ?? []
+    for (let i = 0; i < ids.length; i += 200) {
+      const lines = ok(['work', 'show', '--ndjson', ...ids.slice(i, i + 200)]).split('\n').filter(Boolean)
+      lines.forEach((line, n) => shown.set(ids[i + n], JSON.parse(line)))
+    }
+  }
   return shown.get(workId)
 }
 const seconds = (record) => (Date.parse(record.events.at(-1).at) - Date.parse(record.events[0].at)) / 1000
@@ -89,7 +97,7 @@ function runAll() {
       process.stderr.write(`web-canary: ${ref}: ${(submitted.stderr || submitted.stdout).trim()}\n`)
       continue
     }
-    const record = show(workId)
+    const record = JSON.parse(ok(['work', 'show', workId]))
     process.stdout.write(`${ref}  ${workId}  ${record.state.status}  ${seconds(record).toFixed(1)}\n`)
   }
 }
@@ -143,7 +151,6 @@ function section(runs) {
   return { names, total }
 }
 
-let listedWorks
 const evidenceReads = new Map()
 /** The finished Works whose input is `input`, oldest first. */
 function runsOf(input, since) {
