@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test-support/accounts.ts'
 import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
 import { apply, type AccountConfig, type Config } from '../src/index.ts'
-import { nodeSubprocess } from '../../test-support/process.ts'
+import { realSubprocess, nodeSubprocess } from '../../test-support/process.ts'
 import { observed, viewOf } from '../../test-support/accounts-view.ts'
 import type { WorkerPort } from '../../work/src/registry.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
@@ -185,7 +185,7 @@ for (const value of [1, 80, 100]) {
 }
 test('web port has no quota; CLI default ceiling is unset', async (t) => {
   const dir = tempDir('quota-ceiling-default-')
-  const web = webWorker({ ref: 'web/chatgpt/test', capabilities: ['research'], command: 'fake-chrome', version: async () => 'fake', web: webDefaults(join(dir, 'profile')) }, memoryArtifacts().artifacts, join(dir, 'attempts'))
+  const web = webWorker({ ref: 'web/chatgpt/test', capabilities: ['research'], command: 'fake-chrome', version: async () => 'fake', web: webDefaults(join(dir, 'profile')), subprocess: realSubprocess() }, memoryArtifacts().artifacts, join(dir, 'attempts'))
   assert.equal(Reflect.get(web, 'quota'), undefined, 'web Accounts have no quota reader')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const c = claude(dir)

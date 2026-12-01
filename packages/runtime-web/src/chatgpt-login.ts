@@ -5,6 +5,7 @@
  * (remote-login.ts). The browser is always headed, on a display this owns. A
  * cookie value is never stored outside the profile or reported.
  */
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext, Cookie } from 'patchright-core'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { startXvfb, type Display } from './display.ts'
@@ -89,11 +90,11 @@ export async function checkSignedIn(web: WebConfig, display: Display): Promise<L
 }
 
 /** Sign the profile in, by cookies or by hand in a visible window, then report whether it is signed in. A cookie value is never part of the report. */
-export async function webLogin(web: WebConfig, options: LoginOptions = {}): Promise<LoginReport> {
+export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, options: LoginOptions = {}): Promise<LoginReport> {
   if (options.cookies === undefined && !options.display) throw new Error('no display is available for a manual sign-in (DISPLAY is not set): import cookies (system workers login <account> --cookies <file>) or sign in remotely (--remote)')
   const parsed = options.cookies === undefined ? undefined : parseCookies(options.cookies, options.cookieDomains)
   // The same headed browser as an attempt, on its own Xvfb unless the operator's display is given for a manual sign-in.
-  const display = options.display ? visible(options.display) : await startXvfb()
+  const display = options.display ? visible(options.display) : await startXvfb(subprocess)
   let context: BrowserContext | undefined
   try {
     context = await launch(web, display)

@@ -25,7 +25,7 @@
  * is the web-driver's `checkAuth` (`checkSignedIn`). noVNC (`@novnc/novnc`
  * 1.7.0, MPL-2.0) is served unmodified from its package; `ws` 8.22.0 is MIT.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -39,7 +39,7 @@ import type { SignInReport as LoginReport } from '@system/work/contract'
 import { checkSignedIn, keepSessionCookies } from './chatgpt-login.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { chromeTmpdir, launch, type WebConfig } from './chatgpt.ts'
-import { findVnc, startXvfb, VNC_MISSING, type Display } from './display.ts'
+import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } from './display.ts'
 
 /** How long a session lives, unless it is saved or cancelled first. */
 const REMOTE_TTL_MS = 15 * 60_000
@@ -78,28 +78,6 @@ const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost'])
 const NOVNC_ROOT = dirname(dirname(createRequire(import.meta.url).resolve('@novnc/novnc')))
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 
-const running = (child: ChildProcess | undefined): child is ChildProcess => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
-
-function exited(child: ChildProcess, timeoutMs: number): Promise<boolean> {
-  if (!running(child)) return Promise.resolve(true)
-  return new Promise((done) => {
-    const timer = setTimeout(() => done(false), timeoutMs)
-    child.once('exit', () => {
-      clearTimeout(timer)
-      done(true)
-    })
-  })
-}
-
-async function stop(child: ChildProcess | undefined, graceMs: number): Promise<void> {
-  if (!running(child)) return
-  child.kill('SIGTERM')
-  if (!(await exited(child, graceMs))) {
-    child.kill('SIGKILL')
-    await exited(child, 2000)
-  }
-}
-
 /** The VNC server of one session: it takes only the X authority of the private Xvfb. */
 interface Vnc {
   /** Resolves when it can be connected to. */
@@ -122,36 +100,52 @@ function bridge(socket: string, ws: WebSocket): void {
 }
 
 /** `x0vncserver` listens on an owner-only unix socket and is up for the whole session. */
-function socketVnc(vncPath: string, display: Display, socketDir: string): Vnc {
+function socketVnc(subprocess: SubprocessRuntime, vncPath: string, display: Display, socketDir: string): Vnc {
   const socket = join(socketDir, 'vnc.sock')
-  const child = spawn(vncPath, ['-display', display.display, '-rfbport', '-1', '-rfbunixpath', socket, '-rfbunixmode', '0600', '-SecurityTypes', 'None'], { env: { ...process.env, ...display.env }, stdio: 'ignore' })
+  const child = startProc(subprocess, [vncPath, '-display', display.display, '-rfbport', '-1', '-rfbunixpath', socket, '-rfbunixmode', '0600', '-SecurityTypes', 'None'], { cwd: socketDir, pidFile: join(socketDir, 'vnc.pid'), env: { ...process.env, ...display.env } })
   return {
     async ready() {
       for (const deadline = Date.now() + 5000; !existsSync(socket); await new Promise((done) => setTimeout(done, 100))) {
-        if (!running(child)) throw new Error(`the VNC server (${vncPath}) exited before listening; ${VNC_MISSING}`)
+        if (!child.running()) throw new Error(`the VNC server (${vncPath}) exited before listening; ${VNC_MISSING}`)
         if (Date.now() > deadline) throw new Error('the VNC server did not create its socket in time')
       }
     },
     attach: (ws) => bridge(socket, ws),
-    pids: () => (running(child) ? [child.pid!] : []),
-    stop: () => stop(child, 2000),
+    pids: () => (child.running() && child.pid() !== undefined ? [child.pid()!] : []),
+    stop: () => child.stop(),
   }
 }
 
 /**
- * `x11vnc` runs once per connection with `-inetd` (the connection is its stdin and stdout), behind an
- * owner-only unix socket this process listens on: no TCP port exists at all.
+ * `x11vnc` runs once per connection with `-inetd` (the connection is its stdin and stdout, carried through the subprocess
+ * service's control channel), behind an owner-only unix socket this process listens on: no TCP port exists at all.
  */
-function inetdVnc(vncPath: string, display: Display, socketDir: string): Vnc {
+function inetdVnc(subprocess: SubprocessRuntime, vncPath: string, display: Display, socketDir: string): Vnc {
   const socket = join(socketDir, 'vnc.sock')
-  const children = new Set<ChildProcess>()
+  const children = new Set<Proc>()
+  let count = 0
   // Paused, so only the child reads the connection.
   const listener = createNetServer({ pauseOnConnect: true }, (connection) => {
-    const child = spawn(vncPath, ['-inetd', '-display', display.display, '-auth', display.env.XAUTHORITY!, '-shared', '-nopw', '-quiet'], { env: { ...process.env, ...display.env }, stdio: [connection, connection, 'ignore'] })
+    connection.on('error', () => connection.destroy())
+    let child: Proc
+    try {
+      child = startProc(subprocess, [vncPath, '-inetd', '-display', display.display, '-auth', display.env.XAUTHORITY!, '-shared', '-nopw', '-quiet'], {
+        cwd: socketDir, pidFile: join(socketDir, `vnc-${count++}.pid`), env: { ...process.env, ...display.env },
+        inetd: true, stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 }, control: 'pipe' },
+      })
+    } catch {
+      connection.destroy()
+      return
+    }
     children.add(child)
-    child.once('exit', () => children.delete(child))
-    child.once('spawn', () => connection.destroy())
-    child.once('error', () => connection.destroy())
+    const channel = child.handle.control
+    if (!channel) { connection.destroy(); return }
+    channel.on('error', () => undefined)
+    connection.pipe(channel)
+    channel.pipe(connection)
+    // The connection ends with the process, and the process with the connection.
+    void child.exited.then(() => { children.delete(child); connection.destroy() })
+    connection.once('close', () => { void child.stop() })
   })
   return {
     ready: () => new Promise<void>((resolve, reject) => {
@@ -159,10 +153,10 @@ function inetdVnc(vncPath: string, display: Display, socketDir: string): Vnc {
       listener.listen(socket, () => { chmodSync(socket, 0o600); resolve() })
     }),
     attach: (ws) => bridge(socket, ws),
-    pids: () => [...children].filter(running).map((child) => child.pid!),
+    pids: () => [...children].filter((child) => child.running()).flatMap((child) => child.pid() ?? []),
     stop: async () => {
       listener.close()
-      await Promise.all([...children].map((child) => stop(child, 2000)))
+      await Promise.all([...children].map((child) => child.stop()))
     },
   }
 }
@@ -190,19 +184,20 @@ document.getElementById('cancel').onclick = () => post('cancel')
 </script></body></html>`
 
 /** Start Xvfb, the VNC server and the profile's headed browser on it, and serve noVNC. Everything it started is stopped on Save, Cancel, expiry or the browser closing. */
-export async function startRemoteLogin(web: WebConfig, options: RemoteOptions = {}): Promise<RemoteSession> {
+export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebConfig, options: RemoteOptions = {}): Promise<RemoteSession> {
   refuseBrowser()
   // Before anything starts: without a VNC server there is nothing to show.
   const vncPath = findVnc()
   if (!vncPath) throw new Error(VNC_MISSING)
-  const display = await startXvfb()
+  const display = await startXvfb(subprocess)
   // The VNC socket shows and drives the login browser: it lives in a directory of mode 0700, under a TMPDIR short enough for a socket path.
   const socketDir = mkdtempSync(join(chromeTmpdir(), 'system-remote-login-'))
-  const vnc = basename(vncPath) === 'x11vnc' ? inetdVnc(vncPath, display, socketDir) : socketVnc(vncPath, display, socketDir)
+  let vnc: Vnc | undefined
   let context: BrowserContext | undefined
   let server: Server | undefined
   let wss: WebSocketServer | undefined
   try {
+    vnc = basename(vncPath) === 'x11vnc' ? inetdVnc(subprocess, vncPath, display, socketDir) : socketVnc(subprocess, vncPath, display, socketDir)
     await vnc.ready()
     context = await launch(web, display)
     const first = context.pages()[0] ?? await context.newPage()
@@ -218,7 +213,7 @@ export async function startRemoteLogin(web: WebConfig, options: RemoteOptions = 
     server?.close()
     wss?.close()
     await context?.close().catch(() => {})
-    await vnc.stop()
+    await vnc?.stop()
     await display.stop()
     rmSync(socketDir, { recursive: true, force: true })
     throw error

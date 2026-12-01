@@ -5,7 +5,7 @@
  * cannot draw on it or read it: it takes only an X authority cookie that sits
  * in a directory of mode 0700, and it listens on no TCP port.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { SubprocessHandle, SubprocessRuntime, SubprocessStdio } from '@deepseek-ai/dsh-subprocess'
 import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -39,6 +39,49 @@ export const VNC_MISSING = 'remote login needs a VNC server on PATH: x11vnc (apt
 /** The VNC server of the remote login on `PATH`: `x0vncserver` (TigerVNC) or `x11vnc`, or undefined. */
 export const findVnc = (): string | undefined => findOnPath(['x0vncserver', 'x11vnc'])
 
+/** A process of the DSH subprocess service, with the pid its own shell recorded (the handle carries none). */
+export interface Proc {
+  /** Undefined until the shell has written it. */
+  pid(): number | undefined
+  /** Whether it has not exited yet. */
+  running(): boolean
+  /** Resolves when it has exited. */
+  exited: Promise<void>
+  handle: SubprocessHandle
+  /** End its range: SIGTERM, then SIGKILL after `graceMs`; returns once the range is empty. */
+  stop(): Promise<void>
+}
+
+const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } }
+
+/** Spawn `argv` through `subprocess`; a shell writes its pid to `pidFile` and `exec`s it, so the pid is the program's. */
+export function startProc(subprocess: SubprocessRuntime, argv: readonly string[], options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean }): Proc {
+  const graceMs = options.graceMs ?? 2000
+  const handle = subprocess.spawn({
+    // `inetd`: the program's stdin and stdout are the one socket of the control channel (fd 7), as `inetd` gives them; a pair of pipes is not a socket.
+    argv: ['/bin/sh', '-c', `echo "$$" > "$1.tmp" && mv "$1.tmp" "$1" && shift && exec "$@"${options.inetd ? ' <&7 >&7 7>&-' : ''}`, 'sh', options.pidFile, ...argv],
+    cwd: options.cwd, env: options.env, graceMs, stdio: options.stdio ?? QUIET,
+  })
+  let over = false
+  const exited = handle.done.then(() => undefined, () => undefined).then(() => { over = true })
+  let pid: number | undefined
+  return {
+    handle, exited,
+    pid() {
+      if (pid === undefined) {
+        try { pid = Number(readFileSync(options.pidFile, 'utf8')) || undefined } catch { /* not written yet */ }
+      }
+      return pid
+    },
+    running: () => !over,
+    async stop() {
+      if (over) return
+      handle.terminate()
+      await handle.waitForExit(AbortSignal.timeout(graceMs + 3000)).catch(() => false)
+    },
+  }
+}
+
 export interface Display {
   /** For example `:101`. */
   display: string
@@ -70,7 +113,7 @@ const owns = (number: number, pid: number) => {
 }
 
 /** Start an Xvfb on the first free display number from a random start; one that loses a race for a number exits, and the next number is tried. */
-export async function startXvfb(): Promise<Display> {
+export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display> {
   refuseBrowser()
   const xvfb = findXvfb()
   if (!xvfb) throw new Error(XVFB_MISSING)
@@ -83,21 +126,19 @@ export async function startXvfb(): Promise<Display> {
       const number = first + i
       if (existsSync(socketOf(number)) || existsSync(`/tmp/.X${number}-lock`)) continue
       writeFileSync(auth, xauthority(String(number), cookie), { mode: 0o600 })
-      const child = spawn(xvfb, [`:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { stdio: 'ignore' })
-      let exited = child.exitCode !== null || child.signalCode !== null
-      const exit = new Promise<void>((resolve) => child.once('exit', () => { exited = true; resolve() }))
-      child.once('error', () => { exited = true })
-      for (let waited = 0; !exited && !owns(number, child.pid!) && waited < 10_000; waited += 25) await sleep(25)
-      if (!exited && owns(number, child.pid!)) {
+      const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { cwd: dir, pidFile: join(dir, `xvfb-${number}.pid`) })
+      const ours = () => { const pid = child.pid(); return pid !== undefined && owns(number, pid) }
+      for (let waited = 0; child.running() && !ours() && waited < 10_000; waited += 25) await sleep(25)
+      if (child.running() && ours()) {
         return {
-          display: `:${number}`, pid: child.pid!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
+          display: `:${number}`, pid: child.pid()!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
           async stop() {
-            await stopProcess(child, exit)
+            await child.stop()
             rmSync(dir, { recursive: true, force: true })
           },
         }
       }
-      await stopProcess(child, exit)
+      await child.stop()
     }
     throw new Error('no free display number for Xvfb')
   } catch (error) {
@@ -106,17 +147,9 @@ export async function startXvfb(): Promise<Display> {
   }
 }
 
-async function stopProcess(child: ChildProcess, exit: Promise<void>): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return
-  child.kill('SIGTERM')
-  const force = setTimeout(() => child.kill('SIGKILL'), 3000)
-  await exit
-  clearTimeout(force)
-}
-
 /** What a browser runs on: the operator's own `DISPLAY` when one is set, else a private Xvfb. */
-export async function acquireDisplay(): Promise<Display> {
+export async function acquireDisplay(subprocess: SubprocessRuntime): Promise<Display> {
   const own = process.env.DISPLAY
   if (own) return { display: own, pid: 0, env: { DISPLAY: own }, stop: async () => {} }
-  return startXvfb()
+  return startXvfb(subprocess)
 }

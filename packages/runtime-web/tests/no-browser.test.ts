@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { chromeMajor } from '../src/chrome.ts'
+import { realSubprocess } from '../../test-support/process.ts'
 import { launch, webDefaults } from '../src/chatgpt.ts'
 import { acquireDisplay, startXvfb } from '../src/display.ts'
 import { startRemoteLogin } from '../src/remote-login.ts'
@@ -42,8 +43,8 @@ after(() => {
 })
 
 test('Xvfb is not started', { timeout: 10_000 }, async () => {
-  await assert.rejects(startXvfb(), REFUSED)
-  await assert.rejects(acquireDisplay(), REFUSED)
+  await assert.rejects(startXvfb(realSubprocess()), REFUSED)
+  await assert.rejects(acquireDisplay(realSubprocess()), REFUSED)
   assert.equal(existsSync(ran), false)
 })
 
@@ -56,7 +57,7 @@ test('Chrome is not started, not even to ask its version', { timeout: 10_000 }, 
 })
 
 test('a remote login starts nothing', { timeout: 10_000 }, async () => {
-  await assert.rejects(startRemoteLogin(webDefaults(join(root, 'profile'))), REFUSED)
+  await assert.rejects(startRemoteLogin(realSubprocess(), webDefaults(join(root, 'profile'))), REFUSED)
   assert.equal(existsSync(ran), false)
 })
 

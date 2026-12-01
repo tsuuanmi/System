@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { FakeChatGpt, type FakeOptions } from '../../web-driver/tests/fake-chatgpt.ts'
 import { CHROME, skipHeaded, useSharedDisplay } from '../../test-support/headed.ts'
+import { realSubprocess } from '../../test-support/process.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { CONVERSATION_KIND, TASK_KIND, conversationSchema, taskSchema, type WorkerRequest } from '@system/work'
 import { webDefaults, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
@@ -38,7 +39,7 @@ function account(fake: FakeChatGpt, extra: Partial<WebConfig> = {}) {
   const web: WebConfig = { ...webDefaults(dir), url: `${fake.origin}/`, executablePath: CHROME, timeouts: { load: 10, answer: 20, stable: 0.5 }, ...extra }
   const notices: string[] = []
   const health = new AccountHealth(dir, 'web/chatgpt/second', { log: (line) => notices.push(line) })
-  const acc: WebAccount = { ref: 'web/chatgpt/second', capabilities: ['research'], command: CHROME, version: async () => 'fake', web, health }
+  const acc: WebAccount = { ref: 'web/chatgpt/second', capabilities: ['research'], command: CHROME, version: async () => 'fake', web, health, subprocess: realSubprocess() }
   return { web, health, notices, acc, dir }
 }
 const attempt = async (acc: WebAccount, launcher?: Parameters<typeof webWorker>[3]) => {
@@ -99,7 +100,7 @@ test('recheck passes on a signed-in site, sends nothing and returns a quarantine
   const { acc, health, web, notices, dir } = account(fake)
   health.failure({ failedStage: 'auth', reason: 'chatgpt-web: signed out', reachedSite: true })
   assert.equal(health.record.state, 'needs-sign-in')
-  const report = await recheck(web, health)
+  const report = await recheck(realSubprocess(), web, health)
   assert.deepEqual({ ready: report.ready, state: report.state }, { ready: true, state: 'ready' })
   assert.equal(fake.sent.length, 0)
   assert.equal((await saved(dir, health)).state, 'ready')
@@ -112,7 +113,7 @@ test('recheck fails on a sign-in wall or a challenge, and the Account stays in q
     const fake = await site(options)
     const { health, web } = account(fake)
     health.failure({ failedStage: 'auth', reason: state === 'challenged' ? 'challenge' : 'signed out', reachedSite: true })
-    const report = await recheck(web, health)
+    const report = await recheck(realSubprocess(), web, health)
     assert.equal(report.ready, false)
     assert.equal(health.record.state, state)
     assert.match(report.detail, state === 'challenged' ? /challenge/ : /signed out|sign-in/)
@@ -124,7 +125,7 @@ test('recheck of a profile a running Chrome holds is refused and leaves the stat
   const { health, web } = account(await site())
   health.failure({ failedStage: 'auth', reason: 'signed out', reachedSite: true })
   const before = { ...health.record }
-  const report = await recheck(web, health, { launcher: async () => { throw new Error('the profile is held by a running Chrome (pid 1); not launching on it') } })
+  const report = await recheck(realSubprocess(), web, health, { launcher: async () => { throw new Error('the profile is held by a running Chrome (pid 1); not launching on it') } })
   assert.equal(report.ready, false)
   assert.match(report.detail, /held by a running Chrome/)
   assert.deepEqual(health.record, before)

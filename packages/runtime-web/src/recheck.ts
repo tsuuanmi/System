@@ -4,6 +4,7 @@
  * the temporary chat. Nothing is typed and nothing is sent. The Account moves to `ready` only when they pass; it is the only way
  * out of `needs-sign-in` and `challenged`. What fails because of the Host (Chrome did not start, the profile is held) changes nothing.
  */
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext } from 'patchright-core'
 import { ProviderError } from '@system/web-driver'
 import { chatGptDriver, launch, singleTab, type WebConfig } from './chatgpt.ts'
@@ -22,9 +23,9 @@ interface RecheckOptions {
   launcher?: typeof launch
 }
 
-export async function recheck(web: WebConfig, health: AccountHealth, options: RecheckOptions = {}): Promise<RecheckReport> {
+export async function recheck(subprocess: SubprocessRuntime, web: WebConfig, health: AccountHealth, options: RecheckOptions = {}): Promise<RecheckReport> {
   const report = (ready: boolean, detail: string): RecheckReport => ({ ready, state: health.record.state, detail })
-  const display = await startXvfb()
+  const display = await startXvfb(subprocess)
   let context: BrowserContext | undefined
   let reachedSite = false
   try {

@@ -5,6 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import type { Duplex } from 'node:stream'
 import { recordingPid, type Spawner } from '@system/runtime-cli/contract'
 
 /** How long a test's process may still be read after it exits: far over the default, so a loaded machine never closes the pipes before the output is read. */
@@ -52,13 +53,13 @@ export function nodeSubprocess() {
   const state = { refuse: false }
   const runtime = {
     resolveExecutable: async (command: string) => command,
-    spawn(spec: { argv: readonly string[]; cwd: string; env?: NodeJS.ProcessEnv; graceMs: number; signal?: AbortSignal; stdio: { stdin: string; stdout: unknown; stderr: unknown } }) {
+    spawn(spec: { argv: readonly string[]; cwd: string; env?: NodeJS.ProcessEnv; graceMs: number; signal?: AbortSignal; stdio: { stdin: string; stdout: unknown; stderr: unknown; control?: string } }) {
       if (state.refuse) throw new Error('this stand-in refuses to spawn')
       spawned.push({ argv: spec.argv, cwd: spec.cwd, stdio: spec.stdio })
       const piped = (mode: unknown) => mode === 'pipe'
       const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
         cwd: spec.cwd, env: spec.env, detached: true,
-        stdio: [spec.stdio.stdin === 'pipe' ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        stdio: [spec.stdio.stdin === 'pipe' ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(spec.stdio.control === 'pipe' ? ['ignore', 'ignore', 'ignore', 'ignore', 'pipe'] as const : [])],
       })
       const texts = { stdout: '', stderr: '' }
       for (const name of ['stdout', 'stderr'] as const) {
@@ -79,7 +80,7 @@ export function nodeSubprocess() {
         stdin: spec.stdio.stdin === 'pipe' ? child.stdin! : undefined,
         stdout: piped(spec.stdio.stdout) ? child.stdout! : undefined,
         stderr: piped(spec.stdio.stderr) ? child.stderr! : undefined,
-        control: undefined,
+        control: spec.stdio.control === 'pipe' ? ((child.stdio as unknown[])[7] as Duplex) : undefined,
         collected: { stdout: { readFrom: () => ({ text: texts.stdout, nextOffset: texts.stdout.length, lossy: false }) }, stderr: { readFrom: () => ({ text: texts.stderr, nextOffset: texts.stderr.length, lossy: false }) } },
         done, terminate,
         waitForExit: async () => { await done.catch(() => undefined); return true },
@@ -88,3 +89,6 @@ export function nodeSubprocess() {
   }
   return Object.defineProperty(Object.assign(runtime, { spawned, state }), 'terminated', { get: () => terminated })  as typeof runtime & { spawned: typeof spawned; state: typeof state; readonly terminated: number }
 }
+
+/** `nodeSubprocess()` for code that takes a `SubprocessRuntime` (this directory cannot name the type: it has no dependency on the package). */
+export const realSubprocess = (): never => nodeSubprocess() as never
