@@ -34,3 +34,5 @@ Test hooks, read from the environment:
 | `SYSTEM_FAKE_VERDICT=<verdict>` | every verdict (`pass`, `fail`, `inconclusive`, `error`) |
 
 Source: [src/index.ts](src/index.ts).
+
+It stays in the `dependencies` of `@system/bundle` (rm-2 tried a devDependency): a DSH profile resolves a plugin only from its bundle's dependencies, so a test profile could not mount it otherwise. The row is off unless a test's patch inserts it.

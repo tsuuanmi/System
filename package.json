@@ -21,7 +21,6 @@
     "@deepseek-ai/dsh": "0.2.2-rc.5",
     "@system/runtime-cli": "workspace:*",
     "@system/artifacts": "workspace:*",
-    "@system/fake-workers": "workspace:*",
     "@system/work": "workspace:*",
     "@types/node": "24.19.2",
     "eslint": "10.14.0",
