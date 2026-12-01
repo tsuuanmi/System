@@ -13,7 +13,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   worktrees and exact capture of a worktree; no Cordis entry.
 - [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
-- [fakes](fakes/README.md) — `@system/fakes`, a scripted Worker and verifier,
+- [fake-workers](fake-workers/README.md) — `@system/fake-workers`, a scripted Worker and verifier,
   test-only and not in the shipped bundle.
 - [test-support](test-support/README.md) — `@system/test-support`, the
   helpers and stand-ins shared by the tests; never shipped.

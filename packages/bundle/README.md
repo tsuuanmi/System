@@ -25,7 +25,7 @@ agent loop, model adapter, sandbox, web server or telemetry row is mounted
 | `system-doctor` | `@system/doctor` | `doctor` | yes | what `system doctor` reads: the rows of this composition from the Loader, the storage probe, the store walk (`--store`) and the profile check |
 | `system-app` | `@system/app` | — | yes | the CLI |
 
-The test-only `fakes` plugin (`@system/fakes`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).
+The test-only `fakes` plugin (`@system/fake-workers`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).
 
 Each row is mounted because a System contract needs it; adding a row adds a
 line here and to `EXPECTED_ROWS` in the [smoke test](../app/smoke/smoke.test.ts).

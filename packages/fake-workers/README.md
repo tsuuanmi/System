@@ -1,4 +1,4 @@
-# @system/fakes
+# @system/fake-workers
 
 The `fakes` row: a scripted Worker (`fake-worker`) and verifier
 (`fake-verifier`) for offline tests. It is **not in** the
@@ -7,7 +7,7 @@ The `fakes` row: a scripted Worker (`fake-worker`) and verifier
 ```yaml
 - insert:
     - id: fakes
-      name: '@system/fakes'
+      name: '@system/fake-workers'
       config:
         workers: [repo.write, develop.implement, research, web.search, tier.standard]
         verifiers: [code.required-checks, research.citation-check]

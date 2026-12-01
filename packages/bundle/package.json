@@ -27,7 +27,6 @@
     "@system/doctor": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/effects": "workspace:*",
-    "@system/fakes": "workspace:*",
     "@system/verifiers": "workspace:*",
     "@system/runtime-web": "workspace:*",
     "@system/work": "workspace:*"

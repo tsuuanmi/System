@@ -1,5 +1,5 @@
 {
-  "name": "@system/fakes",
+  "name": "@system/fake-workers",
   "version": "0.0.0",
   "private": true,
   "description": "A scripted Worker and verifier for offline tests; disabled in the System bundle",

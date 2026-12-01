@@ -23,7 +23,8 @@ parallelism. One `unit` check runs every package's tests for a change to any of 
 1. **Unit by package, in one process.** The `unit` check runs `tools/unit-affected.ts`. It selects the packages whose
    files, or whose `@system/*` dependencies (transitively), changed between `$SYSTEM_CHECK_BASE` and HEAD. It selects
    every package when the base is unset or a root file changed (`package.json`, `pnpm-lock.yaml`, `tsconfig.json`,
-   `packages/test-support/**`, `packages/fakes/**`, `.system/**`; Markdown excepted). It runs their tests in one
+   `packages/test-support/**`, `packages/fake-workers/**`, `.system/**`; Markdown excepted; `packages/fakes/**`
+   until rm-2 renamed it). It runs their tests in one
    `node --test`, with the import, env and exclusions of the `test` script. It first ran as 12 generated
    `unit-<package>` checks (ckt-9); those ran one after another, so a change to `packages/work` took 227 s on
    2026-11-29 where the one `unit` check took 82 s, and they were replaced.

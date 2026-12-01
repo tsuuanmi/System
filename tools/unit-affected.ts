@@ -1,7 +1,7 @@
 /**
  * Item ckt-11 (ADR-0021 decision 1): runs the unit tests of the packages a change affects, in one `node --test`. A package is affected when a file under it
  * changed between the base and HEAD, or a `@system/*` package it depends on (transitively) is; every package is when the base is unset or unknown, or a root
- * file changed (package.json, pnpm-lock.yaml, tsconfig.json, packages/test-support, packages/fakes, .system; Markdown excepted).
+ * file changed (package.json, pnpm-lock.yaml, tsconfig.json, packages/test-support, packages/fake-workers, .system; Markdown excepted).
  * The import, the env and the exclusions are those of the `test` script of package.json. tools/hooks/pre-push uses it against `origin/dev`.
  * Usage (from the repository root): node tools/unit-affected.ts [--base <ref>] [--head <ref>] [--list]   (base defaults to $SYSTEM_CHECK_BASE; --list only prints the packages)
  */
@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { matchesGlob } from 'node:path'
 
-const ROOT = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'packages/test-support/**', 'packages/fakes/**', '.system/**', '!**/*.md']
+const ROOT = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'packages/test-support/**', 'packages/fake-workers/**', '.system/**', '!**/*.md']
 
 type Manifest = { name: string; dir: string; deps: string[] }
 

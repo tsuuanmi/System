@@ -92,7 +92,7 @@ test('init is repeatable and keeps the operator patch', () => {
 })
 
 test('the shipped patch has no fakes row', () => {
-  assert.doesNotMatch(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), /id: fakes|@system\/fakes/)
+  assert.doesNotMatch(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), /id: fakes|@system\/fake-workers/)
   assert.doesNotMatch(system('--dump-config').stdout, /id: fakes/)
 })
 
