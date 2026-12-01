@@ -9,6 +9,7 @@
  *  - read-only, from under the passwd home or `/tmp`: each PATH entry itself, plus what its own files need (`needsOf`: the directory of the real path of a link that
  *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory), and the Runtime's
  *    binary by its real path's directory and no wider; never a PATH entry's parent as such;
+ *  - read-only, the cache of the base's built `node_modules` that the attempt's worktree links (dependencies.ts);
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
  * The network is kept.
@@ -160,7 +161,7 @@ export function attemptPolicy(ws: Workspace, input: { state: string; command: st
   const entries = (input.env.PATH ?? '').split(delimiter).filter(isAbsolute).filter((d) => hidden(home, d) && existsSync(d))
   const command = isAbsolute(input.command) && hidden(home, input.command) && existsSync(input.command) ? [realpathOrSelf(input.command)] : []
   const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname)])]
-  const readOnly = all.filter((d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()))
+  const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter((d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()))
   // Links anywhere in the attempt home to an Account's state (Antigravity's `.gemini/antigravity-cli/...`): bound where they lie, read-write, as the login refreshes in place.
   const readWrite = [...new Set(linksUnder(ws.home).map(realpathOrSelf).filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)))]
   const dir = host.gitCommonDir(ws.work)

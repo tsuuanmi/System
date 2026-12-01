@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifacts, Envelope } from '@system/artifacts/contract'
+import { linkDependencies, type Dependencies } from './dependencies.ts'
 import { addWorktree, captureTree, git, removeWorktree } from '@system/git'
 import type { Conversation, GitTreeContent, Task, WorkerRequest } from '@system/work'
 import { CONVERSATION_KIND, GIT_TREE_KIND, TASK_KIND, writesRepository, pin } from '@system/work/contract'
@@ -30,6 +31,8 @@ export interface Workspace {
   inputs: string
   outputs: string
   work: string
+  /** The cached tree whose `node_modules` the worktree links (read-only for the Sandbox), when the Attempt got them. */
+  dependencies?: string
   base?: GitTreeContent
   instructions?: string
   /** The Item the Task names, if any. */
@@ -53,7 +56,7 @@ function envelopeOf(artifacts: Artifacts, id: string): Envelope {
 }
 
 /** Lay out the attempt directory and materialize its inputs. */
-export async function prepare(artifacts: Artifacts, request: WorkerRequest, root: string): Promise<Workspace> {
+export async function prepare(artifacts: Artifacts, request: WorkerRequest, root: string, dependencies?: Dependencies): Promise<Workspace> {
   rmSync(root, { recursive: true, force: true })
   const ws: Workspace = { root, home: join(root, 'home'), inputs: join(root, 'in'), outputs: join(root, 'out'), work: join(root, 'work'), listed: [], context: [] }
   for (const dir of [ws.home, ws.inputs, ws.outputs]) mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -90,6 +93,7 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   }
   if (ws.base) {
     await addWorktree(ws.base.repository, ws.work, ws.base.commit)
+    if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies)
     if (carried && names[0] === 'base') {
       const entry = ws.listed.find((i) => i.name === carried!.name)!
       entry.where = await carryOver(ws.work, carried.commit)

@@ -196,6 +196,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
   const secrets = [await account.token?.()]
   const run = () => runAttempt({
     secrets,
+    ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
     artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
     timeoutMinutes: account.attemptTimeoutMinutes, cancelReason: 'cancelled; the agent was stopped',
     log: () => stdout(),
