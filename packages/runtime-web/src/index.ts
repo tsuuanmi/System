@@ -187,7 +187,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...RUNTIME_ABILITIES.web, ...offered])]
-    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, offered, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, health, healthSettings }, artifacts, attempts)
+    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, health, healthSettings }, artifacts, attempts)
     // ADR-0018 decision 2: sign-in and recheck are the Worker's own, found by its ref.
     worker.signIn = (request: SignInStep) => request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
     worker.recheck = () => recheckOf(entry.ref)

@@ -83,3 +83,11 @@ test('a web account offers the three tiers when the map binds Power', () => {
   const { 'model.power': _, ...elements } = map.elements
   assert.deepEqual(offeredTiers({ ...map, elements }), [])
 })
+
+test('a registered web Worker reports the one list it is matched against, its Runtime abilities included (2026-12-01: `system workers` showed no web.search)', async () => {
+  const { webWorker } = await import('../src/chatgpt.ts')
+  const capabilities = ['web.search', 'web.browse', 'research.lane-b', 'tier.standard']
+  const port = webWorker({ ref: 'web/chatgpt/second', capabilities, command: 'chrome', maxConcurrentAttempts: 1 } as never, {} as never, '/nonexistent')
+  const status = await port.status!()
+  assert.deepEqual(status.capabilities, port.capabilities)
+})
