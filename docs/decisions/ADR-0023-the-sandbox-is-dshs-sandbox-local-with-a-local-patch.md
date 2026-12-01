@@ -49,4 +49,8 @@ and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 i
 
 - A DSH release can change the patched file; the patch fails to apply and the bump stops until it is re-applied.
 - Only a machine whose runner can hide paths runs CLI Workers with the option on.
-- Verifier checks use the same policy builder (Item sbx-6).
+- `code.required-checks`, a Worker's code, runs in the Sandbox with the same policy builder (Item sbx-6).
+- **Exception (Item sbx-7): `release.install-check` runs outside the Sandbox.** Its commands are the released code the
+  Operator approved, run against the Install; the Sandbox hides `~/.system/current`, the releases and the Host's socket
+  under `$DSH_HOME/system`, so every afterInstall check failed ("no release is current") and the update switched back.
+  A check that must see the Install and the Host cannot also be denied them.

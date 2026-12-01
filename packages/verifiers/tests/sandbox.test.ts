@@ -1,10 +1,11 @@
 /**
- * The checks of `code.required-checks` and `release.install-check` run in DSH's Sandbox (Item sbx-6): the check's worktree and scratch home are
+ * The checks of `code.required-checks` run in DSH's Sandbox (Item sbx-6); those of `release.install-check` do not (Item sbx-7): the check's worktree and scratch home are
  * writable, the passwd home and `$DSH_HOME/system` are hidden, the network is kept. Real bubblewrap, a real git repository, a real process.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -92,17 +93,37 @@ test('a Sandbox that is not mounted, or enforces less than full, is an error of 
   assert.match(partial.reason, /partial/)
 })
 
-test('an afterInstall check that reads the Host state fails in the Sandbox', { skip }, async () => {
-  const bin = mkdtempSync(join(root, 'bin-'))
-  writeFileSync(join(bin, 'system'), '#!/bin/sh\necho pong\n')
-  chmodSync(join(bin, 'system'), 0o755)
-  const artifacts = store()
-  const yaml = `checks:\n  - name: noop\n    run: "true"\nafterInstall:\n  - name: pings\n    run: test "$(system ping)" = pong\n  - name: reads-state\n    run: cat ${join(state, 'credentials', 'TOKEN')}\n`
-  const { task, treeId } = await taskOn(artifacts, repo(yaml))
-  const verifier = installCheck(artifacts, processSpawner, bin, Date.now, () => localSandbox())
-  const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-i`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
-  assert.equal(result.verdict, 'fail', result.reason)
-  assert.match(result.reason, /reads-state/)
-  assert.doesNotMatch(result.reason, /pings/)
+test('an afterInstall check runs outside the Sandbox: it reads the install\'s current link and asks a Host on a socket under $DSH_HOME (Item sbx-7)', { skip }, async () => {
+  const install = mkdtempSync(join(root, 'install-'))
+  mkdirSync(join(install, 'releases', 'r1'), { recursive: true })
+  symlinkSync(join(install, 'releases', 'r1'), join(install, 'current'))
+  const was7 = process.env.SYSTEM_INSTALL
+  process.env.SYSTEM_INSTALL = install
+  // A short $DSH_HOME: a socket path is limited to about 100 bytes.
+  const dsh = mkdtempSync('/tmp/sbx7-')
+  const wasDsh = process.env.DSH_HOME
+  process.env.DSH_HOME = dsh
+  mkdirSync(join(dsh, 'system', 'credentials'), { recursive: true })
+  writeFileSync(join(dsh, 'system', 'credentials', 'TOKEN'), 'ghp_secret')
+  const sock = join(dsh, 'system', 'host.sock')
+  const server = createServer((c) => c.end('pong\n'))
+  await new Promise<void>((resolve) => server.listen(sock, resolve))
+  try {
+    const bin = mkdtempSync(join(root, 'bin-'))
+    writeFileSync(join(bin, 'system'), `#!/bin/sh\nreadlink "$SYSTEM_INSTALL/current" >/dev/null || { echo "system: no release is current under $SYSTEM_INSTALL/current" >&2; exit 1; }\nexec node -e 'require("net").connect(process.argv[1]).on("data", (d) => { process.stdout.write(d); process.exit(0) }).on("error", () => process.exit(2))' "$DSH_HOME/system/host.sock"\n`)
+    chmodSync(join(bin, 'system'), 0o755)
+    const artifacts = store()
+    const yaml = `checks:\n  - name: noop\n    run: "true"\nafterInstall:\n  - name: pings\n    run: test "$(system ping)" = pong\n  - name: reads-state\n    run: cat ${join(dsh, 'system', 'credentials', 'TOKEN')}\n`
+    const { task, treeId } = await taskOn(artifacts, repo(yaml))
+    const verifier = installCheck(artifacts, processSpawner, bin)
+    const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
+    const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-i`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+    assert.equal(result.verdict, 'pass', result.reason)
+  } finally {
+    server.close()
+    process.env.DSH_HOME = wasDsh
+    rmSync(dsh, { recursive: true, force: true })
+    if (was7 === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = was7
+  }
 })
