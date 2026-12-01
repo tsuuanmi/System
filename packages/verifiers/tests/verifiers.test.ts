@@ -129,11 +129,16 @@ test('an unknown criteria name refuses admission, naming the known ones: a typo 
   await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
 })
 
-test('a change given as the input is refused: the checks are read from a base the Worker did not write', async () => {
+test('a change given as the input pins the checks from its parent commit, not from its own tree; a tree with no parent is refused', async () => {
   const artifacts = store()
   const verifier = requiredChecks(artifacts, processSpawner)
-  const { treeId } = await taskOn(artifacts, repo(CHECKS))
-  await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: treeId, operatorId: 't' }), /a task with a base commit/)
+  const repository = repo(CHECKS)
+  const { tree, treeId } = await taskOn(artifacts, repository)
+  await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: treeId, operatorId: 't' }), /no parent commit/)
+  // The change rewrites the checks file to nothing; the criteria still come from the base it was made on.
+  const subject = await change(artifacts, repository, tree.commit, { '.system/checks.yaml': 'checks:\n  - name: weak\n    run: "true"\n' })
+  const pinned = artifacts.get(await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: subject, operatorId: 't' }))
+  assert.deepEqual(pinned.state === 'stored' && (pinned.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name), ['value-is-good', 'prints'])
 })
 
 test('checks run on the exact subject commit: a good change passes with one evidence Artifact per check', async () => {

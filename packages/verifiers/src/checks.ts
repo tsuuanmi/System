@@ -21,7 +21,7 @@ import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { checkSelected, verifierRerunReason, TASK_KIND, type VerifierPort } from '@system/work/contract'
+import { checkSelected, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { failureLine, interrupted, nodeBin } from './reasons.ts'
@@ -295,10 +295,23 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       if (!input) throw new Error('the Work has no input task naming a repository')
       // The checks come from a base the Worker did not write, never from the change itself.
       const read = artifacts.get(input)
-      if (read.state !== 'stored' || read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
-      const task = read.envelope.content as Task
-      if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
-      const base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
+      if (read.state !== 'stored') throw new Error(`${input} is not a stored Artifact`)
+      let baseId: string
+      let base: GitTreeContent
+      if (read.envelope.kind === GIT_TREE_KIND.kind) {
+        // land-1: a change that already exists has no Task; its checks come from its parent commit, the base it was made on.
+        const change = read.envelope.content as GitTreeContent
+        if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
+        const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
+        base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
+        baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
+      } else {
+        if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
+        const task = read.envelope.content as Task
+        if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
+        baseId = task.base
+        base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
+      }
       let text: string
       try {
         text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
@@ -308,7 +321,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const parsed = parseChecksFile(text)
       if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
       const content: Checks = { name, source: { repository: base.repository, commit: base.commit, path: CHECKS_FILE }, checks: parsed.checks }
-      return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [task.base], classification: 'operator-shared', producer })).id
+      return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
     },
     async verify(request): Promise<VerifyResult> {
       const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause']): VerifyResult => ({ ...(cause ? { cause } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })

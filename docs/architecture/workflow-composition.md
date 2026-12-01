@@ -81,7 +81,7 @@ on the using step means all its steps; `requires` names joined steps by their
 full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accept step, a `.` in a step ID, more than 32
 steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
-`develop.yaml`, `maintain.yaml` and `merge.yaml` share one tail this way:
+`develop.yaml`, `maintain.yaml`, `merge.yaml` and `land.yaml` (no Worker step) share one tail this way:
 [`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
 (`ship.checks`, `ship.publish`) with `with: { event: ... }`; each keeps its own accept.
 The CLI sends the used files it finds beside the using file; the Host reads the rest

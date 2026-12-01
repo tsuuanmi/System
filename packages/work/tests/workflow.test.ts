@@ -71,7 +71,7 @@ test('plan.yaml compiles to one read-only Worker step writing items', () => {
 
 test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
   const dir = join(repo, 'packages', 'workflows')
-  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'package.json', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'land.yaml', 'maintain.yaml', 'merge.yaml', 'package.json', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
