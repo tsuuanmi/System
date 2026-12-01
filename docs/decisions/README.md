@@ -84,4 +84,9 @@ acceptance does not imply its code exists.
   pre-push hook runs only the unit tests of the packages affected since origin/dev; a Batch has a Batch branch m/<name>
   whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration
   Work merges it into dev with the full tier.
+- [ADR-0022 — `@system/app` splits into purpose-named
+  packages](ADR-0022-system-app-splits-into-purpose-named-packages.md) — proposed — `@system/app` splits into
+  purpose-named packages after DSH's layout (a seam apart from its backends, a thin client apart from the server, data
+  apart from code): workflows, bootstrap, doctor, host-process, cli, mcp-server, install and schedule; `app` keeps the
+  startup row `system-app` and `bin/system`; no CLI contribution registry.
 <!-- docs:end index:decision -->
