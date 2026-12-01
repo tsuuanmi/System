@@ -54,6 +54,14 @@ test('the layer hides the passwd home and the Host state, binds the attempt and 
   assert.ok(argv.includes('--die-with-parent') && argv.includes('--unshare-pid'))
 })
 
+test('the layer points the pnpm store inside the attempt, so `pnpm install` writes only there (the hidden home is a tmpfs on another device)', () => {
+  const argv = sandboxArgv(['x'], ws, plan)
+  const i = argv.indexOf('--setenv')
+  const envs = argv.flatMap((a, j) => (a === '--setenv' ? [[argv[j + 1], argv[j + 2]]] : []))
+  assert.ok(i >= 0 && i < argv.indexOf('--'))
+  assert.deepEqual(envs.find(([k]) => k === 'npm_config_store_dir'), ['npm_config_store_dir', `${ws.root}/.pnpm-store`])
+})
+
 test('the repository\'s git data is writable for a commit, but its config and hooks are bound read-only over it', () => {
   const m = mounts(sandboxArgv(['x'], ws, plan))
   const at = (...mount: string[]) => m.findIndex((x) => x.join(' ') === mount.join(' '))

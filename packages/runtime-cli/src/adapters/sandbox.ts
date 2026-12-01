@@ -10,6 +10,7 @@
  *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory), and the Runtime's
  *    binary by its real path's directory and no wider; never a PATH entry's parent as such;
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
+ *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
  * The network is kept.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -89,6 +90,8 @@ export function sandboxArgv(argv: string[], ws: Workspace, plan: SandboxPlan): s
     ...(common ? [...bind('--bind', common.dir), ...bind('--ro-bind', join(common.dir, 'config')), ...(common.hooks ? bind('--ro-bind', join(common.dir, 'hooks')) : ['--ro-bind', '/dev/null', join(common.dir, 'hooks')])] : []),
     ...plan.readOnly.flatMap((path) => bind('--ro-bind', path)),
     ...plan.readWrite.flatMap((path) => bind('--bind', path)),
+    // pnpm puts its store on the project's device, and the hidden home is another one: keep it inside the attempt, the one place that is writable.
+    '--setenv', 'npm_config_store_dir', join(ws.root, '.pnpm-store'),
     '--chdir', ws.work, '--', ...argv,
   ]
 }
