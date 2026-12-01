@@ -175,7 +175,8 @@ _Avoid_: pause, block (a Blocked Item awaits other Items), wait (a Quota wait ne
 
 **Sub-workflow**:
 A Workflow used as one step of another Workflow; its steps are joined into
-the using Workflow's spec when the Work is admitted.
+the using Workflow's spec when the Work is admitted. The using step may pass
+scalar parameters (`with:`) that the Sub-workflow reads as `$with.<name>`.
 _Avoid_: child Work, nested run, subroutine
 
 **Approval**:
