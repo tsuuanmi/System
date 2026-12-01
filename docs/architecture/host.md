@@ -11,7 +11,7 @@ covers: [packages/host/src/*.ts, packages/work/src/host.ts, packages/work/src/ho
 **Status:** R2 implemented
 ([ADR-0007](../decisions/ADR-0007-one-long-lived-host.md) as amended, and
 PROP-0004, [retired](../governance/retired.md)): the Host in `packages/work` and `packages/host`, the thin CLI in
-`packages/app` (their READMEs say what each file holds). The old per-command mode, where every `system` command
+`packages/cli` (their READMEs say what each file holds). The old per-command mode, where every `system` command
 booted its own host and coordinated through files, is gone: the per-Work lock, its takeover mutex and the write fence
 are removed with their tests (the defects behind them are in ADR-0007). The accepted Work and effect semantics stay in
 [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md),
@@ -120,7 +120,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
 - **Following a Work.** `work.events` takes `{ workId, after }` and returns the
   events after that `seq` with the current status. The CLI polls it every
   second. Ctrl-C detaches the client, and the Work goes on.
-  - **Implemented (H4b-1):** the CLI is a thin client (`packages/app`:
+  - **Implemented (H4b-1):** the CLI is a thin client (`packages/cli`:
     `remote.ts` is the Host client over the socket, derived from the
     operation table (one `call(method, params)`; `system mcp` uses its call policy too), `client.ts` its entry, run by
     `bin/system` for every command but `init`, `host` and `doctor`, without

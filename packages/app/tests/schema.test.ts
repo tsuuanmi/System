@@ -6,9 +6,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { operations, type Services } from '../../host/src/operations.ts'
 import { tableOf } from '../../host/src/index.ts'
-import { buildProgram, type Run } from '../src/cli.ts'
+import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { tools } from '../src/mcp.ts'
-import { fakeHost } from './fake-host.ts'
+import { fakeHost } from '../../cli/tests/fake-host.ts'
 
 const table = tableOf(operations({} as Services))
 

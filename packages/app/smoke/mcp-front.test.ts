@@ -35,7 +35,7 @@ test('after the install moves to a second release and the Host restarts, status 
       const release = join(base, 'releases', `r${n}`)
       copyRelease(release)
       if (n > 1) {
-        const file = join(release, 'packages', 'app', 'lib', 'client.js')
+        const file = join(release, 'packages', 'cli', 'lib', 'client.js')
         const original = readFileSync(file, 'utf8')
         rmSync(file)
         writeFileSync(file, `${original}\n// r${n}\n`)

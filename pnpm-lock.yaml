@@ -215,36 +215,24 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/artifacts':
+      '@system/cli':
         specifier: workspace:*
-        version: link:../artifacts
-      '@system/bootstrap':
-        specifier: workspace:*
-        version: link:../bootstrap
+        version: link:../cli
       '@system/doctor':
         specifier: workspace:*
         version: link:../doctor
-      '@system/git':
-        specifier: workspace:*
-        version: link:../git
       '@system/host':
         specifier: workspace:*
         version: link:../host
       '@system/host-process':
         specifier: workspace:*
         version: link:../host-process
-      '@system/runtime-cli':
-        specifier: workspace:*
-        version: link:../runtime-cli
       '@system/work':
         specifier: workspace:*
         version: link:../work
       commander:
         specifier: 15.0.0
         version: 15.0.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
@@ -334,6 +322,33 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+
+  packages/cli:
+    dependencies:
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/bootstrap':
+        specifier: workspace:*
+        version: link:../bootstrap
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/runtime-cli':
+        specifier: workspace:*
+        version: link:../runtime-cli
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      commander:
+        specifier: 15.0.0
+        version: 15.0.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/doctor:
     dependencies:

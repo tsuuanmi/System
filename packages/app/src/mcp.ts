@@ -19,11 +19,11 @@ import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSche
 import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
-import { explain, operatorId } from './io.ts'
-import { isWorkflowName, readWorkflowFile, repeatable, rowsOf, withCommandId, type Row } from './remote.ts'
+import type { Code } from '@system/cli/client'
+import { explain, operatorId } from '@system/cli/io'
+import { isWorkflowName, readWorkflowFile, repeatable, rowsOf, withCommandId, type Row } from '@system/cli/remote'
 
-/** What a code root offers `system mcp`: its operation table builder. */
-export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
+export type { Code }
 
 /** The MCP tools of a code's table, for its shapes only (no handler runs here): one per row with `authority: 'caller'`. */
 export const toolsOf = ({ operations, tableOf }: Code) => Object.entries(tableOf(operations({} as Services))).filter(([, row]) => row.authority === 'caller').map(([name, row]) => ({

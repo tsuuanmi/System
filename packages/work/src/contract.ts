@@ -3,8 +3,10 @@
  * small helpers they share, the types of the registry's ports, and the services' place in `Context`.
  * It imports no plugin entry and opens no service.
  */
-// A side-effect import, so the emitted contract.d.ts keeps the module the augmentation below merges into.
-import '@deepseek-ai/cordis'
+// A type re-export, not a side-effect import: it is erased from the JavaScript, so loading the contract loads no DSH module (ADR-0022 decision 3: the thin client boots no DSH),
+// and the emitted contract.d.ts still imports the module the augmentation below merges into (consumers lose `Context.get` without it).
+import type { Context as DshContext } from '@deepseek-ai/cordis'
+export type { DshContext }
 // The service types come by the package's own name (its built entry), so this source and the built contract.d.ts name the same
 // declarations: the repository's one typecheck sees both, and two nominal classes (private members) are never the same type.
 import type { Capabilities, WorkService } from '@system/work'

@@ -7,13 +7,18 @@ import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Caller } from '@system/work'
-import { REFUSED, RpcError, VERSION, codeRoot, connectHello, type Client } from '@system/host'
+import { REFUSED, RpcError, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from '@system/host'
+import type { Services } from '@system/host/operations'
 import { operatorSocketPath, socketPath } from '@system/host/process'
-import { bootstrapMain } from '@system/bootstrap'
 import { buildProgram, type Run } from './cli.ts'
 import { confirmHuman, errorLine, explain, readSecret } from './io.ts'
-import type { Code } from './mcp.ts'
 import { hostClient } from './remote.ts'
+
+/** The operation table builder of another release's code, for a session that outlives an update (`system mcp`). */
+export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
+
+/** `system mcp`'s runner, given by `bin/system` (the MCP server is `@system/app`'s until Item split-6 moves it). */
+export type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
 const CONNECT_RETRY = 3000
@@ -60,7 +65,7 @@ function testMs(name: string): number | undefined {
 }
 
 /** Run one command against the Host of `home`; resolves the exit code. */
-export async function main(args: string[], home: string): Promise<number> {
+export async function main(args: string[], home: string, runMcp?: RunMcp): Promise<number> {
   const out = (text: string) => { process.stdout.write(text) }
   const err = (text: string) => { process.stderr.write(text) }
   const retry = testMs('SYSTEM_CONNECT_RETRY_MS') ?? CONNECT_RETRY
@@ -68,6 +73,8 @@ export async function main(args: string[], home: string): Promise<number> {
   const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> => connectHello(operator ? operatorSocketPath(home) : socketPath(home), { version: VERSION, caller: who, retry, ...(timeout === undefined ? {} : { timeout }), ...options })
   if (args[0] === 'bootstrap') {
     try {
+      // Loaded only here: the check reaches the verifiers, and through them modules of DSH that every other command does not need.
+      const { bootstrapMain } = await import('@system/bootstrap')
       return await bootstrapMain(args, out)
     } catch (error) {
       err(errorLine(error))
@@ -77,7 +84,7 @@ export async function main(args: string[], home: string): Promise<number> {
   if (args[0] === 'mcp') {
     // The code version of this client, so a log shows which release serves a session (Item mcp-2: the front swaps it).
     err(`system mcp: client code ${VERSION}\n`)
-    const { runMcp } = await import('./mcp.ts')
+    if (!runMcp) throw new Error('system mcp: no MCP server given to the client')
     return runMcp(args.slice(1), home, (who, onCode) => openCurrent(home, who, { onCode }))
   }
   let selected: Run | undefined
