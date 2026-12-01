@@ -135,3 +135,36 @@ test("today's count rolls over at the day boundary", () => {
   assert.equal(f.admission.attemptsToday().get('A'), undefined)
   assert.equal(f.route().selected?.ref, 'A', 'registration order again: the new day starts at zero')
 })
+
+/** psi-1: a fake pressure reader stands in for /proc/pressure/cpu. */
+function underPressure(percent: () => number | undefined, max?: number) {
+  const f = setup({ A: 10 })
+  const admission = new AccountAdmission({ clock: f.clock, retryMs: 1_000, pressure: percent, ...(max === undefined ? {} : { maxCpuPressure: max }) })
+  admission.attemptsToday()
+  const wakes: number[] = []
+  admission.onWake(() => wakes.push(f.clock.now()))
+  const route = () => admission.route(f.capabilities, { workId: 'w', stepId: 's', key: 'w/s' }, ['research'], undefined, () => true, f.readings)
+  return { ...f, admission, route, wakes }
+}
+
+test('at 45% cpu pressure a ready step is not dispatched and waits with the pressure as its reason; at 10% it is', () => {
+  let percent = 45
+  const f = underPressure(() => percent)
+  const waiting = f.route()
+  assert.equal(waiting.selected, undefined)
+  assert.deepEqual(waiting.cpuWait, { percent: 45 })
+  assert.equal(f.admission.waiting('w').length, 1)
+  percent = 10
+  f.advance(1_000)
+  assert.deepEqual(f.wakes.length, 1, 'the wait wakes the step at the retry interval')
+  const route = f.route()
+  assert.equal(route.selected?.ref, 'A')
+  assert.equal(route.cpuWait, undefined)
+})
+
+test('without a pressure reading the limit is off; the limit is configurable; the limit itself is allowed', () => {
+  assert.equal(underPressure(() => undefined).route().selected?.ref, 'A')
+  assert.equal(underPressure(() => 30).route().selected?.ref, 'A')
+  assert.equal(underPressure(() => 50, 60).route().selected?.ref, 'A')
+  assert.equal(underPressure(() => 61, 60).route().selected, undefined)
+})

@@ -21,6 +21,7 @@ import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { WorkError } from './errors.ts'
 import { Host } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
+import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
 import type { Caller } from './record.ts'
 import { claimSchema, workRecordSchema } from './record.ts'
@@ -58,6 +59,7 @@ export * from './later-pass.ts'
 export * from './summary.ts'
 export * from './trace.ts'
 export * from './outside.ts'
+export { readCpuPressure, describeCpuPressure, parseCpuPressure, DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 export * from './hold.ts'
 export * from './workflow.ts'
 /** The zod the Work schemas are built with, for the packages that validate the same shapes. */
@@ -78,8 +80,16 @@ export const workDomain = defineDomain({
 export interface Config {
   /** How long a running attempt may be quiet before the Host reports it stalled; default `DEFAULT_STALL_MINUTES` (10). */
   stallMinutes: number
+  /** Admission of attempts (psi-1). */
+  admission: {
+    /** The Host opens no new attempt while `/proc/pressure/cpu` "some avg60" is above this percent; default `DEFAULT_MAX_CPU_PRESSURE` (30). Off without that file. */
+    maxCpuPressure: number
+  }
 }
-export const Config: Schema<Config> = Schema.object({ stallMinutes: Schema.number().min(0).default(DEFAULT_STALL_MINUTES) })
+export const Config: Schema<Config> = Schema.object({
+  stallMinutes: Schema.number().min(0).default(DEFAULT_STALL_MINUTES),
+  admission: Schema.object({ maxCpuPressure: Schema.number().min(0).default(DEFAULT_MAX_CPU_PRESSURE) }).default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE }),
+})
 
 /** What the Host core is built over: the row's own table and specs. */
 export interface HostStorage {
@@ -98,7 +108,7 @@ export class WorkService {
   private readonly storage: HostStorage
   private readonly config: Config
 
-  constructor(capabilities: Capabilities, artifacts: Artifacts, storage: HostStorage, config: Config = { stallMinutes: DEFAULT_STALL_MINUTES }) {
+  constructor(capabilities: Capabilities, artifacts: Artifacts, storage: HostStorage, config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE } }) {
     this.capabilities = capabilities
     this.artifacts = artifacts
     this.storage = storage
@@ -106,8 +116,8 @@ export class WorkService {
   }
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */
-  startHost(home: string, options: { releaseHolds?: GateOptions['releaseHolds'] } = {}): Promise<Host> {
-    return Host.start({ home, capabilities: this.capabilities, ...this.storage, stallMinutes: this.config.stallMinutes, ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}) })
+  startHost(home: string, options: { releaseHolds?: GateOptions['releaseHolds']; cpuPressure?: PressureReader } = {}): Promise<Host> {
+    return Host.start({ home, capabilities: this.capabilities, ...this.storage, stallMinutes: this.config.stallMinutes, maxCpuPressure: this.config.admission.maxCpuPressure, ...(options.cpuPressure ? { cpuPressure: options.cpuPressure } : {}), ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}) })
   }
 
   /** The Work table's keys and records, read-only, for the operator's store walk (`system doctor --store`). */

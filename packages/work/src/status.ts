@@ -49,16 +49,17 @@ const progressText = (attempt: LiveAttempt | undefined): string => {
   return parts.join(', ') || 'no live progress'
 }
 
-/** The step the record shows waiting on quota (qw-1), with the text for it. */
-function quotaWait(record: WorkRecord): { step: string; text: string } | undefined {
+/** The step the record shows waiting on quota (qw-1) or CPU pressure (psi-1), with the text for it. */
+function stepWait(record: WorkRecord): { step: string; text: string } | undefined {
   if (record.state.status !== 'running') return undefined
   const found = Object.entries(record.state.steps).find(([, s]) => s.waiting)
-  return found ? { step: found[0], text: found[1].waiting!.resetsAt ? `quota wait until ${found[1].waiting!.resetsAt}` : 'quota wait, reset unknown' } : undefined
+  const w = found?.[1].waiting
+  return found && w ? { step: found[0], text: w.cause === 'cpu' ? (w.reason ?? 'cpu pressure') : w.resetsAt ? `quota wait until ${w.resetsAt}` : 'quota wait, reset unknown' } : undefined
 }
 
 function doing(record: WorkRecord, live: ((workId: string) => LiveAttempt[]) | undefined): string {
-  const quota = quotaWait(record)
-  if (quota) return `${record.id} step ${quota.step} since ${admittedAt(record)}; ${quota.text}`
+  const wait = stepWait(record)
+  if (wait) return `${record.id} step ${wait.step} since ${admittedAt(record)}; ${wait.text}`
   const waiting = live?.(record.id).find((a) => a.waiting)
   const { step, account } = waiting ? { step: waiting.stepId, account: waiting.worker } : whoHas(record)
   const idle = workStatus(record) === 'admitted, not running'
@@ -138,7 +139,7 @@ export function itemBlockedBy(
 function idleSince(active: WorkRecord[], claim: Claim | undefined, live: ((workId: string) => LiveAttempt[]) | undefined): string | undefined {
   if (!active.length) return claim?.at
   if (!live) return undefined
-  const idle = active.filter((r) => r.state.status !== 'held' && !quotaWait(r) && live(r.id).length === 0)
+  const idle = active.filter((r) => r.state.status !== 'held' && !stepWait(r) && live(r.id).length === 0)
   return idle.length === active.length ? idle.map((r) => r.events.at(-1)!.at).sort().at(-1) : undefined
 }
 

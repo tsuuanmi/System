@@ -22,6 +22,7 @@ attempt by the Host on start, once its process is confirmed gone; otherwise on
 `system work run`, see [Start, stop and recovery](host.md#start-stop-and-recovery));
 completed steps are never re-run. A step that waits for an Account's quota to reset is recorded `waiting`
 (once per wait, with the reset time when known) until its next dispatch; it is not a failure.
+A step held back by CPU pressure is recorded the same way: `cause: cpu`, `reason: cpu pressure <n>%`.
 `system work replay` folds the events again and
 compares the result with the stored state.
 

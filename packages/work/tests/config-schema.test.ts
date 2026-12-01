@@ -24,6 +24,8 @@ async function activate(id: string, config: unknown): Promise<unknown> {
 const wrong: { id: string; config: unknown; message: RegExp }[] = [
   { id: 'artifacts', config: 'oops', message: /expected object but got oops/ },
   { id: 'work', config: { stallMinutes: 'ten' }, message: /stallMinutes expected number but got ten/ },
+  { id: 'work', config: { admission: { maxCpuPressure: 'high' } }, message: /maxCpuPressure expected number but got high/ },
+  { id: 'work', config: { admission: { maxCpuPressure: -1 } }, message: /maxCpuPressure/ },
   { id: 'effects', config: { tokenRef: 7 }, message: /tokenRef expected string but got 7/ },
   { id: 'effects', config: { mergeInto: 'dev' }, message: /mergeInto/ },
   { id: 'verifiers', config: { maxConcurrentChecks: 'two' }, message: /maxConcurrentChecks expected number but got two/ },
@@ -46,7 +48,7 @@ test('the defaults of today are the schema defaults', () => {
   return import('../src/index.ts').then(async (work) => {
     const effects = await import('../../effects/src/index.ts')
     const verifiers = await import('../../verifiers/src/index.ts')
-    assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10 })
+    assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, admission: { maxCpuPressure: 30 } })
     assert.deepEqual(parse(effects.Config, undefined), { remote: 'origin', base: 'main', mergeInto: [], apiUrl: 'https://api.github.com', tokenRef: 'GITHUB_TOKEN' })
     assert.equal((parse(verifiers.Config, undefined) as { maxConcurrentChecks: number }).maxConcurrentChecks, 2)
   })

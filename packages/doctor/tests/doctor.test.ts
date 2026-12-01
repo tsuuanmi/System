@@ -32,6 +32,11 @@ test('every row mounted and storage answering is ok', async () => {
   assert.match(formatReport(report), /^system doctor: ok/)
 })
 
+test('the report says the CPU pressure, or that it is not available', async () => {
+  assert.match(formatReport(await runDoctor(host())), /\n  cpu pressure: not available\n/)
+  assert.match(formatReport(await runDoctor({ ...host(), cpuPressure: () => 'cpu pressure: 12%' })), /\n  cpu pressure: 12%\n/)
+})
+
 test('a disabled optional row is reported but does not fail', async () => {
   const report = await runDoctor(host(['credentials']))
   assert.equal(report.ok, true)

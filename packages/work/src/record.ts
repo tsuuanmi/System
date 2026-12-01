@@ -159,7 +159,9 @@ export const eventSchema = z.discriminatedUnion('type', [
   z.object({
     /** Item qw-1: the step waits for an Account's quota to reset (`resetsAt` when known). Ended by the step's next `dispatched`; not a failure. */
     type: z.literal('waiting'), seq: z.number().int(), at,
-    stepId: z.string(), cause: z.literal('quota'), resetsAt: z.string().optional(),
+    stepId: z.string(), cause: z.enum(['quota', 'cpu']), resetsAt: z.string().optional(),
+    /** Item psi-1: with `cause: 'cpu'`, `cpu pressure <n>%`. */
+    reason: z.string().optional(),
   }).strict(),
   z.object({
     type: z.literal('attempt-lost'), seq: z.number().int(), at,
@@ -240,7 +242,7 @@ const stepState = z.object({
   reopening: z.object({ automatic: z.literal(true).optional(), reason: z.string().optional(), failure: contentIdSchema.optional(), failedEffect: z.string().optional(), base: contentIdSchema.optional(), worker: z.string().optional(), previous: contentIdSchema.optional() }).strict().optional(),
   outside: z.custom<OutsideRun>((v) => typeof v === 'object').optional(),
   /** Derived by `fold`: the step waits on quota since the `waiting` event, until its next dispatch (qw-1). */
-  waiting: z.object({ cause: z.literal('quota'), resetsAt: z.string().optional(), since: z.string() }).strict().optional(),
+  waiting: z.object({ cause: z.enum(['quota', 'cpu']), resetsAt: z.string().optional(), reason: z.string().optional(), since: z.string() }).strict().optional(),
 }).strict()
 
 const effectState = z.object({
@@ -318,7 +320,7 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
         break
       }
       case 'waiting':
-        steps[event.stepId]!.waiting = { cause: event.cause, ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}), since: event.at }
+        steps[event.stepId]!.waiting = { cause: event.cause, ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}), ...(event.reason ? { reason: event.reason } : {}), since: event.at }
         break
       case 'observed': {
         const s = steps[event.stepId]!

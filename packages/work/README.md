@@ -33,6 +33,7 @@ Controller ([ADR-0002](../../docs/decisions/ADR-0002-work-primitive-configured-w
 - [src/outside.ts](src/outside.ts) — `outsideCause`: the one place where a recorded failure reason is classed as an Outside failure ([GLOSSARY](../../GLOSSARY.md)) with its cause (`quota`, `restart`, `conflict`, `load`, `slow-host`, `attach`, `signed-out`, `toolchain`, `adapter`; a check timeout in a verdict is a change failure unless the base fails it too), or, when no pattern matches, as a failure of the change.
 - [src/slots.ts](src/slots.ts) — `Slots`: the Accounts' slots.
 - [src/admission.ts](src/admission.ts) — `AccountAdmission`: the quota waits and their timers, limited Accounts and today's attempt counts; the controller asks it which Account may take a step.
+- [src/pressure.ts](src/pressure.ts) — the CPU pressure reader (`/proc/pressure/cpu`, "some avg60") `AccountAdmission` checks first: above `admission.maxCpuPressure` no Account is asked and the step waits.
 - [src/live.ts](src/live.ts) — `LiveAttempts`: each running Worker attempt's
   start, last activity and the `progress` its Worker reported (in memory
   only, never an event), and the stall notice after `stallMinutes` (the row's
