@@ -486,3 +486,45 @@ for (const file of ['develop.yaml', 'hygiene.yaml']) {
     assert.match(text, /working directory starts from commit/)
   })
 }
+
+const tail = `schema: system.workflow/v1
+id: tail
+version: 1
+steps:
+  - id: checks
+    verify: { capability: code.required-checks, subject: $work.input, criteria: "checks on $with.event", event: $with.event }
+  - id: publish
+    dependsOn: [checks]
+    effect: { capability: git.publish, subject: $work.input, requires: [checks], params: { merge: $with.merge, note: x } }
+`
+
+const withTail = (using: string) => `${base}  - id: implement
+    capabilities: [repo.write]
+    inputs: { task: $work.input }
+    outputs: [change]
+  - id: ship
+    dependsOn: [implement]
+    uses: tail.yaml
+    inputs: { input: $steps.implement.change }
+${using}`
+
+test('a uses step passes `with` values that the Sub-workflow reads as $with.<name>', () => {
+  const spec = resolve(parseWorkflow(withTail('    with: { event: merge_group, merge: true }\n')), available, files({ 'tail.yaml': tail }))
+  const checks = spec.steps.find((s) => s.id === 'ship.checks') as { verify: { event: string; criteria: string } }
+  assert.equal(checks.verify.event, 'merge_group')
+  assert.equal(checks.verify.criteria, 'checks on merge_group')
+  const publish = spec.steps.find((s) => s.id === 'ship.publish') as { effect: { params: unknown } }
+  assert.deepEqual(publish.effect.params, { merge: true, note: 'x' })
+})
+
+test('an unknown $with name, an unused `with` key and a bad event are refused naming both', () => {
+  const run = (using: string, text = tail) => { try { resolve(parseWorkflow(withTail(using)), available, files({ 'tail.yaml': text })) } catch (e) { assert.ok(e instanceof WorkflowError); return e.problems.join(';') } return '' }
+  assert.match(run('    with: { event: merge_group }\n'), /ship uses tail\.yaml: \$with\.merge is not given by the using step/)
+  assert.match(run('    with: { event: merge_group, merge: true, extra: 1 }\n'), /ship passes with\.extra, which tail\.yaml does not read/)
+  assert.match(run('    with: { event: nope, merge: true }\n'), /ship\.checks|event/)
+  assert.match(run('    with: { event: merge_group, merge: true }\n', tail.replace('$with.merge', '$with.other')), /\$with\.other/)
+})
+
+test('a top-level Workflow cannot read $with', () => {
+  assert.match(problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: c, event: $with.event }\n`).join(';'), /\$with\.event/)
+})

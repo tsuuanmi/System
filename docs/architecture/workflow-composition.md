@@ -60,7 +60,7 @@ one form:
 | effect step | `effect: {capability, subject, requires: [verify steps], params?}` | one external effect of the exact subject, only after every required verdict on that subject is `pass`; recorded as intent, then outcome |
 | accept step | `accept: {requires: [verify steps], approval?: operator}` | the terminal decision; at most one, and last |
 | any step but a Worker step | optional `when: $steps.<step>.<slot>` / `unless:` (an optional output), on a verify step also `result: satisfied` | the step runs only when that output was written (`when`) or not (`unless`), else it is `skipped` and counts as done; a `uses` step's condition applies to all its steps; a passing `result` step ends the Work succeeded with that result (ro-15, GLOSSARY: Satisfied) |
-| uses step | `uses: <file>`, optional `inputs: {input: <ref>}`, optional `outputs: {<slot>: $steps.<step>.<slot>}` | a Sub-workflow ([ADR-0002 amendment](../decisions/ADR-0002-work-primitive-configured-workflows.md)): the steps of the Workflow file beside this one, joined at admission |
+| uses step | `uses: <file>`, optional `inputs: {input: <ref>}`, optional `outputs: {<slot>: $steps.<step>.<slot>}`, optional `with: {<name>: <scalar>}` | a Sub-workflow ([ADR-0002 amendment](../decisions/ADR-0002-work-primitive-configured-workflows.md)): the steps of the Workflow file beside this one, joined at admission |
 
 **Model tiers are capabilities.** A step asks for `tier.economy`,
 `tier.standard` or `tier.frontier` beside its other capabilities; an agent
@@ -72,7 +72,11 @@ by the used Workflow's steps, their IDs, references and requirements under the
 using step's ID (step `checks` of `code-checks.yaml`, used by step `checks`,
 becomes `checks.checks`). `inputs.input` is what the Sub-workflow reads as
 `$work.input` (default: the using Workflow's input), and `outputs` names the
-outputs the using Workflow reads as `$steps.<uses step>.<slot>`. A `dependsOn`
+outputs the using Workflow reads as `$steps.<uses step>.<slot>`. `with` passes
+parameters: the Sub-workflow reads `$with.<name>` in a verify step's `event` and
+`criteria` and in an effect's `params`, and the joined spec holds the substituted
+values. A `$with` name the step does not give, and a `with` key the Sub-workflow
+does not read, are refused at admission naming both. A `dependsOn`
 on the using step means all its steps; `requires` names joined steps by their
 full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accept step, a `.` in a step ID, more than 32
 steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the

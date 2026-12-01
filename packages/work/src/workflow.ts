@@ -58,7 +58,12 @@ const workerStep = z.object({
   mayBeEmpty: z.boolean().optional(),
 }).strict()
 
-const verifyStep = z.object({
+/** `$with.<name>`: a parameter a using step passes in its `with`. */
+const WITH = /\$with\.([a-z][a-z0-9-]*)/g
+const EVENTS = ['pull_request', 'merge_group', 'release'] as const
+const withRef = z.string().regex(/^\$with\.[a-z][a-z0-9-]*$/)
+
+const verifyStepOf = <E extends z.ZodType>(event: E) => z.object({
   id,
   dependsOn: z.array(id).optional(),
   ...condition,
@@ -66,8 +71,11 @@ const verifyStep = z.object({
   result: z.literal('satisfied').optional(),
   /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
   /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
-  verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: z.enum(['pull_request', 'merge_group', 'release']).optional() }).strict(),
+  verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: event.optional() }).strict(),
 }).strict()
+const verifyStep = verifyStepOf(z.enum(EVENTS))
+/** In a Workflow file the event may be a `$with.<name>` a using step fills in. */
+const fileVerifyStep = verifyStepOf(z.union([z.enum(EVENTS), withRef]))
 
 const acceptStep = z.object({
   id,
@@ -99,6 +107,8 @@ const usesStep = z.object({
   inputs: z.object({ input: ref }).strict().optional(),
   /** Slot -> a `$steps.<step>.<slot>` of the Sub-workflow, read by this Workflow as `$steps.<this step>.<slot>`. */
   outputs: z.record(slot, ref).optional(),
+  /** Parameters the Sub-workflow reads as `$with.<name>` in a verify step's `event` and `criteria` and an effect's `params`. */
+  with: z.record(slot, z.union([z.string(), z.number(), z.boolean()])).optional(),
 }).strict()
 
 /** A step of a resolved spec: every Sub-workflow joined. */
@@ -108,7 +118,7 @@ const workflowSchema = z.object({
   schema: z.literal(WORKFLOW_SCHEMA),
   id: z.string().regex(ID),
   version: z.number().int().positive(),
-  steps: z.array(z.union([workerStep, verifyStep, effectStep, acceptStep, usesStep])).min(1).max(MAX_STEPS),
+  steps: z.array(z.union([workerStep, fileVerifyStep, effectStep, acceptStep, usesStep])).min(1).max(MAX_STEPS),
 }).strict()
 
 export type Workflow = z.infer<typeof workflowSchema>
@@ -119,6 +129,7 @@ type VerifyStep = z.infer<typeof verifyStep>
 type AcceptStep = z.infer<typeof acceptStep>
 type EffectStep = z.infer<typeof effectStep>
 
+type FileStep = Workflow['steps'][number]
 type AnyStep = Step | UsesStep
 export const isWorkerStep = (s: AnyStep): s is WorkerStep => 'capabilities' in s
 export const isVerifyStep = (s: AnyStep): s is VerifyStep => 'verify' in s
@@ -306,6 +317,28 @@ function rename(s: Step, id: (stepId: string) => string, ref: (value: string) =>
   return { ...s, ...ids, accept: { ...s.accept, requires: s.accept.requires.map(id) } }
 }
 
+type Scalar = string | number | boolean
+
+/** Fill the `$with.<name>` of `steps` from `values`: a whole value is replaced by the scalar, a name inside a `criteria` text by its string. Returns the names read and the names not given. */
+function fill(steps: FileStep[], values: Record<string, Scalar>): { steps: FileStep[]; read: Set<string>; unknown: Set<string> } {
+  const read = new Set<string>()
+  const unknown = new Set<string>()
+  const one = (v: Scalar, inText: boolean): Scalar => {
+    if (typeof v !== 'string') return v
+    const whole = /^\$with\.([a-z][a-z0-9-]*)$/.exec(v)
+    const get = (name: string) => { read.add(name); if (name in values) return values[name]!; unknown.add(name); return undefined }
+    if (whole) return get(whole[1]!) ?? v
+    return inText ? v.replace(WITH, (m, name: string) => { const got = get(name); return got === undefined ? m : String(got) }) : v
+  }
+  const out = steps.map((t): FileStep => {
+    if ('verify' in t) return { ...t, verify: { ...t.verify, criteria: one(t.verify.criteria, true) as string, ...(t.verify.event ? { event: one(t.verify.event, false) as string } : {}) } } as FileStep
+    if ('effect' in t) return { ...t, effect: { ...t.effect, ...(t.effect.params ? { params: Object.fromEntries(Object.entries(t.effect.params).map(([k, v]) => [k, one(v, true)])) } : {}) } } as FileStep
+    if ('uses' in t && t.with) return { ...t, with: Object.fromEntries(Object.entries(t.with).map(([k, v]) => [k, one(v, true)])) } as FileStep
+    return t
+  })
+  return { steps: out, read, unknown }
+}
+
 /** Join every Sub-workflow of `workflow` into its steps; `chain` is the IDs of the Workflows using it, outermost first. */
 function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: string[]): Step[] {
   const problems: string[] = []
@@ -314,7 +347,7 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
   const used = new Map<string, { ids: string[]; outputs: Record<string, string> }>()
   for (const s of workflow.steps) {
     if (s.id.includes('.')) problems.push(`step ${s.id}: a step ID has no "." (IDs under a step come from its uses)`)
-    if (!isUsesStep(s)) { joined.push(s); continue }
+    if (!('uses' in s)) { joined.push(s as Step); continue }
     if (chain.length > MAX_DEPTH) { problems.push(`step ${s.id} uses ${s.uses}: Sub-workflows go no deeper than ${MAX_DEPTH} levels`); continue }
     if (!files) { problems.push(`step ${s.id} uses ${s.uses}, but no Workflow files were given`); continue }
     let inner: Workflow
@@ -326,7 +359,16 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
       continue
     }
     if (chain.includes(inner.id)) { problems.push(`recursion: ${[...chain, inner.id].join(' -> ')}`); continue }
-    const steps = join(inner, files, [...chain, inner.id])
+    const given = s.with ?? {}
+    const filled = fill(inner.steps, given)
+    for (const name of filled.unknown) problems.push(`step ${s.id} uses ${s.uses}: $with.${name} is not given by the using step`)
+    for (const name of Object.keys(given)) if (!filled.read.has(name)) problems.push(`step ${s.id} passes with.${name}, which ${s.uses} does not read`)
+    for (const t of filled.steps) {
+      const event = 'verify' in t ? t.verify.event : undefined
+      if (event && !(EVENTS as readonly string[]).includes(event) && !event.startsWith('$with.')) problems.push(`step ${s.id} uses ${s.uses}: step ${t.id} verify.event is ${event}; one of ${EVENTS.join(', ')}`)
+    }
+    if (problems.length) continue
+    const steps = join({ ...inner, steps: filled.steps }, files, [...chain, inner.id])
     const accept = steps.find(isAcceptStep)
     if (accept) { problems.push(`step ${s.id} uses ${s.uses}, which has an accept step (${accept.id}); the using Workflow accepts`); continue }
     const ids = new Set(steps.map((t) => t.id))
@@ -367,6 +409,8 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
 }
 
 export function resolve(workflow: Workflow, available: AvailableCapabilities, files?: WorkflowFiles): ResolvedSpec {
+  const unread = fill(workflow.steps, {}).unknown
+  if (unread.size) throw new WorkflowError([...unread].map((name) => `$with.${name}: only a Sub-workflow reads \`with\` values, and this Workflow is not used by a step`))
   const steps = join(workflow, files, [workflow.id])
   if (steps.length > MAX_STEPS) throw new WorkflowError([`with its Sub-workflows the workflow has ${steps.length} steps; at most ${MAX_STEPS}`])
   const order = preflight({ steps }, available)
