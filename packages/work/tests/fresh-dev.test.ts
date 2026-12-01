@@ -1,7 +1,7 @@
 /** A caller's view of `dev` is fresh: `task.new` and `status` fetch `origin dev` (temporary repositories with a bare origin). */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -209,6 +209,26 @@ test('ckt-7: task.new for an Item with (branch: m/<name>) creates the branch fro
     const again = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
     assert.equal(((artifacts.get(again.base!) as { envelope: { content: { commit: string } } }).envelope.content).commit, git(s.other, 'rev-parse', 'HEAD'))
     assert.equal(git(s.origin, 'rev-parse', 'refs/heads/dev'), dev)
+  } finally { s.cleanup() }
+})
+
+test('sysfix-3: task.new for an Item on a Batch branch answers within the client\'s 10 s when the origin is slow, with a note that the fetch was cut short', async () => {
+  const s = setup()
+  try {
+    s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
+    const work = service()
+    await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1') // creates m/demo on the origin; the clone now has origin/m/demo
+    // From here the origin answers every fetch only after 12 s.
+    const slow = join(s.root, 'slow-upload-pack.sh')
+    writeFileSync(slow, '#!/bin/sh\nsleep 12\nexec git-upload-pack "$@"\n')
+    chmodSync(slow, 0o755)
+    git(s.local, 'config', 'remote.origin.uploadpack', slow)
+    const started = Date.now()
+    const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
+    assert.ok(Date.now() - started < 9000, `answered in ${Date.now() - started} ms`)
+    assert.match(made.note ?? '', /origin m\/demo/)
+    assert.match(made.note ?? '', /cut short|failed/)
+    assert.ok(made.base)
   } finally { s.cleanup() }
 })
 

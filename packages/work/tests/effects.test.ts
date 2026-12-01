@@ -131,6 +131,19 @@ test('nothing is published unless the required verdict passed on that exact subj
   assert.equal(unsure.remote.applies + failing.remote.applies, 0)
 })
 
+// sysfix-5: a retry of a held Work's Worker step keeps its change, as an automatic reopen does.
+test('work.retry of the implement step of a Work held for an inconclusive verdict hands the held change on as previous', async () => {
+  const w = world()
+  const c = controller(w, { verdict: 'inconclusive' })
+  const held = await c.run((await admit(c, w)).id)
+  assert.equal(held.state.status, 'held')
+  const change = held.state.steps.implement!.outputs.change
+  assert.ok(change)
+  await c.retry(held.id, { caller: human, reason: 'again', step: 'implement' })
+  assert.equal(w.calls.length, 2)
+  assert.equal(w.calls[1]!.inputs.previous, change)
+})
+
 test('an inconclusive verdict held before publish: approve publishes once and accepts with no second hold; deny fails; an agent is refused', async () => {
   const w = world()
   const seen: EffectIntent[] = []

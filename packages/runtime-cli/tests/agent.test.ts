@@ -179,6 +179,20 @@ test('a step without repo.write on a repository base is prompted to write report
   assert.doesNotMatch(text, /they are captured as the output/)
 })
 
+test('the prompt of a step with a tree output allows committing and forbids push and pull requests', () => {
+  const req = { ...request({}, ['change']), stepId: 'implement' }
+  const dir = join(root, 'ws-tree-commit')
+  const ws = {
+    root: dir, home: join(dir, 'home'), inputs: join(dir, 'in'), outputs: join(dir, 'out'), work: join(dir, 'work'),
+    listed: [], context: [], instructions: 'implement',
+    base: { repository: join(root, 'repository'), commit: 'a'.repeat(40), tree: 'b'.repeat(40) },
+  }
+  const text = prompt(ws, { ...req, capabilities: ['repo.write'] })
+  if (!/they are captured as the output/.test(text)) return assert.fail('no tree output in this prompt')
+  assert.doesNotMatch(text, /Do not commit/)
+  assert.match(text, /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not push or open pull requests/)
+})
+
 test('a Task\'s context reaches the agent read-only, as files under a notice that it is operator-supplied data', async () => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
@@ -800,6 +814,19 @@ test('a reopen after a failing check has each failing check\'s command, exit cod
     assert.match(text, /exit code: 1/)
     assert.match(text, /AssertionError: 2 !== 3/)
     assert.ok(prompt(ws, req).includes(join(ws.inputs, files[0]!)))
+  } finally { await cleanup(ws) }
+})
+
+test('the prompt of a step reopened with a reason has a section with it, after the failure files (sysfix-8)', async () => {
+  const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
+  const input = await task(artifacts, 'fix it', repo())
+  const req = { ...request({ task: input }, ['change']), reopenReason: 'also handle the empty case' }
+  const ws = await prepare(artifacts, req, join(root, 'ws-reason'))
+  try {
+    const text = prompt(ws, req)
+    assert.match(text, /Why this step runs again:\nalso handle the empty case\n/)
+    assert.ok(text.indexOf('Why this step runs again') < text.indexOf('Inputs (read-only)'))
+    assert.ok(!prompt(ws, request({ task: input }, ['change'])).includes('Why this step runs again'))
   } finally { await cleanup(ws) }
 })
 

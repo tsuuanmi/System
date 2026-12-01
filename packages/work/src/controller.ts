@@ -119,6 +119,7 @@ interface WorkerAttempt {
   step: Extract<Step, { capabilities: string[] }>
   worker: WorkerPort
   inputs: Record<string, string>
+  reopenReason?: string
 }
 
 /** What a Worker run produced, and whether a cancel request stopped it. */
@@ -545,7 +546,9 @@ export class WorkController {
     if (options.verifyAgain && !isVerifyStep(step)) throw new WorkError(`${step.id} is not a verify step; retry it with work.retry`)
     if (!isWorkerStep(step) && options.worker) throw new WorkError(`${step.id} is ${isVerifyStep(step) ? 'a verify' : 'an effect'} step; --worker names Workers only`)
     if (!(step.dependsOn ?? []).every((d) => settled(record.state, d))) throw new WorkError(`step ${step.id} depends on steps that have not succeeded`)
-    const partial = Object.values(record.state.steps[step.id]!.partial ?? {})[0]
+    // A cancelled or failed attempt leaves its partial output; a step that succeeded (a Work held at publish or for an inconclusive verdict) leaves its change.
+    const kept = record.state.steps[step.id]!
+    const partial = Object.values(kept.partial ?? {})[0] ?? (isWorkerStep(step) ? kept.outputs[step.outputs[0]!] : undefined)
     const reset = [step.id, ...dependentsOf(spec, step.id)]
     this.cancels.delete(workId)
     await this.append(record, { type: 'reopened', caller: options.caller, stepId: step.id, reason: options.reason, worker: options.worker, previous: partial, reset })
@@ -785,7 +788,7 @@ export class WorkController {
       this.slots.release(route.selected.ref, attemptId)
       throw error
     }
-    return { record, attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs } }
+    return { record, attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) } }
   }
 
   /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */
@@ -804,14 +807,14 @@ export class WorkController {
 
   /** Outside the lane: run the Worker, touching no Work state. */
   private async executeWorker(attempt: WorkerAttempt): Promise<WorkerExecution> {
-    const { workId, attemptId, step: s, inputs } = attempt
+    const { workId, attemptId, step: s, inputs, reopenReason } = attempt
     const abort = new AbortController()
     const poll = setInterval(() => { if (this.cancels.get(workId)) abort.abort() }, CANCEL_POLL_MS)
     // A poll never keeps the process alive by itself.
     poll.unref()
     const progress = this.running.start({ workId, stepId: s.id, attemptId, worker: attempt.worker.ref })
     try {
-      return { result: await attempt.worker.run({ workId, attemptId, stepId: s.id, capabilities: s.capabilities, inputs, outputs: s.outputs, ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}), instructions: s.instructions, signal: abort.signal, progress }), aborted: abort.signal.aborted }
+      return { result: await attempt.worker.run({ workId, attemptId, stepId: s.id, capabilities: s.capabilities, inputs, outputs: s.outputs, ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}), instructions: s.instructions, ...(reopenReason ? { reopenReason } : {}), signal: abort.signal, progress }), aborted: abort.signal.aborted }
     } catch (error) {
       return { result: { status: abort.signal.aborted ? 'cancelled' : 'failed', outputs: {}, reason: `the Worker threw: ${(error as Error).message}` }, aborted: abort.signal.aborted }
     } finally {

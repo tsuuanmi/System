@@ -72,6 +72,12 @@ test('an error is one line; SYSTEM_DEBUG=1 adds the stack', () => {
   assert.match(debug.stderr, /^system: .*no Work work:nope\n\s+at /)
 })
 
+test('work show --ndjson of an unknown Work is the same one-line error', () => {
+  const ran = system('work', 'show', '--ndjson', 'work:nope')
+  assert.equal(ran.status, 1)
+  assert.equal(ran.stderr, 'system: no Work work:nope\n')
+})
+
 test('Ctrl-C detaches: exit 0, and the Work finishes in the Host', { timeout: 120_000 }, async () => {
   rmSync(hold, { force: true })
   const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write'])

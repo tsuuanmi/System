@@ -90,6 +90,9 @@ export interface HostStorage {
 }
 
 /** What the Host serves besides Works: inputs for Tasks, and the Host core itself. */
+/** What task.new may spend on one call to the origin: a few of them (status, ls-remote, fetch) stay below the 10 s of the MCP/CLI client (packages/app/src/remote.ts). */
+const TASK_NEW_FETCH_MS = 2500
+
 export class WorkService {
   private readonly capabilities: Capabilities
   private readonly artifacts: Artifacts
@@ -180,17 +183,18 @@ export class WorkService {
     let base: string | undefined
     let intent: string | undefined
     let branch: string | undefined
+    let note: string | undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
       if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md on dev`)
-      const status = await readStatus(repository)
+      const status = await readStatus(repository, { fetchTimeoutMs: TASK_NEW_FETCH_MS })
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
         // ckt-7: the Item's Work takes its base from, and merges into, a milestone branch of the origin, made from origin/dev when missing.
         if (!MILESTONE_BRANCH.test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than m/<name> is refused`)
         branch = line.branch
-        await ensureOriginBranch(status.repository, branch)
+        note = await ensureOriginBranch(status.repository, branch, TASK_NEW_FETCH_MS)
         ref = `origin/${branch}`
       }
       if (line.intent) {
@@ -200,9 +204,9 @@ export class WorkService {
         intent = found[0]
       }
     }
-    let note: string | undefined
     if (repository) {
-      note = await freshBranch(repository, ref)
+      // On a Batch branch ensureOriginBranch has just fetched it; fetching again would only spend the client's time.
+      if (!branch) note = await freshBranch(repository, ref, TASK_NEW_FETCH_MS)
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit

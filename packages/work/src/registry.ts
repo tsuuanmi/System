@@ -19,6 +19,8 @@ export interface WorkerRequest {
   optionalOutputs?: string[]
   /** The Workflow step's own instructions, if it has any. */
   instructions?: string
+  /** Why a caller reopened this step (`work.retry --reason`); absent on a first run and on an automatic retry. */
+  reopenReason?: string
   /** Aborted when the operator cancels; the Worker stops and reports `cancelled`. */
   signal: AbortSignal
   /** Report what the attempt has done so far; each call is activity. Kept in memory by the Host, never recorded. */

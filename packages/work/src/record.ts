@@ -235,7 +235,7 @@ const stepState = z.object({
   /** An operator's decision on this step (approval of an effect or of an inconclusive verdict). */
   decision: z.enum(['approved', 'denied']).optional(),
   /** Derived by `fold`: the step's latest `reopened` event; the Outside failures in a row on it (cm-2), absent when the last thing was not one. */
-  reopening: z.object({ automatic: z.literal(true).optional(), failure: contentIdSchema.optional(), failedEffect: z.string().optional(), base: contentIdSchema.optional(), worker: z.string().optional(), previous: contentIdSchema.optional() }).strict().optional(),
+  reopening: z.object({ automatic: z.literal(true).optional(), reason: z.string().optional(), failure: contentIdSchema.optional(), failedEffect: z.string().optional(), base: contentIdSchema.optional(), worker: z.string().optional(), previous: contentIdSchema.optional() }).strict().optional(),
   outside: z.custom<OutsideRun>((v) => typeof v === 'object').optional(),
   /** Derived by `fold`: the step waits on quota since the `waiting` event, until its next dispatch (qw-1). */
   waiting: z.object({ cause: z.literal('quota'), resetsAt: z.string().optional(), since: z.string() }).strict().optional(),
@@ -351,7 +351,7 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
         delete steps[event.stepId]!.waiting
         steps[event.stepId]!.state = 'pending'
         steps[event.stepId]!.outputs = {}
-        steps[event.stepId]!.reopening = Object.fromEntries(Object.entries({ automatic: event.automatic, failure: event.failure, failedEffect: event.failedEffect, base: event.base, worker: event.worker, previous: event.previous }).filter(([, v]) => v !== undefined))
+        steps[event.stepId]!.reopening = Object.fromEntries(Object.entries({ automatic: event.automatic, reason: event.automatic ? undefined : event.reason, failure: event.failure, failedEffect: event.failedEffect, base: event.base, worker: event.worker, previous: event.previous }).filter(([, v]) => v !== undefined))
         // A verify step asked again: its last verdict is recorded and no longer counts.
         delete steps[event.stepId]!.verdict
         delete steps[event.stepId]!.subject

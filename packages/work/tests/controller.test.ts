@@ -422,9 +422,11 @@ test('an unpinned Work whose only capable Account is over its Ceiling is admitte
 })
 
 test('a cancel during an attempt keeps its partial output, and retry hands it on as previous', async () => {
+  const reasons: (string | undefined)[] = []
   const h = harness({
     worker: {
       async run(request) {
+        reasons.push(request.reopenReason)
         if (request.inputs.previous) {
           const out = id(`${request.attemptId}/done`)
           h.specs.stored.add(out)
@@ -449,6 +451,7 @@ test('a cancel during an attempt keeps its partial output, and retry hands it on
   assert.equal(done.state.status, 'succeeded')
   const second = done.events.filter((e) => e.type === 'dispatched')[1]
   assert.equal(second?.type === 'dispatched' && second.inputs.previous, id('partial'))
+  assert.deepEqual(reasons, [undefined, 'again'], 'the reason of a caller\'s retry reaches the Worker request (sysfix-8)')
   assert.equal(h.controller.replay(admitted.id).matches, true)
 })
 
