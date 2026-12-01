@@ -95,7 +95,8 @@ to satisfy their contracts. Every additional plugin has an explicit reason and
 dependency. The complete list is determined by an actual profile dependency
 audit, **not** by copying a reference bundle. The current tree is
 [`@system/bundle`](../../packages/bundle/README.md): the rows of `cordis.patch.yml`
-(`runtime-web` and `classifier` disabled by default), no `dsh-base`,
+(`runtime-web` and `classifier` disabled by default), no `dsh-base`;
+it mounts DSH's Sandbox (`sandbox-local`, locally patched),
 checked by `system doctor` and the offline smoke test.
 
 **Configuration-first plugin lifecycle:**
