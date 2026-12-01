@@ -6,26 +6,32 @@ import { test } from 'node:test'
 import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test-support/accounts.ts'
 import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
+import { nodeSubprocess } from '../../test-support/process.ts'
 import { apply, type AccountConfig, type AgentsService } from '../src/index.ts'
 import { readAntigravityQuota } from '../src/quota.ts'
 import { observed, viewOf } from '../../test-support/accounts-view.ts'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+
+const subprocess = nodeSubprocess() as unknown as SubprocessRuntime
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
 
 async function mount(dir: string, accounts: AccountConfig[], now: () => number) {
+  const stand = nodeSubprocess()
   const capabilities = observed()
   const services: Record<string, unknown> = {
     storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts: memoryArtifacts(),
-    subprocess: { resolveExecutable: async (c: string): Promise<string> => c, spawn: (): never => { throw new Error('registration must not spawn') } },
+    subprocess: stand,
     credentials: { describe: async (): Promise<{ configured: boolean }> => ({ configured: true }), resolve: async (): Promise<{ value: string }> => ({ value: 'tok' }) },
     capabilities,
   }
   let agents: unknown
   const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {}, provide: (key: string, value: unknown): void => { if (key === 'agents') agents = value } }
   await apply(ctx as never, { accounts, quota: { now } } as never)
+  assert.deepEqual(stand.spawned, [], 'registration must not spawn')
   object(agents)
   return viewOf(capabilities)
 }
@@ -82,7 +88,7 @@ for (const text of ['authentication failed or timed out', 'Authentication requir
     const bin = join(dir, 'agy')
     writeFileSync(bin, `#!/bin/sh\necho '{"status":"ERROR","error":"${text}"}'\n`)
     chmodSync(bin, 0o700)
-    const report = await readAntigravityQuota({ command: bin, home, group: 'gemini' })
+    const report = await readAntigravityQuota({ subprocess, command: bin, home, group: 'gemini' })
     assert.deepEqual(report, { unreadable: `usage failed: ${text}`, signedOut: true })
   })
 }
@@ -95,6 +101,6 @@ test('antigravity: another ERROR result or a missing group is not signed out', a
   const bin = join(dir, 'agy')
   writeFileSync(bin, `#!/bin/sh\necho '{"status":"ERROR","error":"Eligibility check failed: not eligible"}'\n`)
   chmodSync(bin, 0o700)
-  const report = await readAntigravityQuota({ command: bin, home, group: 'gemini' })
+  const report = await readAntigravityQuota({ subprocess, command: bin, home, group: 'gemini' })
   assert.ok('unreadable' in report && report.signedOut === undefined)
 })

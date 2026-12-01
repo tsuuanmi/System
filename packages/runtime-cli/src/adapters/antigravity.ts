@@ -169,13 +169,13 @@ export const antigravity: CliAdapter = {
   summarize,
   // System never reads the token: `agy` does, from the Account's home.
   accountId: () => undefined,
-  async register({ account, resolved, command, home, quota }) {
+  async register({ account, resolved, command, subprocess, home, quota }) {
     const group = account.quotaGroup
     if (group !== 'gemini' && group !== '3p') throw new Error(`quotaGroup must be one of ${Object.keys(AGY_GROUPS).join(', ')}`)
     const dir = account.agyHome ?? `antigravity/${account.ref.split('/')[1] ?? 'default'}`
     const agyHome = (resolved.agyHome = isAbsolute(dir) ? dir : home(dir))
     resolved.quotaGroup = group
     if (!existsSync(join(agyHome, ...CONFIG, TOKEN))) throw new Error(`no login in ${agyHome} (HOME=${agyHome} agy, then sign in)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now }) }) }
+    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now }) }) }
   },
 }

@@ -203,7 +203,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       askVersion = lazyVersion(subprocess, command)
       const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: offered, command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(sandbox ? { sandbox } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
       // The adapter checks the credential and sets the Account's hooks; the provider's account ID comes from the account's own files: unknown leaves it registered; a known one registers once.
-      const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now }, observations })
+      const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, subprocess, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now }, observations })
       quotas.set(account.ref, cache)
       const key = id && `${account.runtime}:${id}`
       if (id) status.providerAccount = id
