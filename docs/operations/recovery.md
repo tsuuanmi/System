@@ -89,7 +89,8 @@ the base (sc-13), because a loaded machine fails checks the change did not
 break: a pass on the change's re-run gives `pass`, a pass on the base's gives
 `fail`. Only when they still fail on both is the `checks` verdict `inconclusive`
 (`<check>: the base fails it too`, evidence of all the runs) and the Work
-**held** before `publish`. `system work show <id>` shows the base runs;
+**held** before `publish`. `system work show <id>` shows the base runs
+(`--ndjson <id>...` reads many Works in one call);
 `system approve <work> --reason ...` lets it publish and merge, `system deny
 <work> --reason ...` fails it.
 
