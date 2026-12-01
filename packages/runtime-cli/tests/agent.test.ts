@@ -179,6 +179,20 @@ test('a step without repo.write on a repository base is prompted to write report
   assert.doesNotMatch(text, /they are captured as the output/)
 })
 
+test('the prompt of a step with a tree output allows committing and forbids push and pull requests', () => {
+  const req = { ...request({}, ['change']), stepId: 'implement' }
+  const dir = join(root, 'ws-tree-commit')
+  const ws = {
+    root: dir, home: join(dir, 'home'), inputs: join(dir, 'in'), outputs: join(dir, 'out'), work: join(dir, 'work'),
+    listed: [], context: [], instructions: 'implement',
+    base: { repository: join(root, 'repository'), commit: 'a'.repeat(40), tree: 'b'.repeat(40) },
+  }
+  const text = prompt(ws, { ...req, capabilities: ['repo.write'] })
+  if (!/they are captured as the output/.test(text)) return assert.fail('no tree output in this prompt')
+  assert.doesNotMatch(text, /Do not commit/)
+  assert.match(text, /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not push or open pull requests/)
+})
+
 test('a Task\'s context reaches the agent read-only, as files under a notice that it is operator-supplied data', async () => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
