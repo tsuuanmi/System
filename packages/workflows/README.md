@@ -5,7 +5,7 @@ read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file
 changes future admissions only.
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml` and
-`brainstorm.yaml`, `merge.yaml` and the Sub-workflow `checks.yaml`.
+`brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflow `checks.yaml`.
 
 **The Item's line is the brief.** The Task of an Item is the Item's line (ADR-0020 decision 2): the Item names its files, its tests and what shows it is done, and the Workflow is `develop.yaml` unless the line ends with `(workflow: <name>)`, which picks that Workflow. A context pack is for a Task that names no Item.
 
@@ -37,6 +37,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   those tests on the Task's base, `ship` and `accept` are skipped, and a
   pass ends the Work succeeded with the result "satisfied", publishing nothing.
 - [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `ship` (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into `dev` (`merge: true`; `retry` on `ship.publish` once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
+- [land.yaml](land.yaml) — Land (land-1, [GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no Worker. The input is a `git-tree` change Artifact made elsewhere (a Work whose publish was refused or held, a person); `ship` (`uses: ship.yaml` on `$work.input`) runs the repository's `pull_request` checks on that exact commit, with the criteria pinned from the change's parent commit (`code.required-checks` pins from a Task's base, or from a change's parent), and merges it into the base only when they pass; `accept`. Use it when a change passed or was repaired outside the Work that made it, so it never reaches a branch by a push by hand; `system work submit --workflow land --input <change>` or the MCP tool `work.submit`. A failing check merges nothing.
 - [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree`
   (`repo.write`, `tier.economy`, in parallel, read-only) → `plan` (picks what
   is worth doing) → `implement` (`retry` on `ship.checks` and `ship.publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `ship` → `accept`: one pull

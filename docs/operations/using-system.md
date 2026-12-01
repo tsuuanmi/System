@@ -63,6 +63,12 @@ succeed, `dev` is unchanged and the command prints the Items merged into `m/<nam
 `Item:` trailers of its commits; `milestone.merge` returns them as `items`), so the Item that broke the checks is
 among them. The merge lands on `dev` as one commit of the merged tree; `m/<name>` is not deleted by it.
 
+**Landing a change** that already exists (a change Artifact whose Work ended without merging it: its publish was
+refused, or it was repaired by hand): `system work submit --workflow land --input <change Artifact>` (or `work.submit`
+with `workflow: land`). The bundled `land` Workflow runs no Worker: the checks run on that exact commit, with the
+criteria read from its parent commit, and System merges it into the base only when they pass and the Gate allows it.
+Do not push such a change by hand.
+
 ```
 system milestone merge m/<name> [--repo .] [--worker <ref>] [--no-run]
 system task new --text "..." --repo . --ref dev --item df-3   # prints the Task ID alone
