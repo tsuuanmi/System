@@ -24,8 +24,8 @@ test('a used Workflow file is read at the input Task\'s base commit, else beside
   // Edited after the commit: the Work reads the file of the commit it changes.
   writeFileSync(join(repo, 'workflows', 'checks.yaml'), 'edited since\n')
   assert.equal(workflowFile(artifacts, 'checks.yaml', task), 'at the base commit\n')
-  const bundled = readFileSync(new URL('../../app/workflows/checks.yaml', import.meta.url), 'utf8')
+  const bundled = readFileSync(new URL('../../workflows/checks.yaml', import.meta.url), 'utf8')
   assert.equal(workflowFile(artifacts, 'checks.yaml', undefined), bundled)
-  assert.equal(workflowFile(artifacts, 'research.yaml', task), readFileSync(new URL('../../app/workflows/research.yaml', import.meta.url), 'utf8'), 'not in that commit: the Host\'s own')
+  assert.equal(workflowFile(artifacts, 'research.yaml', task), readFileSync(new URL('../../workflows/research.yaml', import.meta.url), 'utf8'), 'not in that commit: the Host\'s own')
   assert.equal(workflowFile(artifacts, 'nope.yaml', task), undefined)
 })

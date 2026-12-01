@@ -55,7 +55,7 @@ export interface RangeReport {
   recurringClasses: { class: string; count: number; example: string }[]
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
   headline: { itemsMerged: number; parts: { intentsSettled: number; confirmations: number; releases: number; humanTouches: number }; operatorActs: number; itemsPerAct: number | 'no acts'; releasesByCaller: number }
-  /** relgate-1: a caller's release in the range that touched `packages/verifiers/src`, `packages/effects/src` or `packages/app/workflows/*.yaml` (before that `workflows/*.yaml`), which PLAN does not delegate: an Escaped defect to record. */
+  /** relgate-1: a caller's release in the range that touched `packages/verifiers/src`, `packages/effects/src` or `packages/workflows/*.yaml` (before that `packages/app/workflows/*.yaml` and `workflows/*.yaml`), which PLAN does not delegate: an Escaped defect to record. */
   releaseViolations: { merge: string; paths: string[] }[]
   /** Escaped defects over distinct Items merged; `source` says where the count comes from: recorded `escaped-defect@1` Artifacts, the `--escaped` override, or `none` (no input). */
   escapedDefectRate: { rate: number | Unknown; escaped: number | Unknown; itemsMerged: number; source: 'records' | 'override (--escaped)' | 'none' }

@@ -18,7 +18,7 @@ import { Capabilities, type EffectIntent, type EffectOutcome, type EffectPort, t
 import { parseWorkflow, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const SE = readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8')
+const SE = readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
 const human: Caller = { type: 'human', operatorId: 'tan' }
 const agent: Caller = { type: 'agent', operatorId: 'tan' }
 const id = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`
@@ -88,11 +88,11 @@ function controller(w: ReturnType<typeof world>, options: Options = {}) {
   return new WorkController(w.table, w.specStore, capabilities)
 }
 
-const SHIP = readFileSync(join(repo, 'packages', 'app', 'workflows', 'ship.yaml'), 'utf8')
+const SHIP = readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8')
 
 async function admit(c: WorkController, w: ReturnType<typeof world>, yaml = SE, ship = SHIP) {
   const capabilities = (c as unknown as { capabilities: Capabilities }).capabilities
-  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) => name === 'ship.yaml' ? ship : readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8'))
+  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) => name === 'ship.yaml' ? ship : readFileSync(join(repo, 'packages', 'workflows', name), 'utf8'))
   return c.admit({ spec, input: w.store('task', 'task'), caller: human, source: { kind: 'workflow-file' } })
 }
 

@@ -200,8 +200,9 @@ test('a release is run through packages/app/bin/system, else its root bin/system
   assert.equal(releaseEntry('/i/releases/a', has('/i/releases/a/bin/system')), '/i/releases/a/bin/system')
 })
 
-test('a release Workflow is packages/app/workflows/<name>, else the root workflows/<name> (lay-3)', () => {
+test('a release Workflow is packages/workflows/<name>, else packages/app/workflows/<name>, else the root workflows/<name> (lay-3)', () => {
   const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/workflows/x.yaml', '/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/workflows/x.yaml')
   assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/app/workflows/x.yaml')
   assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/workflows/x.yaml')), '/r/workflows/x.yaml')
 })

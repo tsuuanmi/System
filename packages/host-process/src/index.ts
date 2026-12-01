@@ -26,7 +26,7 @@ export const name = 'system-host'
 type WorkersView = Awaited<ReturnType<Services['workers']>>
 
 /** The Workflow files beside the Host's own code. */
-const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../../app/workflows/', import.meta.url))
+const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../../workflows/', import.meta.url))
 
 /**
  * A Workflow file a Workflow uses (PROP-0007 decision 7): `workflows/<name>` at

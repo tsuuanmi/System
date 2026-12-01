@@ -95,14 +95,14 @@ A session keeps `system mcp` for days: it follows the release `current` points t
 The server's `instructions` tell a session in any repository when to use System
 and the steps. A change uses the Workflow `develop`; a cleanup that keeps behaviour uses
 `maintain`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
-its bare name (`develop`, the file `develop.yaml` of `packages/app/workflows` in the
+its bare name (`develop`, the file `develop.yaml` of `packages/workflows` in the
 installed release), a path or the contents; callers never name the install's layout. For one release
 the old bare names `hygiene`, `integrate`, `plan-items` and `code-checks` still resolve to `maintain`, `merge`,
 `plan` and `checks`, printing `<old> is now <new>` (Item wf-4 removes them).
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base
-commit, else from its own bundled Workflows (`packages/app/workflows`).
+commit, else from its own bundled Workflows (`packages/workflows`).
 
 `system approve` and `system deny` print, once the typed confirmation is accepted and the Host has recorded it, what was
 decided (`approved ship of work:… (commit 1c2e7cda5f3b)`), then follow the Work with one line per event; Ctrl-C only

@@ -7,7 +7,7 @@ import { Capabilities, type WorkerPort } from '../src/registry.ts'
 import { WorkflowError, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const fixture = (name: string) => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8')
+const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 const everything: AvailableCapabilities = {
   workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'web.browse', 'tier.standard', 'tier.economy']),
   verifiers: new Set(['code.required-checks', 'research.citation-check']),
@@ -48,7 +48,7 @@ test('no shipped Workflow outputs a checkout without repo.write', () => {
     ...everything,
     workers: new Set([...everything.workers, 'brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']),
   }
-  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'ship.yaml')) {
+  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'ship.yaml')) {
     const spec = resolve(parseWorkflow(fixture(file)), available, fixture)
     for (const step of spec.steps) {
       if ('capabilities' in step && step.outputs.includes('checkout')) {
@@ -106,7 +106,7 @@ test('research-source.yaml routes only to an Account with repo.read', () => {
 
 test('no shipped Workflow names a retired capability', () => {
   const retired = /\b(code-write|code\.develop|code\.tests|code\.docs|web-search|research\.web)\b|\[research[,\]]/
-  const dirs = ['packages/app/workflows']
+  const dirs = ['packages/workflows']
   for (const dir of dirs) {
     for (const name of readdirSync(join(repo, dir)).filter((n) => n.endsWith('.yaml'))) {
       const lines = readFileSync(join(repo, dir, name), 'utf8').split('\n').filter((l) => /^\s*capabilities:|^\s*prefer:/.test(l))

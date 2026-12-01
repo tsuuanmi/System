@@ -86,8 +86,8 @@ after(async () => {
 const task = async (text: string, repository?: string) => (await system(['task', 'new', '--text', text, ...(repository ? ['--repo', repository] : [])])).stdout.trim().split('\n').at(-1)!
 /** The Software Engineering file without its publish step: these tests are about verification (packages/app/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
-writeFileSync(SE, readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
-const RESEARCH = join(repo, 'packages', 'app', 'workflows', 'research.yaml')
+writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
+const RESEARCH = join(repo, 'packages', 'workflows', 'research.yaml')
 
 describe('verify', { concurrency: true }, () => {
 test('Software Engineering: the exact changed commit passes the base commit\'s pinned checks', async () => {
@@ -159,7 +159,7 @@ test('a Workflow file using checks.yaml, not beside it, gets it from workflows/ 
   const dir = mkdtempSync(join(home, 'alone-'))
   const file = join(dir, 'maintain.yaml')
   writeFileSync(file, 'schema: system.workflow/v1\nid: maintain\nversion: 1\nsteps:\n  - id: c\n    uses: checks.yaml\n')
-  const bundled = readFileSync(join(repo, 'packages', 'app', 'workflows', 'checks.yaml'), 'utf8')
+  const bundled = readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), 'utf8')
   const repository = gitRepo('checks:\n  - name: readme-exists\n    run: test -f README.md\n', { 'workflows/checks.yaml': bundled })
   const ran = await system(['work', 'submit', '--workflow', file, '--input', await task('check it', repository)])
   assert.equal(ran.status, 0, ran.stderr)
@@ -169,7 +169,7 @@ test('a Workflow file using checks.yaml, not beside it, gets it from workflows/ 
 
 test('checks.yaml on its own checks the base commit of its input task, as it is', async () => {
   const repository = gitRepo('checks:\n  - name: readme-exists\n    run: test -f README.md\n')
-  const ran = await system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'checks.yaml'), '--input', await task('check it', repository)])
+  const ran = await system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'checks.yaml'), '--input', await task('check it', repository)])
   assert.equal(ran.status, 0, ran.stderr)
   const record = await show(ran.stdout.trim())
   const verified = record.events.find((e) => e.type === 'verified')!

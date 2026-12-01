@@ -38,7 +38,7 @@ place), apart from any checkout you develop in:
   source/                        the clone of the origin that releases are built from
   releases/<commit>/             one built install per commit of main; never edit one
   bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs
-                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs
+                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`, else `packages/app/workflows/<name>`, else `workflows/<name>`)
   current -> releases/<commit>   the code the Host runs
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
 ```

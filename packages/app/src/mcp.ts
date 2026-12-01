@@ -88,7 +88,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    change; Out of scope; Done when (what shows it is finished).
    One Item fits one Worker attempt (about an hour): split a Done when with
    several independent parts into several Items. Template:
-   packages/app/workflows/README.md of System.
+   packages/workflows/README.md of System.
 3. \`work_submit\` with the Workflow name \`develop\` for any change to a repository
    (the Worker writes the tests first, then the code, and runs the checks);
    \`workflow\` is a bundled Workflow's name, the path of a file on this

@@ -67,7 +67,7 @@ test('after the install moves to a second release and the Host restarts, status 
     host = await cli.start()
     await tool('status', { repository: project, state: 'todo' })
     assert.match(log, new RegExp(`client code ${v2}`), `the new release's client serves the session: ${log}`)
-    const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), input: task })
+    const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'workflows', 'develop.yaml'), input: task })
     assert.match(submitted.id, /^work/)
   } finally {
     await client.close()

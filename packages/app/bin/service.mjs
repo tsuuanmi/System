@@ -104,10 +104,13 @@ export function releaseEntry(release, exists) {
   return exists(entry) ? entry : join(release, 'bin', 'system')
 }
 
-/** The Workflow file `name` of a release (lay-3): `packages/app/workflows/<name>`, else the root `workflows/<name>` of an older one. */
+/** The Workflow file `name` of a release (lay-3): `packages/workflows/<name>`, else `packages/app/workflows/<name>`, else the root `workflows/<name>` of an older one. */
 export function releaseWorkflow(release, name, exists) {
-  const file = join(release, 'packages', 'app', 'workflows', name)
-  return exists(file) ? file : join(release, 'workflows', name)
+  for (const dir of [join(release, 'packages', 'workflows'), join(release, 'packages', 'app', 'workflows')]) {
+    const file = join(dir, name)
+    if (exists(file)) return file
+  }
+  return join(release, 'workflows', name)
 }
 
 /**

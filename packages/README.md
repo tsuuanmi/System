@@ -31,7 +31,8 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   `git.publish`, push and one pull request, merged only into the `mergeInto` allowlist.
 - [bootstrap](bootstrap/README.md) — `@system/bootstrap`, a library: `system bootstrap check|plan`.
 - [app](app/README.md) — `@system/app`, the CLI app row: the `system` commands, a thin
-  client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
-  (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+  client of the Host, with the `system` wrapper (`app/bin`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [workflows](workflows/README.md) — `@system/workflows`, the bundled Workflows
+  (data only, no code).
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
 - [host-process](host-process/README.md) — `@system/host-process`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.

@@ -3,14 +3,14 @@ type: architecture
 status: active
 reviewed: 2026-11-30
 decided-by: [ADR-0002, ADR-0006]
-covers: [packages/work/src/workflow.ts, packages/app/workflows/*.yaml]
+covers: [packages/work/src/workflow.ts, packages/workflows/*.yaml]
 ---
 
 # Work primitive and declarative Workflow composition
 
 **Accepted architecture; `system.workflow/v1` is implemented** by
 [`@system/work`](../../packages/work/README.md); its compiler and the
-[executable configs](../../packages/app/workflows/README.md) are the authority for exact
+[executable configs](../../packages/workflows/README.md) are the authority for exact
 v1 syntax. The examples below are conceptual sketches, **not runnable v1
 examples**. The [Brainstorm composition](brainstorm-composition.md) adds a
 third domain without a new controller. Work/Task
@@ -82,7 +82,7 @@ full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accep
 steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
 `develop.yaml`, `maintain.yaml` and `merge.yaml` share one tail this way:
-[`ship.yaml`](../../packages/app/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
+[`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
 (`ship.checks`, `ship.publish`) with `with: { event: ... }`; each keeps its own accept.
 The CLI sends the used files it finds beside the using file; the Host reads the rest
 ([runbook](../operations/using-system.md#using-system-from-an-agent)).
@@ -95,16 +95,16 @@ than one accept step, and any Worker or verifier capability the **effective**
 composition does not provide.
 
 The repository's canonical files are
-[`workflows/develop.yaml`](../../packages/app/workflows/develop.yaml) (the default for any change
-to a repository), [`workflows/maintain.yaml`](../../packages/app/workflows/maintain.yaml),
-[`workflows/research.yaml`](../../packages/app/workflows/research.yaml) and
-[`workflows/brainstorm.yaml`](../../packages/app/workflows/brainstorm.yaml). They differ
+[`workflows/develop.yaml`](../../packages/workflows/develop.yaml) (the default for any change
+to a repository), [`workflows/maintain.yaml`](../../packages/workflows/maintain.yaml),
+[`workflows/research.yaml`](../../packages/workflows/research.yaml) and
+[`workflows/brainstorm.yaml`](../../packages/workflows/brainstorm.yaml). They differ
 only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and routes its two independent proposals to different providers through
 role capabilities (`brainstorm.idea-a`, `brainstorm.idea-b`) that the profile
 gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 [Ability](../../GLOSSARY.md) not a [Role](../../GLOSSARY.md) (see
-[workflows/README.md](../../packages/app/workflows/README.md)). Since the B3 evaluation (RES-0008,
+[workflows/README.md](../../packages/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;
 the one-shared-prompt variant and `review-replay.yaml` were removed on 2026-12-01.

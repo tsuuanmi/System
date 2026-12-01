@@ -170,7 +170,7 @@ export function usedFiles(text: string, dir: string, found: Record<string, strin
 export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.test(text)
 
 /** The bundled Workflows' directory, under the code of this install or checkout. */
-export const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'app', 'workflows')
+export const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'workflows')
 
 /** The names the bundled Workflows had before wf-1; a bare old name still resolves for one release (wf-4 removes it). */
 const RENAMED: Record<string, string> = { hygiene: 'maintain', integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }

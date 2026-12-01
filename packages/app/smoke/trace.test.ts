@@ -32,7 +32,7 @@ const SE = join(home, 'software-engineering-checks.yaml')
 
 before(async () => {
   assert.equal((await system(['init'])).status, 0)
-  writeFileSync(SE, readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8')
+  writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
     .replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '')
     .replace('ship.checks, ship.publish', 'ship.checks'))
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli

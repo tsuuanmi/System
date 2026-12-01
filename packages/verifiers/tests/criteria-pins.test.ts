@@ -64,7 +64,7 @@ test('unknownPins names a pinned criteria that the previous release does not kno
 test('Workflows pin only criteria versions the last release knows (Q0 rule)', (t) => {
   const ref = releaseRef()
   if (ref === undefined) return t.skip('no main branch in this clone (shallow clone?): cannot read the last release')
-  const files = ['packages/app/workflows'].flatMap((dir) => readdirSync(join(repo, dir)).filter((f) => /\.ya?ml$/.test(f) && !f.endsWith('.patch.yml')).map((f) => `${dir}/${f}`))
+  const files = ['packages/workflows'].flatMap((dir) => readdirSync(join(repo, dir)).filter((f) => /\.ya?ml$/.test(f) && !f.endsWith('.patch.yml')).map((f) => `${dir}/${f}`))
   const pins: Record<string, string[]> = {}
   for (const file of files) pins[file] = pinnedCriteria(parse(readFileSync(join(repo, file), 'utf8')))
   const known = new Set<string>()

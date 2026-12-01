@@ -3,7 +3,7 @@ type: architecture
 status: active
 reviewed: 2026-11-06
 decided-by: [ADR-0002, ADR-0003]
-covers: [packages/app/workflows/brainstorm.yaml]
+covers: [packages/workflows/brainstorm.yaml]
 ---
 
 # Brainstorm as a Workflow composition, not a Team engine
@@ -30,7 +30,7 @@ once, on different Accounts ([Host](host.md#attempts-and-slots)). Independent
 `idea-a` and `idea-b` receive **only the same brief Artifact ID**,
 not each other's output; `synthesis` depends on both and receives
 both exact proposal IDs and the brief. The current
-[Workflow YAML](../../packages/app/workflows/brainstorm.yaml)
+[Workflow YAML](../../packages/workflows/brainstorm.yaml)
 is the executable source of its step graph and prompts. Do **not** copy
 the Workflow graph into TypeScript or create a standalone Brainstorm engine.
 

@@ -12,7 +12,7 @@ what is missing: `work`, `artifacts` and `capabilities` (needed to serve), `cred
 - The `credentials.*` operations are served only while the `credentials` row is mounted; with it
   disabled the Host boots and answers them as unknown methods.
 - `workflowFile`, `workersView` and `releaseHolds` are the services the operation table reads. A
-  Workflow file not in the input's base commit comes from [`packages/app/workflows`](../app/workflows).
+  Workflow file not in the input's base commit comes from [`packages/workflows`](../workflows).
 
 [tests](tests) run them without a booted profile; `system host` as a process is covered by the
 [smoke tests](../app/smoke/README.md) (`host-process.test.ts`).

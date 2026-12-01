@@ -19,7 +19,7 @@ after(() => { rmSync(dir, { recursive: true, force: true }); rmSync(sockets, { r
 let count = 0
 const human = { type: 'human', operatorId: 'tan' } as const
 const agent = { type: 'agent', operatorId: 'a1' } as const
-const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'app', 'workflows', 'brainstorm.yaml'), 'utf8')
+const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'workflows', 'brainstorm.yaml'), 'utf8')
 const b64 = (text: string) => Buffer.from(text).toString('base64')
 
 /** Services over in-memory stand-ins; what they were asked is recorded in `seen`. */

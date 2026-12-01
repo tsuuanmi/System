@@ -526,11 +526,11 @@ test('safeup-1: when the new release composes with the Host unit overlays, the u
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
 })
 
-test('a release that has packages/app/bin/system is run through it, and its workflow is read from packages/app/workflows (lay-3)', async () => {
+test('a release that has packages/app/bin/system is run through it, and its workflow is read from packages/workflows (or packages/app/workflows) (lay-3)', async () => {
   const m = machine({ current: OLD })
   const exists = m.deps.exists
-  m.deps.exists = (path: string) => path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
+  m.deps.exists = (path: string) => path.startsWith(`/i/releases/${SHA}/packages/workflows/`) || path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
   assert.equal(await update(m.deps), 0)
-  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/app/workflows/checks.yaml`)))
+  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/checks.yaml`)))
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
 })

@@ -15,10 +15,10 @@ without them works as before): `Goal`; `Files to change and why`; `Tests to add 
 update`; `Invariants not to change`; `Out of scope`; `Done when`. `develop.yaml`'s
 `implement` reads the files named first, widens only when they are not enough, and
 says in its result when the pack is wrong. An Item fits one Worker attempt (about an hour): a Done when with several independent parts is split into several Items by the caller (web-3, work:a216a2f9, ran out of its 60 minutes doing three parts). The MCP `instructions`
-([packages/app/src/mcp.ts](../src/mcp.ts)) tell callers to write it for a Task that names no Item.
+([packages/app/src/mcp.ts](../app/src/mcp.ts)) tell callers to write it for a Task that names no Item.
 
 A step's `capabilities` are of three kinds, defined in the
-[GLOSSARY](../../../GLOSSARY.md) (Ability, Role, Tier). Abilities used here: `repo.read`,
+[GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier). Abilities used here: `repo.read`,
 `repo.write`, `web.search`, `web.browse`; Roles: `develop.implement`, `brainstorm.*`; Tiers: `tier.economy`, `tier.standard`, `tier.frontier`.
 `repo.write` is also what makes
 the working tree a step's output. The old names (`code-write`, `web-search`,
@@ -36,7 +36,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   that show the Item already holds at the base; then `satisfied-check` runs exactly
   those tests on the Task's base, `ship` and `accept` are skipped, and a
   pass ends the Work succeeded with the result "satisfied", publishing nothing.
-- [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `ship` (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into `dev` (`merge: true`; `retry` on `ship.publish` once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
+- [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `ship` (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into `dev` (`merge: true`; `retry` on `ship.publish` once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
 - [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree`
   (`repo.write`, `tier.economy`, in parallel, read-only) → `plan` (picks what
   is worth doing) → `implement` (`retry` on `ship.checks` and `ship.publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `ship` → `accept`: one pull
@@ -46,7 +46,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   on the input change, criteria pinned from its base). On its own, on a task with a base, it checks that commit as it is.
   `system work retry <work> --step ship.checks` verifies the same change again in Work that uses `ship.yaml`.
   A new criteria version is pinned in a Workflow only in a release after the one that added it, because `system update` checks a release with the running Host's verifiers.
-  A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive` (df-25): the Work is held for approval, not retried (before `publish`) ([recovery](../../../docs/operations/recovery.md#a-check-the-base-fails-too)).
+  A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive` (df-25): the Work is held for approval, not retried (before `publish`) ([recovery](../../docs/operations/recovery.md#a-check-the-base-fails-too)).
 - [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, `prefer: web.browse`, one `retry`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on
   `sources`, with the `report` as an input; criteria `citations-v3`) → `accept`. `investigate` goes to an Account whose
@@ -69,8 +69,8 @@ A Workflow is submitted by its bare name (`research`, the file `research.yaml` h
 system work submit --workflow research --input <artifactId>
 ```
 
-[`tools/web-canary`](../../../tools/web-canary) runs it on a fixed question for the
-`web` Accounts ([accounts and workers](../../../docs/operations/accounts-and-workers.md#the-web-canary)).
+[`tools/web-canary`](../../tools/web-canary) runs it on a fixed question for the
+`web` Accounts ([accounts and workers](../../docs/operations/accounts-and-workers.md#the-web-canary)).
 
 Compatibility policy: criteria versions and Artifact kinds are not deleted (old records must replay), except `citations-v1`, removed on 2026-11-16 by the operator, and `classification@1`, removed on 2026-12-01 by the operator with the Classifier (rm-1); a Work pinned to either cannot be retried, and `work replay` reads events only.
 A change across a release boundary is expand then contract, with a registered removal Item (the Q0 rule
@@ -80,4 +80,4 @@ above: a new criteria version is pinned only in a later release). Nothing else k
 lint, API or check that is proven to block it; prose is allowed only when that is impossible, with the reason.
 
 The vocabulary and preflight rules are in
-[workflow composition](../../../docs/architecture/workflow-composition.md).
+[workflow composition](../../docs/architecture/workflow-composition.md).

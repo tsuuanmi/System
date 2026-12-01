@@ -50,7 +50,7 @@ test('status and work.submit succeed at the first call after a Host restart, and
 
   const before = (await tool('work.list', {})).length
   await cli.start()
-  const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), input: task })
+  const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'workflows', 'develop.yaml'), input: task })
   assert.match(submitted.id, /^work/)
   const list = await tool('work.list', {})
   assert.equal(list.length - before, 1)

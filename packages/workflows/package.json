@@ -1,0 +1,10 @@
+{
+  "name": "@system/workflows",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The bundled Workflow files of System; data only, no code",
+  "files": [
+    "*.yaml",
+    "README.md"
+  ]
+}
