@@ -19,7 +19,7 @@ const id = (text: string) => `sha256:${createHash('sha256').update(text).digest(
 export const caller = { type: 'human', operatorId: 'tan' } as const
 
 /** A Workflow file of workflows/ by name: what `resolve` reads the Sub-workflows a Workflow uses from. */
-export const workflowFile = (name: string): string => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8')
+export const workflowFile = (name: string): string => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 
 /** mulberry32: the same seed gives the same sequence of numbers in [0, 1). */
 export function seeded(seed: number): () => number {

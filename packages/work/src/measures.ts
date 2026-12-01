@@ -7,7 +7,7 @@ import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from '
 import type { WorkRecord } from './record.ts'
 import { failureClass, parseCheckFailure } from './failure-class.ts'
 import { laterPasses } from './later-pass.ts'
-import { summarize, type ClassifiedLookup } from './summary.ts'
+import { summarize } from './summary.ts'
 import { mergeCommitOf, wasMerged } from './status.ts'
 import type { DefectWithdrawal, EscapedDefect } from './defect.ts'
 import type { CoreLines } from './core-lines.ts'
@@ -22,8 +22,6 @@ interface RangeOptions {
   defects?: readonly (EscapedDefect & { id?: string })[]
   /** The recorded `escaped-defect-withdrawal@1` contents (def-2): a defect they name is not counted. */
   withdrawals?: readonly DefectWithdrawal[]
-  /** The recorded Classifications (cls-1): the `unknown` failures that have one are told apart in `classifiedUnknownFailures`; no measure changes. */
-  classified?: ClassifiedLookup
   /** The stored `intent@1` Artifacts (when stored, who settled): those with `settledBy: 'operator'` stored in the range are operator acts. */
   intents?: readonly { at: string; settledBy?: 'operator' }[]
   /** The stored `confirmation@1` Artifacts: those dated in the range are operator acts. */
@@ -55,11 +53,9 @@ export interface RangeReport {
   activeCoreLines: CoreLines
   /** The failure classes (as `failureClass`; `unknown` is one class) seen 2 or more times in the range, most frequent first (ties: latest example first), at most 10; `example` is the latest Work that had the class. Turn each into a root-cause Item. */
   recurringClasses: { class: string; count: number; example: string }[]
-  /** Of those, the ones a Classification labels, by label; absent when none (the Classifier row is off, or has classified none). */
-  classifiedUnknownFailures?: Record<string, number>
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
   headline: { itemsMerged: number; parts: { intentsSettled: number; confirmations: number; releases: number; humanTouches: number }; operatorActs: number; itemsPerAct: number | 'no acts'; releasesByCaller: number }
-  /** relgate-1: a caller's release in the range that touched `packages/verifiers/src`, `packages/effects/src` or `packages/app/workflows/*.yaml` (before that `workflows/*.yaml`), which PLAN does not delegate: an Escaped defect to record. */
+  /** relgate-1: a caller's release in the range that touched `packages/verifiers/src`, `packages/effects/src` or `packages/workflows/*.yaml` (before that `packages/app/workflows/*.yaml` and `workflows/*.yaml`), which PLAN does not delegate: an Escaped defect to record. */
   releaseViolations: { merge: string; paths: string[] }[]
   /** Escaped defects over distinct Items merged; `source` says where the count comes from: recorded `escaped-defect@1` Artifacts, the `--escaped` override, or `none` (no input). */
   escapedDefectRate: { rate: number | Unknown; escaped: number | Unknown; itemsMerged: number; source: 'records' | 'override (--escaped)' | 'none' }
@@ -89,7 +85,7 @@ const ms = (iso: string) => Date.parse(iso)
 /** Nearest-rank percentile of a sorted list. */
 const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!
 
-export function rangeReport(records: readonly WorkRecord[], { since, until, escaped, defects: recordedDefects, withdrawals, classified, intents, confirmations, releases, callerReleases, violations, activeCoreLines, lateChecks }: RangeOptions): RangeReport {
+export function rangeReport(records: readonly WorkRecord[], { since, until, escaped, defects: recordedDefects, withdrawals, intents, confirmations, releases, callerReleases, violations, activeCoreLines, lateChecks }: RangeOptions): RangeReport {
   const inRange = records
     .filter((r) => r.events[0]!.at >= since && (until === undefined || r.events[0]!.at < until))
     .sort((a, b) => ms(a.events[0]!.at) - ms(b.events[0]!.at))
@@ -100,7 +96,6 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   let recurring = 0
   let unknownFailures = 0
   let approvalHolds = 0
-  const classifiedUnknown: Record<string, number> = {}
   let knownCostUsd = 0
   let worksWithUnknownCost = 0
   let acceptedWithKnownCost = 0
@@ -131,7 +126,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
       const commit = mergeCommitOf(record)
       if (commit) mergedCommits.push(commit)
     }
-    const summary = summarize(record, classified, later)
+    const summary = summarize(record, later)
     rounds.push({ work: record.id, rounds: summary.reopenRounds, status })
     if (status === 'succeeded') toPass.push(summary.reopenRounds)
     if (status === 'failed' && record.events.some((e) => e.type === 'reopened' && e.automatic)) failedAfterCap.push(record.id)
@@ -139,7 +134,6 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     approvalHolds += summary.approvalHolds ?? 0
     const counted = summary.failures.filter((f) => f.kind !== 'touch')
     unknownFailures += counted.filter((f) => f.unknown).length
-    for (const f of counted) if (f.classified) classifiedUnknown[f.classified.label] = (classifiedUnknown[f.classified.label] ?? 0) + 1
     const classes = counted.filter((f) => !f.unknown).map(failureClass)
     failures += classes.length
     recurring += classes.filter((c) => seen.has(c)).length
@@ -184,7 +178,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   toPass.sort((a, b) => a - b)
   const recurringClasses = [...tally].filter(([, t]) => t.count >= 2).sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last).slice(0, 10).map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
   return {
-    since, ...(until === undefined ? {} : { until }), works: inRange.length, activeCoreLines: activeCoreLines ?? 'unknown', unknownFailures, approvalHolds, recurringClasses, ...(Object.keys(classifiedUnknown).length ? { classifiedUnknownFailures: classifiedUnknown } : {}),
+    since, ...(until === undefined ? {} : { until }), works: inRange.length, activeCoreLines: activeCoreLines ?? 'unknown', unknownFailures, approvalHolds, recurringClasses,
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },
     recurringFailureRate: { rate: ratio(recurring, failures), recurring, failures },
     headline: { itemsMerged: merged.size, parts, operatorActs, itemsPerAct: operatorActs === 0 ? 'no acts' : merged.size / operatorActs, releasesByCaller: callerReleases?.filter(inRangeAt).length ?? 0 },

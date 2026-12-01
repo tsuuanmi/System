@@ -49,9 +49,9 @@ test('a direct Task, Software Engineering and Research all succeed through one c
   rmSync(log, { force: true })
   const task = system(['work', 'submit', '--capability', 'repo.write', '--input', input])
   assert.equal(task.status, 0, task.stderr)
-  const se = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), '--input', input])
+  const se = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'develop.yaml'), '--input', input])
   assert.equal(se.status, 0, se.stderr)
-  const research = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'research.yaml'), '--input', input])
+  const research = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'research.yaml'), '--input', input])
   assert.equal(research.status, 0, research.stderr)
   assert.deepEqual(calls().map((line) => line.split(' ')[1]), ['task', 'implement', 'investigate'])
   for (const out of [task, se, research]) {
@@ -64,7 +64,7 @@ test('a direct Task, Software Engineering and Research all succeed through one c
 test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
   const byName = system(['work', 'submit', '--workflow', 'research', '--input', input, '--no-run'])
   assert.equal(byName.status, 0, byName.stderr)
-  const byFile = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'research.yaml'), '--input', input, '--no-run'])
+  const byFile = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'research.yaml'), '--input', input, '--no-run'])
   assert.equal(byFile.status, 0, byFile.stderr)
   const [a, b] = [byName, byFile].map((out) => (show(out.stdout.trim().split('\n')[0]!).events[0] as { specId?: string }).specId)
   assert.match(a ?? '', /^sha256:/)
@@ -78,7 +78,7 @@ test('a bare Workflow name submits the bundled Workflow, as its file does', () =
 test('an invalid Workflow is refused before any Worker runs, and no Work is created', () => {
   rmSync(log, { force: true })
   const broken = join(home, 'broken.yaml')
-  writeFileSync(broken, readFileSync(join(repo, 'packages', 'app', 'workflows', 'research.yaml'), 'utf8').replace('dependsOn: [investigate]', 'dependsOn: [citations]'))
+  writeFileSync(broken, readFileSync(join(repo, 'packages', 'workflows', 'research.yaml'), 'utf8').replace('dependsOn: [investigate]', 'dependsOn: [citations]'))
   const before = system(['work', 'list']).stdout
   const ran = system(['work', 'submit', '--workflow', broken, '--input', input])
   assert.equal(ran.status, 1)
@@ -90,8 +90,9 @@ test('an invalid Workflow is refused before any Worker runs, and no Work is crea
 test('the pinned spec survives a Workflow file edit and a killed host; done steps never re-run', { timeout: 300_000 }, async () => {
   rmSync(log, { force: true })
   const file = join(home, 'se.yaml')
-  copyFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), file)
-  copyFileSync(join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml'), join(home, 'code-checks.yaml'))
+  copyFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), file)
+  copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
+  copyFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), join(home, 'ship.yaml'))
   await host({ SYSTEM_FAKE_CRASH_AT: 'implement' })
   const crashed = system(['work', 'submit', '--workflow', file, '--input', input])
   assert.equal(crashed.signal, null, 'the CLI survives; the Host was killed')
@@ -121,7 +122,7 @@ test('with the fakes row disabled by config, admission names the missing capabil
   writeFileSync(patch, '[]\n')
   try {
     await host()
-    const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'research.yaml'), '--input', input])
+    const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'research.yaml'), '--input', input])
     assert.equal(ran.status, 1)
     assert.match(ran.stderr, /needs Worker capability web.search, which no enabled Worker provides/)
     // The real `verifiers` row is on when the fakes are off, so the verifier is available.
@@ -133,7 +134,7 @@ test('with the fakes row disabled by config, admission names the missing capabil
 })
 
 test('a held Work exits 3 and a failed verification exits 1', async () => {
-  const research = join(repo, 'packages', 'app', 'workflows', 'research.yaml')
+  const research = join(repo, 'packages', 'workflows', 'research.yaml')
   await host({ SYSTEM_FAKE_VERDICT: 'inconclusive' })
   assert.equal(system(['work', 'submit', '--workflow', research, '--input', input]).status, 3)
   await host({ SYSTEM_FAKE_VERDICT: 'fail' })
@@ -164,7 +165,7 @@ test("a booted profile's state.sqlite commits durably: WAL with synchronous FULL
 })
 
 test('a three-step Work record stays small', () => {
-  const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), '--input', input])
+  const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'develop.yaml'), '--input', input])
   const bytes = Buffer.byteLength(system(['work', 'show', ran.stdout.trim()]).stdout)
   assert.ok(bytes < 16 * 1024, `record is ${bytes} bytes`)
 })

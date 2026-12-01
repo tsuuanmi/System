@@ -162,8 +162,6 @@ export const antigravity: CliAdapter = {
   slotKey: (account) => account.agyHome && resolve(account.agyHome),
   exclusive: (account, fn) => (account.agyHome ? exclusiveHome(resolve(account.agyHome), fn) : fn()),
   invocation,
-  // agy has no verified way to run a turn without tools, and the staged rules allow every command: no Classifier question runs on it.
-  askArgv: () => { throw new Error('the antigravity Runtime does not answer a question without tools') },
   parse,
   progress,
   summarize,

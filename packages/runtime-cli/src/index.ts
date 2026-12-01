@@ -12,7 +12,6 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier } from '@system/work'
 import { TIERS, systemPath, z, tierCapability, type Capabilities } from '@system/work/contract'
 import { agentWorker, type Account, type AttemptBudget } from './agent.ts'
-import { chooseAsker } from './ask.ts'
 import { adapterFor, checkSandbox } from './adapters/index.ts'
 import type { SandboxOption } from './adapters/sandbox.ts'
 import type { QuotaCache, QuotaReport } from './quota.ts'
@@ -25,7 +24,6 @@ const abilitiesOf = (runtime: string): readonly string[] => (RUNTIME_ABILITIES a
 
 export * from './adapters/index.ts'
 export * from './agent.ts'
-export * from './ask.ts'
 export * from './attempt-summary.ts'
 export * from './identity.ts'
 export * from './lifecycle.ts'
@@ -149,10 +147,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return reason ? { ...status, available: false, reason } : { ...status }
   }
   const quotas = new Map<string, QuotaCache>()
-  // The registered CLI Accounts, for `ask`.
-  const resolvedAccounts = new Map<string, Account>()
   const spawner = subprocessSpawner(subprocess)
-  const ask = chooseAsker(() => [...resolvedAccounts.values()], spawner, attempts)
   const quota = async (ref: string, options?: { fresh?: boolean }): Promise<QuotaReport> => {
     const cache = quotas.get(ref)
     if (cache) {
@@ -167,7 +162,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (status.reason === REGISTERING) return { unreadable: 'still registering' }
     return { unreadable: status.available ? `no quota reader for ${ref}` : `not registered: ${status.reason}` }
   }
-  ctx.provide('agents', { ask } satisfies AgentsService)
+  ctx.provide('agents', {} satisfies AgentsService)
   const dispose: (() => void)[] = []
   // Every account is listed from the start, as registering: the Host serves while this loop is still going (WW6e).
   const entries = (config.accounts ?? []).map((account) => {
@@ -209,8 +204,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (id) status.providerAccount = id
       if (key && seen.has(key)) throw new Error(`provider account ${id} is already registered as ${seen.get(key)}; two refs on one account would count its quota twice`)
       dispose.push(capabilities.registerWorker({ ...agentWorker(resolved, artifacts, spawner, attempts), status: () => statusOf(status), version: askVersion }))
-      resolvedAccounts.set(account.ref, resolved)
-      dispose.push(() => { resolvedAccounts.delete(account.ref) })
       if (key) seen.set(key, account.ref)
       status.available = true
       status.reason = 'registered'

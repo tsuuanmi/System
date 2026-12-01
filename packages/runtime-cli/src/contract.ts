@@ -4,7 +4,6 @@
  */
 export { nodeBin, satisfies } from './node.ts'
 export { exited, recordingPid, type Account, type Spawner } from './agent.ts'
-export type { Ask } from './ask.ts'
 export { runAttempt, type TurnContext } from './lifecycle.ts'
 export type { QuotaReport } from './quota.ts'
 export { maskValues } from './redact.ts'

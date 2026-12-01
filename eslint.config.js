@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint'
 // Item plug-5 (ADR-0017 decision 5): a module under packages/<a>/src imports values from another
 // `@system/*` package only through its `./contract` subpath or a library package, never from a
 // plugin package's root and never by a relative path into another package. `import type` is allowed.
-const LIBRARIES = ['host', 'web-driver', 'git']
+const LIBRARIES = ['host', 'web-driver', 'git', 'bootstrap', 'install']
 const boundary = {
   patterns: [
     {
@@ -26,10 +26,7 @@ const boundary = {
 
 // TODAY'S VIOLATIONS (RES-0021), one file each. THIS LIST MAY ONLY SHRINK: never add a file to it;
 // remove a file when its imports are fixed (plug-7 to plug-11, plug-15 do so).
-const BASELINE = [
-  'packages/app/src/bootstrap-plan.ts',
-  'packages/app/src/bootstrap.ts',
-]
+const BASELINE = []
 
 export default [
   // The fixture is a deliberate violation: lint.test.ts lints it with --no-ignore.

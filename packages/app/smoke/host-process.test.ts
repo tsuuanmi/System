@@ -179,3 +179,24 @@ test('system host --supervise serves like a Host, and SIGTERM stops it with exit
     await supervised.done
   }
 })
+
+test('item split-4: a profile with credentials disabled boots a Host that refuses the credentials operations as unknown', { timeout: 120_000 }, async () => {
+  const patch = join(cli.home, 'profiles', 'system', 'cordis.patch.yml')
+  writeFileSync(patch, '- id: credentials\n  disabled: true\n')
+  try {
+    const host = await cli.start()
+    const client = await connect(socket)
+    try {
+      await client.call('host.hello', { version: VERSION, caller: human })
+      await assert.rejects(client.call('credentials.status', { names: ['X'] }), /unknown method credentials\.status/)
+      await assert.rejects(client.call('credentials.set', { name: 'X', value: 'v' }), /unknown method credentials\.set/)
+      assert.equal((await client.call('host.status') as { works: number }).works, 0)
+    } finally {
+      client.close()
+    }
+    host.child.kill('SIGTERM')
+    await host.exited
+  } finally {
+    writeFileSync(patch, '[]\n')
+  }
+})

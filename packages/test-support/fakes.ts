@@ -18,7 +18,7 @@ export function withFakes(config: FakesConfig): string {
   disabled: true
 - insert:
     - id: fakes
-      name: '@system/fakes'
+      name: '@system/fake-workers'
       config:
 ${lines.join('\n')}
 `

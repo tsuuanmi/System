@@ -25,8 +25,8 @@ test('Software Engineering records Worker, verifier and effect events in order',
   assert.deepEqual(shape(done), [
     'admitted',
     'dispatched:implement', 'observed:implement', 'skipped:satisfied-check',
-    'dispatched:checks.checks', 'verified:checks.checks',
-    'effect-intended:publish', 'effect-observed:publish',
+    'dispatched:ship.checks', 'verified:ship.checks',
+    'effect-intended:ship.publish', 'effect-observed:ship.publish',
     'terminal:succeeded',
   ])
   assertConsistent(f, done.id)

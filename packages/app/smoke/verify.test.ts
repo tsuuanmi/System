@@ -86,8 +86,8 @@ after(async () => {
 const task = async (text: string, repository?: string) => (await system(['task', 'new', '--text', text, ...(repository ? ['--repo', repository] : [])])).stdout.trim().split('\n').at(-1)!
 /** The Software Engineering file without its publish step: these tests are about verification (packages/app/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
-writeFileSync(SE, readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8').replace(/  - id: publish[\s\S]*?(?=  - id: accept)/, '').replace('dependsOn: [publish]', 'dependsOn: [checks]').replace('checks.checks, publish', 'checks.checks'))
-const RESEARCH = join(repo, 'packages', 'app', 'workflows', 'research.yaml')
+writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
+const RESEARCH = join(repo, 'packages', 'workflows', 'research.yaml')
 
 describe('verify', { concurrency: true }, () => {
 test('Software Engineering: the exact changed commit passes the base commit\'s pinned checks', async () => {
@@ -97,13 +97,13 @@ test('Software Engineering: the exact changed commit passes the base commit\'s p
   const record = await show(ran.stdout.trim())
   const verified = record.events.find((e) => e.type === 'verified')!
   assert.equal(verified.subject, record.state.steps.implement!.outputs.change)
-  assert.equal(verified.criteria, record.state.criteria['checks.checks'])
+  assert.equal(verified.criteria, record.state.criteria['ship.checks'])
   const verdict = await artifact(verified.verdictId!)
   assert.equal(verdict.envelope.kind, 'verdict')
   assert.deepEqual([verdict.envelope.content.subject, verdict.envelope.content.criteria, verdict.envelope.content.verdict], [verified.subject, verified.criteria, 'pass'])
   const run = await artifact(verified.evidence![0]!)
   assert.deepEqual([run.envelope.kind, run.envelope.content.name, run.envelope.content.exitCode], ['check-run', 'note-exists', 0])
-  assert.equal((await artifact(record.state.criteria['checks.checks']!)).envelope.kind, 'checks')
+  assert.equal((await artifact(record.state.criteria['ship.checks']!)).envelope.kind, 'checks')
 })
 
 test('Software Engineering: a change failing a check fails the Work with the check named', async () => {
@@ -115,7 +115,7 @@ test('Software Engineering: a change failing a check fails the Work with the che
   assert.match(record.state.reason!, /checks=fail/)
 })
 
-test('Software Engineering: a check failed by the environment is verified again with work retry --step checks.checks, on the same change', async () => {
+test('Software Engineering: a check failed by the environment is verified again with work retry --step ship.checks, on the same change', async () => {
   const marker = join(home, 'environment-fixed')
   rmSync(marker, { force: true })
   const repository = gitRepo(`checks:\n  - name: environment\n    run: test ! -f NOTE.md || test -f ${marker}\n`)
@@ -123,14 +123,14 @@ test('Software Engineering: a check failed by the environment is verified again 
   assert.equal(ran.status, 1)
   const workId = ran.stdout.trim()
   writeFileSync(marker, '')
-  const again = cli.run(['work', 'retry', workId, '--step', 'checks.checks', '--reason', 'the environment is fixed'], { input: `${workId.replace(/^\w+:/, "").slice(0, 8)}\n`, terminal: true })
+  const again = cli.run(['work', 'retry', workId, '--step', 'ship.checks', '--reason', 'the environment is fixed'], { input: `${workId.replace(/^\w+:/, "").slice(0, 8)}\n`, terminal: true })
   assert.equal(again.status, 0, again.stderr)
   const record = await show(workId)
   const verified = record.events.filter((e) => e.type === 'verified')
   assert.deepEqual(verified.map((e) => e.verdict), ['fail', 'fail', 'pass'], 'the failed verdicts are kept: the first change and the automatic further attempt')
   assert.notEqual(verified[0]!.subject, verified[1]!.subject)
   assert.equal(verified[1]!.subject, verified[2]!.subject)
-  assert.equal(record.events.filter((e) => e.type === 'dispatched' && e.stepId === 'implement').length, 2, 'the automatic further attempt only, none for work retry --step checks.checks')
+  assert.equal(record.events.filter((e) => e.type === 'dispatched' && e.stepId === 'implement').length, 2, 'the automatic further attempt only, none for work retry --step ship.checks')
   assert.equal(record.state.status, 'succeeded')
 })
 
@@ -150,26 +150,26 @@ test('Software Engineering: a Worker that writes `satisfied` on a base that alre
   const verified = record.events.filter((e) => e.type === 'verified')
   assert.deepEqual(verified.map((e) => [e.stepId, e.verdict]), [['satisfied-check', 'pass']])
   assert.equal((await artifact(verified[0]!.evidence!.at(-1)!)).envelope.content.name, 't/ok.test.mjs "holds"')
-  assert.deepEqual(record.events.filter((e) => e.type === 'skipped').map((e) => e.stepId), ['checks.checks', 'accept'])
+  assert.deepEqual(record.events.filter((e) => e.type === 'skipped').map((e) => e.stepId), ['ship.checks', 'accept'])
   const line = (await system(['status', '--repo', repository])).stdout.split('\n')[0]
   assert.match(line!, /^\[x\] p-1 Already true - done, satisfied; last work:/)
 })
 
-test('a Workflow file using code-checks.yaml, not beside it, gets it from workflows/ at the base commit of its input task', async () => {
+test('a Workflow file using checks.yaml, not beside it, gets it from workflows/ at the base commit of its input task', async () => {
   const dir = mkdtempSync(join(home, 'alone-'))
-  const file = join(dir, 'hygiene.yaml')
-  writeFileSync(file, 'schema: system.workflow/v1\nid: hygiene\nversion: 1\nsteps:\n  - id: c\n    uses: code-checks.yaml\n')
-  const bundled = readFileSync(join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml'), 'utf8')
-  const repository = gitRepo('checks:\n  - name: readme-exists\n    run: test -f README.md\n', { 'workflows/code-checks.yaml': bundled })
+  const file = join(dir, 'maintain.yaml')
+  writeFileSync(file, 'schema: system.workflow/v1\nid: maintain\nversion: 1\nsteps:\n  - id: c\n    uses: checks.yaml\n')
+  const bundled = readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), 'utf8')
+  const repository = gitRepo('checks:\n  - name: readme-exists\n    run: test -f README.md\n', { 'workflows/checks.yaml': bundled })
   const ran = await system(['work', 'submit', '--workflow', file, '--input', await task('check it', repository)])
   assert.equal(ran.status, 0, ran.stderr)
   const record = await show(ran.stdout.trim())
   assert.equal(record.events.find((e) => e.type === 'verified')!.verdict, 'pass')
 })
 
-test('code-checks.yaml on its own checks the base commit of its input task, as it is', async () => {
+test('checks.yaml on its own checks the base commit of its input task, as it is', async () => {
   const repository = gitRepo('checks:\n  - name: readme-exists\n    run: test -f README.md\n')
-  const ran = await system(['work', 'submit', '--workflow', join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml'), '--input', await task('check it', repository)])
+  const ran = await system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'checks.yaml'), '--input', await task('check it', repository)])
   assert.equal(ran.status, 0, ran.stderr)
   const record = await show(ran.stdout.trim())
   const verified = record.events.find((e) => e.type === 'verified')!

@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-27
 summary: Following a Work, the STATUS.md of a project, and using System from an agent.
-covers: [packages/app/src/index.ts, packages/app/src/client.ts]
+covers: [packages/app/src/index.ts, packages/cli/src/client.ts]
 ---
 
 # Using System
@@ -18,12 +18,15 @@ has the exit codes). While attempts run, `work show` prints `live`; one quiet
 for `stallMinutes` (10 by default, the `work` row's config) is `stalled: true`,
 a notice, not a verdict.
 
-The `system-app` row takes no configuration; its `Config` is a Cordis schema,
-so a config that is not an object is refused at activation.
+The `system-doctor` row (what `system doctor` reads), the `system-host` row (the Host process) and the `system-app`
+row take no configuration; each `Config` is a Cordis schema, so a config that is not an object is refused at activation.
 
 Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS`, `SYSTEM_WAIT_RETRY_MS`,
 `SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
 poll with `SYSTEM_UPGRADE_POLL_MS`; unset, the defaults apply.
+
+The client loads `system items` and the Schedule commands as an extension from the
+`@system/schedule` package, so they exist wherever `bin/system` hands that package to `main`.
 
 ## The status of a project
 
@@ -52,7 +55,7 @@ otherwise prints a `note:` that the prefixes were not checked.
 **A milestone** (ADR-0021 decision 4) is opened by the first Item whose line ends `(branch: m/<name>)`: its `task
 new` cuts `m/<name>` from `origin/dev`, and each Work of such an Item runs its `pull_request` checks and merges
 into the branch with no full re-check. When the milestone is done, `system milestone merge m/<name> [--repo
-<path>]` (or the MCP tool `milestone.merge`) submits one integration Work (the bundled `integrate` Workflow): its
+<path>]` (or the MCP tool `milestone.merge`) submits one integration Work (the bundled `merge` Workflow): its
 Task's base is the tip of `origin/dev`, a Worker merges the branch into that tree and resolves conflicts, the
 checks of the `merge_group` event run on the result (every unit check, `smoke-full`, not the `pull_request`-only
 ones such as `lint`) and System merges that exact commit into `dev` only when they pass. When the Work does not
@@ -94,13 +97,15 @@ A session keeps `system mcp` for days: it follows the release `current` points t
 
 The server's `instructions` tell a session in any repository when to use System
 and the steps. A change uses the Workflow `develop`; a cleanup that keeps behaviour uses
-`hygiene`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
-its bare name (`develop`, the file `develop.yaml` of `packages/app/workflows` in the
-installed release), a path or the contents; callers never name the install's layout.
+`maintain`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
+its bare name (`develop`, the file `develop.yaml` of `packages/workflows` in the
+installed release), a path or the contents; callers never name the install's layout. For one release
+the old bare names `hygiene`, `integrate`, `plan-items` and `code-checks` still resolve to `maintain`, `merge`,
+`plan` and `checks`, printing `<old> is now <new>` (Item wf-4 removes them).
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base
-commit, else from its own bundled Workflows (`packages/app/workflows`).
+commit, else from its own bundled Workflows (`packages/workflows`).
 
 `system approve` and `system deny` print, once the typed confirmation is accepted and the Host has recorded it, what was
 decided (`approved ship of work:… (commit 1c2e7cda5f3b)`), then follow the Work with one line per event; Ctrl-C only
@@ -112,7 +117,7 @@ Tasks and files, and list the Workers. It cannot approve or deny, or approve a r
 only the operator socket serves them, and the session does not reach it:
 [ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)), set
 credentials, sign an account in, or merge into `main`; only a human runs
-`system work retry <work> --step checks.checks` for a check that failed outside
+`system work retry <work> --step ship.checks` for a check that failed outside
 the change. `system workers` shows an account whose quota read failed with an authentication error as
 `unavailable` with the reason `signed out`; it takes no step until a later read succeeds (log in again, see
 [accounts and workers](accounts-and-workers.md)). Each Work is also an MCP resource, `system://work/<id>`: subscribe

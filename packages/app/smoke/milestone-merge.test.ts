@@ -1,5 +1,5 @@
 /**
- * ckt-8 through a real Host with a fake Worker: `system milestone merge m/<name>` submits the bundled `integrate` Workflow. A milestone
+ * ckt-8 through a real Host with a fake Worker: `system milestone merge m/<name>` submits the bundled `merge` Workflow. A milestone
  * branch whose change passes lands on `dev`; one whose checks fail leaves `dev` unchanged and names its Items. Remote: a real bare git
  * repository (file://) and the fake GitHub API.
  */

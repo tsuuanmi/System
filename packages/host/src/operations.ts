@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import { readyCount, roomOf, activeCoreLines, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
-import type { QuotaReading, Admission, Caller, FailureClassifier, Host, WorkRecord } from '@system/work'
+import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
 /** What the operations need besides the Host: the DSH-backed parts, which tests replace. */
@@ -41,19 +41,15 @@ export interface Services {
   defects(): { id: string; item?: string; commit?: string; foundBy: string; reason: string; date: string; supersedes?: string }[]
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
   workflowFile(name: string, input: string | undefined): string | undefined
-  credentials: {
+  /** The credential store, when its row is mounted: without it the Host serves no `credentials.*` operation (`serveHost`), though the table, which the clients derive from, lists them. */
+  credentials?: {
     set(name: string, value: string): Promise<void>
     describe(name: string): Promise<{ configured: boolean; source?: string }>
   }
   workers(): Promise<{ registered: string[]; accounts: { ref: string; quota?: QuotaReading }[] }>
-  /** The optional Classifier row (cls-1), report-only: undefined when the row is off. */
-  classifier?: FailureClassifier
   /** Whether `commit` is in the running release of `repository`: false when it is not, undefined when unknown. */
   releaseHolds?(repository: string, commit: string): Promise<boolean | undefined>
 }
-
-/** How long `work.report` with `classify` waits for the Classifier: under the call timeout. */
-const CLASSIFY_WAIT_MS = 7000
 
 const commandId = z.string().min(1).optional()
 const workId = z.string().min(1)
@@ -202,26 +198,14 @@ export function operations(services: Services) {
       read: true,
       authority: 'caller',
       summary: 'With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria\'s minimum; with the classifier row on, an `unknown` failure that has a Classification shows it as `classified`, and `classify` first asks for those it lacks (`classifying` is true while that goes on). With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts\' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow\'s `retry` had reopened).',
-      params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional(), classify: z.boolean().optional() }).strict(),
+      params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional() }).strict(),
       async handler(host, p) {
         if ((p.workId === undefined) === (p.since === undefined)) throw new Error('give `workId`, or `since` for a range')
-        const classifier = services.classifier
-        if (p.classify && p.workId === undefined) throw new Error('`classify` goes with `workId`')
-        if (p.classify && !classifier) throw new Error('the classifier row is disabled (a profile patch turns it on with `disabled: false`)')
         if (p.workId !== undefined) {
           if (p.until !== undefined || p.escaped !== undefined) throw new Error('`until` and `escaped` go with `since`')
           const record = known(host, p.workId)
-          // Asking is the operator's choice; a report otherwise only reads what is recorded. A call is bounded (CALL_TIMEOUT):
-          // classification that is still going on goes on in the Host, and the report says so (`classifying`); ask again for the rest.
-          let classifying = false
-          if (p.classify) {
-            let timer: NodeJS.Timeout | undefined
-            const finished = await Promise.race([classifier!.classify(record).then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), CLASSIFY_WAIT_MS) })])
-            clearTimeout(timer)
-            classifying = !finished
-          }
           const citations = citationSupport(record, { artifact: (id) => services.artifact(id) as ReturnType<TraceStore['artifact']>, readBytes: (id) => services.readBytes(id) })
-          return { ...summarize(record, classifier?.lookup), ...(citations.length ? { citations } : {}), ...(classifying ? { classifying: true } : {}) }
+          return { ...summarize(record), ...(citations.length ? { citations } : {}) }
         }
         const records = host.view.list()
         // Releases are merges of `dev` into `main` seen in each repository the Host knows Items for.
@@ -231,7 +215,7 @@ export function operations(services: Services) {
         const callerReleases = releasesByMaker.flatMap((r) => r.caller)
         const violations = releasesByMaker.flatMap((r) => r.violations)
         const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals(), ...(classifier ? { classified: classifier.lookup } : {}) })
+        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals() })
       },
     },
     'work.events': {
@@ -287,10 +271,10 @@ export function operations(services: Services) {
     },
     'milestone.merge': {
       authority: 'caller',
-      summary: 'Submit the integration Work of milestone branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`\'s is and omitted means the bundled `integrate`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work\'s record. Refused when the branch is not `m/<name>` or `origin` has none.',
+      summary: 'Submit the integration Work of milestone branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`\'s is and omitted means the bundled `merge`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work\'s record. Refused when the branch is not `m/<name>` or `origin` has none.',
       params: z.object({ repository: z.string().min(1), branch: z.string().min(1), workflow: z.string().min(1).optional(), uses: z.record(z.string(), z.string()).default({}), worker: z.string().min(1).optional(), run: z.boolean().default(true), commandId }).strict(),
       async handler(host, p, caller) {
-        if (!p.workflow) throw new Error('milestone.merge needs the contents of the integration Workflow (`integrate`); `system mcp` and the CLI send the bundled one')
+        if (!p.workflow) throw new Error('milestone.merge needs the contents of the integration Workflow (`merge`); `system mcp` and the CLI send the bundled one')
         const made = await services.milestoneTask(p.repository, p.branch, caller)
         const work = await submit(host, { workflow: p.workflow, uses: p.uses, input: made.task, worker: p.worker, run: p.run, commandId: p.commandId }, caller)
         return { items: made.items, work }
@@ -458,7 +442,7 @@ export function operations(services: Services) {
       authority: 'operator',
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
-      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...await services.credentials.describe(name) }))),
+      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...await services.credentials!.describe(name) }))),
     },
     'credentials.set': {
       destructive: true,
@@ -466,7 +450,7 @@ export function operations(services: Services) {
       summary: 'Store a value under a name in the DSH credential store. Nothing returns it.',
       params: z.object({ name: z.string().min(1), value: z.string().min(1), commandId }).strict(),
       async handler(_host, p) {
-        await services.credentials.set(p.name, p.value)
+        await services.credentials!.set(p.name, p.value)
         return { stored: p.name }
       },
     },

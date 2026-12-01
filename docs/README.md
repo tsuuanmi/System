@@ -3,7 +3,7 @@
 This index separates **current product intent and accepted architectural
 direction** from implementation claims, proposals and exploratory evidence.
 System is a fresh product. MVP-0 and Brainstorm are implemented in this
-tree ([packages](../packages/README.md), [workflows](../packages/app/workflows/README.md));
+tree ([packages](../packages/README.md), [workflows](../packages/workflows/README.md));
 source and tests are the authority for implementation behavior.
 
 | Question | Canonical home | Authority |

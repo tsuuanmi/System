@@ -13,7 +13,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   worktrees and exact capture of a worktree; no Cordis entry.
 - [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
-- [fakes](fakes/README.md) — `@system/fakes`, a scripted Worker and verifier,
+- [fake-workers](fake-workers/README.md) — `@system/fake-workers`, a scripted Worker and verifier,
   test-only and not in the shipped bundle.
 - [test-support](test-support/README.md) — `@system/test-support`, the
   helpers and stand-ins shared by the tests; never shipped.
@@ -25,13 +25,19 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [runtime-web](runtime-web/README.md) — `@system/runtime-web`, the optional,
   off-by-default `runtime-web` row: the `web` Runtime (browser, sign-in and
   remote viewer) and the browser dependencies, depended on by nothing in the core.
-- [classifier](classifier/README.md) — `@system/classifier`, the optional,
-  off-by-default `classifier` row: answers closed questions about an Artifact
-  with an economy-tier Account, for `work report` only.
 - [verifiers](verifiers/README.md) — `@system/verifiers`, the `verifiers` row:
   `code.required-checks` and `research.citation-check`.
 - [effects](effects/README.md) — `@system/effects`, the `effects` row:
   `git.publish`, push and one pull request, merged only into the `mergeInto` allowlist.
-- [app](app/README.md) — `@system/app`, the CLI app row: the `system` commands, a thin
-  client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
-  (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [bootstrap](bootstrap/README.md) — `@system/bootstrap`, a library: `system bootstrap check|plan`.
+- [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
+- [schedule](schedule/README.md) — `@system/schedule`, a library: `system items carry` and Schedule files, the deterministic caller of ADR-0020.
+- [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
+- [app](app/README.md) — `@system/app`, the app row: `doctor` and `host`, `system mcp`, with the `system` wrapper (`app/bin`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and
+  `bin/update.mjs` of the `system` wrapper (the unit text, the Node choice, `system update`), the
+  `system release prepare` report and the pending install check; no Cordis entry.
+- [workflows](workflows/README.md) — `@system/workflows`, the bundled Workflows
+  (data only, no code).
+- [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
+- [host-process](host-process/README.md) — `@system/host-process`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.

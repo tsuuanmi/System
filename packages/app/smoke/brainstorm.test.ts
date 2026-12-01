@@ -15,7 +15,7 @@ import { fakeAgent, repo, systemCli, type Running } from '../../test-support/cli
 
 const cli = systemCli('system-brainstorm')
 const { home } = cli
-const BRAINSTORM = join(repo, 'packages', 'app', 'workflows', 'brainstorm.yaml')
+const BRAINSTORM = join(repo, 'packages', 'workflows', 'brainstorm.yaml')
 const system = (args: string[], input?: string) => cli.run(args, { input })
 
 type Account = { ref: string; runtime: string; capabilities: string[]; command?: string }

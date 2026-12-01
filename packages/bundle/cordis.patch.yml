@@ -88,18 +88,19 @@
       name: '@system/runtime-web'
       disabled: true
 
-    # The Classifier (cls-1): answers closed questions (classifiers/*.yaml) about an Artifact with an economy-tier
-    # Account of the runtime-cli row and records each answer as a classification@1 Artifact. Report-only: `work report`
-    # reads it, nothing routes or verifies on it. Optional and off: with it off reports are as before; a profile
-    # patch turns it on with `disabled: false`. Listed after `runtime-cli`, whose service it reads.
-    - id: classifier
-      name: '@system/classifier'
-      disabled: true
-
     # Optional: Worker tokens (`system credentials`, ADR-0005). Only real
     # Workers read it, so it may be disabled by a profile patch.
     - id: credentials
       name: '@deepseek-ai/dsh-credentials-local'
+
+    # What `system doctor` reads: the rows of this composition (from the Loader), the storage probe, the store walk, the profile check.
+    - id: system-doctor
+      name: '@system/doctor'
+
+    # The Host `system host` runs: the lock, the operation table on its sockets, signals, the upgrade exit. Serves the credentials
+    # operations only while the credentials row is mounted.
+    - id: system-host
+      name: '@system/host-process'
 
     # The System CLI app: parses `system <command>` and exits.
     - id: system-app

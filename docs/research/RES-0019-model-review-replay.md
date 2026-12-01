@@ -2,7 +2,7 @@
 id: RES-0019
 type: research
 status: active
-summary: Protocol and record of replaying a frontier model review (workflows/experiments/review-replay.yaml) on the diffs of two Escaped defects of 2026-11-26 (st-1, ag-2) and ten clean merged Works, to measure recall and false alarms before any adoption; nothing is gated on it.
+summary: Protocol and record of replaying a frontier model review (review-replay.yaml, removed 2026-12-01) on the diffs of two Escaped defects of 2026-11-26 (st-1, ag-2) and ten clean merged Works, to measure recall and false alarms before any adoption; nothing is gated on it.
 related: [RES-0018]
 ---
 
@@ -16,7 +16,7 @@ merges
 
 ## Method
 
-[review-replay.yaml](../../packages/app/workflows/experiments/review-replay.yaml): one read-only step, `repo.read` and
+`review-replay.yaml` (removed on 2026-12-01; the measurement below stays): one read-only step, `repo.read` and
 `tier.frontier`, whose Task has the diff as its context and the commit the diff was made on as its base, so the Worker
 reads that commit's `REVIEW.md` (if it has none, the first line of its findings says so). It writes `findings`, one line
 each with a severity (blocker, major, minor, nit), a location and the input that breaks it. It has no verify, accept or

@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Backing up, reading logs, and what to do when the Host or a check fails.
-covers: [packages/app/src/cli.ts, packages/app/src/io.ts]
+covers: [packages/app/src/cli.ts, packages/cli/src/io.ts]
 related: [operations/runbook, architecture/host]
 ---
 
@@ -77,7 +77,8 @@ may still be running: run it again or `system work list`. Its exits are in the
 
 1. `systemctl --user status system` and `journalctl --user -u system -e`: is
    the Host alive, and busy or stuck?
-2. `system doctor` boots DSH beside the Host and says whether it answers.
+2. `system doctor` boots DSH beside the Host and says whether it answers,
+   and lists the rows of this composition as the Loader holds them.
 3. If it is stuck, `systemctl --user restart system`; what that loses and what runs again is in
    [Stop, restart, status](install-and-update.md#stop-restart-status).
 

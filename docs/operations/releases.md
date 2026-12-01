@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-27
 summary: Updating the installed release, rolling it back, and the dev branch.
-covers: [packages/app/bin/update.mjs]
+covers: [packages/install/bin/update.mjs]
 ---
 
 # Releases
@@ -23,7 +23,7 @@ Part of the [runbook](runbook.md).
   (`node <release>/packages/app/bin/system --patch <overlay> --dump-config`, else the
   root `bin/system` of a release before the layout change); when that
   exits non-zero, it prints its output, leaves `current` where it was and exits 1;
-- it checks that commit by a Work, `packages/app/workflows/code-checks.yaml` on a task whose
+- it checks that commit by a Work, `packages/workflows/checks.yaml` on a task whose
   base is the commit, and prints the Work ID: the evidence, bound to the exact
   commit. Both the release check and the `afterInstall` check below are judged
   by the Work's recorded terminal state (`succeeded` passes; `failed`,
@@ -34,7 +34,7 @@ Part of the [runbook](runbook.md).
   so `paths` selects the checks by the files that differ between the two
   releases; the first install checks the whole commit. When the release that runs now knows the
   criteria `repo-checks-release-v1`, the check is of the event `release` (a check's `on:`), by a
-  workflow `update` writes; otherwise `code-checks.yaml` (event `pull_request`).
+  workflow `update` writes; otherwise `checks.yaml` (event `pull_request`).
   This repository's release check runs `upgrade` and `install-guide`, which a Work's
   checks do not run ([ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
   failure there leaves `current` where it was, and `system work report` counts it as a
@@ -85,10 +85,10 @@ takes more Works, and writes the release report to stdout as Markdown, from reco
 `main..<commit>` with each Work's Account and cost (as `work report` gives them), the Escaped defects recorded for
 those Items, the docs waivers of the range (the `Docs-Unchanged:` trailers of its commits), the paths of the
 range under `packages/verifiers/src`, `packages/effects/src` and
-`packages/app/workflows/*.yaml`, and "How to revert" with the
+`packages/workflows/*.yaml`, and "How to revert" with the
 commit `~/.system/current` runs. It never merges and never opens the pull request: the caller does, then the
 operator merges it, then `system update`. `system release approve <commit>` is the Operator's approval of a commit.
-A release that touches `packages/verifiers/src`, `packages/effects/src` or `packages/app/workflows/*.yaml` is the
+A release that touches `packages/verifiers/src`, `packages/effects/src` or `packages/workflows/*.yaml` is the
 Operator's own, not delegated ([PLAN.md](../../PLAN.md), "Release delegated"), unless the Operator approved its commit;
 `system work report` lists a caller's release that did (`releaseViolations`).
 The docs CI's `impact` check fails when the release changes a path a doc `covers:` without changing

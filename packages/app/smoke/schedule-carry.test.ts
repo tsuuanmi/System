@@ -69,6 +69,12 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
+test('split-8: the Pass code is @system/schedule\'s, not the thin client\'s', () => {
+  const lib = (name: string, file: string) => existsSync(join(import.meta.dirname, '..', '..', name, 'lib', file))
+  assert.ok(lib('schedule', 'items.js') && lib('schedule', 'schedule.js'))
+  assert.ok(!lib('cli', 'items.js') && !lib('cli', 'schedule.js'))
+})
+
 test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker and sends one line', () => {
   const repo = repository('pass', '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] s-1 Ready item\n')
   rmSync(log, { force: true })
