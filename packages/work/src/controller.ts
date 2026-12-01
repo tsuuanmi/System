@@ -119,6 +119,7 @@ interface WorkerAttempt {
   step: Extract<Step, { capabilities: string[] }>
   worker: WorkerPort
   inputs: Record<string, string>
+  reopenReason?: string
 }
 
 /** What a Worker run produced, and whether a cancel request stopped it. */
@@ -787,7 +788,7 @@ export class WorkController {
       this.slots.release(route.selected.ref, attemptId)
       throw error
     }
-    return { record, attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs } }
+    return { record, attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) } }
   }
 
   /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */
@@ -806,14 +807,14 @@ export class WorkController {
 
   /** Outside the lane: run the Worker, touching no Work state. */
   private async executeWorker(attempt: WorkerAttempt): Promise<WorkerExecution> {
-    const { workId, attemptId, step: s, inputs } = attempt
+    const { workId, attemptId, step: s, inputs, reopenReason } = attempt
     const abort = new AbortController()
     const poll = setInterval(() => { if (this.cancels.get(workId)) abort.abort() }, CANCEL_POLL_MS)
     // A poll never keeps the process alive by itself.
     poll.unref()
     const progress = this.running.start({ workId, stepId: s.id, attemptId, worker: attempt.worker.ref })
     try {
-      return { result: await attempt.worker.run({ workId, attemptId, stepId: s.id, capabilities: s.capabilities, inputs, outputs: s.outputs, ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}), instructions: s.instructions, signal: abort.signal, progress }), aborted: abort.signal.aborted }
+      return { result: await attempt.worker.run({ workId, attemptId, stepId: s.id, capabilities: s.capabilities, inputs, outputs: s.outputs, ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}), instructions: s.instructions, ...(reopenReason ? { reopenReason } : {}), signal: abort.signal, progress }), aborted: abort.signal.aborted }
     } catch (error) {
       return { result: { status: abort.signal.aborted ? 'cancelled' : 'failed', outputs: {}, reason: `the Worker threw: ${(error as Error).message}` }, aborted: abort.signal.aborted }
     } finally {

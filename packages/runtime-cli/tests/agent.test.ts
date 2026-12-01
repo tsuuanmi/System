@@ -817,6 +817,19 @@ test('a reopen after a failing check has each failing check\'s command, exit cod
   } finally { await cleanup(ws) }
 })
 
+test('the prompt of a step reopened with a reason has a section with it, after the failure files (sysfix-8)', async () => {
+  const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
+  const input = await task(artifacts, 'fix it', repo())
+  const req = { ...request({ task: input }, ['change']), reopenReason: 'also handle the empty case' }
+  const ws = await prepare(artifacts, req, join(root, 'ws-reason'))
+  try {
+    const text = prompt(ws, req)
+    assert.match(text, /Why this step runs again:\nalso handle the empty case\n/)
+    assert.ok(text.indexOf('Why this step runs again') < text.indexOf('Inputs (read-only)'))
+    assert.ok(!prompt(ws, request({ task: input }, ['change'])).includes('Why this step runs again'))
+  } finally { await cleanup(ws) }
+})
+
 test('a check that failed only for leftover processes has a failure file for the reopened step (reopen-2)', async () => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...VERDICT_KIND, content: verdictSchema }, { ...CHECK_RUN_KIND, content: checkRunSchema })
   const producer = { type: 'system' as const, ref: 'test' }

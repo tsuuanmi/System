@@ -26,7 +26,7 @@ compares the result with the stored state.
 
 **Derived facts (state).** `fold` computes, once, what readers used to re-scan
 the events for: the verifiers pinned at admission (`state.verifiers`), a step's
-latest reopening (`reopening`), the Outside failures in a row on a step
+latest reopening (`reopening`, with a caller's reason), the Outside failures in a row on a step
 (`outside`), the changed tests of each change (`changedTests`) and the merge
 commit an Approval covers (`effects[].approvedMerge`). A record stored without
 them folds to the same facts when it is opened; no event gained a required field.
