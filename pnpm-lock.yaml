@@ -209,49 +209,40 @@ importers:
       '@deepseek-ai/dsh-cmdline':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/dsh-credentials':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/dsh-storage':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
       '@deepseek-ai/schemastery':
         specifier: ~3.19.0
         version: 3.19.0
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.6)
-      '@system/artifacts':
+      '@system/cli':
         specifier: workspace:*
-        version: link:../artifacts
-      '@system/git':
+        version: link:../cli
+      '@system/doctor':
         specifier: workspace:*
-        version: link:../git
+        version: link:../doctor
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/runtime-cli':
+      '@system/host-process':
         specifier: workspace:*
-        version: link:../runtime-cli
+        version: link:../host-process
+      '@system/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/work':
         specifier: workspace:*
         version: link:../work
       commander:
         specifier: 15.0.0
         version: 15.0.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
 
   packages/artifacts:
     dependencies:
@@ -271,6 +262,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
+  packages/bootstrap:
+    dependencies:
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/verifiers':
+        specifier: workspace:*
+        version: link:../verifiers
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      commander:
+        specifier: 15.0.0
+        version: 15.0.0
 
   packages/bundle:
     dependencies:
@@ -298,15 +304,18 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/classifier':
+      '@system/doctor':
         specifier: workspace:*
-        version: link:../classifier
+        version: link:../doctor
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/fakes':
+      '@system/fake-workers':
         specifier: workspace:*
-        version: link:../fakes
+        version: link:../fake-workers
+      '@system/host-process':
+        specifier: workspace:*
+        version: link:../host-process
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -320,23 +329,50 @@ importers:
         specifier: workspace:*
         version: link:../work
 
-  packages/classifier:
+  packages/cli:
     dependencies:
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/bootstrap':
+        specifier: workspace:*
+        version: link:../bootstrap
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/install':
+        specifier: workspace:*
+        version: link:../install
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
       '@system/work':
         specifier: workspace:*
         version: link:../work
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
+      commander:
+        specifier: 15.0.0
+        version: 15.0.0
+
+  packages/doctor:
+    dependencies:
+      '@deepseek-ai/dsh-storage':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/schemastery':
+        specifier: ~3.19.0
+        version: 3.19.0
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -344,9 +380,6 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
 
   packages/effects:
     dependencies:
@@ -370,7 +403,7 @@ importers:
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
 
-  packages/fakes:
+  packages/fake-workers:
     dependencies:
       '@system/artifacts':
         specifier: workspace:*
@@ -390,6 +423,61 @@ importers:
 
   packages/host:
     dependencies:
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
+  packages/host-process:
+    dependencies:
+      '@deepseek-ai/dsh-credentials':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: ~3.19.0
+        version: 3.19.0
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/install':
+        specifier: workspace:*
+        version: link:../install
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
+  packages/install:
+    dependencies:
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
+  packages/mcp-server:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
+      '@system/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -464,6 +552,21 @@ importers:
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+
+  packages/schedule:
+    dependencies:
+      '@system/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/test-support:
     dependencies:
@@ -547,6 +650,8 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: 1.1.0
         version: 1.1.0(@deepseek-ai/cordis@4.1.0)(node-addon-require-builtin@0.1.9)
+
+  packages/workflows: {}
 
 packages:
 

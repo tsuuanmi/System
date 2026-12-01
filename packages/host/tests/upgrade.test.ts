@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { supervise } from '../../app/bin/service.mjs'
+import { supervise } from '../../install/bin/service.mjs'
 import { fixture, type Fixture } from '../../test-support/fixture.ts'
 import { REFUSED, UPGRADING, connect, connectHello, type Client } from '../src/index.ts'
 import type { Services } from '../src/operations.ts'
@@ -19,7 +19,7 @@ after(async () => {
 let count = 0
 const fresh = () => { const path = join(base, `u${count++}`); mkdirSync(path); return path }
 const human = { type: 'human', operatorId: 'tan' } as const
-const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'app', 'workflows', 'brainstorm.yaml'), 'utf8')
+const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'workflows', 'brainstorm.yaml'), 'utf8')
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(condition: () => boolean, what: string): Promise<void> {
   for (let tries = 0; tries < 12_000 && !condition(); tries++) await wait(10)

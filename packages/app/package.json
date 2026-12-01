@@ -17,24 +17,21 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@system/runtime-cli": "workspace:*",
-    "@system/artifacts": "workspace:*",
-    "@system/git": "workspace:*",
+    "@system/cli": "workspace:*",
+    "@system/doctor": "workspace:*",
     "@system/host": "workspace:*",
+    "@system/host-process": "workspace:*",
+    "@system/mcp-server": "workspace:*",
+    "@system/schedule": "workspace:*",
     "@system/work": "workspace:*",
-    "commander": "15.0.0",
-    "yaml": "2.9.1",
-    "zod": "4.6.6"
+    "commander": "15.0.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@deepseek-ai/cordis": "4.1.0"
   }
 }

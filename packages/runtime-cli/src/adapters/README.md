@@ -1,6 +1,6 @@
 # @system/runtime-cli adapters
 
-One adapter per CLI Runtime. Everything that differs between Runtimes lives here; `agent.ts`, `ask.ts` and `index.ts` ask the registry and never branch on a Runtime's name (`tests/adapters.test.ts` fails if one does).
+One adapter per CLI Runtime. Everything that differs between Runtimes lives here; `agent.ts` and `index.ts` ask the registry and never branch on a Runtime's name (`tests/adapters.test.ts` fails if one does).
 
 - [types.ts](types.ts) — `CliAdapter`: invocation, credential staging (`preflight`), output parse, progress, attempt summary, quota reader, account identity, registration.
 - [index.ts](index.ts) — the registry keyed by Runtime name (`adapterFor`) and `summarizeAttempt`.

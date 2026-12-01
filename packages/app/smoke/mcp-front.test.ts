@@ -35,7 +35,7 @@ test('after the install moves to a second release and the Host restarts, status 
       const release = join(base, 'releases', `r${n}`)
       copyRelease(release)
       if (n > 1) {
-        const file = join(release, 'packages', 'app', 'lib', 'client.js')
+        const file = join(release, 'packages', 'cli', 'lib', 'client.js')
         const original = readFileSync(file, 'utf8')
         rmSync(file)
         writeFileSync(file, `${original}\n// r${n}\n`)
@@ -67,11 +67,27 @@ test('after the install moves to a second release and the Host restarts, status 
     host = await cli.start()
     await tool('status', { repository: project, state: 'todo' })
     assert.match(log, new RegExp(`client code ${v2}`), `the new release's client serves the session: ${log}`)
-    const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), input: task })
+    const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'workflows', 'develop.yaml'), input: task })
     assert.match(submitted.id, /^work/)
   } finally {
     await client.close()
     await cli.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('the front of @system/mcp-server starts from its package path and lists the tools', { timeout: 120_000 }, async () => {
+  const base = realpathSync(mkdtempSync('/tmp/sm-front-pkg-'))
+  const cli = systemCli('mcp-front-pkg', { HOME: join(base, 'home'), SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' }, join(base, 'home', '.dsh'))
+  const front = join(repo, 'packages', 'mcp-server', 'bin', 'mcp-front.mjs')
+  const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(repo)} }))`
+  const client = new Client({ name: 'front-pkg-smoke', version: '0' })
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--input-type=module', '-e', script], env: cli.env as Record<string, string>, stderr: 'pipe' }))
+    const { tools } = await client.listTools()
+    assert.ok(tools.some((t) => t.name === 'status'), `tools: ${tools.map((t) => t.name).join(', ')}`)
+  } finally {
+    await client.close()
     rmSync(base, { recursive: true, force: true })
   }
 })

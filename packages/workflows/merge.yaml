@@ -1,0 +1,40 @@
+# Integrate (ckt-8, ADR-0021 decision 4): the Work that merges a milestone branch `m/<name>` into `dev`. It is submitted by
+# `system milestone merge m/<name>` (or the MCP tool `milestone.merge`), which stores the Task: its base is the tip of `origin/dev`
+# (so the checks are pinned from `dev`, never from the branch), its instructions name the branch and the Items merged into it.
+# The Worker merges the branch into that tree and resolves conflicts; the checks of the `merge_group` event (every check the file does
+# not limit to another event: the unit checks, smoke-full, ... and not those of `pull_request` only) run on the exact result; System
+# merges that exact commit into `dev` only when they pass. Failing, `dev` is unchanged and `milestone merge` lists the Items.
+schema: system.workflow/v1
+id: merge
+version: 2
+steps:
+  - id: implement
+    capabilities: [repo.write, develop.implement, tier.standard]
+    inputs:
+      task: $work.input
+    outputs: [change]
+    # One further attempt on the new tip of `dev` when the publish is refused (a conflict, or `dev` moved and the checks failed on the merge).
+    retry: { onFail: [ship.publish], max: 1 }
+    instructions: |
+      Your working directory is the tip of `dev`. The Task names the milestone branch to merge into it: run
+      `git merge --squash` on it (it needs no committer identity and commits nothing), resolve every conflict so the
+      result keeps what both sides mean, and leave the merged tree in the working directory uncommitted (System
+      captures it as one change on `dev`). Change nothing the merge does not bring, and do not fix failing tests or checks: when they fail, System
+      names the milestone's Items so a person can find the one that broke them.
+
+      Run the repository's build and tests only as far as you need to decide a conflict. System runs the checks
+      itself after you.
+
+      If your input has a base, your working directory is the tip of `dev` after your previous change was refused at
+      the publish (a conflict, or the checks failed on the merge with a `dev` that moved): merge the branch again on
+      this tip.
+  - id: ship
+    dependsOn: [implement]
+    uses: ship.yaml
+    inputs:
+      input: $steps.implement.change
+    with: { event: merge_group }
+  - id: accept
+    dependsOn: [ship]
+    accept:
+      requires: [ship.checks]

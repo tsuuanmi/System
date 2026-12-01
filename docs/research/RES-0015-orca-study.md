@@ -79,7 +79,7 @@ candidates (`claude-limit-line.ts`, `plugin-content-hash.ts`, `ephemeral-vm-reci
 | Claude "You've hit your … limit · resets …" parsing | lim-1, done |
 | Reconnect of `system mcp` after a Host restart | mcp-1, done |
 | Environment doctor with remediation | `packages/app/src/doctor.ts` |
-| A release current only after its install check | `packages/app/src/pending-install-check.ts` (upd-1) |
+| A release current only after its install check | `packages/install/src/pending-install-check.ts` (upd-1) |
 | Worker environment from an allow-list, throwaway HOME | `baseEnv` in `packages/agents/src/runtimes.ts` |
 | Wilson interval for evaluation reports | `packages/classifier/src/eval.ts` |
 

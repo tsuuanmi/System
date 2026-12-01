@@ -4,7 +4,7 @@ Scripts that the checks ([`.system/checks.yaml`](../.system/checks.yaml)), the g
 hooks, the install or a systemd unit run by path. This README does not list them:
 the header of each file says what it does.
 
-- **A path here is an interface.** [bootstrap-plan.ts](../packages/app/src/bootstrap-plan.ts),
+- **A path here is an interface.** [bootstrap-plan.ts](../packages/bootstrap/src/bootstrap-plan.ts),
   `.system/checks.yaml`, [.github/workflows/docs.yml](../.github/workflows/docs.yml)
   and `packages/bundle` name files in this directory, and an installed release or a
   unit file may too. Moving or renaming one changes those; a new script is added

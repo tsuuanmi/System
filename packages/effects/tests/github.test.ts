@@ -735,7 +735,7 @@ test('fl-8: a file the base\'s .gitignore ignores is refused; a file the change 
 // ckt-6: the merge re-check is skipped when no check of the pinned checks file selects both a file the Work changed and a file the target changed.
 const CHECKS_KIND_SPEC = { kind: 'checks', schemaVersion: 1, content: { safeParse: (v: unknown) => ({ success: true, data: v }) } } as unknown as Parameters<typeof memoryArtifacts>[0]
 
-/** A change under `change`, then main moved by a commit under `target`; the intent requires the pinned checks `unit-web-driver`, `unit-classifier`, `unit-work` (each limited to its package) and `docs` (no `paths`, only `pull_request`). */
+/** A change under `change`, then main moved by a commit under `target`; the intent requires the pinned checks `unit-web-driver`, `unit-verifiers`, `unit-work` (each limited to its package) and `docs` (no `paths`, only `pull_request`). */
 async function movedTarget(change: string, target: string) {
   const artifacts = memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }, CHECKS_KIND_SPEC).artifacts
   const w = setup()
@@ -757,7 +757,7 @@ async function movedTarget(change: string, target: string) {
     kind: 'checks', schemaVersion: 1, classification: 'local-private', producer: { type: 'system', ref: 't' },
     content: { name: 'repo-checks-v2', source: { repository: w.work, commit: head, path: '.system/checks.yaml' }, checks: [
       { name: 'unit-web-driver', run: 'true', timeoutSeconds: 60, paths: ['packages/web-driver/**', 'packages/work/**'] },
-      { name: 'unit-classifier', run: 'true', timeoutSeconds: 60, paths: ['packages/classifier/**'] },
+      { name: 'unit-verifiers', run: 'true', timeoutSeconds: 60, paths: ['packages/verifiers/**'] },
       { name: 'unit-work', run: 'true', timeoutSeconds: 60, paths: ['packages/work/**'] },
       { name: 'docs', run: 'true', timeoutSeconds: 60, on: ['pull_request'] },
     ] },
@@ -765,9 +765,9 @@ async function movedTarget(change: string, target: string) {
   return { ...w, artifacts, subject, required: [{ capability: 'unit', criteria, verifier: { ref: 'v', version: '1' } }] }
 }
 
-test('ckt-6: a Work changing packages/web-driver while the target changed only packages/classifier merges with no re-check', async () => {
+test('ckt-6: a Work changing packages/web-driver while the target changed only packages/verifiers merges with no re-check', async () => {
   fresh()
-  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/verifiers/b.ts')
   const { publisher, checked } = queue(m.artifacts)
   const done = await publisher.apply({ ...intent(m.subject, merging), required: m.required })
   assert.equal(done.state, 'applied', done.reason)
@@ -788,7 +788,7 @@ test('ckt-6: a Work changing packages/web-driver while the target changed packag
 
 test('ckt-6: a conflict is still refused, and criteria that are not a checks file re-check', async () => {
   fresh()
-  const m = await movedTarget('packages/web-driver/a.ts', 'packages/classifier/b.ts')
+  const m = await movedTarget('packages/web-driver/a.ts', 'packages/verifiers/b.ts')
   const { publisher, checked } = queue(m.artifacts)
   const other = await publisher.apply({ ...intent(m.subject, merging), required: [{ capability: 'unit', criteria: m.subject, verifier: { ref: 'v', version: '1' } }] })
   assert.equal(other.state, 'applied', other.reason)

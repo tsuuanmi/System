@@ -181,8 +181,14 @@ _Avoid_: pause, block (a Blocked Item awaits other Items), wait (a Quota wait ne
 
 **Sub-workflow**:
 A Workflow used as one step of another Workflow; its steps are joined into
-the using Workflow's spec when the Work is admitted.
+the using Workflow's spec when the Work is admitted. The using step may pass
+scalar parameters (`with:`) that the Sub-workflow reads as `$with.<name>`.
 _Avoid_: child Work, nested run, subroutine
+
+**Land**:
+To take a change that already exists through the checks and the publish,
+with no Worker step, as its own Work.
+_Avoid_: salvage, rescue, manual merge
 
 **Approval**:
 A human's yes or no on what a held Work awaits; the only one of these that
@@ -262,16 +268,6 @@ or a check that the base fails too, after one re-run on the change and the base,
 Only a check of the Artifact's own form may fail it.
 _Avoid_: score, review, result
 
-**Classifier**:
-Answers one closed question about an Artifact; not a Verifier and never a
-ground for acceptance.
-_Avoid_: judge, decision
-
-**Classification**:
-A Classifier's recorded answer: label, label distribution, confidence, model and
-question version.
-_Avoid_: verdict, decision
-
 **Triage** (specified, not built; [ADR-0013](docs/decisions/ADR-0013-models-decide-what-to-try.md)):
 Writes a diagnosis of a failed step, as an Artifact, for the step that is
 reopened and for the operator; never accepts, verifies again or changes what
@@ -287,6 +283,12 @@ _Avoid_: AI review, judge
 A Work's outcome when its Item already holds at the Task's base, shown by a
 test that a Verifier ran there; nothing is merged and the Item counts as done.
 _Avoid_: no-op, skipped, already done
+
+**Unassisted Item**:
+An Item whose Works reached their end with no act of a caller or the Operator
+other than approving a Gate path or a release: no retry, cancel, force,
+pinned Worker, Land or push by hand. System's own reopens do not count.
+_Avoid_: autonomous, hands-off, clean run
 
 **Escaped defect**:
 A defect in a change that passed its checks and was accepted, found later by

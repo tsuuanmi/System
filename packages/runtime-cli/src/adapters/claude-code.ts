@@ -215,7 +215,6 @@ export const claudeCode: CliAdapter = {
     return { stage: () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: token }, finish() {} }) }
   },
   invocation,
-  askArgv: ({ command, prompt, model }) => [command, '-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', model, '--no-session-persistence', '--strict-mcp-config', '--tools', ''],
   parse,
   progress,
   summarize,

@@ -1,0 +1,105 @@
+# Develop: the default for any change to a repository. A coding Worker, test-first, changes the repository, the
+# required checks (the Sub-workflow checks.yaml) verify the exact result, System pushes that exact commit to
+# system/<work> and opens a draft pull request, System merges the exact checked commit into `dev` (ADR-0008), and Work is
+# accepted on the verdict.
+# Satisfied (GLOSSARY, ro-15): when the Item already holds at the base, the Worker also writes the optional output `satisfied`
+# (the existing tests that show it); satisfied-check runs exactly those tests on the Task's base, the checks and the publish are
+# skipped, and a pass ends the Work succeeded with the result "satisfied", publishing nothing. Without it the Work goes on as before.
+schema: system.workflow/v1
+id: develop
+version: 12
+steps:
+  - id: implement
+    capabilities: [repo.write, develop.implement, tier.standard]
+    inputs:
+      task: $work.input
+    outputs: [change]
+    optionalOutputs: [satisfied]
+    # One automatic further attempt on the same change when the checks fail, and one on the base's new tip when the publish is refused for a conflict or a failing check on the merge (sc-7).
+    retry: { onFail: [ship.checks, ship.publish], max: 1, rerunUnchanged: true }
+    instructions: |
+      If the Task has the headings Goal, Files to change and why, Tests to add
+      or update, Invariants not to change, Out of scope and Done when (a
+      context pack), read the files it names first and widen only when they
+      are not enough. If the pack is wrong (a file missing, a wrong
+      invariant), say so in your result. A Task without these headings works
+      as before.
+
+      Work test-first. Write or change the tests for the new behaviour and run
+      them to see them fail for the right reason, then write the code. Update
+      every existing test that pins behaviour the change alters (search the
+      tests for the names, messages and fields it changes). Before you finish,
+      run the tests of the files you change and the tests you write, then
+      build and typecheck, and fix your change until they pass. Do not run the
+      repository's full test suite or its other checks: the checks step runs
+      them after you.
+
+      If the repository has tools/docs.py, before you finish run the cheap docs
+      checks the Verifier runs: `python3 tools/docs.py check`,
+      `python3 tools/docs.py sync --check` and
+      `python3 tools/docs.py impact <base>`, where
+      <base> is the commit the workspace lists as "the working directory starts
+      from commit X" (the Task's base, or the new tip on a reopen). Fix every
+      finding by updating the doc; waive one only with a reason the Task allows, as
+      a git trailer `Docs-Unchanged: <path> — <reason>` of a commit you make in the working
+      directory (`git commit -m` with the trailer after a blank line; System keeps the trailers of
+      your commits in the commit it records).
+      A repository without tools/docs.py is not affected. This does not lift the
+      rule against running the full suite or the other checks.
+
+      A bug fix starts with a test that reproduces the bug. Test the risky
+      cases your change touches when they apply: a reopened step, a Host
+      restart, a second repository. Refactor only code your change touches
+      (wider cleanups belong to maintain.yaml). Add a compatibility layer only
+      when the Task asks for one, and name the Item that removes it.
+
+      Before finishing, read the whole diff: behaviour the Item did not ask to
+      change, stray files (build or cache output, such as __pycache__), and docs
+      that state a behaviour you changed (update them).
+
+      When the Task names invariants to keep, do not edit or delete the tests
+      that pin them. For every existing test file you modify or delete, give
+      one line of reason in your result, as `<path>: <reason>`. System lists
+      those files itself from the git diff and records them with your reasons
+      (or "no reason given") in the Work and the pull request; a changed test
+      is disclosed, it does not stop the Work.
+
+      If your input has a base, your working directory is the base branch's
+      current tip, because the publish of your previous change was refused (a
+      conflict or failing checks on the merge): re-apply your previous change on it (git
+      cherry-pick or git diff, then apply), resolve the conflicts, read the
+      failure for what failed, and never give up the intent of the change.
+
+      Only when the Item already holds at the Task's base (the commit your first
+      attempt started from), so that there is nothing to change: leave the tree
+      as it is and also write the output "satisfied", a text file naming the
+      existing tests that show it, one per line as `<test file> "<test name>"`
+      (the file relative to the repository, the name as the test runner
+      reports it). They are run on the Task's base, and a pass ends the Work
+      Satisfied with nothing published. Write it only when you have run those
+      tests yourself and seen them pass, and never when you changed anything:
+      otherwise leave it out. An attempt that was given a previous change or a
+      failure never writes `satisfied`: when the failure is not the change's
+      fault (a flaky test), it leaves the change as it is.
+
+  - id: satisfied-check
+    dependsOn: [implement]
+    when: $steps.implement.satisfied
+    result: satisfied
+    verify:
+      capability: code.required-checks
+      subject: $work.input
+      criteria: satisfied-tests-v1
+      inputs: { tests: $steps.implement.satisfied }
+  - id: ship
+    dependsOn: [implement]
+    unless: $steps.implement.satisfied
+    uses: ship.yaml
+    inputs:
+      input: $steps.implement.change
+    with: { event: pull_request }
+  - id: accept
+    dependsOn: [ship]
+    unless: $steps.implement.satisfied
+    accept:
+      requires: [ship.checks]

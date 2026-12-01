@@ -5,7 +5,7 @@ The `runtime-cli` row: each configured agent CLI account becomes a System Worker
 [ADR-0005](../../docs/decisions/ADR-0005-subscription-tokens-for-workers.md)).
 
 - **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH), `credentials` (DSH). It reads no other Runtime's service or config.
-  **Provides:** `ctx.agents` (`system workers`; `quota(ref)`; `ask`, one model turn with no tools on an economy-tier Account, for the [Classifier](../classifier/README.md)).
+  **Provides:** `ctx.agents` (`system workers`).
 - **Accounts:** one config entry per account; an account whose CLI or
   credential is missing is skipped with its reason. Routing is by headroom (see
   Routing by headroom); `system work retry --worker <ref>` names one.
@@ -201,7 +201,7 @@ events survive a Host restart (see Cache under [Quota](#quota)).
 
 ## Software Engineering policy and the attempt budget
 
-`develop.implement` is a role: the plan and implement steps of the code Workflows ask for it (see the [Workflows README](../app/workflows/README.md)), so the Claude Code account above takes them. `repo.write` is an ability, not a role.
+`develop.implement` is a role: the plan and implement steps of the code Workflows ask for it (see the [Workflows README](../workflows/README.md)), so the Claude Code account above takes them. `repo.write` is an ability, not a role.
 
 A `repo.write` attempt runs every command in the foreground (PROP-0007
 decision 1): Claude Code gets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and
@@ -277,7 +277,7 @@ model is recorded for it.
    controller then fails the step with "no change: the working tree is the same
    as the base commit <short sha>" and that message, shortened, but only when a
    later verify or effect step takes that output as its subject. Read-only
-   steps (the scouts of `hygiene.yaml`) name a `checkout` nothing verifies or
+   steps (the scouts of `maintain.yaml`) name a `checkout` nothing verifies or
    publishes, so an unchanged one stays a success, as does a step declared
    `mayBeEmpty` (a docs step). The exception is a step with
    `retry.rerunUnchanged` that a failing check reopened (sc-9): the check runs

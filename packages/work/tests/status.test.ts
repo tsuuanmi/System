@@ -308,7 +308,7 @@ test('an earlier failed Work gives its Task, change and commit, and the failing 
   const { table, specs, task, admit } = setup()
   const first = await admit(task(dir, 'df-3', 'make it'))
   const evidence = id('evidence')
-  const reason = 'publish needs a passing verdict on its subject: checks.checks=fail (unit: 2 tests failed: a, b)'
+  const reason = 'publish needs a passing verdict on its subject: ship.checks=fail (unit: 2 tests failed: a, b)'
   const events: WorkEvent[] = [
     ...first.events,
     { type: 'dispatched', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
@@ -357,7 +357,7 @@ test('a done Item names only the Work\'s final Artifact, the merged change', () 
   const A = id('implementation change')
   const V1 = id('checks verdict')
   const events: WorkEvent[] = merged(work, true).events.map((event) => event.type === 'terminal'
-    ? { ...event, results: { 'implement.change': A, 'docs.change': CHANGE, 'checks.checks': V1, 'plan.plan': A } }
+    ? { ...event, results: { 'implement.change': A, 'docs.change': CHANGE, 'ship.checks': V1, 'plan.plan': A } }
     : event)
   const record: WorkRecord = { ...work, events, state: fold(['task', 'publish'], events) }
 

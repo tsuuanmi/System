@@ -3,14 +3,14 @@ type: architecture
 status: active
 reviewed: 2026-11-30
 decided-by: [ADR-0002, ADR-0006]
-covers: [packages/work/src/workflow.ts, packages/app/workflows/*.yaml]
+covers: [packages/work/src/workflow.ts, packages/workflows/*.yaml]
 ---
 
 # Work primitive and declarative Workflow composition
 
 **Accepted architecture; `system.workflow/v1` is implemented** by
 [`@system/work`](../../packages/work/README.md); its compiler and the
-[executable configs](../../packages/app/workflows/README.md) are the authority for exact
+[executable configs](../../packages/workflows/README.md) are the authority for exact
 v1 syntax. The examples below are conceptual sketches, **not runnable v1
 examples**. The [Brainstorm composition](brainstorm-composition.md) adds a
 third domain without a new controller. Work/Task
@@ -18,7 +18,7 @@ is the basic durable unit. A Workflow is a versioned **config file** interpreted
 by a single generic Work Controller; it is not a code module per use case.
 The decision is [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md).
 The Scheduled session ([ADR-0020](../decisions/ADR-0020-the-scheduled-session-is-a-deterministic-caller.md))
-never runs `workflows/plan-items.yaml`; only the Operator's caller session does.
+never runs `workflows/plan.yaml`; only the Operator's caller session does.
 
 ## Ownership and lifecycle
 
@@ -56,11 +56,11 @@ one form:
 | Form | Fields | Meaning |
 |---|---|---|
 | Worker step | `capabilities`, `outputs`, optional `inputs` (`name: $work.input` or `$steps.<step>.<slot>`), optional `instructions`, optional `retry` (with `rerunUnchanged`, sc-9), optional `mayBeEmpty`, optional `optionalOutputs` (written only when they apply; read only by a step with `when` naming one; on a step whose first output is judged, one counts only from an attempt that started from the Task's base and changed nothing: from a reopened attempt with a `previous` change or from one that changed files it is dropped, and the observed reason says so), optional `prefer` (a capability that ranks first without being required: the Accounts that can take the step now and have it are chosen from alone, if any; ro-12) | one Worker attempt; each output slot must name a stored Artifact; `instructions` (up to 8 KiB) tell the Worker what this step needs, such as an output format |
-| verify step | `verify: {capability, subject, criteria, inputs?, event?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `integrate` sets to `merge_group` (ckt-8) |
+| verify step | `verify: {capability, subject, criteria, inputs?, event?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `merge` sets to `merge_group` (ckt-8) |
 | effect step | `effect: {capability, subject, requires: [verify steps], params?}` | one external effect of the exact subject, only after every required verdict on that subject is `pass`; recorded as intent, then outcome |
 | accept step | `accept: {requires: [verify steps], approval?: operator}` | the terminal decision; at most one, and last |
 | any step but a Worker step | optional `when: $steps.<step>.<slot>` / `unless:` (an optional output), on a verify step also `result: satisfied` | the step runs only when that output was written (`when`) or not (`unless`), else it is `skipped` and counts as done; a `uses` step's condition applies to all its steps; a passing `result` step ends the Work succeeded with that result (ro-15, GLOSSARY: Satisfied) |
-| uses step | `uses: <file>`, optional `inputs: {input: <ref>}`, optional `outputs: {<slot>: $steps.<step>.<slot>}` | a Sub-workflow ([ADR-0002 amendment](../decisions/ADR-0002-work-primitive-configured-workflows.md)): the steps of the Workflow file beside this one, joined at admission |
+| uses step | `uses: <file>`, optional `inputs: {input: <ref>}`, optional `outputs: {<slot>: $steps.<step>.<slot>}`, optional `with: {<name>: <scalar>}` | a Sub-workflow ([ADR-0002 amendment](../decisions/ADR-0002-work-primitive-configured-workflows.md)): the steps of the Workflow file beside this one, joined at admission |
 
 **Model tiers are capabilities.** A step asks for `tier.economy`,
 `tier.standard` or `tier.frontier` beside its other capabilities; an agent
@@ -69,14 +69,21 @@ account offers the tiers it has a model for. Routing never names a model.
 **Sub-workflows** are joined by the compiler before preflight, as GitHub
 Actions' composite actions are expanded in place. A `uses` step is replaced
 by the used Workflow's steps, their IDs, references and requirements under the
-using step's ID (step `checks` of `code-checks.yaml`, used by step `checks`,
+using step's ID (step `checks` of `checks.yaml`, used by step `checks`,
 becomes `checks.checks`). `inputs.input` is what the Sub-workflow reads as
 `$work.input` (default: the using Workflow's input), and `outputs` names the
-outputs the using Workflow reads as `$steps.<uses step>.<slot>`. A `dependsOn`
+outputs the using Workflow reads as `$steps.<uses step>.<slot>`. `with` passes
+parameters: the Sub-workflow reads `$with.<name>` in a verify step's `event` and
+`criteria` and in an effect's `params`, and the joined spec holds the substituted
+values. A `$with` name the step does not give, and a `with` key the Sub-workflow
+does not read, are refused at admission naming both. A `dependsOn`
 on the using step means all its steps; `requires` names joined steps by their
 full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accept step, a `.` in a step ID, more than 32
 steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
+`develop.yaml`, `maintain.yaml` and `merge.yaml` share one tail this way:
+[`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
+(`ship.checks`, `ship.publish`) with `with: { event: ... }`; each keeps its own accept.
 The CLI sends the used files it finds beside the using file; the Host reads the rest
 ([runbook](../operations/using-system.md#using-system-from-an-agent)).
 
@@ -88,21 +95,20 @@ than one accept step, and any Worker or verifier capability the **effective**
 composition does not provide.
 
 The repository's canonical files are
-[`workflows/develop.yaml`](../../packages/app/workflows/develop.yaml) (the default for any change
-to a repository), [`workflows/hygiene.yaml`](../../packages/app/workflows/hygiene.yaml),
-[`workflows/research.yaml`](../../packages/app/workflows/research.yaml) and
-[`workflows/brainstorm.yaml`](../../packages/app/workflows/brainstorm.yaml). They differ
+[`workflows/develop.yaml`](../../packages/workflows/develop.yaml) (the default for any change
+to a repository), [`workflows/maintain.yaml`](../../packages/workflows/maintain.yaml),
+[`workflows/research.yaml`](../../packages/workflows/research.yaml) and
+[`workflows/brainstorm.yaml`](../../packages/workflows/brainstorm.yaml). They differ
 only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and routes its two independent proposals to different providers through
 role capabilities (`brainstorm.idea-a`, `brainstorm.idea-b`) that the profile
 gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 [Ability](../../GLOSSARY.md) not a [Role](../../GLOSSARY.md) (see
-[workflows/README.md](../../packages/app/workflows/README.md)). Since the B3 evaluation (RES-0008,
+[workflows/README.md](../../packages/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;
-the one-shared-prompt variant and other non-canonical Workflows (such as `review-replay.yaml`) are kept in
-[workflows/experiments/](../../packages/app/workflows/experiments/README.md).
-The `implement` instructions of `develop.yaml` and `hygiene.yaml` also tell the Worker to run the
+the one-shared-prompt variant and `review-replay.yaml` were removed on 2026-12-01.
+The `implement` instructions of `develop.yaml` and `maintain.yaml` also tell the Worker to run the
 repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
 finishing, only when the repository has `tools/docs.py`, so Workflows stay generic, and to waive a
 docs finding with a `Docs-Unchanged: <path> — <reason>` git trailer of its commit (ADR-0019), not a

@@ -53,7 +53,7 @@ test('cls-5: a check that failed on a change whose tree passed the same check in
   const failed = failedWork()
   const passed = other('work:2', [admitted, verified('pass', id('2'), id('c'))], '2026-11-17T01:00:00.000Z')
   assert.equal(summarize(failed).failures[0]!.outside, undefined, 'one record alone: still a failure of the change')
-  const s = summarize(failed, undefined, laterPasses([failed, passed]))
+  const s = summarize(failed, laterPasses([failed, passed]))
   assert.equal(s.failures[0]!.outside, 'flaky')
   assert.equal(s.outsideFailures, 1)
 })
@@ -63,14 +63,14 @@ test('cls-5: a tree that never passes, passes another check, or passed only befo
   const otherCheck = other('work:2', [admitted, { ...verified('pass', id('2'), id('c')), stepId: 'lint' } as Unnumbered], '2026-11-17T01:00:00.000Z')
   const earlier = other('work:3', [admitted, verified('pass', id('3'), id('c'))], '2026-11-16T00:00:00.000Z')
   const differentTree = other('work:4', [admitted, verified('pass', id('4'), id('d'))], '2026-11-17T01:00:00.000Z')
-  assert.equal(summarize(failed, undefined, laterPasses([failed, otherCheck, earlier, differentTree])).failures[0]!.outside, undefined)
-  assert.equal(summarize(failed, undefined, laterPasses([failed])).failures[0]!.outside, undefined)
+  assert.equal(summarize(failed, laterPasses([failed, otherCheck, earlier, differentTree])).failures[0]!.outside, undefined)
+  assert.equal(summarize(failed, laterPasses([failed])).failures[0]!.outside, undefined)
 })
 
 test('cls-5: a "no change" after a reopen whose previous change passed in a later Work is a process failure', () => {
   const r = build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE)])
   const passed = other('work:2', [admitted, verified('pass', id('2'), id('c'))], '2026-11-17T01:00:00.000Z')
   const attempt = (s: ReturnType<typeof summarize>) => s.failures.find((x) => x.kind === 'attempt')!
-  assert.equal(attempt(summarize(r, undefined, laterPasses([r, passed]))).outside, 'process')
-  assert.equal(attempt(summarize(r, undefined, laterPasses([r]))).unknown, true)
+  assert.equal(attempt(summarize(r, laterPasses([r, passed]))).outside, 'process')
+  assert.equal(attempt(summarize(r, laterPasses([r]))).unknown, true)
 })
