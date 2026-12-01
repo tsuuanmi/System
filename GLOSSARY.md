@@ -184,6 +184,11 @@ A Workflow used as one step of another Workflow; its steps are joined into
 the using Workflow's spec when the Work is admitted.
 _Avoid_: child Work, nested run, subroutine
 
+**Land**:
+To take a change that already exists through the checks and the publish,
+with no Worker step, as its own Work.
+_Avoid_: salvage, rescue, manual merge
+
 **Approval**:
 A human's yes or no on what a held Work awaits; the only one of these that
 lets a Work go on.
@@ -287,6 +292,12 @@ _Avoid_: AI review, judge
 A Work's outcome when its Item already holds at the Task's base, shown by a
 test that a Verifier ran there; nothing is merged and the Item counts as done.
 _Avoid_: no-op, skipped, already done
+
+**Unassisted Item**:
+An Item whose Works reached their end with no act of a caller or the Operator
+other than approving a Gate path or a release: no retry, cancel, force,
+pinned Worker, Land or push by hand. System's own reopens do not count.
+_Avoid_: autonomous, hands-off, clean run
 
 **Escaped defect**:
 A defect in a change that passed its checks and was accepted, found later by
