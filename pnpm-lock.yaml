@@ -182,6 +182,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:packages/artifacts
+      '@system/fake-workers':
+        specifier: workspace:*
+        version: link:packages/fake-workers
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:packages/runtime-cli
