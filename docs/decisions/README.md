@@ -84,4 +84,9 @@ acceptance does not imply its code exists.
   pre-push hook runs only the unit tests of the packages affected since origin/dev; a Batch has a Batch branch m/<name>
   whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration
   Work merges it into dev with the full tier.
+- [ADR-0023 — The Sandbox is DSH's dsh-sandbox-local with a local
+  patch](ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md) — accepted — The Sandbox of a CLI Worker's
+  Attempt is DSH's dsh-sandbox-local with a local patch adding hidden, read-only and single-file roots; the policy is an
+  allowlist that hides the home and $DSH_HOME/system and opens only what the Attempt needs; the patch is kept with no
+  upstream Discussion; an enforcement other than full is refused.
 <!-- docs:end index:decision -->
