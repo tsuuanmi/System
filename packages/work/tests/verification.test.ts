@@ -115,11 +115,11 @@ test('ckt-6: disjointChecks names the checks of the Work when none selects a fil
   const { disjointChecks } = await import('../src/verification.ts')
   const checks = [
     { name: 'unit-web-driver', paths: ['packages/web-driver/**'] },
-    { name: 'unit-classifier', paths: ['packages/classifier/**'] },
+    { name: 'unit-verifiers', paths: ['packages/verifiers/**'] },
     { name: 'docs', on: ['pull_request' as const] },
   ]
-  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), ['unit-web-driver'])
-  assert.equal(disjointChecks([...checks, { name: 'all' }], ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
+  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), ['unit-web-driver'])
+  assert.equal(disjointChecks([...checks, { name: 'all' }], ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
   assert.equal(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/web-driver/b.ts']), undefined)
 })
 
@@ -131,10 +131,10 @@ test('ckt-11: a check before `install` and `build` (needs neither) is left out o
     { name: 'install', paths: ['pnpm-lock.yaml'] },
     { name: 'build', paths: ['pnpm-lock.yaml'] },
     { name: 'unit-web-driver', paths: ['packages/web-driver/**'] },
-    { name: 'unit-classifier', paths: ['packages/classifier/**'] },
+    { name: 'unit-verifiers', paths: ['packages/verifiers/**'] },
   ]
-  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), ['docs', 'unit-web-driver'])
+  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), ['docs', 'unit-web-driver'])
   // a check after them still overlaps; without `install` or `build` in the list nothing is left out
-  assert.equal(disjointChecks([...checks, { name: 'lint' }], ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
-  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'install' && c.name !== 'build'), ['packages/web-driver/a.ts'], ['packages/classifier/b.ts']), undefined)
+  assert.equal(disjointChecks([...checks, { name: 'lint' }], ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
+  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'install' && c.name !== 'build'), ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
 })

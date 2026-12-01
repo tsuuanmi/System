@@ -25,9 +25,6 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [runtime-web](runtime-web/README.md) — `@system/runtime-web`, the optional,
   off-by-default `runtime-web` row: the `web` Runtime (browser, sign-in and
   remote viewer) and the browser dependencies, depended on by nothing in the core.
-- [classifier](classifier/README.md) — `@system/classifier`, the optional,
-  off-by-default `classifier` row: answers closed questions about an Artifact
-  with an economy-tier Account, for `work report` only.
 - [verifiers](verifiers/README.md) — `@system/verifiers`, the `verifiers` row:
   `code.required-checks` and `research.citation-check`.
 - [effects](effects/README.md) — `@system/effects`, the `effects` row:

@@ -283,3 +283,10 @@ test('work trace prints, under a citation verdict, the sources confirmed, not co
   const text = await system(['work', 'trace', 'work:t2'], fakeHost({ 'work.trace': () => trace }))
   assert.match(text.out, /sources: 20 confirmed, 13 not confirmed, 1 unreadable {2}confirmed ratio: 0\.61 \(minimum 0\.5\)/)
 })
+
+test('rm-1: work report has no --classify option', async () => {
+  const program = buildProgram(fakeHost({ 'work.report': () => ({}) }), { out: () => {}, err: () => {} } as any, () => {})
+  const refuse = (command: typeof program) => { command.exitOverride().configureOutput({ writeErr: () => {} }); command.commands.forEach(refuse) }
+  refuse(program)
+  await assert.rejects(program.parseAsync(['node', 'system', 'work', 'report', 'w-1', '--classify']), /unknown option '--classify'/)
+})

@@ -654,20 +654,12 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--since <date>', 'the range starts at this date or timestamp (inclusive)')
     .option('--until <date>', 'the range ends before this date or timestamp (default: now)')
     .option('--escaped <n>', 'an explicit count of the Escaped defects of the range that replaces the recorded ones (`system defect add`); the report labels it an override')
-    .option('--classify', 'with a Work ID: first ask the Classifier (the optional classifier row) for the failures no rule places, then report; a Work that has ended is classified by the Host anyway')
-    .action((workId: string | undefined, options: { since?: string; until?: string; escaped?: string; classify?: boolean }) => {
+    .action((workId: string | undefined, options: { since?: string; until?: string; escaped?: string }) => {
       select(async () => {
         if ((workId === undefined) === (options.since === undefined)) throw new Error('give a Work ID, or --since <date> for a range')
         if (workId !== undefined && (options.until !== undefined || options.escaped !== undefined)) throw new Error('--until and --escaped go with --since')
-        if (workId === undefined && options.classify) throw new Error('--classify goes with a Work ID')
         if (workId !== undefined) {
-          let report: unknown = await host.call('work.report', given({ workId, classify: options.classify || undefined }))
-          // The Host bounds a call; classification still going on is asked about again until it is done.
-          for (let n = 0; options.classify && (report as { classifying?: boolean }).classifying && n < 600; n += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 1000))
-            report = await host.call('work.report', { workId, classify: true })
-          }
-          io.out(`${JSON.stringify(report, null, 2)}\n`)
+          io.out(`${JSON.stringify(await host.call('work.report', { workId }), null, 2)}\n`)
           return 0
         }
         const escaped = options.escaped === undefined ? undefined : Number(options.escaped)

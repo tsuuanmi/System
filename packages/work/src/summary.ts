@@ -5,24 +5,15 @@
  * is. Usage an attempt did not report, or did not split into cache and fresh input, is counted apart, never as zero.
  */
 import type { LaterPass } from './later-pass.ts'
-import { defaultChange, parseCheckFailure } from './failure-class.ts'
+import { parseCheckFailure } from './failure-class.ts'
 import { attemptCause, outsideCause, type OutsideCause } from './outside.ts'
 import type { WorkRecord } from './record.ts'
 import { cacheReadShare } from './usage.ts'
 import { flakyFirstRuns } from './verification.ts'
 
 /** One failed attempt, failed or inconclusive verdict, hold, failed publish or operator touch, read from `event` (`<type>#<index>`); `outside` when its reason is an Outside failure, `unknown` when its cause cannot be placed, absent for a failure of the change. */
-export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; /** A hold's own reason names no check: the reason of the verdict it holds on, which does. */ checkReason?: string; outside?: OutsideCause; unknown?: true; classified?: ClassifiedFailure }
+export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; /** A hold's own reason names no check: the reason of the verdict it holds on, which does. */ checkReason?: string; outside?: OutsideCause; unknown?: true }
 
-export interface ClassifiedFailure { label: string; confidence: number; /** The `classification@1` Artifact. */ classification: string }
-/** The recorded Classification of a failure, if any; never asks a model. */
-export type ClassifiedLookup = (failure: Pick<Failure, 'event' | 'kind' | 'reason'>, record: WorkRecord) => ClassifiedFailure | undefined
-/** What the report reads of the optional Classifier row: recorded answers, and asking for those a Work lacks. */
-export interface FailureClassifier {
-  lookup: ClassifiedLookup
-  /** Classify the failures of `record` whose rules answer `unknown` and that have no answer yet. Never throws. */
-  classify(record: WorkRecord): Promise<void>
-}
 
 interface WorkSummary {
   id: string
@@ -39,8 +30,6 @@ interface WorkSummary {
   touches: string[]
   /** Every failure and touch with its classification; `outsideFailures + changeFailures + unknownFailures === failures.length`. */
   failures: Failure[]
-  /** The `unknown` failures that carry a Classification, counted by its label; absent when none does (the Classifier row is off, or has classified none). */
-  classifiedFailures?: Record<string, number>
   /** fclass-1: holds that only wait for the Operator's Approval (a Gate path change); not failures. Absent when none. */
   approvalHolds?: number
   outsideFailures: number
@@ -58,8 +47,8 @@ interface WorkSummary {
   }
 }
 
-/** `classified`: the recorded Classifications (cls-1); an `unknown` failure that has one is reported under its label, marked as classified. The classes and counts are the rules' alone. `later` (cls-5): the cross-Work view, from the Host's records: a failed check whose change passed it later, in this Work or another, is `flaky`, and a "no change" after a reopen whose previous change passed later is `process`; without it only this Work is read. */
-export function summarize(record: WorkRecord, classified?: ClassifiedLookup, later?: LaterPass): WorkSummary {
+/** `later` (cls-5): the cross-Work view, from the Host's records: a failed check whose change passed it later, in this Work or another, is `flaky`, and a "no change" after a reopen whose previous change passed later is `process`; without it only this Work is read. */
+export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
   const touches: string[] = []
   const usage: WorkSummary['usage'] = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, freshInputTokens: 0, outputTokens: 0, cacheReadShare: 'unknown', observedAttempts: 0, unsplitAttempts: 0, unknownAttempts: 0 }
   let splitInputTokens = 0
@@ -125,16 +114,5 @@ export function summarize(record: WorkRecord, classified?: ClassifiedLookup, lat
   usage.cacheReadShare = cacheReadShare(usage.cacheReadTokens, splitInputTokens)
   const first = Date.parse(record.events[0]!.at)
   const last = Date.parse(record.events.at(-1)!.at)
-  const counts: Record<string, number> = {}
-  if (classified) {
-    for (const failure of failures) {
-      const asked = (failure.unknown && failure.kind !== 'touch') || defaultChange(failure)
-      const answer = asked ? classified(failure, record) : undefined
-      // cls-6: a default `change` takes the Classifier's answer only when every sample agreed on a class other than `change`.
-      if (!answer || (!failure.unknown && (answer.confidence < 1 || answer.label === 'change' || answer.label === 'unknown'))) continue
-      failure.classified = answer
-      counts[answer.label] = (counts[answer.label] ?? 0) + 1
-    }
-  }
-  return { id: record.id, status: record.state.status, durationMs: last - first, attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), ...(Object.keys(counts).length ? { classifiedFailures: counts } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
+  return { id: record.id, status: record.state.status, durationMs: last - first, attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
 }

@@ -67,14 +67,6 @@ test('two Attempts of one Codex Account that end together both keep their refres
   assert.equal(readFileSync(join(c.env.CODEX_HOME!, 'auth.json'), 'utf8'), '{"refresh":"b"}')
 })
 
-test('a turn with no tools: Claude Code gets no tools, Codex a read-only sandbox', () => {
-  const input = { command: 'cli', prompt: 'p', model: 'm', work: '/w' }
-  const claude = adapterFor('claude-code')!.askArgv(input)
-  assert.deepEqual(claude.slice(claude.indexOf('--tools')), ['--tools', ''])
-  const codex = adapterFor('codex')!.askArgv(input)
-  assert.equal(codex[codex.indexOf('-s') + 1], 'read-only')
-})
-
 test('only Claude Code reports quota windows from its stream', () => {
   assert.equal(adapterFor('codex')!.rateLimitEvents, undefined)
   assert.deepEqual(adapterFor('claude-code')!.rateLimitEvents!('not json\n'), [])

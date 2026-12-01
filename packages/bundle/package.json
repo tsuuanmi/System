@@ -25,7 +25,6 @@
     "@system/runtime-cli": "workspace:*",
     "@system/app": "workspace:*",
     "@system/artifacts": "workspace:*",
-    "@system/classifier": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/fakes": "workspace:*",
     "@system/verifiers": "workspace:*",
