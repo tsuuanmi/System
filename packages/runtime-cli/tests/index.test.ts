@@ -205,7 +205,7 @@ test('each Runtime declares its abilities: Claude Code repo.read, repo.write, we
   assert.deepEqual(RUNTIME_ABILITIES.web, ['web.search', 'web.browse'])
 })
 
-test('a CLI Account registers with its Runtime abilities and what its profile grants; status lists them apart', async () => {
+test('a CLI Account registers with its Runtime abilities and what its profile grants; status lists the one set dispatch matches', async () => {
   const ports: WorkerPort[] = []
   const provided: Record<string, any> = {}
   const services = {
@@ -223,11 +223,13 @@ test('a CLI Account registers with its Runtime abilities and what its profile gr
   for (const need of ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard']) assert.ok(a!.capabilities.includes(need), `claude ${need}`)
   assert.ok(b!.capabilities.includes('repo.write') && b!.capabilities.includes('research'))
   assert.ok(!b!.capabilities.includes('web.search'), 'codex has no web.search')
-  const status = await provided.agents.accounts() as { ref: string; abilities: string[]; capabilities: string[] }[]
+  // One canonical list: what `workers.list` shows is what a step is matched against (the 2026-12-01 pass found no Account for repo.write).
+  const status = await provided.agents.accounts() as { ref: string; abilities?: string[]; capabilities: string[] }[]
   assert.deepEqual(status.map((s) => [s.ref, s.abilities, s.capabilities]), [
-    ['claude-code/a', ['repo.read', 'repo.write', 'web.search'], ['develop.implement', 'research', 'tier.standard']],
-    ['codex/b', ['repo.read', 'repo.write'], ['research']],
+    ['claude-code/a', undefined, ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard']],
+    ['codex/b', undefined, ['repo.read', 'repo.write', 'research']],
   ])
+  assert.deepEqual([...status[0]!.capabilities].sort(), [...a!.capabilities].sort())
 })
 
 test('the sandbox option is refused unless it is true, a shape of sb-1', async () => {

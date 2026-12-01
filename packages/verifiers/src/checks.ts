@@ -355,6 +355,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         const from = tree.parent ?? checks.source.commit
         const asItIs = tree.commit === from && tree.commit === checks.source.commit
         const touched = asItIs ? [] : [...new Set([...await diffNames(tree.repository, from, tree.commit), ...await diffNames(tree.repository, checks.source.commit, tree.commit)])]
+        // What a check sees as its base (SYSTEM_CHECK_BASE): the commit the checks were pinned from, unless that is the commit under check (a release,
+        // pinned from itself), when it is the parent the tree names (the running release); else unit-affected and the impact check saw no change (2026-11-30).
+        const checkBase = tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
         // A check that failed in an earlier verdict of this verify step in the Work runs again, whatever the diff selects.
         const failedBefore = new Set<string>()
         for (const id of request.earlier ?? []) {
@@ -371,7 +374,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
           const spawned = spawner.spawn({
             argv: ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run], cwd, signal: backstop, graceMs: 5000,
-            env: { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...given.data, SYSTEM_CHECK_BASE: checks.source.commit, LANG: process.env.LANG, PATH: path, HOME: scratch, CI: '1' },
+            env: { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...given.data, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: scratch, CI: '1' },
           })
           const outcome = await spawned.done
           const leftovers = stopLeftovers(scratch)

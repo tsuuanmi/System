@@ -57,8 +57,8 @@ test('system workers lists no web account while the row is off; the CLI accounts
 test('system workers shows each account\'s capabilities and the model of each tier (df-23), and no secret', () => {
   const out = system(['workers'])
   assert.equal(out.status, 0, out.stderr)
-  assert.match(out.stdout, /claude-code\/default[^\n]*\(claude-code\)\n\s+abilities: repo\.read, repo\.write, web\.search\n\s+capabilities: develop\.implement, research,[^\n]*tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=haiku, standard=sonnet, frontier=opus\n/)
-  assert.match(out.stdout, /codex\/default[^\n]*\(codex\)\n\s+abilities: repo\.read, repo\.write\n\s+capabilities: brainstorm\.idea-b, tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=gpt-6-luna, standard=gpt-6\.1-sol, frontier=gpt-6-astra\n/)
+  assert.match(out.stdout, /claude-code\/default[^\n]*\(claude-code\)\n\s+capabilities: repo\.read, repo\.write, web\.search, develop\.implement, research,[^\n]*tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=haiku, standard=sonnet, frontier=opus\n/)
+  assert.match(out.stdout, /codex\/default[^\n]*\(codex\)\n\s+capabilities: repo\.read, repo\.write, brainstorm\.idea-b, tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=gpt-6-luna, standard=gpt-6\.1-sol, frontier=gpt-6-astra\n/)
   assert.doesNotMatch(out.stdout, /CLAUDE_CODE_OAUTH_TOKEN|auth\.json/)
 })
 

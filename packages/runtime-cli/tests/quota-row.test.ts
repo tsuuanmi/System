@@ -128,8 +128,8 @@ test('listing accounts spawns no quota reader', async (t) => {
   const row = await mount(dir, [c.spec, x.spec], () => 0)
   const statuses = await row.accounts()
   assert.deepEqual(statuses, [
-    { ref: c.spec.ref, runtime: 'claude-code', abilities: ['repo.read', 'repo.write', 'web.search'], capabilities: ['research'], models: {}, available: true, reason: 'registered', command: c.fake.command, providerAccount: 'claude-account', version: '' },
-    { ref: x.spec.ref, runtime: 'codex', abilities: ['repo.read', 'repo.write'], capabilities: ['research'], models: {}, available: true, reason: 'registered', command: x.fake.command, providerAccount: 'codex-account', version: '' },
+    { ref: c.spec.ref, runtime: 'claude-code', capabilities: ['repo.read', 'repo.write', 'web.search', 'research'], models: {}, available: true, reason: 'registered', command: c.fake.command, providerAccount: 'claude-account', version: '' },
+    { ref: x.spec.ref, runtime: 'codex', capabilities: ['repo.read', 'repo.write', 'research'], models: {}, available: true, reason: 'registered', command: x.fake.command, providerAccount: 'codex-account', version: '' },
   ])
   assert.equal(existsSync(c.fake.log), false)
   assert.equal(existsSync(x.fake.log), false)

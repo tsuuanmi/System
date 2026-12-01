@@ -18,9 +18,7 @@ export const SIGNED_OUT_REASON = 'signed out'
 export interface AccountStatus {
   ref: string
   runtime: AccountRuntime
-  /** What its Runtime can do (declared in code, `RUNTIME_ABILITIES`); empty for a runtime that is refused. */
-  abilities: string[]
-  /** What the profile grants it: Roles and Tiers. */
+  /** What it offers, the one list a step is matched against: its Runtime's abilities (declared in code, `RUNTIME_ABILITIES`) with the Roles and Tiers the profile grants. */
   capabilities: string[]
   /** The model of each configured tier (never a credential). */
   models: Partial<Record<Tier, string>>

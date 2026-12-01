@@ -20,6 +20,9 @@ import { RUNTIME_ABILITIES, type Runtime } from './runtimes.ts'
 import { REGISTERING, SIGNED_OUT_REASON, type AccountRuntime, type AccountStatus, type AgentsService } from './service.ts'
 import { lazyVersion, subprocessSpawner } from './spawner.ts'
 
+/** What a Runtime can do, declared in code; none for a runtime that is refused. */
+const abilitiesOf = (runtime: string): readonly string[] => (RUNTIME_ABILITIES as Record<string, readonly string[]>)[runtime] ?? []
+
 export * from './adapters/index.ts'
 export * from './agent.ts'
 export * from './ask.ts'
@@ -168,7 +171,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const dispose: (() => void)[] = []
   // Every account is listed from the start, as registering: the Host serves while this loop is still going (WW6e).
   const entries = (config.accounts ?? []).map((account) => {
-    const status: AccountStatus = { ref: account.ref, runtime: account.runtime, abilities: [...(RUNTIME_ABILITIES as Record<string, readonly string[]>)[account.runtime] ?? []], capabilities: account.capabilities, models: modelsOf(account.models), ...(account.label ? { label: account.label } : {}), ...(account.priority !== undefined ? { note: 'priority is ignored: routing goes by quota headroom' } : {}), available: false, reason: REGISTERING }
+    const status: AccountStatus = { ref: account.ref, runtime: account.runtime, capabilities: [...new Set([...abilitiesOf(account.runtime), ...account.capabilities])], models: modelsOf(account.models), ...(account.label ? { label: account.label } : {}), ...(account.priority !== undefined ? { note: 'priority is ignored: routing goes by quota headroom' } : {}), available: false, reason: REGISTERING }
     statuses.push(status)
     // Listed from the start: `system workers` shows the accounts still registering, and one that is refused; its Worker, once registered, supplies the same view.
     dispose.push(capabilities.registerListing({ ref: account.ref, status: () => statusOf(status), quota: (fresh) => quota(account.ref, { fresh }), version: async () => (await versions.get(account.ref)?.()) as string }))
@@ -188,7 +191,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const tiers = TIERS.filter((tier) => account.models?.[tier])
       const slots = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
       if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1)) throw new Error(`maxConcurrentAttempts is ${slots}; it must be a whole number of at least 1`)
-      const offered = [...account.capabilities, ...tiers.map(tierCapability)]
+      const offered = [...new Set([...abilitiesOf(account.runtime), ...account.capabilities, ...tiers.map(tierCapability)])]
       status.capabilities = offered
       const attemptTimeoutMinutes = account.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
       let askVersion: () => Promise<string>
@@ -198,7 +201,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const command = await subprocess.resolveExecutable(account.command ?? adapter.defaultCommand)
       status.command = command
       askVersion = lazyVersion(subprocess, command)
-      const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: [...new Set([...status.abilities, ...offered])], command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(sandbox ? { sandbox } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
+      const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: offered, command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(sandbox ? { sandbox } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
       // The adapter checks the credential and sets the Account's hooks; the provider's account ID comes from the account's own files: unknown leaves it registered; a known one registers once.
       const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now }, observations })
       quotas.set(account.ref, cache)

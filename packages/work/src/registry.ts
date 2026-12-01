@@ -83,10 +83,8 @@ export interface WorkerStatus {
   runtime: string
   available: boolean
   reason: string
-  /** What the profile grants it: Roles and Tiers. */
+  /** What it offers, the one list a step is matched against: its Runtime's abilities with the Roles and Tiers the profile grants. */
   capabilities: string[]
-  /** What its Runtime can do. */
-  abilities?: string[]
   /** The model of each configured tier (never a credential). */
   models?: Record<string, string>
   label?: string

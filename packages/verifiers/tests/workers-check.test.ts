@@ -29,11 +29,11 @@ function run(output: string) {
   return spawnSync('bash', ['-c', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' }).status
 }
 
-const accounts = 'registered: 1\nacct-a\n  abilities: x\nacct-b\n  abilities: y'
+const accounts = 'registered: 1\nacct-a\n  capabilities: x\nacct-b\n  capabilities: y'
 test('the workers check accepts output ending with a room line', () => {
   assert.equal(run(`${accounts}\nroom: 3 Accounts free, 1 busy`), 0)
 })
-test('the workers check still rejects an account without abilities', () => {
-  assert.equal(run('registered: 2\nacct-a\n  abilities: x\nacct-b\nroom: 1 Accounts free'), 1)
+test('the workers check still rejects an account without capabilities', () => {
+  assert.equal(run('registered: 2\nacct-a\n  capabilities: x\nacct-b\nroom: 1 Accounts free'), 1)
   assert.equal(run('registered: 0\nroom: 0 Accounts free'), 1)
 })
