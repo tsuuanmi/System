@@ -14,7 +14,8 @@ is in [workflow composition](workflow-composition.md), the code in the
 
 **Implemented recovery:** each Work is one storage key holding its events
 (`admitted`, `dispatched`, `observed`, `verified`, `waiting`, `attempt-lost`, `terminal`)
-and the state they fold to; every change is one atomic update. A step whose
+and the state they fold to; every change is one atomic update (`admitted` records
+`forced` when the caller gave `force`). A step whose
 last attempt was dispatched but never observed is recorded `attempt-lost` and
 dispatched again as a new attempt with the same recorded inputs (a Worker
 attempt by the Host on start, once its process is confirmed gone; otherwise on

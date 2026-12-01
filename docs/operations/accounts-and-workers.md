@@ -105,7 +105,12 @@ Artifact (`system confirm <artifact-id> --note <text>` stores a
 `confirmation@1`), a release (a merge of `dev` into `main` seen in the
 repository, unless a caller made it: `releasesByCaller`, apart and not counted;
 see the Charter) or a human touch (retry, cancel, decision). The report shows the
-parts and the ratio. Conversation with a caller session is not seen by System
+parts and the ratio. It also prints `unassistedRate`: the share of Items that
+ended in the range whose Works had no assisting act (GLOSSARY: Unassisted Item),
+and for each other Item its Works and acts: a caller's retry (`reopened`), a
+caller's cancel, `forced` admission, a pinned `worker`, a Work of `land.yaml`
+and, when the Host passes them, a merge no Work made. Approving a Gate path or a
+release and System's own retries are not acts. Conversation with a caller session is not seen by System
 and not counted.
 
 Each Account (a `runtime-cli` account such as `claude-code/default`) runs one

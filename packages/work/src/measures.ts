@@ -7,7 +7,7 @@ import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from '
 import type { WorkRecord } from './record.ts'
 import { failureClass, parseCheckFailure } from './failure-class.ts'
 import { laterPasses } from './later-pass.ts'
-import { summarize } from './summary.ts'
+import { assistingActs, summarize } from './summary.ts'
 import { mergeCommitOf, wasMerged } from './status.ts'
 import type { DefectWithdrawal, EscapedDefect } from './defect.ts'
 import type { CoreLines } from './core-lines.ts'
@@ -32,6 +32,8 @@ interface RangeOptions {
   callerReleases?: readonly string[]
   /** relgate-1: the caller's releases that touched what PLAN does not delegate (`releasesBy`); those in the range are `releaseViolations`. */
   violations?: readonly { merge: string; paths: string[]; at: string }[]
+  /** meas-1: merges into an Item's branch that no Work made (from git: a commit of the Item's branch not in any Work's merge effect); each is an assisting act of its Item. */
+  handMerges?: readonly { item: string; commit: string; at: string }[]
   /** The active core's lines at the range's start and end (`activeCoreLines`, from git); a trend, never a gate (ADR-0015). */
   activeCoreLines?: CoreLines
   /** ct-2 (ADR-0014): the names of the checks whose `on:` lacks `pull_request` (a Work's checks step skips them); a failed `release` verdict on one is a late-caught defect. Without it none is counted. */
@@ -72,6 +74,8 @@ export interface RangeReport {
   costCoverage: CostCoverage
   /** sum-1: token totals, the cache-read share, the priced cost and the attempts by usage outcome, in total and by Runtime, Account and local day of admission; an attempt without usage is only counted by outcome. */
   usage: UsageReport
+  /** meas-1 (GLOSSARY: Unassisted Item): Items whose Works ended in the range and had no assisting act (`assistingActs`, plus `handMerges`) over all Items that ended (no Work running or held); `assisted` names each other Item, its Works and its acts. */
+  unassistedRate: { rate: number | Unknown; unassisted: number; ended: number; assisted: { item: string; works: string[]; acts: string[] }[] }
   /** Admission to acceptance of the accepted Works. */
   timeToVerifiedResolution: { medianMs: number | Unknown; p90Ms: number | Unknown; accepted: number }
   /** rounds-1: reopened steps per Work and in total; `medianToPass`/`p90ToPass` are over the succeeded Works (rounds before success); `failedAfterCap` are the failed Works that were automatically reopened (develop.yaml `retry max`) and still failed. */
@@ -85,7 +89,7 @@ const ms = (iso: string) => Date.parse(iso)
 /** Nearest-rank percentile of a sorted list. */
 const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!
 
-export function rangeReport(records: readonly WorkRecord[], { since, until, escaped, defects: recordedDefects, withdrawals, intents, confirmations, releases, callerReleases, violations, activeCoreLines, lateChecks }: RangeOptions): RangeReport {
+export function rangeReport(records: readonly WorkRecord[], { since, until, escaped, defects: recordedDefects, withdrawals, intents, confirmations, releases, callerReleases, violations, activeCoreLines, lateChecks, handMerges }: RangeOptions): RangeReport {
   const inRange = records
     .filter((r) => r.events[0]!.at >= since && (until === undefined || r.events[0]!.at < until))
     .sort((a, b) => ms(a.events[0]!.at) - ms(b.events[0]!.at))
@@ -111,7 +115,17 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   const failedAfterCap: string[] = []
   const shares: number[] = []
   const late: string[] = []
+  const itemWorks = new Map<string, { item: string; works: string[]; acts: string[]; open: boolean }>()
   for (const record of inRange) {
+    const admission = record.events[0]!
+    if (admission.type === 'admitted' && admission.item) {
+      const key = `${admission.item.repository ?? ''}\0${admission.item.id}`
+      const entry = itemWorks.get(key) ?? { item: admission.item.id, works: [], acts: [], open: false }
+      entry.works.push(record.id)
+      entry.acts.push(...assistingActs(record))
+      if (record.state.status === 'running' || record.state.status === 'held') entry.open = true
+      itemWorks.set(key, entry)
+    }
     const status = record.state.status
     if (status !== 'running' && status !== 'held') ended += 1
     if (status === 'succeeded') {
@@ -161,6 +175,9 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
       if (status === 'succeeded') acceptedWithKnownCost += 1
     }
   }
+  const endedItems = [...itemWorks.values()].filter((i) => !i.open)
+  for (const h of handMerges ?? []) endedItems.find((i) => i.item === h.item)?.acts.push(`merge ${h.commit} by hand`)
+  const assisted = endedItems.filter((i) => i.acts.length > 0).map(({ item, works, acts }) => ({ item, works, acts }))
   const inRangeAt = (at: string) => at >= since && (until === undefined || at < until)
   const parts = {
     intentsSettled: intents?.filter((i) => i.settledBy === 'operator' && inRangeAt(i.at)).length ?? 0,
@@ -184,6 +201,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     headline: { itemsMerged: merged.size, parts, operatorActs, itemsPerAct: operatorActs === 0 ? 'no acts' : merged.size / operatorActs, releasesByCaller: callerReleases?.filter(inRangeAt).length ?? 0 },
     releaseViolations: (violations ?? []).filter((v) => inRangeAt(v.at)).map(({ merge, paths }) => ({ merge, paths })),
     escapedDefectRate: { rate: count === undefined ? 'unknown' : ratio(count, merged.size), escaped: count ?? 'unknown', itemsMerged: merged.size, source: escaped !== undefined ? 'override (--escaped)' : recorded !== undefined ? 'records' : 'none' },
+    unassistedRate: { rate: ratio(endedItems.length - assisted.length, endedItems.length), unassisted: endedItems.length - assisted.length, ended: endedItems.length, assisted },
     lateCaughtDefects: { count: late.length, checks: [...new Set(late)].sort() },
     costCoverage: costCoverage(inRange),
     usage: usageTotals(inRange),

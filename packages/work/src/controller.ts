@@ -302,7 +302,7 @@ export class WorkController {
     const read = decision ? await this.specs.withNote(input!, decision.note, admission.caller) : input
     const specId = await this.specs.putSpec(admission.spec, admission.caller)
     const id = options.workId ?? `work:${randomUUID()}`
-    const admitted: WorkEvent = { type: 'admitted', seq: 0, at: this.now(), caller: admission.caller, specId, input: read, ...(item ? { item } : {}), ...(admission.worker ? { worker: admission.worker } : {}), criteria, verifiers, source: admission.source }
+    const admitted: WorkEvent = { type: 'admitted', seq: 0, at: this.now(), caller: admission.caller, specId, input: read, ...(item ? { item } : {}), ...(admission.worker ? { worker: admission.worker } : {}), ...(admission.force ? { forced: true as const } : {}), criteria, verifiers, source: admission.source }
     const record: WorkRecord = {
       id, events: [admitted], state: fold(admission.spec.steps.map((s) => s.id), [admitted]),
       ...(options.command ? { receipts: [{ commandId: options.command.id, args: options.command.args, result: { workId: id, status: 'running' } }] } : {}),

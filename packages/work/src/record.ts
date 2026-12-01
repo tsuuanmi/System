@@ -91,6 +91,8 @@ export const eventSchema = z.discriminatedUnion('type', [
     item: z.object({ id: z.string(), repository: z.string().optional() }).strict().optional(),
     /** Only this Worker may take the Work's Worker steps (`system work submit --worker`), unless a retry names another. */
     worker: z.string().optional(),
+    /** The caller admitted it with `force` (past a busy or Blocked Item, or a missing STATUS.md line): an assisting act (GLOSSARY: Unassisted Item). */
+    forced: z.literal(true).optional(),
     /** Each verify step's criteria Artifact, pinned at admission. */
     criteria: z.record(z.string(), contentIdSchema).optional(),
     /** Each verify step's verifier and version, pinned at admission (absent in records written before M6). */
