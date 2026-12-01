@@ -7,10 +7,14 @@ import { join } from 'node:path'
 import { rmSync } from 'node:fs'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { fakeQuotaCli } from '../../test-support/quota.ts'
+import { nodeSubprocess } from '../../test-support/process.ts'
 import { TASK_KIND, taskSchema, type WorkerPort } from '@system/work'
 import { test } from 'node:test'
 import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test-support/accounts.ts'
 import { REGISTERING, apply } from '../src/index.ts'
+
+/** The quota readers' own processes (pipe stdout) are really spawned; the agent's are the stubs below. */
+const quotaReads = nodeSubprocess()
 import { RUNTIME_ABILITIES } from '../src/runtimes.ts'
 import { observed, viewOf } from '../../test-support/accounts-view.ts'
 
@@ -133,8 +137,8 @@ test('a Claude account reads the last rate_limit_event after the Host restarts',
       storageDomain, artifacts, dshHomePath: (...parts: string[]) => join(dir, ...parts),
       credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'token' }) },
       capabilities: observed((port) => { worker = port }),
-      subprocess: { resolveExecutable: async () => fake.command, spawn: (spec: { argv: string[] }) => ({
-        done: Promise.resolve({ exitCode: 0, signal: null }), waitForExit: async () => true,
+      subprocess: { resolveExecutable: async () => fake.command, spawn: (spec: { argv: string[]; stdio: { stdout: unknown } }) => spec.stdio.stdout === 'pipe' ? (quotaReads.spawn as any)(spec) : ({
+        done: Promise.resolve({ exitCode: 0, signal: null }), waitForExit: async () => true, terminate: () => {},
         collected: { stdout: { readFrom: () => ({ text: spec.argv.includes('--version') ? '2.1.322 (Claude Code)' : stream }) } },
       }) },
     }
@@ -179,8 +183,8 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
       storageDomain, artifacts, dshHomePath: (...parts: string[]) => join(dir, ...parts),
       credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'token' }) },
       capabilities: observed((port) => { worker = port }),
-      subprocess: { resolveExecutable: async () => fake.command, spawn: (spec: { argv: string[] }) => ({
-        done: Promise.resolve({ exitCode: 0, signal: null }), waitForExit: async () => true,
+      subprocess: { resolveExecutable: async () => fake.command, spawn: (spec: { argv: string[]; stdio: { stdout: unknown } }) => spec.stdio.stdout === 'pipe' ? (quotaReads.spawn as any)(spec) : ({
+        done: Promise.resolve({ exitCode: 0, signal: null }), waitForExit: async () => true, terminate: () => {},
         collected: { stdout: { readFrom: () => ({ text: spec.argv.includes('--version') ? '2.1.325 (Claude Code)' : stream }) } },
       }) },
     }

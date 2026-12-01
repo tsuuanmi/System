@@ -152,10 +152,10 @@ export const codex: CliAdapter = {
   progress,
   summarize,
   accountId: readCodexAccountId,
-  async register({ account, resolved, command, home, quota }) {
+  async register({ account, resolved, command, subprocess, home, quota }) {
     const dir = account.codexHome ?? `codex/${account.ref.split('/')[1] ?? 'default'}`
     const codexHome = (resolved.codexHome = isAbsolute(dir) ? dir : home(dir))
     if (!existsSync(join(codexHome, 'auth.json'))) throw new Error(`no auth.json in ${codexHome} (CODEX_HOME=${codexHome} codex login --device-auth)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ command, codexHome, now: quota.now }) }), providerAccount: readCodexAccountId(codexHome) }
+    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now }) }), providerAccount: readCodexAccountId(codexHome) }
   },
 }

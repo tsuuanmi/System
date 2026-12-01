@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test-support/accounts.ts'
 import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
 import { apply, type AccountConfig, type Config } from '../src/index.ts'
+import { nodeSubprocess } from '../../test-support/process.ts'
 import { observed, viewOf } from '../../test-support/accounts-view.ts'
 import type { WorkerPort } from '../../work/src/registry.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
@@ -14,13 +15,14 @@ import { webDefaults, webWorker } from '../../runtime-web/src/chatgpt.ts'
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
 
-async function mount(dir: string, accounts: AccountConfig[], now: () => number, options: { ports?: WorkerPort[]; quotaCeilingPercent?: unknown; configured?: boolean; token?: string } = {}) {
+async function mount(dir: string, accounts: AccountConfig[], now: () => number, options: { ports?: WorkerPort[]; quotaCeilingPercent?: unknown; configured?: boolean; token?: string; refuseSpawn?: boolean } = {}) {
+  const stand = nodeSubprocess()
   const capabilities = observed((worker) => { options.ports?.push(worker) })
   const services: Record<string, unknown> = {
     storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts: {},
-    subprocess: { resolveExecutable: async (c: string): Promise<string> => c, spawn: (): never => { throw new Error('registration must not spawn') } },
+    subprocess: stand,
     credentials: { describe: async (): Promise<{ configured: boolean }> => ({ configured: options.configured ?? true }), resolve: async (): Promise<{ value: string }> => ({ value: options.token ?? 'tok-1' }) },
     capabilities,
   }
@@ -30,6 +32,8 @@ async function mount(dir: string, accounts: AccountConfig[], now: () => number, 
   // Unknown allows deliberately invalid configuration values at this boundary.
   const config = { accounts, quota: { now }, ...(options.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: options.quotaCeilingPercent }) }
   await apply(ctx as never, config as Config)
+  assert.deepEqual(stand.spawned, [], 'registration must not spawn')
+  stand.state.refuse = options.refuseSpawn ?? false
   const row = object(agents)
   return { ...viewOf(capabilities), quota: (ref: string) => viewOf(capabilities).quota(ref) as Promise<unknown> }
 }
@@ -125,7 +129,7 @@ test('listing accounts spawns no quota reader', async (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const c = claude(dir)
   const x = codex(dir)
-  const row = await mount(dir, [c.spec, x.spec], () => 0)
+  const row = await mount(dir, [c.spec, x.spec], () => 0, { refuseSpawn: true })
   const statuses = await row.accounts()
   assert.deepEqual(statuses, [
     { ref: c.spec.ref, runtime: 'claude-code', capabilities: ['repo.read', 'repo.write', 'web.search', 'research'], models: {}, available: true, reason: 'registered', command: c.fake.command, providerAccount: 'claude-account', version: '' },
