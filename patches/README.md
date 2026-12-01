@@ -36,6 +36,30 @@ in [pnpm-workspace.yaml](../pnpm-workspace.yaml)) on every install.
   merges config itself (to raise in DSH's Discussions).
   Still needed on rc.5: it has no merge.
 
+- `@deepseek-ai__dsh-sandbox-local@0.2.2-rc.5.patch` — the Sandbox's policy
+  (`SandboxPolicy`) names writable roots only, so an Attempt could not hide its
+  Account state or pin a git directory's `config` and `hooks/`. The policy also
+  takes `hiddenRoots` (`--tmpfs`), `readOnlyRoots` (`--ro-bind`, a file or a
+  directory) and `writableFiles` (`--bind` of a file), mounted in that order:
+  hidden, writable roots, read-only, writable files (a later mount may lie
+  inside an earlier one). A bad entry (relative, NUL, missing) throws instead of
+  being dropped. The bwrap probe exercises the new mount types. Only bwrap can
+  hide a path: a runner that cannot (Landlock, Seatbelt) reports
+  `enforcement: 'partial'` when these fields are used. Tests:
+  `packages/bundle/tests/sandbox-patch.test.ts`, red on the unpatched package.
+  Drop it when DSH's policy has these fields itself. Still needed on rc.5: the
+  policy has only `workspaceRoot` and `writableRoots`.
+
+## Upgrading DSH
+
+When the pinned DSH version changes, each patch above is re-made for the new
+version (`pnpm patch <package>@<version>`, apply the old hunks, `pnpm patch-commit`),
+or dropped where DSH now does it. Then:
+
+1. Re-apply the sandbox patch and run `packages/runtime-cli/tests/sandbox.test.ts`
+   and `packages/bundle/tests/sandbox-patch.test.ts`.
+2. Run the tests named under the other patches above.
+
 ## Overrides
 
 Transitive dependencies pinned by DSH at a vulnerable version are raised with
