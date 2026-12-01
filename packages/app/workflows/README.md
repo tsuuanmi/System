@@ -19,8 +19,7 @@ says in its result when the pack is wrong. An Item fits one Worker attempt (abou
 
 A step's `capabilities` are of three kinds, defined in the
 [GLOSSARY](../../../GLOSSARY.md) (Ability, Role, Tier). Abilities used here: `repo.read`,
-`repo.write`, `web.search`, `web.browse`; Roles: `develop.implement`, `brainstorm.*`,
-`review.second-opinion`; Tiers: `tier.economy`, `tier.standard`, `tier.frontier`.
+`repo.write`, `web.search`, `web.browse`; Roles: `develop.implement`, `brainstorm.*`; Tiers: `tier.economy`, `tier.standard`, `tier.frontier`.
 `repo.write` is also what makes
 the working tree a step's output. The old names (`code-write`, `web-search`,
 `research.web`, `code.develop`) are unknown capabilities: a step needing one is refused at admission.
@@ -64,9 +63,6 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   gives `idea-a` and `synthesis` to Claude Code and `idea-b` to Codex.
 
 - [plan-items.yaml](plan-items.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the Task's context and the repository's `STATUS.md` and `PLAN.md`, and writes the output `items`: proposed Item lines in STATUS.md's grammar (`- [ ] <id> <text> (intent: <12 hex>) (after: ...)`, `after:` only for real dependencies, new ids, a Done-when clause in each). It has no verify or accept step (an accept step needs a verify step, and a verifier that runs `status-parse.ts` would be a new Host capability). It writes nothing to STATUS: the caller shows `items` to the operator and only after the operator agrees submits a docs Work (`develop.yaml`) that adds the lines. The scheduled session never runs it.
-
-The Workflows that are not canonical (comparison configurations and measurements)
-are in [experiments](experiments/README.md); it lists them.
 
 A Workflow is submitted by its bare name (`research`, the file `research.yaml` here) or by a path.
 
