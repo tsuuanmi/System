@@ -75,6 +75,12 @@ Worker (no Host operation: it only writes its outputs). Declared once for
 each operation. The Operator may delegate release to a caller session.
 _Avoid_: permission, role (a Role is a Workflow capability), scope
 
+**Sandbox**:
+The boundary around a process that runs untrusted code (a Worker's Attempt,
+a check): it sees only what is opened to it, so the Operator's secrets and
+Authority stay outside, and it writes only its own directories.
+_Avoid_: layer, jail, bubblewrap layer
+
 **Operator**:
 The one person a System install works for: they own its profile and
 repositories, write Items, approve, deny and release. They may run System on
