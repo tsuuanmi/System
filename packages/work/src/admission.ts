@@ -4,6 +4,7 @@
  * The timers are in memory only (the controller records a `waiting` event for the record): after a restart the quota is read fresh and routing is as usual.
  */
 import { DEFAULT_LIMIT_MS } from './limits.ts'
+import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import type { QuotaReading } from './headroom.ts'
 import type { Capabilities, Route, WorkerPort } from './registry.ts'
 
@@ -12,9 +13,11 @@ export interface Clock { now(): number; setTimer(fn: () => void, ms: number): un
 const systemClock: Clock = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms).unref(), clearTimer: (t) => clearTimeout(t as NodeJS.Timeout) }
 /** A step over the quota Ceiling is routed again at its reset, or at least this often. */
 export const QUOTA_RETRY_MS = 5 * 60_000
+/** A step held back by CPU pressure is looked at again this often. */
+export const CPU_RETRY_MS = 30_000
 const DAY_MS = 86_400_000
 
-interface QuotaWait { workId: string; stepId: string; worker: string; since: number; until?: string }
+interface QuotaWait { workId: string; stepId: string; worker: string; since: number; until?: string; /** Set when the wait is CPU pressure (percent), not quota. */ cpu?: number }
 type Step = { workId: string; stepId: string; key: string }
 
 export class AccountAdmission {
@@ -26,7 +29,7 @@ export class AccountAdmission {
   private counts: Map<string, number> | undefined
   private day = 0
 
-  private readonly options: { clock?: Clock; retryMs?: number; history?: () => Iterable<{ ref: string; at: number }> }
+  private readonly options: { clock?: Clock; retryMs?: number; history?: () => Iterable<{ ref: string; at: number }>; /** psi-1: reads CPU pressure; none, or undefined readings, switch the limit off. */ pressure?: PressureReader; /** Percent; default `DEFAULT_MAX_CPU_PRESSURE`. */ maxCpuPressure?: number }
 
   constructor(options: AccountAdmission['options'] = {}) { this.options = options }
 
@@ -38,13 +41,24 @@ export class AccountAdmission {
   /** The Account that may take the step now, else `quotaWait` (a wake-up timer is set) or `full`. `readings` are the caller's, for the record. */
   route(capabilities: Capabilities, step: Step, needs: readonly string[], only: string | undefined, free: (worker: WorkerPort) => boolean, readings: ReadonlyMap<string, QuotaReading>, prefer?: string, excluded?: ReadonlySet<string>): Route<WorkerPort> {
     const now = this.clock.now()
+    const percent = this.options.pressure?.()
+    if (percent !== undefined && percent > (this.options.maxCpuPressure ?? DEFAULT_MAX_CPU_PRESSURE)) {
+      // No new attempt under pressure: the step waits as for a free slot and is looked at again at the retry interval.
+      const was = this.waits.get(step.key)
+      if (!was || was.cpu === undefined) {
+        this.clock.clearTimer(was?.timer)
+        const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, this.options.retryMs ?? CPU_RETRY_MS)
+        this.waits.set(step.key, { ...step, worker: capabilities.rankable(needs, only, free)[0]?.ref ?? '', since: was?.since ?? now, cpu: percent, timer })
+      } else was.cpu = percent
+      return { candidates: [], cpuWait: { percent } }
+    }
     for (const [ref, until] of this.limited) if (until <= now) this.limited.delete(ref)
     // A fresh readable reading of an Account is believed over the record of its limit.
     const limited = new Set([...this.limited.keys()].filter((ref) => !('windows' in (readings.get(ref) ?? {}))))
     const route = capabilities.routeWorker(needs, only, free, readings, limited, this.attemptsToday(), prefer, excluded)
     const until = route.quotaWait?.resetsAt
     const was = this.waits.get(step.key)
-    if (route.quotaWait && (!was || was.until !== until)) {
+    if (route.quotaWait && (!was || was.cpu !== undefined || was.until !== until)) {
       this.clock.clearTimer(was?.timer)
       const delay = Math.min(this.options.retryMs ?? QUOTA_RETRY_MS, until ? Math.max(0, Date.parse(until) - now) : Infinity)
       const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, delay)

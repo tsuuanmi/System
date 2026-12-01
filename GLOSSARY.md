@@ -223,6 +223,12 @@ read its release report or approved that commit. System prepares a Release but
 never decides one.
 _Avoid_: deploy, ship; checkpoint (a milestone's internal gate)
 
+**Install**:
+Putting a Release on one machine in recorded steps (build, profile trial,
+release check, switch, install check); run again for the same commit, it goes
+on from the first step not yet done.
+_Avoid_: deploy, upgrade, update (the command's name only)
+
 **Batch**:
 The Items under one Intent that are run and then released once. The operator
 accepts a Batch in one act and notes the product's own measure before and after

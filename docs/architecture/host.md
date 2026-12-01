@@ -167,7 +167,8 @@ any can take it; ties by attempts that UTC day; rules in the
 [agents README](../../packages/runtime-cli/README.md#routing-by-headroom)); a full
 Account is passed over (its candidate reason is `capable; no free slot`). The
 step waits when every capable Account is full, or over the quota ceiling
-(`waiting: quota`, no attempt spent), and each candidate's reason records the
+(`waiting: quota`, no attempt spent), or while CPU pressure is over
+`admission.maxCpuPressure` (`waiting: cpu`; running attempts go on), and each candidate's reason records the
 reading used. `dispatched` then
 carries `waitedMs`, the time the step waited (for an Account slot or a check
 slot), and `observed` carries `limited` when the attempt failed because its Account
@@ -253,7 +254,8 @@ attempt to do it.
   finish. `work.submit` and `work.run` are still accepted, so clients see
   only a delay; the runs wait at the gate.
 - **Leaving.** With no attempt running, the Host stops accepting, writes the
-  IDs of the Works whose runs it held to `$DSH_HOME/system/upgrade.json`,
+  IDs of the Works whose runs it held to `$DSH_HOME/system/upgrade.json`
+  (mode 0600, replaced atomically through `dsh-atomic-write`),
   releases the lock and exits with status 75. A SIGTERM meanwhile wins: exit 0
   and no file. A process still alive `EXIT_GRACE` (10 s) after any stop is
   made to exit with that status and logs what is still open

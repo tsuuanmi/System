@@ -17,7 +17,9 @@ const self = 'packages/runtime-cli/tests/sandbox-without-bwrap.test.ts'
 
 /** Every test file that exercises the layer. A new such file is added here; the last test keeps the list honest. */
 export const LAYER_TEST_FILES = [
+  'packages/bundle/tests/sandbox-patch.test.ts',
   'packages/runtime-cli/tests/sandbox.test.ts',
+  'packages/verifiers/tests/sandbox.test.ts',
   'tools/tests/layer-gate.test.ts',
 ]
 

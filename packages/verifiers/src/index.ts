@@ -6,7 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { subprocessSpawner } from '@system/runtime-cli/contract'
+import { subprocessSpawner, type Confiner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Capabilities } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
@@ -40,13 +40,15 @@ export const Config: Schema<Config> = Schema.object({
 export function apply(ctx: Context, config: Config): void {
   const capabilities = ctx.get('capabilities') as Capabilities
   const artifacts = ctx.get('artifacts') as Artifacts
+  // `ctx.sandbox` is DSH's (the `sandbox-local` row); read when a check runs, so a check with none mounted is refused, never run unconfined.
+  const sandbox = () => ctx.get('sandbox') as Confiner | undefined
   const dispose = [
     artifacts.registerKind({ ...CHECKS_KIND, content: checksSchema }),
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
-    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks)),
-    capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
+    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox)),
+    capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), undefined, undefined, sandbox)),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]
   ctx.effect(() => () => { for (const d of dispose) d() }, 'verifier registrations')

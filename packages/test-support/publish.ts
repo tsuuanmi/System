@@ -59,14 +59,14 @@ export function createPublishEnv(prefix: string) {
   }
 
   /** A repository with required checks, its bare `origin`, and a task on it. */
-  function project() {
+  function project(checks = 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n') {
     const bare = mkdtempSync(join(home, 'remote-'))
     execFileSync('git', ['init', '--bare', '--quiet', bare])
     const work = mkdtempSync(join(home, 'repo-'))
     const git = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }, encoding: 'utf8' }).trim()
     git('init', '--quiet', '-b', 'main')
     mkdirSync(join(work, '.system'))
-    writeFileSync(join(work, '.system', 'checks.yaml'), 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n')
+    writeFileSync(join(work, '.system', 'checks.yaml'), checks)
     git('add', '.')
     git('commit', '--quiet', '-m', 'base')
     git('remote', 'add', 'origin', `file://${bare}`)

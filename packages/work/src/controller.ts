@@ -12,6 +12,7 @@ import { WorkError } from './errors.ts'
 import { noLane, type Lane } from './lane.ts'
 import { acceptMove, decisionOf, dependentsOf, nextMove, rerunOf, resolveRef, retryMove, settled, verdictOf, type Finish } from './next-move.ts'
 import { AccountAdmission, QUOTA_RETRY_MS } from './admission.ts'
+import { cpuWaitReason, type PressureReader } from './pressure.ts'
 import { isQuotaLimited, quotaResetFrom } from './limits.ts'
 import { isAccountRetryableOutside, outsideCause } from './outside.ts'
 import { DEFAULT_STALL_MINUTES, LiveAttempts, type LiveAttempt } from './live.ts'
@@ -191,9 +192,11 @@ export class WorkController {
   /** The running Worker attempts' progress, in memory only. */
   private readonly running: LiveAttempts
 
-  constructor(table: WorkTable, specs: SpecStore, capabilities: Capabilities, lane: Lane = noLane, slots: Slots = new Slots(capabilities), stallMinutes = DEFAULT_STALL_MINUTES, quotaRetryMs = QUOTA_RETRY_MS) {
+  constructor(table: WorkTable, specs: SpecStore, capabilities: Capabilities, lane: Lane = noLane, slots: Slots = new Slots(capabilities), stallMinutes = DEFAULT_STALL_MINUTES, quotaRetryMs = QUOTA_RETRY_MS, pressure: { read?: PressureReader; max?: number } = {}) {
     this.accounts = new AccountAdmission({
       retryMs: quotaRetryMs,
+      ...(pressure.read ? { pressure: pressure.read } : {}),
+      ...(pressure.max !== undefined ? { maxCpuPressure: pressure.max } : {}),
       history: () => this.list().flatMap((r) => r.events.flatMap((e) => (e.type === 'dispatched' && e.executor === 'worker' ? [{ ref: e.selected, at: Date.parse(e.at) }] : []))),
     })
     this.accounts.onWake(() => this.notify())
@@ -236,7 +239,7 @@ export class WorkController {
     const check = this.waitingForCheck.get(workId)
     return [
       ...this.running.of(workId),
-      ...this.accounts.waiting(workId).map((w) => waiting(w.stepId, w.worker, w.since, 'quota', w.until)),
+      ...this.accounts.waiting(workId).map((w) => waiting(w.stepId, w.worker, w.since, w.cpu === undefined ? 'quota' : 'cpu pressure', w.until)),
       ...(check ? [waiting(check.stepId, check.verifier, check.since, 'a check slot')] : []),
     ]
   }
@@ -302,7 +305,7 @@ export class WorkController {
     const read = decision ? await this.specs.withNote(input!, decision.note, admission.caller) : input
     const specId = await this.specs.putSpec(admission.spec, admission.caller)
     const id = options.workId ?? `work:${randomUUID()}`
-    const admitted: WorkEvent = { type: 'admitted', seq: 0, at: this.now(), caller: admission.caller, specId, input: read, ...(item ? { item } : {}), ...(admission.worker ? { worker: admission.worker } : {}), criteria, verifiers, source: admission.source }
+    const admitted: WorkEvent = { type: 'admitted', seq: 0, at: this.now(), caller: admission.caller, specId, input: read, ...(item ? { item } : {}), ...(admission.worker ? { worker: admission.worker } : {}), ...(admission.force ? { forced: true as const } : {}), criteria, verifiers, source: admission.source }
     const record: WorkRecord = {
       id, events: [admitted], state: fold(admission.spec.steps.map((s) => s.id), [admitted]),
       ...(options.command ? { receipts: [{ commandId: options.command.id, args: options.command.args, result: { workId: id, status: 'running' } }] } : {}),
@@ -762,11 +765,16 @@ export class WorkController {
     const capable = this.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && this.slots.hasFree(w))
     const readings = await this.readQuotas(capable)
     const route = this.accounts.route(this.capabilities, { workId: record.id, stepId: s.id, key: waitKey }, s.capabilities, only, (w) => this.slots.hasFree(w), readings, s.prefer, excluded)
+    if (route.cpuWait) {
+      // psi-1: shown durably once; running attempts go on, the step is routed again at the next retry.
+      if (record.state.steps[s.id]!.waiting?.cause !== 'cpu') record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'cpu', reason: cpuWaitReason(route.cpuWait.percent) })
+      return { record, blocked: true }
+    }
     if (route.quotaWait) {
       // The wait is shown durably once, and again only when its reset changes; the step's dispatch ends it.
       const was = record.state.steps[s.id]!.waiting
       const resetsAt = route.quotaWait.resetsAt
-      if (!was || was.resetsAt !== resetsAt) record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'quota', ...(resetsAt ? { resetsAt } : {}) })
+      if (!was || was.cause !== 'quota' || was.resetsAt !== resetsAt) record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'quota', ...(resetsAt ? { resetsAt } : {}) })
       return { record, blocked: true }
     }
     if (route.full) {

@@ -1,4 +1,5 @@
 /** What one CLI Runtime must provide; everything that differs between Runtimes lives behind it. */
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { AttemptSummary, Progress, Tier } from '@system/work'
 import type { Account } from '../agent.ts'
@@ -34,6 +35,8 @@ export interface RegisterInput {
   /** The Account being built; the adapter sets its credential fields and hooks. */
   resolved: Account
   command: string
+  /** The DSH subprocess service the quota reader spawns through. */
+  subprocess: SubprocessRuntime
   credentials: CredentialProvider
   /** A path relative to $DSH_HOME/system. */
   home(relative: string): string

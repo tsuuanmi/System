@@ -3,6 +3,21 @@
  * `withFakes` is that patch, so no test writes the row itself.
  */
 
+/** psi-2: the `work` row with the CPU-pressure limit off, so a test Host never holds a step for the machine's load (the shipped default stays 30). */
+export const NO_CPU_LIMIT = `- id: work
+  config:
+    admission:
+      maxCpuPressure: 100
+`
+
+/** A profile patch with `NO_CPU_LIMIT` added, unless it already sets `maxCpuPressure` (a test of the limit sets its own). */
+export function withoutCpuLimit(patch: string): string {
+  if (/maxCpuPressure/.test(patch)) return patch
+  // The profile's empty patch is a `[]` line (after comments); it must go, or the list that follows is not one YAML document.
+  const kept = patch.replace(/^\[\]\s*$/m, '')
+  return `${kept === '' || kept.endsWith('\n') ? kept : `${kept}\n`}${NO_CPU_LIMIT}`
+}
+
 export interface FakesConfig {
   workers: string[]
   verifiers?: string[]
@@ -16,7 +31,7 @@ export function withFakes(config: FakesConfig): string {
   disabled: true
 - id: effects
   disabled: true
-- insert:
+${NO_CPU_LIMIT}- insert:
     - id: fakes
       name: '@system/fake-workers'
       config:

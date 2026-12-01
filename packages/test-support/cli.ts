@@ -4,11 +4,12 @@
  * Work command talks to.
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VERSION, connect } from '../host/src/index.ts'
+import { withoutCpuLimit } from './fakes.ts'
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const fakeAgent = join(repo, 'packages', 'runtime-cli', 'tests', 'fake-agent.mjs')
@@ -107,6 +108,13 @@ export function systemCli(prefix: string, base: Record<string, string> = { SYSTE
     },
     async start(options = {}) {
       await stop()
+      // psi-2: whatever patch the test wrote, its Host is not held by the machine's CPU pressure.
+      const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
+      if (existsSync(dirname(patch))) {
+        const text = existsSync(patch) ? readFileSync(patch, 'utf8') : ''
+        const next = withoutCpuLimit(text)
+        if (next !== text) writeFileSync(patch, next)
+      }
       const child = spawn(process.execPath, [entry, ...(options.args ?? []), 'host'], { env: { ...env, ...options.env }, stdio: ['ignore', 'ignore', 'pipe'] })
       let stderr = ''
       child.stderr!.on('data', (d) => { stderr += d })

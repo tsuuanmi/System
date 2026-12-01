@@ -180,7 +180,7 @@ test('Chrome gets a launch clock of its own, 30 s unless configured, whatever th
 
 // WW1 defect 1: a profile that held 14 tabs (5.5 GB) stalled Chrome's launch for the 60 s limit, so restore is prevented before launch.
 
-test('before launch the profile is told to open a new tab and its last exit is marked clean; sessions go, the signed-in state stays', () => {
+test('before launch the profile is told to open a new tab and its last exit is marked clean; sessions go, the signed-in state stays', async () => {
   const dir = join(root, 'prepare')
   const keep = { Cookies: 'cookies', 'Login Data': 'logins', 'Local Storage/leveldb/000003.log': 'ls', 'IndexedDB/https_x/1.ldb': 'idb', 'Session Storage/000003.log': 'ss' }
   for (const [name, data] of Object.entries(keep)) {
@@ -190,21 +190,21 @@ test('before launch the profile is told to open a new tab and its last exit is m
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
   writeFileSync(join(dir, 'Default', 'Sessions', 'Session_13'), 'tabs')
   writeFileSync(join(dir, 'Default', 'Preferences'), JSON.stringify({ session: { restore_on_startup: 1, startup_urls: ['https://a.test/'] }, profile: { exit_type: 'Crashed', exited_cleanly: false, name: 'kept' }, other: { x: 1 } }))
-  prepareProfile(dir)
+  await prepareProfile(dir)
   const prefs = JSON.parse(readFileSync(join(dir, 'Default', 'Preferences'), 'utf8'))
   assert.deepEqual(prefs, { session: { restore_on_startup: 5, startup_urls: ['https://a.test/'] }, profile: { exit_type: 'Normal', exited_cleanly: true, name: 'kept' }, other: { x: 1 } })
   assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
   for (const [name, data] of Object.entries(keep)) assert.equal(readFileSync(join(dir, 'Default', name), 'utf8'), data, name)
   assert.deepEqual(readdirSync(join(dir, 'Default')).filter((name) => /tmp/i.test(name)), [], 'the atomic write leaves nothing behind')
-  prepareProfile(join(root, 'fresh-profile'))
+  await prepareProfile(join(root, 'fresh-profile'))
   assert.ok(!existsSync(join(root, 'fresh-profile', 'Default', 'Preferences')), 'a profile with no Preferences yet is left for Chrome to create')
 })
 
-test('a profile that a running Chrome holds is left alone', () => {
+test('a profile that a running Chrome holds is left alone', async () => {
   const dir = join(root, 'held')
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
   symlinkSync(`host-${process.pid}`, join(dir, 'SingletonLock'))
   assert.equal(profileLockPid(dir), process.pid)
-  prepareProfile(dir)
+  await prepareProfile(dir)
   assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
 })

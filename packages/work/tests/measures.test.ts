@@ -284,3 +284,35 @@ test('fclass-1: approval holds are counted apart and leave recurring failures al
   assert.deepEqual(r.recurringClasses, [])
   assert.deepEqual(r.recurringFailureRate, { rate: 'unknown', recurring: 0, failures: 0 })
 })
+
+const reopenedFor = (at: string, caller: object | undefined, extra: object = {}): Unnumbered => ({ type: 'reopened', at, stepId: 'task', reason: 'try again', ...(caller ? { caller } : { automatic: true }), ...extra }) as unknown as Unnumbered
+
+test('unassistedRate: an Item merged on its first attempt is unassisted, one a caller retried is assisted and names the retry', () => {
+  const clean = merged(record('u1', 'succeeded', [admitted(T('20'), 'u-1'), dispatch(T('20', '00:00:01'), 1), terminal(T('20', '01:00:00'), 'succeeded')]))
+  const retried = merged(record('u2', 'succeeded', [admitted(T('20', '02:00:00'), 'u-2'), dispatch(T('20', '02:00:01'), 1), reopenedFor(T('20', '02:10:00'), agent), dispatch(T('20', '02:10:01'), 2), terminal(T('20', '03:00:00'), 'succeeded')]))
+  const r = rangeReport([clean, retried], { since: '2026-11-20' })
+  assert.deepEqual(r.unassistedRate, { rate: 0.5, unassisted: 1, ended: 2, assisted: [{ item: 'u-2', works: ['work:u2'], acts: ['reopened task'] }] })
+})
+
+test('unassistedRate: System\'s own reopens, a Gate approval and a running Item are not assisting acts', () => {
+  const auto = merged(record('u3', 'succeeded', [admitted(T('20'), 'u-3'), reopenedFor(T('20', '00:10:00'), undefined), terminal(T('20', '01:00:00'), 'succeeded')]))
+  const approved = merged(record('u4', 'succeeded', [admitted(T('20'), 'u-4'), terminal(T('20', '00:30:00'), 'held', 'awaits operator approval'), { type: 'decided', at: T('20', '00:40:00'), stepId: 'accept', decision: 'approved', reason: 'ok', caller: agent } as unknown as Unnumbered, terminal(T('20', '01:00:00'), 'succeeded')]))
+  const running = record('u5', 'running', [admitted(T('20'), 'u-5')])
+  const r = rangeReport([auto, approved, running], { since: '2026-11-20' })
+  assert.deepEqual(r.unassistedRate, { rate: 1, unassisted: 2, ended: 2, assisted: [] })
+})
+
+test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and a merge no Work made assist', () => {
+  const cancelled = record('u6', 'cancelled', [admitted(T('20'), 'u-6'), { ...terminal(T('20', '00:10:00'), 'cancelled'), caller: agent } as Unnumbered])
+  const forced = record('u7', 'failed', [{ ...admitted(T('20'), 'u-7'), forced: true } as Unnumbered, terminal(T('20', '00:10:00'), 'failed')])
+  const pinned = record('u8', 'failed', [{ ...admitted(T('20'), 'u-8'), worker: 'claude/a' } as Unnumbered, terminal(T('20', '00:10:00'), 'failed')])
+  const land = merged(record('u9', 'succeeded', [{ ...admitted(T('20'), 'u-9'), source: { kind: 'workflow-file', path: 'workflows/land.yaml' } } as Unnumbered, terminal(T('20', '00:10:00'), 'succeeded')]))
+  const hand = merged(record('u10', 'succeeded', [admitted(T('20'), 'u-10'), terminal(T('20', '00:10:00'), 'succeeded')]))
+  const r = rangeReport([cancelled, forced, pinned, land, hand], { since: '2026-11-20', handMerges: [{ item: 'u-10', commit: 'abc', at: T('20', '05:00:00') }] })
+  assert.equal(r.unassistedRate.rate, 0)
+  assert.deepEqual(r.unassistedRate.assisted.map((a) => [a.item, a.acts]), [['u-6', ['cancelled']], ['u-7', ['forced']], ['u-8', ['worker claude/a']], ['u-9', ['land']], ['u-10', ['merge abc by hand']]])
+})
+
+test('unassistedRate is unknown with no Item that ended', () => {
+  assert.deepEqual(rangeReport([OLD], { since: '2026-11-15' }).unassistedRate, { rate: 'unknown', unassisted: 0, ended: 0, assisted: [] })
+})

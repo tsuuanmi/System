@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
-import { dshHome } from '@system/work/contract'
+import { dshHome, describeCpuPressure } from '@system/work/contract'
 import type { Run } from '@system/cli'
 import { buildHostProgram, type HostProcess } from './cli.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
@@ -110,6 +110,7 @@ export function apply(ctx: Context, _config: Config): void {
     dshVersion,
     probeStorage: () => mounted.need('doctor').doctor.probeStorage(),
     probeHost: () => probeHost(dshHome(ctx)),
+    cpuPressure: () => describeCpuPressure(),
     checkStore: () => mounted.need('doctor').doctor.checkStore(),
     runHost: async () => mounted.need('hostProcess').hostProcess.run(),
     profileProblem: () => mounted.get('doctor')?.profileProblem(),

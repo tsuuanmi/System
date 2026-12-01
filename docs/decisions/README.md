@@ -89,4 +89,9 @@ acceptance does not imply its code exists.
   purpose-named packages after DSH's layout (a seam apart from its backends, a thin client apart from the server, data
   apart from code): workflows, bootstrap, doctor, host-process, cli, mcp-server, install and schedule; `app` keeps the
   startup row `system-app` and `bin/system`; no CLI contribution registry.
+- [ADR-0023 — The Sandbox is DSH's dsh-sandbox-local with a local
+  patch](ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md) — accepted — The Sandbox of a CLI Worker's
+  Attempt is DSH's dsh-sandbox-local with a local patch adding hidden, read-only and single-file roots; the policy is an
+  allowlist that hides the home and $DSH_HOME/system and opens only what the Attempt needs; the patch is kept with no
+  upstream Discussion; an enforcement other than full is refused.
 <!-- docs:end index:decision -->

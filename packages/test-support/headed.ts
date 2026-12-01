@@ -15,6 +15,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { discoverChrome, installManagedChrome } from '../runtime-web/src/chrome.ts'
 import { before, after } from 'node:test'
+import { realSubprocess } from './process.ts'
 import { findXvfb, startXvfb, type Display } from '../runtime-web/src/display.ts'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -73,7 +74,7 @@ export function useSharedDisplay(): void {
   if (skipHeaded) return
   const was: Record<string, string | undefined> = {}
   before(async () => {
-    shared.display = await startXvfb()
+    shared.display = await startXvfb(realSubprocess())
     shared.xvfb++
     // The private Xvfb takes only its authority cookie, which the Chrome of an attempt inherits from the environment.
     for (const [key, value] of Object.entries(shared.display.env)) {

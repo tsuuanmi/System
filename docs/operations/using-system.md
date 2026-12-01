@@ -18,8 +18,10 @@ has the exit codes). While attempts run, `work show` prints `live`; one quiet
 for `stallMinutes` (10 by default, the `work` row's config) is `stalled: true`,
 a notice, not a verdict.
 
-The `system-doctor` row (what `system doctor` reads), the `system-host` row (the Host process) and the `system-app`
-row take no configuration; each `Config` is a Cordis schema, so a config that is not an object is refused at activation.
+`system doctor` also prints the CPU pressure the Host limits attempts by
+(`cpu pressure: <n>%`, or `not available`). The `system-doctor` row (what `system doctor` reads), the `system-host` row
+(the Host process) and the `system-app` row take no configuration; each `Config` is a Cordis schema,
+so a config that is not an object is refused at activation.
 
 Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS`, `SYSTEM_WAIT_RETRY_MS`,
 `SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
@@ -62,6 +64,12 @@ ones such as `lint`) and System merges that exact commit into `dev` only when th
 succeed, `dev` is unchanged and the command prints the Items merged into `m/<name>` since it was cut (read from the
 `Item:` trailers of its commits; `milestone.merge` returns them as `items`), so the Item that broke the checks is
 among them. The merge lands on `dev` as one commit of the merged tree; `m/<name>` is not deleted by it.
+
+**Landing a change** that already exists (a change Artifact whose Work ended without merging it: its publish was
+refused, or it was repaired by hand): `system work submit --workflow land --input <change Artifact>` (or `work.submit`
+with `workflow: land`). The bundled `land` Workflow runs no Worker: the checks run on that exact commit, with the
+criteria read from its parent commit, and System merges it into the base only when they pass and the Gate allows it.
+Do not push such a change by hand.
 
 ```
 system milestone merge m/<name> [--repo .] [--worker <ref>] [--no-run]

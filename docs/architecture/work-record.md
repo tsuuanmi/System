@@ -14,13 +14,15 @@ is in [workflow composition](workflow-composition.md), the code in the
 
 **Implemented recovery:** each Work is one storage key holding its events
 (`admitted`, `dispatched`, `observed`, `verified`, `waiting`, `attempt-lost`, `terminal`)
-and the state they fold to; every change is one atomic update. A step whose
+and the state they fold to; every change is one atomic update (`admitted` records
+`forced` when the caller gave `force`). A step whose
 last attempt was dispatched but never observed is recorded `attempt-lost` and
 dispatched again as a new attempt with the same recorded inputs (a Worker
 attempt by the Host on start, once its process is confirmed gone; otherwise on
 `system work run`, see [Start, stop and recovery](host.md#start-stop-and-recovery));
 completed steps are never re-run. A step that waits for an Account's quota to reset is recorded `waiting`
 (once per wait, with the reset time when known) until its next dispatch; it is not a failure.
+A step held back by CPU pressure is recorded the same way: `cause: cpu`, `reason: cpu pressure <n>%`.
 `system work replay` folds the events again and
 compares the result with the stored state.
 

@@ -110,7 +110,8 @@ gone (it keeps its Account's slot, and its agy sign-in's shared slot, until then
 confirmed gone, a verifier run or a publish or merge
 effect waits for `system work run` or `retry` (verifying again, a verify step's retry, is the
 Operator's at a terminal: `system work retry <work> --step <step>`). (A
-Host that stopped itself for new code waits for its attempts first; see
+Host that stopped itself for new code waits for its attempts first and leaves
+`$DSH_HOME/system/upgrade.json` (mode 0600, written atomically); see
 [Upgrading](releases.md#upgrading).)
 
 The Host serves the operations of the rows mounted in its profile: with the

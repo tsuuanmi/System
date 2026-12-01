@@ -10,6 +10,7 @@
  */
 import type { Artifacts } from '@system/artifacts/contract'
 import type { PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
+import type { Dependencies } from './dependencies.ts'
 import { redactLog, redactString, redactValue } from './redact.ts'
 import { capture, cleanup, prepare, type Workspace } from './workspace.ts'
 
@@ -78,6 +79,8 @@ interface AttemptOptions {
   settle?: (result: Omit<WorkerResult, 'executor' | 'log' | 'prompt'>) => Promise<Record<string, string> | void>
   /** Runs last, before the workspace is cleaned, whatever happened. */
   teardown?: () => Promise<void>
+  /** A sandboxed attempt's cache of the base's built `node_modules` (dependencies.ts). */
+  dependencies?: Dependencies
   turn: Turn
 }
 
@@ -98,7 +101,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   })).id
   let ws: Workspace | undefined
   try {
-    ws = await prepare(o.artifacts, request, o.dir)
+    ws = await prepare(o.artifacts, request, o.dir, o.dependencies)
     const ctx: TurnContext = { ws, signal: stopper.signal, stop: (reason) => { stoppedFor ??= reason; forward() }, timedOut: () => timedOut, put }
     const outcome = await o.turn(ctx)
     const captured = outcome.captured ?? (o.files === false ? undefined : await capture(o.artifacts, ws, request, o.ref))

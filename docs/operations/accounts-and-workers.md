@@ -81,6 +81,13 @@ waits when no other Account is left, until a later read succeeds. A quota that i
 merely unknown (no window, a web Account) does not make an Account unavailable.
 A step that fails with such a text is an Outside failure with cause `signed-out`.
 
+The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
+"some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting
+of the `work` row's config in the profile) a ready Worker step waits as for a free
+slot, and the `waiting` event records the reason `cpu pressure <n>%` (shown in the
+Item's line of `system status`). Running attempts go on. Where the kernel has no such
+file the limit is off, and `system doctor` says `cpu pressure: not available`.
+
 `system workers` also prints a `quota:` line under each account; see the
 [agents README](../../packages/runtime-cli/README.md#quota).
 
@@ -105,7 +112,12 @@ Artifact (`system confirm <artifact-id> --note <text>` stores a
 `confirmation@1`), a release (a merge of `dev` into `main` seen in the
 repository, unless a caller made it: `releasesByCaller`, apart and not counted;
 see the Charter) or a human touch (retry, cancel, decision). The report shows the
-parts and the ratio. Conversation with a caller session is not seen by System
+parts and the ratio. It also prints `unassistedRate`: the share of Items that
+ended in the range whose Works had no assisting act (GLOSSARY: Unassisted Item),
+and for each other Item its Works and acts: a caller's retry (`reopened`), a
+caller's cancel, `forced` admission, a pinned `worker`, a Work of `land.yaml`
+and, when the Host passes them, a merge no Work made. Approving a Gate path or a
+release and System's own retries are not acts. Conversation with a caller session is not seen by System
 and not counted.
 
 Each Account (a `runtime-cli` account such as `claude-code/default`) runs one
