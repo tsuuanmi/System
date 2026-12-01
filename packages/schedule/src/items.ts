@@ -15,9 +15,9 @@ import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { parseWorkflow } from '@system/work/contract'
-import { errorLine, explain } from './io.ts'
-import type { WorkersView } from './cli.ts'
-import { bundledWorkflowPath, readWorkflowFile, type HostClient } from './remote.ts'
+import type { WorkersView } from '@system/cli'
+import { errorLine, explain } from '@system/cli/io'
+import { bundledWorkflowPath, readWorkflowFile, type HostClient } from '@system/cli/remote'
 import { readSchedule } from './schedule.ts'
 
 export interface ItemsIo {

@@ -25,6 +25,9 @@ Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS`, `SYSTEM_WAIT_R
 `SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
 poll with `SYSTEM_UPGRADE_POLL_MS`; unset, the defaults apply.
 
+The client loads `system items` and the Schedule commands as an extension from the
+`@system/schedule` package, so they exist wherever `bin/system` hands that package to `main`.
+
 ## The status of a project
 
 A repository lists its planned work in a `STATUS.md` at its root: one line per

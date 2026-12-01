@@ -10,14 +10,14 @@ import type { Caller } from '@system/work'
 import { REFUSED, RpcError, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from '@system/host'
 import type { Services } from '@system/host/operations'
 import { operatorSocketPath, socketPath } from '@system/host/process'
-import { buildProgram, type Run } from './cli.ts'
+import { buildProgram, type Extension, type Run } from './cli.ts'
 import { confirmHuman, errorLine, explain, readSecret } from './io.ts'
 import { hostClient } from './remote.ts'
 
 /** The operation table builder of another release's code, for a session that outlives an update (`system mcp`). */
 export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
 
-/** `system mcp`'s runner, given by `bin/system` (the MCP server is `@system/app`'s until Item split-6 moves it). */
+/** `system mcp`'s runner, given by `bin/system` (the MCP server is `@system/mcp-server`'s). */
 export type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
@@ -65,7 +65,7 @@ function testMs(name: string): number | undefined {
 }
 
 /** Run one command against the Host of `home`; resolves the exit code. */
-export async function main(args: string[], home: string, runMcp?: RunMcp): Promise<number> {
+export async function main(args: string[], home: string, runMcp?: RunMcp, extensions: Extension[] = []): Promise<number> {
   const out = (text: string) => { process.stdout.write(text) }
   const err = (text: string) => { process.stderr.write(text) }
   const retry = testMs('SYSTEM_CONNECT_RETRY_MS') ?? CONNECT_RETRY
@@ -89,7 +89,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp): Promi
   }
   let selected: Run | undefined
   const io = { out, err, write: (data: Uint8Array) => { process.stdout.write(data) }, readSecret, confirmHuman }
-  buildProgram(hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS') }), io, (run) => { selected = run }, home).parse(args, { from: 'user' })
+  buildProgram(hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS') }), io, (run) => { selected = run }, home, extensions).parse(args, { from: 'user' })
   if (selected === undefined) return 0
   try {
     return await selected()

@@ -101,7 +101,7 @@ const choice = nodeChoice(process.versions.node, existsSync(nodes) ? readdirSync
 if (choice.use === 'none') fail(`DSH 0.2.2-rc.5 needs Node >=${MIN_NODE}; this is ${process.version} and no Node 24 of that version is under ${nodes}: run \`nvm install 24\``)
 if (choice.use === 'other') await finish(await run(join(nodes, choice.version, 'bin', 'node'), [fileURLToPath(import.meta.url), ...process.argv.slice(2)], process.env))
 if (!existsSync(dshBin)) fail(`DSH is not installed at ${dshBin}: run \`corepack pnpm install\` in ${repo}`)
-if (!existsSync(join(repo, 'packages', 'app', 'lib', 'index.js')) || !existsSync(join(repo, 'packages', 'cli', 'lib', 'client.js'))) fail(`the System app is not built: run \`corepack pnpm build\` in ${repo}`)
+if (!existsSync(join(repo, 'packages', 'app', 'lib', 'index.js')) || !existsSync(join(repo, 'packages', 'cli', 'lib', 'client.js')) || !existsSync(join(repo, 'packages', 'schedule', 'lib', 'index.js'))) fail(`the System app is not built: run \`corepack pnpm build\` in ${repo}`)
 
 /** Every command but `init`, `update`, `host` and `doctor` goes to the Host; a leading flag is for DSH. */
 const thin = (args) => args.length > 0 && !args[0].startsWith('-') && !['host', 'doctor'].includes(args[0])
@@ -142,7 +142,7 @@ async function installService(args) {
 async function installSchedules(unitDir) {
   const dir = schedulesDir(process.env.SYSTEM_INSTALL || join(homedir(), '.system'))
   const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.yaml')).sort() : []
-  const { readSchedule } = await import(pathToFileURL(join(repo, 'packages', 'cli', 'lib', 'schedule.js')).href)
+  const { readSchedule } = await import(pathToFileURL(join(repo, 'packages', 'schedule', 'lib', 'index.js')).href)
   const schedules = []
   const keep = []
   for (const file of files) {
@@ -288,7 +288,9 @@ else if (thin(args)) {
   const { main } = await import(pathToFileURL(join(repo, 'packages', 'cli', 'lib', 'client.js')).href)
   // The MCP server is `@system/mcp-server`'s; the client takes it only for `system mcp`.
   const runMcp = args[0] === 'mcp' ? (await import(pathToFileURL(join(repo, 'packages', 'mcp-server', 'lib', 'mcp.js')).href)).runMcp : undefined
-  await finish(await main(args, home, runMcp))
+  // `system items carry` is `@system/schedule`'s; the client takes it as an extension of its program.
+  const { itemsCommand } = await import(pathToFileURL(join(repo, 'packages', 'schedule', 'lib', 'index.js')).href)
+  await finish(await main(args, home, runMcp, [itemsCommand]))
 } else {
   if (!existsSync(join(profileDir, 'package.json'))) fail(`no ${PROFILE} profile under ${home}/profiles: run \`system init\` first`)
   if (hostCommand(args) && args.includes('--supervise')) {

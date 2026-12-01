@@ -5,16 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { NotRunning } from '@system/host'
-import { buildProgram, type Run } from '../src/cli.ts'
-import type { HostClient } from '../src/remote.ts'
-import { fakeHost } from './fake-host.ts'
+import { buildProgram, type Run } from '../../cli/src/cli.ts'
+import { itemsCommand } from '../src/command.ts'
+import type { HostClient } from '../../cli/src/remote.ts'
+import { fakeHost } from '../../cli/tests/fake-host.ts'
 
 async function system(args: string[], host: HostClient) {
   let out = ''
   let err = ''
   let run: Run | undefined
   const io = { out: (t: string) => { out += t }, err: (t: string) => { err += t }, confirmHuman: async () => 'tan' } as any
-  const program = buildProgram(host, io, (r) => { run = r }, '/nonexistent-home')
+  const program = buildProgram(host, io, (r) => { run = r }, '/nonexistent-home', [itemsCommand])
   program.exitOverride()
   await program.parseAsync(['node', 'system', ...args])
   return { code: await run!(), out, err }

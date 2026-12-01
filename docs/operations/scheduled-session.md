@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: The scheduled session: the deterministic caller, Schedules, the check before a pass and the notifier.
-covers: [packages/cli/src/items.ts, packages/cli/src/schedule.ts]
+covers: [packages/schedule/src/items.ts, packages/schedule/src/schedule.ts]
 ---
 
 # The scheduled session

@@ -31,6 +31,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   `git.publish`, push and one pull request, merged only into the `mergeInto` allowlist.
 - [bootstrap](bootstrap/README.md) — `@system/bootstrap`, a library: `system bootstrap check|plan`.
 - [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
+- [schedule](schedule/README.md) — `@system/schedule`, a library: `system items carry` and Schedule files, the deterministic caller of ADR-0020.
 - [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
 - [app](app/README.md) — `@system/app`, the app row: `doctor` and `host`, `system mcp`, with the `system` wrapper (`app/bin`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
 - [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and

@@ -27,7 +27,6 @@
     "@system/install": "workspace:*",
     "@system/runtime-cli": "workspace:*",
     "@system/work": "workspace:*",
-    "commander": "15.0.0",
-    "yaml": "2.9.1"
+    "commander": "15.0.0"
   }
 }

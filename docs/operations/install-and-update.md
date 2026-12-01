@@ -48,7 +48,8 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
 `system init --help` and `system update --help` (or `-h`) print usage and run nothing.
 `packages/app/bin/system` stays the entry of every release; the commands that need no DSH
-run in `packages/cli/lib/client.js`, which it loads from the release; `system mcp` runs from `packages/mcp-server`.
+run in `packages/cli/lib/client.js`, which it loads from the release; `system mcp` runs from `packages/mcp-server`
+and `system items` from `packages/schedule`.
 `system init`, run from the install, links the profile to `current` and writes
 the launcher `~/.system/bin/system` and the user unit (which runs the launcher; a checkout
 that is not an install keeps its own `packages/app/bin/system`); it never enables

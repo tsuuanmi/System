@@ -23,6 +23,7 @@
     "@system/host": "workspace:*",
     "@system/host-process": "workspace:*",
     "@system/mcp-server": "workspace:*",
+    "@system/schedule": "workspace:*",
     "@system/work": "workspace:*",
     "commander": "15.0.0"
   },

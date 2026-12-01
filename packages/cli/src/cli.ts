@@ -11,7 +11,6 @@ import type { QuotaReport } from '@system/runtime-cli/contract'
 import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
 import { prepareRelease } from '@system/install'
-import { carryItem, carryPass, carrySchedule } from './items.ts'
 import { newProgram } from './program.ts'
 import { RECONNECT_MS, readWorkflowFile, type Followed, type HostClient } from './remote.ts'
 
@@ -122,8 +121,12 @@ function zonelessUtc(text: string): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString()
 }
 
+/** What a package that depends on this one gets to add commands with (`@system/schedule` adds `items`); no cycle, since this package imports none of them. */
+export interface ExtensionContext { program: Command; host: HostClient; io: CliIo; select: (run: Run) => void; home?: string }
+export type Extension = (context: ExtensionContext) => void
+
 /** Build the thin client's program: every command but `doctor` and `host`, over the Host's socket. */
-export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => void, home?: string): Command {
+export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => void, home?: string, extensions: Extension[] = []): Command {
   const program = newProgram()
   const artifactId = (id: string): string => {
     if (!CONTENT_ID_RE.test(id)) throw new Error(`not an Artifact ID: ${id}`)
@@ -370,32 +373,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         return 0
       })
     })
-  const items = program.command('items').description('carry out Items of a project\'s STATUS.md')
-  items.command('carry [id]')
-    .description('carry one Item of STATUS.md, or without an Item ID run one pass over the given repositories in order (up to free Accounts and --max-parallel)')
-    .option('--repo <path>', 'a git repository of the project (repeatable for a pass)', collect, [])
-    .option('--max-parallel <n>', 'maximum Works to run in parallel during a pass')
-    .option('--schedule <file>', 'a Schedule file (~/.system/schedules/<name>.yaml): its repositories and maxParallel')
-    .option('--check', 'with --schedule: start nothing; say what would stop the pass (silent when all is well, else exit 1 and notify)')
-    .action((id: string | undefined, options: { repo: string[]; maxParallel?: string; schedule?: string; check?: boolean }) => {
-      select(async () => {
-        if (options.check && options.schedule === undefined) throw new Error('--check goes with --schedule')
-        if (options.schedule !== undefined) {
-          if (id !== undefined || options.repo.length > 0 || options.maxParallel !== undefined) throw new Error('--schedule is a pass of its own: give no Item ID, --repo or --max-parallel')
-          return carrySchedule(host, options.schedule, { check: options.check, home }, io)
-        }
-        if (id !== undefined) {
-          if (options.repo.length > 1) throw new Error('give one --repo with an Item ID')
-          if (options.maxParallel !== undefined) throw new Error('--max-parallel goes with a pass (no Item ID)')
-          return carryItem(host, id, options.repo[0] ?? '.', io)
-        }
-        const maxParallel = options.maxParallel === undefined ? undefined : Number(options.maxParallel)
-        if (maxParallel !== undefined && !(Number.isInteger(maxParallel) && maxParallel >= 1)) {
-          throw new Error('--max-parallel is a positive integer')
-        }
-        return carryPass(host, options.repo, { maxParallel, home }, io)
-      })
-    })
+  for (const extend of extensions) extend({ program, host, io, select, home })
   program.command('schema')
     .description('print the operation table as JSON: each operation\'s name, summary, Authority, read or write, whether a write is destructive, and its parameters (the MCP tools and their annotations come from the same table); needs no Host')
     .action(() => {

@@ -227,6 +227,9 @@ importers:
       '@system/mcp-server':
         specifier: workspace:*
         version: link:../mcp-server
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -352,9 +355,6 @@ importers:
       commander:
         specifier: 15.0.0
         version: 15.0.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
 
   packages/doctor:
     dependencies:
@@ -552,6 +552,21 @@ importers:
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+
+  packages/schedule:
+    dependencies:
+      '@system/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/test-support:
     dependencies:
