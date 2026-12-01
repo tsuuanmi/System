@@ -28,18 +28,42 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
-/** Run `bin/system <args>` with stdout a pipe nobody reads for `delayMs`; resolves what then arrives and the status. */
+/**
+ * Run `bin/system <args>` with stdout a pipe nobody reads for `delayMs`; resolves what then arrives and the status.
+ * The reader is a process of its own, as in `system ... | slow-tool`: when this process held the read end, Node drained
+ * and dropped what the command had left in the pipe as soon as the command exited, so an output that fitted the pipe
+ * was lost whenever the command finished before the reader looked.
+ */
 function slowReader(args: string[], delayMs: number): Promise<{ bytes: Buffer; code: number | null; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [entry, ...args], { env: cli.env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const reader = spawn(process.execPath, ['-e', `setTimeout(() => process.stdin.pipe(process.stdout), ${delayMs})`], { stdio: ['pipe', 'pipe', 'inherit'] })
     const chunks: Buffer[] = []
+    reader.stdout.on('data', (d: Buffer) => chunks.push(d))
+    reader.on('error', reject)
+    const child = spawn(process.execPath, [entry, ...args], { env: cli.env, stdio: ['ignore', reader.stdin, 'pipe'] })
+    // This process's copy of the write end must close, or the reader never sees the end of the output.
+    reader.stdin.destroy()
     let stderr = ''
     child.stderr.on('data', (d) => { stderr += d })
     child.on('error', reject)
-    child.on('close', (code) => resolve({ bytes: Buffer.concat(chunks), code, stderr }))
-    setTimeout(() => child.stdout.on('data', (d: Buffer) => chunks.push(d)), delayMs)
+    let code: number | null | undefined
+    let readerDone = false
+    const settle = () => { if (code !== undefined && readerDone) resolve({ bytes: Buffer.concat(chunks), code, stderr }) }
+    child.on('close', (status) => { code = status; settle() })
+    reader.on('close', () => { readerDone = true; settle() })
   })
 }
+
+test('artifact cat of 10 KiB, which fits the pipe and ends the command before the reader looks, arrives whole', async () => {
+  const data = randomBytes(10 * 1024)
+  const file = join(home, 'small.bin')
+  writeFileSync(file, data)
+  const put = system('artifact', 'put', file)
+  assert.equal(put.status, 0, put.stderr)
+  const got = await slowReader(['artifact', 'cat', put.stdout.trim()], 1000)
+  assert.equal(got.code, 0, got.stderr)
+  assert.equal(got.bytes.length, data.length)
+})
 
 test('artifact cat of 200 KiB into a slow pipe delivers every byte', async () => {
   const data = randomBytes(200 * 1024)
