@@ -2,11 +2,12 @@
  * The import-boundary lint (ADR-0017 decision 5, Item plug-5): a module under packages/<a>/src
  * imports values from another `@system/*` package only through its `./contract` subpath or a
  * library package, and never by a relative path into another package. `import type` is allowed.
- * Today's violations are baselined per file in eslint.config.js. The source is linted from stdin
+ * The baseline in eslint.config.js is empty. The source is linted from stdin
  * under the name of an existing file, so no fixture sits in the tree.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const root = new URL('../../../', import.meta.url).pathname
@@ -17,9 +18,8 @@ const lint = (file: string, source: string) =>
     input: source,
   })
 
-// packages/artifacts/src/index.ts is not in the baseline; packages/app/src/bootstrap.ts is (it keeps a relative import into verifiers, plug-15's neighbour; no entry is against @system/work).
+// packages/artifacts/src/index.ts is not in the baseline.
 const CLEAN = 'packages/artifacts/src/index.ts'
-const BASELINED = 'packages/app/src/bootstrap.ts'
 
 test('a new value import of @system/work from another package fails lint', () => {
   const result = lint(CLEAN, "import { TASK_KIND } from '@system/work'\nexport const kind = TASK_KIND\n")
@@ -53,7 +53,12 @@ test('a value import through ./contract or from a library package passes lint', 
   assert.doesNotMatch(result.stdout, /no-restricted-imports/, result.stdout)
 })
 
-test('a baselined file keeps its value import of a plugin root or relative path', () => {
-  const result = lint(BASELINED, "import { CHECKS_FILE } from '../../verifiers/lib/checks.js'\nimport { TASK_KIND } from '@system/work'\nexport const s = [CHECKS_FILE, TASK_KIND]\n")
+test('packages/bootstrap imports @system/verifiers through its exports and lints clean unbaselined', () => {
+  const file = 'packages/bootstrap/src/bootstrap.ts'
+  const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /verifiers\/lib/)
+  const result = lint(file, source)
   assert.equal(result.status, 0, result.stdout + result.stderr)
+  const relative = lint(file, source + "\nimport { CHECKS_FILE as C } from '../../verifiers/lib/checks.js'\nexport const c = C\n")
+  assert.equal(relative.status, 1, relative.stdout + relative.stderr)
 })

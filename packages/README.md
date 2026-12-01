@@ -29,6 +29,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   `code.required-checks` and `research.citation-check`.
 - [effects](effects/README.md) — `@system/effects`, the `effects` row:
   `git.publish`, push and one pull request, merged only into the `mergeInto` allowlist.
+- [bootstrap](bootstrap/README.md) — `@system/bootstrap`, a library: `system bootstrap check|plan`.
 - [app](app/README.md) — `@system/app`, the CLI app row: the `system` commands, a thin
   client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
   (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.

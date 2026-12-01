@@ -11,8 +11,7 @@ import { promisify } from 'node:util'
 import { Command } from 'commander'
 import { addWorktree, git, removeWorktree } from '@system/git'
 import { parseStatus } from '@system/work/contract'
-// By path: declaring @system/verifiers here would change the lockfile.
-import { CHECKS_FILE, parseChecksFile } from '../../verifiers/lib/checks.js'
+import { CHECKS_FILE, parseChecksFile } from '@system/verifiers/checks'
 
 interface BootstrapResult {
   name: string

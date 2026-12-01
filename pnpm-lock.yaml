@@ -221,6 +221,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/bootstrap':
+        specifier: workspace:*
+        version: link:../bootstrap
       '@system/doctor':
         specifier: workspace:*
         version: link:../doctor
@@ -265,6 +268,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
+  packages/bootstrap:
+    dependencies:
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/verifiers':
+        specifier: workspace:*
+        version: link:../verifiers
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      commander:
+        specifier: 15.0.0
+        version: 15.0.0
 
   packages/bundle:
     dependencies:

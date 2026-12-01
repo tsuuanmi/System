@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { git } from '@system/git'
 // By path, as bootstrap.ts does.
-import { CHECKS_FILE } from '../../verifiers/lib/checks.js'
-import { draftChecks, type DraftChecks } from '../../verifiers/lib/draft-checks.js'
+import { CHECKS_FILE } from '@system/verifiers/checks'
+import { draftChecks, type DraftChecks } from '@system/verifiers/draft-checks'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
 
 /** The System checkout or release this file runs from (`packages/app/{src,lib}`). */

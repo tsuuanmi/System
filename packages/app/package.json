@@ -23,6 +23,7 @@
     "@system/runtime-cli": "workspace:*",
     "@system/doctor": "workspace:*",
     "@system/artifacts": "workspace:*",
+    "@system/bootstrap": "workspace:*",
     "@system/git": "workspace:*",
     "@system/host": "workspace:*",
     "@system/work": "workspace:*",
