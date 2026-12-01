@@ -1,13 +1,14 @@
 /** A caller's view of `dev` is fresh: `task.new` and `status` fetch `origin dev` (temporary repositories with a bare origin). */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, utimesSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
 import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
 import { readStatus } from '../src/gate.ts'
+import { fetchMarker } from '../src/git.ts'
 import { WorkService } from '../src/index.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
 
@@ -229,6 +230,34 @@ test('sysfix-3: task.new for an Item on a Batch branch answers within the client
     assert.match(made.note ?? '', /origin m\/demo/)
     assert.match(made.note ?? '', /cut short|failed/)
     assert.ok(made.base)
+  } finally { s.cleanup() }
+})
+
+test('sysfix-10: task.new whose last fetch is 10 minutes old waits for a 4 s fetch and takes the origin\'s new tip; a fresh one is taken as last fetched', async () => {
+  const s = setup()
+  try {
+    s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const work = new WorkService(undefined as never, artifacts, undefined as never)
+    await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1') // creates m/demo; the clone has fetched it just now
+    git(s.other, 'fetch', '-q', 'origin')
+    git(s.other, 'switch', '-q', '-c', 'm/demo', 'origin/m/demo')
+    writeFileSync(join(s.other, 'f.txt'), 'x')
+    git(s.other, 'add', '.')
+    git(s.other, 'commit', '-qm', 'on demo')
+    git(s.other, 'push', '-q', 'origin', 'm/demo')
+    const tip = git(s.other, 'rev-parse', 'HEAD')
+    const slow = join(s.root, 'slow-upload-pack.sh')
+    writeFileSync(slow, '#!/bin/sh\nsleep 4\nexec git-upload-pack "$@"\n')
+    chmodSync(slow, 0o755)
+    git(s.local, 'config', 'remote.origin.uploadpack', slow)
+    const old = new Date(Date.now() - 10 * 60_000)
+    utimesSync(await fetchMarker(s.local, 'm/demo'), old, old)
+    const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
+    assert.equal(((artifacts.get(made.base!) as { envelope: { content: { commit: string } } }).envelope.content).commit, tip)
+    assert.equal(made.note, undefined)
   } finally { s.cleanup() }
 })
 
