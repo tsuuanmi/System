@@ -62,3 +62,19 @@ test('rel-4: the Docs-Unchanged trailers of the attempt\'s own commits carry int
     await removeWorktree(dir, wt)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured as a commit holding it', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-waiver-${Date.now()}`)
+  try {
+    await addWorktree(dir, wt, base)
+    const sh = (...args: string[]) => execFileSync('git', ['-C', wt, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
+    sh('commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true')
+    const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x')
+    assert.notEqual(captured.commit, base)
+    assert.equal(captured.parent, base)
+    assert.equal(captured.tree, (await git(dir, ['rev-parse', `${base}^{tree}`])).trim())
+    assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
+    await removeWorktree(dir, wt)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

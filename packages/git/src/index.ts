@@ -55,9 +55,10 @@ export async function captureTree(repository: string, worktree: string, base: st
     await inside(['add', '--all', '--', '.'])
     const tree = (await inside(['write-tree'])).trim()
     const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
-    if (tree === baseTree) return { repository, commit: base, tree, parent: base }
     // rel-4: the `Docs-Unchanged:` trailers of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
     const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)']).catch(() => '')).split('\n').map((l) => l.trim()).filter(Boolean)
+    // sysfix-1: a waiver alone (same tree) is still a change, so it is recorded rather than lost as "no change".
+    if (tree === baseTree && !waivers.length) return { repository, commit: base, tree, parent: base }
     const full = waivers.length ? `${message}\n${[...new Set(waivers)].map((w) => `Docs-Unchanged: ${w}`).join('\n')}` : message
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', full])).trim()
     return { repository, commit, tree, parent: base }
