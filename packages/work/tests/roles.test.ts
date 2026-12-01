@@ -48,7 +48,7 @@ test('no shipped Workflow outputs a checkout without repo.write', () => {
     ...everything,
     workers: new Set([...everything.workers, 'brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']),
   }
-  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((name) => name.endsWith('.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'ship.yaml')) {
     const spec = resolve(parseWorkflow(fixture(file)), available, fixture)
     for (const step of spec.steps) {
       if ('capabilities' in step && step.outputs.includes('checkout')) {

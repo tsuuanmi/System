@@ -543,7 +543,7 @@ test('the controller stores the verdict Artifact bound to the exact subject and 
   const verified = done.events.find((e) => e.type === 'verified')
   assert.ok(verified?.type === 'verified' && verified.verdictId)
   const stored = h.specs.verdicts.get(verified.verdictId!)!
-  assert.deepEqual([stored.subject, stored.criteria, stored.verdict, stored.verifier], [done.state.steps.implement!.outputs.change, done.state.criteria['checks.checks'], 'pass', { ref: 'fake-verifier', version: '1' }])
+  assert.deepEqual([stored.subject, stored.criteria, stored.verdict, stored.verifier], [done.state.steps.implement!.outputs.change, done.state.criteria['ship.checks'], 'pass', { ref: 'fake-verifier', version: '1' }])
   assert.equal(stored.evidence.length, 1)
 })
 
@@ -573,7 +573,7 @@ test('retry --step after failed checks reruns the Worker and re-verifies the new
   const done = await h.controller.retry(failed.id, { step: 'implement', caller, reason: 'fix the failing checks' })
   assert.equal(done.state.status, 'succeeded')
   const reopened = done.events.findLast((e) => e.type === 'reopened')
-  assert.deepEqual(reopened?.type === 'reopened' && reopened.reset, ['implement', 'satisfied-check', 'checks.checks', 'publish', 'accept'])
+  assert.deepEqual(reopened?.type === 'reopened' && reopened.reset, ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'])
   assert.deepEqual(reopened?.type === 'reopened' && reopened.caller, caller)
   const verifiedSubjects = done.events.filter((e) => e.type === 'verified').map((e) => e.type === 'verified' && e.subject)
   assert.equal(verifiedSubjects.length, 3)
@@ -1081,7 +1081,7 @@ test('Satisfied: an implement step that writes `satisfied` runs those tests on t
   assert.ok(written)
   // The tests run on the Task's base (the Work's input) with the named tests as a further input; the Work's own checks never run.
   assert.deepEqual(seen, [{ stepId: 'satisfied-check', subject: done.state.input!, inputs: { tests: written } }])
-  assert.deepEqual(['checks.checks', 'publish', 'accept'].map((s) => done.state.steps[s]!.state), ['skipped', 'skipped', 'skipped'])
+  assert.deepEqual(['ship.checks', 'ship.publish', 'accept'].map((s) => done.state.steps[s]!.state), ['skipped', 'skipped', 'skipped'])
   assert.equal(done.state.steps['satisfied-check']!.verdict, 'pass')
   assert.deepEqual(done.events.filter((e) => e.type === 'effect-intended'), [], 'nothing is published')
   const verified = done.events.findLast((e) => e.type === 'verified')
@@ -1118,7 +1118,7 @@ test('Satisfied: a reopened attempt that returns the same change and writes `sat
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
   assert.equal(done.state.steps['satisfied-check']!.state, 'skipped')
-  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['checks.checks', 'checks.checks'])
+  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['ship.checks', 'ship.checks'])
   const observed = done.events.filter((e) => e.type === 'observed' && e.stepId === 'implement')
   assert.equal(observed.length, 2)
   const second = observed[1]!
@@ -1136,7 +1136,7 @@ test('Satisfied: a first attempt that changes files and writes `satisfied` has i
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
-  assert.deepEqual(['satisfied-check', 'checks.checks', 'publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
+  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
   assert.equal(done.state.steps.implement!.outputs.satisfied, undefined)
   const observed = done.events.findLast((e) => e.type === 'observed')
   assert.ok(observed?.type === 'observed')
@@ -1158,9 +1158,9 @@ test('Satisfied: without the optional output the Work goes on as before: the che
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
-  assert.deepEqual(['satisfied-check', 'checks.checks', 'publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
-  assert.equal(done.state.reason, 'accepted on checks.checks')
-  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['checks.checks'])
+  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
+  assert.equal(done.state.reason, 'accepted on ship.checks')
+  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['ship.checks'])
   assert.equal(done.events.filter((e) => e.type === 'effect-intended').length, 1)
   // A Worker that does not write it and changes nothing still fails with "no change".
   const none: Harness = harness({ worker: satisfiedWorker(() => none, false) })

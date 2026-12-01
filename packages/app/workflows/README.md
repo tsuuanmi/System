@@ -28,24 +28,23 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   `implement` (`repo.write`, `develop.implement`, `tier.standard`; works test-first:
   the tests for the new behaviour fail for the right reason, then the code, the
   existing tests that pin changed behaviour updated, the repository's checks run
-  before it finishes) → `checks` (uses `checks.yaml`: step `checks.checks`)
-  → `publish` (`git.publish`: the checked commit to `system/<work>`, one draft
-  pull request) → `accept`. `implement`'s `retry` names `checks.checks` and
-  `publish` (sc-7: a conflict or a failing check on the merge reopens it on the
+  before it finishes) → `ship` (uses `ship.yaml`: steps `ship.checks` and `ship.publish`, the
+  checked commit to `system/<work>`, one draft pull request) → `accept`. `implement`'s `retry` names `ship.checks` and
+  `ship.publish` (sc-7: a conflict or a failing check on the merge reopens it on the
   base's new tip); it sets `rerunUnchanged` (sc-9: a flaky check is re-run on the same change, not failed as "no change"; version 9). Version 10: `implement` also runs the docs checks (`tools/docs.py check`, `sync --check`, `impact <base> --waivers .system/docs-waivers`) against its base when the repository has `tools/docs.py`, so a stale doc is fixed inside the attempt; the instructions changed, the criteria did not, so no criteria version is pinned. Version 11: `satisfied` counts only from an attempt that started from the Task's base and changed nothing; the controller drops it from a reopened attempt (one given a `previous` change) and from one that changed files, and the instructions say so. Satisfied (ro-15; version 4): `implement` may also write the optional
   output `satisfied`, naming existing tests (`<test file> "<test name>"` per line)
   that show the Item already holds at the base; then `satisfied-check` runs exactly
-  those tests on the Task's base, `checks`, `publish` and `accept` are skipped, and a
+  those tests on the Task's base, `ship` and `accept` are skipped, and a
   pass ends the Work succeeded with the result "satisfied", publishing nothing.
-- [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `checks` verifies the exact result with `event: merge_group` (a verify step's optional `event`: the `on:` event whose checks run; without it the criteria's default), `publish` merges it into `dev` (`merge: true`; `retry` on `publish` once), `accept`. A failing `checks` leaves `dev` unchanged.
+- [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `ship` (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into `dev` (`merge: true`; `retry` on `ship.publish` once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
 - [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree`
   (`repo.write`, `tier.economy`, in parallel, read-only) → `plan` (picks what
-  is worth doing) → `implement` (`retry` on `checks.checks` and `publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `checks` → `publish` → `accept`: one pull
+  is worth doing) → `implement` (`retry` on `ship.checks` and `ship.publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `ship` → `accept`: one pull
   request of cleanup for any repository that has `.system/checks.yaml`. It fits a change that keeps behaviour.
+- [ship.yaml](ship.yaml) — the shared tail of develop, maintain and merge: `checks` (`code.required-checks` on the input change, `event: $with.event`) → `publish` (`git.publish`, `merge: true`); steps `ship.checks` and `ship.publish`. The using step passes `with: { event: ... }`.
 - [checks.yaml](checks.yaml) — `checks` (`code.required-checks`
-  on the input change, criteria pinned from its base). A Sub-workflow of
-  `develop.yaml` and `maintain.yaml`; on its own, on a task with a base, it checks that commit as it is.
-  `system work retry <work> --step checks.checks` verifies the same change again.
+  on the input change, criteria pinned from its base). On its own, on a task with a base, it checks that commit as it is.
+  `system work retry <work> --step ship.checks` verifies the same change again in Work that uses `ship.yaml`.
   A new criteria version is pinned in a Workflow only in a release after the one that added it, because `system update` checks a release with the running Host's verifiers.
   A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive` (df-25): the Work is held for approval, not retried (before `publish`) ([recovery](../../../docs/operations/recovery.md#a-check-the-base-fails-too)).
 - [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, `prefer: web.browse`, one `retry`;

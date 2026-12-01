@@ -7,7 +7,7 @@
 # scouts and the plan leave it unchanged and write their report as a file.
 schema: system.workflow/v1
 id: maintain
-version: 6
+version: 7
 steps:
   - id: scout-docs
     capabilities: [repo.write, tier.economy]
@@ -75,7 +75,7 @@ steps:
       plan: $steps.plan.plan
     outputs: [change]
     # One further attempt on the same change when the checks fail, and one on the base's new tip when the publish is refused for a conflict or a failing check on the merge (sc-7).
-    retry: { onFail: [checks.checks, publish], max: 1, rerunUnchanged: true }
+    retry: { onFail: [ship.checks, ship.publish], max: 1, rerunUnchanged: true }
     instructions: |
       Make the changes in the plan, and nothing else. Behaviour must stay the
       same: where you remove code, the tests that remain must still pass.
@@ -97,19 +97,13 @@ steps:
       conflict or failing checks on the merge): re-apply your previous change on it (git
       cherry-pick or git diff, then apply), resolve the conflicts, read the
       failure for what failed, and never give up the intent of the change.
-  - id: checks
+  - id: ship
     dependsOn: [implement]
-    uses: checks.yaml
+    uses: ship.yaml
     inputs:
       input: $steps.implement.change
-  - id: publish
-    dependsOn: [checks]
-    effect:
-      capability: git.publish
-      subject: $steps.implement.change
-      requires: [checks.checks]
-      params: { merge: true }
+    with: { event: pull_request }
   - id: accept
-    dependsOn: [publish]
+    dependsOn: [ship]
     accept:
-      requires: [checks.checks]
+      requires: [ship.checks]

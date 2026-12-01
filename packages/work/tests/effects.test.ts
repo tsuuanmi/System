@@ -88,9 +88,11 @@ function controller(w: ReturnType<typeof world>, options: Options = {}) {
   return new WorkController(w.table, w.specStore, capabilities)
 }
 
-async function admit(c: WorkController, w: ReturnType<typeof world>, yaml = SE) {
+const SHIP = readFileSync(join(repo, 'packages', 'app', 'workflows', 'ship.yaml'), 'utf8')
+
+async function admit(c: WorkController, w: ReturnType<typeof world>, yaml = SE, ship = SHIP) {
   const capabilities = (c as unknown as { capabilities: Capabilities }).capabilities
-  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) => readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8'))
+  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) => name === 'ship.yaml' ? ship : readFileSync(join(repo, 'packages', 'app', 'workflows', name), 'utf8'))
   return c.admit({ spec, input: w.store('task', 'task'), caller: human, source: { kind: 'workflow-file' } })
 }
 
@@ -110,7 +112,7 @@ test('a verified change is published once: intent recorded before the effect, ou
   assert.match(intended.operationId, /^op:[0-9a-f]{64}$/)
   assert.equal(observed.operationId, intended.operationId)
   assert.deepEqual(observed.detail, { branch: `system/${done.id}`, commit: intended.subject })
-  assert.deepEqual(done.state.effects[intended.operationId], { stepId: 'publish', state: 'applied', detail: observed.detail })
+  assert.deepEqual(done.state.effects[intended.operationId], { stepId: 'ship.publish', state: 'applied', detail: observed.detail })
   assert.equal(c.replay(done.id).matches, true)
 })
 
@@ -123,8 +125,8 @@ test('nothing is published unless the required verdict passed on that exact subj
   const unsure = world()
   const notPublished = await controller(unsure, { verdict: 'inconclusive' }).run((await admit(controller(unsure, { verdict: 'inconclusive' }), unsure)).id)
   assert.equal(notPublished.state.status, 'held')
-  assert.equal(notPublished.state.awaiting, 'publish')
-  assert.match(notPublished.state.reason!, /inconclusive verification needs an operator decision: checks\.checks/)
+  assert.equal(notPublished.state.awaiting, 'ship.publish')
+  assert.match(notPublished.state.reason!, /inconclusive verification needs an operator decision: ship\.checks/)
   assert.equal((notPublished.events.findLast((e) => e.type === 'terminal') as { hold?: string }).hold, 'inconclusive')
   assert.equal(notPublished.events.find((e) => e.type === 'verified' && e.cause === 'load') !== undefined, false)
   assert.ok(!types(notPublished).includes('effect-intended'))
@@ -142,7 +144,7 @@ test('an inconclusive verdict held before publish: approve publishes once and ac
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   assert.equal(w.remote.applies, 1)
   assert.equal('acceptedInconclusive' in seen.at(-1)!, false, 'the re-check on a merge never inherits that approval')
-  assert.match(done.state.reason!, /accepted by tan despite inconclusive checks\.checks/)
+  assert.match(done.state.reason!, /accepted by tan despite inconclusive ship\.checks/)
   assert.equal(c.replay(done.id).matches, true)
   const w2 = world()
   const c2 = controller(w2, { verdict: 'inconclusive' })
@@ -169,7 +171,7 @@ test('a held merge check holds the Work for an Approval of that merge commit; an
   })
   const first = await c.run((await admit(c, w)).id)
   assert.equal(first.state.status, 'held')
-  assert.equal(first.state.awaiting, 'publish')
+  assert.equal(first.state.awaiting, 'ship.publish')
   assert.match(first.state.reason!, /merge commit .* awaits operator approval: checks on the merge: inconclusive: flaky/)
   const held = first.events.findLast((e) => e.type === 'effect-observed')
   assert.ok(held?.type === 'effect-observed' && held.held)
@@ -199,7 +201,7 @@ test('an approval of one merge commit does not carry to the next held merge comm
   const first = await c.run((await admit(c, w)).id)
   const again = await c.decide(first.id, { decision: 'approved', caller: human, reason: 'first commit' })
   assert.equal(again.state.status, 'held', again.state.reason)
-  assert.equal(again.state.awaiting, 'publish')
+  assert.equal(again.state.awaiting, 'ship.publish')
   // The approval given before the second hold does not stand for it: the Work is held until a decision after it.
   const held = again.events.findLast((e) => e.type === 'effect-observed')
   assert.ok(held?.type === 'effect-observed' && held.held)
@@ -245,7 +247,7 @@ test('an outcome reconciliation cannot establish holds the Work and applies noth
   await until(() => types(w.rows.get(admitted.id)!).includes('effect-intended'), 'the effect intent')
   const held = await controller(w, { reconcile: async () => ({ state: 'unknown', reason: 'the remote did not answer' }) }).run(admitted.id)
   assert.equal(held.state.status, 'held')
-  assert.match(held.state.reason!, /outcome of publish is unknown: the remote did not answer/)
+  assert.match(held.state.reason!, /outcome of ship.publish is unknown: the remote did not answer/)
   assert.equal(w.remote.applies, 0)
 })
 
@@ -278,23 +280,23 @@ test('an apply that throws is reconciled, never retried blindly', async () => {
 
 test('an effect needing approval holds the Work; only a human approves; a denial fails it', async () => {
   const approval = (intent: EffectIntent) => (intent.params.ready ? 'marking the pull request ready for review' : undefined)
-  const yaml = `${SE.replace('params: { merge: true }', 'params: { ready: true }')}`
+  const ship = SHIP.replace('params: { merge: true }', 'params: { ready: true }')
   const w = world()
   const c = controller(w, { approval })
-  const held = await c.run((await admit(c, w, yaml)).id)
+  const held = await c.run((await admit(c, w, SE, ship)).id)
   assert.equal(held.state.status, 'held')
-  assert.match(held.state.reason!, /publish awaits operator approval: marking the pull request ready for review/)
+  assert.match(held.state.reason!, /ship.publish awaits operator approval: marking the pull request ready for review/)
   assert.equal(w.remote.applies, 0)
   await assert.rejects(() => c.decide(held.id, { decision: 'approved', caller: agent, reason: 'lgtm' }), /only a human operator approves/)
   const done = await c.decide(held.id, { decision: 'approved', caller: human, reason: 'reviewed the diff' })
   assert.equal(done.state.status, 'succeeded')
   assert.equal(w.remote.applies, 1)
   const decided = done.events.find((e) => e.type === 'decided')
-  assert.deepEqual(decided?.type === 'decided' && [decided.stepId, decided.decision, decided.caller.operatorId], ['publish', 'approved', 'tan'])
+  assert.deepEqual(decided?.type === 'decided' && [decided.stepId, decided.decision, decided.caller.operatorId], ['ship.publish', 'approved', 'tan'])
 
   const w2 = world()
   const c2 = controller(w2, { approval })
-  const held2 = await c2.run((await admit(c2, w2, yaml)).id)
+  const held2 = await c2.run((await admit(c2, w2, SE, ship)).id)
   const denied = await c2.decide(held2.id, { decision: 'denied', caller: human, reason: 'not yet' })
   assert.equal(denied.state.status, 'failed')
   assert.match(denied.state.reason!, /publish denied by tan: not yet/)
@@ -302,7 +304,7 @@ test('an effect needing approval holds the Work; only a human approves; a denial
 })
 
 test('an inconclusive verdict is accepted only by a human decision', async () => {
-  const yaml = SE.replace(/  - id: publish[\s\S]*?(?=  - id: accept)/, '').replace('dependsOn: [publish]', 'dependsOn: [checks]').replace('checks.checks, publish', 'checks.checks')
+  const yaml = SE.replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks')
   const w = world()
   const c = controller(w, { verdict: 'inconclusive' })
   const held = await c.run((await admit(c, w, yaml)).id)
@@ -310,14 +312,14 @@ test('an inconclusive verdict is accepted only by a human decision', async () =>
   await assert.rejects(() => c.decide(held.id, { decision: 'approved', caller: agent, reason: 'x' }), /only a human operator approves/)
   const done = await c.decide(held.id, { decision: 'approved', caller: human, reason: 'the source is right; the page moved' })
   assert.equal(done.state.status, 'succeeded')
-  assert.match(done.state.reason!, /accepted by tan despite inconclusive checks\.checks: the source is right; the page moved/)
+  assert.match(done.state.reason!, /accepted by tan despite inconclusive ship\.checks: the source is right; the page moved/)
   await assert.rejects(() => c.decide(done.id, { decision: 'approved', caller: human, reason: 'again' }), /nothing awaits a decision/)
 })
 
 test('parameters the provider refuses refuse admission; no Work is created', async () => {
   const w = world()
   const c = controller(w, { validate: (_, params) => { if ('base' in params) throw new Error('base is not configurable here') } })
-  await assert.rejects(() => admit(c, w, SE.replace('params: { merge: true }', 'params: { base: dev }')), /publish: publisher refuses its params: base is not configurable here/)
+  await assert.rejects(() => admit(c, w, SE, SHIP.replace('params: { merge: true }', 'params: { base: dev }')), /ship.publish: publisher refuses its params: base is not configurable here/)
   assert.equal(w.rows.size, 0)
 })
 
@@ -350,7 +352,7 @@ test('retry --step publish redoes only the effect: the Worker and the checks are
   const failed = await c.run((await admit(c, w)).id)
   assert.equal(failed.state.status, 'failed')
   failing = false
-  const done = await c.retry(failed.id, { step: 'publish', caller: human, reason: 'transient API error' })
+  const done = await c.retry(failed.id, { step: 'ship.publish', caller: human, reason: 'transient API error' })
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   assert.equal(done.events.filter((e) => e.type === 'dispatched').length, 2, 'implement and checks ran once each')
   const intents = done.events.filter((e) => e.type === 'effect-intended')
@@ -370,8 +372,8 @@ test('an effect is told the checks it requires, with their pinned criteria, also
   const criteria = w.rows.get(admitted.id)!.state.criteria
   // Only the verify step the publish requires: satisfied-check has criteria of its own, and the publish does not require it.
   // The verifier and version pinned at admission travel with it.
-  const required = [{ capability: 'code.required-checks', criteria: criteria['checks.checks']!, verifier: { ref: 'checks', version: '1' } }]
-  assert.ok(criteria['checks.checks'] && criteria['satisfied-check'])
+  const required = [{ capability: 'code.required-checks', criteria: criteria['ship.checks']!, verifier: { ref: 'checks', version: '1' } }]
+  assert.ok(criteria['ship.checks'] && criteria['satisfied-check'])
   assert.deepEqual(told[0]!.required, required)
   const done = await controller(w, { apply: async (intent, remote) => { told.push(intent); remote.applies++; remote.published.set(intent.operationId, { branch: 'b', commit: intent.subject }); return { state: 'applied', reason: 'done', detail: {} } } }).run(admitted.id)
   assert.equal(done.state.status, 'succeeded', done.state.reason)
@@ -403,7 +405,7 @@ for (const [rejected, reason] of [
     const previous = changes[0]!.outputs.change
     assert.equal(reopened.automatic, true)
     assert.equal(reopened.stepId, 'implement')
-    assert.equal(reopened.failedEffect, 'publish')
+    assert.equal(reopened.failedEffect, 'ship.publish')
     assert.equal(reopened.base, base)
     assert.equal(reopened.previous, previous)
     assert.ok(reopened.reason.includes(reason))
@@ -416,7 +418,7 @@ for (const [rejected, reason] of [
     assert.equal(verdict.subject, previous)
     assert.equal(verdict.verdict, 'fail')
     assert.ok(verdict.reason.includes(reason))
-    assert.equal(done.events.filter((e) => e.type === 'verified' && e.stepId === 'checks.checks').length, 2)
+    assert.equal(done.events.filter((e) => e.type === 'verified' && e.stepId === 'ship.checks').length, 2)
     const intents = done.events.filter((e) => e.type === 'effect-intended')
     assert.equal(intents.length, 2)
     assert.notEqual(intents[0]!.operationId, intents[1]!.operationId)
@@ -443,7 +445,7 @@ test('a publish build-output refusal reopens implement with the reason, without 
   assert.equal(reopenings.length, 1)
   const reopened = reopenings[0]!
   assert.equal(reopened.stepId, 'implement')
-  assert.equal(reopened.failedEffect, 'publish')
+  assert.equal(reopened.failedEffect, 'ship.publish')
   assert.equal(reopened.base, undefined)
   assert.ok(reopened.reason.includes('__pycache__'))
   assert.equal(w.calls[1]!.inputs.base, undefined)

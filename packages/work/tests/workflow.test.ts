@@ -33,7 +33,7 @@ function problems(yaml: string, caps: AvailableCapabilities = available): string
 test('both repository Workflow files parse and resolve with the same schema', () => {
   const se = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const research = resolve(parseWorkflow(fixture('research.yaml')), available)
-  assert.deepEqual(se.steps.map((s) => s.id), ['implement', 'satisfied-check', 'checks.checks', 'publish', 'accept'])
+  assert.deepEqual(se.steps.map((s) => s.id), ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'])
   assert.deepEqual(research.steps.map((s) => s.id), ['investigate', 'citations', 'accept'])
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
@@ -71,7 +71,7 @@ test('plan.yaml compiles to one read-only Worker step writing items', () => {
 
 test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
   const dir = join(repo, 'packages', 'app', 'workflows')
-  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research-source.yaml', 'research.yaml'])
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
@@ -154,8 +154,8 @@ test('capabilities no enabled Worker or verifier provides are refused before any
     'step implement needs Worker capability develop.implement, which no enabled Worker provides',
     'step implement needs Worker capability tier.standard, which no enabled Worker provides',
     'step satisfied-check needs verifier code.required-checks, which no enabled verifier provides',
-    'step checks.checks needs verifier code.required-checks, which no enabled verifier provides',
-    'step publish needs effect git.publish, which no enabled effect provider offers',
+    'step ship.checks needs verifier code.required-checks, which no enabled verifier provides',
+    'step ship.publish needs effect git.publish, which no enabled effect provider offers',
   ])
 })
 
@@ -344,23 +344,23 @@ for (const flag of ['false', '1', '"true"']) {
 test('develop.yaml declares the retry on the checks of its Sub-workflow', () => {
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const implement = spec.steps.find((s) => s.id === 'implement')
-  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['checks.checks', 'publish'], max: 1, rerunUnchanged: true })
+  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['ship.checks', 'ship.publish'], max: 1, rerunUnchanged: true })
 })
 
 test('maintain.yaml declares the retry with rerunUnchanged on its implement step', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   const spec = resolve(parseWorkflow(fixture('maintain.yaml')), caps, fixture)
   const implement = spec.steps.find((s) => s.id === 'implement')
-  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['checks.checks', 'publish'], max: 1, rerunUnchanged: true })
+  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['ship.checks', 'ship.publish'], max: 1, rerunUnchanged: true })
 })
 
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
-  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f.endsWith('.yaml') && fixture(f).includes('uses: checks.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'))) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
-      const checks = steps.filter((s) => s.id.endsWith('checks.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
+      const checks = steps.filter((s) => s.id.endsWith('ship.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
       if (!checks.length) continue
       judged++
       for (const id of checks) assert.ok(step.retry?.onFail.includes(id), `${file}: ${step.id} must retry on ${id}`)
@@ -390,7 +390,7 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
     const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
     const spec = resolve(parseWorkflow(fixture(file)), caps, fixture)
     const implement = spec.steps.find((s) => s.id === 'implement')
-    assert.ok(implement && 'retry' in implement && implement.retry?.onFail.includes('publish'))
+    assert.ok(implement && 'retry' in implement && implement.retry?.onFail.includes('ship.publish'))
   })
 }
 
@@ -438,7 +438,7 @@ test('an optional output is read only by a step that runs only when it exists; `
 test('a using step\'s `when` or `unless` applies to every step of its Sub-workflow; develop.yaml names satisfied once', () => {
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const by = (id: string) => spec.steps.find((s) => s.id === id) as { when?: string; unless?: string }
-  assert.deepEqual(['satisfied-check', 'checks.checks', 'publish', 'accept'].map((id) => [by(id).when, by(id).unless]), [
+  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish', 'accept'].map((id) => [by(id).when, by(id).unless]), [
     ['$steps.implement.satisfied', undefined], [undefined, '$steps.implement.satisfied'], [undefined, '$steps.implement.satisfied'], [undefined, '$steps.implement.satisfied'],
   ])
   const implement = spec.steps.find((s) => s.id === 'implement') as { outputs: string[]; optionalOutputs?: string[] }

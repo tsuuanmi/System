@@ -129,7 +129,7 @@ Bootstrap of a new repository (you do this, there is no script)
 Only a human approves, denies or verifies again. Never try to act as the
 human: print the exact command for the operator to run in a terminal, such as
 \`system approve <work>\`, \`system deny <work>\` or
-\`system work retry <work> --step checks.checks\`.
+\`system work retry <work> --step ship.checks\`.
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */

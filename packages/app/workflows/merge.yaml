@@ -6,7 +6,7 @@
 # merges that exact commit into `dev` only when they pass. Failing, `dev` is unchanged and `milestone merge` lists the Items.
 schema: system.workflow/v1
 id: merge
-version: 1
+version: 2
 steps:
   - id: implement
     capabilities: [repo.write, develop.implement, tier.standard]
@@ -14,7 +14,7 @@ steps:
       task: $work.input
     outputs: [change]
     # One further attempt on the new tip of `dev` when the publish is refused (a conflict, or `dev` moved and the checks failed on the merge).
-    retry: { onFail: [publish], max: 1 }
+    retry: { onFail: [ship.publish], max: 1 }
     instructions: |
       Your working directory is the tip of `dev`. The Task names the milestone branch to merge into it: run
       `git merge --squash` on it (it needs no committer identity and commits nothing), resolve every conflict so the
@@ -28,21 +28,13 @@ steps:
       If your input has a base, your working directory is the tip of `dev` after your previous change was refused at
       the publish (a conflict, or the checks failed on the merge with a `dev` that moved): merge the branch again on
       this tip.
-  - id: checks
+  - id: ship
     dependsOn: [implement]
-    verify:
-      capability: code.required-checks
-      subject: $steps.implement.change
-      criteria: repo-checks-v2
-      event: merge_group
-  - id: publish
-    dependsOn: [checks]
-    effect:
-      capability: git.publish
-      subject: $steps.implement.change
-      requires: [checks]
-      params: { merge: true }
+    uses: ship.yaml
+    inputs:
+      input: $steps.implement.change
+    with: { event: merge_group }
   - id: accept
-    dependsOn: [publish]
+    dependsOn: [ship]
     accept:
-      requires: [checks]
+      requires: [ship.checks]
