@@ -25,12 +25,15 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
   return { listings, workers, read }
 }
 
-test('every Account of the row is listed from its own config, with the web abilities and what the profile grants', () => {
+test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
   const { listings } = mount([{ label: 'main', priority: 'primary', procedures: 'x' } as never, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
   assert.deepEqual(listings.map((l) => l.ref), ['web/chatgpt/default', 'web/chatgpt/second'])
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label, first!.note], ['web', ['web.search', 'web.browse'], ['research'], 'main', 'priority is ignored: routing goes by quota headroom'])
-  assert.deepEqual([second!.abilities, second!.capabilities], [['web.search', 'web.browse'], ['research.lane-b']])
+  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label, first!.note], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main', 'priority is ignored: routing goes by quota headroom'])
+  // The second registers, so its list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
+  assert.equal(second!.abilities, undefined)
+  assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
+  assert.ok(second!.capabilities.slice(3).every((c) => c.startsWith('tier.')), second!.capabilities.join(', '))
 })
 
 test('a web Account has no quota reader', async () => {

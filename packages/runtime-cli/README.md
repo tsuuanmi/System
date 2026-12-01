@@ -52,8 +52,8 @@ adapter: the `runtime-web` row serves it and owns its Accounts.
 
 A Runtime's **abilities** are declared in code (`RUNTIME_ABILITIES` in `src/runtimes.ts`), not in the profile: Claude Code `repo.read`,
 `repo.write`, `web.search`; Codex `repo.read`, `repo.write`; web `web.search`, `web.browse`. An Account's capabilities are its Runtime's
-abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and `workers.list` show the two apart
-(`abilities:` and `capabilities:`).
+abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and `workers.list` show that one list
+(`capabilities:`), the one a step is matched against.
 
 The old names (`code-write`, `web-search`, `research.web`, `code.develop`) are gone: one is an unknown capability, and a step needing it is refused at
 admission ("no enabled Worker provides ..."). A pinned spec that names one still replays, as replay does not route.

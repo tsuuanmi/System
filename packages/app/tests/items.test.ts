@@ -482,40 +482,6 @@ test('pass-5: a pass starts at most as many Works as there are capable free Acco
   }
 })
 
-test('pass-5: an Account whose Runtime ability covers a step capability (repo.write) counts as capable', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
-  const repo = makeRepo()
-  try {
-    const done = new Set<string>()
-    let seq = 0
-    const workItem = new Map<string, string>()
-    let lastItem = ''
-    // As `workers.list` reports real Accounts: repo.write is a Runtime ability, not a profile capability.
-    const accounts = [{ ref: 'claude-code/default', runtime: 'claude-code', available: true, reason: 'ready', abilities: ['repo.read', 'repo.write'], capabilities: ['develop.implement', 'tier.standard'] }]
-    const host = fakeHost({
-      status: () => ['i-1'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
-      'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
-      'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
-      'artifact.put': () => ({ id: 'sha256:report-abilities' }),
-    }, {
-      run: async (id) => {
-        const item = workItem.get(id)!
-        done.add(item)
-        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude-code/default' })
-      },
-    })
-    const res = await system(['items', 'carry', '--repo', repo], host, home)
-    assert.equal(res.code, 0, res.err)
-    assert.ok(done.has('i-1'), res.err)
-  } finally {
-    rmSync(repo, { recursive: true, force: true })
-    rmSync(home, { recursive: true, force: true })
-  }
-})
-
 test('pass-8: Ready Items whose lines name the same tracked path run one after the other, others run together', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()

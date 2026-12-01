@@ -186,7 +186,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     const health = new AccountHealth(web.profileDir, entry.ref, { log, settings: healthSettings })
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
-    const worker = webWorker({ ref: entry.ref, capabilities: [...new Set([...RUNTIME_ABILITIES.web, ...offered])], command, version, offered, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, health, healthSettings }, artifacts, attempts)
+    const all = [...new Set([...RUNTIME_ABILITIES.web, ...offered])]
+    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, offered, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, health, healthSettings }, artifacts, attempts)
     // ADR-0018 decision 2: sign-in and recheck are the Worker's own, found by its ref.
     worker.signIn = (request: SignInStep) => request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
     worker.recheck = () => recheckOf(entry.ref)
@@ -199,13 +200,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       off()
     }
     disposers.add(dispose)
-    return { command, version, capabilities: offered, unavailable: () => unavailableReason(health) }
+    return { command, version, capabilities: all, unavailable: () => unavailableReason(health) }
   }
 
   for (const entry of config.accounts ?? []) {
     // Listed whether or not it registers: `system workers` shows a refused Account with its reason; its Worker, once registered, supplies the same view.
     const status: WorkerStatus = {
-      runtime: 'web', abilities: [...RUNTIME_ABILITIES.web], capabilities: entry.capabilities, models: {}, available: false, reason: 'registering',
+      runtime: 'web', capabilities: [...new Set([...RUNTIME_ABILITIES.web, ...entry.capabilities])], models: {}, available: false, reason: 'registering',
       ...(entry.label ? { label: entry.label } : {}), ...(entry.priority !== undefined ? { note: 'priority is ignored: routing goes by quota headroom' } : {}),
     }
     let version: () => Promise<string> = async () => ''

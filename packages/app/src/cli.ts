@@ -109,7 +109,7 @@ export interface WorkersView {
   room?: { accounts: number; free: number; unknown: string[]; ready: { repository: string; count?: number; error?: string }[] }
   /** Worker attempts running now or holding a slot, across every repository. */
   busy?: BusyAttempt[]
-  accounts: { ref: string; runtime: string; label?: string; note?: string; providerAccount?: string; available: boolean; reason: string; /** ISO time the Runtime says the sign-in ends, when it says. */ credentialExpiresAt?: string; version?: string; abilities?: string[]; capabilities?: string[]; models?: Record<string, string>; quota?: QuotaReport }[]
+  accounts: { ref: string; runtime: string; label?: string; note?: string; providerAccount?: string; available: boolean; reason: string; /** ISO time the Runtime says the sign-in ends, when it says. */ credentialExpiresAt?: string; version?: string; capabilities?: string[]; models?: Record<string, string>; quota?: QuotaReport }[]
 }
 
 /** What `doctor` and `host` run against: the process that boots DSH. */
@@ -270,7 +270,6 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         for (const a of accounts) {
           io.out(`${a.ref.padEnd(22)} ${a.available ? 'available  ' : 'unavailable'} ${a.version ?? ''} ${a.available ? '' : `- ${a.reason}`}${identityOf(a)} (${a.runtime})\n`)
           // Their own lines, after the account's: tools/web-canary reads the line that ends in the runtime.
-          if (a.abilities?.length) io.out(`  abilities: ${a.abilities.join(', ')}\n`)
           if (a.capabilities?.length) io.out(`  capabilities: ${a.capabilities.join(', ')}\n`)
           const models = Object.entries(a.models ?? {})
           if (models.length) io.out(`  models: ${models.map(([tier, model]) => `${tier}=${model}`).join(', ')}\n`)

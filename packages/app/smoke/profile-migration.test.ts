@@ -65,7 +65,7 @@ test('a Host on the new rows lists the web Accounts through system workers', asy
   await cli.start()
   const out = cli.run(['workers'])
   assert.equal(out.status, 0, out.stderr)
-  assert.match(out.stdout, /web\/chatgpt\/default\s+\S+.*\(web\)\n\s+abilities: web\.search, web\.browse\n\s+capabilities: research\.lane-a/)
+  assert.match(out.stdout, /web\/chatgpt\/default\s+\S+.*\(web\)\n\s+capabilities: web\.search, web\.browse, research\.lane-a/)
   assert.match(out.stdout, /web\/chatgpt\/second\s+\S+.*\(web\)/)
   assert.match(out.stdout, /quota: unreadable - a web account has no quota reader/)
   assert.match(out.stdout, /claude-code\/default\s+\S+.*\(claude-code\)/)

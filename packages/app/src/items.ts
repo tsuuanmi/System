@@ -85,15 +85,12 @@ function workerStepNeeds(repository: string, itemLine: string): string[][] | und
   }
 }
 
-/** Accounts whose Runtime `abilities` and profile `capabilities` together cover every Worker step of one of `items`' Workflows, as dispatch joins them; undefined when some Account's capabilities or some Workflow is unknown. */
-function capableAccounts<A extends { abilities?: string[]; capabilities?: string[] }>(accounts: A[], items: { repository: string; itemLine: string }[]): A[] | undefined {
+/** Accounts whose `capabilities` cover every Worker step of one of `items`' Workflows; undefined when some Account's capabilities or some Workflow is unknown. */
+function capableAccounts<A extends { capabilities?: string[] }>(accounts: A[], items: { repository: string; itemLine: string }[]): A[] | undefined {
   if (accounts.length === 0 || accounts.some((a) => a.capabilities === undefined)) return undefined
   const needs = items.map((i) => workerStepNeeds(i.repository, i.itemLine))
   if (needs.length === 0 || needs.some((n) => n === undefined)) return undefined
-  return accounts.filter((a) => {
-    const offered = new Set([...(a.abilities ?? []), ...a.capabilities!])
-    return needs.some((steps) => steps!.every((caps) => caps.every((c) => offered.has(c))))
-  })
+  return accounts.filter((a) => needs.some((steps) => steps!.every((caps) => caps.every((c) => a.capabilities!.includes(c)))))
 }
 
 const isMerged = (record: WorkRecord): boolean =>

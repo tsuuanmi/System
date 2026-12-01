@@ -64,15 +64,16 @@ test('quotaLine names an event reading', () => {
   assert.equal(quotaLine(reading, now), 'quota: 5h 43%, 7d 31%, read 2 min ago (from the last attempt)')
 })
 
-test('workers shows an Account\'s abilities on their own line, before the roles and tiers it is granted', async () => {
-  const accounts = [{ ref: 'codex/x1', runtime: 'codex', available: true, reason: 'registered', abilities: ['repo.read', 'repo.write'], capabilities: ['research', 'tier.standard'] }]
+test('workers shows an Account\'s capabilities on one line', async () => {
+  const accounts = [{ ref: 'codex/x1', runtime: 'codex', available: true, reason: 'registered', capabilities: ['repo.read', 'repo.write', 'research', 'tier.standard'] }]
   let output = ''
   let run: cli.Run | undefined
   const program = cli.buildProgram(fakeHost({ 'workers.list': () => ({ registered: ['codex/x1'], accounts }) }), { out: (text: string) => { output += text } } as Parameters<typeof cli.buildProgram>[1], (selected) => { run = selected })
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'workers'])
   assert.equal(await run!(), 0)
-  assert.match(output, /\n  abilities: repo\.read, repo\.write\n  capabilities: research, tier\.standard\n/)
+  assert.match(output, /\n  capabilities: repo\.read, repo\.write, research, tier\.standard\n/)
+  assert.doesNotMatch(output, /^  abilities:/m)
 })
 
 test('workers ends with the room line, after every account line, and passes --repo through', async () => {
