@@ -110,6 +110,9 @@ Operator's at a terminal: `system work retry <work> --step <step>`). (A
 Host that stopped itself for new code waits for its attempts first; see
 [Upgrading](releases.md#upgrading).)
 
+The Host serves the operations of the rows mounted in its profile: with the
+`credentials` row disabled, `credentials.*` answers as an unknown method.
+
 ## Another home
 
 Only `~/.dsh` gets the unit. For another `DSH_HOME`, run
