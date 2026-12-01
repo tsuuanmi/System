@@ -18,6 +18,7 @@ import { addWorktree, git, removeWorktree } from '@system/git'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { TASK_KIND, type VerifierPort } from '@system/work/contract'
 import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, parseChecksFile, type Checks } from './checks.ts'
+import { SandboxRefused, confine, stateDir, type SandboxGetter } from './confine.ts'
 import { firstFailure, interrupted } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
@@ -29,7 +30,7 @@ const installedBin = (): string => {
   return existsSync(join(app, 'system')) ? app : join(current, 'bin')
 }
 
-export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now): VerifierPort {
+export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now, sandbox?: SandboxGetter): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'release.install-check' }
   const treeOf = (id: string): GitTreeContent => {
     const read = artifacts.get(id)
@@ -64,6 +65,16 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [task.base], classification: 'operator-shared', producer })).id
     },
     async verify(request): Promise<VerifyResult> {
+      try {
+        return await verifyInstall(request)
+      } catch (error) {
+        if (!(error instanceof SandboxRefused)) throw error
+        return { verdict: 'error', cause: 'load', reason: error.message, subject: request.subject, criteria: request.criteria, evidence: [] }
+      }
+    },
+  }
+
+  async function verifyInstall(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
       const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[]): VerifyResult => ({ verdict, reason, subject: request.subject, criteria: request.criteria, evidence })
       const tree = treeOf(request.subject)
       const pinned = artifacts.get(request.criteria)
@@ -85,9 +96,12 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
         for (const check of checks) {
           const started = now()
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
+          // In the Sandbox the passwd home is hidden, so HOME is the scratch directory; the Host's own socket is bound back, as the checks talk to the Host.
+          const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':'), ...(sandbox ? { HOME: scratch } : {}) }
+          const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({
-            argv: ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run], cwd: worktree, signal: backstop, graceMs: 5000,
-            env: { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':') },
+            argv: sandbox ? await confine(sandbox, argv, { scratch, cwd: worktree, env, extraFiles: [join(stateDir(), 'host.sock')].filter(existsSync) }) : argv,
+            cwd: worktree, signal: backstop, graceMs: 5000, env,
           })
           const outcome = await spawned.done
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
@@ -112,6 +126,5 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       return failed.length
         ? result('fail', `failed: ${failed.join('; ')}`, evidence)
         : result('pass', `all ${checks.length} afterInstall check(s) passed on ${tree.commit}: ${checks.map((c) => c.name).join(', ')}`, evidence)
-    },
   }
 }

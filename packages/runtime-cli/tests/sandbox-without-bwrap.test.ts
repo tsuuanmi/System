@@ -19,6 +19,7 @@ const self = 'packages/runtime-cli/tests/sandbox-without-bwrap.test.ts'
 export const LAYER_TEST_FILES = [
   'packages/bundle/tests/sandbox-patch.test.ts',
   'packages/runtime-cli/tests/sandbox.test.ts',
+  'packages/verifiers/tests/sandbox.test.ts',
   'tools/tests/layer-gate.test.ts',
 ]
 
