@@ -17,15 +17,15 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@system/runtime-cli": "workspace:*",
-    "@system/doctor": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/bootstrap": "workspace:*",
+    "@system/doctor": "workspace:*",
     "@system/git": "workspace:*",
     "@system/host": "workspace:*",
+    "@system/host-process": "workspace:*",
+    "@system/runtime-cli": "workspace:*",
     "@system/work": "workspace:*",
     "commander": "15.0.0",
     "yaml": "2.9.1"

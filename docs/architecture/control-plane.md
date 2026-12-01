@@ -97,7 +97,7 @@ audit, **not** by copying a reference bundle. The current tree is
 [`@system/bundle`](../../packages/bundle/README.md): the rows of `cordis.patch.yml`
 (`runtime-web` disabled by default), no `dsh-base`,
 checked by `system doctor` (the `system-doctor` row, which reads the mounted
-rows from the Loader) and the offline smoke test.
+rows from the Loader; the Host process is the `system-host` row) and the offline smoke test.
 
 **Configuration-first plugin lifecycle:**
 

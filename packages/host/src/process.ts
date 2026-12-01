@@ -49,6 +49,12 @@ export interface ServingHost {
   stop(): Promise<void>
 }
 
+/** The table of the services this Host has: a service whose row is not mounted leaves out its operations, which answer as unknown methods. */
+function servedOperations(services: Services) {
+  const table: Record<string, unknown> = operations(services)
+  return Object.fromEntries(Object.entries(table).filter(([name]) => services.credentials !== undefined || !name.startsWith('credentials.'))) as ReturnType<typeof operations>
+}
+
 export async function serveHost(options: ServeHostOptions): Promise<ServingHost> {
   const path = socketPath(options.home)
   const operatorPath = operatorSocketPath(options.home)
@@ -107,7 +113,7 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
     return upgrading ? target : undefined
   }
 
-  const served = await serve(options.host, { path, operatorPath, methods: operations(options.services), version, upgrading: asked, onDisk })
+  const served = await serve(options.host, { path, operatorPath, methods: servedOperations(options.services), version, upgrading: asked, onDisk })
   options.log(`started for ${options.home}, listening on ${path}`)
   options.log(`operator socket ${operatorPath}`)
   continueHeld(options)

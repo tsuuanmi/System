@@ -2,25 +2,18 @@
  * The System app row: reads the launcher's inner arguments, runs one command
  * after the host has started, and exits through the launcher's shutdown path.
  */
-import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
-import type { Artifacts, Classification } from '@system/artifacts/contract'
-import { git } from '@system/git'
-import type { GitTreeContent, Task, WorkService } from '@system/work'
-import { GIT_TREE_KIND, TASK_KIND, dshHome, type Capabilities } from '@system/work/contract'
-import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
-import { buildHostProgram, type HostProcess, type Run, type WorkersView } from './cli.ts'
+import { dshHome } from '@system/work/contract'
+import { buildHostProgram, type HostProcess, type Run } from './cli.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
-import { completePendingInstallCheck } from './pending-install-check.ts'
+import type { HostProcessService } from '@system/host-process/contract'
 import { caller, errorLine, explain } from './io.ts'
-import { VERSION, codeRoot, connect } from '@system/host'
-import type { Services } from '@system/host/operations'
-import { exitWithin, operatorSocketPath, serveHost, socketPath } from '@system/host/process'
+import { VERSION, connect } from '@system/host'
+import { operatorSocketPath, socketPath } from '@system/host/process'
 
 export const name = 'system-app'
 export const inject = ['cmdlineArgs', 'appExit']
@@ -33,30 +26,6 @@ function dshVersion(): string {
     return parsed.name === '@deepseek-ai/dsh' && parsed.version ? parsed.version : 'unknown'
   } catch {
     return 'unknown'
-  }
-}
-
-/** The Workflow files beside the Host's own code. */
-const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../workflows/', import.meta.url))
-
-/**
- * A Workflow file a Workflow uses (PROP-0007 decision 7): `workflows/<name>` at
- * the base commit of the input Task, so a Work pins the files of the commit it
- * changes; else the Host's own. Undefined when neither has it.
- */
-export function workflowFile(artifacts: Context['artifacts'], name: string, input: string | undefined): string | undefined {
-  const content = <T>(id: string | undefined, kind: string): T | undefined => {
-    const read = id ? artifacts.get(id) : undefined
-    return read?.state === 'stored' && read.envelope.kind === kind ? read.envelope.content as T : undefined
-  }
-  const base = content<GitTreeContent>(content<Task>(input, TASK_KIND.kind)?.base, GIT_TREE_KIND.kind)
-  try {
-    if (base) return execFileSync('git', ['-C', base.repository, 'show', `${base.commit}:workflows/${name}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  } catch { /* not in that commit: the Host's own */ }
-  try {
-    return readFileSync(join(BUNDLED_WORKFLOWS, name), 'utf8')
-  } catch {
-    return undefined
   }
 }
 
@@ -96,16 +65,13 @@ async function probeHost(home: string): Promise<HostStatus> {
  * (the app stays active) and a command that needs it names it. A service is here while its row is up; `get` is the same answer as
  * `ctx.get` for the names in `OPTIONAL`.
  */
-const OPTIONAL = ['appReady', 'artifacts', 'capabilities', 'credentials', 'doctor', 'work'] as const
+const OPTIONAL = ['appReady', 'doctor', 'hostProcess'] as const
 type Optional = typeof OPTIONAL[number]
 /** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
 interface Provided {
   appReady: NonNullable<Context['appReady']>
-  artifacts: Context['artifacts']
-  capabilities: Context['capabilities']
-  credentials: CredentialProvider
   doctor: DoctorService
-  work: Context['work']
+  hostProcess: HostProcessService
 }
 interface Mounted {
   get<K extends Optional>(name: K): Provided[K] | undefined
@@ -131,91 +97,6 @@ function track(ctx: Context): Mounted {
   }
 }
 
-function credentialCommands(mounted: Mounted): Services['credentials'] {
-  const { credentials: store } = mounted.need('credentials')
-  return {
-    set: (name, value) => store.set(credentialRef(name), value),
-    describe: (name) => store.describe(credentialRef(name)),
-  }
-}
-
-export async function workersView(mounted: Pick<Mounted, 'get'>): Promise<WorkersView> {
-  const capabilities = mounted.get('capabilities')
-  // Every Runtime's Accounts come from its Workers' registrations (ADR-0018): none of a Runtime's own service is read.
-  return { registered: capabilities?.workerRefs() ?? [], accounts: (await capabilities?.accounts()) as WorkersView['accounts'] ?? [] }
-}
-
-/** Whether `commit` is in the code this Host runs (its commit read once): false when it is not (git exits 1 without a message), undefined when git cannot say. */
-let running: Promise<string> | undefined
-export async function releaseHolds(repository: string, commit: string): Promise<boolean | undefined> {
-  try {
-    const head = await (running ??= git(realpathSync(codeRoot()), ['rev-parse', 'HEAD']).then((out) => out.trim()))
-    await git(repository, ['merge-base', '--is-ancestor', commit, head])
-    return true
-  } catch (error) {
-    return /failed:$/.test((error as Error).message) ? false : undefined
-  }
-}
-
-/** Be the Host of this home: take the lock, serve the table, and stop on SIGTERM or SIGINT (status 0) or on new code on disk (`UPGRADE_EXIT`). */
-async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
-  const { work, artifacts, capabilities } = mounted.need('work', 'artifacts', 'capabilities')
-  const home = dshHome(ctx)
-  // The launcher stops its tree on a signal and exits 130 for SIGINT; the Host stops itself and exits 0. Its handler
-  // goes on before the launcher's comes off, so a signal is never lost between the two (libuv drops one sent to a
-  // handle being closed), and before the Host says it listens: a stop asked earlier waits until it serves.
-  let serving: Awaited<ReturnType<typeof serveHost>> | undefined
-  let stopAsked = false
-  const onSignal = () => { if (serving) void serving.stop(); else stopAsked = true }
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    const launcher = process.listeners(signal)
-    // A repeat while stopping (systemd also signals the wrapper's child) is ignored.
-    process.on(signal, onSignal)
-    for (const listener of launcher) process.off(signal, listener)
-  }
-  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit) })
-  const credentials = credentialCommands(mounted)
-  const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
-  const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
-  serving = await serveHost({
-    host, home,
-    ...(upgradePoll === undefined ? {} : { upgradePoll }),
-    log: (line) => { process.stderr.write(`system host: ${line}\n`) },
-    services: {
-      capabilities,
-      putFile: (data, mediaType, classification, who) => artifacts.putBytes({
-        kind: 'file', schemaVersion: 1, data, mediaType,
-        classification: classification as Classification, producer: { type: 'operator', ref: who.operatorId },
-      }),
-      artifact: (id) => artifacts.get(id),
-      readBytes: (id) => artifacts.readBytes(id),
-      milestoneTask: (repository, branch, who) => work.milestoneTask(repository, branch, who),
-      newTask: (instructions, repository, ref, context, who, item, against) => work.newTask(instructions, repository, ref, who, context, item, against),
-      newIntent: (intent, who) => work.newIntent(intent, who),
-      newDefect: (defect, who) => work.newDefect(defect, who),
-      newConfirmation: (confirmation, who) => work.newConfirmation(confirmation, who),
-      operatorActs: () => work.operatorActs(),
-      newReleaseApproval: (commit, who) => work.newReleaseApproval(commit, who),
-      releaseApprovals: () => work.releaseApprovals(),
-      withdrawDefect: (input, who) => work.withdrawDefect(input, who),
-      defects: () => work.defects(),
-      defectWithdrawals: () => work.defectWithdrawals(),
-      workflowFile: (name, input) => workflowFile(artifacts, name, input),
-      credentials,
-      workers: () => workersView(mounted),
-      releaseHolds: (repository, commit) => releaseHolds(repository, commit),
-    },
-  }).catch(async (error: unknown) => {
-    await host.close()
-    throw error
-  })
-  if (stopAsked) void serving.stop()
-  else completePendingInstallCheck(codeRoot(), (line) => { process.stderr.write(`system host: ${line}\n`) })
-  const status = await serving.exited
-  exitWithin(status, { log: (line) => { process.stderr.write(`system host: ${line}\n`) } })
-  return status
-}
-
 /** The row has no configuration; a config that is not an object is refused at activation. */
 export interface Config {}
 export const Config: Schema<Config> = Schema.object({})
@@ -229,7 +110,7 @@ export function apply(ctx: Context, _config: Config): void {
     probeStorage: () => mounted.need('doctor').doctor.probeStorage(),
     probeHost: () => probeHost(dshHome(ctx)),
     checkStore: () => mounted.need('doctor').doctor.checkStore(),
-    runHost: () => runHost(ctx, mounted),
+    runHost: async () => mounted.need('hostProcess').hostProcess.run(),
     profileProblem: () => mounted.get('doctor')?.profileProblem(),
   }
   let selected: Run | undefined

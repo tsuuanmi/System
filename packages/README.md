@@ -34,3 +34,4 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
   (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
+- [host-process](host-process/README.md) — `@system/host-process`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.

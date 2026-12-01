@@ -23,6 +23,7 @@ agent loop, model adapter, sandbox, web server or telemetry row is mounted
 | `runtime-web` | `@system/runtime-web` | — | no, **off** | the `web` Runtime and its own Accounts (`config.accounts`); enable with `disabled: false` ([runbook](../../docs/operations/accounts-and-workers.md#the-web-account)); off, there are no web Accounts and nothing of the browser is loaded |
 | `credentials` | `@deepseek-ai/dsh-credentials-local` | `credentials` | no | Worker tokens (`system credentials`, ADR-0005); may be disabled when no real Worker runs |
 | `system-doctor` | `@system/doctor` | `doctor` | yes | what `system doctor` reads: the rows of this composition from the Loader, the storage probe, the store walk (`--store`) and the profile check |
+| `system-host` | `@system/host-process` | `hostProcess` | yes | the Host `system host` runs: the lock, the operation table on its sockets, signals and the upgrade exit; its `credentials.*` operations are served only while `credentials` is mounted |
 | `system-app` | `@system/app` | — | yes | the CLI |
 
 The test-only `fakes` plugin (`@system/fake-workers`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).

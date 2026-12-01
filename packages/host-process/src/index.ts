@@ -1,0 +1,184 @@
+/**
+ * The Host process row: provides the `hostProcess` service, the Host `system host` runs. It serves the operation table of
+ * @system/host over the work, artifacts and capabilities services; the `credentials.*` operations only while the credentials row is mounted.
+ */
+import { execFileSync } from 'node:child_process'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
+import type { Classification } from '@system/artifacts/contract'
+import { git } from '@system/git'
+import type { GitTreeContent, Task } from '@system/work'
+import { GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
+import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { codeRoot } from '@system/host'
+import type { Services } from '@system/host/operations'
+import { exitWithin, serveHost } from '@system/host/process'
+import { completePendingInstallCheck } from './pending-install-check.ts'
+
+export * from './contract.ts'
+
+export const name = 'system-host'
+
+/** What the operation table reads of the Workers. */
+type WorkersView = Awaited<ReturnType<Services['workers']>>
+
+/** The Workflow files beside the Host's own code. */
+const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../../app/workflows/', import.meta.url))
+
+/**
+ * A Workflow file a Workflow uses (PROP-0007 decision 7): `workflows/<name>` at
+ * the base commit of the input Task, so a Work pins the files of the commit it
+ * changes; else the Host's own. Undefined when neither has it.
+ */
+export function workflowFile(artifacts: Context['artifacts'], name: string, input: string | undefined): string | undefined {
+  const content = <T>(id: string | undefined, kind: string): T | undefined => {
+    const read = id ? artifacts.get(id) : undefined
+    return read?.state === 'stored' && read.envelope.kind === kind ? read.envelope.content as T : undefined
+  }
+  const base = content<GitTreeContent>(content<Task>(input, TASK_KIND.kind)?.base, GIT_TREE_KIND.kind)
+  try {
+    if (base) return execFileSync('git', ['-C', base.repository, 'show', `${base.commit}:workflows/${name}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch { /* not in that commit: the Host's own */ }
+  try {
+    return readFileSync(join(BUNDLED_WORKFLOWS, name), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+
+/**
+ * The optional services the row reads, each declared through `ctx.inject` so a Host composed without one still loads
+ * and `run` names the one it needs. A service is here while its row is up; `get` is the same answer as
+ * `ctx.get` for the names in `OPTIONAL`.
+ */
+const OPTIONAL = ['artifacts', 'capabilities', 'credentials', 'work'] as const
+type Optional = typeof OPTIONAL[number]
+/** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
+interface Provided {
+  artifacts: Context['artifacts']
+  capabilities: Context['capabilities']
+  credentials: CredentialProvider
+  work: Context['work']
+}
+interface Mounted {
+  get<K extends Optional>(name: K): Provided[K] | undefined
+  /** The services named, or an error naming those not available. */
+  need<K extends Optional>(...names: K[]): { [N in K]: Provided[N] }
+}
+
+function track(ctx: Context): Mounted {
+  const live = new Map<Optional, unknown>()
+  for (const name of OPTIONAL) {
+    ctx.inject([name], (inner) => {
+      live.set(name, (inner as Context).get(name))
+      inner.effect(() => () => { live.delete(name) }, `${name} service`)
+    })
+  }
+  return {
+    get: (name) => live.get(name) as never,
+    need: (...names) => {
+      const missing = names.filter((name) => live.get(name) === undefined)
+      if (missing.length) throw new Error(`the ${missing.join(' and ')} service${missing.length > 1 ? 's are' : ' is'} not available (run \`system doctor\`)`)
+      return Object.fromEntries(names.map((name) => [name, live.get(name)])) as never
+    },
+  }
+}
+
+function credentialCommands(mounted: Mounted): Services['credentials'] {
+  const store = mounted.get('credentials')
+  return store && {
+    set: (name, value) => store.set(credentialRef(name), value),
+    describe: (name) => store.describe(credentialRef(name)),
+  }
+}
+
+export async function workersView(mounted: Pick<Mounted, 'get'>): Promise<WorkersView> {
+  const capabilities = mounted.get('capabilities')
+  // Every Runtime's Accounts come from its Workers' registrations (ADR-0018): none of a Runtime's own service is read.
+  return { registered: capabilities?.workerRefs() ?? [], accounts: (await capabilities?.accounts()) as WorkersView['accounts'] ?? [] }
+}
+
+/** Whether `commit` is in the code this Host runs (its commit read once): false when it is not (git exits 1 without a message), undefined when git cannot say. */
+let running: Promise<string> | undefined
+export async function releaseHolds(repository: string, commit: string): Promise<boolean | undefined> {
+  try {
+    const head = await (running ??= git(realpathSync(codeRoot()), ['rev-parse', 'HEAD']).then((out) => out.trim()))
+    await git(repository, ['merge-base', '--is-ancestor', commit, head])
+    return true
+  } catch (error) {
+    return /failed:$/.test((error as Error).message) ? false : undefined
+  }
+}
+
+/** Be the Host of this home (`HostProcessService.run`). */
+async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
+  const { work, artifacts, capabilities } = mounted.need('work', 'artifacts', 'capabilities')
+  const home = dshHome(ctx)
+  // The launcher stops its tree on a signal and exits 130 for SIGINT; the Host stops itself and exits 0. Its handler
+  // goes on before the launcher's comes off, so a signal is never lost between the two (libuv drops one sent to a
+  // handle being closed), and before the Host says it listens: a stop asked earlier waits until it serves.
+  let serving: Awaited<ReturnType<typeof serveHost>> | undefined
+  let stopAsked = false
+  const onSignal = () => { if (serving) void serving.stop(); else stopAsked = true }
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    const launcher = process.listeners(signal)
+    // A repeat while stopping (systemd also signals the wrapper's child) is ignored.
+    process.on(signal, onSignal)
+    for (const listener of launcher) process.off(signal, listener)
+  }
+  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit) })
+  const credentials = credentialCommands(mounted)
+  const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
+  const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
+  serving = await serveHost({
+    host, home,
+    ...(upgradePoll === undefined ? {} : { upgradePoll }),
+    log: (line) => { process.stderr.write(`system host: ${line}\n`) },
+    services: {
+      capabilities,
+      putFile: (data, mediaType, classification, who) => artifacts.putBytes({
+        kind: 'file', schemaVersion: 1, data, mediaType,
+        classification: classification as Classification, producer: { type: 'operator', ref: who.operatorId },
+      }),
+      artifact: (id) => artifacts.get(id),
+      readBytes: (id) => artifacts.readBytes(id),
+      milestoneTask: (repository, branch, who) => work.milestoneTask(repository, branch, who),
+      newTask: (instructions, repository, ref, context, who, item, against) => work.newTask(instructions, repository, ref, who, context, item, against),
+      newIntent: (intent, who) => work.newIntent(intent, who),
+      newDefect: (defect, who) => work.newDefect(defect, who),
+      newConfirmation: (confirmation, who) => work.newConfirmation(confirmation, who),
+      operatorActs: () => work.operatorActs(),
+      newReleaseApproval: (commit, who) => work.newReleaseApproval(commit, who),
+      releaseApprovals: () => work.releaseApprovals(),
+      withdrawDefect: (input, who) => work.withdrawDefect(input, who),
+      defects: () => work.defects(),
+      defectWithdrawals: () => work.defectWithdrawals(),
+      workflowFile: (name, input) => workflowFile(artifacts, name, input),
+      credentials,
+      workers: () => workersView(mounted),
+      releaseHolds: (repository, commit) => releaseHolds(repository, commit),
+    },
+  }).catch(async (error: unknown) => {
+    await host.close()
+    throw error
+  })
+  if (stopAsked) void serving.stop()
+  else completePendingInstallCheck(codeRoot(), (line) => { process.stderr.write(`system host: ${line}\n`) })
+  const status = await serving.exited
+  exitWithin(status, { log: (line) => { process.stderr.write(`system host: ${line}\n`) } })
+  return status
+}
+
+
+/** The row has no configuration; a config that is not an object is refused at activation. */
+export interface Config {}
+export const Config: Schema<Config> = Schema.object({})
+
+export function apply(ctx: Context, _config: Config): void {
+  const mounted = track(ctx)
+  ctx.provide('hostProcess', { run: () => runHost(ctx, mounted) })
+}

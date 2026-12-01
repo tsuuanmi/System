@@ -97,6 +97,11 @@
     - id: system-doctor
       name: '@system/doctor'
 
+    # The Host `system host` runs: the lock, the operation table on its sockets, signals, the upgrade exit. Serves the credentials
+    # operations only while the credentials row is mounted.
+    - id: system-host
+      name: '@system/host-process'
+
     # The System CLI app: parses `system <command>` and exits.
     - id: system-app
       name: '@system/app'

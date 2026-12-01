@@ -41,7 +41,8 @@ export interface Services {
   defects(): { id: string; item?: string; commit?: string; foundBy: string; reason: string; date: string; supersedes?: string }[]
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
   workflowFile(name: string, input: string | undefined): string | undefined
-  credentials: {
+  /** The credential store, when its row is mounted: without it the Host serves no `credentials.*` operation (`serveHost`), though the table, which the clients derive from, lists them. */
+  credentials?: {
     set(name: string, value: string): Promise<void>
     describe(name: string): Promise<{ configured: boolean; source?: string }>
   }
@@ -441,7 +442,7 @@ export function operations(services: Services) {
       authority: 'operator',
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
-      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...await services.credentials.describe(name) }))),
+      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...await services.credentials!.describe(name) }))),
     },
     'credentials.set': {
       destructive: true,
@@ -449,7 +450,7 @@ export function operations(services: Services) {
       summary: 'Store a value under a name in the DSH credential store. Nothing returns it.',
       params: z.object({ name: z.string().min(1), value: z.string().min(1), commandId }).strict(),
       async handler(_host, p) {
-        await services.credentials.set(p.name, p.value)
+        await services.credentials!.set(p.name, p.value)
         return { stored: p.name }
       },
     },

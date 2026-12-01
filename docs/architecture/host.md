@@ -138,7 +138,8 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
     `approval.decide` after it, on a connection whose caller is human.
   - `doctor` still boots DSH and also reports whether a Host answers;
     its report, the storage probe and the store walk come from the `system-doctor` row (`@system/doctor`),
-    the rows from the Loader.
+    the rows from the Loader. `host` runs the `hostProcess` service of the `system-host` row (`@system/host-process`);
+    its `credentials.*` operations are served only while the `credentials` row is mounted.
 - **Watching a Work (O3).** `work.watch` subscribes the connection to the
   notice `work.changed { workId, status, seq }` (protocol in the package
   README). One change hook (`Host.onChange`) is called in the commit lane after

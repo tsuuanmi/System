@@ -59,9 +59,10 @@ Work exit codes: `0` succeeded, `1` failed or refused, `3` held for the
 operator, `4` not terminal, `5` cancelled. Each call records its caller: `human` when stdin is
 a terminal, otherwise `agent`; `SYSTEM_CALLER=agent` lowers a terminal to `agent`, nothing raises a pipe to `human` ([ADR-0011](../../docs/decisions/ADR-0011-human-caller-needs-a-terminal.md)).
 
-- [src/index.ts](src/index.ts) — the Cordis plugin: wiring to DSH services for
+- [src/index.ts](src/index.ts) — the Cordis plugin: argv parsing for
   `doctor` and `system host`, which are the only commands of its program
-  (`HostProcess`). It runs no Work itself.
+  (`HostProcess`); the Host itself is the `hostProcess` service of the
+  [`@system/host-process`](../host-process/README.md) row. It runs no Work itself.
 - [src/cli.ts](src/cli.ts) — the commander programs: `doctor` and `host`, and
   the thin client's commands over a `HostClient`.
 - [src/remote.ts](src/remote.ts) — the `HostClient` over the Host's socket, derived from the operation table (one call policy for the CLI and `system mcp`);

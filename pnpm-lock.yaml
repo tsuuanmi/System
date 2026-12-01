@@ -209,9 +209,6 @@ importers:
       '@deepseek-ai/dsh-cmdline':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/dsh-credentials':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/schemastery':
         specifier: ~3.19.0
         version: 3.19.0
@@ -233,6 +230,9 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
+      '@system/host-process':
+        specifier: workspace:*
+        version: link:../host-process
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -319,6 +319,9 @@ importers:
       '@system/fake-workers':
         specifier: workspace:*
         version: link:../fake-workers
+      '@system/host-process':
+        specifier: workspace:*
+        version: link:../host-process
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -402,6 +405,31 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+
+  packages/host-process:
+    dependencies:
+      '@deepseek-ai/dsh-credentials':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: ~3.19.0
+        version: 3.19.0
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
 
   packages/runtime-cli:
     dependencies:
