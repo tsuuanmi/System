@@ -1,6 +1,7 @@
 # @system/runtime-cli source
 
 - [workspace.ts](workspace.ts) — attempt directory, inputs, prompt, output capture, cleanup.
+- [dependencies.ts](dependencies.ts) — a sandboxed attempt's `node_modules`, linked from a cache keyed by the base's lockfile hash (the Sandbox mounts it read-only).
 - [adapters/](adapters/README.md) — one adapter per CLI Runtime (invocation, auth staging, parse, progress, summary, quota reader, identity) and the registry.
 - [runtimes.ts](runtimes.ts) — the Runtime names, abilities and the invocation and parse types.
 - [ask.ts](ask.ts) — one model turn with no tools on an economy-tier Account (`ask`), for the Classifier.
