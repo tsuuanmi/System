@@ -281,6 +281,9 @@ importers:
       '@deepseek-ai/dsh-credentials-local':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-atomic-write@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-credentials@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-home-paths@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-launch-environment@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-sandbox-local':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(patch_hash=42b5aea298b79f1a595129dea54c91a68a36a0c96e5b9e78119927d9f37881ce)(6ea56b82d46c78774e6ee2826fc443e0)
       '@deepseek-ai/dsh-storage':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
