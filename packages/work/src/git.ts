@@ -38,10 +38,19 @@ export async function fetchOrigin(repository: string, branch: string, timeoutMs 
 /**
  * ckt-7: make sure `origin` has `branch`: fetch it, and when it is missing create it from `origin/dev` (a push that never
  * forces, so a branch another caller created meanwhile is fetched and used). Throws a `WorkError` when it cannot be done.
+ * sysfix-3: when origin does not answer within `timeoutMs` but this clone already has `origin/<branch>`, it goes on with that
+ * and returns a note saying so (task.new must answer within the client's timeout); with no such ref it throws.
  */
-export async function ensureOriginBranch(repository: string, branch: string, timeoutMs = FETCH_MS): Promise<void> {
+export async function ensureOriginBranch(repository: string, branch: string, timeoutMs = FETCH_MS): Promise<string | undefined> {
   const have = () => git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)
-  const remote = await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch((error: Error) => { throw new WorkError(`cannot read origin for ${branch}: ${error.message.replace(/\s+/g, ' ').slice(0, 300)}`) })
+  let listError: Error | undefined
+  const remote = await git(repository, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], remoteEnv(), timeoutMs).catch((error: Error) => { listError = error; return '' })
+  const cutShort = (error: string) => `origin ${branch} cut short (${error}); origin/${branch} was taken as last fetched`
+  if (listError) {
+    const error = listError.message.replace(/\s+/g, ' ').slice(0, 300)
+    if (await have()) return cutShort(error)
+    throw new WorkError(`cannot read origin for ${branch}: ${error}`)
+  }
   if (!remote.trim()) {
     try {
       await git(repository, ['push', '--quiet', 'origin', `refs/remotes/origin/dev:refs/heads/${branch}`], remoteEnv(), timeoutMs)
@@ -52,7 +61,9 @@ export async function ensureOriginBranch(repository: string, branch: string, tim
     }
   }
   const fetched = await fetchOrigin(repository, branch, timeoutMs)
+  if (fetched.state === 'failed' && (await have())) return cutShort(fetched.error)
   if (fetched.state === 'failed' || !(await have())) throw new WorkError(`cannot fetch ${branch} from origin${fetched.state === 'failed' ? `: ${fetched.error}` : ''}`)
+  return undefined
 }
 
 /**
