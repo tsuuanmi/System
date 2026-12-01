@@ -4,7 +4,8 @@
  * Subject: the release commit's git tree (or a task whose base it is). Criteria `install-check-v1`: the `afterInstall` list of
  * `.system/checks.yaml` at that commit, pinned as a `checks@1` Artifact. Each command runs `sh -c` in a worktree of the commit with
  * the install's `current/bin` first on PATH, so `system` is the installed one, not the checkout's, and with the Host's own
- * environment (the checks talk to the Host). Every check runs; its exit, duration and output tails are one evidence Artifact.
+ * environment (the checks talk to the Host). They run outside the Sandbox: they are the released code the Operator approved, and the
+ * Sandbox hides the install and the Host's socket (ADR-0023); `code.required-checks`, a Worker's code, stays confined. Every check runs; its exit, duration and output tails are one evidence Artifact.
  * Verdict: `pass` when every check exits 0, `fail` when any does not (a timeout is a failure; the reason names each failed check with its
  * first failing line), `error` when the commit cannot be checked out. `system update` uses it after the Host runs the release; no Workflow
  * file of the repository pins it (the Q0 rule: the running Host's verifiers must know what a release is checked with).
@@ -18,7 +19,6 @@ import { addWorktree, git, removeWorktree } from '@system/git'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { TASK_KIND, type VerifierPort } from '@system/work/contract'
 import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, parseChecksFile, type Checks } from './checks.ts'
-import { SandboxRefused, confine, stateDir, type SandboxGetter } from './confine.ts'
 import { firstFailure, interrupted } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
@@ -30,7 +30,7 @@ const installedBin = (): string => {
   return existsSync(join(app, 'system')) ? app : join(current, 'bin')
 }
 
-export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now, sandbox?: SandboxGetter): VerifierPort {
+export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'release.install-check' }
   const treeOf = (id: string): GitTreeContent => {
     const read = artifacts.get(id)
@@ -64,14 +64,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       const content: Checks = { name: INSTALL_CHECK_V1, source: { repository: tree.repository, commit: tree.commit, path: CHECKS_FILE }, checks: parsed.afterInstall }
       return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [task.base], classification: 'operator-shared', producer })).id
     },
-    async verify(request): Promise<VerifyResult> {
-      try {
-        return await verifyInstall(request)
-      } catch (error) {
-        if (!(error instanceof SandboxRefused)) throw error
-        return { verdict: 'error', cause: 'load', reason: error.message, subject: request.subject, criteria: request.criteria, evidence: [] }
-      }
-    },
+    verify: verifyInstall,
   }
 
   async function verifyInstall(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
@@ -96,13 +89,10 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
         for (const check of checks) {
           const started = now()
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
-          // In the Sandbox the passwd home is hidden, so HOME is the scratch directory; the Host's own socket is bound back, as the checks talk to the Host.
-          const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':'), ...(sandbox ? { HOME: scratch } : {}) }
+          // Unconfined (ADR-0023, Item sbx-7): the checks read the install's `current` link and the releases and ask the Host on its socket.
+          const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':') }
           const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
-          const spawned = spawner.spawn({
-            argv: sandbox ? await confine(sandbox, argv, { scratch, cwd: worktree, env, extraFiles: [join(stateDir(), 'host.sock')].filter(existsSync) }) : argv,
-            cwd: worktree, signal: backstop, graceMs: 5000, env,
-          })
+          const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const timedOut = backstop.aborted || outcome.exitCode === 124
