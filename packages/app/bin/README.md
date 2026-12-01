@@ -25,7 +25,7 @@
   and `system update --finish-pending`, run by a Host that starts on a release with a pending
   install check: the same check and switch back) ([update.mjs](update.mjs); the
   [install and update](../../../docs/operations/install-and-update.md#install-and-start)).
-- `system mcp` serves MCP on stdio through [mcp-front.mjs](mcp-front.mjs): the
+- `system mcp` serves MCP on stdio through [mcp-front.mjs](../../mcp-server/bin/mcp-front.mjs): the
   front owns the session's stdio and runs the MCP server of the release `current`
   points to as a child, starting it again when the link moves, so a session that
   began days earlier gets a new release's fixes.
@@ -51,7 +51,7 @@ The files besides `system` are loaded by path, so each is listed:
 
 - [service.mjs](service.mjs), typed by [service.d.mts](service.d.mts): above.
 - [update.mjs](update.mjs), typed by [update.d.mts](update.d.mts): `system update`.
-- [mcp-front.mjs](mcp-front.mjs): `system mcp`'s front, above.
+- [mcp-front.mjs](../../mcp-server/bin/mcp-front.mjs): `system mcp`'s front, above.
 
 `DSH_HOME` defaults to `~/.dsh`. The wrapper uses the workspace's pinned DSH
 launcher and puts the workspace's pinned `pnpm` on `PATH`, because

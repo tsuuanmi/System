@@ -281,7 +281,7 @@ attempt to do it.
   that retry) and sends the call once more, a write with the `commandId` it made
   before the first send, so the Host runs it once; a second failure is reported.
   A session keeps `system mcp` for days, so `bin/system mcp` is a small front
-  (`bin/mcp-front.mjs`, no release code) that owns the session's stdio and runs
+  (`packages/mcp-server/bin/mcp-front.mjs`, no release code) that owns the session's stdio and runs
   the MCP server of the release `current` points to as a child. When the link
   moves, or the child exits, it starts the child from `current`, replays the
   session's `initialize` and `notifications/initialized`, sends

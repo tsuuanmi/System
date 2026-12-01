@@ -212,9 +212,6 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: ~3.19.0
         version: 3.19.0
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.6)
       '@system/cli':
         specifier: workspace:*
         version: link:../cli
@@ -227,6 +224,9 @@ importers:
       '@system/host-process':
         specifier: workspace:*
         version: link:../host-process
+      '@system/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -237,6 +237,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
 
   packages/artifacts:
     dependencies:
@@ -445,6 +448,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
+  packages/mcp-server:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
+      '@system/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
 
   packages/runtime-cli:
     dependencies:
