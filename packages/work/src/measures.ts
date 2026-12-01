@@ -74,7 +74,7 @@ export interface RangeReport {
   costCoverage: CostCoverage
   /** sum-1: token totals, the cache-read share, the priced cost and the attempts by usage outcome, in total and by Runtime, Account and local day of admission; an attempt without usage is only counted by outcome. */
   usage: UsageReport
-  /** meas-1 (GLOSSARY: Unassisted Item): Items whose Works ended in the range and had no assisting act (`assistingActs`, plus `handMerges`) over all Items that ended (no Work running or held); `assisted` names each other Item, its Works and its acts. */
+  /** meas-1 (GLOSSARY: Unassisted Item): Items whose Works ended in the range and had no assisting act (`assistingActs`, plus `handMerges`: a merge no Work made, the act `hand-merge`) over all Items that ended (no Work running or held); `assisted` names each other Item, its Works and its acts. */
   unassistedRate: { rate: number | Unknown; unassisted: number; ended: number; assisted: { item: string; works: string[]; acts: string[] }[] }
   /** Admission to acceptance of the accepted Works. */
   timeToVerifiedResolution: { medianMs: number | Unknown; p90Ms: number | Unknown; accepted: number }
@@ -176,7 +176,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     }
   }
   const endedItems = [...itemWorks.values()].filter((i) => !i.open)
-  for (const h of handMerges ?? []) endedItems.find((i) => i.item === h.item)?.acts.push(`merge ${h.commit} by hand`)
+  for (const h of handMerges ?? []) endedItems.find((i) => i.item === h.item)?.acts.push('hand-merge')
   const assisted = endedItems.filter((i) => i.acts.length > 0).map(({ item, works, acts }) => ({ item, works, acts }))
   const inRangeAt = (at: string) => at >= since && (until === undefined || at < until)
   const parts = {
