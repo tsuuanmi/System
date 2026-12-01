@@ -13,9 +13,10 @@
  * Nothing here gets round a check: a sign-in wall, a CAPTCHA or an unknown
  * page ends the attempt with a screenshot.
  */
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, type BrowserContext, type Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
@@ -288,7 +289,7 @@ const alive = (pid: number): boolean => {
  * the flag stays and the sessions go. Cookies, Login Data, Local Storage, Session Storage and IndexedDB are
  * never touched. A profile a running Chrome holds is left alone.
  */
-export function prepareProfile(dir: string): void {
+export async function prepareProfile(dir: string): Promise<void> {
   const pid = profileLockPid(dir)
   if (pid !== undefined && alive(pid)) return
   const file = join(dir, 'Default', 'Preferences')
@@ -301,8 +302,7 @@ export function prepareProfile(dir: string): void {
   if (prefs && typeof prefs === 'object') {
     prefs.session = { ...prefs.session, restore_on_startup: 5 }
     prefs.profile = { ...prefs.profile, exit_type: 'Normal', exited_cleanly: true }
-    writeFileSync(`${file}.system-tmp`, JSON.stringify(prefs), { mode: 0o600 })
-    renameSync(`${file}.system-tmp`, file)
+    await writeFileAtomic(file, JSON.stringify(prefs), { mode: 0o600 })
   }
   rmSync(join(dir, 'Default', 'Sessions'), { recursive: true, force: true })
 }
@@ -318,7 +318,7 @@ export const launch = async (web: WebConfig, display: Display): Promise<BrowserC
   const holder = profileLockPid(web.profileDir)
   if (holder !== undefined && alive(holder)) throw new Error(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); not launching on it`)
   ensureProfile(web.profileDir)
-  prepareProfile(web.profileDir)
+  await prepareProfile(web.profileDir)
   const chrome = await ensureChrome(web.executablePath, web.managedDir)
   return chromium.launchPersistentContext(web.profileDir, {
     executablePath: chrome.path,
@@ -692,6 +692,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       evidence.end('close', await survivor())
       note(`evidence ${evidence.json()}`)
       recordHealth(result)
+      await evidence.settled()
       return { evidence: await put(Buffer.from(evidence.json()), 'application/json') }
     },
     teardown: async () => {
@@ -734,6 +735,8 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
   /** A stage of the attempt's own, recorded in the evidence. */
   const recorded = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
     evidence.begin(name)
+    // On disk before the stage runs: a stage that never returns still leaves its record.
+    await evidence.settled()
     try {
       const result = await run()
       evidence.end(name)

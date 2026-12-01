@@ -248,7 +248,8 @@ attempt to do it.
   finish. `work.submit` and `work.run` are still accepted, so clients see
   only a delay; the runs wait at the gate.
 - **Leaving.** With no attempt running, the Host stops accepting, writes the
-  IDs of the Works whose runs it held to `$DSH_HOME/system/upgrade.json`,
+  IDs of the Works whose runs it held to `$DSH_HOME/system/upgrade.json`
+  (mode 0600, replaced atomically through `dsh-atomic-write`),
   releases the lock and exits with status 75. A SIGTERM meanwhile wins: exit 0
   and no file. A process still alive `EXIT_GRACE` (10 s) after any stop is
   made to exit with that status and logs what is still open

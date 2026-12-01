@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -223,4 +223,22 @@ test('while a Host waits on a long attempt to upgrade, a client of any version r
   old.close()
   f.release('idea-a')
   assert.equal(await serving.exited, UPGRADE_EXIT)
+})
+
+test('upgrade.json is replaced by a new inode with mode 0600, never written in place', { timeout: 120_000 }, async () => {
+  const f = fixture()
+  const home = fresh()
+  const file = join(home, 'system', 'upgrade.json')
+  const serving = await incarnate(f, home, 'code-1', () => 'code-2', () => {}, 3_600_000)
+  // The file of an earlier Host is read and removed at start; plant one to be replaced at the upgrade.
+  writeFileSync(file, 'stale', { mode: 0o644 })
+  const planted = statSync(file)
+  const client = await connect(socketPath(home))
+  await assert.rejects(client.call('host.hello', { version: 'code-2', caller: human }), (error: { code: number }) => error.code === UPGRADING)
+  client.close()
+  assert.equal(await serving.exited, UPGRADE_EXIT)
+  const written = statSync(file)
+  assert.equal(written.mode & 0o777, 0o600)
+  assert.notEqual(written.ino, planted.ino)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { works: [] })
 })

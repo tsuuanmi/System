@@ -48,7 +48,7 @@ const attempt = async (acc: WebAccount, launcher?: Parameters<typeof webWorker>[
   const request: WorkerRequest = { workId: 'work:test', attemptId: `attempt:${count++}`, stepId: 'research', capabilities: ['research'], inputs: { task }, outputs: ['report'], signal: new AbortController().signal }
   return webWorker(acc, artifacts, join(root, 'attempts'), launcher).run(request)
 }
-const saved = (dir: string) => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))
+const saved = async (dir: string, health: AccountHealth) => { await health.settled(); return JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) }
 
 test('a sign-in wall quarantines the Account: needs-sign-in on disk, one notice, and the Worker offers nothing', { skip, timeout: 60_000 }, async () => {
   const { acc, health, notices, dir } = account(await site({ signedIn: false }))
@@ -57,7 +57,7 @@ test('a sign-in wall quarantines the Account: needs-sign-in on disk, one notice,
   const result = await attempt(acc)
   assert.equal(result.status, 'failed')
   assert.equal(health.record.state, 'needs-sign-in')
-  assert.equal(saved(dir).state, 'needs-sign-in')
+  assert.equal((await saved(dir, health)).state, 'needs-sign-in')
   assert.equal(notices.length, 1)
   assert.deepEqual(worker.capabilities, [])
 })
@@ -66,7 +66,7 @@ test('a challenge quarantines the Account as challenged', { skip, timeout: 60_00
   const { acc, health, dir } = account(await site({ captcha: true }))
   await attempt(acc)
   assert.equal(health.record.state, 'challenged')
-  assert.equal(saved(dir).state, 'challenged')
+  assert.equal((await saved(dir, health)).state, 'challenged')
 })
 
 test("the site's own error answer cools the Account down, and a success afterwards clears it", { skip, timeout: 90_000 }, async () => {
@@ -102,7 +102,7 @@ test('recheck passes on a signed-in site, sends nothing and returns a quarantine
   const report = await recheck(web, health)
   assert.deepEqual({ ready: report.ready, state: report.state }, { ready: true, state: 'ready' })
   assert.equal(fake.sent.length, 0)
-  assert.equal(saved(dir).state, 'ready')
+  assert.equal((await saved(dir, health)).state, 'ready')
   assert.match(notices.at(-1)!, /ready again: the recheck passed/)
   assert.equal(webWorker(acc, memoryArtifacts().artifacts, join(root, 'attempts')).capabilities.length, 1)
 })

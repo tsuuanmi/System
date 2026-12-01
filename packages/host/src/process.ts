@@ -4,8 +4,9 @@
  * has taken the lock before this runs, so no other Host serves the home and a
  * socket file found here is stale.
  */
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { Host } from '@system/work'
 import { WorkError } from '@system/work/contract'
 import { VERSION, codeRoot, codeVersionAt, serve } from './index.ts'
@@ -91,7 +92,7 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
       // Nothing is accepted from here, so no run begins after the held Works are named.
       await served.close()
       const held = await options.host.view.held()
-      writeFileSync(upgradePath(options.home), JSON.stringify({ works: held }), { mode: 0o600 })
+      await writeFileAtomic(upgradePath(options.home), JSON.stringify({ works: held }), { mode: 0o600 })
       await options.host.close()
       options.log(`stopped for the upgrade to ${now}, holding ${held.length} Works; exiting ${UPGRADE_EXIT}`)
       finish(UPGRADE_EXIT)
