@@ -21,7 +21,7 @@
  *   seconds) in `GetAccountRateLimitsResponse.rateLimits.{primary, secondary}`; `InitializeParams.capabilities`
  *   is nullable.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -243,6 +243,8 @@ function env(own: Record<string, string>): Record<string, string> {
 }
 
 interface ReadOptions {
+  /** The DSH subprocess service: every process a reader starts is spawned, and ended, through it. */
+  subprocess: SubprocessRuntime
   command: string
   signal?: AbortSignal
   /** Default 30 s. */
@@ -254,6 +256,7 @@ interface ReadOptions {
 type Outcome = { value: unknown } | { fail: string; retryAfterMs?: number }
 
 interface ExchangeOptions {
+  subprocess: SubprocessRuntime
   command: string
   args: string[]
   env: Record<string, string>
@@ -265,19 +268,18 @@ interface ExchangeOptions {
   timeoutMs: number
 }
 
-/** Run `command args`, send `start`, read JSON lines until `onMessage` answers. Never throws; the process group is always ended. */
+/** Run `command args`, send `start`, read JSON lines until `onMessage` answers. Never throws; the process range is always ended. */
 function exchange(options: ExchangeOptions): Promise<Outcome> {
   return new Promise((resolve) => {
-    let child: ChildProcess
+    let child: SubprocessHandle
     try {
-      child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
+      child = options.subprocess.spawn({ argv: [options.command, ...options.args], cwd: options.cwd, env: options.env, graceMs: KILL_MS, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
     } catch (error) {
       resolve({ fail: `it could not be started: ${String((error as Error).message).slice(0, 200)}` })
       return
     }
     let settled = false
     let buffered = ''
-    const group = (signal: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, signal) } catch { /* already gone */ } }
     const send = (message: Record<string, unknown>) => { child.stdin?.write(`${JSON.stringify(message)}\n`) }
     const finish = (outcome: Outcome) => {
       if (settled) return
@@ -285,17 +287,16 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', stopped)
       child.stdin?.end()
-      group('SIGTERM')
-      const killer = setTimeout(() => group('SIGKILL'), KILL_MS)
-      killer.unref()
-      child.once('close', () => clearTimeout(killer))
+      child.terminate()
       resolve(outcome)
     }
     const stopped = () => finish({ fail: 'the read was stopped' })
     const timer = setTimeout(() => finish({ fail: `the read timed out after ${options.timeoutMs} ms` }), options.timeoutMs)
     child.stdin?.on('error', () => undefined)
-    child.once('error', (error) => finish({ fail: `it could not be started: ${error.message.slice(0, 200)}` }))
-    child.once('close', (code, signal) => finish({ fail: `its output ended before it answered (exit ${code ?? signal ?? 'unknown'})` }))
+    child.done.then(
+      (outcome) => finish({ fail: `its output ended before it answered (exit ${outcome.exitCode ?? outcome.signal ?? 'unknown'})` }),
+      (error: Error) => finish({ fail: `it could not be started: ${String(error.message).slice(0, 200)}` }),
+    )
     child.stdout?.on('data', (chunk: Buffer | string) => {
       buffered += chunk.toString()
       let end = buffered.indexOf('\n')
@@ -319,42 +320,47 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
 }
 
 /** `<command> --version` as its bare version, or why it is not one. Nothing but `--version` is spawned. */
-async function versionOf(command: string, cwd: string, own: Record<string, string>, pattern: RegExp, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
-  return new Promise((resolve) => {
-    let out = ''
-    let child: ChildProcess
-    try {
-      child = spawn(command, ['--version'], { cwd, env: env(own), detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
-    } catch (error) {
-      resolve({ raw: `could not run: ${String((error as Error).message).slice(0, 100)}` })
-      return
-    }
-    let done = false
-    const finish = (value: { version: string } | { raw: string }) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', abort)
-      try { if (child.pid) process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ }
-      resolve(value)
-    }
-    const abort = () => finish({ raw: 'stopped' })
-    const timer = setTimeout(() => finish({ raw: 'timed out' }), VERSION_TIMEOUT_MS)
-    child.stdout?.on('data', (chunk: Buffer | string) => { if (out.length < 4096) out += chunk.toString() })
-    child.once('error', (error) => finish({ raw: `could not run: ${error.message.slice(0, 100)}` }))
-    child.once('close', () => {
-      const first = out.trim().split('\n')[0] ?? ''
-      const match = pattern.exec(first)
-      finish(match?.[1] ? { version: match[1] } : { raw: first.slice(0, 60) })
-    })
+async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: string, own: Record<string, string>, pattern: RegExp, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
+  let child: SubprocessHandle
+  try {
+    child = subprocess.spawn({ argv: [command, '--version'], cwd, env: env(own), graceMs: KILL_MS, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
+  } catch (error) {
+    return { raw: `could not run: ${String((error as Error).message).slice(0, 100)}` }
+  }
+  let out = ''
+  child.stdout?.on('data', (chunk: Buffer | string) => { if (out.length < 4096) out += chunk.toString() })
+  let timer: NodeJS.Timeout | undefined
+  let abort: (() => void) | undefined
+  const early = new Promise<{ raw: string }>((resolve) => {
+    timer = setTimeout(() => resolve({ raw: 'timed out' }), VERSION_TIMEOUT_MS)
+    abort = () => resolve({ raw: 'stopped' })
     if (signal?.aborted) abort()
     else signal?.addEventListener('abort', abort, { once: true })
   })
+  try {
+    const ended = child.done.then(
+      () => 'ended' as const,
+      (error: Error) => ({ raw: `could not run: ${String(error.message).slice(0, 100)}` }),
+    )
+    const first = await Promise.race([ended, early])
+    if (first === 'ended') {
+      // Let the pipe deliver what was written before the exit.
+      await new Promise((resolve) => setImmediate(resolve))
+      const line = out.trim().split('\n')[0] ?? ''
+      const match = pattern.exec(line)
+      return match?.[1] ? { version: match[1] } : { raw: line.slice(0, 60) }
+    }
+    if (first.raw === 'timed out' || first.raw === 'stopped') child.terminate()
+    return first
+  } finally {
+    clearTimeout(timer)
+    if (abort) signal?.removeEventListener('abort', abort)
+  }
 }
 
 /** The CLI's version as evidence beside a reading, never a gate; only a CLI that cannot be run stops the read. */
-async function cliVersionOf(command: string, cwd: string, pattern: RegExp, signal?: AbortSignal): Promise<{ cliVersion?: string; failed?: string }> {
-  const found = await versionOf(command, cwd, {}, pattern, signal)
+async function cliVersionOf(subprocess: SubprocessRuntime, command: string, cwd: string, pattern: RegExp, signal?: AbortSignal): Promise<{ cliVersion?: string; failed?: string }> {
+  const found = await versionOf(subprocess, command, cwd, {}, pattern, signal)
   if ('version' in found) return { cliVersion: found.version }
   return found.raw.startsWith('could not run') ? { failed: `the CLI ${found.raw}` } : {}
 }
@@ -390,11 +396,12 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
   try {
     // A missing cwd makes spawn fail with the CLI's own ENOENT; name the directory instead of blaming the CLI.
     if (!existsSync(options.home)) return { unreadable: `its claudeHome ${options.home} does not exist and could not be created` }
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.command, options.home, CLAUDE_VERSION, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, CLAUDE_VERSION, options.signal)
     if (notRun) return { unreadable: notRun }
     const id = randomUUID()
     const now = options.now ?? Date.now
     const outcome = await exchange({
+      subprocess: options.subprocess,
       command: options.command,
       args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'],
       env: env({ HOME: options.home, TMPDIR: options.home, CLAUDE_CODE_OAUTH_TOKEN: options.token }),
@@ -438,6 +445,7 @@ export async function probeClaudeQuota(options: ClaudeProbeOptions): Promise<Quo
     cwd = mkdtempSync(join(tmpdir(), 'system-probe-'))
     const now = options.now ?? Date.now
     const outcome = await exchange({
+      subprocess: options.subprocess,
       command: options.command,
       args: ['-p', 'hi', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', ...(options.model ? ['--model', options.model] : [])],
       env: env({ HOME: options.home, TMPDIR: options.home, CLAUDE_CODE_OAUTH_TOKEN: options.token }),
@@ -472,10 +480,11 @@ export function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport>
 
 async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaReport> {
   try {
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.command, options.codexHome, CODEX_VERSION, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, CODEX_VERSION, options.signal)
     if (notRun) return { unreadable: notRun }
     const now = options.now ?? Date.now
     const outcome = await exchange({
+      subprocess: options.subprocess,
       command: options.command,
       args: ['app-server'],
       env: env({ CODEX_HOME: options.codexHome, HOME: options.codexHome }),
@@ -520,6 +529,7 @@ async function readAntigravityQuotaNow(options: AntigravityQuotaOptions): Promis
     if (!existsSync(options.home)) return { unreadable: `its agyHome ${options.home} does not exist` }
     const now = options.now ?? Date.now
     const outcome = await exchange({
+      subprocess: options.subprocess,
       command: options.command,
       args: ['-p', '/usage', '--output-format', 'json', '--print-timeout', '30s'],
       env: env({ HOME: options.home }),

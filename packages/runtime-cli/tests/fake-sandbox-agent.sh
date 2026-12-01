@@ -5,6 +5,8 @@
 r=""
 add() { r="$r$1;"; }
 cat "$STATE/state.sqlite" >/dev/null 2>&1 && add state=read || add state=denied
+cat "$STATE/credentials/GITHUB_TOKEN" >/dev/null 2>&1 && add creds=read || add creds=denied
+echo x > "/tmp/sandbox-probe-$$" 2>/dev/null && add tmp=ok && rm -f "/tmp/sandbox-probe-$$" || add tmp=failed
 # a relative path: a socket's path is short, the temporary directories of a test are not
 (cd "$STATE" 2>/dev/null && node -e "require('node:net').connect('host.sock').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))") && add socket=connected || add socket=denied
 ls "$HOME_DIR/.ssh" >/dev/null 2>&1 && add ssh=listed || add ssh=denied

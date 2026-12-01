@@ -126,18 +126,18 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   // A registration that failed is remembered with its reason: an operation that comes after it is refused with that.
   const failed = new Map<string, string>()
-  const login = async (ref: string, cookies: string | undefined): Promise<SignInReport> => webLogin(account(ref).web, { cookies, display: process.env.DISPLAY })
+  const login = async (ref: string, cookies: string | undefined): Promise<SignInReport> => webLogin(subprocess, account(ref).web, { cookies, display: process.env.DISPLAY })
   const loginRemote = async (ref: string): Promise<RemoteSignIn> => {
     const { web } = account(ref)
     if (remotes.has(ref)) throw new Error(`a remote sign-in of ${ref} is already running: finish it, or cancel it (system workers login ${ref} --remote, then Ctrl-C)`)
-    const session = await startRemoteLogin(web)
+    const session = await startRemoteLogin(subprocess, web)
     remotes.set(ref, session)
     void session.done.then(() => { if (remotes.get(ref) === session) remotes.delete(ref) })
     return { url: session.url, port: session.port, ssh: session.ssh, expiresAt: session.expiresAt }
   }
   const recheckOf = async (ref: string): Promise<RecheckReport> => {
     const { web, health } = account(ref)
-    return recheck(web, health)
+    return recheck(subprocess, web, health)
   }
   const loginWait = async (ref: string, cancel: boolean): Promise<SignInReport> => {
     const session = remotes.get(ref)
@@ -187,7 +187,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...RUNTIME_ABILITIES.web, ...offered])]
-    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, health, healthSettings }, artifacts, attempts)
+    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings }, artifacts, attempts)
     // ADR-0018 decision 2: sign-in and recheck are the Worker's own, found by its ref.
     worker.signIn = (request: SignInStep) => request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
     worker.recheck = () => recheckOf(entry.ref)

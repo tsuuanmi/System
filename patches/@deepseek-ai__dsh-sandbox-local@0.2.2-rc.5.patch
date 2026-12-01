@@ -1,0 +1,88 @@
+diff --git a/lib/index.js b/lib/index.js
+index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0542d5248 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,5 +1,6 @@
+ import { spawnSync } from "node:child_process";
+ import { existsSync, mkdtempSync, rmSync } from "node:fs";
++import { isAbsolute } from "node:path";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { fileURLToPath } from "node:url";
+@@ -31,12 +32,31 @@ function bwrapProfileArgs(policy) {
+ 		"/proc",
+ 		"--die-with-parent"
+ 	];
++	// System patch (sandbox-local-roots): mount order is the policy. Hidden roots first (an empty tmpfs over
++	// the path), then the writable roots (which may lie under a hidden root), then read-only paths (over a
++	// writable root too: a git directory's config), then single writable files.
++	const hidden = patchPaths(policy.hiddenRoots, "hiddenRoots");
++	for (const root of hidden) args.push("--tmpfs", root);
+ 	if (policy.mode === "workspace-write") {
+ 		args.push("--tmpfs", "/tmp");
+ 		for (const root of workspaceWritableRoots(policy)) args.push("--bind", root, root);
+ 	}
++	for (const path of patchPaths(policy.readOnlyRoots, "readOnlyRoots")) args.push("--ro-bind", path, path);
++	if (policy.mode === "workspace-write") for (const path of patchPaths(policy.writableFiles, "writableFiles")) args.push("--bind", path, path);
+ 	return args;
+ }
++/** System patch: absolute, NUL-free, existing, physical paths only; a bad entry throws rather than being dropped (the promise would silently shrink). */
++function patchPaths(paths, field) {
++	return (paths ?? []).map((path) => {
++		if (!isAbsolute(path) || path.includes("\0")) throw new Error(`sandbox-local: ${field} entries must be absolute paths without NUL bytes: ${JSON.stringify(path)}`);
++		if (!existsSync(path)) throw new Error(`sandbox-local: ${field} entry does not exist: ${JSON.stringify(path)}`);
++		return canonicalPath(path);
++	});
++}
++/** System patch: whether the policy promises what only a mount namespace can keep (a hidden or read-only path), and Landlock or Seatbelt cannot express. */
++function needsMountNamespace(policy) {
++	return (policy.hiddenRoots?.length ?? 0) > 0 || (policy.readOnlyRoots?.length ?? 0) > 0 || (policy.writableFiles?.length ?? 0) > 0;
++}
+ /**
+ * Build the Landlock launcher grants for one file-effect policy.
+ * @param policy - file-effect policy to express as Landlock allow-list grants.
+@@ -116,7 +136,9 @@ function defaultProbeBwrap(timeoutMs) {
+ 	return spawnSync("bwrap", [
+ 		...bwrapProfileArgs({
+ 			mode: "read-only",
+-			workspaceRoot: "/"
++			workspaceRoot: "/",
++			hiddenRoots: ["/tmp"],
++			readOnlyRoots: ["/dev/null"]
+ 		}),
+ 		"--",
+ 		"true"
+@@ -341,7 +363,8 @@ var LocalSandboxProvider = class extends SandboxProvider {
+ 				"--",
+ 				...argv
+ 			],
+-			enforcement: selected.enforcement,
++			// System patch: a policy that hides or pins paths is fully enforced only by bwrap.
++			enforcement: selected.runner !== "bwrap" && needsMountNamespace(policy) ? "partial" : selected.enforcement,
+ 			denialSignatures: DENIAL_SIGNATURES[selected.runner],
+ 			runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner]
+ 		});
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+index fd9b5b2b29314ef84890919fd2f4b8c48603b05e..c22b6ea84a133d5caf88b9d288097333b84c3664 100644
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -24,6 +24,19 @@ import { Context } from '@deepseek-ai/cordis';
+ import z from '@deepseek-ai/schemastery';
+ import { SandboxProvider } from '@deepseek-ai/dsh-sandbox';
+ import type { ConfinedArgv, SandboxEnforcement, SandboxPolicy } from '@deepseek-ai/dsh-sandbox';
++/**
++ * System patch: the policy this build also understands. Paths are absolute, physical and existing; mount order is
++ * hidden roots, writable roots, read-only paths, writable files. Only the bwrap runner honours them (any other
++ * runner reports `partial`).
++ */
++export interface LocalSandboxPolicy extends SandboxPolicy {
++    /** Replaced by an empty tmpfs (a directory); a later entry may be bound back inside it. */
++    hiddenRoots?: readonly string[];
++    /** Bound read-only after the writable roots, so a file or directory under one stays read-only (a git directory's `config`). */
++    readOnlyRoots?: readonly string[];
++    /** Single files bound writable under `workspace-write` (a login file an Account refreshes in place). */
++    writableFiles?: readonly string[];
++}
+ /** Plugin config. All optional — `static Config` supplies the defaults. */
+ export interface Config {
+     /**

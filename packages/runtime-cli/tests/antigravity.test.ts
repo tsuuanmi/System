@@ -9,11 +9,14 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { adapterFor } from '../src/adapters/index.ts'
-import { processSpawner } from '../../test-support/process.ts'
+import { nodeSubprocess, processSpawner } from '../../test-support/process.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
 import { readAntigravityQuota } from '../src/quota.ts'
 import { isQuotaLimited, quotaResetFrom } from '../../work/src/limits.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+
+const subprocess = nodeSubprocess() as unknown as SubprocessRuntime
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const fixture = (name: string) => readFileSync(join(dir, 'fixtures', 'antigravity', name), 'utf8')
@@ -206,7 +209,7 @@ test('the usage reading: Gemini and Claude-and-GPT groups from one answer; a res
     chmodSync(bin, 0o700)
     const home = join(root, 'usage-home')
     mkdirSync(home, { recursive: true })
-    const report = await readAntigravityQuota({ command: bin, home, group: quotaGroup, now: () => Date.parse('2026-11-26T10:00:00Z') })
+    const report = await readAntigravityQuota({ subprocess, command: bin, home, group: quotaGroup, now: () => Date.parse('2026-11-26T10:00:00Z') })
     return { report, argv: readFileSync(`${bin}.argv`, 'utf8').trim(), env: readFileSync(`${bin}.env`, 'utf8').trim(), home }
   }
   const a1 = await run('usage-a1.json', 'gemini')
@@ -231,7 +234,7 @@ test('the usage reading shows used share, refuses a malformed answer and a missi
   }
   const home = join(root, 'usage-home')
   mkdirSync(home, { recursive: true })
-  const read = (body: unknown, group: 'gemini' | '3p' = 'gemini') => readAntigravityQuota({ command: cli(body), home, group, now: () => Date.parse('2026-11-26T10:00:00Z') })
+  const read = (body: unknown, group: 'gemini' | '3p' = 'gemini') => readAntigravityQuota({ subprocess, command: cli(body), home, group, now: () => Date.parse('2026-11-26T10:00:00Z') })
   answer.command.data.groups[0]!.buckets[0]!.remaining_fraction = 0.25
   const used = await read(answer)
   assert.ok('windows' in used, JSON.stringify(used))
@@ -339,8 +342,8 @@ test('a quota read waits while an attempt of the same agyHome runs, not for anot
   writeFileSync(cli, `#!/bin/sh\necho "$HOME" >> ${marker}\n`, { mode: 0o755 })
   let release!: () => void
   const attempt = exclusiveHome(home, () => new Promise<void>((r) => { release = r }))
-  const waiting = readAntigravityQuota({ command: cli, home, group: 'gemini' })
-  await readAntigravityQuota({ command: cli, home: other, group: 'gemini' })
+  const waiting = readAntigravityQuota({ subprocess, command: cli, home, group: 'gemini' })
+  await readAntigravityQuota({ subprocess, command: cli, home: other, group: 'gemini' })
   assert.equal(readFileSync(marker, 'utf8').trim(), other, 'the other home read at once')
   await new Promise((r) => setTimeout(r, 50))
   assert.equal(readFileSync(marker, 'utf8').trim(), other, 'the same home waits for the attempt')

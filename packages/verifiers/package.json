@@ -18,6 +18,7 @@
     "dsh": "0.2.2-rc.5"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-output-retention": "0.2.2-rc.5",
     "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/runtime-cli": "workspace:*",

@@ -116,9 +116,10 @@ test('Software Engineering: a change failing a check fails the Work with the che
 })
 
 test('Software Engineering: a check failed by the environment is verified again with work retry --step ship.checks, on the same change', async () => {
-  const marker = join(home, 'environment-fixed')
+  // The checks run in the Sandbox, which shows a check no file of the test's home: the marker is in the repository's git directory, which it opens.
+  const repository = gitRepo('checks:\n  - name: environment\n    run: test ! -f NOTE.md || test -f "$(git rev-parse --git-common-dir)/environment-fixed"\n')
+  const marker = join(repository, '.git', 'environment-fixed')
   rmSync(marker, { force: true })
-  const repository = gitRepo(`checks:\n  - name: environment\n    run: test ! -f NOTE.md || test -f ${marker}\n`)
   const ran = await system(['work', 'submit', '--workflow', SE, '--input', await task('FAKE:edit FAKE:append', repository)])
   assert.equal(ran.status, 1)
   const workId = ran.stdout.trim()

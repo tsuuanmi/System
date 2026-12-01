@@ -162,9 +162,10 @@ test('a second consecutive site error is the same state: a longer cooldown, no n
   assert.match(notices[1]!, /ready again after its cooldown/)
 })
 
-test('the state is a durable, owner-only file in the Account directory and survives a restart', () => {
+test('the state is a durable, owner-only file in the Account directory and survives a restart', async () => {
   const { health: h, make, dir, clock } = health()
   h.failure(failed('chatgpt-web: signed out', 'auth'))
+  await h.settled()
   const file = join(dir, 'state.json')
   assert.equal(statSync(file).mode & 0o777, 0o600)
   assert.equal(statSync(dir).mode & 0o777, 0o700)
@@ -182,9 +183,10 @@ test('the state is a durable, owner-only file in the Account directory and survi
   assert.deepEqual(lines, [])
 })
 
-test('a cooldown survives a restart, and a corrupt or foreign file is a fresh ready Account that is rewritten', () => {
+test('a cooldown survives a restart, and a corrupt or foreign file is a fresh ready Account that is rewritten', async () => {
   const { health: h, make, dir, clock } = health()
   h.failure(failed('site error: the answer did not load (retryable)'))
+  await h.settled()
   assert.ok(make().unavailable())
   clock.now += 120_000
   assert.equal(make().unavailable(), undefined)

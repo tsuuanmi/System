@@ -5,9 +5,12 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { tempDir } from '../../test-support/accounts.ts'
 import { until } from '../../test-support/memory.ts'
+import { nodeSubprocess } from '../../test-support/process.ts'
 import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { probeClaudeQuota, readClaudeQuota, readCodexQuota } from '../src/quota.ts'
 
+const subprocess = nodeSubprocess() as unknown as SubprocessRuntime
 const OBS = Date.parse('2026-11-10T12:00:00.000Z')
 const RESET = '2026-11-10T14:00:00.000Z'
 function unreadable(value: unknown, reason?: RegExp) {
@@ -25,9 +28,9 @@ test('readClaudeQuota names a missing home', async (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const fake = fakeQuotaCli(join(dir, 'cli'), { kind: 'claude', version: '2.1.322', answer: claudeUsage({ five_hour: { utilization: 42, resets_at: null } }) })
   // An existing home and a genuinely missing executable still blame the CLI.
-  unreadable(await readClaudeQuota({ command: join(dir, 'no-such-cli'), home: dir, token: 't', now: () => OBS }), /could not run/)
+  unreadable(await readClaudeQuota({ subprocess, command: join(dir, 'no-such-cli'), home: dir, token: 't', now: () => OBS }), /could not run/)
   const home = join(dir, 'nope')
-  const report = await readClaudeQuota({ command: fake.command, home, token: 't', now: () => OBS })
+  const report = await readClaudeQuota({ subprocess, command: fake.command, home, token: 't', now: () => OBS })
   unreadable(report, /claudeHome .*nope does not exist/)
   assert.ok(String(object(report).unreadable).includes(home))
   // readLog requires a log file; no launch means the file does not exist.
@@ -41,7 +44,7 @@ test('Claude quota uses one get_usage control request, the account HOME/token, a
   const previous = process.env.GH_TOKEN
   process.env.GH_TOKEN = 'must-not-leak'
   try {
-    const report = await readClaudeQuota({ command: fake.command, home: dir, token: 'tok-1', now: () => OBS })
+    const report = await readClaudeQuota({ subprocess, command: fake.command, home: dir, token: 'tok-1', now: () => OBS })
     assert.deepEqual(report, { observedAt: new Date(OBS).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: RESET } }, cliVersion: '2.1.322' })
     const entries = fake.readLog()
     assert.deepEqual(entries[0]?.argv, ['--version'])
@@ -72,7 +75,7 @@ test('Codex initializes then reads rateLimits in the account CODEX_HOME', async 
   const dir = tempDir('quota-read-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const fake = fakeQuotaCli(join(dir, 'cli'), { kind: 'codex', version: '0.166.0', answer: codexRateLimits({ primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: Date.parse(RESET) / 1000 } }) })
-  assert.deepEqual(await readCodexQuota({ command: fake.command, codexHome: dir, now: () => OBS }), { observedAt: new Date(OBS).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: RESET } }, cliVersion: '0.166.0' })
+  assert.deepEqual(await readCodexQuota({ subprocess, command: fake.command, codexHome: dir, now: () => OBS }), { observedAt: new Date(OBS).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: RESET } }, cliVersion: '0.166.0' })
   const entries = fake.readLog()
   const launch = entries.find((entry) => entry.home !== undefined)
   assert.ok(launch)
@@ -90,7 +93,7 @@ test('Codex 0.171.0 reads from the real answer through the CLI, with the version
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const answer = JSON.parse(readFileSync(new URL('./codex-0.171.0-rate-limits.json', import.meta.url), 'utf8')) as unknown
   const fake = fakeQuotaCli(dir, { kind: 'codex', version: '0.171.0', answer })
-  assert.deepEqual(await readCodexQuota({ command: fake.command, codexHome: dir, now: () => OBS }), { observedAt: new Date(OBS).toISOString(), windows: { five_hour: { percentUsed: 30, resetsAt: new Date(1795695432_000).toISOString() }, seven_day: { percentUsed: 5, resetsAt: new Date(1796282232_000).toISOString() } }, cliVersion: '0.171.0' })
+  assert.deepEqual(await readCodexQuota({ subprocess, command: fake.command, codexHome: dir, now: () => OBS }), { observedAt: new Date(OBS).toISOString(), windows: { five_hour: { percentUsed: 30, resetsAt: new Date(1795695432_000).toISOString() }, seven_day: { percentUsed: 5, resetsAt: new Date(1796282232_000).toISOString() } }, cliVersion: '0.171.0' })
 })
 for (const [kind, version] of [['claude', '2.1.999'], ['codex', '0.999.0'], ['claude', 'garbage'], ['codex', 'garbage']] as const) {
   test(`${kind} at version ${version} is read when the answer's shape matches`, async (t) => {
@@ -98,7 +101,7 @@ for (const [kind, version] of [['claude', '2.1.999'], ['codex', '0.999.0'], ['cl
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const answer = kind === 'claude' ? claudeUsage({ five_hour: { utilization: 42, resets_at: RESET } }) : codexRateLimits({ primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: Date.parse(RESET) / 1000 } })
     const fake = fakeQuotaCli(dir, { kind, version, answer })
-    const report = object(kind === 'claude' ? await readClaudeQuota({ command: fake.command, home: dir, token: 'tok-1', now: () => OBS }) : await readCodexQuota({ command: fake.command, codexHome: dir, now: () => OBS }))
+    const report = object(kind === 'claude' ? await readClaudeQuota({ subprocess, command: fake.command, home: dir, token: 'tok-1', now: () => OBS }) : await readCodexQuota({ subprocess, command: fake.command, codexHome: dir, now: () => OBS }))
     assert.deepEqual(report.windows, { five_hour: { percentUsed: 42, resetsAt: RESET } })
     assert.equal(report.cliVersion, version === 'garbage' ? undefined : version)
   })
@@ -107,7 +110,7 @@ test('an answer that does not match the schema is unreadable whatever the versio
   const dir = tempDir('quota-shape-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const fake = fakeQuotaCli(dir, { kind: 'codex', version: '0.166.0', answer: { rateLimits: { primary: null, secondary: null } } })
-  unreadable(await readCodexQuota({ command: fake.command, codexHome: dir }), /does not match the checked schema/)
+  unreadable(await readCodexQuota({ subprocess, command: fake.command, codexHome: dir }), /does not match the checked schema/)
 })
 for (const [kind, mode, reason] of [
   ['claude', 'error', /get_usage failed/], ['claude', 'garbage', /JSON/i], ['claude', 'exit', /end|exit|closed/i],
@@ -117,7 +120,7 @@ for (const [kind, mode, reason] of [
     const dir = tempDir('quota-failure-')
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const fake = fakeQuotaCli(dir, { kind, mode, version: kind === 'claude' ? '2.1.322' : '0.166.0', answer: {} })
-    const report = kind === 'claude' ? await readClaudeQuota({ command: fake.command, home: dir, token: 'tok-1' }) : await readCodexQuota({ command: fake.command, codexHome: dir })
+    const report = kind === 'claude' ? await readClaudeQuota({ subprocess, command: fake.command, home: dir, token: 'tok-1' }) : await readCodexQuota({ subprocess, command: fake.command, codexHome: dir })
     unreadable(report, reason)
     assert.ok(fake.readLog().some((entry) => entry.stdin !== undefined))
   })
@@ -131,7 +134,7 @@ for (const stopped of [false, true]) {
     // Always release a hanging fake on assertion failure too.
     t.after(() => abort.abort())
     // The timeout leaves the fake time to start and log its PID on a loaded machine (dg-14).
-    const pending = readClaudeQuota({ command: fake.command, home: dir, token: 'tok-1', timeoutMs: stopped ? 120_000 : 10_000, signal: abort.signal })
+    const pending = readClaudeQuota({ subprocess, command: fake.command, home: dir, token: 'tok-1', timeoutMs: stopped ? 120_000 : 10_000, signal: abort.signal })
     if (stopped) {
       await until(() => existsSync(fake.log) && fake.readLog().some((entry) => entry.stdin !== undefined), 'fake received request')
       abort.abort()
@@ -150,7 +153,7 @@ test('the Claude probe is one economy-tier one-word turn in an empty directory w
   const dir = tempDir('quota-probe-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const fake = fakeQuotaCli(join(dir, 'cli'), { kind: 'claude', version: '2.1.322', answer: {}, events: [{ type: 'system', subtype: 'init' }, RL_EVENT] })
-  const events = await probeClaudeQuota({ command: fake.command, home: dir, token: 'tok-9', model: 'haiku-x', now: () => OBS })
+  const events = await probeClaudeQuota({ subprocess, command: fake.command, home: dir, token: 'tok-9', model: 'haiku-x', now: () => OBS })
   assert.deepEqual(events, [{ window: 'five_hour', percentUsed: 90, resetsAt: RESET }])
   const launch = fake.readLog().find((entry) => entry.home !== undefined)!
   assert.equal(launch.home, dir)
@@ -168,8 +171,26 @@ test('a Claude probe that fails or tells nothing is an empty reading, never a th
   const dir = tempDir('quota-probe-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const quiet = fakeQuotaCli(join(dir, 'quiet'), { kind: 'claude', version: '2.1.322', answer: {}, events: [] })
-  assert.deepEqual(await probeClaudeQuota({ command: quiet.command, home: dir, token: 't', now: () => OBS }), [])
+  assert.deepEqual(await probeClaudeQuota({ subprocess, command: quiet.command, home: dir, token: 't', now: () => OBS }), [])
   const dies = fakeQuotaCli(join(dir, 'dies'), { kind: 'claude', version: '2.1.322', answer: {}, mode: 'exit' })
-  assert.deepEqual(await probeClaudeQuota({ command: dies.command, home: dir, token: 't', now: () => OBS }), [])
-  assert.deepEqual(await probeClaudeQuota({ command: join(dir, 'missing'), home: dir, token: 't', now: () => OBS }), [])
+  assert.deepEqual(await probeClaudeQuota({ subprocess, command: dies.command, home: dir, token: 't', now: () => OBS }), [])
+  assert.deepEqual(await probeClaudeQuota({ subprocess, command: join(dir, 'missing'), home: dir, token: 't', now: () => OBS }), [])
+})
+
+test('a quota reader that never answers is spawned through ctx.subprocess and terminated after the timeout', async (t) => {
+  const dir = tempDir('quota-sub-')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fake = fakeQuotaCli(dir, { kind: 'claude', version: '2.1.322', answer: {}, mode: 'hang' })
+  const stand = nodeSubprocess()
+  unreadable(await readClaudeQuota({ subprocess: stand as unknown as SubprocessRuntime, command: fake.command, home: dir, token: 't', timeoutMs: 10_000 }), /timed out/)
+  assert.equal(stand.spawned.length, 2, 'the version probe and the exchange both go through the service')
+  assert.deepEqual(stand.spawned[0]!.argv.slice(1), ['--version'])
+  assert.equal(stand.terminated, 1)
+  await until(() => fake.readLog().some((entry) => typeof entry.pid === 'number'), 'fake to log its PID')
+  const pid = fake.readLog().find((entry) => typeof entry.pid === 'number')?.pid
+  assert.ok(typeof pid === 'number')
+  await until(() => gone(pid), 'quota process exit')
+})
+test('quota.ts imports no node:child_process', () => {
+  assert.doesNotMatch(readFileSync(new URL('../src/quota.ts', import.meta.url), 'utf8'), /node:child_process/)
 })

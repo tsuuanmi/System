@@ -1,0 +1,52 @@
+---
+id: ADR-0023
+type: decision
+status: accepted
+date: 2026-12-01
+summary: The Sandbox of a CLI Worker's Attempt is DSH's dsh-sandbox-local with a local patch adding hidden, read-only and single-file roots; the policy is an allowlist that hides the home and $DSH_HOME/system and opens only what the Attempt needs; the patch is kept with no upstream Discussion; an enforcement other than full is refused.
+related: [ADR-0016, ADR-0004]
+---
+
+# The Sandbox is DSH's dsh-sandbox-local with a local patch
+
+Amends [ADR-0016](ADR-0016-the-gate-is-enforced-by-reachability.md) decision 2 (what the layer is and what it hides
+and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 in [STATUS.md](../../STATUS.md).
+"Sandbox" is the [GLOSSARY](../../GLOSSARY.md) term.
+
+## Context
+
+- ADR-0016 put one bubblewrap layer of System's own around a CLI Runtime's process. DSH ships `dsh-sandbox-local`
+  with the same engine, a report of `full` or `partial` enforcement and a Landlock runner, but its policy has no
+  hidden roots, read-only roots or single-file binds
+  ([RES-0022](../research/RES-0022-dsh-plugins-cli-driving-and-the-scheduled-session.md),
+  Sandbox). Two implementations of the same mounts would drift.
+
+## Decision
+
+1. **The Sandbox is `ctx.sandbox`**, DSH's `dsh-sandbox-local` mounted as the bundle's `sandbox-local` row.
+   System no longer builds bubblewrap arguments; it builds a policy (`adapters/sandbox.ts`) and calls `confine`.
+2. **The policy is an allowlist.** Hide the passwd home and `$DSH_HOME/system`; open only what the Attempt needs: the
+   Attempt root and the git common dir writable, the toolchain, git's `config` and `hooks/` read-only, the links to
+   Account state as single writable files. Reading is not harmless: a Worker that can only read a secret can still
+   send it over the network, which is kept. So what is not opened is hidden, not merely made read-only.
+3. **A local patch** of `@deepseek-ai/dsh-sandbox-local` (`pnpm patch`, in `patches/`) adds the policy fields
+   `hiddenRoots`, `readOnlyRoots` and `writableFiles`, as the storage-sqlite patch is kept. It is **kept with no
+   upstream Discussion**: the Operator decided not to ask DSH for the fields; each DSH version bump re-applies it and
+   runs `packages/runtime-cli/tests/sandbox.test.ts` ([patches/README.md](../../patches/README.md)).
+4. **`partial` is refused.** A runner that cannot hide a path (Landlock, Seatbelt) reports `partial` when the new
+   fields are used; the Attempt then fails with cause `load` and the Runtime never runs, as when the Sandbox is
+   missing or fails to prepare (ADR-0016 decision 3).
+
+## Alternatives not taken
+
+- **A `runnerCommand` wrapper adding our mounts** after DSH's: the probe is skipped and enforcement is always
+  reported `full`, which claims what nobody measured.
+- **Keep our own bubblewrap layer:** a second implementation to keep equal to DSH's.
+- **Ask DSH for the fields first:** no answer is needed to proceed, and waiting leaves the gate open.
+- **Accept `partial`:** it would run a Worker with the home in reach, the case ADR-0016 exists to close.
+
+## Consequences
+
+- A DSH release can change the patched file; the patch fails to apply and the bump stops until it is re-applied.
+- Only a machine whose runner can hide paths runs CLI Workers with the option on.
+- Verifier checks use the same policy builder (Item sbx-6).
