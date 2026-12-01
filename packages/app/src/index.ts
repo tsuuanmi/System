@@ -3,24 +3,19 @@
  * after the host has started, and exits through the launcher's shutdown path.
  */
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
-import type { Storage } from '@deepseek-ai/dsh-storage'
-import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import { z } from 'zod'
 import type { Artifacts, Classification } from '@system/artifacts/contract'
 import { git } from '@system/git'
 import type { GitTreeContent, Task, WorkService } from '@system/work'
-import { GIT_TREE_KIND, TASK_KIND, dshHome, profileMigrationOfFiles, type Capabilities } from '@system/work/contract'
+import { GIT_TREE_KIND, TASK_KIND, dshHome, type Capabilities } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { buildHostProgram, type HostProcess, type Run, type WorkersView } from './cli.ts'
-import { REQUIRED_BACKEND, type HostStatus, type StorageStatus } from './doctor.ts'
-import { checkStore } from './store-check.ts'
+import type { DoctorService, HostStatus } from '@system/doctor/contract'
 import { completePendingInstallCheck } from './pending-install-check.ts'
 import { caller, errorLine, explain } from './io.ts'
 import { VERSION, codeRoot, connect } from '@system/host'
@@ -30,13 +25,6 @@ import { exitWithin, operatorSocketPath, serveHost, socketPath } from '@system/h
 export const name = 'system-app'
 export const inject = ['cmdlineArgs', 'appExit']
 
-/** A domain whose records the doctor writes, reads back and deletes, one per probe. */
-const doctorDomain = defineDomain({
-  name: 'system_doctor',
-  version: 1,
-  tables: { probe: domainTable(z.object({ at: z.string() })) },
-})
-
 /** The DSH runtime version, from the launcher's own package (process.argv[1] is its bin). */
 function dshVersion(): string {
   try {
@@ -45,34 +33,6 @@ function dshVersion(): string {
     return parsed.name === '@deepseek-ai/dsh' && parsed.version ? parsed.version : 'unknown'
   } catch {
     return 'unknown'
-  }
-}
-
-/**
- * Write a record and read it back. The key is this probe's own: every `system` command probes the one store, and a
- * shared key let another process's write land between this write and read ("read back a different record" under load).
- */
-export async function probeStorage(ctx: Pick<Context, 'get'>): Promise<StorageStatus> {
-  const hub = ctx.get('storage') as Storage | undefined
-  const domains = ctx.get('storageDomain') as DomainFacility | undefined
-  if (!hub || !domains) return { ok: false, backend: REQUIRED_BACKEND, detail: 'storage services unavailable' }
-  try {
-    hub.backend.get(REQUIRED_BACKEND)
-  } catch (error) {
-    return { ok: false, backend: REQUIRED_BACKEND, detail: `backend not registered: ${(error as Error).message}` }
-  }
-  const domain = await domains.open(doctorDomain)
-  try {
-    const at = new Date().toISOString()
-    const key = `probe-${process.pid}-${randomUUID()}`
-    await domain.table('probe').put(key, { at })
-    const read = domain.table('probe').get(key)
-    await domain.table('probe').delete(key)
-    return read?.at === at
-      ? { ok: true, backend: REQUIRED_BACKEND, detail: 'durable write and read back' }
-      : { ok: false, backend: REQUIRED_BACKEND, detail: 'read back a different record' }
-  } finally {
-    await domain.close()
   }
 }
 
@@ -136,7 +96,7 @@ async function probeHost(home: string): Promise<HostStatus> {
  * (the app stays active) and a command that needs it names it. A service is here while its row is up; `get` is the same answer as
  * `ctx.get` for the names in `OPTIONAL`.
  */
-const OPTIONAL = ['appReady', 'artifacts', 'capabilities', 'credentials', 'storage', 'storageDomain', 'work'] as const
+const OPTIONAL = ['appReady', 'artifacts', 'capabilities', 'credentials', 'doctor', 'work'] as const
 type Optional = typeof OPTIONAL[number]
 /** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
 interface Provided {
@@ -144,8 +104,7 @@ interface Provided {
   artifacts: Context['artifacts']
   capabilities: Context['capabilities']
   credentials: CredentialProvider
-  storage: Storage
-  storageDomain: DomainFacility
+  doctor: DoctorService
   work: Context['work']
 }
 interface Mounted {
@@ -257,12 +216,6 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   return status
 }
 
-/** Item rt-4: a profile that patches the old rows, or lists a web Account under the CLI row, does not start (ADR-0018 decision 5). Read from the patch files dsh read, never rewritten. */
-function profileProblem(ctx: Context): string | undefined {
-  const profile = ctx.get('profileContext')
-  return profile && profileMigrationOfFiles([profile.patchPath, join(profile.home, 'cordis.patch.yml')], profile.overlays.flat())
-}
-
 /** The row has no configuration; a config that is not an object is refused at activation. */
 export interface Config {}
 export const Config: Schema<Config> = Schema.object({})
@@ -270,16 +223,14 @@ export const Config: Schema<Config> = Schema.object({})
 export function apply(ctx: Context, _config: Config): void {
   const mounted = track(ctx)
   const host: HostProcess = {
-    hasService: (service) => ctx.get(service as never) !== undefined,
+    // Without the doctor row there is nothing to report on: `need` names it.
+    rows: () => mounted.need('doctor').doctor.rows(),
     dshVersion,
-    probeStorage: () => probeStorage(mounted),
+    probeStorage: () => mounted.need('doctor').doctor.probeStorage(),
     probeHost: () => probeHost(dshHome(ctx)),
-    checkStore: () => {
-      const { work, artifacts } = mounted.need('work', 'artifacts')
-      return checkStore({ works: work.records(), artifacts })
-    },
+    checkStore: () => mounted.need('doctor').doctor.checkStore(),
     runHost: () => runHost(ctx, mounted),
-    profileProblem: () => profileProblem(ctx),
+    profileProblem: () => mounted.get('doctor')?.profileProblem(),
   }
   let selected: Run | undefined
   const io = { out: (text: string) => { process.stdout.write(text) } }

@@ -93,6 +93,10 @@
     - id: credentials
       name: '@deepseek-ai/dsh-credentials-local'
 
+    # What `system doctor` reads: the rows of this composition (from the Loader), the storage probe, the store walk, the profile check.
+    - id: system-doctor
+      name: '@system/doctor'
+
     # The System CLI app: parses `system <command>` and exits.
     - id: system-app
       name: '@system/app'

@@ -32,3 +32,4 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [app](app/README.md) — `@system/app`, the CLI app row: the `system` commands, a thin
   client of the Host, with the `system` wrapper (`app/bin`) and the bundled Workflows
   (`app/workflows`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.

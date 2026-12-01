@@ -22,14 +22,14 @@ agent loop, model adapter, sandbox, web server or telemetry row is mounted
 | `runtime-cli` | `@system/runtime-cli` | `runtime-cli` | no | Claude Code and Codex Accounts as Workers, their own `config.accounts` (ADR-0004, ADR-0005); accounts without a CLI or credential are skipped; Brainstorm roles are account capabilities |
 | `runtime-web` | `@system/runtime-web` | — | no, **off** | the `web` Runtime and its own Accounts (`config.accounts`); enable with `disabled: false` ([runbook](../../docs/operations/accounts-and-workers.md#the-web-account)); off, there are no web Accounts and nothing of the browser is loaded |
 | `credentials` | `@deepseek-ai/dsh-credentials-local` | `credentials` | no | Worker tokens (`system credentials`, ADR-0005); may be disabled when no real Worker runs |
+| `system-doctor` | `@system/doctor` | `doctor` | yes | what `system doctor` reads: the rows of this composition from the Loader, the storage probe, the store walk (`--store`) and the profile check |
 | `system-app` | `@system/app` | — | yes | the CLI |
 
 The test-only `fakes` plugin (`@system/fakes`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).
 
 Each row is mounted because a System contract needs it; adding a row adds a
-line here, to `ROWS` in [`packages/app/src/doctor.ts`](../app/src/doctor.ts)
-when it provides a service and is on by default (`runtime-web` is off, so it is not
-there), and to `EXPECTED_ROWS` in the [smoke test](../app/smoke/smoke.test.ts).
+line here and to `EXPECTED_ROWS` in the [smoke test](../app/smoke/smoke.test.ts).
+`system doctor` reads the mounted rows from the Loader, so it needs no line.
 
 Row ids are configuration identity: `runtime-cli` and `runtime-web` replaced `agents` and `web-worker` in rt-4 (ADR-0018), and a profile that still patches the old ids is refused at start ([how to move](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web)).
 

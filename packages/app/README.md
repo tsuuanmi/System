@@ -68,8 +68,7 @@ a terminal, otherwise `agent`; `SYSTEM_CALLER=agent` lowers a terminal to `agent
   [src/client.ts](src/client.ts) — the entry `bin/system` runs for it;
   [src/mcp.ts](src/mcp.ts) — `system mcp`;
   [src/io.ts](src/io.ts) — caller, secrets, confirmation and error lines.
-- [src/doctor.ts](src/doctor.ts) — the checks, behind a `DoctorHost` seam so
-  [tests](tests/README.md) need no host.
+- `system doctor`'s checks are the [`@system/doctor`](../doctor/README.md) row's; `src/index.ts` reads its `doctor` service.
 
 The operator ID is `SYSTEM_OPERATOR_ID`, or the OS user name when unset.
 

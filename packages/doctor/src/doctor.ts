@@ -1,38 +1,23 @@
 /**
- * `system doctor`: which rows of the System composition are mounted, and
+ * `system doctor`: which rows of the effective composition (read from the Loader) are mounted, and
  * whether durable storage answers. Required rows missing make the report fail
  * closed; an optional row may be disabled by config without failing it.
  */
 
-/** A row of the System bundle, the service it provides, and whether System needs it. */
-interface RowProbe {
+/** A row of the effective composition, as the Loader holds it. */
+export interface RowStatus {
   id: string
-  service: string
+  /** The package the row mounts. */
+  name: string
+  mounted: boolean
   required: boolean
-  purpose: string
 }
 
-/** The rows of packages/bundle/cordis.patch.yml that provide services. */
-export const ROWS: readonly RowProbe[] = [
-  { id: 'storage', service: 'storage', required: true, purpose: 'storage hub' },
-  { id: 'storage-sqlite', service: 'storage.backend.sqlite', required: true, purpose: 'SQLite backend' },
-  { id: 'storage-domain', service: 'storageDomain', required: true, purpose: 'Work and Artifact records' },
-  { id: 'attachment-local', service: 'attachments', required: true, purpose: 'Artifact bytes' },
-  { id: 'artifacts', service: 'artifacts', required: true, purpose: 'immutable Artifacts' },
-  { id: 'work', service: 'work', required: true, purpose: 'Work records and the controller' },
-  { id: 'subprocess', service: 'subprocess', required: true, purpose: 'Worker and verifier processes' },
-  { id: 'verifiers', service: 'verifiers', required: false, purpose: 'code checks and citation checks' },
-  { id: 'effects', service: 'effects', required: false, purpose: 'push and draft pull requests' },
-  { id: 'runtime-cli', service: 'agents', required: false, purpose: 'agent CLI accounts as Workers' },
-  { id: 'credentials', service: 'credentials', required: false, purpose: 'model and GitHub key references' },
-]
+/** The rows System cannot run without; the doctor fails closed when one is not mounted. Any other row, listed or added by a profile patch, is optional. */
+export const REQUIRED_ROWS: readonly string[] = ['storage', 'storage-sqlite', 'storage-domain', 'attachment-local', 'artifacts', 'work', 'subprocess']
 
 /** The storage backend Work records must use (ADR-0004 decision 9). */
 export const REQUIRED_BACKEND = 'sqlite'
-
-interface RowStatus extends RowProbe {
-  mounted: boolean
-}
 
 export interface StorageStatus {
   ok: boolean
@@ -46,7 +31,7 @@ export interface HostStatus {
   detail: string
 }
 
-interface DoctorReport {
+export interface DoctorReport {
   ok: boolean
   versions: { node: string; dsh: string }
   rows: RowStatus[]
@@ -57,19 +42,20 @@ interface DoctorReport {
 
 /** What the doctor reads from the running host; a seam so tests need no host. */
 export interface DoctorHost {
-  hasService(name: string): boolean
+  /** Every row of the effective composition, in order. */
+  rows(): RowStatus[]
   dshVersion(): string
   probeStorage(): Promise<StorageStatus>
   probeHost(): Promise<HostStatus>
 }
 
 export async function runDoctor(host: DoctorHost): Promise<DoctorReport> {
-  const rows = ROWS.map((row) => ({ ...row, mounted: host.hasService(row.service) }))
+  const rows = host.rows()
   const problems: string[] = []
   for (const row of rows) {
-    if (row.required && !row.mounted) problems.push(`required row ${row.id} (${row.purpose}) is not mounted: service ${row.service} is unavailable`)
+    if (row.required && !row.mounted) problems.push(`required row ${row.id} (${row.name}) is not mounted`)
   }
-  const storageMounted = rows.every((row) => !row.service.startsWith('storage') || row.mounted)
+  const storageMounted = REQUIRED_ROWS.filter((id) => id.startsWith('storage')).every((id) => rows.some((row) => row.id === id && row.mounted))
   const storage = storageMounted
     ? await host.probeStorage()
     : { ok: false, backend: REQUIRED_BACKEND, detail: 'not probed: storage rows are not mounted' }
@@ -88,7 +74,7 @@ export function formatReport(report: DoctorReport): string {
   const lines = [`system doctor: ${report.ok ? 'ok' : 'FAILED'}`, `  node ${report.versions.node}, dsh ${report.versions.dsh}`]
   for (const row of report.rows) {
     const state = row.mounted ? 'mounted' : row.required ? 'MISSING' : 'disabled'
-    lines.push(`  ${row.id.padEnd(17)} ${state.padEnd(8)} ${row.required ? 'required' : 'optional'}  ${row.purpose}`)
+    lines.push(`  ${row.id.padEnd(17)} ${state.padEnd(8)} ${row.required ? 'required' : 'optional'}  ${row.name}`)
   }
   lines.push(`  storage probe     ${report.storage.ok ? 'ok' : 'failed'}  backend ${report.storage.backend}: ${report.storage.detail}`)
   lines.push(`  host              ${report.host.answering ? 'answering' : 'not answering'}: ${report.host.detail}`)

@@ -24,6 +24,7 @@
     "@deepseek-ai/dsh-subprocess-local": "0.2.2-rc.5",
     "@system/runtime-cli": "workspace:*",
     "@system/app": "workspace:*",
+    "@system/doctor": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/fakes": "workspace:*",
