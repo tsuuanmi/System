@@ -1,7 +1,8 @@
 /** The Antigravity Runtime (`agy`): how its CLI is invoked, staged, read and measured (Item ag-2, RES-0015). */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { AttemptSummary, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
@@ -128,12 +129,10 @@ function summarize(output: string): AttemptSummary {
 }
 
 /** Write the permission rules into the Account's home: same bytes every time, renamed into place so attempts sharing the home never see half a file. */
-function writeSettings(home: string): void {
+async function writeSettings(home: string): Promise<void> {
   const dir = join(home, ...CONFIG)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const staged = join(dir, `.settings.json.${process.pid}.${Math.random().toString(16).slice(2)}`)
-  writeFileSync(staged, SETTINGS)
-  renameSync(staged, join(dir, 'settings.json'))
+  await writeFileAtomic(join(dir, 'settings.json'), SETTINGS, { mode: 0o600 })
 }
 
 export const antigravity: CliAdapter = {
@@ -143,8 +142,8 @@ export const antigravity: CliAdapter = {
     const home = account.agyHome
     if (!home) return { failed: `${account.ref}: no agyHome (the Account home holding .gemini/antigravity-cli)` }
     return {
-      stage(dir) {
-        writeSettings(home)
+      async stage(dir) {
+        await writeSettings(home)
         // Run with the attempt's throwaway HOME so caches, stores and agy's working files (`brain/`) do not accumulate in agyHome. `.gemini/antigravity-cli`
         // is a real directory of the attempt; only the login token is linked to the Account's file (a link to the whole
         // `.gemini` made `brain/` resolve into agyHome, where agy's own permission check refuses it).

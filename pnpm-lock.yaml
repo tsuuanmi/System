@@ -391,12 +391,18 @@ importers:
 
   packages/host:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@system/work':
         specifier: workspace:*
         version: link:../work
 
   packages/runtime-cli:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-credentials':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
@@ -428,6 +434,9 @@ importers:
 
   packages/runtime-web:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-subprocess':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-http-proxy@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
