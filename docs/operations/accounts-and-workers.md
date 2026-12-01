@@ -81,6 +81,13 @@ waits when no other Account is left, until a later read succeeds. A quota that i
 merely unknown (no window, a web Account) does not make an Account unavailable.
 A step that fails with such a text is an Outside failure with cause `signed-out`.
 
+The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
+"some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting
+of the `work` row's config in the profile) a ready Worker step waits as for a free
+slot, and the `waiting` event records the reason `cpu pressure <n>%` (shown in the
+Item's line of `system status`). Running attempts go on. Where the kernel has no such
+file the limit is off, and `system doctor` says `cpu pressure: not available`.
+
 `system workers` also prints a `quota:` line under each account; see the
 [agents README](../../packages/runtime-cli/README.md#quota).
 

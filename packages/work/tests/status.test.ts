@@ -616,6 +616,13 @@ test('a Work waiting on quota shows the wait and its reset from the record alone
   assert.match(line(waiting('2026-11-10T05:00:00.000Z'))!, /doing: .* step task since .*; quota wait until 2026-11-10T05:00:00\.000Z$/)
   assert.match(line(waiting())!, /; quota wait, reset unknown$/)
   assert.doesNotMatch(line(waiting())!, /idle/, 'a quota wait is a wait')
+  const cpu = () => {
+    const record = controller.get(work.id)!
+    const events = [...record.events, { type: 'waiting', seq: 1, at: '2026-11-10T00:00:05.000Z', stepId: 'task', cause: 'cpu', reason: 'cpu pressure 45%' } as WorkEvent]
+    return [{ ...record, events, state: fold(Object.keys(record.state.steps), events) }]
+  }
+  assert.match(line(cpu())!, /; cpu pressure 45%$/)
+  assert.doesNotMatch(line(cpu())!, /idle/, 'a wait on CPU pressure is a wait')
 })
 
 test('idle: a claimed Item with no Work, or a Work that neither runs nor waits, says idle since; a running, waiting or held Work does not', async () => {

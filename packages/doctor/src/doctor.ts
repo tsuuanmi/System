@@ -37,6 +37,8 @@ export interface DoctorReport {
   rows: RowStatus[]
   storage: StorageStatus
   host: HostStatus
+  /** psi-1: the line about CPU pressure (reported, never a failure). */
+  cpuPressure: string
   problems: string[]
 }
 
@@ -47,6 +49,8 @@ export interface DoctorHost {
   dshVersion(): string
   probeStorage(): Promise<StorageStatus>
   probeHost(): Promise<HostStatus>
+  /** The line `cpu pressure: <n>%` or `cpu pressure: not available`; absent where the host cannot say. */
+  cpuPressure?(): string
 }
 
 export async function runDoctor(host: DoctorHost): Promise<DoctorReport> {
@@ -66,6 +70,7 @@ export async function runDoctor(host: DoctorHost): Promise<DoctorReport> {
     rows,
     storage,
     host: await host.probeHost(),
+    cpuPressure: host.cpuPressure?.() ?? 'cpu pressure: not available',
     problems,
   }
 }
@@ -78,6 +83,7 @@ export function formatReport(report: DoctorReport): string {
   }
   lines.push(`  storage probe     ${report.storage.ok ? 'ok' : 'failed'}  backend ${report.storage.backend}: ${report.storage.detail}`)
   lines.push(`  host              ${report.host.answering ? 'answering' : 'not answering'}: ${report.host.detail}`)
+  lines.push(`  ${report.cpuPressure}`)
   for (const problem of report.problems) lines.push(`  problem: ${problem}`)
   return `${lines.join('\n')}\n`
 }

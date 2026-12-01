@@ -167,7 +167,8 @@ any can take it; ties by attempts that UTC day; rules in the
 [agents README](../../packages/runtime-cli/README.md#routing-by-headroom)); a full
 Account is passed over (its candidate reason is `capable; no free slot`). The
 step waits when every capable Account is full, or over the quota ceiling
-(`waiting: quota`, no attempt spent), and each candidate's reason records the
+(`waiting: quota`, no attempt spent), or while CPU pressure is over
+`admission.maxCpuPressure` (`waiting: cpu`; running attempts go on), and each candidate's reason records the
 reading used. `dispatched` then
 carries `waitedMs`, the time the step waited (for an Account slot or a check
 slot), and `observed` carries `limited` when the attempt failed because its Account

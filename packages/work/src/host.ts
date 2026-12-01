@@ -17,6 +17,7 @@ import { WorkError } from './errors.ts'
 import { ItemGate, type ClaimTable, type GateOptions } from './gate.ts'
 import { acquireHostLock, type HostLock } from './host-lock.ts'
 import { commitLane, type Lane } from './lane.ts'
+import { readCpuPressure, type PressureReader } from './pressure.ts'
 import type { Capabilities } from './registry.ts'
 import { Slots, type LostAttempt } from './slots.ts'
 import { TERMINAL, type Caller, type Claim, type WorkRecord } from './record.ts'
@@ -35,6 +36,9 @@ export interface HostOptions {
   capabilities: Capabilities
   /** How long a running attempt may be quiet before it is reported stalled; default `DEFAULT_STALL_MINUTES`. */
   stallMinutes?: number
+  /** psi-1: reads CPU pressure (default: `/proc/pressure/cpu`) and the percent above which no new attempt opens (default `DEFAULT_MAX_CPU_PRESSURE`). */
+  cpuPressure?: PressureReader
+  maxCpuPressure?: number
 }
 
 /** An option every command takes: with it, a repeat is answered, not done again. */
@@ -83,7 +87,7 @@ export class Host {
     })
     this.slots = new Slots(options.capabilities)
     options.capabilities.slots = this.slots
-    this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes)
+    this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes, undefined, { read: options.cpuPressure ?? readCpuPressure, ...(options.maxCpuPressure !== undefined ? { max: options.maxCpuPressure } : {}) })
     const c = this.controller
     this.gate = new ItemGate({ records: () => c.list(), claims: options.claims, readStatus: options.readStatus, commitOf: options.specs.commitOf?.bind(options.specs), releaseHolds: options.releaseHolds })
     this.view = { get: c.get.bind(c), list: c.list.bind(c), live: c.live.bind(c), replay: c.replay.bind(c), onChange: c.onChange.bind(c), drain: c.drain.bind(c), held: c.held.bind(c), claims: () => this.gate.claims() }

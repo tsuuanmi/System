@@ -278,6 +278,8 @@ export interface Route<P> {
   full?: boolean
   /** Every capable Account with a free slot is over its quota ceiling: the step waits (until `resetsAt`, if known) without failing. */
   quotaWait?: { resetsAt?: string }
+  /** Item psi-1: the Host is under CPU pressure (percent): no Account is asked, the step waits without failing. */
+  cpuWait?: { percent: number }
 }
 
 const add = <P>(list: P[], port: P): (() => void) => {

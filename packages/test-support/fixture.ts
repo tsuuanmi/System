@@ -69,8 +69,8 @@ export interface Fixture {
   verdicts: Verdict['verdict'][]
   /** A Workflow file of workflows/ by name, as the CLI sends the files a Workflow uses. */
   files(name: string): string
-  /** Start a Host over this fixture's table, Artifacts and Workers, locked to `home`; `stallMinutes` as the Host takes it. */
-  startHost(home: string, options?: { stallMinutes?: number; readStatus?: HostOptions['readStatus'] }): Promise<Host>
+  /** Start a Host over this fixture's table, Artifacts and Workers, locked to `home`; `stallMinutes` as the Host takes it; the machine's own CPU pressure is not read unless `cpuPressure` is given (a loaded machine must not hold the tests). */
+  startHost(home: string, options?: { stallMinutes?: number; readStatus?: HostOptions['readStatus']; cpuPressure?: HostOptions['cpuPressure']; maxCpuPressure?: number }): Promise<Host>
 }
 
 /** The two Accounts of the fake Workers: Brainstorm's proposals use different ones, as the bundle's do. */
@@ -204,7 +204,7 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
     admit(file) {
       return controller.admit(this.admission(file))
     },
-    startHost: (home, more) => Host.start({ home, table, specs: specStore, capabilities, ...more }),
+    startHost: (home, more) => Host.start({ home, table, specs: specStore, capabilities, cpuPressure: () => undefined, ...more }),
   }
 }
 

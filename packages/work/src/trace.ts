@@ -113,8 +113,9 @@ export type TraceEntry =
       kind: 'waiting'
       stepId: string
       at: string
-      cause: 'quota'
+      cause: 'quota' | 'cpu'
       resetsAt?: string
+      reason?: string
     }
   | {
       kind: 'terminal'
@@ -441,7 +442,7 @@ export async function traceWork(record: WorkRecord, store: TraceStore): Promise<
     } else if (event.type === 'skipped') {
       timeline.push({ kind: 'skipped', stepId: event.stepId, at: event.at, reason: event.reason })
     } else if (event.type === 'waiting') {
-      timeline.push({ kind: 'waiting', stepId: event.stepId, at: event.at, cause: event.cause, ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}) })
+      timeline.push({ kind: 'waiting', stepId: event.stepId, at: event.at, cause: event.cause, ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}), ...(event.reason ? { reason: event.reason } : {}) })
     } else if (event.type === 'terminal') {
       outcome = {
         kind: 'terminal',
