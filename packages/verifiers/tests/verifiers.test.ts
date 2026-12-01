@@ -918,6 +918,31 @@ test('a release is checked as a change from the running one: the web check runs 
   assert.match(await reason(docs), /run: always [\d.]+ s, web [\d.]+ s$/, 'no parent: the whole commit')
 })
 
+test('a release is checked against the running one: SYSTEM_CHECK_BASE is the parent, so unit-affected sees the release diff (2026-11-30: it saw none)', async () => {
+  const artifacts = store()
+  const repository = repo('checks:\n  - name: base\n    run: echo "base=$SYSTEM_CHECK_BASE"\n')
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env, encoding: 'utf8' }).trim()
+  const running = git('rev-parse', 'HEAD')
+  writeFileSync(join(repository, 'a.ts'), 'a\n')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'a')
+  const release = git('rev-parse', 'HEAD')
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const baseSeen = async (parent?: string) => {
+    const tree = { ...(await snapshot(repository, release)), ...(parent ? { parent } : {}) }
+    const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
+    const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+    const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria })
+    assert.equal(result.verdict, 'pass', result.reason)
+    const read = artifacts.get(result.evidence[0]!)
+    return /base=(\S*)/.exec(read.state === 'stored' ? (read.envelope.content as { stdoutTail: string }).stdoutTail : '')?.[1]
+  }
+  assert.equal(await baseSeen(running), running, 'a release: the running one')
+  assert.equal(await baseSeen(), release, 'no parent: the commit the checks were pinned from, as before')
+})
+
 /** Runs a one-check repository with `checkEnv`; returns the verdict and the check-run content. */
 async function withCheckEnv(run: string, checkEnv: Record<string, string>) {
   const artifacts = store()
