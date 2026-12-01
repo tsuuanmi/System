@@ -185,8 +185,11 @@ async function verifyChange(yaml: string, files: Record<string, string>, subject
   return { result, runs, commits: runs.map((run) => run.commit), base: tree.commit, repository }
 }
 
-/** One shared counter in the verifier's throwaway HOME: fail the first N runs, then pass. */
-const failFirst = (count: number) => `n=$(cat "$HOME/n" 2>/dev/null || echo 0); echo $((n+1)) > "$HOME/n"; [ "$n" -ge ${count} ]`
+/** One shared counter outside the verifier's HOMEs (the base has a HOME of its own, vf-1): fail the first N runs, then pass. */
+const failFirst = (count: number) => {
+  const counter = join(mkdtempSync(join(root, 'counter-')), 'n')
+  return `n=$(cat "${counter}" 2>/dev/null || echo 0); echo $((n+1)) > "${counter}"; [ "$n" -ge ${count} ]`
+}
 const flakyChecks = (count: number) => `checks:
   - name: transient
     run: '${failFirst(count)}'
@@ -686,6 +689,14 @@ test('a failing verdict says per check whether the base fails it too or the chan
   assert.equal(result.verdict, 'fail', result.reason)
   assert.match(result.reason, /\(broken: the base fails it too; value: the change broke it, the base passes\)$/)
   assert.deepEqual(parseCheckFailure(result.reason), { check: 'broken' })
+})
+
+test('a change whose own helper breaks a check is failed, not held, though the base passes it (vf-1)', async () => {
+  // The change adds helper.flag, which makes the check leave state in HOME and fail; the base passes unless that state is there, so a base run sharing the change's HOME would look broken too.
+  const run = `if [ -f helper.flag ]; then touch "$HOME/left-behind"; exit 1; fi; test ! -e "$HOME/left-behind"`
+  const { result } = await verifyChange(`checks:\n  - name: smoke\n    run: '${run}'\n`, { 'helper.flag': 'x\n' })
+  assert.equal(result.verdict, 'fail', result.reason)
+  assert.match(result.reason, /smoke: the change broke it, the base passes/)
 })
 
 test('a check that is not a test run skips install noise in its reason line (reopen-1)', () => {

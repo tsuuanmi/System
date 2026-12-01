@@ -399,16 +399,16 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           if (run.exitCode !== 0 || run.timedOut || run.leftovers?.length) failedBefore.add(run.name)
         }
         /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
-        const runCheck = async (check: Checks['checks'][number], cwd: string, commit: string): Promise<{ id: string; failed?: string; ms: number }> => {
+        const runCheck = async (check: Checks['checks'][number], cwd: string, commit: string, home = scratch): Promise<{ id: string; failed?: string; ms: number }> => {
           const started = now()
           const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
-          const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: scratch, CI: '1' }
+          const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
           const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
-          const leftovers = stopLeftovers(scratch)
+          const leftovers = stopLeftovers(home)
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const run = {
             name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
@@ -493,12 +493,15 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           }
         }
         // A check the change fails is run again on the base (PROP-0007 / df-25): when the base fails it too, the change is not to blame.
-        // The base shares the change's HOME (one scratch), so a check that keeps state there could differ from a clean run; accepted.
+        // The base runs with a HOME of its own, empty, so state the change's checks left in theirs (vf-1) cannot make the base fail.
         // The base is the commit the checks were pinned from, not `from`: a further attempt on a failed change has that change as its parent, and it fails the check too.
         const base = checks.source.commit
         /** Which of `names` fail on the base, running the chosen checks up to the last of them (the ones before are its prerequisites, such as install and build, and evidence too); undefined when the base cannot be checked out. */
         const failingOnBase = async (names: string[]): Promise<Set<string> | undefined> => {
           const baseTree = join(scratch, 'base')
+          const baseHome = join(scratch, 'base-home')
+          rmSync(baseHome, { recursive: true, force: true })
+          mkdirSync(baseHome)
           try {
             await addWorktree(tree.repository, baseTree, base)
           } catch {
@@ -508,7 +511,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             const last = Math.max(...names.map((name) => chosen.findIndex((c) => c.name === name)))
             const baseFailed = new Set<string>()
             for (const check of chosen.slice(0, last + 1)) {
-              const result = await runCheck(check, baseTree, base)
+              const result = await runCheck(check, baseTree, base, baseHome)
               evidence.push(result.id)
               if (result.failed) baseFailed.add(check.name)
             }
