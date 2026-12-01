@@ -69,18 +69,9 @@ test('plan-items.yaml compiles to one read-only Worker step writing items', () =
   assert.match(step.instructions ?? '', /Done when/)
 })
 
-test('experiments/review-replay.yaml is one read-only frontier step that reads REVIEW.md and lists findings with severity, with no verify, accept or effect', () => {
-  const file = readFileSync(join(repo, 'packages', 'app', 'workflows', 'experiments', 'review-replay.yaml'), 'utf8')
-  const spec = resolve(parseWorkflow(file), { ...available, workers: new Set([...available.workers, 'tier.frontier']) })
-  assert.equal(spec.workflow.id, 'review-replay')
-  assert.deepEqual(spec.steps.map((s) => s.id), ['review'])
-  const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[]; instructions?: string }
-  assert.deepEqual(step.capabilities, ['repo.read', 'tier.frontier'])
-  assert.deepEqual(step.inputs, { task: '$work.input' })
-  assert.deepEqual(step.outputs, ['findings'])
-  assert.match(step.instructions ?? '', /REVIEW\.md/)
-  assert.match(step.instructions ?? '', /severity/i)
-  assert.match(step.instructions ?? '', /Do not change any file/)
+test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
+  const dir = join(repo, 'packages', 'app', 'workflows')
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'code-checks.yaml', 'develop.yaml', 'hygiene.yaml', 'integrate.yaml', 'plan-items.yaml', 'research-source.yaml', 'research.yaml'])
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {

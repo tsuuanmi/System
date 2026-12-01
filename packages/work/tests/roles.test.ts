@@ -46,7 +46,7 @@ test('repo.write stays on the steps that write the checkout', () => {
 test('no shipped Workflow outputs a checkout without repo.write', () => {
   const available = {
     ...everything,
-    workers: new Set([...everything.workers, 'review.second-opinion', 'brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']),
+    workers: new Set([...everything.workers, 'brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']),
   }
   for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((name) => name.endsWith('.yaml'))) {
     const spec = resolve(parseWorkflow(fixture(file)), available, fixture)
@@ -106,7 +106,7 @@ test('research-source.yaml routes only to an Account with repo.read', () => {
 
 test('no shipped Workflow names a retired capability', () => {
   const retired = /\b(code-write|code\.develop|code\.tests|code\.docs|web-search|research\.web)\b|\[research[,\]]/
-  const dirs = ['packages/app/workflows', 'packages/app/workflows/experiments']
+  const dirs = ['packages/app/workflows']
   for (const dir of dirs) {
     for (const name of readdirSync(join(repo, dir)).filter((n) => n.endsWith('.yaml'))) {
       const lines = readFileSync(join(repo, dir, name), 'utf8').split('\n').filter((l) => /^\s*capabilities:|^\s*prefer:/.test(l))
