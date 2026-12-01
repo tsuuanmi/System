@@ -100,7 +100,7 @@ checks:
     # tools/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
     run: node --test --test-timeout=850000 tools/tests/upgrade-rehearsal.test.ts
     timeoutSeconds: 900
-    paths: [bin, workflows, packages/workflows/**, packages/host/**, packages/cli/**, packages/schedule/**, packages/mcp-server/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
+    paths: [bin, workflows, packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
@@ -109,7 +109,7 @@ checks:
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
     run: node --test --test-timeout=840000 packages/app/smoke/install-guide.test.ts
     timeoutSeconds: 900
-    paths: [bin, packages/app/bin/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
+    paths: [bin, packages/app/bin/**, packages/install/bin/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb
