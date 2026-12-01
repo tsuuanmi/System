@@ -125,3 +125,13 @@ test("this repository's own .system/checks.yaml lists the five afterInstall chec
     assert.ok(fetch < run.indexOf('system '), `${name} fetches dev before running system`)
   }
 })
+
+test('a long check output is tailed without cutting a surrogate pair', async () => {
+  const run = `node -e "process.stdout.write(String.fromCodePoint(0x1f600).repeat(8193) + 'a')"`
+  const { artifacts, verifier, task, treeId } = await release(`${BASE}afterInstall:\n  - name: emoji\n    run: ${JSON.stringify(run)}\n`)
+  const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
+  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-s`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+  const read = artifacts.get(result.evidence[0]!)
+  const tail = read.state === 'stored' ? (read.envelope.content as { stdoutTail: string }).stdoutTail : ''
+  assert.ok(tail.length > 0 && tail.isWellFormed(), 'the tail holds no lone surrogate')
+})

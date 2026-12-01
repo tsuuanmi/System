@@ -17,12 +17,10 @@ import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { TASK_KIND, type VerifierPort } from '@system/work/contract'
-import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, parseChecksFile, type Checks } from './checks.ts'
+import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, parseChecksFile, type Checks } from './checks.ts'
 import { firstFailure, interrupted } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
-const TAIL = 16 * 1024
-const tail = (text: string) => (text.length > TAIL ? text.slice(-TAIL) : text)
 
 /** The directory of `system` in the install's `current` release (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): `packages/app/bin`, else the root `bin` of an older release (lay-3). */
 const installedBin = (): string => {
@@ -96,7 +94,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
           const timedOut = backstop.aborted || outcome.exitCode === 124
           const run = {
             name: check.name, run: check.run, commit: tree.commit, exitCode: outcome.exitCode, signal: outcome.signal, timedOut,
-            durationMs: Math.max(0, Math.round(now() - started)), stdoutTail: tail(spawned.stdout()), stderrTail: tail(spawned.stderr()),
+            durationMs: Math.max(0, Math.round(now() - started)), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()),
           }
           evidence.push((await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id)
           if (timedOut) {

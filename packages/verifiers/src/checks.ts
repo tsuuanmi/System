@@ -14,6 +14,7 @@
  * verdict follows it (`pass`); if the base now passes and the change still fails, the change's failure counts (`fail`); `error` when the checks could not be run at all.
  */
 import { createHash } from 'node:crypto'
+import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -205,7 +206,12 @@ function parseTests(text: string): { file: string; name: string }[] {
   return tests
 }
 
-const tail = (text: string) => (text.length > TAIL ? text.slice(-TAIL) : text)
+/** The last TAIL bytes of a check's output, cut on a character boundary (never inside a surrogate pair). */
+export const outputTail = (text: string) => {
+  const retainer = new TextRetainer({ kind: 'tail', maxBytes: TAIL })
+  retainer.push(text)
+  return retainer.finish().text
+}
 
 function contentOf<T>(artifacts: Artifacts, id: string, kind: string): T {
   const read = artifacts.get(id)
@@ -382,7 +388,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           const run = {
             name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
             timedOut: backstop.aborted || outcome.exitCode === 124, durationMs: Math.max(0, Math.round(now() - started)),
-            ...(key ? { key } : {}), stdoutTail: tail(spawned.stdout()), stderrTail: tail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
+            ...(key ? { key } : {}), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
             ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
           }
           const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
