@@ -310,7 +310,7 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
   const hand = merged(record('u10', 'succeeded', [admitted(T('20'), 'u-10'), terminal(T('20', '00:10:00'), 'succeeded')]))
   const r = rangeReport([cancelled, forced, pinned, land, hand], { since: '2026-11-20', handMerges: [{ item: 'u-10', commit: 'abc', at: T('20', '05:00:00') }] })
   assert.equal(r.unassistedRate.rate, 0)
-  assert.deepEqual(r.unassistedRate.assisted.map((a) => [a.item, a.acts]), [['u-6', ['cancelled']], ['u-7', ['forced']], ['u-8', ['worker claude/a']], ['u-9', ['land']], ['u-10', ['merge abc by hand']]])
+  assert.deepEqual(r.unassistedRate.assisted.map((a) => [a.item, a.acts]), [['u-6', ['cancelled']], ['u-7', ['forced']], ['u-8', ['worker claude/a']], ['u-9', ['land']], ['u-10', ['hand-merge']]])
 })
 
 test('unassistedRate is unknown with no Item that ended', () => {

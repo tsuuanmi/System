@@ -40,6 +40,7 @@ export { itemLines, itemOf, readyCount, workStatus, mergeCommitOf, whoHas } from
 export { rangeReport } from './measures.ts'
 export { releasesBy, releaseViolationPaths } from './releases.ts'
 export { lateChecks } from './late-checks.ts'
+export { handMerges } from './hand-merges.ts'
 export { activeCoreLines } from './core-lines.ts'
 export { roomOf } from './headroom.ts'
 export { z } from 'zod'
