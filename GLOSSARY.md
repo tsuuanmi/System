@@ -181,7 +181,8 @@ _Avoid_: pause, block (a Blocked Item awaits other Items), wait (a Quota wait ne
 
 **Sub-workflow**:
 A Workflow used as one step of another Workflow; its steps are joined into
-the using Workflow's spec when the Work is admitted.
+the using Workflow's spec when the Work is admitted. The using step may pass
+scalar parameters (`with:`) that the Sub-workflow reads as `$with.<name>`.
 _Avoid_: child Work, nested run, subroutine
 
 **Land**:
@@ -266,16 +267,6 @@ not confirm it against the world (a page that changed or refused the fetch,
 or a check that the base fails too, after one re-run on the change and the base, so the change cannot be to blame; or a check that fails twice on the same change after `implement` changed nothing).
 Only a check of the Artifact's own form may fail it.
 _Avoid_: score, review, result
-
-**Classifier**:
-Answers one closed question about an Artifact; not a Verifier and never a
-ground for acceptance.
-_Avoid_: judge, decision
-
-**Classification**:
-A Classifier's recorded answer: label, label distribution, confidence, model and
-question version.
-_Avoid_: verdict, decision
 
 **Triage** (specified, not built; [ADR-0013](docs/decisions/ADR-0013-models-decide-what-to-try.md)):
 Writes a diagnosis of a failed step, as an Artifact, for the step that is

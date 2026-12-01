@@ -401,7 +401,7 @@ test('a lost check (verifier) attempt confirmed gone at start is not dispatched 
   const f = fixture({ checks: 1 })
   const home = newHome()
   const first = await f.startHost(home)
-  const { id } = await first.submit(f.admission('code-checks.yaml'))
+  const { id } = await first.submit(f.admission('checks.yaml'))
   f.hold('checks')
   const running = first.run(id)
   await f.arrived('checks')
@@ -431,7 +431,7 @@ for (const other of ['unconfirmed Worker', 'settled verifier'] as const) {
     const home = newHome()
     const first = await f.startHost(home)
     const admission = f.admission('brainstorm.yaml')
-    admission.spec.steps = [admission.spec.steps[0]!, other === 'unconfirmed Worker' ? admission.spec.steps[1]! : f.admission('code-checks.yaml').spec.steps[0]!]
+    admission.spec.steps = [admission.spec.steps[0]!, other === 'unconfirmed Worker' ? admission.spec.steps[1]! : f.admission('checks.yaml').spec.steps[0]!]
     const otherStep = other === 'unconfirmed Worker' ? 'idea-b' : 'checks'
     const { id } = await first.submit(admission)
     f.hold('idea-a')
@@ -568,7 +568,7 @@ test('a settled Worker attempt with an effect found absent at start is not dispa
   const home = newHome()
   const first = await f.startHost(home)
   const admission = f.admission('develop.yaml')
-  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['checks.checks'] })
+  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['ship.checks'] })
   const { id } = await first.submit(admission)
   f.hold('idea-b')
   const running = first.run(id)

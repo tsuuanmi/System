@@ -13,7 +13,7 @@ const home = cli.home
 const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
 
 /** The rows the profile must mount, in order: nothing from dsh-base. */
-const EXPECTED_ROWS = ['storage', 'storage-sqlite', 'storage-domain', 'attachment-local', 'artifacts', 'work', 'subprocess', 'verifiers', 'effects', 'runtime-cli', 'runtime-web', 'classifier', 'credentials', 'system-app']
+const EXPECTED_ROWS = ['storage', 'storage-sqlite', 'storage-domain', 'attachment-local', 'artifacts', 'work', 'subprocess', 'verifiers', 'effects', 'runtime-cli', 'runtime-web', 'credentials', 'system-doctor', 'system-host', 'system-app']
 
 const system = (...args: string[]) => cli.run(args)
 
@@ -48,7 +48,7 @@ test('the profile boots and doctor reports every row and durable storage', () =>
   const { status, report } = doctor()
   assert.equal(status, 0)
   assert.equal(report.ok, true)
-  assert.ok(report.rows.every((row) => row.mounted))
+  assert.deepEqual(report.rows.filter((row) => !row.mounted).map((row) => row.id), ['runtime-web'], 'only the row that is off by default is not mounted')
 })
 
 test('the effective composition is exactly the System bundle', () => {
@@ -92,7 +92,7 @@ test('init is repeatable and keeps the operator patch', () => {
 })
 
 test('the shipped patch has no fakes row', () => {
-  assert.doesNotMatch(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), /id: fakes|@system\/fakes/)
+  assert.doesNotMatch(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), /id: fakes|@system\/fake-workers/)
   assert.doesNotMatch(system('--dump-config').stdout, /id: fakes/)
 })
 

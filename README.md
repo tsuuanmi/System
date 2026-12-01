@@ -76,7 +76,7 @@ bin/system work show <work>          # events, verdicts, the published branch an
 ```
 
 `workflows/develop.yaml` is the default for a change to a repository; the
-others are in [workflows](packages/app/workflows/).
+others are in [workflows](packages/workflows/).
 
 **System develops System:** [`.system/checks.yaml`](.system/checks.yaml) is
 this repository's own required checks.

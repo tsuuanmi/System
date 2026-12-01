@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [tools/install.sh, packages/app/bin/system, packages/app/bin/service.mjs, packages/host/src/process.ts]
+covers: [tools/install.sh, packages/app/bin/system, packages/install/bin/service.mjs, packages/host/src/process.ts]
 ---
 
 # Install and update
@@ -38,7 +38,7 @@ place), apart from any checkout you develop in:
   source/                        the clone of the origin that releases are built from
   releases/<commit>/             one built install per commit of main; never edit one
   bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs
-                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs
+                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`, else `packages/app/workflows/<name>`, else `workflows/<name>`)
   current -> releases/<commit>   the code the Host runs
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
 ```
@@ -47,6 +47,9 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update` installs the newest commit of `main` ([Upgrading](releases.md#upgrading));
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
 `system init --help` and `system update --help` (or `-h`) print usage and run nothing.
+`packages/app/bin/system` stays the entry of every release; the commands that need no DSH
+run in `packages/cli/lib/client.js`, which it loads from the release; `system mcp` runs from `packages/mcp-server`
+and `system items` from `packages/schedule`.
 `system init`, run from the install, links the profile to `current` and writes
 the launcher `~/.system/bin/system` and the user unit (which runs the launcher; a checkout
 that is not an install keeps its own `packages/app/bin/system`); it never enables
@@ -109,6 +112,9 @@ effect waits for `system work run` or `retry` (verifying again, a verify step's 
 Operator's at a terminal: `system work retry <work> --step <step>`). (A
 Host that stopped itself for new code waits for its attempts first; see
 [Upgrading](releases.md#upgrading).)
+
+The Host serves the operations of the rows mounted in its profile: with the
+`credentials` row disabled, `credentials.*` answers as an unknown method.
 
 ## Another home
 

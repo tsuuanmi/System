@@ -45,7 +45,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
       copyRelease(join(base, 'releases', sha))
     }
     // A different code version for the new release; each release is its own copy.
-    const file = join(base, 'releases', c2, 'packages', 'app', 'lib', 'client.js')
+    const file = join(base, 'releases', c2, 'packages', 'cli', 'lib', 'client.js')
     const original = readFileSync(file, 'utf8')
     rmSync(file)
     writeFileSync(file, `${original}\n// c2\n`)

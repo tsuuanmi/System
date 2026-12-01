@@ -41,7 +41,7 @@
 - Property-based and formal verification wait for an Escaped defect of their kind. pstack (MIT, Lauren Tan) is reused
   selectively as Worker procedures and a source for Guardrails, never as a control plane or a substitute for System's
   verdicts; copied files keep attribution and the upstream commit (FL, 2026-11-15). The Guardrail rule (Q8) is in
-  [workflows/README.md](packages/app/workflows/README.md).
+  [workflows/README.md](packages/workflows/README.md).
 - A task's context pack is written by the caller who read the code, not by a plan step (FL, 2026-11-15; `develop.yaml`).
 - Release boundary (RB, operator, 2026-11-16/17): the `upgrade` check (rb-1) rehearses the update from `main`, path-limited; a git `pre-push` hook (rb-2) covers hand pushes; TR's close criterion stays and RB is its path.
 - Q31: the failure-cause question gains `flaky` and `process` (cls-3). Q34: `docs` runs the impact check (dc-1). Q35: the headline measure and Escaped defects come from records (ms-1).
@@ -137,7 +137,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `system update`'s release check and install check pass; any failure stops the release, records an Escaped defect and
   is fixed through a Work. Never approve, deny or verify again. A caller's release is not an operator act (ms-4).
   Not delegated (operator, 2026-11-27): a release that touches `packages/verifiers/src`, `packages/effects/src` or
-  `packages/app/workflows/*.yaml` (`workflows/*.yaml` before 2026-11-29), because those take effect only at a release; a caller's release that touched them is reported as
+  `packages/workflows/*.yaml` (`packages/app/workflows/*.yaml` and `workflows/*.yaml` before 2026-12-01), because those take effect only at a release; a caller's release that touched them is reported as
   a violation (relgate-1) and recorded as an Escaped defect.
   Unless the Operator approved that release commit (operator, 2026-11-28; ADR-0019): then a caller session may merge
   and install it.

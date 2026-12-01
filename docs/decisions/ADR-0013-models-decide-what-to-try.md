@@ -9,6 +9,9 @@ related: [architecture/host]
 
 # Models decide what to try; deterministic checks decide what is accepted
 
+> Superseded in part by rm-1 (2026-12-01): the Classifier this ADR discusses
+> was deleted with `classification@1`; the rest stands.
+
 Accepted 2026-11-20 by the operator (Intent 6bb1d7c3f7a5, Item ir-1).
 
 ## Context

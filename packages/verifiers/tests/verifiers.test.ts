@@ -865,7 +865,7 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['tools/check-ratchets.ts']), ['docs', 'ratchets', 'tools'])
   assert.deepEqual(run(['tools/tests/docs-impact.test.ts', 'tools/tests/fixtures/review-evalset/README.md']), ['docs', 'tools'])
   for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/app/src/update.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
-  assert.deepEqual(run(['packages/app/workflows/code-checks.yaml']), noRatchets(withUpgrade(main)))
+  assert.deepEqual(run(['packages/workflows/checks.yaml']), noRatchets(withUpgrade(main)))
   for (const file of ['packages/app/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), noRatchets(main), file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
   for (const file of ['packages/web-driver/src/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
@@ -875,7 +875,7 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['package.json']), withTools(noRatchets(main)))
 })
 
-test('a commit checked as it is (code-checks.yaml on its own) runs every check, paths or not', async () => {
+test('a commit checked as it is (checks.yaml on its own) runs every check, paths or not', async () => {
   const artifacts = store()
   const repository = repo('checks:\n  - name: always\n    run: "true"\n  - name: packages\n    run: "true"\n    paths: ["packages/**"]\n')
   const { task } = await taskOn(artifacts, repository)

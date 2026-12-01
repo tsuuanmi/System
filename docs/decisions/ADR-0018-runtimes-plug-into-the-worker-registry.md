@@ -51,3 +51,4 @@ Accepted 2026-11-28 by the operator in a grilling session ("Đồng ý toàn b�
   row ids kept) run unattended; rt-4 (the profile migration: `web` Accounts move, row ids `runtime-cli` and
   `runtime-web`, the `webWorker` service and the 30 s wait deleted) waits for the operator.
 - The Classifier's `ask` stays on `runtime-cli`; the Classifier is off (PLAN RB).
+  Superseded in part by rm-1 (2026-12-01): the Classifier and `ask` are deleted.
