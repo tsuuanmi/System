@@ -3,6 +3,7 @@
  * The tests are split over files so the runner runs them in separate processes at the same time (web-2).
  */
 import assert from 'node:assert/strict'
+import { realSubprocess } from '../../test-support/process.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,7 +50,7 @@ export function web(fake: FakeChatGpt, extra: Partial<WebConfig> = {}): WebConfi
   return { ...webDefaults(join(root, `profile-${next()}`)), url: `${fake.origin}/`, executablePath: CHROME, timeouts: { load: 10, answer: 20, stable: 0.5 }, ...extra }
 }
 export const account = (config: WebConfig, extra: Partial<WebAccount> = {}): WebAccount => ({
-  ref: 'web/chatgpt/default', capabilities: ['research'], command: CHROME, version: async () => 'fake', web: config, ...extra,
+  ref: 'web/chatgpt/default', capabilities: ['research'], command: CHROME, version: async () => 'fake', web: config, subprocess: realSubprocess(), ...extra,
 })
 export function request(inputs: Record<string, string>, outputs: string[], signal = new AbortController().signal, tier?: string): WorkerRequest {
   return { workId: 'work:test', attemptId: `attempt:${next()}`, stepId: 'research', capabilities: tier ? ['research', `tier.${tier}`] : ['research'], inputs, outputs, signal }

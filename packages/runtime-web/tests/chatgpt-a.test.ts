@@ -11,6 +11,7 @@ import { after, test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
 import { FakeChatGpt, type FakeOptions } from '../../web-driver/tests/fake-chatgpt.ts'
 import { CHROME, skipHeaded } from '../../test-support/headed.ts'
+import { realSubprocess } from '../../test-support/process.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { CONVERSATION_KIND, TASK_KIND, conversationSchema, taskSchema, type Conversation, type WorkerRequest, type WorkerResult } from '@system/work'
 import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, chromeTmpdir, launch, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, singleTab, webAttempt, webDefaults, webPrompt, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
@@ -260,20 +261,20 @@ test('login imports cookies into the profile, checks the signed-in state and nev
   const fake = await site({ requireCookie: true, answer: blocks('report') })
   const config = web(fake)
   const file = JSON.stringify([{ name: 'session', value: 'valid', domain: '127.0.0.1', path: '/' }])
-  const report = await webLogin(config, { cookies: file, cookieDomains: ['127.0.0.1'] })
+  const report = await webLogin(realSubprocess(), config, { cookies: file, cookieDomains: ['127.0.0.1'] })
   assert.equal(report.signedIn, true, report.detail)
   assert.doesNotMatch(JSON.stringify(report), /"valid"|session=valid/)
   const { artifacts } = memory()
   const worker = webWorker(account(config), artifacts, join(root, 'attempts'))
   const result = await worker.run(request({ task: await task(artifacts, 'x') }, ['report']))
   assert.equal(result.status, 'succeeded', result.reason)
-  const anonymous = await webLogin(web(fake), { cookies: JSON.stringify([{ name: 'other', value: 'z', domain: '127.0.0.1', path: '/' }]), cookieDomains: ['127.0.0.1'] })
+  const anonymous = await webLogin(realSubprocess(), web(fake), { cookies: JSON.stringify([{ name: 'other', value: 'z', domain: '127.0.0.1', path: '/' }]), cookieDomains: ['127.0.0.1'] })
   assert.equal(anonymous.signedIn, false)
   assert.match(anonymous.detail, /sign-in wall/)
 })
 
 test('manual login needs a display', async () => {
   const fake = await site()
-  await assert.rejects(webLogin(web(fake), { display: undefined }), /no display.*--cookies/)
+  await assert.rejects(webLogin(realSubprocess(), web(fake), { display: undefined }), /no display.*--cookies/)
 })
 

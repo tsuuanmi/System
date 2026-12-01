@@ -17,6 +17,7 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FakeChatGpt } from '../../web-driver/tests/fake-chatgpt.ts'
 import { CHROME, skipHeaded } from '../../test-support/headed.ts'
+import { realSubprocess } from '../../test-support/process.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { TASK_KIND, CONVERSATION_KIND, conversationSchema, taskSchema, type WorkerRequest } from '@system/work'
 import { profileLockPid, webDefaults, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
@@ -68,7 +69,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', header
 
 /** Run a test with a session and always stop it, with the browser and display it started. */
 async function withSession(config: WebConfig, run: (s: RemoteSession, pids: { chrome: number }) => Promise<void>, options: { ttlMs?: number } = {}) {
-  const session = await startRemoteLogin(config, options)
+  const session = await startRemoteLogin(realSubprocess(), config, options)
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load' && e.scenario === 'remote'))
     await run(session, { chrome: profileLockPid(config.profileDir)! })
@@ -149,7 +150,7 @@ test('without a VNC server on PATH --remote fails at once, naming x11vnc and x0v
   const was = process.env.PATH
   process.env.PATH = mkdtempSync(join(root, 'empty-path-'))
   try {
-    await assert.rejects(startRemoteLogin(web('scenario=remote')), /x11vnc.*x0vncserver|x0vncserver.*x11vnc/)
+    await assert.rejects(startRemoteLogin(realSubprocess(), web('scenario=remote')), /x11vnc.*x0vncserver|x0vncserver.*x11vnc/)
   } finally {
     process.env.PATH = was
   }
@@ -195,7 +196,7 @@ test('the WebSocket reaches the VNC socket of the whole screen, and only behind 
 test('Save refuses a POST from another origin, then closes the browser, keeps the session and reports the signed-in state', { skip: skipVnc, timeout: 90_000 }, async () => {
   events.length = 0
   const config = web('scenario=remote')
-  const session = await startRemoteLogin(config)
+  const session = await startRemoteLogin(realSubprocess(), config)
   let chrome = 0
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load'))
@@ -221,7 +222,7 @@ test('Save refuses a POST from another origin, then closes the browser, keeps th
 test('Cancel ends the session without a sign-in, and cleans up', { skip: skipVnc, timeout: 90_000 }, async () => {
   events.length = 0
   const config = web('scenario=remote')
-  const session = await startRemoteLogin(config)
+  const session = await startRemoteLogin(realSubprocess(), config)
   await until('the page to load', () => events.some((e) => e.type === 'load'))
   const chrome = profileLockPid(config.profileDir)!
   try {
@@ -240,7 +241,7 @@ test('Cancel ends the session without a sign-in, and cleans up', { skip: skipVnc
 test('the session expires after its time, and Xvfb, the VNC server, the browser and the server are gone', { skip: skipVnc, timeout: 60_000 }, async () => {
   events.length = 0
   const config = web('scenario=remote')
-  const session = await startRemoteLogin(config, { ttlMs: 2500 })
+  const session = await startRemoteLogin(realSubprocess(), config, { ttlMs: 2500 })
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load'))
     const chrome = profileLockPid(config.profileDir)!
@@ -273,7 +274,7 @@ test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards'
   const before = xvfbChildren()
   try {
     const config = { ...web(''), url: `${fake.origin}/` }
-    const account: WebAccount = { ref: 'web/chatgpt/default', capabilities: ['research'], command: CHROME, version: async () => 'fake', web: config }
+    const account: WebAccount = { ref: 'web/chatgpt/default', capabilities: ['research'], command: CHROME, version: async () => 'fake', web: config, subprocess: realSubprocess() }
     const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
     const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x' }, classification: 'local-private', producer: { type: 'operator', ref: 'tester' } })).id
     const stop = new AbortController()
@@ -305,7 +306,7 @@ test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards'
 test('Xvfbs that start together from the same display number each get their own display', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 60_000 }, async () => {
   const random = Math.random
   Math.random = () => 0.5
-  const displays = await Promise.allSettled(Array.from({ length: 4 }, () => startXvfb()))
+  const displays = await Promise.allSettled(Array.from({ length: 4 }, () => startXvfb(realSubprocess())))
   Math.random = random
   try {
     const up = displays.map((d) => { assert.equal(d.status, 'fulfilled'); return (d as PromiseFulfilledResult<Awaited<ReturnType<typeof startXvfb>>>).value })

@@ -10,6 +10,7 @@ import { after } from 'node:test'
 import type { BrowserContext, Page } from 'patchright-core'
 import { CHROME, skipHeaded } from '../../test-support/headed.ts'
 import { launch, webDefaults } from '../../runtime-web/src/chatgpt.ts'
+import { realSubprocess } from '../../test-support/process.ts'
 import { startXvfb, type Display } from '../../runtime-web/src/display.ts'
 
 export const starts = { xvfb: 0, chrome: 0 }
@@ -21,7 +22,7 @@ let launching: Promise<BrowserContext> | undefined
 async function shared(): Promise<BrowserContext> {
   if (context) return context
   return (launching ??= (async () => {
-    display = await startXvfb()
+    display = await startXvfb(realSubprocess())
     starts.xvfb++
     context = await launch({ ...webDefaults(join(root, 'profile')), executablePath: CHROME }, display)
     starts.chrome++

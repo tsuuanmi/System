@@ -17,6 +17,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync } f
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { chromium, type BrowserContext, type Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
@@ -71,6 +72,8 @@ export interface WebAccount {
   /** How many attempts of this account run at once (the Host's slots); always 1: one Chrome profile. */
   maxConcurrentAttempts?: number
   web: WebConfig
+  /** The DSH subprocess service: the attempt's private display (Xvfb) is spawned, and ended, through it. */
+  subprocess: SubprocessRuntime
   /** The Account's circuit breaker (WW6d): fed by every attempt's outcome, and what keeps the Worker out of routing while the Account is not ready. */
   health?: AccountHealth
   /** When the Host counts as busy (load average); only a page timeout under load is the Host's. */
@@ -761,7 +764,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
   }
       try {
       const prompt = webPrompt(ws, request, driver.map.settings.attachMinChars)
-      display = await acquireDisplay()
+      display = await acquireDisplay(account.subprocess)
       check()
       context = await recorded('launch', () => stage('launch', () => launchBounded(launcher, web, display!)))
       chromePid = profileLockPid(web.profileDir)
