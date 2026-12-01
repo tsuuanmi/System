@@ -3,7 +3,7 @@
 The `verifiers` row: two verifier capabilities on the contract of
 [ADR-0003](../../docs/decisions/ADR-0003-artifact-ids-and-verification-contracts.md)
 decisions 6-8 and [ADR-0004](../../docs/decisions/ADR-0004-mvp-0-operating-decisions.md)
-decisions 12-13. **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH).
+decisions 12-13. **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH); it reads `ctx.sandbox` (the `sandbox-local` row) when a check runs.
 
 ## The contract (in `@system/work`)
 
@@ -20,6 +20,10 @@ into `error` a verdict about another subject or other criteria, a `pass`
 without evidence, unstored evidence, and a subject kind the verifier does not
 accept. A verdict about a subject that has since been replaced counts as
 `stale`, never as a pass.
+
+## The Sandbox (Item sbx-6)
+
+The checks of `code.required-checks` and `release.install-check` run through `ctx.sandbox.confine` (`src/confine.ts`) with the policy builder of an Attempt (`attemptPolicy` of runtime-cli): the check's scratch directory (its worktrees and its `HOME`) is writable with the repository's git directory, the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only, the network is kept. An install check's `HOME` is its scratch directory, and the Host's `host.sock` is bound back so `system` can still reach the Host. A Sandbox that is not mounted, cannot start or reports an `enforcement` other than `full` makes the verdict `error` with cause `load`; a check never runs unconfined. `tests/sandbox.test.ts` runs a check that reads a file under `$DSH_HOME/system` (real bubblewrap).
 
 ## `release.install-check` (version 1)
 

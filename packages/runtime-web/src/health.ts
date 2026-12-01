@@ -6,9 +6,10 @@
  * Site) never changes it. While not `ready` the Account offers no capability, so routing skips it as it does any unavailable
  * Worker, and `system workers` shows the state and what to do. Each state change is noticed once.
  */
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { WorkerPort } from '@system/work/contract'
 
 export type HealthState = 'ready' | 'cooling' | 'needs-sign-in' | 'challenged'
@@ -170,16 +171,23 @@ export class AccountHealth {
     this.log(`${this.ref}: ${text}`)
   }
 
-  /** Atomic, owner-only. A disk that cannot be written must not end an attempt: the state stays in memory. */
+  private writing: Promise<void> = Promise.resolve()
+
+  /** Resolves when every save so far has reached the disk (or failed: the state stays in memory). */
+  settled(): Promise<void> {
+    return this.writing
+  }
+
+  /** Atomic, owner-only, in the order saved. A disk that cannot be written must not end an attempt: the state stays in memory. */
   private save(): void {
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 })
       chmodSync(this.dir, 0o700)
-      writeFileSync(`${this.file}.tmp`, JSON.stringify(this.data, null, 2), { mode: 0o600 })
-      renameSync(`${this.file}.tmp`, this.file)
     } catch {
-      // Kept in memory.
+      return
     }
+    const text = JSON.stringify(this.data, null, 2)
+    this.writing = this.writing.then(() => writeFileAtomic(this.file, text, { mode: 0o600 })).catch(() => {})
   }
 }
 

@@ -5,7 +5,7 @@
  * in its log), where System's records keep it. It holds counts, times and versions: no cookie,
  * token, prompt or answer text.
  */
-import { renameSync, writeFileSync } from 'node:fs'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
 interface StageRecord {
   stage: string
@@ -65,18 +65,18 @@ export interface Evidence {
   /** Merge facts and write the file. */
   set(facts: Partial<EvidenceData>): void
   json(): string
+  /** Resolves when every write so far has reached the disk (or failed). */
+  settled(): Promise<void>
 }
 
 export function createEvidence(file: string, initial: Omit<EvidenceData, 'schema' | 'promptSendAttempted' | 'promptSubmitted' | 'stages'>, now: () => number = Date.now): Evidence {
   const origin = now()
   const data: EvidenceData = { schema: 'chatgpt-web-evidence@1', ...initial, promptSendAttempted: false, promptSubmitted: false, stages: [] }
+  let writing: Promise<void> = Promise.resolve()
   const flush = (): void => {
-    try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(data), { mode: 0o600 })
-      renameSync(`${file}.tmp`, file)
-    } catch {
-      // The record is also kept in memory and stored at the end; a full disk must not end the attempt.
-    }
+    const text = JSON.stringify(data)
+    // In the order made; the record is also kept in memory and stored at the end, so a full disk must not end the attempt.
+    writing = writing.then(() => writeFileAtomic(file, text, { mode: 0o600 })).catch(() => {})
   }
   flush()
   return {
@@ -102,5 +102,6 @@ export function createEvidence(file: string, initial: Omit<EvidenceData, 'schema
       flush()
     },
     json: () => JSON.stringify(data),
+    settled: () => writing,
   }
 }

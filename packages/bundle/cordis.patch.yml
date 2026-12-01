@@ -32,6 +32,12 @@
     - id: subprocess
       name: '@deepseek-ai/dsh-subprocess-local'
 
+    # DSH's Sandbox (`ctx.sandbox`): confines a Worker or check process to a policy
+    # (bwrap, Landlock or Seatbelt). System's local patch adds hiddenRoots,
+    # readOnlyRoots and writableFiles (patches/README.md).
+    - id: sandbox-local
+      name: '@deepseek-ai/dsh-sandbox-local'
+
     # Verifier capabilities: code.required-checks, research.citation-check (ADR-0003).
     - id: verifiers
       name: '@system/verifiers'

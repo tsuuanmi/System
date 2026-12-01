@@ -1,7 +1,8 @@
 /** The Codex Runtime: how its CLI is invoked, staged, read and measured (ADR-0005). */
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { AttemptSummary, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
@@ -120,9 +121,7 @@ const digest = (path: string) => (existsSync(path) ? createHash('sha256').update
 export function keepRefreshedAuth(auth: { attempt: string; account: string; before: string }): Promise<void> {
   return exclusiveHome(resolve(dirname(auth.account)), async () => {
     if (!existsSync(auth.attempt) || digest(auth.attempt) === auth.before) return
-    const staged = join(dirname(auth.account), `.auth.json.${process.pid}`)
-    copyFileSync(auth.attempt, staged)
-    renameSync(staged, auth.account)
+    await writeFileAtomic(auth.account, readFileSync(auth.attempt), { mode: 0o600 })
   })
 }
 
@@ -151,10 +150,10 @@ export const codex: CliAdapter = {
   progress,
   summarize,
   accountId: readCodexAccountId,
-  async register({ account, resolved, command, home, quota }) {
+  async register({ account, resolved, command, subprocess, home, quota }) {
     const dir = account.codexHome ?? `codex/${account.ref.split('/')[1] ?? 'default'}`
     const codexHome = (resolved.codexHome = isAbsolute(dir) ? dir : home(dir))
     if (!existsSync(join(codexHome, 'auth.json'))) throw new Error(`no auth.json in ${codexHome} (CODEX_HOME=${codexHome} codex login --device-auth)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ command, codexHome, now: quota.now }) }), providerAccount: readCodexAccountId(codexHome) }
+    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now }) }), providerAccount: readCodexAccountId(codexHome) }
   },
 }

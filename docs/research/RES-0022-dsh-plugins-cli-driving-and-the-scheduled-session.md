@@ -80,6 +80,8 @@ roots, read-only roots and single-file binds (git's `config` and `hooks/`). A `r
 after DSH's arguments, since the last mount wins, but then the probe is skipped and enforcement is always reported
 `full`. DSH has what System lacks: a report of full or partial enforcement, and a Landlock runner where user
 namespaces are off (this machine's 5.4 kernel has no Landlock; Landlock cannot hide a path).
+Decided in
+[ADR-0023](../decisions/ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md): use it with a local patch.
 
 ### Plugin management
 
@@ -206,7 +208,7 @@ verdict and a file for each failing check. What it lacks is the earlier Worker's
 | DSH headless with a DeepSeek model as a Runtime | a night with every subscription Account out of quota, or the operator wanting a pay-per-token fallback |
 | ACP as a transport | a fourth Runtime that speaks ACP itself (gemini, opencode, copilot); never the adapters for Claude Code and Codex |
 | Resume of a Worker's session | an Attempt that dies after many minutes of work and loses its partial change |
-| `dsh-sandbox-local` in place of the layer | DSH's policy gaining hidden and read-only roots; meanwhile ask for them in a DSH Discussion |
+| `dsh-sandbox-local` in place of the layer | Done: [ADR-0023](../decisions/ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md), a local patch with no upstream Discussion |
 | `dsh-host-plugin-inventory` in `doctor` | a Host start where a row failed and `doctor` said nothing |
 | `dsh-config-editor` behind a `system` command | the operator's configuration moving out of the `--patch` overlay |
 | `dsh-plugin-manager` mounted | the first third-party plugin; admission needs a pinned version and a recorded review first |

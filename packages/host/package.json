@@ -18,6 +18,7 @@
     "node": ">=24.9.0"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
     "@system/work": "workspace:*"
   }
 }

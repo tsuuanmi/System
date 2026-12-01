@@ -220,7 +220,7 @@ export const claudeCode: CliAdapter = {
   summarize,
   rateLimitEvents,
   accountId: readClaudeAccountId,
-  async register({ account, resolved, command, credentials, home, quota, observations }) {
+  async register({ account, resolved, command, subprocess, credentials, home, quota, observations }) {
     const ref = credentialRef(account.tokenRef ?? 'CLAUDE_CODE_OAUTH_TOKEN')
     if (!(await credentials.describe(ref)).configured) throw new Error(`token ${ref} is not configured (system credentials set ${ref})`)
     resolved.token = async () => (await credentials.resolve(ref))?.value
@@ -235,11 +235,11 @@ export const claudeCode: CliAdapter = {
       persist: (observed) => { observations?.put(account.ref, observed).catch(() => {}) },
       probe: async () => {
         const token = await resolved.token?.()
-        return token ? probeClaudeQuota({ command, home: claudeHome, token, model: account.models?.economy, now: quota.now }) : []
+        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now }) : []
       },
       read: async () => {
         const token = await resolved.token?.()
-        return token ? readClaudeQuota({ command, home: claudeHome, token, now: quota.now }) : { unreadable: 'its token is not configured' }
+        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now }) : { unreadable: 'its token is not configured' }
       },
     })
     resolved.onRateLimit = (events) => cache.observe(events)

@@ -14,6 +14,7 @@
  * verdict follows it (`pass`); if the base now passes and the change still fails, the change's failure counts (`fail`); `error` when the checks could not be run at all.
  */
 import { createHash } from 'node:crypto'
+import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ import { addWorktree, git, removeWorktree } from '@system/git'
 import { checkSelected, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
+import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
 import { failureLine, interrupted, nodeBin } from './reasons.ts'
 import { z } from 'zod'
 
@@ -205,7 +207,12 @@ function parseTests(text: string): { file: string; name: string }[] {
   return tests
 }
 
-const tail = (text: string) => (text.length > TAIL ? text.slice(-TAIL) : text)
+/** The last TAIL bytes of a check's output, cut on a character boundary (never inside a surrogate pair). */
+export const outputTail = (text: string) => {
+  const retainer = new TextRetainer({ kind: 'tail', maxBytes: TAIL })
+  retainer.push(text)
+  return retainer.finish().text
+}
 
 function contentOf<T>(artifacts: Artifacts, id: string, kind: string): T {
   const read = artifacts.get(id)
@@ -213,10 +220,11 @@ function contentOf<T>(artifacts: Artifacts, id: string, kind: string): T {
   return read.envelope.content as T
 }
 
-export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () => number = Date.now, checkEnv: Record<string, string> = {}, maxConcurrentChecks?: number): VerifierPort {
+export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () => number = Date.now, checkEnv: Record<string, string> = {}, maxConcurrentChecks?: number, sandbox?: SandboxGetter): VerifierPort {
   const given = checkEnvSchema.safeParse(checkEnv)
   if (!given.success) throw new Error(`checkEnv is invalid: ${given.error.issues.map((i) => `${i.path.join('.')}${i.path.length ? ': ' : ''}${i.message}`).join('; ')}`)
-  const extra = Object.keys(given.data)
+  const givenEnv: Record<string, string> = given.data
+  const extra = Object.keys(givenEnv)
   const producer = { type: 'verifier' as const, ref: 'code.required-checks' }
   const diffNames = async (repository: string, from: string, to: string): Promise<string[]> =>
     from === to ? [] : (await git(repository, ['diff', '--name-only', '--no-renames', from, to])).split('\n').filter(Boolean)
@@ -324,6 +332,17 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
     },
     async verify(request): Promise<VerifyResult> {
+      try {
+        return await verifyChecks(request)
+      } catch (error) {
+        // The Sandbox is part of the run: a check refused it never ran, so the verdict is an error of the layer, not of the change.
+        if (!(error instanceof SandboxRefused)) throw error
+        return { verdict: 'error', cause: 'load', reason: error.message, subject: request.subject, criteria: request.criteria, evidence: [] }
+      }
+    },
+  }
+
+  async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
       const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause']): VerifyResult => ({ ...(cause ? { cause } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
@@ -331,7 +350,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const checks = contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind)
       const ignoredRed = checks.checks.some((check) => check.red)
       // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
-      const missing = missingEnvPath(given.data)
+      const missing = missingEnvPath(givenEnv)
       if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
       const scratch = scratchOf(request.attemptId)
       rmSync(scratch, { recursive: true, force: true })
@@ -385,17 +404,16 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
-          const spawned = spawner.spawn({
-            argv: ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run], cwd, signal: backstop, graceMs: 5000,
-            env: { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...given.data, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: scratch, CI: '1' },
-          })
+          const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: scratch, CI: '1' }
+          const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
+          const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
           const leftovers = stopLeftovers(scratch)
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const run = {
             name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
             timedOut: backstop.aborted || outcome.exitCode === 124, durationMs: Math.max(0, Math.round(now() - started)),
-            ...(key ? { key } : {}), stdoutTail: tail(spawned.stdout()), stderrTail: tail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
+            ...(key ? { key } : {}), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
             ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
           }
           const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
@@ -404,7 +422,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             const running = interrupted(output)
             failure = running.length ? `${check.name}: timed out after ${check.timeoutSeconds} s while running ${running.join(', ')}` : `${check.name} (timed out after ${check.timeoutSeconds} s)`
           } else if (run.exitCode !== 0) {
-            failure = failureLine(output, check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(given.data).filter((v): v is string => typeof v === 'string'))
+            failure = failureLine(output, check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
           } else if (leftovers.length) {
             failure = `${check.name} (left running: ${leftovers.join(', ')})`
           }
@@ -542,6 +560,5 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       return failed.length
         ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
         : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)
-    },
   }
 }

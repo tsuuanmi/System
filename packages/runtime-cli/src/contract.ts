@@ -3,7 +3,8 @@
  * types and pure functions its callers use. It imports no plugin entry and opens no service.
  */
 export { nodeBin, satisfies } from './node.ts'
-export { exited, recordingPid, type Account, type Spawner } from './agent.ts'
+export { exited, recordingPid, type Account, type Confiner, type Spawner } from './agent.ts'
+export { attemptPolicy } from './adapters/sandbox.ts'
 export { runAttempt, type TurnContext } from './lifecycle.ts'
 export type { QuotaReport } from './quota.ts'
 export { maskValues } from './redact.ts'
