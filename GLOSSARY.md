@@ -256,16 +256,6 @@ or a check that the base fails too, after one re-run on the change and the base,
 Only a check of the Artifact's own form may fail it.
 _Avoid_: score, review, result
 
-**Classifier**:
-Answers one closed question about an Artifact; not a Verifier and never a
-ground for acceptance.
-_Avoid_: judge, decision
-
-**Classification**:
-A Classifier's recorded answer: label, label distribution, confidence, model and
-question version.
-_Avoid_: verdict, decision
-
 **Triage** (specified, not built; [ADR-0013](docs/decisions/ADR-0013-models-decide-what-to-try.md)):
 Writes a diagnosis of a failed step, as an Artifact, for the step that is
 reopened and for the operator; never accepts, verifies again or changes what

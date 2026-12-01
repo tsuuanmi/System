@@ -298,9 +298,6 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/classifier':
-        specifier: workspace:*
-        version: link:../classifier
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
@@ -319,34 +316,6 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
-
-  packages/classifier:
-    dependencies:
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
-      '@system/artifacts':
-        specifier: workspace:*
-        version: link:../artifacts
-      '@system/runtime-cli':
-        specifier: workspace:*
-        version: link:../runtime-cli
-      '@system/work':
-        specifier: workspace:*
-        version: link:../work
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: 4.1.0
-        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
 
   packages/effects:
     dependencies:

@@ -58,8 +58,6 @@ export interface CliAdapter {
   /** The account's credential problem, or how to stage it in a directory: checked before anything is prepared. */
   preflight(account: Account): Promise<Preflight>
   invocation(input: InvocationInput): Invocation
-  /** One turn with no tools in an empty directory (cls-1). */
-  askArgv(input: { command: string; prompt: string; model: string; work: string }): string[]
   parse(stdout: string, options?: ParseOptions): Parsed
   /** A reader of the stdout so far, called as it grows. */
   progress(): (stdout: string) => Progress

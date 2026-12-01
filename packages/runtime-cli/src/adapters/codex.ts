@@ -147,7 +147,6 @@ export const codex: CliAdapter = {
     }
   },
   invocation,
-  askArgv: ({ command, prompt, model, work }) => [command, 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '-m', model, '-s', 'read-only', '-C', work, prompt],
   parse,
   progress,
   summarize,

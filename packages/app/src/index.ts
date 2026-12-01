@@ -15,7 +15,7 @@ import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh
 import { z } from 'zod'
 import type { Artifacts, Classification } from '@system/artifacts/contract'
 import { git } from '@system/git'
-import type { FailureClassifier, GitTreeContent, Task, WorkService } from '@system/work'
+import type { GitTreeContent, Task, WorkService } from '@system/work'
 import { GIT_TREE_KIND, TASK_KIND, dshHome, profileMigrationOfFiles, type Capabilities } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { buildHostProgram, type HostProcess, type Run, type WorkersView } from './cli.ts'
@@ -136,14 +136,13 @@ async function probeHost(home: string): Promise<HostStatus> {
  * (the app stays active) and a command that needs it names it. A service is here while its row is up; `get` is the same answer as
  * `ctx.get` for the names in `OPTIONAL`.
  */
-const OPTIONAL = ['appReady', 'artifacts', 'capabilities', 'classifier', 'credentials', 'storage', 'storageDomain', 'work'] as const
+const OPTIONAL = ['appReady', 'artifacts', 'capabilities', 'credentials', 'storage', 'storageDomain', 'work'] as const
 type Optional = typeof OPTIONAL[number]
 /** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
 interface Provided {
   appReady: NonNullable<Context['appReady']>
   artifacts: Context['artifacts']
   capabilities: Context['capabilities']
-  classifier: { failures: FailureClassifier }
   credentials: CredentialProvider
   storage: Storage
   storageDomain: DomainFacility
@@ -216,13 +215,6 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     for (const listener of launcher) process.off(signal, listener)
   }
   const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit) })
-  // The optional classifier row (cls-1): a Work that ends has the failures no rule places classified, for `work report`; never in the controller's way.
-  const classifier = mounted.get('classifier')
-  const stopClassifying = classifier && host.view.onChange((change) => {
-    if (change.type !== 'terminal') return
-    const record = host.view.get(change.workId)
-    if (record) void classifier.failures.classify(record).catch(() => {})
-  })
   const credentials = credentialCommands(mounted)
   const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
   const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
@@ -253,7 +245,6 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       credentials,
       workers: () => workersView(mounted),
       releaseHolds: (repository, commit) => releaseHolds(repository, commit),
-      ...(classifier ? { classifier: classifier.failures } : {}),
     },
   }).catch(async (error: unknown) => {
     await host.close()
@@ -262,7 +253,6 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   if (stopAsked) void serving.stop()
   else completePendingInstallCheck(codeRoot(), (line) => { process.stderr.write(`system host: ${line}\n`) })
   const status = await serving.exited
-  stopClassifying?.()
   exitWithin(status, { log: (line) => { process.stderr.write(`system host: ${line}\n`) } })
   return status
 }

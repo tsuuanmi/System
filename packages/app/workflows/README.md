@@ -77,7 +77,7 @@ system work submit --workflow research --input <artifactId>
 [`tools/web-canary`](../../../tools/web-canary) runs it on a fixed question for the
 `web` Accounts ([accounts and workers](../../../docs/operations/accounts-and-workers.md#the-web-canary)).
 
-Compatibility policy: criteria versions and Artifact kinds are not deleted (old records must replay), except `citations-v1`, removed on 2026-11-16 by the operator (a Work pinned to it cannot be retried; `work replay` reads events only).
+Compatibility policy: criteria versions and Artifact kinds are not deleted (old records must replay), except `citations-v1`, removed on 2026-11-16 by the operator, and `classification@1`, removed on 2026-12-01 by the operator with the Classifier (rm-1); a Work pinned to either cannot be retried, and `work replay` reads events only.
 A change across a release boundary is expand then contract, with a registered removal Item (the Q0 rule
 above: a new criteria version is pinned only in a later release). Nothing else keeps fallbacks or aliases.
 

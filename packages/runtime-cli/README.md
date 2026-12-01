@@ -5,7 +5,7 @@ The `runtime-cli` row: each configured agent CLI account becomes a System Worker
 [ADR-0005](../../docs/decisions/ADR-0005-subscription-tokens-for-workers.md)).
 
 - **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH), `credentials` (DSH). It reads no other Runtime's service or config.
-  **Provides:** `ctx.agents` (`system workers`; `quota(ref)`; `ask`, one model turn with no tools on an economy-tier Account, for the [Classifier](../classifier/README.md)).
+  **Provides:** `ctx.agents` (`system workers`).
 - **Accounts:** one config entry per account; an account whose CLI or
   credential is missing is skipped with its reason. Routing is by headroom (see
   Routing by headroom); `system work retry --worker <ref>` names one.
