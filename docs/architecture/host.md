@@ -112,7 +112,8 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   Workflow's bare name, and send its contents; see
   [the app README](../../packages/app/README.md)), and `work.run`, `work.retry` and `approval.decide`
   answer once the Work is being driven, so a refusal still reaches the caller
-  and a long run does not hold the call. `work.retry` refuses a verify step whatever the
+  and a long run does not hold the call. `work.retry` hands the step's partial output, or the change a held Work's
+  step produced, to the new attempt as `previous`; it refuses a verify step whatever the
   caller type; asking a check again is `work.verifyAgain`, an `operator` operation served only on the operator
   socket (`system work retry <work> --step <verify step>`, after the terminal confirmation
   of ADR-0011); approving a release commit is `release.approve`, the same way (`system release approve <commit>`,
