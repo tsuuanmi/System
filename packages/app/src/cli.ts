@@ -477,7 +477,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--cancel-on-interrupt', 'at Ctrl-C cancel the Work and follow it to its end (without it, Ctrl-C detaches and the Work goes on in the Host)')
     .action((branch: string, options: { repo: string; worker?: string; run: boolean; cancelOnInterrupt?: boolean }) => {
       select(async () => {
-        const made = await host.call('milestone.merge', given({ repository: resolve(options.repo), branch, ...readWorkflowFile('integrate'), worker: options.worker, run: false }))
+        const made = await host.call('milestone.merge', given({ repository: resolve(options.repo), branch, ...readWorkflowFile('merge'), worker: options.worker, run: false }))
         io.out(`${made.work.id}\n`)
         if (!options.run) return 0
         const followed = await host.run(made.work.id, { cancelOnInterrupt: options.cancelOnInterrupt })

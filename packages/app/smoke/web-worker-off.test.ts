@@ -23,7 +23,7 @@ const row = (id: string) => bundle[0]!.insert.find((r) => r.id === id)!
 /** The Software Engineering file without its publish step (packages/app/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
 writeFileSync(SE, readFileSync(join(repo, 'packages', 'app', 'workflows', 'develop.yaml'), 'utf8').replace(/  - id: publish[\s\S]*?(?=  - id: accept)/, '').replace('dependsOn: [publish]', 'dependsOn: [checks]').replace('checks.checks, publish', 'checks.checks'))
-writeFileSync(join(home, 'code-checks.yaml'), readFileSync(join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml')))
+writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'app', 'workflows', 'checks.yaml')))
 
 before(async () => {
   assert.equal(system(['init']).status, 0)

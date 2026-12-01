@@ -298,7 +298,7 @@ test('the initialize result carries instructions: the steps, the checks file and
 test('the instructions name develop.yaml as the Workflow for any change and only the canonical others', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   assert.ok(text.includes('Workflow name `develop`'))
-  for (const name of ['hygiene', 'research', 'research-source', 'plan-items', 'brainstorm', 'code-checks']) assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
+  for (const name of ['maintain', 'research', 'research-source', 'plan', 'brainstorm', 'checks']) assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
   assert.ok(!text.includes('develop.yaml'), 'names, not files')
   assert.ok(!text.includes('current/workflows'))
   for (const gone of ['feature', 'software-engineering', 'debate', 'second-opinion', 'research-fanout', 'red:']) assert.ok(!text.includes(gone), gone)

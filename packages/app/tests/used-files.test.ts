@@ -48,13 +48,13 @@ test('readWorkflowFile throws ENOENT for a missing path', () => {
 })
 
 test('a used file not beside the Workflow is left to the Host', () => {
-  assert.deepEqual(usedFiles(uses('code-checks.yaml'), fresh()), {})
+  assert.deepEqual(usedFiles(uses('checks.yaml'), fresh()), {})
 })
 
 test('a used file beside the Workflow is sent', () => {
   const dir = fresh()
-  writeFileSync(join(dir, 'code-checks.yaml'), 'x: 1\n')
-  assert.deepEqual(usedFiles(uses('code-checks.yaml'), dir), { 'code-checks.yaml': 'x: 1\n' })
+  writeFileSync(join(dir, 'checks.yaml'), 'x: 1\n')
+  assert.deepEqual(usedFiles(uses('checks.yaml'), dir), { 'checks.yaml': 'x: 1\n' })
 })
 
 test('a file beside it that uses a missing one is sent, and nothing throws', () => {
@@ -65,6 +65,6 @@ test('a file beside it that uses a missing one is sent, and nothing throws', () 
 
 test('an error other than a missing file still throws', () => {
   const dir = fresh()
-  mkdirSync(join(dir, 'code-checks.yaml'))
-  assert.throws(() => usedFiles(uses('code-checks.yaml'), dir), { code: 'EISDIR' })
+  mkdirSync(join(dir, 'checks.yaml'))
+  assert.throws(() => usedFiles(uses('checks.yaml'), dir), { code: 'EISDIR' })
 })

@@ -1,4 +1,4 @@
-# Repository hygiene (operator, 2026-11-09). Three economy scouts look at one
+# Repository maintain (operator, 2026-11-09). Three economy scouts look at one
 # repository in parallel, each from its own angle, and write findings with
 # evidence; a standard plan step picks what is worth doing; one Worker does it;
 # the repository's required checks verify it and System merges it into its base
@@ -6,7 +6,7 @@
 # The first output of a step that reads the repository is its checkout: the
 # scouts and the plan leave it unchanged and write their report as a file.
 schema: system.workflow/v1
-id: hygiene
+id: maintain
 version: 6
 steps:
   - id: scout-docs
@@ -99,7 +99,7 @@ steps:
       failure for what failed, and never give up the intent of the change.
   - id: checks
     dependsOn: [implement]
-    uses: code-checks.yaml
+    uses: checks.yaml
     inputs:
       input: $steps.implement.change
   - id: publish

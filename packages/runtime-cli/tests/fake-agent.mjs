@@ -2,7 +2,7 @@
 // A stand-in for `claude -p` and `codex exec` in tests. Behavior comes from
 // markers in the prompt's instructions:
 //   FAKE:edit     write NOTE.md in the working directory
-//   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --squash` on it in the working directory, as the integrate Workflow's Worker is told to)
+//   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --squash` on it in the working directory, as the merge Workflow's Worker is told to)
 //   FAKE:append   with FAKE:edit, add to NOTE.md instead of replacing it, so an attempt on an earlier change is a change again
 //   FAKE:outputs  write every listed output file
 //   FAKE:satisfied  write the optional output listed (the one named `satisfied`) with the line `t/ok.test.mjs "holds"`, and change nothing

@@ -1,5 +1,5 @@
 # Develop: the default for any change to a repository. A coding Worker, test-first, changes the repository, the
-# required checks (the Sub-workflow code-checks.yaml) verify the exact result, System pushes that exact commit to
+# required checks (the Sub-workflow checks.yaml) verify the exact result, System pushes that exact commit to
 # system/<work> and opens a draft pull request, System merges the exact checked commit into `dev` (ADR-0008), and Work is
 # accepted on the verdict.
 # Satisfied (GLOSSARY, ro-15): when the Item already holds at the base, the Worker also writes the optional output `satisfied`
@@ -50,7 +50,7 @@ steps:
       A bug fix starts with a test that reproduces the bug. Test the risky
       cases your change touches when they apply: a reopened step, a Host
       restart, a second repository. Refactor only code your change touches
-      (wider cleanups belong to hygiene.yaml). Add a compatibility layer only
+      (wider cleanups belong to maintain.yaml). Add a compatibility layer only
       when the Task asks for one, and name the Item that removes it.
 
       Before finishing, read the whole diff: behaviour the Item did not ask to
@@ -94,7 +94,7 @@ steps:
   - id: checks
     dependsOn: [implement]
     unless: $steps.implement.satisfied
-    uses: code-checks.yaml
+    uses: checks.yaml
     inputs:
       input: $steps.implement.change
   - id: publish

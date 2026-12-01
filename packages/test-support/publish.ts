@@ -91,7 +91,7 @@ export function createPublishEnv(prefix: string) {
     const merging = readFileSync(SE_MERGE, 'utf8')
     assert.ok(merging.includes('      params: { merge: true }\n'))
     writeFileSync(SE, merging.replace('      params: { merge: true }\n', ''))
-    copyFileSync(join(repo, 'packages', 'app', 'workflows', 'code-checks.yaml'), join(home, 'code-checks.yaml'))
+    copyFileSync(join(repo, 'packages', 'app', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
     for (const [name, value] of [['CLAUDE_CODE_OAUTH_TOKEN', 'fake'], ['GITHUB_TOKEN', 'ghs_test']]) {
       assert.equal(cli.run(['credentials', 'set', name!], { input: `${value}\n`, terminal: true }).status, 0)
     }

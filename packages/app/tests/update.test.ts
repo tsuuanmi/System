@@ -84,7 +84,7 @@ test('a new commit of main is built, checked by a System Work on that commit, th
     'git -C /i/source show',
   ])
   assert.ok(m.ran.some((line) => line.includes(`--repo /i/source --ref ${SHA}`)))
-  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/code-checks.yaml --input sha256:task`)))
+  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/checks.yaml --input sha256:task`)))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
   assert.ok(m.probes() >= 1)
   assert.ok(m.log.some((line) => line.includes('work:checked')))
@@ -306,7 +306,7 @@ test('finishPending: runs the check for a record of its own commit once the upda
   }
 })
 
-test('a running release that knows the release criteria is checked on the release event; an older one with the file code-checks.yaml (ct-1)', async () => {
+test('a running release that knows the release criteria is checked on the release event; an older one with the file checks.yaml (ct-1)', async () => {
   const known = machine({ current: OLD })
   known.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_RELEASE = 'repo-checks-release-v1'\n")
   assert.equal(await update(known.deps), 0)
@@ -318,7 +318,7 @@ test('a running release that knows the release criteria is checked on the releas
   const older = machine({ current: OLD })
   older.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_V2 = 'repo-checks-v2'\n")
   assert.equal(await update(older.deps), 0)
-  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/code-checks.yaml`)))
+  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/checks.yaml`)))
   assert.ok(!older.written.has('/i/release-check.yaml'))
 })
 
@@ -531,6 +531,6 @@ test('a release that has packages/app/bin/system is run through it, and its work
   const exists = m.deps.exists
   m.deps.exists = (path: string) => path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
   assert.equal(await update(m.deps), 0)
-  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/app/workflows/code-checks.yaml`)))
+  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/app/workflows/checks.yaml`)))
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
 })

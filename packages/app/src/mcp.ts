@@ -45,7 +45,7 @@ const rowsOfCode = ({ operations, tableOf }: Code): Map<string, Row> => rowsOf(t
 /** `work.submit`'s `workflow` as a bundled Workflow's name, or a path: one line ending in .yaml or .yml. The MCP server runs on the Host's machine, so it reads the file as the CLI does; anything else is contents. */
 function withWorkflowFile(method: string, args: Record<string, unknown>): Record<string, unknown> {
   // ckt-8: `milestone.merge` without a `workflow` runs the bundled integration Workflow.
-  const path = typeof args.workflow === 'string' ? args.workflow.trim() : method === 'milestone.merge' && args.workflow === undefined ? 'integrate' : ''
+  const path = typeof args.workflow === 'string' ? args.workflow.trim() : method === 'milestone.merge' && args.workflow === undefined ? 'merge' : ''
   if ((method !== 'work.submit' && method !== 'milestone.merge') || !path || /[\r\n]/.test(path) || !(/\.ya?ml$/i.test(path) || isWorkflowName(path))) return args
   try {
     const { workflow, uses } = readWorkflowFile(path)
@@ -93,14 +93,14 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    (the Worker writes the tests first, then the code, and runs the checks);
    \`workflow\` is a bundled Workflow's name, the path of a file on this
    machine (\`~\` expanded), or the Workflow's contents. The others bundled:
-   hygiene (a cleanup that keeps
+   maintain (a cleanup that keeps
    behaviour), research (questions answered from the web),
    research-source (questions about a repository's source),
-   plan-items (Item lines proposed from an Intent), brainstorm, and code-checks (the Sub-workflow the others use to
+   plan (Item lines proposed from an Intent), brainstorm, and checks (the Sub-workflow the others use to
    check a change).
    A milestone branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into
    \`dev\` by \`milestone_merge\` with the repository and the branch: it stores the Task
-   and runs the \`integrate\` Workflow, and its result lists the Items of the branch
+   and runs the \`merge\` Workflow, and its result lists the Items of the branch
    (\`items\`) for when the checks fail.
 4. Follow it with \`work_watch\` or \`work_events\`; read details by ID
    (\`work_show\`, \`artifact_show\`). To know when a Work is done without

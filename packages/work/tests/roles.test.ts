@@ -22,7 +22,7 @@ function caps(spec: ReturnType<typeof resolve>, id: string): string[] {
 
 const cases = [
   { file: 'develop.yaml', with: ['implement'], without: [] },
-  { file: 'hygiene.yaml', with: ['plan', 'implement'], without: ['scout-docs', 'scout-code', 'scout-tree'] },
+  { file: 'maintain.yaml', with: ['plan', 'implement'], without: ['scout-docs', 'scout-code', 'scout-tree'] },
 ]
 
 test('develop.implement is on the plan and implement steps of the code Workflows, and on no other step', () => {
@@ -36,7 +36,7 @@ test('develop.implement is on the plan and implement steps of the code Workflows
 test('repo.write stays on the steps that write the checkout', () => {
   for (const [file, ids] of [
     ['develop.yaml', ['implement']],
-    ['hygiene.yaml', ['plan', 'implement']],
+    ['maintain.yaml', ['plan', 'implement']],
   ] as const) {
     const spec = resolve(parseWorkflow(fixture(file)), everything, fixture)
     for (const id of ids) assert.ok(caps(spec, id).includes('repo.write'), `${file}:${id}`)

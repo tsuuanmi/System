@@ -107,9 +107,9 @@ test('sch-1: picks <name>.yaml from <repo>/workflows/ when present, else from in
     assert.equal(fromRepo.code, 0)
     assert.equal(workflows[0], customWf)
 
-    // Without repo override, hygiene.yaml comes from the install's workflows/
+    // Without repo override, maintain.yaml comes from the install's workflows/
     const host2 = fakeHost({
-      status: () => ['[ ] a-2 Clean (workflow: hygiene) - todo: nobody'],
+      status: () => ['[ ] a-2 Clean (workflow: maintain) - todo: nobody'],
       'work.list': () => [],
       'item.claim': () => ({ who: 'tan', at: 'T' }),
       'task.new': () => ({ task: 'sha256:t' }),
@@ -119,7 +119,7 @@ test('sch-1: picks <name>.yaml from <repo>/workflows/ when present, else from in
     })
     const fromInstall = await system(['items', 'carry', 'a-2', '--repo', repo], host2)
     assert.equal(fromInstall.code, 0)
-    assert.match(workflows[1]!, /id:\s*hygiene/)
+    assert.match(workflows[1]!, /id:\s*maintain/)
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

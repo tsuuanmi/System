@@ -55,8 +55,8 @@ test('research-source.yaml compiles like research.yaml, has no prefer, and reads
   assert.deepEqual(source.steps.filter((s) => s.id !== 'investigate'), web.steps.filter((s) => s.id !== 'investigate'), 'verifier and criteria unchanged')
 })
 
-test('plan-items.yaml compiles to one read-only Worker step writing items', () => {
-  const spec = resolve(parseWorkflow(fixture('plan-items.yaml')), available)
+test('plan.yaml compiles to one read-only Worker step writing items', () => {
+  const spec = resolve(parseWorkflow(fixture('plan.yaml')), available)
   assert.deepEqual(spec.steps.map((s) => s.id), ['propose'])
   const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[]; instructions?: string }
   assert.ok(step.capabilities.includes('repo.read'))
@@ -71,7 +71,7 @@ test('plan-items.yaml compiles to one read-only Worker step writing items', () =
 
 test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
   const dir = join(repo, 'packages', 'app', 'workflows')
-  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'code-checks.yaml', 'develop.yaml', 'hygiene.yaml', 'integrate.yaml', 'plan-items.yaml', 'research-source.yaml', 'research.yaml'])
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research-source.yaml', 'research.yaml'])
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
@@ -347,9 +347,9 @@ test('develop.yaml declares the retry on the checks of its Sub-workflow', () => 
   assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['checks.checks', 'publish'], max: 1, rerunUnchanged: true })
 })
 
-test('hygiene.yaml declares the retry with rerunUnchanged on its implement step', () => {
+test('maintain.yaml declares the retry with rerunUnchanged on its implement step', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
-  const spec = resolve(parseWorkflow(fixture('hygiene.yaml')), caps, fixture)
+  const spec = resolve(parseWorkflow(fixture('maintain.yaml')), caps, fixture)
   const implement = spec.steps.find((s) => s.id === 'implement')
   assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['checks.checks', 'publish'], max: 1, rerunUnchanged: true })
 })
@@ -357,7 +357,7 @@ test('hygiene.yaml declares the retry with rerunUnchanged on its implement step'
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
-  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f.endsWith('.yaml') && fixture(f).includes('uses: code-checks.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'app', 'workflows')).filter((f) => f.endsWith('.yaml') && fixture(f).includes('uses: checks.yaml'))) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
       const checks = steps.filter((s) => s.id.endsWith('checks.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
@@ -385,7 +385,7 @@ test('retry.onFail refuses an effect that does not follow the Worker', () => {
   assert.match(problems(yaml.replace('onFail: [publish]', 'onFail: [ghost]')).join(), /retry.onFail names ghost, which is not a step/)
 })
 
-for (const file of ['develop.yaml', 'hygiene.yaml']) {
+for (const file of ['develop.yaml', 'maintain.yaml']) {
   test(`${file} declares publish in implement retry.onFail and validates`, () => {
     const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
     const spec = resolve(parseWorkflow(fixture(file)), caps, fixture)
@@ -445,8 +445,8 @@ test('a using step\'s `when` or `unless` applies to every step of its Sub-workfl
   assert.deepEqual([implement.outputs, implement.optionalOutputs], [['change'], ['satisfied']])
 })
 
-test('code-checks.yaml pins repo-checks-v2, which the running release (639d336) and later know', () => {
-  assert.match(fixture('code-checks.yaml'), /criteria: repo-checks-v2\s*$/m)
+test('checks.yaml pins repo-checks-v2, which the running release (639d336) and later know', () => {
+  assert.match(fixture('checks.yaml'), /criteria: repo-checks-v2\s*$/m)
 })
 
 test('develop.yaml implement instructions carry the review, bug-fix, risk, refactor and compatibility rules within 8 KiB', () => {
@@ -454,7 +454,7 @@ test('develop.yaml implement instructions carry the review, bug-fix, risk, refac
   const implement = spec.steps.find((s) => s.id === 'implement') as { instructions?: string }
   const text = (implement.instructions ?? '').replace(/\s+/g, ' ')
   assert.ok(Buffer.byteLength(text) < 8 * 1024, 'under the 8 KiB limit')
-  for (const part of [/read the whole diff/i, /__pycache__/, /bug fix starts with a test that reproduces/i, /reopened step.*Host restart.*second repository/is, /hygiene\.yaml/, /compatibility layer only when the Task asks.*removes it/is]) {
+  for (const part of [/read the whole diff/i, /__pycache__/, /bug fix starts with a test that reproduces/i, /reopened step.*Host restart.*second repository/is, /maintain\.yaml/, /compatibility layer only when the Task asks.*removes it/is]) {
     assert.match(text, part)
   }
   assert.match(text, /tests of the files you change and the tests you write.*build.*typecheck.*checks step/i, 'focused tests, build and typecheck')
@@ -471,7 +471,7 @@ test('develop.yaml implement reads the files a context pack names first, widens 
   assert.match(text, /without (these|the) headings.*as (before|usual)|no headings.*as (before|usual)/i, 'a Task without the headings works as before')
 })
 
-for (const file of ['develop.yaml', 'hygiene.yaml']) {
+for (const file of ['develop.yaml', 'maintain.yaml']) {
   test(`${file} implement tells the Worker to run the docs checks against its base when the repository has tools/docs.py`, () => {
     const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
     const spec = resolve(parseWorkflow(fixture(file)), caps, fixture)

@@ -5,7 +5,7 @@
 # not limit to another event: the unit checks, smoke-full, ... and not those of `pull_request` only) run on the exact result; System
 # merges that exact commit into `dev` only when they pass. Failing, `dev` is unchanged and `milestone merge` lists the Items.
 schema: system.workflow/v1
-id: integrate
+id: merge
 version: 1
 steps:
   - id: implement

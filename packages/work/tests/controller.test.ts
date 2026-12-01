@@ -193,17 +193,17 @@ test('a changed tree still passes, and a read-only scout with an unchanged check
   const changed: Harness = harness({ worker: treeWorker(() => changed, () => false) })
   assert.equal((await runFixture(changed, 'develop.yaml')).state.status, 'succeeded')
   const scouts: Harness = harness({ worker: treeWorker(() => scouts, (slot) => slot === 'checkout') })
-  const spec = resolve(parseWorkflow(fixture('hygiene.yaml')), scouts.capabilities.available(), fixture)
+  const spec = resolve(parseWorkflow(fixture('maintain.yaml')), scouts.capabilities.available(), fixture)
   const scouting = spec.steps.filter((s) => 'outputs' in s && s.outputs[0] === 'checkout')
   assert.ok(scouting.length >= 4)
-  const admitted = await scouts.controller.admit({ spec, input: await input(scouts), caller, source: { kind: 'workflow-file', path: 'hygiene.yaml' } })
+  const admitted = await scouts.controller.admit({ spec, input: await input(scouts), caller, source: { kind: 'workflow-file', path: 'maintain.yaml' } })
   const done = await scouts.controller.run(admitted.id)
   for (const s of scouting) assert.equal(done.state.steps[s.id]!.state, 'succeeded', s.id)
 })
 
-test('plan-items.yaml run by a read-only Worker produces an items output', async () => {
+test('plan.yaml run by a read-only Worker produces an items output', async () => {
   const h: Harness = harness({ worker: { capabilities: ['repo.read', 'tier.standard'] } })
-  const done = await runFixture(h, 'plan-items.yaml')
+  const done = await runFixture(h, 'plan.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.ok(done.state.steps.propose!.outputs.items)
   assert.deepEqual(h.calls.map((c) => c.outputs), [['items']])

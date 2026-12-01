@@ -277,7 +277,7 @@ model is recorded for it.
    controller then fails the step with "no change: the working tree is the same
    as the base commit <short sha>" and that message, shortened, but only when a
    later verify or effect step takes that output as its subject. Read-only
-   steps (the scouts of `hygiene.yaml`) name a `checkout` nothing verifies or
+   steps (the scouts of `maintain.yaml`) name a `checkout` nothing verifies or
    publishes, so an unchanged one stays a success, as does a step declared
    `mayBeEmpty` (a docs step). The exception is a step with
    `retry.rerunUnchanged` that a failing check reopened (sc-9): the check runs

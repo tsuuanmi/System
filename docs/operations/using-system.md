@@ -52,7 +52,7 @@ otherwise prints a `note:` that the prefixes were not checked.
 **A milestone** (ADR-0021 decision 4) is opened by the first Item whose line ends `(branch: m/<name>)`: its `task
 new` cuts `m/<name>` from `origin/dev`, and each Work of such an Item runs its `pull_request` checks and merges
 into the branch with no full re-check. When the milestone is done, `system milestone merge m/<name> [--repo
-<path>]` (or the MCP tool `milestone.merge`) submits one integration Work (the bundled `integrate` Workflow): its
+<path>]` (or the MCP tool `milestone.merge`) submits one integration Work (the bundled `merge` Workflow): its
 Task's base is the tip of `origin/dev`, a Worker merges the branch into that tree and resolves conflicts, the
 checks of the `merge_group` event run on the result (every unit check, `smoke-full`, not the `pull_request`-only
 ones such as `lint`) and System merges that exact commit into `dev` only when they pass. When the Work does not
@@ -94,9 +94,11 @@ A session keeps `system mcp` for days: it follows the release `current` points t
 
 The server's `instructions` tell a session in any repository when to use System
 and the steps. A change uses the Workflow `develop`; a cleanup that keeps behaviour uses
-`hygiene`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
+`maintain`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
 its bare name (`develop`, the file `develop.yaml` of `packages/app/workflows` in the
-installed release), a path or the contents; callers never name the install's layout.
+installed release), a path or the contents; callers never name the install's layout. For one release
+the old bare names `hygiene`, `integrate`, `plan-items` and `code-checks` still resolve to `maintain`, `merge`,
+`plan` and `checks`, printing `<old> is now <new>` (Item wf-4 removes them).
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base

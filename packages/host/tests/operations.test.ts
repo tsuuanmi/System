@@ -467,7 +467,7 @@ const settled = async (what: string, ok: () => boolean) => {
 }
 
 const heldWorkflow = `${workflowFile('develop.yaml')}      approval: operator\n`
-const seUses = { 'code-checks.yaml': workflowFile('code-checks.yaml') }
+const seUses = { 'checks.yaml': workflowFile('checks.yaml') }
 
 test('work.watch sends one work.changed when the Work finishes, and one when it is held', { timeout: 120_000 }, async () => {
   const { f, open } = await started()
@@ -631,13 +631,13 @@ test('work.submit joins the Sub-workflows sent in uses: namespaced steps run and
     outputs: [change]
   - id: checks
     dependsOn: [implement]
-    uses: checks.yaml
+    uses: inline-checks.yaml
     inputs: { input: $steps.implement.change }
   - id: accept
     dependsOn: [checks]
     accept: { requires: [checks.checks] }
 `
-  const work = await client.call('work.submit', { workflow: outer, uses: { 'checks.yaml': checks }, input: input(f), run: false }) as { id: string; state: { steps: Record<string, unknown> } }
+  const work = await client.call('work.submit', { workflow: outer, uses: { 'inline-checks.yaml': checks }, input: input(f), run: false }) as { id: string; state: { steps: Record<string, unknown> } }
   assert.deepEqual(Object.keys(work.state.steps), ['implement', 'checks.checks', 'accept'])
   await client.call('work.run', { workId: work.id })
   assert.equal((await terminal(client, work.id)).status, 'succeeded')
@@ -650,17 +650,17 @@ test('work.submit joins the Sub-workflows sent in uses: namespaced steps run and
   await assert.rejects(client.call('work.submit', { workflow: using('a', 'b.yaml'), uses: { 'b.yaml': using('b', 'a.yaml'), 'a.yaml': using('a', 'b.yaml') }, input: input(f) }), /recursion: a -> b -> a/)
   const deep = { 'l1.yaml': using('l1', 'l2.yaml'), 'l2.yaml': using('l2', 'l3.yaml'), 'l3.yaml': using('l3', 'l4.yaml'), 'l4.yaml': checks }
   await assert.rejects(client.call('work.submit', { workflow: using('top', 'l1.yaml'), uses: deep, input: input(f) }), /deeper than 3/)
-  await assert.rejects(client.call('work.submit', { workflow: outer, input: input(f) }), /checks\.yaml/)
+  await assert.rejects(client.call('work.submit', { workflow: outer, input: input(f) }), /inline-checks\.yaml/)
 })
 
-test('develop.yaml checks through code-checks.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', { timeout: 120_000 }, async () => {
+test('develop.yaml checks through checks.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', { timeout: 120_000 }, async () => {
   const { f, open } = await started()
   const client = await open()
   const se = f.files('develop.yaml')
-  assert.match(se, /uses: code-checks\.yaml/)
+  assert.match(se, /uses: checks\.yaml/)
   // The Workflow's one automatic further attempt is checked too, and fails again.
   f.verdicts.push('fail', 'fail')
-  const work = await client.call('work.submit', { workflow: se, uses: { 'code-checks.yaml': f.files('code-checks.yaml') }, input: input(f), run: false }) as { id: string; state: { steps: Record<string, unknown> } }
+  const work = await client.call('work.submit', { workflow: se, uses: { 'checks.yaml': f.files('checks.yaml') }, input: input(f), run: false }) as { id: string; state: { steps: Record<string, unknown> } }
   assert.deepEqual(Object.keys(work.state.steps), ['implement', 'satisfied-check', 'checks.checks', 'publish', 'accept'])
   await client.call('work.run', { workId: work.id })
   assert.equal((await terminal(client, work.id)).status, 'failed')
@@ -762,7 +762,7 @@ test('workers.list reports busy Accounts across repositories, skips verifier che
   // A verifier's check run is not an Account and is not listed in busy.
   f.hold('checks.checks')
   const se = f.files('develop.yaml')
-  const w3 = await client.call('work.submit', { workflow: se, uses: { 'code-checks.yaml': f.files('code-checks.yaml') }, input: input(f) }) as { id: string }
+  const w3 = await client.call('work.submit', { workflow: se, uses: { 'checks.yaml': f.files('checks.yaml') }, input: input(f) }) as { id: string }
   await f.arrived('checks.checks', 1)
   assert.deepEqual((await client.call('workers.list') as { busy: unknown }).busy, [])
   f.release('checks.checks')

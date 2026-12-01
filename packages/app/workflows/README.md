@@ -4,8 +4,8 @@ Workflow definitions are **data** (ADR-0002): `system.workflow/v1` YAML files
 read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file
 changes future admissions only.
 
-The canonical Workflows are `develop.yaml`, `hygiene.yaml`, `research.yaml`, `research-source.yaml`, `plan-items.yaml` and
-`brainstorm.yaml`, `integrate.yaml` and the Sub-workflow `code-checks.yaml`.
+The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml` and
+`brainstorm.yaml`, `merge.yaml` and the Sub-workflow `checks.yaml`.
 
 **The Item's line is the brief.** The Task of an Item is the Item's line (ADR-0020 decision 2): the Item names its files, its tests and what shows it is done, and the Workflow is `develop.yaml` unless the line ends with `(workflow: <name>)`, which picks that Workflow. A context pack is for a Task that names no Item.
 
@@ -28,7 +28,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   `implement` (`repo.write`, `develop.implement`, `tier.standard`; works test-first:
   the tests for the new behaviour fail for the right reason, then the code, the
   existing tests that pin changed behaviour updated, the repository's checks run
-  before it finishes) → `checks` (uses `code-checks.yaml`: step `checks.checks`)
+  before it finishes) → `checks` (uses `checks.yaml`: step `checks.checks`)
   → `publish` (`git.publish`: the checked commit to `system/<work>`, one draft
   pull request) → `accept`. `implement`'s `retry` names `checks.checks` and
   `publish` (sc-7: a conflict or a failing check on the merge reopens it on the
@@ -37,14 +37,14 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   that show the Item already holds at the base; then `satisfied-check` runs exactly
   those tests on the Task's base, `checks`, `publish` and `accept` are skipped, and a
   pass ends the Work succeeded with the result "satisfied", publishing nothing.
-- [integrate.yaml](integrate.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `checks` verifies the exact result with `event: merge_group` (a verify step's optional `event`: the `on:` event whose checks run; without it the criteria's default), `publish` merges it into `dev` (`merge: true`; `retry` on `publish` once), `accept`. A failing `checks` leaves `dev` unchanged.
-- [hygiene.yaml](hygiene.yaml) — `scout-docs`, `scout-code` and `scout-tree`
+- [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8, [using System](../../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>` and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `checks` verifies the exact result with `event: merge_group` (a verify step's optional `event`: the `on:` event whose checks run; without it the criteria's default), `publish` merges it into `dev` (`merge: true`; `retry` on `publish` once), `accept`. A failing `checks` leaves `dev` unchanged.
+- [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree`
   (`repo.write`, `tier.economy`, in parallel, read-only) → `plan` (picks what
   is worth doing) → `implement` (`retry` on `checks.checks` and `publish`, sc-7, and `rerunUnchanged`, sc-9; version 6: the same docs checks as develop.yaml version 10, instructions only, no criteria change) → `checks` → `publish` → `accept`: one pull
   request of cleanup for any repository that has `.system/checks.yaml`. It fits a change that keeps behaviour.
-- [code-checks.yaml](code-checks.yaml) — `checks` (`code.required-checks`
+- [checks.yaml](checks.yaml) — `checks` (`code.required-checks`
   on the input change, criteria pinned from its base). A Sub-workflow of
-  `develop.yaml` and `hygiene.yaml`; on its own, on a task with a base, it checks that commit as it is.
+  `develop.yaml` and `maintain.yaml`; on its own, on a task with a base, it checks that commit as it is.
   `system work retry <work> --step checks.checks` verifies the same change again.
   A new criteria version is pinned in a Workflow only in a release after the one that added it, because `system update` checks a release with the running Host's verifiers.
   A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive` (df-25): the Work is held for approval, not retried (before `publish`) ([recovery](../../../docs/operations/recovery.md#a-check-the-base-fails-too)).
@@ -62,7 +62,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   `summary`. No verifier: success means the three outputs exist. The bundle
   gives `idea-a` and `synthesis` to Claude Code and `idea-b` to Codex.
 
-- [plan-items.yaml](plan-items.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the Task's context and the repository's `STATUS.md` and `PLAN.md`, and writes the output `items`: proposed Item lines in STATUS.md's grammar (`- [ ] <id> <text> (intent: <12 hex>) (after: ...)`, `after:` only for real dependencies, new ids, a Done-when clause in each). It has no verify or accept step (an accept step needs a verify step, and a verifier that runs `status-parse.ts` would be a new Host capability). It writes nothing to STATUS: the caller shows `items` to the operator and only after the operator agrees submits a docs Work (`develop.yaml`) that adds the lines. The scheduled session never runs it.
+- [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the Task's context and the repository's `STATUS.md` and `PLAN.md`, and writes the output `items`: proposed Item lines in STATUS.md's grammar (`- [ ] <id> <text> (intent: <12 hex>) (after: ...)`, `after:` only for real dependencies, new ids, a Done-when clause in each). It has no verify or accept step (an accept step needs a verify step, and a verifier that runs `status-parse.ts` would be a new Host capability). It writes nothing to STATUS: the caller shows `items` to the operator and only after the operator agrees submits a docs Work (`develop.yaml`) that adds the lines. The scheduled session never runs it.
 
 A Workflow is submitted by its bare name (`research`, the file `research.yaml` here) or by a path.
 

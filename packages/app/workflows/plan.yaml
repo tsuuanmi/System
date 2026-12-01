@@ -6,7 +6,7 @@
 # Host verifier cannot call without a new verifier capability and criteria version (a release-boundary change). The caller checks
 # the lines with `tools/check-status.ts` when the docs Work adds them.
 schema: system.workflow/v1
-id: plan-items
+id: plan
 version: 1
 steps:
   - id: propose

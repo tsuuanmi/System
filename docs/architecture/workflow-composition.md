@@ -18,7 +18,7 @@ is the basic durable unit. A Workflow is a versioned **config file** interpreted
 by a single generic Work Controller; it is not a code module per use case.
 The decision is [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md).
 The Scheduled session ([ADR-0020](../decisions/ADR-0020-the-scheduled-session-is-a-deterministic-caller.md))
-never runs `workflows/plan-items.yaml`; only the Operator's caller session does.
+never runs `workflows/plan.yaml`; only the Operator's caller session does.
 
 ## Ownership and lifecycle
 
@@ -56,7 +56,7 @@ one form:
 | Form | Fields | Meaning |
 |---|---|---|
 | Worker step | `capabilities`, `outputs`, optional `inputs` (`name: $work.input` or `$steps.<step>.<slot>`), optional `instructions`, optional `retry` (with `rerunUnchanged`, sc-9), optional `mayBeEmpty`, optional `optionalOutputs` (written only when they apply; read only by a step with `when` naming one; on a step whose first output is judged, one counts only from an attempt that started from the Task's base and changed nothing: from a reopened attempt with a `previous` change or from one that changed files it is dropped, and the observed reason says so), optional `prefer` (a capability that ranks first without being required: the Accounts that can take the step now and have it are chosen from alone, if any; ro-12) | one Worker attempt; each output slot must name a stored Artifact; `instructions` (up to 8 KiB) tell the Worker what this step needs, such as an output format |
-| verify step | `verify: {capability, subject, criteria, inputs?, event?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `integrate` sets to `merge_group` (ckt-8) |
+| verify step | `verify: {capability, subject, criteria, inputs?, event?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `merge` sets to `merge_group` (ckt-8) |
 | effect step | `effect: {capability, subject, requires: [verify steps], params?}` | one external effect of the exact subject, only after every required verdict on that subject is `pass`; recorded as intent, then outcome |
 | accept step | `accept: {requires: [verify steps], approval?: operator}` | the terminal decision; at most one, and last |
 | any step but a Worker step | optional `when: $steps.<step>.<slot>` / `unless:` (an optional output), on a verify step also `result: satisfied` | the step runs only when that output was written (`when`) or not (`unless`), else it is `skipped` and counts as done; a `uses` step's condition applies to all its steps; a passing `result` step ends the Work succeeded with that result (ro-15, GLOSSARY: Satisfied) |
@@ -69,7 +69,7 @@ account offers the tiers it has a model for. Routing never names a model.
 **Sub-workflows** are joined by the compiler before preflight, as GitHub
 Actions' composite actions are expanded in place. A `uses` step is replaced
 by the used Workflow's steps, their IDs, references and requirements under the
-using step's ID (step `checks` of `code-checks.yaml`, used by step `checks`,
+using step's ID (step `checks` of `checks.yaml`, used by step `checks`,
 becomes `checks.checks`). `inputs.input` is what the Sub-workflow reads as
 `$work.input` (default: the using Workflow's input), and `outputs` names the
 outputs the using Workflow reads as `$steps.<uses step>.<slot>`. `with` passes
@@ -93,7 +93,7 @@ composition does not provide.
 
 The repository's canonical files are
 [`workflows/develop.yaml`](../../packages/app/workflows/develop.yaml) (the default for any change
-to a repository), [`workflows/hygiene.yaml`](../../packages/app/workflows/hygiene.yaml),
+to a repository), [`workflows/maintain.yaml`](../../packages/app/workflows/maintain.yaml),
 [`workflows/research.yaml`](../../packages/app/workflows/research.yaml) and
 [`workflows/brainstorm.yaml`](../../packages/app/workflows/brainstorm.yaml). They differ
 only in capabilities, output slots, instructions and verifier; Brainstorm has
@@ -105,7 +105,7 @@ gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;
 the one-shared-prompt variant and `review-replay.yaml` were removed on 2026-12-01.
-The `implement` instructions of `develop.yaml` and `hygiene.yaml` also tell the Worker to run the
+The `implement` instructions of `develop.yaml` and `maintain.yaml` also tell the Worker to run the
 repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
 finishing, only when the repository has `tools/docs.py`, so Workflows stay generic, and to waive a
 docs finding with a `Docs-Unchanged: <path> — <reason>` git trailer of its commit (ADR-0019), not a

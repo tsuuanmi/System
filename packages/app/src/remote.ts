@@ -172,12 +172,20 @@ export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.
 /** The bundled Workflows' directory, under the code of this install or checkout. */
 export const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'app', 'workflows')
 
+/** The names the bundled Workflows had before wf-1; a bare old name still resolves for one release (wf-4 removes it). */
+const RENAMED: Record<string, string> = { hygiene: 'maintain', integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }
+
 /** The path of the bundled Workflow `name` (`develop` is `develop.yaml`); refused naming the bundled names when there is none. */
 export function bundledWorkflowPath(name: string): string {
   const dir = bundledWorkflowsDir()
   const file = `${name}.yaml`
   const names = (): string[] => { try { return readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5)).sort() } catch { return [] } }
   if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
+  const now = RENAMED[name]
+  if (now && names().includes(now)) {
+    process.stderr.write(`${name} is now ${now}\n`)
+    return join(dir, `${now}.yaml`)
+  }
   throw new Error(`unknown workflow "${name}": the bundled Workflows are ${names().join(', ')}; or give the path of a Workflow .yaml file`)
 }
 

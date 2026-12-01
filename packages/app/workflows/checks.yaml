@@ -7,7 +7,7 @@
 # checks.checks` verifies the same change again, as after fixing the Host's
 # environment.
 schema: system.workflow/v1
-id: code-checks
+id: checks
 version: 1
 steps:
   - id: checks

@@ -102,7 +102,7 @@ const usesStep = z.object({
   id,
   dependsOn: z.array(id).optional(),
   ...condition,
-  uses: z.string().regex(FILE, 'uses names a Workflow file beside this one, such as code-checks.yaml'),
+  uses: z.string().regex(FILE, 'uses names a Workflow file beside this one, such as checks.yaml'),
   /** What the Sub-workflow reads as `$work.input`; without it, this Workflow's own input. */
   inputs: z.object({ input: ref }).strict().optional(),
   /** Slot -> a `$steps.<step>.<slot>` of the Sub-workflow, read by this Workflow as `$steps.<this step>.<slot>`. */
