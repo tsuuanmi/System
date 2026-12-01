@@ -1,0 +1,18 @@
+# @system/install
+
+Install and update, a library plus scripts with no Cordis entry
+([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)):
+
+- [bin/service.mjs](bin/service.mjs), typed by [service.d.mts](bin/service.d.mts), and
+  [bin/update.mjs](bin/update.mjs): plain JavaScript that needs no build, loaded by path by
+  [`packages/app/bin/system`](../app/bin/README.md), the launcher of the install. They decide what needs
+  no DSH: the unit text, the Node choice, `releaseEntry` (still `packages/app/bin/system` of a release),
+  `releaseWorkflow`, and `system update` ([install and update](../../docs/operations/install-and-update.md)).
+  Other packages import `@system/install/service`.
+- `prepareRelease` ([src/release.ts](src/release.ts)): `system release prepare`, the branch and the report
+  ([releases](../../docs/operations/releases.md)).
+- `completePendingInstallCheck` ([src/pending-install-check.ts](src/pending-install-check.ts)): what a Host
+  that starts on a release with a pending install check runs.
+
+Tests: [tests](tests) (`node --test`, temporary directories and git repositories, no Host). The update through
+real Hosts is in the app's [smoke tests](../app/smoke/README.md) (`pending-install-check`, `mcp-update`).

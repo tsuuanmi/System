@@ -6,8 +6,15 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { git } from '@system/git'
-import { mergeCommitOf, releaseViolationPaths } from '@system/work/contract'
-import type { HostClient } from './remote.ts'
+import { mergeCommitOf, releaseViolationPaths, type z } from '@system/work/contract'
+import { operations } from '@system/host/operations'
+
+type Table = ReturnType<typeof operations>
+type Method = keyof Table & string
+type Params<M extends Method> = Omit<z.input<NonNullable<Table[M]['params']>>, 'commandId'>
+type Result<M extends Method> = Awaited<ReturnType<Table[M]['handler']>>
+/** The one call of the Host client that the report reads with (`HostClient` of `@system/app` satisfies it). */
+export interface ReleaseHost { call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> }
 
 /** The first of `refs` that names a commit in the repository. */
 async function firstRef(repository: string, refs: string[]): Promise<string | undefined> {
@@ -25,7 +32,7 @@ function runningCommit(): string | undefined {
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
 /** Create and push the release branch, and return the report. */
-export async function prepareRelease(host: HostClient, repository: string, given: string): Promise<string> {
+export async function prepareRelease(host: ReleaseHost, repository: string, given: string): Promise<string> {
   if (!/^[0-9a-fA-F]{7,40}$/.test(given)) throw new Error('give the commit as 7 to 40 hex characters')
   const commit = lines(await git(repository, ['rev-parse', '--verify', `${given}^{commit}`]))[0]!
   const main = await firstRef(repository, ['refs/remotes/origin/main', 'refs/heads/main'])

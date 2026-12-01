@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-27
 summary: Updating the installed release, rolling it back, and the dev branch.
-covers: [packages/app/bin/update.mjs]
+covers: [packages/install/bin/update.mjs]
 ---
 
 # Releases

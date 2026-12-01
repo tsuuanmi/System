@@ -1,4 +1,4 @@
-// Driver of packages/app/smoke/pending-install-check.test.ts: the real `update()` of bin/update.mjs with the real client, Host, probe and link switch,
+// Driver of packages/app/smoke/pending-install-check.test.ts: the real `update()` of install/bin/update.mjs with the real client, Host, probe and link switch,
 // except the steps that need the network or a build: fetch, worktree add, `pnpm install/build` and the release check Work (checks.yaml)
 // are answered here. Args: <install> <repo> <new commit> <old release's bin/system> <wait ms>.
 import { spawn } from 'node:child_process'
@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { update } from '../app/bin/update.mjs'
+import { update } from '../install/bin/update.mjs'
 
 const [install, repo, commit, cli, wait] = process.argv.slice(2)
 const home = process.env.DSH_HOME

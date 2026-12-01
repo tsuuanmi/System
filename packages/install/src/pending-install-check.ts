@@ -7,7 +7,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { releaseEntry } from '../../app/bin/service.mjs'
+import { releaseEntry } from '../bin/service.mjs'
 
 const PENDING_INSTALL_CHECK = 'pending-install-check.json'
 

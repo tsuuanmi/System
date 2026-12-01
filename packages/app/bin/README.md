@@ -23,7 +23,7 @@
   run; the first install runs all)
   (`--to <release>` switches `current` back to a release kept in `releases/`, through the switch steps only;
   and `system update --finish-pending`, run by a Host that starts on a release with a pending
-  install check: the same check and switch back) ([update.mjs](update.mjs); the
+  install check: the same check and switch back) ([update.mjs](../../install/bin/update.mjs); the
   [install and update](../../../docs/operations/install-and-update.md#install-and-start)).
 - `system mcp` serves MCP on stdio through [mcp-front.mjs](../../mcp-server/bin/mcp-front.mjs): the
   front owns the session's stdio and runs the MCP server of the release `current`
@@ -40,18 +40,15 @@
 - Every other command runs in the thin client of the Host
   ([client.ts](../src/client.ts)): it does not boot DSH and needs
   no profile, only a Host on `$DSH_HOME/system/host.sock` and `operator/host.sock`.
-- [service.mjs](service.mjs) (typed by [service.d.mts](service.d.mts)) holds the
+- [service.mjs](../../install/bin/service.mjs) (typed by [service.d.mts](../../install/bin/service.d.mts)) holds the
   decisions that need no DSH: the unit text (`Restart=on-failure` and
   `RestartForceExitStatus=75`), whether init installs it, the supervisor loop,
   the Node choice, and whether this code is a release of the install
   (`installRoot`). A release runs as the install's `current` link: the Host
   watches the code there (`SYSTEM_CODE`) and upgrades when the link moves.
 
-The files besides `system` are loaded by path, so each is listed:
-
-- [service.mjs](service.mjs), typed by [service.d.mts](service.d.mts): above.
-- [update.mjs](update.mjs), typed by [update.d.mts](update.d.mts): `system update`.
-- [mcp-front.mjs](../../mcp-server/bin/mcp-front.mjs): `system mcp`'s front, above.
+`system` loads `service.mjs` and `update.mjs` (`system update`) of [@system/install](../../install/README.md) by
+relative path; the MCP front, above, is [mcp-front.mjs](../../mcp-server/bin/mcp-front.mjs).
 
 `DSH_HOME` defaults to `~/.dsh`. The wrapper uses the workspace's pinned DSH
 launcher and puts the workspace's pinned `pnpm` on `PATH`, because

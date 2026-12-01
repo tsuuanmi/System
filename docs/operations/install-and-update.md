@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [tools/install.sh, packages/app/bin/system, packages/app/bin/service.mjs, packages/host/src/process.ts]
+covers: [tools/install.sh, packages/app/bin/system, packages/install/bin/service.mjs, packages/host/src/process.ts]
 ---
 
 # Install and update

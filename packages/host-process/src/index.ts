@@ -16,7 +16,7 @@ import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credent
 import { codeRoot } from '@system/host'
 import type { Services } from '@system/host/operations'
 import { exitWithin, serveHost } from '@system/host/process'
-import { completePendingInstallCheck } from './pending-install-check.ts'
+import { completePendingInstallCheck } from '@system/install'
 
 export * from './contract.ts'
 

@@ -33,6 +33,9 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
 - [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
 - [app](app/README.md) — `@system/app`, the app row: `doctor` and `host`, `system mcp`, with the `system` wrapper (`app/bin`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and
+  `bin/update.mjs` of the `system` wrapper (the unit text, the Node choice, `system update`), the
+  `system release prepare` report and the pending install check; no Cordis entry.
 - [workflows](workflows/README.md) — `@system/workflows`, the bundled Workflows
   (data only, no code).
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.

@@ -22,6 +22,7 @@
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
     "@system/host": "workspace:*",
+    "@system/install": "workspace:*",
     "@system/work": "workspace:*"
   },
   "peerDependencies": {

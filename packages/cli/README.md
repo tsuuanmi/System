@@ -10,8 +10,8 @@ calls `main(args, home, runMcp)`; the test [`no-dsh.test.ts`](tests/no-dsh.test.
 - `src/program.ts`: `newProgram`, the `system` program the app's `doctor` and `host` commands share (`@system/cli/program`);
 - `src/remote.ts`: the `HostClient` over the Host's socket, derived from the operation table (one call policy for the CLI and `system mcp`);
 - `src/client.ts`: `main` and `openCurrent`; `src/io.ts`: caller, secrets, confirmation and error lines;
-- `src/items.ts`, `src/schedule.ts`, `src/release.ts`: `system items carry`, Schedule files and `release prepare`. They are here until
-  Items split-7 (`@system/install`) and split-8 (`@system/schedule`) move them out; they needed `buildProgram`'s package, and a cycle with the app is not allowed.
+- `src/items.ts`, `src/schedule.ts`: `system items carry` and Schedule files. They are here until
+  Item split-8 (`@system/schedule`) moves them out; `release prepare` is `prepareRelease` of `@system/install`; they needed `buildProgram`'s package, and a cycle with the app is not allowed.
 
 It imports the Host through `@system/host` and the contracts of the other packages, never a row's entry. Other
 packages import `@system/cli/io`, `@system/cli/remote` and `@system/cli/client`. Tests: [tests](tests); the commands through a real Host are the app's smoke tests.

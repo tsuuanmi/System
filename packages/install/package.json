@@ -1,0 +1,25 @@
+{
+  "name": "@system/install",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Install and update: the service and update scripts of the `system` wrapper, the release report and the pending install check (a library plus scripts, no Cordis entry)",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./service": "./bin/service.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "bin"
+  ],
+  "engines": {
+    "dsh": "0.2.2-rc.5"
+  },
+  "dependencies": {
+    "@system/git": "workspace:*",
+    "@system/host": "workspace:*",
+    "@system/work": "workspace:*"
+  }
+}

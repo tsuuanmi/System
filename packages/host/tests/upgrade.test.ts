@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { supervise } from '../../app/bin/service.mjs'
+import { supervise } from '../../install/bin/service.mjs'
 import { fixture, type Fixture } from '../../test-support/fixture.ts'
 import { REFUSED, UPGRADING, connect, connectHello, type Client } from '../src/index.ts'
 import type { Services } from '../src/operations.ts'

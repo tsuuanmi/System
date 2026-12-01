@@ -4,8 +4,12 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildProgram, type Run } from '../src/cli.ts'
-import { fakeHost } from './fake-host.ts'
+import { prepareRelease, type ReleaseHost } from '../src/release.ts'
+
+/** A Host that answers each method from its handler; an unlisted one is a test bug. */
+const fakeHost = (handlers: Record<string, (params: any) => unknown>): ReleaseHost => ({
+  call: (async (method: string, params: unknown) => { const h = handlers[method]; if (!h) throw new Error(`unexpected ${method}`); return h(params) }) as ReleaseHost['call'],
+})
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
 
@@ -58,14 +62,8 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
     'work.report': ({ workId }) => ({ id: workId, usage: { costUsdEstimate: workId!.endsWith('1') ? 1.5 : 2.25 } }),
     'defect.list': () => ({ defects: [{ id: 'sha256:d1', item: 'ab-2', foundBy: 'work:x', reason: 'broke it', date: '2026-11-28' }, { id: 'sha256:d2', item: 'ab-1', foundBy: 'x', reason: 'withdrawn one', date: '2026-11-28' }], withdrawals: [{ withdraws: 'sha256:d2', reason: 'wrong', date: '2026-11-28' }] }),
   })
-  let out = ''
-  let run: Run | undefined
-  const io = { out: (t: string) => { out += t }, err: () => {} } as any
-  const program = buildProgram(host, io, (r) => { run = r })
-  program.exitOverride()
   process.env.SYSTEM_CODE = f.current
-  await program.parseAsync(['node', 'system', 'release', 'prepare', f.two, '--repo', f.repo])
-  assert.equal(await run!(), 0)
+  const out = await prepareRelease(host, f.repo, f.two)
   const branch = `release/${f.two.slice(0, 7)}`
   assert.equal(git(f.repo, 'rev-parse', branch), f.two, 'the branch points at the given commit')
   assert.equal(git(join(f.root, 'origin.git'), 'rev-parse', branch), f.two, 'and is pushed')
@@ -90,10 +88,6 @@ test('rel-1: release prepare refuses a commit that is not on dev', async () => {
   git(f.repo, 'checkout', '-q', '-b', 'other', 'origin/main')
   writeFileSync(join(f.repo, 'o.txt'), 'o'); git(f.repo, 'add', '-A'); git(f.repo, 'commit', '-q', '-m', 'o')
   const stray = git(f.repo, 'rev-parse', 'HEAD')
-  let run: Run | undefined
-  const program = buildProgram(fakeHost({}), { out: () => {}, err: () => {} } as any, (r) => { run = r })
-  program.exitOverride()
   process.env.SYSTEM_CODE = f.current
-  await program.parseAsync(['node', 'system', 'release', 'prepare', stray, '--repo', f.repo])
-  await assert.rejects(run!(), /not on dev/)
+  await assert.rejects(prepareRelease(fakeHost({}), f.repo, stray), /not on dev/)
 })

@@ -9,8 +9,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { constants, homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { MIN_NODE, hostCommand, installEntry, installProfile, installRoot, launcherText, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from './service.mjs'
-import { finishPending, update } from './update.mjs'
+import { MIN_NODE, hostCommand, installEntry, installProfile, installRoot, launcherText, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from '../../install/bin/service.mjs'
+import { finishPending, update } from '../../install/bin/update.mjs'
 
 const PROFILE = 'system'
 
