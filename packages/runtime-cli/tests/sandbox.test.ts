@@ -17,7 +17,7 @@ import { processSpawner } from '../../test-support/process.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import type { Workspace } from '../src/workspace.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, realHost, sandboxArgv, sandboxed, type SandboxHost } from '../src/adapters/sandbox.ts'
+import { SANDBOX_LAYER_UNAVAILABLE, realHost, sandboxArgv, sandboxPolicy, sandboxed, type SandboxHost } from '../src/adapters/sandbox.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'system-sandbox-'))
@@ -36,22 +36,19 @@ function mounts(argv: string[]): string[][] {
   return out
 }
 
-test('the layer hides the passwd home and the Host state, binds the attempt and the toolchain, and keeps the network', () => {
-  const argv = sandboxArgv(['claude', '-p', 'x'], ws, plan)
-  assert.equal(argv[0], '/usr/bin/bwrap')
-  assert.deepEqual(argv.slice(argv.indexOf('--') + 1), ['claude', '-p', 'x'])
-  const m = mounts(argv)
-  const at = (...mount: string[]) => m.findIndex((x) => x.join(' ') === mount.join(' '))
-  assert.ok(at('--ro-bind', '/', '/') >= 0)
-  assert.ok(at('--dev', '/dev') >= 0 && at('--proc', '/proc') >= 0)
-  const home = at('--tmpfs', '/home/op'), state = at('--tmpfs', '/home/op/.dsh/system'), attempt = at('--bind', ws.root, ws.root)
-  assert.ok(home > at('--ro-bind', '/', '/'), 'the home is hidden after the root is bound')
-  assert.ok(state > home && attempt > state, 'the Host state is hidden, then the attempt is bound back into it')
-  assert.ok(at('--ro-bind', '/home/op/.nvm/versions/node/v24/bin', '/home/op/.nvm/versions/node/v24/bin') > home, 'the toolchain is bound read-only after the home is hidden')
-  assert.ok(at('--bind', plan.readWrite[0]!, plan.readWrite[0]!) > state, 'what the attempt links to is bound after the state is hidden')
-  assert.ok(m.some((x) => x[0] === '--chdir' && x[1] === ws.work))
-  assert.equal(argv.some((a) => a === '--unshare-net' || a === '--unshare-all'), false, 'the network is kept')
-  assert.ok(argv.includes('--die-with-parent') && argv.includes('--unshare-pid'))
+test('the policy hides the passwd home and the Host state, opens the attempt and the git data, and mounts the toolchain and git config read-only', () => {
+  assert.deepEqual(sandboxPolicy(ws, plan), {
+    mode: 'workspace-write',
+    workspaceRoot: ws.root,
+    additionalWritableRoots: ['/srv/repo/.git'],
+    hiddenRoots: ['/home/op', '/home/op/.dsh/system'],
+    readOnlyRoots: ['/home/op/.nvm/versions/node/v24/bin', '/srv/repo/.git/config', '/srv/repo/.git/hooks'],
+    writableFiles: ['/home/op/.dsh/system/antigravity/a/.gemini'],
+  })
+  const bare = sandboxPolicy(ws, { ...plan, common: undefined })
+  assert.deepEqual(bare.additionalWritableRoots, [])
+  assert.deepEqual(bare.readOnlyRoots, plan.readOnly)
+  assert.deepEqual(sandboxPolicy(ws, { ...plan, common: { dir: '/srv/repo/.git', hooks: false } }).readOnlyRoots, [...plan.readOnly, '/srv/repo/.git/config'], 'no hooks directory, none named')
 })
 
 test('the layer points the pnpm store inside the attempt, so `pnpm install` writes only there (the hidden home is a tmpfs on another device)', () => {

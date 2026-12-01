@@ -78,6 +78,29 @@ export interface SandboxPlan {
   readWrite: string[]
 }
 
+/** The policy of an attempt for DSH's Sandbox (`@deepseek-ai/dsh-sandbox-local`, with the System patch): the facts in `plan` as mounts, nothing read. */
+export interface AttemptPolicy {
+  mode: 'workspace-write'
+  workspaceRoot: string
+  additionalWritableRoots: string[]
+  hiddenRoots: string[]
+  readOnlyRoots: string[]
+  writableFiles: string[]
+}
+
+/** The Sandbox policy of an attempt: its root is the workspace, the git common dir is writable with its `config` and `hooks/` read-only over it. */
+export function sandboxPolicy(ws: Workspace, plan: Omit<SandboxPlan, 'bwrap'>): AttemptPolicy {
+  const { common } = plan
+  return {
+    mode: 'workspace-write',
+    workspaceRoot: ws.root,
+    additionalWritableRoots: common ? [common.dir] : [],
+    hiddenRoots: [plan.home, plan.state],
+    readOnlyRoots: [...plan.readOnly, ...(common ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [])],
+    writableFiles: [...plan.readWrite],
+  }
+}
+
 /** The argv of a Runtime process inside the layer. */
 export function sandboxArgv(argv: string[], ws: Workspace, plan: SandboxPlan): string[] {
   const bind = (flag: '--bind' | '--ro-bind', path: string) => [flag, path, path]
