@@ -10,7 +10,7 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Caller, Host, WorkChange } from '@system/work'
-import { callerSchema, z } from '@system/work/contract'
+import { callerSchema, describeIssues, z } from '@system/work/contract'
 
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -291,7 +291,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
         let params = request.params
         if (method.params) {
           const parsed = method.params.safeParse(params ?? {})
-          if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params for ${request.method}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'params'}: ${i.message}`).join('; ')}`)
+          if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params for ${request.method}: ${describeIssues(parsed.error, 'params')}`)
           params = parsed.data
         }
         send({ jsonrpc: '2.0', id, result: await method.handler(host, params, caller, link) ?? null })

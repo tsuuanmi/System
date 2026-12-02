@@ -4,11 +4,11 @@
  * and `scripts/bootstrap_docs.py --plan` (bs-1, of the running release) and runs nothing else of the target.
  */
 import { execFile } from 'node:child_process'
-import { readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { git } from '@system/git'
+import { toplevel } from '@system/git'
 import { CHECKS_FILE } from '@system/work/contract'
 import { draftChecks, type DraftChecks } from '@system/verifiers/draft-checks'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
@@ -23,7 +23,7 @@ interface BootstrapPlan extends DraftChecks {
 const shell = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
 
 export async function bootstrapPlan(path: string): Promise<BootstrapPlan> {
-  const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const top = await toplevel(path)
   const files = await promisify(execFile)('python3', [join(ROOT, 'scripts', 'bootstrap_docs.py'), '--out', top, '--name', basename(top), '--plan'], { maxBuffer: 1 << 20 })
     .then((r) => r.stdout, (e: Error) => `could not run bootstrap_docs.py --plan: ${e.message}\n`)
   const results = formatBootstrap(await bootstrapCheck(top))

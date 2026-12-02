@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Classification } from '@system/artifacts/contract'
-import { git, gitSync } from '@system/git'
+import { isAncestor, readAtSync, resolve } from '@system/git'
 import type { GitTreeContent, Task } from '@system/work'
 import { GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -33,14 +33,11 @@ const BUNDLED_WORKFLOWS = fileURLToPath(new URL('../../workflows/', import.meta.
  * changes; else the Host's own. Undefined when neither has it.
  */
 export function workflowFile(artifacts: Context['artifacts'], name: string, input: string | undefined): string | undefined {
-  const content = <T>(id: string | undefined, kind: string): T | undefined => {
-    const read = id ? artifacts.get(id) : undefined
-    return read?.state === 'stored' && read.envelope.kind === kind ? read.envelope.content as T : undefined
-  }
-  const base = content<GitTreeContent>(content<Task>(input, TASK_KIND.kind)?.base, GIT_TREE_KIND.kind)
-  try {
-    if (base) return gitSync(base.repository, ['show', `${base.commit}:workflows/${name}`])
-  } catch { /* not in that commit: the Host's own */ }
+  const taskBase = input ? artifacts.content<Task>(input, TASK_KIND.kind)?.base : undefined
+  const base = taskBase ? artifacts.content<GitTreeContent>(taskBase, GIT_TREE_KIND.kind) : undefined
+  // Absent from that commit: the Host's own. A git that cannot read the base throws, rather than pin the Host's file in place of the commit's.
+  const pinned = base ? readAtSync(base.repository, base.commit, `workflows/${name}`) : undefined
+  if (pinned !== undefined) return pinned
   try {
     return readFileSync(join(BUNDLED_WORKFLOWS, name), 'utf8')
   } catch {
@@ -101,15 +98,14 @@ export async function workersView(mounted: Pick<Mounted, 'get'>): Promise<Worker
   return { registered: capabilities?.workerRefs() ?? [], accounts: (await capabilities?.accounts()) as WorkersView['accounts'] ?? [] }
 }
 
-/** Whether `commit` is in the code this Host runs (its commit read once): false when it is not (git exits 1 without a message), undefined when git cannot say. */
+/** Whether `commit` is in the code this Host runs (its commit read once): false when it is not (git exits 1), undefined when git cannot say. */
 let running: Promise<string> | undefined
 export async function releaseHolds(repository: string, commit: string): Promise<boolean | undefined> {
   try {
-    const head = await (running ??= git(realpathSync(codeRoot()), ['rev-parse', 'HEAD']).then((out) => out.trim()))
-    await git(repository, ['merge-base', '--is-ancestor', commit, head])
-    return true
-  } catch (error) {
-    return /failed:$/.test((error as Error).message) ? false : undefined
+    const head = await (running ??= resolve(realpathSync(codeRoot()), 'HEAD').then((oid) => oid ?? Promise.reject(new Error('HEAD names no commit'))))
+    return await isAncestor(repository, commit, head)
+  } catch {
+    return undefined // the contract: a hold is judged only on what git says, and a failure says nothing
   }
 }
 

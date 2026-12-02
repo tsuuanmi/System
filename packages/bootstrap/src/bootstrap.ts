@@ -4,12 +4,12 @@
  * runs in a temporary worktree of dev.
  */
 import { execFile } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Command } from 'commander'
-import { addWorktree, git, removeWorktree } from '@system/git'
+import { addWorktree, git, readAt, removeWorktree, resolve, toplevel } from '@system/git'
 import { branchRef, CHECKS_FILE, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
 
 interface BootstrapResult {
@@ -27,7 +27,7 @@ const message = (error: unknown): string => (error as Error).message
 
 /** Run every check on the repository that contains `path`, in the order of the items. */
 export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
-  const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const top = await toplevel(path)
   const results: BootstrapResult[] = []
   const item = async (name: string, check: () => Promise<string | undefined>): Promise<string | undefined> => {
     const problem = await check().catch((error: unknown) => message(error))
@@ -45,7 +45,7 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
   // Read as `status` reads: the remote's integration branch (origin/dev by default), else the local one.
   const ref = await branchRef(top, integrationBranch, remote)
   await item('dev', async () => (ref ? undefined : `no ${integrationBranch} branch and no ${remote}/${integrationBranch}`))
-  const show = async (file: string): Promise<string | undefined> => (ref ? git(top, ['show', `${ref}:${file}`]).catch(() => undefined) : undefined)
+  const show = async (file: string): Promise<string | undefined> => (ref ? readAt(top, ref, file) : undefined)
   const missing = (file: string): string => (ref ? `no ${file} on ${ref.replace(/^refs\/(heads|remotes)\//, '')}` : `no ${integrationBranch} branch to read it from`)
 
   let checks: { name: string; paths?: string[] }[] | undefined
@@ -79,7 +79,7 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
   // N-1: a repository that has not moved its scripts yet (DNA) still has tools/docs.py. Remove the fallback with the change that moves DNA's tools/ to scripts/.
   let script: string | undefined
   for (const file of ref ? ['scripts/docs.py', 'tools/docs.py'] : []) {
-    if (await git(top, ['cat-file', '-e', `${ref}:${file}`]).then(() => true, () => false)) { script = file; break }
+    if ((await readAt(top, ref!, file)) !== undefined) { script = file; break }
   }
   await item('docs', async () => (script ? docsCheck(top, ref!, script) : undefined))
   return results
@@ -90,7 +90,9 @@ async function docsCheck(top: string, ref: string, script: string): Promise<stri
   const scratch = mkdtempSync(join(tmpdir(), 'system-bootstrap-'))
   const worktree = join(scratch, 'tree')
   try {
-    await addWorktree(top, worktree, (await git(top, ['rev-parse', `${ref}^{commit}`])).trim())
+    const commit = await resolve(top, ref)
+    if (!commit) throw new Error(`${ref} names no commit`)
+    await addWorktree(top, worktree, commit)
     await promisify(execFile)('python3', [script, 'check'], {
       cwd: worktree, timeout: DOCS_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/' },
