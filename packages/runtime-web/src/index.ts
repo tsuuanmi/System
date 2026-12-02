@@ -42,7 +42,7 @@ export interface WebAccountSettings {
   /** The older name of `chromePath`; both may not be set to different paths. */
   executablePath?: string
   /** Seconds per stage, all optional with generous defaults (see `TIMEOUT_DEFAULTS` in chatgpt.ts): `load`, `answer`, `mode` are how long nothing may move; `backstop`, `loadBackstop`, `launch`, `launchGrace`, `attach`, `screenshot`, `diagnostics`, `login`, `remote`; `stable` is how long the answer's text must stay unchanged. */
-  timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote', number>>
+  timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote' | 'sendAck', number>>
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
   maxOutsideChars?: number
   /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */

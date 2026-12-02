@@ -436,6 +436,8 @@ export class UiEngine {
   }
 
   private async tryResolve(id: string): Promise<Resolved | undefined> {
+    // Every wait here is generous and ends only on progress or a backstop: a page that was closed (a cancel, a crash) ends it at once, by its state.
+    if (this.page.isClosed()) throw new ProviderError('session_broken', `${this.map.provider}: the page was closed`)
     const spec = this.element(id)
     if (spec.frames === 'any') {
       for (const frame of this.page.frames()) {

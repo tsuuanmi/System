@@ -57,7 +57,7 @@ test('a launch that fails is recorded as such; the record exists before Chrome s
 
 // The Procedures never send a prompt that may have been sent again.
 test('a send the page never shows is unknown: the attempt fails and nothing is resent', { skip, timeout: 60_000 }, async () => {
-  const { artifacts, result, fake } = await run({ dropSend: true }, ['report'])
+  const { artifacts, result, fake } = await run({ dropSend: true }, ['report'], { config: { timeouts: { load: 10, answer: 20, stable: 0.5, sendAck: 3 } } })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'send outcome unknown: not resent')
   assert.equal(fake.sent.length, 1)
@@ -82,7 +82,7 @@ test('a good attempt records every stage in order, with times, page counts, view
   assert.deepEqual(evidence.stages.map((stage: { stage: string; status: string }) => [stage.stage, stage.status]), STAGES.map((stage) => [stage, 'ok']))
   assert.ok(evidence.stages.every((stage: { elapsedMs: number }) => stage.elapsedMs >= 0))
   assert.deepEqual([evidence.promptSendAttempted, evidence.promptSubmitted], [true, true])
-  assert.equal(evidence.launchTimeoutSeconds, 30)
+  assert.equal(evidence.launchTimeoutSeconds, 120)
   assert.equal(evidence.chrome, 'fake')
   assert.ok(evidence.pages.initial >= 1)
   assert.equal(evidence.pages.beforeNavigation, 1)
@@ -257,7 +257,7 @@ test('a late page that cannot be closed fails the one-tab invariant, before anyt
   const { artifacts } = memory()
   let gone = false
   const page = {
-    close: async () => {}, setDefaultNavigationTimeout: () => {}, url: () => 'about:blank', screenshot: async () => { throw new Error('none') },
+    close: async () => {}, isClosed: () => false, setDefaultNavigationTimeout: () => {}, url: () => 'about:blank', screenshot: async () => { throw new Error('none') },
     evaluate: async () => { arrive({ close: async () => { throw new Error('stuck') } }); await sleep(20); return { width: 1, height: 1 } },
     goto: async () => { gone = true },
   }
@@ -271,13 +271,13 @@ test('a failure in the open stage names that stage and its own limit, not the an
   const fake = await site()
   const { artifacts } = memory()
   const page = {
-    close: async () => {}, setDefaultNavigationTimeout: () => {}, url: () => 'about:blank', screenshot: async () => { throw new Error('none') },
+    close: async () => {}, isClosed: () => false, setDefaultNavigationTimeout: () => {}, url: () => 'about:blank', screenshot: async () => { throw new Error('none') },
     evaluate: async () => ({ width: 1, height: 1 }),
     goto: async () => { throw new errors.TimeoutError('a words-of-Playwright message that is never read') },
   }
   const result = await webAttempt(account(web(fake, { timeouts: { load: 60, answer: 20, stable: 0.5, loadBackstop: 90 } })), artifacts, join(root, 'attempts'), request({ task: await task(artifacts, 'x') }, ['report']), async () => ({ close: async () => {}, pages: () => [], on: () => {}, newPage: async () => page }) as never)
   assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /: open: timed out after 90 s$/)
+  assert.match(result.reason!, /: the open stage timed out after 90 s$/)
   assert.doesNotMatch(result.reason!, /answer/)
 })
 

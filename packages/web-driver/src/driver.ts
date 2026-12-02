@@ -277,8 +277,8 @@ export class ChatGptWebDriver {
       else if (Date.now() - since >= settleMs && Date.now() <= deadline) return
       await sleep(Math.max(0, Math.min(this.timeouts.pollMs, deadline - Date.now())))
     }
-    if (await bounded(engine.state('auth.challenge'), Date.now() + this.map.settings.resolveMs)) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
-    if (await bounded(engine.state('auth.signed-out'), Date.now() + this.map.settings.resolveMs)) throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
+    if (await bounded(engine.state('auth.challenge'), Date.now() + readyMs)) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
+    if (await bounded(engine.state('auth.signed-out'), Date.now() + readyMs)) throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
     throw new ProviderError('ui_drift', `chatgpt-web: mode unknown: the Chat/Work switch did not appear within ${readyMs / 1000} s (or its mode kept changing); refusing to start a conversation in an unknown mode`)
   }
 

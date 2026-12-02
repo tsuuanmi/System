@@ -49,9 +49,9 @@ export interface WebConfig {
    * `mode`: the Chat/Work switch (unset: the UI map's own setting); `attach`: a pasted body settling (unset: the map's);
    * `answer`: no new text, running marker or turn; `backstop`: the whole wait for an answer; `stable`: how long the answer's text must stay
    * unchanged once it can be complete; `screenshot` and `diagnostics`: the failure evidence; `login`: a manual sign-in's wait;
-   * `remote`: a remote sign-in session's life.
+   * `remote`: a remote sign-in session's life; `sendAck`: a sent prompt showing as a new turn (unset: the map's).
    */
-  timeouts: { load: number; answer: number; stable: number } & Partial<Record<'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote', number>>
+  timeouts: { load: number; answer: number; stable: number } & Partial<Record<'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote' | 'sendAck', number>>
   /**
    * How many characters (whitespace ignored) the answer may hold outside its output blocks before the attempt fails: more
    * means an output may have been cut short (WW5c).
@@ -459,6 +459,7 @@ function procedureMap(web: WebConfig, map: UiMap): UiMap {
       ...map.settings,
       ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}),
       ...(web.timeouts.attach ? { attachWaitMs: web.timeouts.attach * 1000 } : {}),
+      ...(web.timeouts.sendAck ? { sendAckMs: web.timeouts.sendAck * 1000 } : {}),
       answerStableMs: web.timeouts.stable * 1000,
       answerTimeoutMs: clockMs(web, 'answer'),
       answerBackstopMs: clockMs(web, 'backstop'),
@@ -761,7 +762,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       const timedOut = error instanceof errors.TimeoutError
       const ranOut = timedOut || (error instanceof ProviderError && (error.kind === 'timeout' || error.kind === 'provider_stalled'))
       if (failed === 'wait' && ranOut) evidence.set({ waitEnded: 'timeout' })
-      if (timedOut && seconds !== undefined) throw new Failure(`${account.ref}: ${failed}: timed out after ${seconds} s`)
+      if (timedOut && seconds !== undefined) throw new Failure(`${account.ref}: the ${failed} stage timed out after ${seconds} s`)
       if (ranOut) throw new Failure(`${account.ref}: the ${failed} stage timed out${seconds === undefined ? '' : ` after ${seconds} s`}: ${first}`)
       if (error instanceof ProviderError && error.kind !== 'aborted') throw new Failure(`${account.ref}: ${error.message}${error.kind === 'reauth_required' ? '; sign in again (system workers login)' : ''}`, error.attach ? 'attach' : undefined)
       throw error

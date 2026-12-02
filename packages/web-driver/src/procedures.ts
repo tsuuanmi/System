@@ -415,7 +415,7 @@ export class Procedures {
         if (await acknowledged()) return done({ outcome: 'accepted', userTurns: baseline.userTurns + 1 }, baseline)
         // A guard of the map fires before the click: nothing was sent.
         if (thrown instanceof ProviderError && GUARD_KINDS.has(thrown.kind)) return failed(`rejected before sending: ${thrown.message}`, { outcome: 'rejected', error: thrown.kind })
-        if (Date.now() >= until) break
+        if (Date.now() >= until || this.page.isClosed()) break
         await sleep(100)
       }
       return { status: 'unknown', reason: `the prompt may have been sent: no new user turn within ${map.settings.sendAckMs} ms`, evidence: { outcome: 'unknown', ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}) }, value: baseline }

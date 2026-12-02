@@ -9,7 +9,7 @@ import type { Page } from 'patchright-core'
 import { Procedures, ProviderError, shippedMap } from '../src/index.ts'
 import { UiEngine } from '../src/ui-ops/index.ts'
 
-const fakePage = { on: () => {}, off: () => {}, removeListener: () => {} } as unknown as Page
+const fakePage = { on: () => {}, off: () => {}, removeListener: () => {}, isClosed: () => false } as unknown as Page
 
 /** Let every pending promise run, then move the fake clock. */
 async function advance(ms: number): Promise<void> {
@@ -105,5 +105,11 @@ describe('waitFor: a page still loading is progress', () => {
     mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     const run = engine(1_000_000).waitFor({ visible: 'composer.input' }, 1000, new Map(), { active: async () => true, backstopMs: 3000 })
     await assert.rejects(drive(run, 100, 20_000), (e: unknown) => e instanceof ProviderError && e.kind === 'timeout')
+  })
+
+  it('ends at once when the page is closed, though the backstop is hours away', async () => {
+    const closed = { ...fakePage, isClosed: () => true } as unknown as Page
+    const e = new UiEngine(closed, shippedMap())
+    await assert.rejects(e.waitFor({ visible: 'composer.input' }, 3_600_000, new Map(), { active: async () => true, backstopMs: 86_400_000 }), (err: unknown) => err instanceof ProviderError && err.kind === 'session_broken')
   })
 })
