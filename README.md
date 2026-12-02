@@ -58,7 +58,7 @@ corepack pnpm check  # build, typecheck, unit tests, offline smoke tests
 ```
 
 The source is described in [packages](packages/README.md), [bin](packages/app/bin/README.md)
-and [tests](packages/app/smoke/README.md). Releases and `system update`:
+and [tests](packages/test/smoke/README.md). Releases and `system update`:
 [releases](docs/operations/releases.md).
 
 ## Operating System
