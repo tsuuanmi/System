@@ -82,9 +82,13 @@ test('an update killed while it waits for the drain: the Host that starts on the
 
 test('an update killed while it waits for the drain: a failed install check on the new Host switches current back to the previous release', { timeout: 300_000 }, async () => {
   await scenario('false', async ({ base, stderr, c1, link }) => {
-    await until('current to be switched back and the failure logged', () => link() === `releases/${c1}` && !existsSync(join(base, 'pending-install-check.json')) && /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/.test(stderr()))
+    // The Install record stays (inst-3), with the failed verdict and no install check left to run.
+    const record = (): { previous?: string; installCheck?: { verdict: string } } => {
+      try { return JSON.parse(readFileSync(join(base, 'pending-install-check.json'), 'utf8')) } catch { return {} }
+    }
+    await until('current to be switched back and the failure logged', () => link() === `releases/${c1}` && record().installCheck?.verdict === 'failed' && /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/.test(stderr()))
     assert.match(stderr(), /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/)
-    assert.ok(!existsSync(join(base, 'pending-install-check.json')))
+    assert.equal(record().previous, undefined)
   })
 })
 })

@@ -155,16 +155,9 @@ test('a failed open does not poison later calls: once the Host comes up, the nex
   assert.equal(opened, 2)
 })
 
-test('a bare old Workflow name resolves to the renamed file and says so; the new name says nothing', () => {
-  const written: string[] = []
-  const write = process.stderr.write.bind(process.stderr)
-  process.stderr.write = ((text: string) => { written.push(String(text)); return true }) as typeof process.stderr.write
-  try {
-    for (const [old, now] of [['hygiene', 'maintain'], ['integrate', 'merge'], ['plan-items', 'plan'], ['code-checks', 'checks']] as const) {
-      assert.equal(readWorkflowFile(old).workflow, readWorkflowFile(now).workflow)
-    }
-  } finally {
-    process.stderr.write = write
+test('a bare old Workflow name is refused naming the new one (wf-4); the new name resolves', () => {
+  for (const [old, now] of [['hygiene', 'maintain'], ['integrate', 'merge'], ['plan-items', 'plan'], ['code-checks', 'checks']] as const) {
+    assert.throws(() => readWorkflowFile(old), new RegExp(`workflow "${old}" is now "${now}"`))
+    assert.match(readWorkflowFile(now).workflow, new RegExp(`^id: ${now}$`, 'm'))
   }
-  assert.deepEqual(written, ['hygiene is now maintain\n', 'integrate is now merge\n', 'plan-items is now plan\n', 'code-checks is now checks\n'])
 })

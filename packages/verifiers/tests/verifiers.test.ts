@@ -1231,7 +1231,7 @@ test('a changed lockfile or a changed selected file does not reuse', async () =>
   }
 })
 
-test('a failed verdict is not reused, and neither is a pass of the release event', async () => {
+test('a failed verdict is not reused; a pass is, on the release event too', async () => {
   const artifacts = store()
   const repository = repo(REUSE, { 'package.json': '{}\n' })
   const { task, tree, treeId } = await taskOn(artifacts, repository)
@@ -1242,7 +1242,7 @@ test('a failed verdict is not reused, and neither is a pass of the release event
   const again = await verified(artifacts, verifier, criteria, treeId, 'f2')
   assert.equal(again.verdict, 'fail')
   assert.doesNotMatch(again.reason, /reused/)
-  // A pass, then the release event over the same inputs: every check runs.
+  // A pass, then the release event over the same inputs: nothing runs again (Item inst-1; chk-reuse-1 ran every check on release).
   const good = repo(REUSE, { 'ok.txt': 'ok\n', 'package.json': '{}\n' })
   const goodTask = await taskOn(artifacts, good)
   const goodCriteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: goodTask.task, operatorId: 't' })
@@ -1250,9 +1250,82 @@ test('a failed verdict is not reused, and neither is a pass of the release event
   assert.equal(pass.verdict, 'pass', pass.reason)
   const release = await verified(artifacts, verifier, goodCriteria, goodTask.treeId, 'f4', { event: 'release' })
   assert.equal(release.verdict, 'pass', release.reason)
-  assert.doesNotMatch(release.reason, /reused/)
-  assert.match(release.reason, /run: install [\d.]+ s, unit [\d.]+ s, smoke [\d.]+ s$/)
+  assert.match(release.reason, new RegExp(`run: unit pass \\(reused ${pass.verdictId}\\), smoke pass \\(reused ${pass.verdictId}\\); skipped: install$`))
   void tree
+})
+
+// Item inst-1: a check's key is its definition, the toolchain and the tree of what its `paths` select, never the commit ID or the event
+// (the release check of c5dac2a5 ran all 14 checks while the integration Work had passed 9 of them on the same content).
+/** A repository whose first commit is the running release, then `a` (the candidate merge) and `b`, which adds only Markdown. */
+function releaseWorld(yaml: string, extra: Record<string, string> = {}) {
+  const repository = repo(yaml, { 'ok.txt': 'ok\n', 'package.json': '{"packageManager":"pnpm@1.0.0"}\n', ...extra })
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env, encoding: 'utf8' }).trim()
+  const running = git('rev-parse', 'HEAD')
+  const commit = (path: string) => {
+    mkdirSync(join(repository, path, '..'), { recursive: true })
+    writeFileSync(join(repository, path), `${path}\n`)
+    git('add', '.')
+    git('commit', '--quiet', '-m', path)
+    return git('rev-parse', 'HEAD')
+  }
+  const a = commit('src/a.ts')
+  const b = commit('NOTES.md')
+  return { repository, running, a, b }
+}
+/** Pins the checks from `commit` and verifies it for `event`, as a change from `parent` when given (a release from the running one). */
+async function verifiedAt(artifacts: Artifacts, verifier: ReturnType<typeof requiredChecks>, repository: string, commit: string, attempt: string, event: 'merge_group' | 'release', parent?: string) {
+  const tree = { ...(await snapshot(repository, commit)), ...(parent ? { parent } : {}) }
+  const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
+  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-${attempt}`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria, event })
+  const verdictId = await putVerdict(artifacts, { subject: task, criteria, capability: 'code.required-checks', verifier: { ref: verifier.ref, version: verifier.version }, verdict: result.verdict, reason: result.reason, evidence: result.evidence })
+  return { ...result, verdictId }
+}
+
+test('a pass recorded for merge_group on one commit is reused by a release run on another commit with the same selected tree; a check of the release event alone still runs', async () => {
+  const yaml = `${REUSE}  - name: smoke-full\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n    on: [merge_group, release]\n  - name: upgrade\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n    on: [release]\n`
+  const { repository, running, a, b } = releaseWorld(yaml, { 'pnpm-lock.yaml': 'lock: 1\n' })
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const merged = await verifiedAt(artifacts, verifier, repository, a, 'i1', 'merge_group')
+  assert.equal(merged.verdict, 'pass', merged.reason)
+  assert.deepEqual(ranOf(merged.reason), ['install', 'unit', 'smoke', 'smoke-full'])
+  const release = await verifiedAt(artifacts, verifier, repository, b, 'i2', 'release', running)
+  assert.equal(release.verdict, 'pass', release.reason)
+  for (const name of ['unit', 'smoke', 'smoke-full']) assert.match(release.reason, new RegExp(`${name} pass \\(reused ${merged.verdictId}\\)`), name)
+  assert.match(release.reason, /run: install [\d.]+ s, unit pass \(reused [^)]+\), smoke pass \(reused [^)]+\), smoke-full pass \(reused [^)]+\), upgrade [\d.]+ s$/)
+})
+
+test('a check that reads SYSTEM_CHECK_BASE (in its run, or in a file its run names) is reused only for the same base and commit', async () => {
+  const yaml = 'checks:\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n  - name: affected\n    run: sh tools/affected.sh\n  - name: plain\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml, { 'tools/affected.sh': 'git diff --name-only "${SYSTEM_CHECK_BASE}" HEAD\n' })
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const merged = await verifiedAt(artifacts, verifier, repository, a, 'b1', 'merge_group')
+  assert.equal(merged.verdict, 'pass', merged.reason)
+  // Another base (the running release) and another commit: only `plain` is reused.
+  const release = await verifiedAt(artifacts, verifier, repository, b, 'b2', 'release', running)
+  assert.equal(release.verdict, 'pass', release.reason)
+  assert.match(release.reason, /run: impact [\d.]+ s, affected [\d.]+ s, plain pass \(reused [^)]+\)$/)
+  // The same commit against the same base again: all three are reused.
+  const again = await verifiedAt(artifacts, verifier, repository, b, 'b3', 'release', running)
+  assert.match(again.reason, /run: impact pass \(reused [^)]+\), affected pass \(reused [^)]+\), plain pass \(reused [^)]+\)$/)
+})
+
+test('inst-1: a check that reads the last release (origin/main, else main) is not reused once that release moved', async () => {
+  const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse --verify -q origin/main || git rev-parse main\n' })
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'r1', 'merge_group')).verdict, 'pass')
+  // The same last release: the pass is reused by the release run.
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r2', 'release', running)).reason, /rehearse pass \(reused [^)]+\)$/)
+  // main moved: the rehearsal runs again.
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r3', 'release', running)).reason, /run: rehearse [\d.]+ s$/)
 })
 
 // Item chk-par-2: `parallel: <n>` runs independent checks at the same time (make -j n). Each stub check shows the overlap itself:

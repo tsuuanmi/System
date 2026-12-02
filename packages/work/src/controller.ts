@@ -178,6 +178,8 @@ export class WorkController {
   private readonly listeners = new Set<(change: WorkChange) => void>()
   /** Set by `drain`: no further attempt is dispatched; a drive that would waits. */
   private draining = false
+  /** Set by `holdWorkers` (Item inst-2): no further Worker attempt is dispatched; verify and effect attempts still are. */
+  private workersHeld = false
   /** The attempts dispatched and not yet reported, counted in the lane where they are dispatched. */
   private attempts = 0
   private readonly quiet = new Set<() => void>()
@@ -478,6 +480,17 @@ export class WorkController {
     this.quiet.clear()
   }
 
+  /**
+   * Item inst-2: while `system update` builds and checks a release, start no new Worker attempt, so the drain at its switch
+   * waits for fewer. Verify and effect attempts still start: the release check is a verify attempt on this Host. Lifting it
+   * wakes the drives that wait at the gate.
+   */
+  holdWorkers(on: boolean): void {
+    if (this.workersHeld === on) return
+    this.workersHeld = on
+    if (!on) this.notify()
+  }
+
   /** The unfinished Works a drive is advancing, once every drive has settled at the gate of a drain. */
   async held(): Promise<string[]> {
     // The drives that just saw an attempt report reach the gate within the event loop's next turn.
@@ -711,6 +724,7 @@ export class WorkController {
       let turn: Turn
       // Draining: an attempt is what an upgrade waits for, so none begins; accepting is no attempt.
       if (this.draining && (isWorkerStep(next) || isVerifyStep(next) || isEffectStep(next))) { waiting = true; continue }
+      if (this.workersHeld && isWorkerStep(next)) { waiting = true; continue }
       if (isWorkerStep(next)) {
         const dispatched = await this.dispatchWorker(record, next)
         record = dispatched.record

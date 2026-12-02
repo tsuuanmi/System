@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
-import { PENDING, finishPending, update } from '../bin/update.mjs'
+import { HOLD, PENDING, finishPending, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
@@ -68,6 +69,12 @@ function machine(options: { current?: string; checks?: number; build?: number; h
   return { deps, ran, links, dirs, log, written, modes, probes: () => probes }
 }
 
+/** Whether the Install record names an install check still to run (a failed Install keeps its record, without one). */
+function pendingIn(written: Map<string, string>): boolean {
+  const text = written.get(`/i/${PENDING}`)
+  return text !== undefined && typeof JSON.parse(text).previous === 'string'
+}
+
 test('a new commit of main is built, checked by a System Work on that commit, then made current; the Host is asked until it runs it', async () => {
   const m = machine({ current: OLD })
   assert.equal(await update(m.deps), 0)
@@ -76,8 +83,15 @@ test('a new commit of main is built, checked by a System Work on that commit, th
     'git -C /i/source fetch',
     'git -C /i/source rev-parse',
     `git -C /i/source worktree`,
+    // The lockfile names the build cache entry (inst-5); this build is kept there.
+    'git -C /i/source show',
     'corepack pnpm install --frozen-lockfile',
     'corepack pnpm build @/i/releases/' + SHA,
+    'rm -rf /i/build-cache',
+    `mkdir -p /i/build-cache/${SHA}-e3b0c44298fc1c14.partial`,
+    `cp -al /i/releases/${SHA}/node_modules /i/build-cache/${SHA}-e3b0c44298fc1c14.partial/`,
+    `cp -a /i/releases/${SHA}/packages /i/build-cache/${SHA}-e3b0c44298fc1c14.partial/`,
+    `mv /i/build-cache/${SHA}-e3b0c44298fc1c14.partial /i/build-cache/${SHA}-e3b0c44298fc1c14`,
     '/cli/bin/system task new --text',
     '/cli/bin/system work submit --workflow',
     '/cli/bin/system work show work:checked',
@@ -262,18 +276,18 @@ test('with afterInstall checks, the switch leaves a pending record naming the co
   const switchLink = m.deps.switchLink
   m.deps.switchLink = (path: string, target: string) => { atSwitch ??= m.written.get(`/i/${PENDING}`); switchLink(path, target) }
   assert.equal(await update(m.deps), 0)
-  assert.deepEqual({ ...JSON.parse(atSwitch!), updatePid: undefined }, { commit: SHA, previous: `releases/${OLD}`, task: 'sha256:task', releaseCheck: 'work:checked', workflow: '/i/install-check.yaml', updatePid: undefined })
+  assert.deepEqual({ ...JSON.parse(atSwitch!), updatePid: undefined }, { commit: SHA, built: true, task: 'sha256:task', releaseCheck: { work: 'work:checked', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } }, previous: `releases/${OLD}`, workflow: '/i/install-check.yaml', installCheck: 'pending', updatePid: undefined })
   assert.equal(m.written.has(`/i/${PENDING}`), false)
 })
 
-test('a failed install check removes the record and switches back; a Host that never comes up removes it too', async () => {
+test('a failed install check switches back and leaves no pending check; a Host that never comes up leaves none either', async () => {
   const failed = machine({ current: OLD, afterInstall: true, installCheck: 1 })
   assert.equal(await update(failed.deps), 1)
   assert.equal(failed.links.get('/i/current'), `releases/${OLD}`)
-  assert.equal(failed.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(failed.written), false)
   const down = machine({ current: OLD, afterInstall: true, hostUp: false })
   assert.equal(await update(down.deps), 1)
-  assert.equal(down.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(down.written), false)
 })
 
 test('without afterInstall checks, or on the first install, no record is left', async () => {
@@ -293,7 +307,7 @@ test('finishPending: runs the check for a record of its own commit once the upda
     const deps = { install: '/i', commit: SHA, alive: () => false, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, exists: m.deps.exists, switchLink: m.deps.switchLink, log: m.deps.log }
     assert.equal(await finishPending(deps), status)
     assert.equal(m.links.get('/i/current'), current)
-    assert.equal(m.written.has(`/i/${PENDING}`), left)
+    assert.equal(pendingIn(m.written), left)
   }
   // A live update completes it itself; a record of another commit is not this Host's.
   for (const [commit, alive] of [[SHA, true], [OLD, false]] as const) {
@@ -398,7 +412,7 @@ test('install check: non-zero work submit with a Work that succeeds keeps curren
   assert.equal(await update(m.deps), 0)
   assert.equal(shows, 2)
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
-  assert.equal(m.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(m.written), false)
   assert.ok(m.log.some((line) => line.includes('install checks') && line.includes('passed: work:installed')))
 })
 
@@ -413,7 +427,7 @@ test('install check: work submit exiting 0 for a failed/cancelled/held Work swit
     }
     assert.equal(await update(m.deps), 1, status)
     assert.equal(m.links.get('/i/current'), `releases/${OLD}`, status)
-    assert.equal(m.written.has(`/i/${PENDING}`), false, status)
+    assert.equal(pendingIn(m.written), false, status)
     assert.ok(m.log.some((line) => line.includes('work:installed') && line.includes('switched back')), status)
   }
 
@@ -425,7 +439,7 @@ test('install check: work submit exiting 0 for a failed/cancelled/held Work swit
   }
   assert.equal(await update(noId.deps), 1)
   assert.equal(noId.links.get('/i/current'), `releases/${OLD}`)
-  assert.equal(noId.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(noId.written), false)
   assert.ok(noId.log.some((line) => line.includes('no Work ID printed')))
 
   const unreadable = machine({ current: OLD, afterInstall: true })
@@ -437,7 +451,7 @@ test('install check: work submit exiting 0 for a failed/cancelled/held Work swit
   }
   assert.equal(await update(unreadable.deps), 1)
   assert.equal(unreadable.links.get('/i/current'), `releases/${OLD}`)
-  assert.equal(unreadable.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(unreadable.written), false)
   assert.ok(unreadable.log.some((line) => line.includes('work:missing-install')))
 })
 
@@ -449,7 +463,7 @@ test('revert: to the previous release switches current, asks the Host and runs t
   assert.ok(m.probes() >= 1)
   assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${OLD}/bin/system work submit --workflow /i/install-check.yaml`)))
   assert.ok(m.log.some((line) => line.includes('work:installed') && line.includes('passed')))
-  assert.equal(m.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(m.written), false)
   // no fetch, build or release check: the kept release passed them when it was installed
   assert.ok(!m.ran.some((line) => line.includes('fetch') || line.includes('corepack') || line.includes('--against')))
   assert.deepEqual(m.deps.releases().sort(), [OLD, SHA].sort())
@@ -469,7 +483,7 @@ test('revert: a failing afterInstall check switches back to the release it left'
   const m = machine({ current: SHA, releases: [OLD, SHA], afterInstall: true, installCheck: 1 })
   assert.equal(await update({ ...m.deps, to: OLD }), 1)
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
-  assert.equal(m.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(m.written), false)
 })
 
 test('revert: the release already current is nothing to do; a Host that never comes up switches back', async () => {
@@ -479,7 +493,7 @@ test('revert: the release already current is nothing to do; a Host that never co
   const down = machine({ current: SHA, releases: [OLD, SHA], afterInstall: true, hostUp: false })
   assert.equal(await update({ ...down.deps, to: OLD }), 1)
   assert.equal(down.links.get('/i/current'), `releases/${SHA}`)
-  assert.equal(down.written.has(`/i/${PENDING}`), false)
+  assert.equal(pendingIn(down.written), false)
 })
 
 // Item safeup-1: `system update` proves the new release starts on the Operator's profile before it switches.
@@ -533,4 +547,161 @@ test('a release that has packages/app/bin/system is run through it, and its work
   assert.equal(await update(m.deps), 0)
   assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/checks.yaml`)))
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
+})
+
+// Item inst-2: the update asks the Host to start no new Worker attempt from its first step, so the drain overlaps the build and the check.
+test('inst-2: a running update holds new Worker attempts before its build starts, lifts the hold when the check fails, and logs when it began', async () => {
+  const m = machine({ current: OLD, checks: 1 })
+  const timeline: string[] = []
+  let held: unknown
+  const { write, remove, run } = m.deps
+  m.deps.write = (path: string, text: string, mode?: number) => {
+    timeline.push(`write ${path}`)
+    if (path === `/i/${HOLD}`) held = JSON.parse(text)
+    write(path, text, mode)
+  }
+  m.deps.remove = (path: string) => { timeline.push(`remove ${path}`); remove(path) }
+  m.deps.run = async (command: string, args: string[], cwd?: string) => { timeline.push(`run ${args.slice(0, 2).join(' ')}`); return run(command, args, cwd) }
+  assert.equal(await update(m.deps), 1)
+  const hold = timeline.indexOf(`write /i/${HOLD}`)
+  const build = timeline.indexOf('run pnpm build')
+  assert.ok(hold >= 0 && hold < build, `the hold is asked before the build: ${timeline.join(', ')}`)
+  assert.deepEqual(held, { commit: SHA, pid: process.pid, since: new Date(0).toISOString() })
+  assert.ok(timeline.lastIndexOf(`remove /i/${HOLD}`) > timeline.indexOf('run work show'), 'the failed check lifts the hold')
+  assert.equal(m.written.has(`/i/${HOLD}`), false)
+  assert.ok(m.log.some((line) => line.includes('no new Worker attempt') && line.includes(new Date(0).toISOString())), m.log.join('\n'))
+})
+
+test('inst-2: a failed build lifts the hold; a passed update lifts it and logs how long the drain waited; nothing to install holds nothing', async () => {
+  const failed = machine({ current: OLD, build: 2 })
+  assert.equal(await update(failed.deps), 1)
+  assert.equal(failed.written.has(`/i/${HOLD}`), false)
+  const ok = machine({ current: OLD })
+  let probes = 0
+  ok.deps.probe = async () => ++probes > 2
+  assert.equal(await update(ok.deps), 0)
+  assert.equal(ok.written.has(`/i/${HOLD}`), false)
+  assert.ok(ok.log.some((line) => /the drain waited 10 s/.test(line) && /hold began at/.test(line)), ok.log.join('\n'))
+  const same = machine({ current: SHA })
+  assert.equal(await update(same.deps), 0)
+  assert.equal(same.written.size, 0)
+})
+
+// Item inst-3: an Install resumes by commit from the record of its steps.
+/** Make the switch fail as a killed update would leave it: nothing after the release check runs, nothing is cleaned up. */
+function killAtSwitch(m: ReturnType<typeof machine>): () => void {
+  const switchLink = m.deps.switchLink
+  m.deps.switchLink = () => { throw new Error('killed') }
+  return () => { m.deps.switchLink = switchLink }
+}
+
+test('inst-3: an update killed after its release check passed, run again, builds nothing and starts no second release check Work', async () => {
+  const m = machine({ current: OLD, afterInstall: true })
+  const revive = killAtSwitch(m)
+  assert.equal(await update(m.deps), 1)
+  const record = JSON.parse(m.written.get(`/i/${PENDING}`)!)
+  assert.equal(record.commit, SHA)
+  assert.equal(record.built, true)
+  assert.deepEqual(record.releaseCheck, { work: 'work:checked', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } })
+  revive()
+  const before = m.ran.length
+  assert.equal(await update(m.deps), 0)
+  const again = m.ran.slice(before)
+  assert.ok(!again.some((line) => line.includes('work submit --workflow') && line.includes('checks.yaml')), again.join('\n'))
+  assert.ok(!again.some((line) => line.includes('pnpm build') || line.includes('task new')), again.join('\n'))
+  assert.ok(again.some((line) => line.includes('install-check.yaml --input sha256:task')), 'the install check still runs, with the stored task')
+  assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
+  assert.ok(m.log.some((line) => line.includes('work:checked') && line.includes('stored verdict')), m.log.join('\n'))
+  assert.equal(m.written.has(`/i/${PENDING}`), false, 'a finished Install leaves no record')
+})
+
+test('inst-3: the stored release check counts only for the same criteria; a failed one, or another running release, checks again', async () => {
+  const failed = machine({ current: OLD, checks: 1 })
+  assert.equal(await update(failed.deps), 1)
+  assert.equal(JSON.parse(failed.written.get(`/i/${PENDING}`)!).releaseCheck.verdict, 'failed')
+  const run = failed.deps.run
+  let submits = 0
+  failed.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (args[0] === 'work' && args[1] === 'submit') submits++
+    return run(command, args, cwd)
+  }
+  assert.equal(await update(failed.deps), 1)
+  assert.equal(submits, 1, 'a failed verdict is not a pass to skip')
+
+  const moved = machine({ current: OLD })
+  const revive = killAtSwitch(moved)
+  assert.equal(await update(moved.deps), 1)
+  revive()
+  // The install now runs another release: the change is checked against it.
+  const OTHER = 'c'.repeat(40)
+  moved.links.set('/i/current', `releases/${OTHER}`)
+  moved.dirs.add(`/i/releases/${OTHER}`)
+  const before = moved.ran.length
+  assert.equal(await update(moved.deps), 0)
+  assert.ok(moved.ran.slice(before).some((line) => line.includes(`--against ${OTHER}`)))
+})
+
+test('inst-3: a different commit starts a new record', async () => {
+  const m = machine({ current: OLD })
+  m.written.set(`/i/${PENDING}`, JSON.stringify({ commit: 'c'.repeat(40), built: true, releaseCheck: { work: 'work:old', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } } }))
+  killAtSwitch(m)
+  assert.equal(await update(m.deps), 1)
+  const record = JSON.parse(m.written.get(`/i/${PENDING}`)!)
+  assert.equal(record.commit, SHA)
+  assert.equal(record.releaseCheck.work, 'work:checked')
+  assert.ok(m.ran.some((line) => line.includes('pnpm build')))
+})
+
+// Item inst-5: the build of a commit is cached as a source to copy from.
+const LOCK = 'lockfile: 9\n'
+const CACHE = `/i/build-cache/${SHA}-${createHash('sha256').update(LOCK).digest('hex').slice(0, 16)}`
+
+/** A machine whose `cp`, `mv` and `rm` change its directories, and whose `cp -al` may fail (another device). */
+function cachingMachine(options: { linkFails?: boolean } = {}) {
+  const m = machine({ current: OLD })
+  const run = m.deps.run
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (command === 'git' && args.includes('show') && args.includes(`${SHA}:pnpm-lock.yaml`)) { m.ran.push(['git', ...args].join(' ')); return { status: 0, stdout: LOCK } }
+    if (command === 'cp' || command === 'mv' || command === 'rm' || command === 'mkdir') {
+      m.ran.push([command, ...args].join(' '))
+      if (command === 'cp' && args[0] === '-al' && options.linkFails) return { status: 1, stdout: '' }
+      if (command === 'mv') m.dirs.add(args[1]!)
+      if (command === 'rm') for (const dir of [...m.dirs]) if (dir.startsWith(args.at(-1)!)) m.dirs.delete(dir)
+      return { status: 0, stdout: '' }
+    }
+    return run(command, args, cwd)
+  }
+  return m
+}
+
+test('inst-5: a second Install of the same commit copies its release from the build cache and runs no pnpm build', async () => {
+  const m = cachingMachine()
+  assert.equal(await update(m.deps), 0)
+  const first = m.ran.slice()
+  const build = first.findIndex((line) => line.includes('pnpm build'))
+  assert.ok(build >= 0)
+  // Only the last build is kept, and it is written whole before it counts.
+  assert.ok(first.slice(build).some((line) => line === 'rm -rf /i/build-cache'), first.join('\n'))
+  assert.ok(first.some((line) => line === `cp -al /i/releases/${SHA}/node_modules ${CACHE}.partial/`), first.join('\n'))
+  assert.ok(first.some((line) => line === `cp -a /i/releases/${SHA}/packages ${CACHE}.partial/`), first.join('\n'))
+  assert.ok(first.some((line) => line === `mv ${CACHE}.partial ${CACHE}`))
+
+  // The same commit installed again in a release directory of its own (here: after it was removed).
+  m.links.set('/i/current', `releases/${OLD}`)
+  m.dirs.delete(`/i/releases/${SHA}`)
+  const before = m.ran.length
+  assert.equal(await update(m.deps), 0)
+  const again = m.ran.slice(before)
+  assert.ok(!again.some((line) => line.includes('pnpm build')), again.join('\n'))
+  assert.ok(again.some((line) => line.startsWith('git -C /i/source worktree add')), 'the release is its own worktree')
+  assert.ok(again.some((line) => line === `cp -al ${CACHE}/node_modules /i/releases/${SHA}/`), again.join('\n'))
+  assert.ok(again.some((line) => line === `cp -a ${CACHE}/packages /i/releases/${SHA}/`), again.join('\n'))
+  assert.ok(again.some((line) => line === `corepack pnpm install --frozen-lockfile --offline @/i/releases/${SHA}`), again.join('\n'))
+  assert.ok(m.log.some((line) => line.includes('build cache')))
+})
+
+test('inst-5: where hardlinks fail (another device), node_modules is copied', async () => {
+  const m = cachingMachine({ linkFails: true })
+  assert.equal(await update(m.deps), 0)
+  assert.ok(m.ran.some((line) => line === `cp -a /i/releases/${SHA}/node_modules ${CACHE}.partial/`), m.ran.join('\n'))
 })

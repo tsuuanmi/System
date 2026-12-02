@@ -15,9 +15,29 @@ Part of the [runbook](runbook.md).
 `system update [--wait <minutes>] [--to <release>]` moves the install to the newest commit of
 `main`, and only to code that passed its own checks on this machine:
 
-- it fetches `main` (the commit already current is nothing to do), adds
-  `releases/<commit>` and runs `corepack pnpm install --frozen-lockfile` and
-  `corepack pnpm build` there;
+- it fetches `main` (the commit already current is nothing to do); for a new
+  commit it first asks the Host to start no new Worker attempt until the update
+  ends, by the file `~/.system/upgrade-hold.json` (the commit, the update's pid,
+  since when), and logs when the hold began. Verify and effect attempts still
+  start, since the release check is a verify attempt of that Host; Worker
+  attempts already running go on. So the drain at the switch overlaps the build
+  and the release check, and waits only for the Worker attempts that were running
+  when the update began. The update removes the file however it ends (a failed
+  build, profile trial or check lifts the hold, and Worker attempts start
+  again); the Host ignores a file whose update is gone or that names the commit
+  it runs, and logs the hold's start and how long it lasted;
+- it adds `releases/<commit>`, a worktree of its own, and runs
+  `corepack pnpm install --frozen-lockfile` and `corepack pnpm build` there.
+  The last build is kept as `~/.system/build-cache/<commit>-<lockfile hash>`
+  (its `node_modules` hardlinked, a copy where links fail across devices, and
+  its `packages` with their `lib/` and `*.tsbuildinfo` copied); only the last
+  build is kept, written whole before it is renamed into place. A new release of
+  a commit whose entry is there is filled from it instead (`node_modules`
+  hardlinked, as pnpm already links them from its store, and `packages` copied,
+  so no file a build writes is shared) and confirmed
+  by `corepack pnpm install --frozen-lockfile --offline`, with no `pnpm build`;
+  a failed copy builds as before. A release is a directory of its own, never a
+  link to another, and nothing changes it after its checks;
 - when the Host's systemd user unit exists, it runs the new release's own
   composition with the overlays read from the unit `system init` wrote
   (`node <release>/packages/app/bin/system --patch <overlay> --dump-config`, else the
@@ -36,12 +56,16 @@ Part of the [runbook](runbook.md).
   criteria `repo-checks-release-v1`, the check is of the event `release` (a check's `on:`), by a
   workflow `update` writes; otherwise `checks.yaml` (event `pull_request`).
   This repository's release check runs `upgrade` and `install-guide`, which a Work's
-  checks do not run ([ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
+  checks step does not run; the merge into `dev` (`merge_group`) runs them too, so the
+  release check reuses those passes for the same tree (inst-4,
+  [ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
   failure there leaves `current` where it was, and `system work report` counts it as a
   late-caught defect;
 - it writes the install's launcher `~/.system/bin/system` (see [Install and start](install-and-update.md)),
   switches `current` (a new link renamed over it), then asks the Host as a
   client of the new code, which makes the Host drain and restart on it (below);
+- once the Host runs the new code it logs how long the drain waited after the
+  switch, and when the hold began;
 - if the Host does not run the new code within `--wait` (default 75 minutes,
   more than one attempt's time limit), it switches `current` back, and the
   unit's next start runs the code before. While it waits it reads the unit
@@ -55,13 +79,26 @@ Part of the [runbook](runbook.md).
   it switches `current` back to the release before, asks the Host to run it, and
   names the failed check. Releases other than the current one and the one
   before are removed;
-- the switch first writes `~/.system/pending-install-check.json` (the commit,
-  the release before, the task, the workflow), removed once the check passes or
-  `current` is switched back. When `system update` is killed after the switch
-  (the Host may wait a long time for a running attempt), the Host that starts on
-  that release finds the record and runs `system update --finish-pending`
-  itself: the same check and the same switch back, with no session. A live
-  `system update` completes its own check.
+- `~/.system/pending-install-check.json` is the Install record
+  ([GLOSSARY](../../GLOSSARY.md)): from the first step it names the commit and
+  each step it passed (`built`; `profile`, a hash of the unit and its overlays;
+  `task` and `releaseCheck`, the Work, its verdict and its criteria: the event
+  and the release it was compared with). `system update` for the same commit
+  skips each step already passed: the build while `releases/<commit>` is there,
+  the profile trial while the unit and overlays are unchanged, and the release
+  check by its stored verdict only when it succeeded with the same criteria (the
+  same running release and event), so an update killed after its release check
+  passed starts no second release check Work. Another commit's record is
+  replaced, and an Install that finishes removes it;
+- the switch first adds to the record the release before, the workflow and
+  `installCheck: pending`; a passed check removes the record, and a failed one
+  or a Host that does not come up switches `current` back and keeps the record
+  without them. When `system update` is killed after the switch (the Host may
+  wait a long time for a running attempt), the Host that starts on that release
+  finds the pending check for its own commit and runs
+  `system update --finish-pending` itself: the same check and the same switch
+  back, with no session. A live `system update` completes its own check, and
+  one run again on the commit already current leaves the check to the Host.
 
 While it upgrades the Host starts no new attempt and lets the running ones
 finish; Works can still be submitted and wait. The log lines, exit status,

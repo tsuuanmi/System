@@ -78,7 +78,24 @@ test('a Work already driven when the Host starts is not run twice, and a held Wo
   await next.close()
 })
 
-const cutEvents = (record: WorkRecord) => record.events.flatMap((e) => (e.type === 'dispatched' ? [e.attemptId] : []))
+test('inst-2: a Host holding Worker attempts for an update runs a verify-only Work (the release check), starts no Worker step, and starts it once the hold is lifted', { timeout: 120_000 }, async () => {
+  const f = fixture()
+  const host = await f.startHost(newHome())
+  after(() => host.close())
+  host.view.holdWorkers(true)
+  const brainstorm = await host.submit(f.admission('brainstorm.yaml'))
+  const running = host.run(brainstorm.id)
+  const check = await host.submit(f.admission('checks.yaml'))
+  // The check's drive takes several sections of the lane after the brainstorm's first decision: by its end the held step was decided.
+  assert.equal((await host.run(check.id)).state.status, 'succeeded')
+  assert.equal(f.checkAttempts.length, 1)
+  assert.equal(f.attempts.length, 0, 'no Worker attempt starts while the hold lasts')
+  host.view.holdWorkers(false)
+  assert.equal((await running).state.status, 'succeeded')
+  assert.ok(f.attempts.includes('synthesis'))
+})
+
+const cutEvents =(record: WorkRecord) => record.events.flatMap((e) => (e.type === 'dispatched' ? [e.attemptId] : []))
 
 async function until(condition: () => boolean): Promise<void> {
   for (let tries = 0; tries < 12_000 && !condition(); tries++) await new Promise((resolve) => setTimeout(resolve, 10))

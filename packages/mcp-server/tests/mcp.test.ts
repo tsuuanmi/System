@@ -131,6 +131,11 @@ test('work.submit with an unknown bare name is refused naming the bundled names'
   assert.match(submitted.error ?? '', /unknown workflow "no-such-workflow".*develop.*research/)
 })
 
+test('work.submit with an old bare name is refused naming the new one (wf-4)', { timeout: 120_000 }, async () => {
+  const submitted = await call(await mcp(), 'work.submit', { workflow: 'hygiene', run: false })
+  assert.match(submitted.error ?? '', /workflow "hygiene" is now "maintain"/)
+})
+
 test('work.submit with a missing path reports an unreadable file', { timeout: 120_000 }, async () => {
   const path = join(mkdtempSync(join(home, 'wf-missing-')), 'missing.yaml')
   const submitted = await call(await mcp(), 'work.submit', { workflow: path, run: false })

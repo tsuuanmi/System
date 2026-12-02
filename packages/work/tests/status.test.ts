@@ -696,32 +696,32 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
 
 test('sch-1: an Item line may end with (workflow: <name>) beside (after: ...) and (intent: ...), once each, and status shows it', () => {
   const hex = 'abc123def456'
-  const parsed = parseStatus(AFTER('- [ ] a-1 One (workflow: research)', `- [ ] a-2 Two (after: a-1) (workflow: hygiene) (intent: ${hex})`, `- [ ] a-3 Three (intent: ${hex}) (workflow: plan-items)`))
+  const parsed = parseStatus(AFTER('- [ ] a-1 One (workflow: research)', `- [ ] a-2 Two (after: a-1) (workflow: maintain) (intent: ${hex})`, `- [ ] a-3 Three (intent: ${hex}) (workflow: plan)`))
   assert.deepEqual(parsed.problems, [])
   assert.deepEqual(parsed.items, [
     { id: 'a-1', title: 'One', done: false, workflow: 'research' },
-    { id: 'a-2', title: 'Two', done: false, after: ['a-1'], intent: hex, workflow: 'hygiene' },
-    { id: 'a-3', title: 'Three', done: false, intent: hex, workflow: 'plan-items' },
+    { id: 'a-2', title: 'Two', done: false, after: ['a-1'], intent: hex, workflow: 'maintain' },
+    { id: 'a-3', title: 'Three', done: false, intent: hex, workflow: 'plan' },
   ])
   for (const bad of ['', 'bad/name', 'develop.yaml', 'has space']) {
     assert.ok(parseStatus(AFTER(`- [ ] a-1 One (workflow: ${bad})`)).problems.some((p) => /^line 2: .*workflow/.test(p)), bad)
   }
-  assert.ok(parseStatus(AFTER('- [ ] a-1 One (workflow: research) (workflow: hygiene)')).problems.some((p) => /workflow/.test(p)))
-  assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), [`[ ] a-2 Two (intent: ${hex}) (workflow: hygiene) - todo (blocked by a-1)`])
+  assert.ok(parseStatus(AFTER('- [ ] a-1 One (workflow: research) (workflow: maintain)')).problems.some((p) => /workflow/.test(p)))
+  assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), [`[ ] a-2 Two (intent: ${hex}) (workflow: maintain) - todo (blocked by a-1)`])
 })
 
 test('ckt-7: an Item line may end with (branch: m/<name>); any other branch name is a problem, and status shows the branch', () => {
-  const parsed = parseStatus(AFTER('- [ ] a-1 One (branch: m/demo)', '- [ ] a-2 Two (after: a-1) (workflow: hygiene) (branch: m/v-2)'))
+  const parsed = parseStatus(AFTER('- [ ] a-1 One (branch: m/demo)', '- [ ] a-2 Two (after: a-1) (workflow: maintain) (branch: m/v-2)'))
   assert.deepEqual(parsed.problems, [])
   assert.deepEqual(parsed.items, [
     { id: 'a-1', title: 'One', done: false, branch: 'm/demo' },
-    { id: 'a-2', title: 'Two', done: false, after: ['a-1'], workflow: 'hygiene', branch: 'm/v-2' },
+    { id: 'a-2', title: 'Two', done: false, after: ['a-1'], workflow: 'maintain', branch: 'm/v-2' },
   ])
   for (const bad of ['', 'dev', 'main', 'm/', 'm/a/b', 'x/demo', 'm/Has Space', 'm/-x']) {
     assert.ok(parseStatus(AFTER(`- [ ] a-1 One (branch: ${bad})`)).problems.some((p) => /^line 2: .*branch/.test(p)), bad)
   }
   assert.ok(parseStatus(AFTER('- [ ] a-1 One (branch: m/a) (branch: m/b)')).problems.some((p) => /branch/.test(p)))
-  assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), ['[ ] a-2 Two (workflow: hygiene) (branch: m/v-2) - todo (blocked by a-1)'])
+  assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), ['[ ] a-2 Two (workflow: maintain) (branch: m/v-2) - todo (blocked by a-1)'])
 })
 
 test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown ids and cycles, and blocks until done and in the running release', () => {

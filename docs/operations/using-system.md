@@ -108,9 +108,10 @@ The server's `instructions` tell a session in any repository when to use System
 and the steps. A change uses the Workflow `develop`; a cleanup that keeps behaviour uses
 `maintain`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
 its bare name (`develop`, the file `develop.yaml` of `packages/workflows` in the
-installed release), a path or the contents; callers never name the install's layout. For one release
-the old bare names `hygiene`, `integrate`, `plan-items` and `code-checks` still resolve to `maintain`, `merge`,
-`plan` and `checks`, printing `<old> is now <new>` (Item wf-4 removes them).
+installed release), a path or the contents; callers never name the install's layout. A name the bundled
+Workflows had before wf-1 (`hygiene`, `integrate`, `plan-items`, `code-checks`) is refused, naming the new one
+(`maintain`, `merge`, `plan`, `checks`), wherever a Workflow is named: `--workflow`, `work.submit` and an Item's
+`(workflow: <name>)` when the repository's `workflows/` has no file of that name.
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
 sending them: the Host reads each from `workflows/` at the input Task's base

@@ -12,7 +12,9 @@ Install and update, a library plus scripts with no Cordis entry
 - `prepareRelease` ([src/release.ts](src/release.ts)): `system release prepare`, the branch and the report
   ([releases](../../docs/operations/releases.md)).
 - `completePendingInstallCheck` ([src/pending-install-check.ts](src/pending-install-check.ts)): what a Host
-  that starts on a release with a pending install check runs.
+  that starts on a release with a pending install check in the Install record runs.
+- `upgradeHoldFollower` ([src/upgrade-hold.ts](src/upgrade-hold.ts)): how the Host follows the hold `system update`
+  asks while it builds and checks a release (Item inst-2): no new Worker attempt.
 
 Tests: [tests](tests) (`node --test`, temporary directories and git repositories, no Host). The update through
 real Hosts is in the app's [smoke tests](../app/smoke/README.md) (`pending-install-check`, `mcp-update`).

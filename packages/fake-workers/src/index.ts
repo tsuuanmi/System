@@ -68,7 +68,12 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         const outputs: Record<string, string> = {}
         for (const slot of request.outputs) outputs[slot] = await put(request, slot, 'complete')
-        return { status: 'succeeded', outputs, executor: { ref: 'fake-worker' } }
+        const logBytes = Number(process.env.SYSTEM_FAKE_LOG_BYTES ?? 0)
+        const log = logBytes > 0 ? (await artifacts.putBytes({
+          kind: 'file', schemaVersion: 1, data: Uint8Array.from({ length: logBytes }, (_, i) => i % 251), mediaType: 'application/octet-stream',
+          classification: 'public', producer: { type: 'worker', ref: 'fake-worker' }, workId: request.workId, attemptId: request.attemptId,
+        })).id : undefined
+        return { status: 'succeeded', outputs, executor: { ref: 'fake-worker' }, ...(log ? { log } : {}) }
       },
     }),
     capabilities.registerVerifier({

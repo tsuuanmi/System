@@ -18,6 +18,8 @@ import { RECONNECT_MS, readWorkflowFile, type Followed, type HostClient } from '
 const LOGIN_TIMEOUT = 11 * 60_000
 /** How long `workers.recheck` may take: a Chrome start and the page's own clocks. */
 const RECHECK_TIMEOUT = 3 * 60_000
+/** cat-1: the bytes `artifact cat` asks for per call; in base64 (4/3 larger) they fit `MAX_FRAME` with room for the reply's other fields. */
+const CAT_PART = MAX_FRAME / 2
 
 /** The optional fields of a call, left out when not given (the table's params are strict). */
 const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T
@@ -157,11 +159,24 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
       })
     })
   artifact.command('cat <id>')
-    .description('write the bytes of a blob Artifact to stdout')
-    .action((id: string) => {
+    .description('write the bytes of a blob Artifact to stdout, read from the Host in parts so any size fits')
+    .option('--offset <bytes>', 'start at this byte', '0')
+    .option('--max-bytes <n>', 'write at most n bytes (default: to the end)')
+    .action((id: string, options: { offset: string; maxBytes?: string }) => {
       select(async () => {
-        io.write(Buffer.from((await host.call('artifact.cat', { id: artifactId(id) })).data, 'base64'))
-        return 0
+        let offset = Number(options.offset)
+        if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('--offset is a byte count from 0')
+        const maxBytes = options.maxBytes === undefined ? Infinity : Number(options.maxBytes)
+        if (options.maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw new Error('--max-bytes is a positive byte count')
+        const end = offset + maxBytes
+        // One reply carries at most a frame (MAX_FRAME, in base64): a part of CAT_PART bytes fits it with room for the rest of the reply.
+        for (;;) {
+          const part = await host.call('artifact.cat', { id: artifactId(id), offset, maxBytes: Math.min(CAT_PART, end - offset) })
+          const bytes = Buffer.from(part.data, 'base64')
+          io.write(bytes)
+          offset += bytes.length
+          if (bytes.length === 0 || offset >= part.size || offset >= end) return 0
+        }
       })
     })
   const decide = (decision: 'approved' | 'denied') => (workIds: string[], options: { reason: string }) => {
