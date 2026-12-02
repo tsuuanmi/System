@@ -1,7 +1,7 @@
 /** A caller's view of `dev` is fresh: `task.new` and `status` fetch `origin dev` (temporary repositories with a bare origin). */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -216,6 +216,8 @@ test('tmo-2: task.new creates a Batch branch on an origin whose push takes 7 s (
   const s = setup()
   try {
     s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
+    // git's template may be hidden (the Sandbox hides the home of a git built there), so hooks/ is made here.
+    mkdirSync(join(s.origin, 'hooks'), { recursive: true })
     const hook = join(s.origin, 'hooks', 'pre-receive')
     writeFileSync(hook, '#!/bin/sh\nsleep 7\n')
     chmodSync(hook, 0o755)
