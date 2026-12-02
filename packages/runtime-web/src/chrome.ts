@@ -11,8 +11,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { dshHomeFromEnv } from '@system/work/contract'
 import { findOnPath } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { Browser, computeExecutablePath, install as puppeteerInstall } from '@puppeteer/browsers'
@@ -51,7 +51,7 @@ export function chromeMajor(path: string): number | undefined {
 }
 
 /** `<DSH_HOME>/system/browsers`, for a caller that has no Cordis context. */
-const defaultBrowsersDir = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system', 'browsers')
+const defaultBrowsersDir = () => join(dshHomeFromEnv(), 'system', 'browsers')
 
 /** The pinned managed Chrome's path, whether or not it is installed yet. */
 export function managedChromePath(dir: string = defaultBrowsersDir(), lock: ChromeLock = CHROME_LOCK): string {

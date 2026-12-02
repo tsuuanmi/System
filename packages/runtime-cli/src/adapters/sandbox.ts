@@ -36,7 +36,7 @@ export const realHost = (): SandboxHost => ({
     try {
       return gitSync(work, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() || undefined
     } catch {
-      return undefined
+      return undefined // exit 128 is both "not a worktree" and a real failure, so it is not told apart: the layer then binds no git directory
     }
   },
 })
