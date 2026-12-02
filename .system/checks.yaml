@@ -15,8 +15,8 @@
 # `docs`. How the verifier selects checks: packages/verifiers/README.md.
 # `on:` (ADR-0014, docs/decisions/ADR-0014-checks-in-tiers-by-event.md; the selection is in packages/verifiers/README.md "Events"):
 # a check without `on:` runs on every event (docs, statusmd, install, build, typecheck, unit); secrets, lint, smoke and web run on
-# `pull_request` (a Work's checks step) and `release` (`system update`), not on the merge re-check (`merge_group`); smoke-full runs on `merge_group` and `release`; upgrade and
-# install-guide run on `release` only. `on:` and `paths` both must select a check.
+# `pull_request` (a Work's checks step) and `release` (`system update`), not on the merge re-check (`merge_group`); smoke-full, upgrade and
+# install-guide run on `merge_group` and `release` (inst-4: a Batch that breaks the update path fails before a Release). `on:` and `paths` both must select a check.
 # One list for all of them, so `install` and `build` run whenever a later
 # check needs them. `'!**/*.md'` excludes Markdown (GitHub Actions' `!`: the last
 # matching pattern decides), so a README edit does not run the code checks; the
@@ -99,7 +99,7 @@ checks:
     timeoutSeconds: 1800
     paths: *code
   - name: upgrade
-    on: [release]
+    on: [merge_group, release]
     # Item rb-1: rehearse the release. An install of the last release (`origin/main`) in temporary homes runs ITS `system update` to this
     # commit and must keep it, with its afterInstall Verdict passed (Escaped defects 3, 7, 8 and fl-6 showed only on such an update).
     # Offline; tools/upgrade-rehearsal.mjs says what it replaces (each check's `run`, so the update does not run the suite and itself).
@@ -108,7 +108,7 @@ checks:
     timeoutSeconds: 2400
     paths: [bin, workflows, packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
-    on: [release]
+    on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
     # the commands of the runbook's "Install and start" page (the `sh install` block: tools/install.sh), registers the fake Worker,
     # starts the Host without systemd and runs one Work to `succeeded`; packages/app/smoke/install-guide.test.ts also shows a broken command fails.

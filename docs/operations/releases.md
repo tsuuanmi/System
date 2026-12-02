@@ -36,7 +36,9 @@ Part of the [runbook](runbook.md).
   criteria `repo-checks-release-v1`, the check is of the event `release` (a check's `on:`), by a
   workflow `update` writes; otherwise `checks.yaml` (event `pull_request`).
   This repository's release check runs `upgrade` and `install-guide`, which a Work's
-  checks do not run ([ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
+  checks step does not run; the merge into `dev` (`merge_group`) runs them too, so the
+  release check reuses those passes for the same tree (inst-4,
+  [ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
   failure there leaves `current` where it was, and `system work report` counts it as a
   late-caught defect;
 - it writes the install's launcher `~/.system/bin/system` (see [Install and start](install-and-update.md)),

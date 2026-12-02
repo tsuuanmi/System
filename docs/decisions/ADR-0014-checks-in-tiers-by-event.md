@@ -38,7 +38,11 @@ session; Items ct-1 to ct-3 in STATUS.md carry it out).
    | --- | --- |
    | `pull_request`, `merge_group`, `release` | docs, statusmd, install, build, typecheck, unit |
    | `pull_request`, `release` | secrets, lint, smoke, web |
-   | `release` only | upgrade, install-guide |
+   | `merge_group`, `release` | smoke-full, upgrade, install-guide |
+
+   Amended (inst-4, operator 2026-12-02): `upgrade` and `install-guide` also run on `merge_group`, so a Batch that
+   breaks the update path fails at its merge into `dev`, before a Release is decided, not at `system update`; the
+   release check reuses their passes when the tree is the same (inst-1).
 
 3. Standards considered: GitHub Actions `on:` (adopted), GitLab `rules:`, and
    the bors/GitHub merge-queue batching that ct-3 follows.
