@@ -30,9 +30,7 @@ export function createPublishEnv(prefix: string) {
     writeFileSync(hostPid, String(await cli.pid()))
   }
 
-  async function github(
-    ...args: string[]
-  ): Promise<{
+  async function github(...args: string[]): Promise<{
     url: string
     state: () => Promise<{ pulls: { number: number; head: string; draft: boolean; merged?: boolean; mergeCommit?: string }[]; calls: string[] }>
   }> {
