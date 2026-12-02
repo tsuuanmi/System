@@ -234,14 +234,14 @@ test('the re-run is bounded to one', async () => {
   assert.deepEqual(commits, [commits[0], base, commits[0], base])
 })
 
-test('a red: key of another repository\'s checks.yaml is ignored, with a note in the verdict', async () => {
+test('a red: key of DNA\'s checks.yaml still parses and changes nothing, in a pass or a fail', async () => {
   const { result } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n    red: pass\n', { 'NOTES.md': 'x\n' })
   assert.equal(result.verdict, 'pass', result.reason)
-  assert.match(result.reason, /note: red: in \.system\/checks\.yaml is ignored/)
+  assert.doesNotMatch(result.reason, /red/)
   const failing = await verifyChange('checks:\n  - name: bad\n    run: "false"\n    red: fail\n', { 'NOTES.md': 'x\n' }, true)
   assert.equal(failing.result.verdict, 'fail', failing.result.reason)
   assert.equal(failing.result.cause, undefined, 'a plain failure is not Outside')
-  assert.match(failing.result.reason, /note: red: in \.system\/checks\.yaml is ignored/)
+  assert.doesNotMatch(failing.result.reason, /red:/)
 })
 
 test('a check the base fails too is inconclusive, with the evidence of both runs', async () => {
@@ -825,7 +825,7 @@ test('a check that failed earlier in the Work runs again whatever the diff selec
 })
 
 test('`paths` with `!` exclusions follow GitHub Actions: the last matching pattern decides, a check runs when a touched file is included', async () => {
-  const { selected } = await import('../src/checks.ts')
+  const { checkSelected: selected } = await import('@system/work/contract')
   const code = { paths: ['packages/**', '!**/*.md'] }
   assert.equal(selected(code, ['packages/x/README.md']), false)
   assert.equal(selected(code, ['packages/x/src/a.ts']), true)
@@ -844,7 +844,7 @@ test('`paths` with `!` exclusions follow GitHub Actions: the last matching patte
 
 test('release boundary: the previous release\'s verifier (a glob match, no `!` meaning) does not exclude: a `!` entry is a glob that matches no file', async () => {
   const { matchesGlob } = await import('node:path')
-  // The old `selected`: any touched file matches any glob.
+  // The old selection: any touched file matches any glob.
   const old = (paths: string[], touched: string[]) => touched.some((file) => paths.some((glob) => matchesGlob(file, glob)))
   assert.equal(old(['packages/**', '!**/*.md'], ['packages/x/README.md']), true, 'no exclusion, and the check still runs as before')
   assert.equal(old(['packages/**', '!**/*.md'], ['docs/a.md']), false)
@@ -854,7 +854,8 @@ test('release boundary: the previous release\'s verifier (a glob match, no `!` m
 test('System\'s own checks: a change to docs alone runs only docs; code, tests or the Charter run the main checks; the web Runtime adds web', async () => {
   const { readFileSync } = await import('node:fs')
   const { parse } = await import('yaml')
-  const { checksFileSchema, selected } = await import('../src/checks.ts')
+  const { checksFileSchema } = await import('../src/checks.ts')
+  const { checkSelected: selected } = await import('@system/work/contract')
   const own = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
   // The secrets check (Item rb-5) has no `paths`: a secret can be added anywhere, so it runs for every change and is left out of the lists below.
   const secrets = own.checks.find((c) => c.name === 'secrets')!

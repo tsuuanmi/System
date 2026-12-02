@@ -77,7 +77,7 @@ const checkSchema = z.object({
   paths: z.array(z.string().min(1)).min(1).optional(),
   /** The events the check runs on (GitHub Actions' `on:`); without it, on every event. */
   on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
-  /** Ignored: read for old files and old `checks@1` (a verdict reason notes it). */
+  /** Accepted only so DNA's `.system/checks.yaml` (and `checks@1` pinned from it) still parses; read by nothing. Remove with DNA's Item that drops `red:` from its file. */
   red: z.enum(['pass', 'fail']).optional(),
   /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see work's `withSetup`). */
   setup: z.boolean().optional(),
@@ -193,10 +193,7 @@ export function stopLeftovers(home: string, check?: string, stopped: Set<number>
   return found
 }
 
-/** Whether a check runs for `event` on a change touching `touched` (the rule is `checkSelected` of `@system/work`, shared with the merge queue). */
-export const selected = checkSelected
-
-/** Whether `paths` include `file`: the same rule as `selected` reads. */
+/** Whether `paths` include `file`: the same rule as `checkSelected` reads. */
 const pathIncluded = (paths: readonly string[], file: string): boolean => checkSelected({ paths }, [file])
 
 /** Item chk-reuse-1: the files whose change invalidates every check's pass when the checks install dependencies: package manifests and the lockfile. */
@@ -437,12 +434,11 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
       /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
       const fieldsByCheck = new Map<string, FailureFields>()
-      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
+      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason, subject: request.subject, criteria: request.criteria, evidence })
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
       const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
       const checks = resolveSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
-      const ignoredRed = checks.checks.some((check) => check.red)
       // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
       const missing = missingEnvPath(givenEnv)
       if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
@@ -589,7 +585,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         }
         // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
         const event = request.event ?? eventOfCriteria(checks.name)
-        const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : selected(check, touched, event)
+        const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : checkSelected(check, touched, event)
         // The setup checks (install, build) still run when a later check chosen needs them, whatever `on` and `paths` say of them.
         const needsSetup = checks.checks.some((check) => !isSetup(check) && (picked(check) || failedBefore.has(check.name)))
         const wanted = checks.checks.filter((check) => picked(check) || failedBefore.has(check.name) || (needsSetup && isSetup(check)))
