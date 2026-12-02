@@ -9,16 +9,12 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Spawner } from '@system/attempt'
-import { isSetup } from '@system/work/contract'
+import { CLOCKS, isSetup } from '@system/work/contract'
 import type { FailureFields } from '@system/work'
 import { confine, type SandboxGetter } from './confine.ts'
 import { failureLine } from './reasons.ts'
 import type { Check, CheckRun } from './checks.ts'
 
-/** `timeout -k`: seconds after the interrupt a check still running is killed. */
-const KILL_AFTER_SECONDS = 10
-/** Seconds past a check's `timeoutSeconds` before the abort signal (the backstop for a `timeout` that itself hangs) ends it. */
-const BACKSTOP_SECONDS = 20
 const TAIL = 16 * 1024
 
 /** The first `node` on `path` that runs: where it is and its version (what a check's `node` is). */
@@ -40,7 +36,7 @@ export function pnpmOn(path: string, home: string): string | undefined {
   const bin = path.split(':').filter(Boolean).map((dir) => join(dir, 'pnpm')).find((candidate) => existsSync(candidate))
   if (!bin) return undefined
   try {
-    return execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: path, HOME: home, CI: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).trim() || undefined
+    return execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: CLOCKS.toolProbeBackstopMs, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: path, HOME: home, CI: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).trim() || undefined
   } catch {
     return undefined
   }
@@ -169,10 +165,10 @@ export async function runCheck(deps: CheckRunDeps, check: Check, cwd: string, co
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
   // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
-  const backstop = AbortSignal.timeout((check.timeoutSeconds + BACKSTOP_SECONDS) * 1000)
+  const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + CLOCKS.checkBackstopMs)
   const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, SYSTEM_CHECK_NAME: check.name, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
-  const argv = ['timeout', '-s', 'INT', '-k', String(KILL_AFTER_SECONDS), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
-  const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
+  const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
+  const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: CLOCKS.checkGraceMs, env })
   const outcome = await spawned.done
   const leftovers = stopLeftovers(home, alongside ? check.name : undefined, stopped)
   const run = {

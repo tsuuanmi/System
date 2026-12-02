@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
-import { NotAnswering, NotRunning } from '@system/host'
+import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import type { FailureFields } from '@system/work/contract'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
@@ -1587,4 +1587,37 @@ test('w1: scripts/docs.py exit code 3 means an unknown path (silent); another fa
   }
   assert.ok(!written.join('').includes('packages/a.ts'), 'exit 3 is not reported')
   assert.match(written.join(''), /\(packages\/b\.ts\)/)
+})
+
+test('pass-1: --schedule keeps waiting while the Host answers that it is upgrading, however long that takes; only a Host that gives no sign of life uses up the wait', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'system-pass1-upgrading-'))
+  const home = mkdtempSync(join(tmpdir(), 'system-pass1-home-'))
+  const prevWait = process.env.SYSTEM_SCHEDULE_HOST_WAIT_MS
+  const prevInterval = process.env.SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS
+  process.env.SYSTEM_SCHEDULE_HOST_WAIT_MS = '80'
+  process.env.SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS = '20'
+  try {
+    const file = join(dir, 'daily.yaml')
+    writeFileSync(file, `kind: items\nrepositories: [${dir}]\nat: daily\n`)
+    let attempts = 0
+    const upgrading = fakeHost({
+      status: () => {
+        attempts += 1
+        // 40 answers, 20 ms apart, are 800 ms: ten times the wait.
+        if (attempts <= 40) throw new RpcError(UPGRADING, 'the Host is upgrading')
+        return []
+      },
+      'work.list': () => [],
+    })
+    const res = await system(['items', 'carry', '--schedule', file], upgrading, home)
+    assert.equal(res.code, 0, res.err)
+    assert.equal(attempts, 41)
+  } finally {
+    if (prevWait === undefined) delete process.env.SYSTEM_SCHEDULE_HOST_WAIT_MS
+    else process.env.SYSTEM_SCHEDULE_HOST_WAIT_MS = prevWait
+    if (prevInterval === undefined) delete process.env.SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS
+    else process.env.SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS = prevInterval
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
 })

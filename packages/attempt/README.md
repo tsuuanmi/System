@@ -15,7 +15,7 @@ and the DSH subprocess types, never a row.
 - `attemptPolicy`, `sandboxPolicy`, `startCommand`, `realHost` ([sandbox.ts](src/sandbox.ts)): the policy of DSH's Sandbox around an
   attempt, from the host's facts as arguments; what exactly is bound is stated once in that file's header. It is confinement of a
   workspace, not of a Runtime, so verifiers confine check runs with it too. `Confiner` is the part of `ctx.sandbox` System calls.
-- `Spawner`, `SpawnSpec`, `subprocessSpawner`, `lazyVersion`, `DRAIN_MS` ([spawner.ts](src/spawner.ts), [process.ts](src/process.ts)):
+- `Spawner`, `SpawnSpec`, `subprocessSpawner`, `lazyVersion` ([spawner.ts](src/spawner.ts), [process.ts](src/process.ts)):
   the spawn seam over the DSH subprocess service, and the lazy `<command> --version` ask.
 - `recordingPid`, `readIdentity`, `startOf`, `parentOf`, `processAlive`, `exited` ([process.ts](src/process.ts)): the identity a
   recording shell writes before it starts the CLI, and the questions asked of a process by ID (Linux `/proc`, never message text). A

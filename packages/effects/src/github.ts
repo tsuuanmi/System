@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit, GitError, isAncestor, listTree, readAt, resolve } from '@system/git'
-import { batchPattern, BATCH_SHAPE, CHECKS_FILE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
+import { batchPattern, BATCH_SHAPE, CHECKS_FILE, CLOCKS, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -63,6 +63,8 @@ export interface PublishConfig {
   /** The base branches System may merge into (ADR-0008); empty: none. */
   mergeInto: string[]
   apiUrl: string
+  /** The backstop of one GitHub API call, in milliseconds: a call that gives no answer in this time is ended (default `CLOCKS.githubApiBackstopMs`). */
+  apiBackstopMs?: number
   /** `owner/name`; parsed from a github.com remote URL when absent. */
   repository?: string
 }
@@ -209,7 +211,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
         ...(t.token ? { authorization: `Bearer ${t.token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(config.apiBackstopMs ?? CLOCKS.githubApiBackstopMs),
     })
     if (!response.ok) {
       const text = (await response.text()).slice(0, 300)

@@ -80,6 +80,16 @@ Controller ([ADR-0002](../../docs/decisions/ADR-0002-work-primitive-configured-w
   rows to write instead (never rewritten); `system host` and `system doctor` call it. The how-to is in the
   [runbook](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web).
 
+## Clocks
+
+[`src/clocks.ts`](src/clocks.ts) (`CLOCKS`, `CLOCK_TABLE`, through the contract) holds the named default of every timing value of the
+built packages, in milliseconds, with its class (a poll, a stall window or a wide backstop) and why. A package reads its default from
+there; an operator who needs another value sets the owning row's `Config` (`stallMinutes`, `attemptStallMinutes`,
+`quota.readIdleMs`, `namedTestTimeoutSeconds`, `apiBackstopMs`...), which falls back to the table. No wait has a total-time limit:
+a wait goes on while there is progress and a stall is "no progress for N". Durations that are a domain rule (held longer than
+12 hours is a finding, the 7 days of failed Works) stay where their rule is. `scripts/tests/clocks.test.ts` finds a module that
+declares a timing constant of its own.
+
 ## Cancel and retry
 
 `system work submit --worker <ref>` pins the Work to one Worker: `admit` refuses

@@ -123,3 +123,10 @@ test('item 6 runs `docs.py check` on dev in a temporary worktree and leaves the 
   assert.equal(git(dir, 'status', '--porcelain') + git(dir, 'worktree', 'list') + git(dir, 'for-each-ref'), before)
   assert.equal(execFileSync('ls', ['-A', dir], { encoding: 'utf8' }).includes('ran-'), false)
 })
+
+test('item 6: the docs check is bounded by the backstop of the caller, wide by default, and says so when it is ended', async () => {
+  const slow = { 'scripts/docs.py': 'import sys, time\ntime.sleep(1.5)\nsys.exit(0)\n' }
+  const ended = (await bootstrapCheck(repository({ files: slow }), { docsBackstopMs: 300 })).find((r) => r.name === 'docs')!
+  assert.match(ended.problem ?? '', /took longer than 0\.3 s/)
+  assert.equal((await bootstrapCheck(repository({ files: slow }))).find((r) => r.name === 'docs')!.problem, undefined, 'the default backstop does not end a check that is only slow')
+})

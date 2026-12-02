@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { Artifacts } from '@system/artifacts/contract'
-import { REPOSITORY_DEFAULTS, askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
+import { CLOCKS, REPOSITORY_DEFAULTS, askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
 import type { EffectIntent, VerificationStore } from '@system/work'
 import { githubPublisher, type MergeCheck, type PublishConfig } from './github.ts'
 
@@ -24,6 +24,7 @@ export const Config: Schema<Config> = Schema.object({
   base: Schema.string().default(REPOSITORY_DEFAULTS.integrationBranch),
   mergeInto: Schema.array(Schema.string()).default([]),
   apiUrl: Schema.string().default('https://api.github.com'),
+  apiBackstopMs: Schema.number().min(1).step(1).default(CLOCKS.githubApiBackstopMs),
   repository: Schema.string(),
   tokenRef: Schema.string().default('GITHUB_TOKEN'),
 })
@@ -81,7 +82,7 @@ export function apply(ctx: Context, config: Config): void {
       token: async () => (await credentials.resolve(ref))?.value,
       check: mergeCheck(capabilities, ctx.get('artifacts') as Artifacts),
     },
-    { remote: config.remote, base: config.base, mergeInto: config.mergeInto, apiUrl: config.apiUrl, repository: config.repository },
+    { remote: config.remote, base: config.base, mergeInto: config.mergeInto, apiUrl: config.apiUrl, apiBackstopMs: config.apiBackstopMs, repository: config.repository },
   )
   const dispose = capabilities.registerEffect(publisher)
   ctx.effect(() => dispose, 'effect registrations')

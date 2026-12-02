@@ -5,7 +5,7 @@
  */
 import { resolve } from 'node:path'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
+import { CLOCKS, countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { errorLine, explain, type HostClient } from '@system/host/client'
 import { namedPaths, parseStatusItems, trackedFiles, type ParsedStatusItem, type StatusItems } from './candidates.ts'
@@ -17,9 +17,6 @@ import { notifyPass } from './notify.ts'
 import { formatNotifyLine, formatPassReport, singleLine } from './report.ts'
 import { canonicalRepo, sameRepository } from './repository.ts'
 import { capableAccounts, type WorkersView } from './workflow-choice.ts'
-
-/** How long a pass waits between Host checks when it waits for the Host to answer. */
-const SCHEDULE_HOST_WAIT_INTERVAL_MS = 10_000
 
 const isHostDown = (error: unknown): boolean =>
   error instanceof NotRunning || error instanceof NotAnswering || (error instanceof RpcError && error.code === UPGRADING)
@@ -68,7 +65,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
   try {
     const me = `scheduled/${options.name || 'pass'}`
     const waitForHostMs = options.waitForHostMs ?? 0
-    const waitIntervalMs = options.waitIntervalMs ?? Math.min(SCHEDULE_HOST_WAIT_INTERVAL_MS, waitForHostMs || SCHEDULE_HOST_WAIT_INTERVAL_MS)
+    const waitIntervalMs = options.waitIntervalMs ?? Math.min(CLOCKS.scheduleHostWaitIntervalMs, waitForHostMs || CLOCKS.scheduleHostWaitIntervalMs)
     let hostAnswered = false
     const readStatus = async (repository: string): Promise<StatusItems> => {
       if (hostAnswered || waitForHostMs <= 0) {
@@ -76,7 +73,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
         hostAnswered = true
         return lines
       }
-      const deadline = Date.now() + waitForHostMs
+      let deadline = Date.now() + waitForHostMs
       for (;;) {
         try {
           const lines = await host.call('status.items', { repository })
@@ -87,6 +84,8 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
             hostAnswered = true
             throw error
           }
+          // A Host that answers "upgrading" is alive and progressing: the wait for it starts again. Only silence uses it up.
+          if (error instanceof RpcError && error.code === UPGRADING) deadline = Date.now() + waitForHostMs
           const remaining = deadline - Date.now()
           if (remaining <= 0) throw error
           await new Promise<void>((done) => setTimeout(done, Math.min(waitIntervalMs, remaining)))

@@ -5,16 +5,13 @@
 import { readFileSync } from 'node:fs'
 import type { AttemptPolicy } from './sandbox.ts'
 
-/** After the agent exits, its output is read for this long and its process range is given this long to empty; then both are closed (never waited for: a process it left holding the pipes would hold the attempt). */
-export const DRAIN_MS = 5000
-
 export interface SpawnSpec {
   argv: string[]
   cwd: string
   env: Record<string, string | undefined>
   signal: AbortSignal
   graceMs: number
-  /** After the process exits: how long its output may still be read and its group may still empty before the pipes are closed and what is left is killed (default `DRAIN_MS`). */
+  /** After the process exits: how long its output may still be read and its group may still empty before the pipes are closed and what is left is killed (default `CLOCKS.drainMs`). */
   drainMs?: number
   /** Where the process writes its own ID before it starts the CLI (see `recordingPid`), for a later Host to find. */
   pidFile?: string

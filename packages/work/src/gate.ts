@@ -5,6 +5,7 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
+import { CLOCKS } from './clocks.ts'
 import { WorkError } from './errors.ts'
 import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
@@ -47,12 +48,11 @@ async function refAge(repository: string, ref: string): Promise<string | undefin
   } catch { return undefined }
 }
 
-/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than this. */
-const STATUS_FETCH_MAX_AGE_MS = 3 * 60_000
+/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than `CLOCKS.statusFetchMaxAgeMs`. */
 const lastFetch = new Map<string, number>()
 
 interface ReadStatusOptions {
-  /** Fetch again when the last fetch is older than this (default `STATUS_FETCH_MAX_AGE_MS`); 0 always fetches. */
+  /** Fetch again when the last fetch is older than this (default `CLOCKS.statusFetchMaxAgeMs`); 0 always fetches. */
   fetchAfterMs?: number
 }
 
@@ -67,7 +67,7 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
   const top = await toplevel(path)
   const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
-  const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
+  const maxAge = options.fetchAfterMs ?? CLOCKS.statusFetchMaxAgeMs
   let fetched = was !== undefined && Date.now() - was < maxAge ? `fetched ${Math.round((Date.now() - was) / 1000)} s ago` : undefined
   let failed: string | undefined
   if (!fetched) {

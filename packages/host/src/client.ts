@@ -13,7 +13,7 @@ import { realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { TERMINAL, type z } from '@system/work/contract'
+import { CLOCKS, TERMINAL, type z } from '@system/work/contract'
 import type { Caller, WorkRecord, WorkState } from '@system/work'
 import { NotAnswering, NotRunning, REFUSED, RpcError, UPGRADING, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from './index.ts'
 import { operations, type Services } from './operations.ts'
@@ -134,10 +134,10 @@ export function withCommandId<P extends object>(row: Row | undefined, params: P,
 export const repeatable = (row: Row | undefined, params: object): boolean => row?.read === true || typeof (params as { commandId?: unknown }).commandId === 'string'
 
 /** How often `work.events` is asked while following a Work (PROP-0004 C13). */
-const POLL_MS = 1000
+const POLL_MS = CLOCKS.workPollMs
 
 /** The cap of the backoff between the retries of a patient read. */
-const BACKOFF_CAP_MS = 10_000
+const BACKOFF_CAP_MS = CLOCKS.clientBackoffCapMs
 
 
 export interface Remote {
@@ -357,7 +357,7 @@ export function hostClient(remote: Remote): HostClient {
 export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
-export const CONNECT_RETRY = 3000
+export const CONNECT_RETRY = CLOCKS.connectRetryMs
 
 /**
  * Open as `open` does; when the Host refuses this code's version and the code under the install's `current` link is

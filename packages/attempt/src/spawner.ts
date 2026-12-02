@@ -1,6 +1,7 @@
 /** The DSH subprocess service as the Spawner the agents use, and the lazy `--version` ask (ADR-0017: part of the `./contract`). */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { DRAIN_MS, recordingPid, type Spawner } from './process.ts'
+import { CLOCKS } from '@system/work/contract'
+import { recordingPid, type Spawner } from './process.ts'
 
 const MAX_CAPTURE_BYTES = 64 * 1024 * 1024
 export const CAPTURE_CUT_MARKER = '[… truncated at 64 MiB spawner capture limit …]'
@@ -17,7 +18,7 @@ export function subprocessSpawner(subprocess: SubprocessRuntime): Spawner {
         // The agent's exit ends the attempt. Its range gets a bounded time to empty (and its output to arrive); what a leaked
         // process (an Xvfb of its own tests) still holds after that is terminated, never waited for: 33 min on 2026-11-07.
         done: handle.done.then(async (outcome) => {
-          const drained = await handle.waitForExit(AbortSignal.timeout(spec.drainMs ?? DRAIN_MS)).catch(() => false)
+          const drained = await handle.waitForExit(AbortSignal.timeout(spec.drainMs ?? CLOCKS.drainMs)).catch(() => false)
           if (!drained) handle.terminate()
           return { exitCode: outcome.exitCode, signal: outcome.signal }
         }),
@@ -40,7 +41,7 @@ export function lazyVersion(subprocess: SubprocessRuntime, command: string): () 
   return () => {
     asked ??= (async () => {
       try {
-        const handle = subprocess.spawn({ argv: [command, '--version'], cwd: process.cwd(), graceMs: 2000, stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } } })
+        const handle = subprocess.spawn({ argv: [command, '--version'], cwd: process.cwd(), graceMs: CLOCKS.versionProbeGraceMs, stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } } })
         await handle.done
         return (handle.collected.stdout?.readFrom(0).text ?? '').trim().split('\n')[0] ?? ''
       } catch {

@@ -1,6 +1,6 @@
 /** The Scheduled session: a Schedule file run as a Pass (or `--check`), every failure turned into stderr, one notifier line and exit 1. */
 import { basename } from 'node:path'
-import { dshHomeFromEnv } from '@system/work/contract'
+import { CLOCKS, dshHomeFromEnv } from '@system/work/contract'
 import { errorLine, explain, type HostClient } from '@system/host/client'
 import { carryCheck } from './check.ts'
 import type { ItemsIo } from './io.ts'
@@ -8,9 +8,6 @@ import { notifyPass } from './notify.ts'
 import { carryPass } from './pass.ts'
 import { singleLine } from './report.ts'
 import { readSchedule } from './schedule.ts'
-
-/** How long a scheduled pass waits for the Host to answer before giving up (ADR-0020 decision 5). */
-const SCHEDULE_HOST_WAIT_MS = 5 * 60_000
 
 function positiveEnvMs(name: string): number | undefined {
   const raw = process.env[name]
@@ -39,7 +36,7 @@ export async function carrySchedule(host: HostClient, file: string, options: Car
   try {
     const schedule = readSchedule(file)
     if (options.check) return await carryCheck(host, schedule.repositories, { home, now }, io)
-    const waitForHostMs = options.waitForHostMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_MS') ?? SCHEDULE_HOST_WAIT_MS
+    const waitForHostMs = options.waitForHostMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_MS') ?? CLOCKS.scheduleHostWaitMs
     const waitIntervalMs = options.waitIntervalMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS')
     return await carryPass(host, schedule.repositories, { maxParallel: schedule.maxParallel, home, now, waitForHostMs, waitIntervalMs, name: basename(file, '.yaml') || file }, io)
   } catch (error) {

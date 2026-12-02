@@ -21,12 +21,14 @@ let pulls: Pull[] = []
 let api = ''
 let bareOf = ''
 let server: Server
+/** How long the fake API takes to answer each request. */
+let delayMs = 0
 
 before(async () => {
   server = createServer((req, res) => {
     let body = ''
     req.on('data', (d) => { body += d })
-    req.on('end', () => {
+    req.on('end', () => setTimeout(() => {
       calls.push(`${req.method} ${req.url} auth=${req.headers.authorization ?? '-'}`)
       const url = new URL(req.url!, 'http://x')
       const send = (status: number, value: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
@@ -52,7 +54,7 @@ before(async () => {
         return send(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } })
       }
       send(404, { message: 'not found' })
-    })
+    }, delayMs))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   api = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -835,4 +837,21 @@ test('ckt-7: a base with the shape of a Batch branch but not the repository pref
   const { publisher } = queue(artifacts)
   assert.doesNotThrow(() => publisher.validate('git.publish', { merge: true, base: 'x/y' }))
   await assert.rejects(publisher.apply(intent(await subjectOf(artifacts, work), { merge: true, base: 'x/y' })), /base must be m\/<name>/)
+})
+
+test('the GitHub API backstop is the row\'s `apiBackstopMs`, and an API that is slow within it is waited for', async () => {
+  fresh()
+  const artifacts = store()
+  const { work } = setup()
+  const subject = await subjectOf(artifacts, work)
+  delayMs = 150
+  try {
+    const patient = await githubPublisher(artifacts, { token: async () => 't' }, config({ apiBackstopMs: 5_000 })).apply(intent(subject))
+    assert.equal(patient.state, 'applied', patient.reason)
+    pulls = []
+    const impatient = await githubPublisher(artifacts, { token: async () => 't' }, config({ apiBackstopMs: 40 })).apply(intent(subject, {}, 'work:2222-bbbb')).then((o) => o, (e: Error) => e)
+    assert.ok(impatient instanceof Error || impatient.state !== 'applied', 'a 40 ms backstop ends a 150 ms answer')
+  } finally {
+    delayMs = 0
+  }
 })

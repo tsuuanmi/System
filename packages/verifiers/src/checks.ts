@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import type { Spawner } from '@system/attempt'
 import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, readAt, removeWorktree, resolve } from '@system/git'
-import { CHECKS_FILE, REPO_CHECKS, REPO_CHECKS_RELEASE, REPO_CHECKS_V2, checksFileSchema, isSetup, parseChecksFile, withSetup, TASK_KIND, GIT_TREE_KIND, type CheckEvent, type VerifierPort } from '@system/work/contract'
+import { CHECKS_FILE, CLOCKS, REPO_CHECKS, REPO_CHECKS_RELEASE, REPO_CHECKS_V2, checksFileSchema, isSetup, parseChecksFile, withSetup, TASK_KIND, GIT_TREE_KIND, type CheckEvent, type VerifierPort } from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
@@ -38,7 +38,7 @@ const resolveSetup = (checks: Checks): Checks => ({ ...checks, checks: withSetup
  * The bound of one named test of `satisfied-tests-v1` when the verifier's config names none: generous, since a test that hangs is
  * caught by this bound alone; a repository whose tests run longer sets `namedTestTimeoutSeconds` in the verifiers row.
  */
-export const DEFAULT_NAMED_TEST_TIMEOUT_SECONDS = 1800
+export const DEFAULT_NAMED_TEST_TIMEOUT_SECONDS = CLOCKS.namedTestBackstopMs / 1000
 const CRITERIA_NAMES = [REPO_CHECKS, REPO_CHECKS_V2, REPO_CHECKS_RELEASE, SATISFIED_TESTS] as const
 /** The event a verify step's criteria name stands for when its request names none: `release` for the release criteria, otherwise `pull_request`. */
 const eventOfCriteria = (name: string): CheckEvent => name === REPO_CHECKS_RELEASE ? 'release' : 'pull_request'

@@ -10,7 +10,7 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Caller, Host, WorkChange } from '@system/work'
-import { callerSchema, describeIssues, z } from '@system/work/contract'
+import { CLOCKS, callerSchema, describeIssues, z } from '@system/work/contract'
 
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -92,7 +92,7 @@ export const fitsFrame = (base64: string): boolean => base64.length <= MAX_FRAME
  * a limit on a call's duration: while a call is pending the client sends `host.alive` and any reply to it counts, so a call on an open connection
  * whose Host answers pings is never cut. `ConnectOptions.timeout` (the `SYSTEM_CALL_TIMEOUT_MS` of the CLI) replaces it.
  */
-const CALL_TIMEOUT = 10 * 60_000
+const CALL_TIMEOUT = CLOCKS.callStallMs
 /** The method a client sends while a call is pending; the Host answers it before `host.hello` and whatever its table holds. */
 const PING_METHOD = 'host.alive'
 
@@ -170,7 +170,7 @@ export interface ServeOptions {
 }
 
 /** How long a stopping Host lets admitted calls finish, in milliseconds. */
-const STOP_GRACE = 2_000
+const STOP_GRACE = CLOCKS.stopGraceMs
 
 export interface Served {
   /** Stop accepting, let admitted calls finish for the grace, drop every connection, and close. Never waits on a client. */
@@ -361,7 +361,7 @@ export interface ConnectOptions {
 }
 
 /** How long to wait between tries while a Host is away. */
-const RETRY_EVERY = 50
+const RETRY_EVERY = CLOCKS.socketRetryMs
 
 /** Connect to a Host's socket, trying again for `options.retry` ms. A refusal that lasts says the Host is not running. */
 export async function connect(path: string, options: ConnectOptions = {}): Promise<Client> {
@@ -415,7 +415,7 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
     /** The ids of the pings in flight: a reply to one (an old Host's "unknown method" included) is a sign of life. */
     const pings = new Set<number>()
     let pinger: NodeJS.Timeout | undefined
-    const pingMs = options.pingMs ?? Math.min(30_000, Math.max(1, timeout / 4))
+    const pingMs = options.pingMs ?? Math.min(CLOCKS.pingMaxMs, Math.max(1, timeout / 4))
     const stopPinging = () => { if (!pending.size && pinger) { clearInterval(pinger); pinger = undefined } }
     const listeners: ((method: string, params: unknown) => void)[] = []
     let next = 1

@@ -319,7 +319,7 @@ partial output; `system work retry` hands it to the next attempt as `previous`.
 
 **Exit ends the attempt (WW1c):** the attempt ends when the agent process exits,
 never when its pipes close. Its output is then drained and its process range given
-`DRAIN_MS` (5 s) to empty; after that the pipes are closed and what is left is
+`CLOCKS.drainMs` (5 s) to empty; after that the pipes are closed and what is left is
 terminated. On 2026-11-07 two Xvfb leaked by a Worker's own tests held a finished
 attempt "running" for 33 min, because the Runtime waited for the whole range and its
 output to end. [agent.test.ts](tests/agent.test.ts) tests it with a fake agent that

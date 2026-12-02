@@ -10,16 +10,12 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
-import { requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
+import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
 import { adapterFor } from './adapters/index.ts'
-import { DRAIN_MS, SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
+import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { vendorFailure } from './vendor-text.ts'
-
-const GRACE_MS = 30_000
-/** How often a running agent's stdout is read for its progress. */
-const PROGRESS_MS = 500
 
 export interface Account {
   ref: string
@@ -67,9 +63,9 @@ export interface AttemptBudget {
 const pidFile = (attemptsDir: string, attemptId: string) => join(attemptsDir, `${attemptId.replace(/[^a-z0-9-]/gi, '_')}.pid`)
 
 export interface AgentWorkerOptions {
-  /** How long a stopped attempt's process gets to end before it is killed; default `GRACE_MS`. */
+  /** How long a stopped attempt's process gets to end before it is killed; default `CLOCKS.attemptGraceMs`. */
   graceMs?: number
-  /** How long the Worker waits for the process group to drain after the kill; default `DRAIN_MS`. */
+  /** How long the Worker waits for the process group to drain after the kill; default `CLOCKS.drainMs`. */
   drainMs?: number
   /** DSH's Sandbox, asked for at each attempt of an Account whose `sandbox` is set; default none. */
   sandbox?: () => Confiner | undefined
@@ -116,7 +112,7 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
   }
 }
 
-async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, request: WorkerRequest, { graceMs = GRACE_MS, drainMs = DRAIN_MS, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions): Promise<WorkerResult> {
+async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, request: WorkerRequest, { graceMs = CLOCKS.attemptGraceMs, drainMs = CLOCKS.drainMs, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions): Promise<WorkerResult> {
   const tier = requestedTier(request.capabilities)
   const model = tier ? account.models?.[tier] : account.models?.standard
   const executor: NonNullable<WorkerResult['executor']> = {
@@ -179,7 +175,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
         const progress = read(out)
         request.progress?.(progress)
         if (budget?.inputTokens !== undefined && (progress.inputTokens ?? 0) > budget.inputTokens) ctx.stop(`over budget: input tokens (${progress.inputTokens} of ${budget.inputTokens})`)
-      }, PROGRESS_MS)
+      }, CLOCKS.attemptProgressMs)
       watch.unref()
       const done = await spawned.done.finally(() => {
         clearInterval(watch)

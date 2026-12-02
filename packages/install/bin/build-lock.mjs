@@ -2,16 +2,14 @@
 // builder's process lives and gives up on no total time (AGENTS.md, "No petty failures"); a lock whose builder is gone is taken over.
 // Plain JS like its callers: it runs before any build.
 import { linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { isAlive } from './records.mjs'
 
-const aliveByKill = (pid) => {
-  try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' }
-}
 
 /**
  * Resolves `'ready'` once `ready()` holds, or `'mine'` once this process holds `lock` (a file holding its pid) and must build,
  * then call `release`. While another process holds the lock and is alive it waits `everyMs` and looks again.
  */
-export async function takeLock(lock, { ready, everyMs = 1000, alive = aliveByKill, pid = process.pid, sleep = (ms) => new Promise((done) => { setTimeout(done, ms) }) }) {
+export async function takeLock(lock, { ready, everyMs = 1000, alive = isAlive, pid = process.pid, sleep = (ms) => new Promise((done) => { setTimeout(done, ms) }) }) {
   for (;;) {
     if (ready()) return 'ready'
     try {
