@@ -15,9 +15,12 @@
     "smoke": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts smoke)",
     "smoke:full": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts smoke-full)",
     "lint": "eslint .",
+    "format": "biome format --write",
+    "format:check": "biome ci",
     "check": "\"$npm_execpath\" run build && \"$npm_execpath\" run typecheck && \"$npm_execpath\" run lint && \"$npm_execpath\" run test && \"$npm_execpath\" run test:tools && \"$npm_execpath\" run smoke && \"$npm_execpath\" run smoke:full && \"$npm_execpath\" run test:web"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@deepseek-ai/dsh": "0.2.2-rc.5",
     "@system/artifacts": "workspace:*",
     "@system/runtime-cli": "workspace:*",
