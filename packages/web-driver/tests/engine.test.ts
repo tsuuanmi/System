@@ -1,7 +1,8 @@
 // Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/tests/engine.spec.ts, vitest to node:test. Changes: packages/web-driver/README.md.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { loadUiMap, readbackDiff } from '../src/ui-ops/index.ts'
+import { readbackDiff } from '../src/ui-ops/engine.ts'
+import { loadUiMap } from '../src/ui-ops/map.ts'
 
 const MAP = `
 schema: ui-map@1.0

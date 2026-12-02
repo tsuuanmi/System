@@ -1,4 +1,5 @@
-export { ChatGptWebDriver, shippedMap, shippedMapProblem, type DriverOptions, type DriverTimeouts, type PageDiagnostics, type StageEvent, type TurnStage } from './driver.ts'
-export { ProviderError, type OpenOptions, type AuthState, type ProviderErrorKind, type TurnSnapshot } from './core/index.ts'
-export { type AttachOutcome, UiEngine, outlineOf, type DriftEvent, type UiMap, type UiOutline } from './ui-ops/index.ts'
-export { type AnswerRead, type Baseline, type Block, bindingProblems, bindsPower, Procedures, type PowerTier, type ProcedureOptions, type Result, type Status, type WaitOptions } from './procedures.ts'
+// What `@system/runtime-web` imports, and no more.
+export { ChatGptWebDriver, shippedMap, shippedMapProblem, type PageDiagnostics } from './driver.ts'
+export { ProviderError, type ProviderErrorKind } from './core/errors.ts'
+export type { UiMap } from './ui-ops/map.ts'
+export { bindsPower, Procedures, type PowerTier, type Result } from './procedures.ts'

@@ -8,7 +8,6 @@ import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { type ContentId, contentId } from '../core/canonical.ts'
-import { ensurePrivateDir, writeFileDurable } from '../core/files.ts'
 import { parse, parseDocument } from 'yaml'
 
 export type Localized = Record<string, string>
@@ -35,8 +34,6 @@ export interface ElementSpec {
   description?: string
   /** `any` searches every frame (a report rendered in an iframe); such elements take no scope. */
   frames?: 'main' | 'any'
-  /** Not yet checked on the live site (`ui-map@1.2`): no irreversible action may depend on it. */
-  unverified?: true
   scope?: string
   cardinality?: 'one' | 'many'
   candidates: SourcedCandidate[]
@@ -54,8 +51,6 @@ export interface ActionSpec {
   verify: Condition
   sideEffect: SideEffect
   timeouts?: { resolveMs?: number; verifyMs?: number }
-  /** Not yet checked on the live site (`ui-map@1.2`). */
-  unverified?: true
 }
 
 export interface NetworkPattern {
@@ -106,24 +101,16 @@ export interface UiSettings {
   /** How long a page may show nothing of the app before it reads as unknown; a page still loading is waited for to `loadBackstopMs` (`ui-map@1.8`). */
   readyMs: number
   loadBackstopMs: number
-  /** How long a reopened conversation may take to render. */
-  snapshotMs: number
   /** An element's resolution and a click, when the action sets none. */
   resolveMs: number
   clickMs: number
   /** A verify condition, when the action sets none. */
   verifyMs: number
-  /** The least gap between the account's page opens (a courtesy to the site, not a limit). */
-  pageGapMs: number
-  /** The credential sign-in: its whole wait, and its wait on a page it does not know. */
-  signInMs: number
-  signInIdleMs: number
 }
 export const DEFAULT_SETTINGS: UiSettings = {
   modeReadyMs: 60_000, modeSettleMs: 600, attachMinChars: 4000, attachWaitMs: 120_000, attachLabelChars: 24,
   signedOutHoldMs: 3000, sendAckMs: 60_000, answerPollMs: 250, answerStableMs: 1500, answerTimeoutMs: 30 * 60_000, answerBackstopMs: 6 * 3_600_000,
-  readyMs: 120_000, loadBackstopMs: 30 * 60_000, snapshotMs: 60_000, resolveMs: 15_000, clickMs: 10_000, verifyMs: 30_000, pageGapMs: 10_000,
-  signInMs: 10 * 60_000, signInIdleMs: 60_000,
+  readyMs: 120_000, loadBackstopMs: 30 * 60_000, resolveMs: 15_000, clickMs: 10_000, verifyMs: 30_000,
 }
 
 /** The site itself (`ui-map@1.7`). */
@@ -133,14 +120,8 @@ export interface UiSite {
   conversationUrl?: string
   /** The action that enters a temporary chat; absent, the site has none. */
   temporaryChat?: { action: string }
-  /** `ui-map@1.8`: a conversation's page path and its API path, with `{id}`. */
+  /** `ui-map@1.8`: a conversation's page path, with `{id}`. */
   conversationPath?: string
-  conversationApi?: string
-  /** A regular expression over the URL of every request that could delete or change a conversation. */
-  mutationRequest?: string
-  /** The sign-in page's path, and a regular expression over the URL of any sign-in page (it may be on another origin). */
-  loginPath?: string
-  signInUrl?: string
   /** The domains whose cookies an import keeps. */
   cookieDomains?: string[]
   /** A regular expression over the Power status text; its groups are the level's name, its position and the total. */
@@ -175,8 +156,6 @@ export interface UiAnswer {
   userTurn?: string
   container?: 'self' | 'parent'
   prefix?: string
-  /** The same before the user's own turn (`ui-map@1.8`). */
-  userPrefix?: string
   running?: string
   done?: string
   /** A state looked for inside the newest answer, on every poll. */
@@ -205,14 +184,6 @@ export interface UiMap {
   errors: ErrorRule[]
   /** Content address of the merged map, recorded with heals and diagnostics. */
   hash: ContentId
-}
-
-/**
- * Which of `ids` (elements or actions) are not yet checked on the live site; one the map does not
- * define counts as unchecked, so a flow that depends on it fails closed.
- */
-export function unverifiedEntries(map: Pick<UiMap, 'elements' | 'actions'>, ids: readonly string[]): string[] {
-  return ids.filter((id) => (map.elements[id] ?? map.actions[id])?.unverified !== undefined || !(map.elements[id] ?? map.actions[id])).sort()
 }
 
 let validator: ValidateFunction | undefined
@@ -289,9 +260,6 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
   for (const [key, id] of [['turn', answer.turn], ['userTurn', answer.userTurn], ['code', answer.code], ['codeLabel', answer.codeLabel]] as const) if (id) element(id, `answer.${key}`)
   for (const [key, id] of [['running', answer.running], ['done', answer.done], ['error', answer.error]] as const) state(id, `answer.${key}`)
   pattern(answer.prefix, 'answer.prefix')
-  pattern(answer.userPrefix, 'answer.userPrefix')
-  pattern(map.site?.mutationRequest, 'site.mutationRequest')
-  pattern(map.site?.signInUrl, 'site.signInUrl')
   pattern(map.site?.powerReading, 'site.powerReading')
   return missing
 }

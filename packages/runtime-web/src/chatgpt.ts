@@ -514,7 +514,7 @@ async function genericTurn(port: TurnPort): Promise<{ text: string; blocks: Arra
   await staged('open', () => page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }))
   const procedures = new Procedures(page, procedureMap(web, port.map), {
     origin, readyMs: clockMs(web, 'load'),
-    engine: { onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`), onCopyRefused: (event) => port.note(`copy refused: ${event.reason}`) },
+    engine: { onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`) },
   })
   /** Nothing is left in the composer as a draft when the prompt was not sent. */
   const unsent = async <T>(run: () => Promise<T>): Promise<T> => {

@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { shippedMap } from '@system/web-driver'
-import { apply, offeredTiers, type AccountConfig } from '../src/index.ts'
+import { offeredTiers } from '../src/chatgpt.ts'
+import { apply, type AccountConfig } from '../src/index.ts'
 
 interface Listing { ref: string; status(): { runtime: string; available: boolean; reason: string; abilities?: string[]; capabilities: string[]; label?: string; note?: string }; quota?(fresh?: boolean): Promise<unknown> }
 

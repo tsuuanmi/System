@@ -9,8 +9,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, describe, it } from 'node:test'
 import { bindingProblems } from '../src/procedures.ts'
-import { shippedMapProblem } from '../src/index.ts'
-import { DEFAULT_SETTINGS, loadUiMap, shippedMapOf } from '../src/ui-ops/index.ts'
+import { shippedMapProblem } from '../src/driver.ts'
+import { DEFAULT_SETTINGS, loadUiMap } from '../src/ui-ops/map.ts'
+import { shippedMapOf } from '../src/ui-ops/site.ts'
 
 const read = (name: string): string => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8')
 const BASE = `

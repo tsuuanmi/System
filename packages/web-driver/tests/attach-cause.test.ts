@@ -1,7 +1,7 @@
 /** The attach failure is marked where it is written: a ProviderError carries `attach`, and the Procedure's result keeps it. No Chrome. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ProviderError } from '../src/index.ts'
+import { ProviderError } from '../src/core/errors.ts'
 import { Procedures } from '../src/procedures.ts'
 
 test('a failed attachText result carries the attach marker; another ui_drift does not', async () => {

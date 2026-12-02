@@ -122,26 +122,8 @@ export function readbackDiff(inserted: string, read: string): ReadbackDiff {
   }
 }
 
-/**
- * A Copy whose Markdown was not kept, so the answer was read as rendered text: nothing copied
- * (`empty`), its words not the rendered answer's (`words`, with the counts of the comparison), or
- * the copy failing (`failed`). Counts only, never text (`provider.copy-refused`).
- */
-export interface CopyRefusedEvent {
-  provider: string
-  reason: 'empty' | 'words' | 'failed'
-  prose?: number
-  shown?: number
-  matched?: number
-  links?: number
-  linkWords?: number
-  allowance?: number
-}
-
 export interface EngineOptions {
   onDrift?: (event: DriftEvent) => void
-  /** A Copy that was not kept (see `CopyRefusedEvent`). */
-  onCopyRefused?: (event: CopyRefusedEvent) => void
   /** Default resolve timeout when an action does not set one (default: the map's `settings.resolveMs`). */
   defaultResolveMs?: number
   /** Default verify timeout when an action does not set one (default: the map's `settings.verifyMs`). */
@@ -340,28 +322,6 @@ export class UiEngine {
   async text(id: string): Promise<string> {
     const { locator } = await this.resolve(id)
     return normalizeText(await locator.innerText())
-  }
-
-  /**
-   * What a copy control puts on the clipboard: the clipboard is cleared, the control clicked,
-   * and the clipboard read until it holds text (briefly). Empty when the control copied
-   * nothing, so an earlier copy is never mistaken for this one.
-   */
-  /** Report a Copy that was not kept, with its counts. */
-  copyRefused(event: Omit<CopyRefusedEvent, 'provider'>): void {
-    this.options.onCopyRefused?.({ provider: this.map.provider, ...event })
-  }
-
-  async copied(control: Locator): Promise<string> {
-    await this.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(this.page.url()).origin })
-    await this.page.evaluate(() => navigator.clipboard.writeText(''))
-    await control.click({ timeout: this.map.settings.clickMs })
-    let text = ''
-    for (let tries = 0; tries < 10 && !text; tries++) {
-      text = await this.page.evaluate(() => navigator.clipboard.readText())
-      if (!text) await sleep(100)
-    }
-    return text
   }
 
   /**

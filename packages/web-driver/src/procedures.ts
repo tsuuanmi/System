@@ -11,8 +11,11 @@
  * and a site error is classified (`retryable`), never worked around.
  */
 import type { Locator, Page } from 'patchright-core'
-import { ProviderError, sleep } from './core/index.ts'
-import { type EngineOptions, linksIn, preWrapText, type UiMap, UiEngine } from './ui-ops/index.ts'
+import { ProviderError } from './core/errors.ts'
+import { sleep } from './core/util.ts'
+import { linksIn, preWrapText } from './ui-ops/answers.ts'
+import { type EngineOptions, UiEngine } from './ui-ops/engine.ts'
+import type { UiMap } from './ui-ops/map.ts'
 
 export type Status = 'ok' | 'failed' | 'unknown'
 

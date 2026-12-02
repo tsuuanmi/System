@@ -25,7 +25,7 @@
         "ui-map@1.8",
         "ui-map@1.9"
       ],
-      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`); 1.9 drops the model-proposed self-heal: the action's `heal` and the element's `fingerprint` (the heal was disabled in code and never ran), so a map that sets them is refused."
+      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`); 1.9 drops the model-proposed self-heal: the action's `heal` and the element's `fingerprint` (the heal was disabled in code and never ran), 1.9 also drops what only the deleted conversation, deletion and sign-in code read: `site.conversationApi`, `mutationRequest`, `loginPath`, `signInUrl`, `answer.userPrefix` and the settings `snapshotMs`, `pageGapMs`, `signInMs`, `signInIdleMs`; a map that sets any of them is refused."
     },
     "provider": {
       "type": "string",
@@ -49,7 +49,7 @@
     },
     "settings": {
       "type": "object",
-      "description": "The site's own clocks, in milliseconds: `modeReadyMs` bounds the wait for the mode switch to render, `modeSettleMs` is how long the mode it shows must hold; `attachMinChars` is the size under which inputs stay in the one-part prompt, `attachWaitMs` bounds the wait for a pasted body to settle, `attachLabelChars` is how much of the body a chip's label must start with; `signedOutHoldMs` is how long a logged-out home must stay before it counts as signed out, `sendAckMs` how long a sent prompt may take to show as a new user turn, `answerPollMs`, `answerStableMs` and `answerTimeoutMs` the wait for an answer's polling, the time its text must hold and its idle limit (`answerTimeoutMs`: how long nothing may move; the wait goes on while the answer is running or its text changes) and its wide backstop (`answerBackstopMs`). 1.8: `readyMs` is how long a page may show nothing of the app before it is read as unknown (a page still loading is waited for, to `loadBackstopMs`); `snapshotMs` a reopened conversation's render; `resolveMs`, `verifyMs` and `clickMs` an element's resolution, an action's verification and a click; `pageGapMs` the least gap between the account's page opens; `signInMs` and `signInIdleMs` the credential sign-in's whole wait and its wait on a page it does not know.",
+      "description": "The site's own clocks, in milliseconds: `modeReadyMs` bounds the wait for the mode switch to render, `modeSettleMs` is how long the mode it shows must hold; `attachMinChars` is the size under which inputs stay in the one-part prompt, `attachWaitMs` bounds the wait for a pasted body to settle, `attachLabelChars` is how much of the body a chip's label must start with; `signedOutHoldMs` is how long a logged-out home must stay before it counts as signed out, `sendAckMs` how long a sent prompt may take to show as a new user turn, `answerPollMs`, `answerStableMs` and `answerTimeoutMs` the wait for an answer's polling, the time its text must hold and its idle limit (`answerTimeoutMs`: how long nothing may move; the wait goes on while the answer is running or its text changes) and its wide backstop (`answerBackstopMs`). 1.8: `readyMs` is how long a page may show nothing of the app before it is read as unknown (a page still loading is waited for, to `loadBackstopMs`); `resolveMs`, `verifyMs` and `clickMs` an element's resolution, an action's verification and a click.",
       "properties": {
         "modeReadyMs": { "type": "integer", "minimum": 0, "maximum": 120000 },
         "modeSettleMs": { "type": "integer", "minimum": 0, "maximum": 10000 },
@@ -64,28 +64,20 @@
         "answerBackstopMs": { "type": "integer", "minimum": 1000, "maximum": 604800000 },
         "readyMs": { "type": "integer", "minimum": 1000, "maximum": 3600000 },
         "loadBackstopMs": { "type": "integer", "minimum": 1000, "maximum": 86400000 },
-        "snapshotMs": { "type": "integer", "minimum": 1000, "maximum": 3600000 },
         "resolveMs": { "type": "integer", "minimum": 100, "maximum": 600000 },
         "clickMs": { "type": "integer", "minimum": 100, "maximum": 600000 },
-        "verifyMs": { "type": "integer", "minimum": 100, "maximum": 600000 },
-        "pageGapMs": { "type": "integer", "minimum": 0, "maximum": 3600000 },
-        "signInMs": { "type": "integer", "minimum": 1000, "maximum": 86400000 },
-        "signInIdleMs": { "type": "integer", "minimum": 1000, "maximum": 3600000 }
+        "verifyMs": { "type": "integer", "minimum": 100, "maximum": 600000 }
       },
       "additionalProperties": false
     },
     "site": {
       "type": "object",
-      "description": "The site itself (1.7). `origin`: where its home is (a caller may give another, a test's local one). `conversationUrl`: a regular expression over the path of a conversation's page, whose first group is its id. `temporaryChat`: the action that enters a temporary chat; absent, the site has none. 1.8: `conversationPath` and `conversationApi` are a conversation's page path and its API path, with `{id}`; `mutationRequest` a regular expression over the URL of every request that could delete or change a conversation; `loginPath` the sign-in page's path and `signInPrefix` the path every sign-in page starts with; `cookieDomains` the domains whose cookies an import keeps; `powerReading` a regular expression for the Power status text, with the level's name, its position and the total as the three groups.",
+      "description": "The site itself (1.7). `origin`: where its home is (a caller may give another, a test's local one). `conversationUrl`: a regular expression over the path of a conversation's page, whose first group is its id. `temporaryChat`: the action that enters a temporary chat; absent, the site has none. 1.8: `conversationPath` is a conversation's page path, with `{id}`; `cookieDomains` the domains whose cookies an import keeps; `powerReading` a regular expression for the Power status text, with the level's name, its position and the total as the three groups.",
       "required": ["origin"],
       "properties": {
         "origin": { "type": "string", "pattern": "^https?://[^/\\s]+$", "maxLength": 256 },
         "conversationUrl": { "type": "string", "minLength": 1, "maxLength": 256 },
         "conversationPath": { "type": "string", "pattern": "^/.*\\{id\\}", "maxLength": 256 },
-        "conversationApi": { "type": "string", "pattern": "^/.*\\{id\\}", "maxLength": 256 },
-        "mutationRequest": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "loginPath": { "type": "string", "pattern": "^/", "maxLength": 256 },
-        "signInUrl": { "type": "string", "minLength": 1, "maxLength": 256 },
         "cookieDomains": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
         "powerReading": { "type": "string", "minLength": 1, "maxLength": 256 },
         "temporaryChat": {
@@ -122,13 +114,12 @@
     },
     "answer": {
       "type": "object",
-      "description": "How an answer is found and read. `turn`, `userTurn`: elements, one match per turn. `container`: the answer is the matched element (`self`) or its parent (`parent`). `prefix`: a regular expression for text the site puts before the answer, removed; `userPrefix`: the same before the user's own turn (1.8). `running`, `done`: page states for generating and finished; `error`: the site's own error, a state looked for inside the newest answer on every poll. `code`, `codeLabel`: elements inside the answer, one label per code block in order. `leakedTokens`: literal strings the site leaks into its visible text (a model's control tokens), removed where they sit at the very start or end of an output.",
+      "description": "How an answer is found and read. `turn`, `userTurn`: elements, one match per turn. `container`: the answer is the matched element (`self`) or its parent (`parent`). `prefix`: a regular expression for text the site puts before the answer, removed; `running`, `done`: page states for generating and finished; `error`: the site's own error, a state looked for inside the newest answer on every poll. `code`, `codeLabel`: elements inside the answer, one label per code block in order. `leakedTokens`: literal strings the site leaks into its visible text (a model's control tokens), removed where they sit at the very start or end of an output.",
       "properties": {
         "turn": { "$ref": "#/$defs/id" },
         "userTurn": { "$ref": "#/$defs/id" },
         "container": { "enum": ["self", "parent"] },
         "prefix": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "userPrefix": { "type": "string", "minLength": 1, "maxLength": 256 },
         "running": { "$ref": "#/$defs/id" },
         "done": { "$ref": "#/$defs/id" },
         "error": { "$ref": "#/$defs/id" },

@@ -137,7 +137,7 @@ One attempt:
 4. **Read** (`readAnswer`): the answer's rendered text, its code blocks with their labels and
    the links in it. There is no Markdown: the Procedures never press Copy.
 5. **Drift:** what the Procedures report (a drifted element) goes to the attempt's log as counts
-   and structure only. Self-heal is off: no decision store exists.
+   and structure only.
 6. **Fill** each slot from the rendered block that carries its name (two of one name are
    ambiguous and fail the attempt), else from a labelled fenced block in the rendered text
    (backtick or tilde fences by CommonMark: a longer fence, or the other character, holds

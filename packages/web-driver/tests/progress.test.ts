@@ -6,8 +6,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it, mock } from 'node:test'
 import type { Page } from 'patchright-core'
-import { Procedures, ProviderError, shippedMap } from '../src/index.ts'
-import { UiEngine } from '../src/ui-ops/index.ts'
+import { ProviderError } from '../src/core/errors.ts'
+import { shippedMap } from '../src/driver.ts'
+import { Procedures } from '../src/procedures.ts'
+import { UiEngine } from '../src/ui-ops/engine.ts'
 
 const fakePage = { on: () => {}, off: () => {}, removeListener: () => {}, isClosed: () => false } as unknown as Page
 
