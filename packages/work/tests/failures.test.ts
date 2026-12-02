@@ -37,3 +37,19 @@ test('classify places a cause per failure: change, Outside, unknown; isChangeFai
   assert.deepEqual(classify(bare).map((f) => f.cause), ['unknown'])
   assert.equal(isChangeFailure(build([admitted], 'work:3', 'succeeded')), false)
 })
+
+test('flaky is read from the structured `flaky` field, never from a reason text', () => {
+  const words = 'flaky: failed (x) then passed on the same change (flaky)'
+  // a re-run pass marked by the field names the first run
+  const byField = build([admitted, verified('fail', id('1'), id('c')), verified('pass', id('2'), id('c'), { flaky: { firstRun: id('1') } })])
+  assert.equal(flaky(byField, 1), 'rerun')
+  assert.equal(classify(byField)[0]!.cause, 'flaky')
+  // the Verifier's own re-run: the pass itself says which checks failed first
+  const own = build([admitted, verified('pass', id('2'), id('c'), { flaky: { checks: ['unit'] } })], 'work:1', 'succeeded')
+  assert.equal(flaky(own, 1), 'rerun')
+  // a reason that only contains the English words is not flaky
+  const text = build([admitted, verified('fail', id('1'), id('c'), { reason: words }), verified('pass', id('2'), id('c'), { reason: words })])
+  assert.equal(flaky(text, 1), undefined)
+  assert.equal(flaky(text, 2), undefined)
+  assert.equal(classify(text)[0]!.cause, 'change')
+})

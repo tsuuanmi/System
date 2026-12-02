@@ -1005,6 +1005,7 @@ export class WorkController {
       verdict: bound.verdict, reason: bound.reason, verdictId, evidence: bound.evidence,
       ...(first ? { rerunOf: first.verdictId } : {}),
       ...(failure ? { failure } : {}),
+      ...(bound.flaky ? { flaky: bound.flaky } : {}),
       ...(result.skipped ? { skipped: result.skipped } : {}),
       verifier: { ref: verifier.ref, version: verifier.version },
     })

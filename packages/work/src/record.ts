@@ -6,7 +6,7 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
-import { failureSchema } from './failure.ts'
+import { failureSchema, flakySchema } from './failure.ts'
 import { isAccountRetryableOutside, outsideCause, outsideNext, type OutsideRun } from './outside.ts'
 
 const at = z.string()
@@ -157,6 +157,8 @@ export const eventSchema = z.discriminatedUnion('type', [
     skipped: z.array(z.string()).optional(),
     /** Why the verdict is not a pass, as fields: the failed check and first failing test, or `load` when the base fails it too (failure.ts). */
     failure: failureSchema.optional(),
+    /** A pass that followed a failed run of the same change (failure.ts `flakySchema`): the one place flaky is read from. Records of older releases carry only `rerunOf`. */
+    flaky: flakySchema.optional(),
   }).strict(),
   z.object({
     /** A step whose `when`/`unless` condition on an optional output was not met: it does not run, and counts as done for the steps after it. */

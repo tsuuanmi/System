@@ -90,7 +90,7 @@ test('bindVerdict refuses unstored evidence', () => {
 test('flaky: one definition for the controller re-run, the verifier re-run and the summary', async () => {
   const first = { verdictId: 'sha256:' + 'f'.repeat(64), evidence: ['sha256:' + '1'.repeat(64)] }
   const pass = rerunVerdict({ verdict: 'pass', reason: 'ok', evidence: [E] }, first)
-  assert.equal(pass.reason, `flaky: failed (${first.verdictId}) then passed on the same change; ok`)
+  assert.deepEqual(pass.flaky, { firstRun: first.verdictId })
   const fail = rerunVerdict({ verdict: 'fail', reason: 'again', evidence: [E] }, first)
   assert.equal(fail.verdict, 'inconclusive')
   assert.deepEqual(fail.evidence, [...first.evidence, E])

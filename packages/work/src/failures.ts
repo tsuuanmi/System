@@ -33,21 +33,26 @@ export function failureClass(f: Pick<Failure, 'kind' | 'failure' | 'outside' | '
 }
 
 const rerunPasses = new WeakMap<readonly WorkEvent[], Set<string>>()
-/** The verdicts that failed and then passed on the Verifier's one re-run of the same change (`rerunOf` of a pass). */
+/**
+ * The verdicts that failed and then passed on the controller's one re-run of the same change: the `flaky.firstRun` of a pass.
+ * N-1 compatibility: a record written before `flaky` carries the first run only as `rerunOf`, read here too; REMOVE the `rerunOf`
+ * read in the release after this one (records of that age no longer replay). Reason text is never read, old or new.
+ */
 function rerunFirstRuns(events: readonly WorkEvent[]): Set<string> {
   let set = rerunPasses.get(events)
-  if (!set) rerunPasses.set(events, (set = new Set(events.flatMap((e) => (e.type === 'verified' && e.verdict === 'pass' && e.rerunOf ? [e.rerunOf] : [])))))
+  if (!set) rerunPasses.set(events, (set = new Set(events.flatMap((e) => (e.type === 'verified' && e.verdict === 'pass' ? [e.flaky?.firstRun ?? e.rerunOf].filter((id): id is string => !!id) : [])))))
   return set
 }
 
 /**
  * Whether the verdict at `events[index]` is flaky (GLOSSARY: a check that both fails and passes on the same tree), the one meaning.
- * Two kinds of evidence: `rerun` (the Verifier's one re-run of the same change passed after this fail) or `other-pass` (`later`: a
+ * Two kinds of evidence: `rerun` (the `flaky` field: this pass followed a failed run of the same change, or a pass names this fail as its first run) or `other-pass` (`later`: a
  * pass of the same check on the same tree, in this Work after it or in another Work; a failed verdict only).
  */
 export function flaky(record: WorkRecord, index: number, later?: LaterPass): 'rerun' | 'other-pass' | undefined {
   const event = record.events[index]
   if (event?.type !== 'verified') return undefined
+  if (event.verdict === 'pass' && event.flaky) return 'rerun'
   if (event.verdictId && rerunFirstRuns(record.events).has(event.verdictId)) return 'rerun'
   return event.verdict === 'fail' && later?.(event.subject, event.stepId, record, index) ? 'other-pass' : undefined
 }

@@ -24,6 +24,14 @@ import { z } from 'zod'
 
 export const FAILURE_VERSION = 1
 
+/**
+ * Flaky (GLOSSARY: a check that both fails and passes on the same tree), the one encoding: a field on the passing verdict, never a
+ * word in its `reason`. `firstRun` is the failed verdict the controller's re-run of the same change (`retry.rerunUnchanged`) followed;
+ * `checks` are the checks that failed first and passed on the Verifier's own re-run of the change (sc-13). `failures.ts` `flaky()` reads it.
+ */
+export const flakySchema = z.object({ firstRun: z.string().optional(), checks: z.array(z.string()).optional() }).strict()
+export type FlakyFields = z.infer<typeof flakySchema>
+
 export const FAILURE_KINDS = ['check', 'timeout', 'quota', 'signed-out', 'adapter', 'toolchain', 'restart', 'conflict', 'load', 'attach', 'no-change'] as const
 export type FailureKind = (typeof FAILURE_KINDS)[number]
 

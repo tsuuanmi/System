@@ -44,6 +44,12 @@ retired `cause` and `rateLimited` marks, which still load) has no `failure` and 
 nothing is read back from its text. A failed attempt whose `failure.kind` is `toolchain` or
 `adapter` keeps the step `pending` in `fold` so the controller tries another Account.
 
+A flaky check is one more field, not words: a pass that followed a failed run of the same change carries
+`flaky` (`firstRun`, or the `checks` of the Verifier's own re-run) on `verified` and in `verdict@1`; `flaky()`
+(failures.ts) reads it. A record before the field has only `rerunOf`, which is read as `flaky.firstRun`
+(removed in the release after this one); a Verifier's own re-run in such a record counts as
+not flaky, as it was never read from its reason.
+
 **Attempt tool scope (scope-1).** An `observed` event's `worker` record may
 carry an optional `scope` describing the tool bounds the attempt ran with
 (permission mode, allowed and disallowed tools, sandbox mode, and the sha256

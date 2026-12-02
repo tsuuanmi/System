@@ -163,8 +163,9 @@ unknown or reconciled outcome never carries `rejected`, so it is never retried
 operator's `work retry`.
 With `rerunUnchanged: true` in `retry` (sc-9), a step reopened by a failing check that then
 changes nothing does not fail with "no change": the check runs again once on the same change
-(the `observed` event names the first verdict as `unchangedAfter`). A pass goes on and its
-reason says it is flaky (`rerunOf` names the first run); a second `fail` is recorded
+(the `observed` event names the first verdict as `unchangedAfter`). A pass goes on and carries
+`flaky: { firstRun }` (the verdict and the `verified` event; `rerunOf` of records before this field is read as the same;
+the reason's words are for people and nothing reads them); a second `fail` is recorded
 `inconclusive` with both runs' evidence, so the Work is held for the operator to approve,
 deny or retry, as for any `inconclusive` verdict. Any other reopen given a
 `previous` change (a manual `work retry`, a reopen without `rerunUnchanged`) that changes nothing

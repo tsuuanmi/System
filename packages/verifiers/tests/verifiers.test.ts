@@ -187,7 +187,7 @@ test('an inconclusive verdict follows the change when it passes on re-run', asyn
   const { result, runs, commits, base, repository } = await verifyChange(flakyChecks(2), { 'NOTES.md': 'x\n' })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.match(result.reason, /re-run/)
-  assert.match(result.reason, /flaky/)
+  assert.deepEqual(result.flaky, { checks: ['transient'] })
   assert.equal(result.evidence.length, 3, 'a recovered change does not run the base twice')
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], base, commits[0]])

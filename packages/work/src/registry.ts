@@ -3,7 +3,7 @@
  * routing read it. Routing is by capability, never by domain or vendor.
  */
 import { DEFAULT_QUOTA_CEILING_PERCENT, rankByHeadroom, type QuotaReading } from './headroom.ts'
-import type { FailureFields } from './failure.ts'
+import type { FailureFields, FlakyFields } from './failure.ts'
 import { Slots } from './slots.ts'
 import type { AttemptSummary, ExecutorRecord, FinalResult, PortCause, UsageObserved } from './record.ts'
 import type { AvailableCapabilities } from './workflow.ts'
@@ -194,6 +194,8 @@ export interface VerifyResult {
   evidence: string[]
   /** Why the verdict is not a pass, as fields (the failed check and first failing test; `load` when the base fails it too); recorded with the verified event and in the verdict Artifact. */
   failure?: FailureFields
+  /** A pass that followed a failed run of the same change (the Verifier's own re-run names its `checks`); recorded with the verified event and in the verdict Artifact. */
+  flaky?: FlakyFields
   /** The Verifier's marker of an Outside verdict (`load`); recorded as `failure.kind`. */
   cause?: PortCause
   /** The checks of `.system/checks.yaml` a `code.required-checks` run left out because its `paths` do not match the change; recorded with the verified event, so a reader never parses `reason`. */

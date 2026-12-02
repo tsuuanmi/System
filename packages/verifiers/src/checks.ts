@@ -152,7 +152,7 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
     /** Leftovers no check could be named for (a process of a check run alongside others that dropped `SYSTEM_CHECK_NAME`): they fail the verdict. */
     const strays: string[] = []
     const stopped = new Set<number>()
-    let flaky = ''
+    let flaky: { checks: string[]; note: string } | undefined
     /** reopen-1: per failed check, whether the base fails it too or the change broke it; set when the base was run. */
     let baseNote = ''
     try {
@@ -301,7 +301,7 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
     return {
       ...(failed.length
         ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence, undefined, failedNames[0])
-        : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)),
+        : { ...verdict('pass', `${flaky?.note ?? ''}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence), ...(flaky ? { flaky: { checks: flaky.checks } } : {}) }),
       skipped,
     }
   }

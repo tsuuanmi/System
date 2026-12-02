@@ -69,19 +69,19 @@ function fakes(script: { base: (Set<string> | undefined)[]; again?: Record<strin
 test('decide: the base passes the failed check: go on with `fail` and a note, no re-run', async () => {
   const f = fakes({ base: [new Set()] })
   const d = await decide({ failedOnChange: fail('test'), base: 'b1', ...f })
-  assert.deepEqual(d, { kind: 'go-on', failed: ['test (exit 1)'], baseNote: ' (test: the change broke it, the base passes)', flaky: '' })
+  assert.deepEqual(d, { kind: 'go-on', failed: ['test (exit 1)'], baseNote: ' (test: the change broke it, the base passes)' })
   assert.deepEqual(f.calls, ['base test'])
 })
 
 test('decide: the base fails only some: the note names each, no re-run', async () => {
   const f = fakes({ base: [new Set(['a'])] })
   const d = await decide({ failedOnChange: fail('a', 'b'), base: 'b1', ...f })
-  assert.deepEqual(d, { kind: 'go-on', failed: ['a (exit 1)', 'b (exit 1)'], baseNote: ' (a: the base fails it too; b: the change broke it, the base passes)', flaky: '' })
+  assert.deepEqual(d, { kind: 'go-on', failed: ['a (exit 1)', 'b (exit 1)'], baseNote: ' (a: the base fails it too; b: the change broke it, the base passes)' })
 })
 
 test('decide: the base cannot be checked out: nothing more is said', async () => {
   const f = fakes({ base: [undefined] })
-  assert.deepEqual(await decide({ failedOnChange: fail('a'), base: 'b1', ...f }), { kind: 'go-on', failed: ['a (exit 1)'], baseNote: '', flaky: '' })
+  assert.deepEqual(await decide({ failedOnChange: fail('a'), base: 'b1', ...f }), { kind: 'go-on', failed: ['a (exit 1)'], baseNote: '' })
   assert.deepEqual(f.calls, ['base a'])
 })
 
@@ -89,7 +89,7 @@ test('decide: failing on the base too and passing on the re-run is flaky', async
   const f = fakes({ base: [new Set(['a', 'b'])], again: {} })
   const d = await decide({ failedOnChange: fail('a', 'b'), base: 'b1', ...f })
   assert.equal(d.kind, 'go-on')
-  assert.ok(d.kind === 'go-on' && d.failed.length === 0 && d.baseNote === '' && d.flaky.includes('re-run once') && d.flaky.includes('a (exit 1); b (exit 1)'), JSON.stringify(d))
+  assert.ok(d.kind === 'go-on' && d.failed.length === 0 && d.baseNote === '' && d.flaky?.checks.join() === 'a,b' && d.flaky.note.includes('a (exit 1); b (exit 1)'), JSON.stringify(d))
   assert.deepEqual(f.calls, ['base a,b', 'change a,b'])
 })
 

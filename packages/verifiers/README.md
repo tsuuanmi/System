@@ -73,7 +73,7 @@ checks:
   **One re-run first** (sc-13): before that verdict, the failing checks run once more,
   on the change and then on the base (the base again with its prerequisites), because
   load, not the change, often fails a check. The change passing now gives `pass`
-  (the reason says `re-run once ... (flaky)` and names the first failure); the base
+  (the result carries `flaky: { checks }`, the one encoding the record's readers use; the reason also names the first failure, for people); the base
   passing now while the change still fails gives `fail`; only a check still failing
   on both is `inconclusive` (`also on a re-run once`). The evidence holds every run in
   order: change, base, change, base. The bound is one re-run per verdict.

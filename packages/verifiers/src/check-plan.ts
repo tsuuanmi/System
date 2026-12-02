@@ -71,8 +71,8 @@ export interface DecideInput {
 export type Decision =
   /** The verdict is settled here: `inconclusive` (cause `load`) or `fail`, of the check `check`. */
   | { kind: 'settled'; verdict: 'inconclusive' | 'fail'; reason: string; cause?: 'load'; check: string }
-  /** The ordinary verdict goes on with these failures (the change's, or the re-run's), a note on the base and, when the re-run passed, the `flaky` reason's prefix. */
-  | { kind: 'go-on'; failed: string[]; baseNote: string; flaky: string }
+  /** The ordinary verdict goes on with these failures (the change's, or the re-run's), a note on the base and, when the re-run passed, the `flaky` field (the checks and the human note for the reason) when the re-run passed. */
+  | { kind: 'go-on'; failed: string[]; baseNote: string; flaky?: { checks: string[]; note: string } }
 
 /**
  * A check the change fails is run again on the base (PROP-0007 / df-25): when the base fails it too, the change is not to blame. When every
@@ -83,7 +83,7 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
   const failedNames = failedOnChange.map((f) => f.name)
   let failed = failedOnChange.map((f) => f.failure)
   let baseNote = ''
-  let flaky = ''
+  let flaky: { checks: string[]; note: string } | undefined
   const baseFailed = await runBase(failedNames)
   if (baseFailed && !failedNames.every((name) => baseFailed.has(name))) {
     baseNote = ` (${failedNames.map((name) => baseFailed.has(name) ? `${name}: the base fails it too` : `${name}: the change broke it, the base passes`).join('; ')})`
@@ -95,7 +95,7 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
     const still = failedNames.filter((name) => again.get(name))
     failed = still.map((name) => again.get(name)!)
     if (!still.length) {
-      flaky = verifierRerunReason(failedNames, firstFailed)
+      flaky = { checks: failedNames, note: verifierRerunReason(failedNames, firstFailed) }
     } else {
       const baseAgain = await runBase(still)
       if (!baseAgain || still.every((name) => baseAgain.has(name))) {
@@ -104,5 +104,5 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
       return { kind: 'settled', verdict: 'fail', reason: `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, check: still[0]! }
     }
   }
-  return { kind: 'go-on', failed, baseNote, flaky }
+  return { kind: 'go-on', failed, baseNote, ...(flaky ? { flaky } : {}) }
 }
