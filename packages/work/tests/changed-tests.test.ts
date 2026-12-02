@@ -1,28 +1,18 @@
 /** tr-1: the existing tests a change modified or deleted, computed from git, with the Worker's reasons. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { git, makeRepo } from '../../test/support/repo.ts'
 import { NO_REASON, changedTests, isTestPath, withReasons } from '../src/changed-tests.ts'
-
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 
 /** A repository with `files` committed; `change` edits it and returns the new commit. */
 function repo(files: Record<string, string>, change: (write: (path: string, text: string) => void, remove: (path: string) => void) => void) {
-  const dir = mkdtempSync(join(tmpdir(), 'system-changed-tests-'))
-  const run = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' }).trim()
-  const write = (path: string, text: string) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text) }
-  run('init', '--quiet', '-b', 'main')
-  for (const [path, text] of Object.entries(files)) write(path, text)
-  run('add', '.')
-  run('commit', '--quiet', '-m', 'base')
-  const base = run('rev-parse', 'HEAD')
-  change(write, (path) => rmSync(join(dir, path)))
-  run('add', '--all')
-  run('commit', '--quiet', '-m', 'change')
-  return { dir, base, commit: run('rev-parse', 'HEAD'), done: () => rmSync(dir, { recursive: true, force: true }) }
+  const r = makeRepo()
+  const dir = r.dir
+  const base = r.commit('base', files)
+  change(r.write, (path) => rmSync(join(dir, path)))
+  return { dir, base, commit: r.commit('change'), done: r.cleanup }
 }
 
 test('which paths are tests', () => {
@@ -85,7 +75,7 @@ async function reopened(edit: (write: (path: string, text: string) => void) => v
   const { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } = await import('../src/kinds.ts')
   const { specStore } = await import('../src/index.ts')
   const r = repo({ 'tests/old.test.ts': 'one\n', 'src/a.ts': 'x\n' }, (write) => write('README', 'r\n'))
-  const run = (...args: string[]) => execFileSync('git', ['-C', r.dir, ...args], { env, encoding: 'utf8' }).trim()
+  const run = (...args: string[]) => git(r.dir, ...args)
   const write = (path: string, text: string) => { mkdirSync(dirname(join(r.dir, path)), { recursive: true }); writeFileSync(join(r.dir, path), text) }
   const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
   artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })

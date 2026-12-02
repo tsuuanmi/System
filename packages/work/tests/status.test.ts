@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { memoryWorkTable } from '../../test/support/memory.ts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import type { Task } from '../src/kinds.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
@@ -52,14 +52,9 @@ test('STATUS.md is parsed leniently: the aim, the Items, and a one-line reason p
 
 /** A repository whose `dev` tip says `onDev`, with a working tree that says `workingTree`. */
 function repository(onDev: string, workingTree = onDev): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-status-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
-  git('init', '-q', '-b', 'dev')
-  writeFileSync(join(dir, 'STATUS.md'), onDev)
-  git('add', '.')
-  git('commit', '-qm', 'status')
-  writeFileSync(join(dir, 'STATUS.md'), workingTree)
-  return dir
+  const repo = makeRepo({ branch: 'dev', files: { 'STATUS.md': onDev } })
+  repo.write('STATUS.md', workingTree)
+  return repo.dir
 }
 
 test('STATUS.md is read from the dev tip, not the working tree; a repository without one says so', async () => {
@@ -68,28 +63,26 @@ test('STATUS.md is read from the dev tip, not the working tree; a repository wit
   assert.equal(read.repository, dir)
   assert.equal(read.items.find((i) => i.id === 'df-3')!.done, false)
 
-  const empty = realpathSync(mkdtempSync(join(tmpdir(), 'system-status-none-')))
-  execFileSync('git', ['-C', empty, 'init', '-q', '-b', 'dev'])
-  execFileSync('git', ['-C', empty, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'x'])
-  const absent = await readStatus(empty)
+  const none = makeRepo({ branch: 'dev' })
+  none.commit('x')
+  const absent = await readStatus(none.dir)
   assert.deepEqual(absent.items, [])
   assert.match(absent.problems[0]!, /no STATUS\.md on dev/)
 })
 
 test('STATUS.md is read from origin/dev when it exists, though the local dev lacks it; the note says which and does not fetch', async () => {
   const dir = repository(STATUS)
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
-  const remote = git('rev-parse', 'HEAD').toString().trim()
-  git('rm', '-q', '--cached', 'STATUS.md')
-  git('commit', '-qm', 'local dev without STATUS.md')
-  git('update-ref', 'refs/remotes/origin/dev', remote)
+  const remote = git(dir, 'rev-parse', 'HEAD')
+  git(dir, 'rm', '-q', '--cached', 'STATUS.md')
+  git(dir, 'commit', '-qm', 'local dev without STATUS.md')
+  git(dir, 'update-ref', 'refs/remotes/origin/dev', remote)
   const read = await readStatus(dir)
   assert.equal(read.ref, 'origin/dev')
   assert.equal(read.commit, remote)
   assert.deepEqual(read.items.map((i) => i.id), ['df-1', 'df-3', 'df-4'])
   assert.match(read.note, /^read origin\/dev \(.*not fetched/)
 
-  git('update-ref', '-d', 'refs/remotes/origin/dev')
+  git(dir, 'update-ref', '-d', 'refs/remotes/origin/dev')
   const local = await readStatus(dir)
   assert.equal(local.ref, 'dev')
   assert.match(local.problems[0]!, /no STATUS\.md on dev/)

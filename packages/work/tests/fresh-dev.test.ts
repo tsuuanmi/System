@@ -1,11 +1,10 @@
 /** A caller's view of `dev` is fresh: `task.new` and `status` fetch `origin dev` (temporary repositories with a bare origin). */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { readStatus } from '../src/gate.ts'
 import { WorkService } from '../src/index.ts'
@@ -15,24 +14,12 @@ const caller = { type: 'human', operatorId: 'tan' } as const
 const STATUS_V1 = 'Aim: x\n- [ ] a-1 First\n'
 const STATUS_V2 = 'Aim: x\n- [ ] a-1 First\n- [ ] a-2 Second\n'
 
-const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' }).toString().trim()
 
 /** A bare origin with `dev`, a clone `local` of it, and a second clone `other` that can push to it. */
 function setup() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'system-fresh-')))
-  const origin = join(root, 'origin.git')
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'dev', origin])
-  const seed = join(root, 'seed')
-  execFileSync('git', ['init', '-q', '-b', 'dev', seed])
-  writeFileSync(join(seed, 'STATUS.md'), STATUS_V1)
-  git(seed, 'add', '.')
-  git(seed, 'commit', '-qm', 'one')
-  git(seed, 'remote', 'add', 'origin', origin)
-  git(seed, 'push', '-q', 'origin', 'dev')
-  const local = join(root, 'local')
-  const other = join(root, 'other')
-  execFileSync('git', ['clone', '-q', '-b', 'dev', origin, local])
-  execFileSync('git', ['clone', '-q', '-b', 'dev', origin, other])
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': STATUS_V1 } })
+  const local = seed.clone('local').dir
+  const other = seed.clone('other').dir
   /** A commit lands on the origin (pushed from `other`); returns its ID. */
   const land = (text = STATUS_V2) => {
     writeFileSync(join(other, 'STATUS.md'), text)
@@ -40,7 +27,7 @@ function setup() {
     git(other, 'push', '-q', 'origin', 'dev')
     return git(other, 'rev-parse', 'HEAD')
   }
-  return { root, origin, local, other, land, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  return { root: seed.root, origin: seed.origin!, local, other, land, cleanup: seed.cleanup }
 }
 
 function service() {

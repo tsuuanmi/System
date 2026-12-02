@@ -2,7 +2,7 @@
  * The one git-repository builder of the tests. Identity, signing and the default branch are set here and nowhere else: every git
  * command it runs ignores the developer's global and system git config (`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` are `/dev/null`), so a user
  * whose config signs commits or names another default branch gets the same results as CI. Provides `makeRepo` (a work tree, optionally
- * with a bare origin) and `gitIn` / `GIT_ENV` for a test that runs git in a directory it made another way.
+ * with a bare origin) and `git` / `gitIn` / `GIT_ENV` for a test that runs git in a directory it made another way.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -36,6 +36,9 @@ export function gitIn(dir: string, args: readonly string[], env: Record<string, 
     throw new Error(`git ${args.join(' ')} (in ${dir}) failed: ${stderr || (error as Error).message}`)
   }
 }
+
+/** `gitIn` with the directory first and the arguments spread: `git(dir, 'rev-parse', 'HEAD')`. */
+export const git = (dir: string, ...args: string[]): string => gitIn(dir, args)
 
 export interface Repo {
   /** The work tree (the bare repository itself when `bare`). */

@@ -1,38 +1,33 @@
 /** ms-2: a release is a merge of `dev` into `main`, read from the repository. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { makeRepo } from '../../test/support/repo.ts'
 import { releasesBy, releasesOf, releaseViolationPaths } from '../src/releases.ts'
 
 test('releasesOf counts the merge commits on the first parent of main, not the commits merged in', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'system-releases-'))
+  const r = makeRepo()
+  const git = (...args: string[]) => r.gitAt('2026-11-17T10:00:00Z', ...args)
   try {
-    const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { env: { ...process.env, GIT_COMMITTER_DATE: '2026-11-17T10:00:00Z', GIT_AUTHOR_DATE: '2026-11-17T10:00:00Z' } })
-    git('init', '-q', '-b', 'main')
-    writeFileSync(join(dir, 'a'), '1')
+    r.write('a', '1')
     git('add', 'a'); git('commit', '-q', '-m', 'one')
     git('checkout', '-q', '-b', 'dev')
-    for (const n of ['2', '3']) { writeFileSync(join(dir, 'a'), n); git('commit', '-q', '-am', n) }
+    for (const n of ['2', '3']) { r.write('a', n); git('commit', '-q', '-am', n) }
     git('checkout', '-q', 'main')
     git('merge', '-q', '--no-ff', '-m', 'release', 'dev')
-    assert.deepEqual(await releasesOf(dir), ['2026-11-17T10:00:00.000Z'])
-    assert.deepEqual(await releasesOf(join(dir, 'missing')), [], 'a path that is not a repository has no releases')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+    assert.deepEqual(await releasesOf(r.dir), ['2026-11-17T10:00:00.000Z'])
+    assert.deepEqual(await releasesOf(join(r.dir, 'missing')), [], 'a path that is not a repository has no releases')
+  } finally { r.cleanup() }
 })
-function repo(): { dir: string; g: (...a: string[]) => string; commit: (name: string, at: string) => void; merge: (branch: string, at: string) => void; done: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), 'releases-'))
-  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' }
-  const g = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', ...a], { env, encoding: 'utf8' })
-  const dated = (at: string, a: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', ...a], { env: { ...env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at }, encoding: 'utf8' })
-  g('init', '-q', '-b', 'main')
+function repo(): { dir: string; g: (...a: string[]) => string; gitAt: (at: string, ...a: string[]) => string; commit: (name: string, at: string) => void; merge: (branch: string, at: string) => void; done: () => void } {
+  const r = makeRepo()
   return {
-    dir, g,
-    commit: (name, at) => { writeFileSync(join(dir, name), name); g('add', name); dated(at, ['commit', '-q', '-m', name]) },
-    merge: (branch, at) => { dated(at, ['merge', '--no-ff', '-q', '-m', `merge ${branch}`, branch]) },
-    done: () => rmSync(dir, { recursive: true, force: true }),
+    dir: r.dir, g: r.git, gitAt: r.gitAt,
+    commit: (name, at) => { r.write(name, name); r.git('add', name); r.gitAt(at, 'commit', '-q', '-m', name) },
+    merge: (branch, at) => { r.gitAt(at, 'merge', '--no-ff', '-q', '-m', `merge ${branch}`, branch) },
+    done: r.cleanup,
   }
 }
 
@@ -71,7 +66,7 @@ test('relgate-1: releaseViolations lists the not-delegated paths a caller\'s rel
   const release = (at: string, files: string[], marker: boolean) => {
     r.g('checkout', '-q', ...(r.g('branch', '--list', 'dev') ? ['dev'] : ['-b', 'dev'])); for (const f of files) write(f)
     r.g('checkout', '-q', 'main')
-    execFileSync('git', ['-C', r.dir, '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '-q', '-m', `Release ${at}${marker ? '\n\nReleased-By: caller' : ''}`, 'dev'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x', GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at } })
+    r.gitAt(at, 'merge', '--no-ff', '-q', '-m', `Release ${at}${marker ? '\n\nReleased-By: caller' : ''}`, 'dev')
     const merge = r.g('rev-parse', 'HEAD').trim()
     return merge
   }
@@ -109,7 +104,7 @@ test('rel-2: a caller\'s release of an approved commit is not a violation; one o
     r.g('checkout', '-q', ...(r.g('branch', '--list', 'dev') ? ['dev'] : ['-b', 'dev'])); write(file)
     const devTip = r.g('rev-parse', 'HEAD').trim()
     r.g('checkout', '-q', 'main')
-    execFileSync('git', ['-C', r.dir, '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '-q', '-m', `Release ${at}\n\nReleased-By: caller`, devTip], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x', GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at } })
+    r.gitAt(at, 'merge', '--no-ff', '-q', '-m', `Release ${at}\n\nReleased-By: caller`, devTip)
     return { merge: r.g('rev-parse', 'HEAD').trim(), devTip }
   }
   try {

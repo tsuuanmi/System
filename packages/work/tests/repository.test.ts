@@ -1,35 +1,16 @@
 /** `.system/repository.yaml` names the integration branch, release branch, Batch prefix and remote; absent, the defaults are what System always used. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
+import { makeRepo } from '../../test/support/repo.ts'
 import { readStatus } from '../src/gate.ts'
 import { branchRef, parseRepositoryConfig, repositoryConfig } from '../src/repository.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
-const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' }).toString().trim()
-
 /** A bare origin whose integration branch is `branch`, and a clone of it at that branch; `file` (if any) is committed as `.system/repository.yaml`. */
 function setup(branch: string, file?: string) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'system-repo-config-')))
-  const origin = join(root, 'origin.git')
-  execFileSync('git', ['init', '-q', '--bare', '-b', branch, origin])
-  const seed = join(root, 'seed')
-  execFileSync('git', ['init', '-q', '-b', branch, seed])
-  writeFileSync(join(seed, 'STATUS.md'), 'Aim: x\n- [ ] a-1 First\n')
-  if (file !== undefined) {
-    mkdirSync(join(seed, '.system'))
-    writeFileSync(join(seed, '.system', 'repository.yaml'), file)
-  }
-  git(seed, 'add', '.')
-  git(seed, 'commit', '-qm', 'one')
-  git(seed, 'remote', 'add', 'origin', origin)
-  git(seed, 'push', '-q', 'origin', branch)
-  const local = join(root, 'local')
-  execFileSync('git', ['clone', '-q', '-b', branch, origin, local])
-  return { local, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  const seed = makeRepo({ branch, remote: true, files: { 'STATUS.md': 'Aim: x\n- [ ] a-1 First\n', ...(file !== undefined ? { '.system/repository.yaml': file } : {}) } })
+  const local = seed.clone('local').dir
+  return { local, cleanup: seed.cleanup }
 }
 
 test('a repository without the file has the defaults', async () => {
