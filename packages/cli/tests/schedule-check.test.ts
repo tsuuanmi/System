@@ -9,6 +9,8 @@ import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
+import type { FailureFields } from '@system/work/contract'
+import { failedWork, heldWork } from '../../test/support/records.ts'
 
 async function system(args: string[], host: HostClient) {
   let out = ''
@@ -121,15 +123,7 @@ test('sch-5: --check without --schedule is refused', async () => {
 })
 
 test('pass-3: --check names a Ready Item with two recent failed Works of the change, and not one with old or Outside failures', async () => {
-  const failed = (id: string, item: string, at: string, reason: string) => ({
-    id,
-    events: [
-      { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:s', item: { id: item, repository: '/w/A' }, source: { kind: 'workflow-file' } },
-      { type: 'observed', seq: 2, at, stepId: 'implement', attemptId: 'a', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
-      { type: 'terminal', seq: 3, at, outcome: 'failed', reason, results: {} },
-    ],
-    state: { status: 'failed', specId: 'sha256:s', reason, steps: {}, results: {}, effects: {} },
-  })
+  const failed = (id: string, item: string, at: string, reason: string) => failedWork(id, { at, item: { id: item, repository: '/w/A' }, reason, failure: fieldsFor(reason).failure as FailureFields }) as any
   const recent = new Date(Date.now() - 3_600_000).toISOString()
   const old = new Date(Date.now() - 9 * 86_400_000).toISOString()
   const works = [
@@ -153,14 +147,7 @@ test('pass-3: --check names a Ready Item with two recent failed Works of the cha
 /** A Host with one held Work whose last event is `hours` hours before the check's clock. */
 function heldHost(hours: number, status = 'held') {
   const at = new Date(Date.now() - hours * 3_600_000).toISOString()
-  const record = {
-    id: 'work:held1',
-    events: [
-      { type: 'admitted', seq: 0, at: '2026-11-01T00:00:00.000Z', item: { id: 'a-4', repository: '/w/A' } },
-      { type: 'terminal', seq: 1, at, outcome: 'held', reason: 'awaits operator approval' },
-    ],
-    state: { status, steps: {}, results: {}, effects: {} },
-  }
+  const record = heldWork('work:held1', { at: '2026-11-01T00:00:00.000Z', heldAt: at, item: { id: 'a-4', repository: '/w/A' } })
   return fakeHost({
     'workers.list': view(),
     status: () => [],

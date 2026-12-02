@@ -15,6 +15,7 @@ import { isChangeFailure } from '../src/failures.ts'
 import { countedFailedWorks, itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
 import type { LiveAttempt } from '../src/live.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
+import { mergedWork, workRecord } from '../../test/support/records.ts'
 
 const caller = { type: 'human', operatorId: 'tan' } as const
 const id = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`
@@ -213,18 +214,9 @@ test('each state: done from dev, doing from a running Work with its live progres
 test('a done Item reports the Outside failures recorded by its merged Work', () => {
   const dir = '/project'
   const at = '2026-11-11T00:00:00.000Z'
-  const mergedRecord: WorkRecord = {
-    id: 'work:merged',
-    events: [
-      { type: 'admitted', seq: 0, at, caller, specId: id('spec'), source: { kind: 'direct-task' }, item: { id: 'df-3', repository: dir } },
-      { type: 'observed', seq: 1, at, stepId: 'task', attemptId: 'attempt:earlier', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'Your workspace is out of credits', failure: { kind: 'quota' } },
-      { type: 'terminal', seq: 2, at, outcome: 'succeeded', reason: 'ok', results: {} },
-    ],
-    state: {
-      status: 'succeeded', specId: id('spec'), criteria: {}, steps: {}, results: {},
-      effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit: 'd'.repeat(40) } } },
-    },
-  }
+  const mergedRecord = workRecord('work:merged', { at, item: { id: 'df-3', repository: dir } })
+    .dispatch('task').observe('task', { status: 'failed', usage: 'unknown', reason: 'Your workspace is out of credits', extra: { failure: { kind: 'quota' } } })
+    .publish('publish', { mergeCommit: 'd'.repeat(40) }).finish('succeeded', { reason: 'ok' }).build()
   const lines = itemLines(parseStatus(TICKED), dir, [mergedRecord], () => [], { state: 'done' })
   assert.match(lines.find((line) => line.startsWith('[x] df-3 '))!, /; outside failures: 1/)
   assert.equal(lines[0], '[x] df-1 Drop Goals - done')
@@ -536,10 +528,7 @@ test('a Blocked Item is shown as todo (blocked by ...), derived from what is don
   ])
   assert.equal(lines(text, [], { state: 'todo' }).length, 8, 'no fourth state: Blocked Items are todo')
   // Done as status defines it: a merged Work unblocks, being in the running release is not required.
-  const merged: WorkRecord = {
-    id: 'work:m', events: [{ type: 'admitted', seq: 0, at: '2026-11-11T00:00:00.000Z', caller, specId: id('s'), source: { kind: 'direct-task' }, item: { id: 'cm-2', repository: '/p' } }],
-    state: { status: 'succeeded', specId: id('s'), criteria: {}, steps: {}, results: {}, effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit: 'd'.repeat(40) } } } },
-  }
+  const merged = mergedWork('work:m', { at: '2026-11-11T00:00:00.000Z', item: { id: 'cm-2', repository: '/p' }, mergeCommit: 'd'.repeat(40) })
   const after = lines(text, [merged])
   assert.match(after[1]!, /^\[x\] cm-2 Open - done/)
   assert.equal(after[3], '[ ] cm-4 Blocked - todo: nobody')
@@ -738,17 +727,7 @@ test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown 
   assert.deepEqual(parseStatus(AFTER('- [ ] a-1 One (released: a-2)', '- [ ] a-2 Two (after: a-1)')).problems, ['cycle: a-1 -> a-2 -> a-1'])
 
   const mergeCommit = 'a'.repeat(40)
-  const mergedA1: WorkRecord = {
-    id: 'work:a1',
-    events: [
-      { type: 'admitted', seq: 0, at: '2026-11-30T00:00:00.000Z', caller, specId: id('spec'), source: { kind: 'direct-task' }, item: { id: 'a-1', repository: dir } },
-      { type: 'terminal', seq: 1, at: '2026-11-30T00:01:00.000Z', outcome: 'succeeded', reason: 'ok', results: {} },
-    ],
-    state: {
-      status: 'succeeded', specId: id('spec'), criteria: {}, steps: {}, results: {},
-      effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } },
-    },
-  }
+  const mergedA1 = mergedWork('work:a1', { at: '2026-11-30T00:00:00.000Z', item: { id: 'a-1', repository: dir }, mergeCommit })
 
   // While a-1 is open, a-2 is blocked until released: a-1
   assert.deepEqual(

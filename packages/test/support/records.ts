@@ -4,7 +4,7 @@
  * Times count up one second from `at`, so event order is time order. A test that needs an unusual record on purpose (an invalid
  * event order, a hand-written state) builds it by hand instead.
  */
-import { fold, type WorkEvent } from '@system/work/contract'
+import { fold, type FailureFields, type WorkEvent } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 
 type Kind<T extends WorkEvent['type']> = Extract<WorkEvent, { type: T }>
@@ -100,3 +100,17 @@ export const mergedWork = (id: string, options: { account?: string; mergeCommit?
     .observe('implement', { ...(options.usage ? { usage: options.usage } : {}) })
     .publish('publish', { mergeCommit: options.mergeCommit ?? 'abc1234' })
     .finish('succeeded').build()
+
+/** A Work whose one Worker attempt failed with `reason` (and the `failure` fields a Runtime would have written) at `at`, and ended `failed`. */
+export const failedWork = (id: string, options: { at?: string; item?: { id: string; repository?: string }; reason?: string; failure?: FailureFields; account?: string } = {}): WorkRecord => {
+  const reason = options.reason ?? 'checks failed'
+  return workRecord(id, { ...(options.at ? { at: options.at } : {}), ...(options.item ? { item: options.item } : {}) })
+    .dispatch('implement', { ...(options.account ? { account: options.account } : {}) })
+    .observe('implement', { status: 'failed', usage: 'unknown', reason, ...(options.failure ? { extra: { failure: options.failure } } : {}) })
+    .finish('failed', { reason }).build()
+}
+
+/** A Work held for an operator's Approval since `heldAt`. */
+export const heldWork = (id: string, options: { at?: string; heldAt: string; item?: { id: string; repository?: string }; reason?: string }): WorkRecord =>
+  workRecord(id, { ...(options.at ? { at: options.at } : {}), ...(options.item ? { item: options.item } : {}) })
+    .at(options.heldAt).finish('held', { reason: options.reason ?? 'awaits operator approval', extra: { hold: 'approval' } }).build()

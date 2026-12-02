@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
 import { NotAnswering, NotRunning } from '@system/host'
+import type { FailureFields } from '@system/work/contract'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
 import { git, gitIn, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
+import { failedWork, workRecord as records } from '../../test/support/records.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -41,23 +43,14 @@ const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? {
 const RECENT = new Date(Date.now() - 3_600_000).toISOString()
 const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
 
-const workRecord = (id: string, repository: string, item: string, status: string, extra: { merged?: boolean; verdictId?: string; account?: string; inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; reason?: string } = {}) => ({
-  id,
-  events: [
-    { type: 'admitted', seq: 0, at: RECENT, caller: { type: 'agent', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: item, repository }, source: { kind: 'workflow-file' } },
-    ...(extra.account ? [{ type: 'dispatched', seq: 1, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'a1', executor: 'worker', capability: 'repo.write', selected: extra.account, candidates: [], inputs: {} }] : []),
-    ...(extra.inputTokens !== undefined ? [{ type: 'observed', seq: 2, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'a1', status: 'succeeded', outputs: {}, usage: { state: 'observed', inputTokens: extra.inputTokens, ...(extra.cacheReadTokens !== undefined ? { cacheReadTokens: extra.cacheReadTokens } : {}), outputTokens: extra.outputTokens ?? 0, ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}), source: 'test' } }] : []),
-    ...(extra.verdictId ? [{ type: 'verified', seq: 3, at: '2026-11-28T00:00:03.000Z', stepId: 'checks', attemptId: 'v1', subject: 'sha256:sub', criteria: 'sha256:crit', verdict: 'fail', reason: 'tests failed', verdictId: extra.verdictId }] : []),
-  ],
-  state: {
-    status,
-    specId: 'sha256:spec',
-    reason: extra.reason,
-    steps: {},
-    results: {},
-    effects: extra.merged ? { publish: { state: 'applied', detail: { merged: 'true', mergeCommit: 'abc1234' } } } : {},
-  },
-}) as any
+const workRecord = (id: string, repository: string, item: string, status: string, extra: { merged?: boolean; verdictId?: string; account?: string; inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; reason?: string } = {}) => {
+  const b = records(id, { at: RECENT, item: { id: item, repository } })
+  if (extra.account) b.dispatch('implement', { account: extra.account })
+  if (extra.inputTokens !== undefined) b.observe('implement', { usage: { input: extra.inputTokens, output: extra.outputTokens ?? 0, ...(extra.cacheReadTokens !== undefined ? { cacheRead: extra.cacheReadTokens } : {}), ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}) } })
+  if (extra.verdictId) b.verify('checks', { verdict: 'fail', verdictId: extra.verdictId, reason: 'tests failed' })
+  if (extra.merged) b.publish('publish', { mergeCommit: 'abc1234' })
+  return (status === 'running' ? b : b.finish(status as 'succeeded', { ...(extra.reason ? { reason: extra.reason } : {}) })).build() as any
+}
 
 test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml from install, submits, waits, prints JSON and exits 0 on merged', async () => {
   const repo = makeRepo()
@@ -253,16 +246,7 @@ test('sch-1: skips Blocked, running/held Work, or >= 2 failed Works without clai
 test('agyf-1: toolchain and adapter failed Works do not count toward the two-failed-Works rule', async () => {
   const repo = makeRepo()
   try {
-    const failedOutsideWork = (id: string, reason: string) => ({
-      id,
-      events: [
-        { type: 'admitted', seq: 1, at: RECENT, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
-        { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
-        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
-        { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
-      ],
-      state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
-    }) as any
+    const failedOutsideWork = (id: string, reason: string) => failedWork(id, { at: RECENT, item: { id: 'a-2', repository: repo }, reason, failure: fieldsFor(reason).failure as FailureFields, account: 'antigravity/a1' })
 
     let submitted = 0
     const res = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
@@ -369,7 +353,7 @@ test('perf-1: a terminal Work of an Item that stays a candidate is shown once ac
       status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
       // One Account at a time: a-2 stays a candidate while a-1 runs, so the second iteration reads it again.
       'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: 1, item: 'a-2' }],
+      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: workRecord('work:old', repo, 'a-2', 'failed').events.length, item: 'a-2' }],
       'work.show': ({ workId }) => { shown.push(workId); return workRecord(workId, repo, 'a-2', 'failed') },
       'item.claim': () => ({ who: 'tan', at: 'T' }),
       'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
@@ -405,7 +389,7 @@ test('perf-2: a Work retried and failed again between two iterations, with the s
       status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
       'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
       // The second listing comes after work:old was retried elsewhere and failed again: same status, one more event.
-      'work.list': () => { retried = ++lists > 1; return [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: retried ? 2 : 1, item: 'a-2' }] },
+      'work.list': () => { retried = ++lists > 1; return [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: workRecord('work:old', repo, 'a-2', 'failed').events.length + (retried ? 1 : 0), item: 'a-2' }] },
       'work.show': ({ workId }) => { shown.push(workId); return retried ? failedTwice() : failedOnce() },
       'item.claim': () => ({ who: 'tan', at: 'T' }),
       'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
@@ -1327,16 +1311,7 @@ test('pass-1: --schedule pass that finds an earlier pass still running exits 0 a
 })
 
 /** A failed Work admitted at `at`, its one attempt failing with `reason`. */
-const failedWorkAt = (id: string, repo: string, at: string, reason: string) => ({
-  id,
-  events: [
-    { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'p-3', repository: repo }, source: { kind: 'workflow-file' } },
-    { type: 'dispatched', seq: 2, at, stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'claude/a', candidates: [], inputs: {} },
-    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
-    { type: 'terminal', seq: 4, at, outcome: 'failed', reason, results: {} },
-  ],
-  state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
-}) as any
+const failedWorkAt = (id: string, repo: string, at: string, reason: string) => failedWork(id, { at, item: { id: 'p-3', repository: repo }, reason, failure: fieldsFor(reason).failure as FailureFields, account: 'claude/a' })
 
 async function carryWith(reasons: [string, string][]) {
   const repo = makeRepo()
