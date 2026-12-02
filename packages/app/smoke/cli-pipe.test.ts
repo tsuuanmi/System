@@ -1,10 +1,11 @@
 /**
  * Item pipe-1: a command's output is whole when stdout is a pipe whose reader is slow, and a reader that
- * closes early does not make the command fail or hang. Through a real Host on a throwaway home.
+ * closes early does not make the command fail or hang. Item cat-1: `artifact cat` reads an Artifact larger than
+ * one frame. Through a real Host on a throwaway home.
  */
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -16,11 +17,20 @@ const cli = systemCli('system-pipe')
 const home = cli.home
 const entry = join(repo, 'packages', 'app', 'bin', 'system')
 const system = (...args: string[]) => cli.run(args)
+/** cat-1: the Attempt log each fake attempt stores, 2 MiB: over the 1 MiB frame, so one `artifact.cat` call cannot carry it. */
+const LOG_BYTES = 2 * 1024 * 1024
+const logBytes = (from: number, to: number) => Buffer.from(Uint8Array.from({ length: to - from }, (_, i) => (from + i) % 251))
+/** `bin/system artifact cat <args>`, its stdout as bytes (`cli.run` decodes it as UTF-8). */
+const cat = (...args: string[]) => {
+  const ran = spawnSync(process.execPath, [entry, 'artifact', 'cat', ...args], { env: cli.env, maxBuffer: 16 * LOG_BYTES, timeout: 120_000 })
+  assert.equal(ran.status, 0, ran.stderr.toString())
+  return ran.stdout
+}
 
 before(async () => {
   assert.equal(system('init').status, 0)
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), withFakes({ workers: ['repo.write'] }))
-  await cli.start()
+  await cli.start({ env: { SYSTEM_FAKE_LOG_BYTES: String(LOG_BYTES) } })
 })
 
 after(async () => {
@@ -75,6 +85,22 @@ test('artifact cat of 200 KiB into a slow pipe delivers every byte', async () =>
   assert.equal(got.code, 0, got.stderr)
   assert.equal(got.bytes.length, data.length)
   assert.equal(createHash('sha256').update(got.bytes).digest('hex'), createHash('sha256').update(data).digest('hex'))
+})
+
+test('cat-1: artifact cat prints a 2 MiB Attempt log whole, and --offset and --max-bytes read a part of it', () => {
+  writeFileSync(join(home, 'task.txt'), 'store a large log\n')
+  const input = system('artifact', 'put', join(home, 'task.txt'))
+  assert.equal(input.status, 0, input.stderr)
+  const submitted = system('work', 'submit', '--capability', 'repo.write', '--input', input.stdout.trim())
+  assert.equal(submitted.status, 0, submitted.stderr)
+  const record = JSON.parse(system('work', 'show', submitted.stdout.trim().split('\n')[0]!).stdout) as { events: { type: string; log?: string }[] }
+  const log = record.events.find((e) => e.type === 'observed')?.log
+  assert.ok(log, 'the fake attempt stored its log')
+  const whole = cat(log)
+  assert.equal(whole.length, LOG_BYTES)
+  assert.ok(whole.equals(logBytes(0, LOG_BYTES)), 'the bytes are the log, in order')
+  assert.ok(cat(log, '--offset', String(LOG_BYTES - 1_000_000), '--max-bytes', '900000').equals(logBytes(LOG_BYTES - 1_000_000, LOG_BYTES - 100_000)))
+  assert.ok(cat(log, '--offset', String(LOG_BYTES - 10)).equals(logBytes(LOG_BYTES - 10, LOG_BYTES)))
 })
 
 /** Enough Works admitted (not run), straight through the Host's socket, that `work list` is far over 64 KiB. */

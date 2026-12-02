@@ -19,6 +19,36 @@ async function system(args: string[], host: HostClient, confirm: (prompt: string
   return { code, out, err }
 }
 
+test('cat-1: artifact cat reads in parts to the end, and --offset and --max-bytes read a part', async () => {
+  const id = `sha256:${'a'.repeat(64)}`
+  const all = Buffer.from(Uint8Array.from({ length: 2 * 1024 * 1024 }, (_, i) => i % 251))
+  let calls = 0
+  // As the Host: a part over what fits a frame (about 768 KiB) is refused.
+  const host = fakeHost({ 'artifact.cat': ({ offset = 0, maxBytes }) => {
+    calls += 1
+    const part = all.subarray(offset, maxBytes === undefined ? undefined : offset + maxBytes)
+    if (part.length > 768 * 1024) throw new Error('too large for one reply')
+    return { data: part.toString('base64'), offset, size: all.length }
+  } })
+  const cat = async (args: string[]) => {
+    const chunks: Buffer[] = []
+    let run: Run | undefined
+    const program = buildProgram(host, { out: () => {}, err: () => {}, write: (d: Uint8Array) => { chunks.push(Buffer.from(d)) } } as any, (r) => { run = r })
+    program.exitOverride()
+    await program.parseAsync(['node', 'system', 'artifact', 'cat', id, ...args])
+    return { code: await run!(), bytes: Buffer.concat(chunks) }
+  }
+  const whole = await cat([])
+  assert.equal(whole.code, 0)
+  assert.ok(whole.bytes.equals(all))
+  assert.ok(calls > 2)
+  assert.ok((await cat(['--offset', '1000', '--max-bytes', '900000'])).bytes.equals(all.subarray(1000, 901_000)))
+  assert.ok((await cat(['--offset', String(all.length - 5)])).bytes.equals(all.subarray(all.length - 5)))
+  assert.equal((await cat(['--offset', String(all.length + 5)])).bytes.length, 0)
+  await assert.rejects(cat(['--max-bytes', '0']), /--max-bytes/)
+  await assert.rejects(cat(['--offset', '-1']), /--offset/)
+})
+
 test('task new prints the Task ID alone on stdout, and the base commit on stderr', async () => {
   const result = await system(['task', 'new', '--text', 'x', '--repo', '.'], fakeHost({ 'task.new': () => ({ task: 'sha256:task', base: 'sha256:base' }) }))
   assert.equal(result.out, 'sha256:task\n')
