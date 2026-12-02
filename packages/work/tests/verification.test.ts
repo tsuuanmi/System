@@ -134,3 +134,17 @@ test('ckt-11: a check before `install` and `build` (needs neither) is left out o
   assert.equal(disjointChecks([...checks, { name: 'lint' }], ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
   assert.equal(disjointChecks(checks.filter((c) => c.name !== 'install' && c.name !== 'build'), ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
 })
+
+test('ckt-11: the first setup check is the one the check declares (`setup: true`), whatever its name; a file that declares none keeps `install` and `build`', async () => {
+  const { disjointChecks } = await import('../src/verification.ts')
+  const checks = [
+    { name: 'docs', setup: false },
+    { name: 'deps', setup: true, paths: ['pnpm-lock.yaml'] },
+    { name: 'install', setup: false, paths: ['pnpm-lock.yaml'] },
+    { name: 'unit-web-driver', setup: false, paths: ['packages/web-driver/**'] },
+    { name: 'unit-verifiers', setup: false, paths: ['packages/verifiers/**'] },
+  ]
+  assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), ['docs', 'unit-web-driver'])
+  // `install` declared not a setup check is not one: without `deps` nothing is left out
+  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'deps'), ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
+})

@@ -22,7 +22,7 @@ import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { branchRef, checkSelected, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
+import { branchRef, checkSelected, isSetup, withSetup, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
@@ -45,21 +45,9 @@ type CheckEvent = (typeof CHECK_EVENTS)[number]
  * A listed test that matches nothing is a failure, so a wrong name never passes.
  */
 const SATISFIED_TESTS = 'satisfied-tests-v1'
-/**
- * A check declares `setup: true` (it makes what later checks use, such as node_modules and dist): it runs first and once, and is never reused.
- * Compatibility for a repository whose `.system/checks.yaml` declares no `setup:` yet (System declares it since wave 3): REMOVE once DNA's
- * checks.yaml declares `setup:` and `reads:` (DNA Item scripts-1):
- * a file where no check has a `setup` key reads the checks named `install` and `build` as setup, as every release before did.
- */
-const LEGACY_SETUP_NAMES = ['install', 'build']
 type Check = Checks['checks'][number]
-/** Whether `check` is a setup check: its `setup` once `withSetup` resolved it, else the legacy names (a list that was not resolved). */
-const isSetup = (check: { name: string; setup?: boolean | undefined }): boolean => check.setup ?? LEGACY_SETUP_NAMES.includes(check.name)
-/** `checks` with `setup` resolved on every check: the declared value when any check of the file declares one, else the legacy names. */
-const withSetup = (checks: Checks): Checks => {
-  const declared = checks.checks.some((check) => check.setup !== undefined)
-  return { ...checks, checks: checks.checks.map((check) => ({ ...check, setup: declared ? check.setup === true : LEGACY_SETUP_NAMES.includes(check.name) })) }
-}
+/** `checks` with `setup` resolved on every check (the rule is work's `withSetup`). */
+const resolveSetup = (checks: Checks): Checks => ({ ...checks, checks: withSetup(checks.checks) })
 /**
  * The bound of one named test of `satisfied-tests-v1` when the verifier's config names none: generous, since a test that hangs is
  * caught by this bound alone; a repository whose tests run longer sets `namedTestTimeoutSeconds` in the verifiers row.
@@ -91,7 +79,7 @@ const checkSchema = z.object({
   on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
   /** Ignored: read for old files and old `checks@1` (a verdict reason notes it). */
   red: z.enum(['pass', 'fail']).optional(),
-  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see LEGACY_SETUP_NAMES). */
+  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see work's `withSetup`). */
   setup: z.boolean().optional(),
   /** What the check's result depends on besides its files: `base` (the base and commit IDs: it compares them, `SYSTEM_CHECK_BASE`), `release` (the last release commit); both go into the reuse key. A file with no `reads` key at all keeps the text scan of `run` and the files it names (compatibility, see `scansReads`). */
   reads: z.array(z.enum(['base', 'release'])).min(1).optional(),
@@ -453,7 +441,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
       const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
-      const checks = withSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
+      const checks = resolveSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
       const ignoredRed = checks.checks.some((check) => check.red)
       // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
       const missing = missingEnvPath(givenEnv)
