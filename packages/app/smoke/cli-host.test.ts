@@ -26,7 +26,13 @@ const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = 12
 
 /** The Work ID a following command printed first, once the Worker holds the attempt. */
 async function admitted(run: Running): Promise<string> {
-  await until('the Work ID', () => run.stdout().includes('\n'))
+  // A refused submit (no Worker for the capability) exits without an ID: fail with its error, not after `until`'s bound.
+  let exited: string | undefined
+  void run.done.then((ran) => { exited = `work submit exited ${ran.status ?? ran.signal} before printing a Work ID: ${ran.stderr}` })
+  await until('the Work ID', () => {
+    if (exited !== undefined && !run.stdout().includes('\n')) assert.fail(exited)
+    return run.stdout().includes('\n')
+  })
   const workId = run.stdout().split('\n')[0]!
   await until('the Worker to hold', () => (JSON.parse(system('work', 'show', workId).stdout) as { events: { type: string }[] }).events.some((e) => e.type === 'dispatched'))
   return workId
