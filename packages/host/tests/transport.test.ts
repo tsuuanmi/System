@@ -205,6 +205,17 @@ test('with no socket the client says the Host is not running', async () => {
   await assert.rejects(connect(join(sockets, 'none.sock')), (error) => error instanceof NotRunning && /not running/.test(error.message))
 })
 
+test('a connection the Host had not accepted when it went away says the Host is not running', async () => {
+  // Closing a listening Unix socket resets the connections still in its backlog: their connect fails with ECONNRESET.
+  const { createServer } = await import('node:net')
+  const path = join(sockets, 'going.sock')
+  const going = createServer(() => {})
+  going.listen(path)
+  const connecting = connect(path)
+  going.close()
+  await assert.rejects(connecting, (error) => error instanceof NotRunning && /not running/.test(error.message))
+})
+
 test('a call times out against a server that never answers', async () => {
   const { createServer } = await import('node:net')
   const path = join(sockets, 'silent.sock')

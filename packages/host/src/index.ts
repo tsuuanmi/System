@@ -385,8 +385,9 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
       for (const call of pending.values()) { clearTimeout(call.timer); call.reject(gone) }
       pending.clear()
     }
+    // ECONNRESET at connect: the Host closed its socket (stopped, or restarting) before accepting this connection.
     socket.once('error', (error: NodeJS.ErrnoException) => {
-      reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`) : error)
+      reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET' ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`) : error)
     })
     const closed = () => new NotRunning('the Host closed the connection (it stopped or was restarted): the Host is not running; start it: systemctl --user start system')
     socket.on('error', (error: NodeJS.ErrnoException) => drop(error.code === 'ECONNRESET' || error.code === 'EPIPE' ? closed() : error))
