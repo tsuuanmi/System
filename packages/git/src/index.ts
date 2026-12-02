@@ -73,7 +73,7 @@ function environment(env: Record<string, string>): Record<string, string> {
   }
 }
 
-function failure(error: unknown, args: string[], dir: string, timeoutMs: number | undefined, exitCode: number | string | undefined, killed: boolean | undefined): GitError {
+function failure({ error, args, dir, timeoutMs, exitCode, killed }: { error: unknown; args: string[]; dir: string; timeoutMs: number | undefined; exitCode: number | string | undefined; killed: boolean | undefined }): GitError {
   const e = error as Error & { code?: string; stdout?: string | Buffer; stderr?: string | Buffer }
   const stderr = (e.stderr ?? '').toString()
   const said = e.code === 'ENOENT' ? 'git is not installed' : killed && timeoutMs !== undefined ? `it took longer than ${timeoutMs / 1000} s` : (stderr || e.message).trim()
@@ -90,7 +90,7 @@ export async function git(dir: string, args: string[], env: Record<string, strin
     return (await call).stdout
   } catch (error) {
     const e = error as { code?: number | string; killed?: boolean }
-    throw failure(error, args, dir, timeoutMs, e.code, e.killed)
+    throw failure({ error, args, dir, timeoutMs, exitCode: e.code, killed: e.killed })
   }
 }
 
@@ -104,7 +104,7 @@ export function gitSync(dir: string, args: string[], env: Record<string, string>
     })
   } catch (error) {
     const e = error as { status?: number | null; code?: string; signal?: string }
-    throw failure(error, args, dir, timeoutMs, e.code ?? e.status ?? undefined, e.signal === 'SIGKILL')
+    throw failure({ error, args, dir, timeoutMs, exitCode: e.code ?? e.status ?? undefined, killed: e.signal === 'SIGKILL' })
   }
 }
 
