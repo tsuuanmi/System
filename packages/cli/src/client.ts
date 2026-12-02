@@ -1,5 +1,5 @@
 /**
- * The thin client entry of `bin/system` (PROP-0004 C6): every command but
+ * The thin client entry of `system` (PROP-0004 C6): every command but
  * `init`, `update`, `host` and `doctor` runs here (`bootstrap check` reads git alone and never connects), in a process that does not boot DSH
  * and talks to the Host on `$DSH_HOME/system/host.sock`, and over `operator/host.sock` for an `operator` operation (ADR-0016).
  */
@@ -17,7 +17,7 @@ import { hostClient } from './remote.ts'
 /** The operation table builder of another release's code, for a session that outlives an update (`system mcp`). */
 export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
 
-/** `system mcp`'s runner, given by `bin/system` (the MCP server is `@system/mcp-server`'s). */
+/** `system mcp`'s runner, given by `system` (the MCP server is `@system/mcp-server`'s). */
 type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */

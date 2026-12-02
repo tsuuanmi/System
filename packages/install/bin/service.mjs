@@ -1,4 +1,4 @@
-// What `bin/system` decides before it runs DSH: which Node to use, and whether
+// What `system` decides before it runs DSH: which Node to use, and whether
 // `system init` installs the systemd user unit. Plain JavaScript that needs no
 // build, so it also runs under the Node it replaces.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -119,39 +119,33 @@ export function installEntry(repo, exists, read = readText) {
   return installRoot(repo, exists) === repo ? checkoutEntry(repo, read) : join(dirname(dirname(repo)), 'bin', 'system')
 }
 
-/** The entry of a checkout: the path its `bin` field names (the file is there once built); `packages/app/bin/system` of a tree without the field (goes with release B of ADR-0024). */
+/** The entry of a checkout: the path its `bin` field names (the file is there once built). */
 export function checkoutEntry(repo, read = readText) {
   const dir = join(repo, 'packages', 'cli')
   const text = read(join(dir, 'package.json'))
-  return (text === undefined ? undefined : binField(text, dir)) ?? join(repo, 'packages', 'app', 'bin', 'system')
+  return (text === undefined ? undefined : binField(text, dir)) ?? join(dir, 'lib', 'bin.js')
 }
 
 /**
- * The entry of the release directory `release` (lay-3): the `bin` field of its `packages/cli/package.json`; else the `packages/app/bin/system`
- * of a release from before it, else the `bin/system` of one from before the layout change (both go with release B of ADR-0024: no release
- * will then lack the field). The one function that runs a release by path; `exists` is the file test, `read` returns a file's text or undefined.
+ * The entry of the release directory `release` (lay-3): the `bin` field of its `packages/cli/package.json`, whose file must exist. A release without
+ * it (one from before ADR-0024) is refused with an error that names it: only a release two or more back lacks the field.
+ * The one function that runs a release by path; `exists` is the file test, `read` returns a file's text or undefined.
  */
 export function releaseEntry(release, exists, read = readText) {
   const declared = cliEntry(release, exists, read)
-  if (declared !== undefined) return declared
-  const entry = join(release, 'packages', 'app', 'bin', 'system')
-  return exists(entry) ? entry : join(release, 'bin', 'system')
+  if (declared === undefined) throw new Error(`the release ${release} declares no \`bin\` entry of \`system\` in packages/cli/package.json (or its file is not built): it is from before ADR-0024, so install it through a release that has one`)
+  return declared
 }
 
-/** The Workflow file `name` of a release (lay-3): `packages/workflows/<name>`, else `packages/app/workflows/<name>`, else the root `workflows/<name>` of an older one. */
-export function releaseWorkflow(release, name, exists) {
-  for (const dir of [join(release, 'packages', 'workflows'), join(release, 'packages', 'app', 'workflows')]) {
-    const file = join(dir, name)
-    if (exists(file)) return file
-  }
-  return join(release, 'workflows', name)
+/** The Workflow file `name` of a release (lay-3): `packages/workflows/<name>`. */
+export function releaseWorkflow(release, name) {
+  return join(release, 'packages', 'workflows', name)
 }
 
 /**
- * The text of `<install>/bin/system` (lay-2): runs the entry `current` declares (the `bin` field of its `packages/cli/package.json`), else
- * `current/packages/app/bin/system`, else `current/bin/system` (a rollback to a release before the field, or before the layout change;
- * those two go with release B of ADR-0024), with the same arguments and exit status; a signal it gets goes to that child. It runs the
- * entry as `node <entry>`, so the entry needs no executable bit.
+ * The text of `<install>/bin/system` (lay-2): runs the entry `current` declares (the `bin` field of its `packages/cli/package.json`) with
+ * the same arguments and exit status; a signal it gets goes to that child. It runs the entry as `node <entry>`, so the entry needs no
+ * executable bit.
  */
 export function launcherText() {
   return `#!/usr/bin/env node
@@ -162,16 +156,15 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const current = join(dirname(dirname(fileURLToPath(import.meta.url))), 'current')
-const declared = (() => {
+const entry = (() => {
   try {
     const bin = JSON.parse(readFileSync(join(current, 'packages', 'cli', 'package.json'), 'utf8')).bin
     const path = typeof bin === 'string' ? bin : bin?.system
     return typeof path === 'string' ? join(current, 'packages', 'cli', path) : undefined
   } catch { return undefined }
 })()
-const entry = [declared, join(current, 'packages', 'app', 'bin', 'system'), join(current, 'bin', 'system')].find((path) => path !== undefined && existsSync(path))
-if (!entry) {
-  process.stderr.write(\`system: no release is current under \${current}: run \\\`system update\\\`\\n\`)
+if (!entry || !existsSync(entry)) {
+  process.stderr.write(\`system: no release with a \\\`bin\\\` entry is current under \${current}: run \\\`system update\\\`\\n\`)
   process.exit(1)
 }
 const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], { stdio: 'inherit' })
@@ -185,7 +178,7 @@ child.on('exit', (code, signal) => {
 
 /**
  * The install's profile file (`<install>/profile.yml`, beside `releases/` and `current`) for the release
- * directory `repo`, or undefined for a checkout. The one place that path is decided: `bin/system` (the
+ * directory `repo`, or undefined for a checkout. The one place that path is decided: the entry `system` (the
  * unit's patch) asks here.
  */
 export function installProfile(repo, exists) {

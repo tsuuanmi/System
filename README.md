@@ -52,13 +52,14 @@ Needs Node `>=24.9.0` (DSH `0.2.2-rc.5` requires it) and corepack.
 ```sh
 corepack pnpm install
 corepack pnpm build
-bin/system init      # create the `system` profile under $DSH_HOME (default ~/.dsh)
-bin/system doctor    # check the mounted rows and durable storage
+alias system='node packages/cli/lib/bin.js'   # the `bin` of packages/cli; an install links its launcher as `system`
+system init      # create the `system` profile under $DSH_HOME (default ~/.dsh)
+system doctor    # check the mounted rows and durable storage
 corepack pnpm check  # build, typecheck, unit tests, offline smoke tests
 ```
 
-The source is described in [packages](packages/README.md), [bin](packages/app/bin/README.md)
-and [tests](packages/test/smoke/README.md). Releases and `system update`:
+The source is described in [packages](packages/README.md), [the `system` entry](packages/cli/README.md)
+and the [smoke tests](packages/test/smoke/README.md). Releases and `system update`:
 [releases](docs/operations/releases.md).
 
 ## Operating System
@@ -66,16 +67,16 @@ and [tests](packages/test/smoke/README.md). Releases and `system update`:
 The operator pages are [runbook](docs/operations/runbook.md) (the index),
 [install and update](docs/operations/install-and-update.md) and
 [using System](docs/operations/using-system.md); the commands are in the
-[app README](packages/app/README.md). A first use, after `bin/system credentials set`
+[cli README](packages/cli/README.md#commands). A first use, after `system credentials set`
 for each Worker (see the runbook):
 
 ```sh
-TASK=$(bin/system task new --repo <path> --text "<what to do>")   # the repository's base commit needs .system/checks.yaml and an `origin` remote
-bin/system work submit --workflow workflows/develop.yaml --input "$TASK"
-bin/system work show <work>          # events, verdicts, the published branch and pull request
+TASK=$(system task new --repo <path> --text "<what to do>")   # the repository's base commit needs .system/checks.yaml and an `origin` remote
+system work submit --workflow develop --input "$TASK"
+system work show <work>          # events, verdicts, the published branch and pull request
 ```
 
-`workflows/develop.yaml` is the default for a change to a repository; the
+The `develop` Workflow is the default for a change to a repository; the
 others are in [workflows](packages/workflows/).
 
 **System develops System:** [`.system/checks.yaml`](.system/checks.yaml) is

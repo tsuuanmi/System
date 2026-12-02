@@ -58,7 +58,7 @@ const GIT_SSH_REFUSAL = `sh -c 'echo "System gives a Worker no push access." >&2
 export function baseEnv(ws: Workspace): Record<string, string> {
   const env: Record<string, string> = { HOME: ws.home, TMPDIR: ws.home, GIT_SSH_COMMAND: GIT_SSH_REFUSAL }
   for (const key of KEEP) if (process.env[key]) env[key] = process.env[key]!
-  // The repository's Node first on PATH, as a check gets it (fl-3): under the throwaway HOME `bin/system` cannot find a newer one itself.
+  // The repository's Node first on PATH, as a check gets it (fl-3): under the throwaway HOME `system` cannot find a newer one itself.
   let bin: string | undefined
   try {
     bin = nodeBin(ws.work)

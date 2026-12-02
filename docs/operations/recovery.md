@@ -51,7 +51,7 @@ system: the System Host is not running for <home>: systemctl --user start system
 2. If it failed, read `journalctl --user -u system -e`. A missing `claude`,
    `codex` or `git` is a `PATH` captured at init that no longer holds: run
    `system init` again from a shell that has them.
-3. `Node >=24.9.0` errors: `bin/system` runs the newest Node 24 under
+3. `Node >=24.9.0` errors: `system` runs the newest Node 24 under
    `~/.nvm/versions/node/` by itself; with none, install one (`nvm install 24`).
 4. `another Host already runs for <home>`: one is running, perhaps one in a
    terminal. Stop it; there is one Host per home.
@@ -76,7 +76,7 @@ this. `system work wait` keeps waiting with a backoff for as long as the Host ta
 come back; at its `--timeout` (the only bound it has) while the Host is
 unreachable it exits **6**, never a success, and the Works
 may still be running: run it again or `system work list`. Its exits are in the
-[app README](../../packages/app/README.md).
+[cli README](../../packages/cli/README.md#commands).
 
 1. `systemctl --user status system` and `journalctl --user -u system -e`: is
    the Host alive, and busy or stuck?

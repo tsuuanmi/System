@@ -57,7 +57,7 @@ checks:
   - name: install
     run: corepack pnpm install --frozen-lockfile
     timeoutSeconds: 1200
-    paths: &code [packages/**, bin, workflows, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
+    paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
   - name: build
     run: corepack pnpm build
     timeoutSeconds: 1200
@@ -87,7 +87,7 @@ checks:
     paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
   - name: smoke
     on: [pull_request, release]
-    # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (bin/system against throwaway DSH homes,
+    # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (`system` against throwaway DSH homes,
     # test files in parallel): init, Host start, work to merge, verify, MCP front, authority. The rest is `smoke-full`.
     run: corepack pnpm smoke
     timeoutSeconds: 1800
@@ -106,7 +106,7 @@ checks:
     # packages/install/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
     run: node --test --test-timeout=2350000 packages/install/tests/upgrade-rehearsal.test.ts
     timeoutSeconds: 2400
-    paths: [bin, workflows, packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/app/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
+    paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
@@ -115,7 +115,7 @@ checks:
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
     run: node --test --test-timeout=2340000 packages/test/smoke/install-guide.test.ts
     timeoutSeconds: 2400
-    paths: [bin, packages/app/bin/**, packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, scripts/install.sh, packages/test/smoke/install-guide.test.ts, .system/checks.yaml]
+    paths: [packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, scripts/install.sh, packages/test/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb

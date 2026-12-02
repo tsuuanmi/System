@@ -300,7 +300,7 @@ sign the account out of System.
 System's own records: it stores a fixed Research question (a `task@1`, the same
 Artifact ID every time; its answer cites an English Wikipedia page the citation
 verifier can read, so it measures the Website Worker and not a third-party site)
-and runs `workflows/research.yaml` on it once on each registered `web` Account,
+and runs `packages/workflows/research.yaml` on it once on each registered `web` Account,
 printing one line per Work: Account, Work ID, status, seconds.
 
 ```

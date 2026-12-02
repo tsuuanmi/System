@@ -110,7 +110,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   table and checked by a test. `work.submit` takes the Workflow file's
   contents, never a path (`system mcp` and the CLI read a path, or a bundled
   Workflow's bare name, and send its contents; see
-  [the app README](../../packages/app/README.md)), and `work.run`, `work.retry` and `approval.decide`
+  [the cli README](../../packages/cli/README.md#commands)), and `work.run`, `work.retry` and `approval.decide`
   answer once the Work is being driven, so a refusal still reaches the caller
   and a long run does not hold the call. `work.retry` hands the step's partial output, or the change a held Work's
   step produced, to the new attempt as `previous`, and its `--reason` to the Worker's prompt
@@ -125,7 +125,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   - **Implemented (H4b-1):** the CLI is a thin client (`packages/cli`:
     `remote.ts` is the Host client over the socket, derived from the
     operation table (one `call(method, params)`; `system mcp` uses its call policy too), `client.ts` its entry, run by
-    `bin/system` for every command but `init`, `host` and `doctor`, without
+    the `system` entry for every command but `init`, `host` and `doctor`, without
     booting DSH). `buildProgram` is its commands; `doctor` and `host` are a program of their own (`buildHostProgram`),
     run in the DSH process.
   - It reads the Workflow file (a path, or the bare name of a bundled Workflow)
@@ -296,7 +296,7 @@ attempt to do it.
   call that finds its connection closed by a Host restart: it reconnects (with
   that retry) and sends the call once more, a write with the `commandId` it made
   before the first send, so the Host runs it once; a second failure is reported.
-  A session keeps `system mcp` for days, so `bin/system mcp` is a small front
+  A session keeps `system mcp` for days, so `system mcp` is a small front
   (`packages/mcp-server/bin/mcp-front.mjs`, no release code) that owns the session's stdio and runs
   the MCP server of the release `current` points to as a child. When the link
   moves, or the child exits, it starts the child from `current`, replays the
@@ -310,7 +310,7 @@ attempt to do it.
 
 ### Running it
 
-`system init` installs the unit ([bin/README.md](../../packages/app/bin/README.md)); the
+`system init` installs the unit ([what `system` does](../../packages/cli/README.md#what-system-does)); the
 [operations runbook](../operations/runbook.md) covers starting, stopping and diagnosis.
 
 ## Deferred, with the trigger that reopens each

@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [scripts/install.sh, packages/app/bin/system, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
+covers: [scripts/install.sh, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
 ---
 
 # Install and update
@@ -41,8 +41,7 @@ place), apart from any checkout you develop in:
   pending-install-check.json     the Install record: the steps the commit being installed has passed
   upgrade-hold.json              while `system update` runs: the Host starts no new Worker attempt
   bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs, as `node <entry>`,
-                                 the entry `current` declares (the `bin` field of its packages/cli/package.json), else
-                                 current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`, else `packages/app/workflows/<name>`, else `workflows/<name>`)
+                                 the entry `current` declares (the `bin` field of its packages/cli/package.json; a release without one is refused, naming it); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`)
   current -> releases/<commit>   the code the Host runs
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
 ```
@@ -54,14 +53,14 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 The entry of a release is the `bin` field of its `packages/cli/package.json` (`lib/bin.js`, built from
 `packages/cli/src/bin.ts`), which `node` runs: the launcher, the unit, `system update`, the Host's pending install
 check and the MCP front all read that field and run `node <entry>`, so the file needs no executable bit.
-(`packages/app/bin/system` is a forwarder to it, kept for one release: a running release's `system update` looks for
-that path in the release it installs.) The commands that need no DSH run in `packages/cli/lib/client.js`; `system mcp`
+A release from before that field (ADR-0024) is installed through the release that has it.
+The commands that need no DSH run in `packages/cli/lib/client.js`; `system mcp`
 runs from `packages/mcp-server` and `system items` from `packages/schedule`.
 `system init`, run from the install, links the profile to `current` and writes
 the launcher `~/.system/bin/system` and the user unit (which runs the launcher; a checkout
 that is not an install keeps its own entry, the file its `bin` field names); it never enables
 or starts the unit
-([bin/README.md](../../packages/app/bin/README.md)):
+([what `system` does](../../packages/cli/README.md#what-system-does)):
 
 ```
 systemctl --user enable --now system
@@ -72,7 +71,7 @@ the last init) or adding `profile.yml`. `system init` also writes (and rewrites
 when the file or unit template changed), for each file in `~/.system/schedules/`,
 a timer and service unit (plus a `-check` pair when the file sets `checkAt`) it
 never enables ([scheduled session](scheduled-session.md)). A development checkout runs as itself:
-`bin/system host --supervise` with a `DSH_HOME` of its own, never the default
+`system host --supervise` (from `packages/cli/lib/bin.js`) with a `DSH_HOME` of its own, never the default
 home while the installed Host runs.
 
 To use System from a Claude Code session in any repository, register its MCP

@@ -84,7 +84,7 @@ checks:
 - **Node** (`nodeBin` in [agents/src/node.ts](../runtime-cli/src/node.ts), PROP-0007 decision 3; a Worker's `PATH` gets it too, fl-3): when the
   commit's `package.json` has `engines.node`, a Node that satisfies it goes
   first on the checks' `PATH`: the Host's own, else the newest under
-  `~/.nvm/versions/node`, as `bin/system` looks; none is an `error` verdict.
+  `~/.nvm/versions/node`, as `system` looks; none is an `error` verdict.
   Whatever Node the Host's `PATH` starts with no longer decides.
 - **Reasons** (decision 4): a check that failed under Node's test runner is
   one line, `<check>: <file> "<test>": <first error line>`, read from the

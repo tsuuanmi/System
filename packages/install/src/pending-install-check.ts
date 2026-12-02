@@ -30,7 +30,9 @@ export function completePendingInstallCheck(root: string, log: (line: string) =>
   try { release = realpathSync(root) } catch { return false }
   if (!pendingFor(install, basename(release))) return false
   log(`a pending install check of this release: running \`system update --finish-pending\``)
-  const child = start(process.execPath, [releaseEntry(release, existsSync), 'update', '--finish-pending'], { env: { ...process.env, SYSTEM_INSTALL: install }, stdio: ['ignore', 'ignore', 'pipe'] })
+  let entry: string
+  try { entry = releaseEntry(release, existsSync) } catch (error) { log(`could not run it: ${(error as Error).message}`); return false }
+  const child = start(process.execPath, [entry, 'update', '--finish-pending'], { env: { ...process.env, SYSTEM_INSTALL: install }, stdio: ['ignore', 'ignore', 'pipe'] })
   child.stderr?.on('data', (data: Buffer) => { process.stderr.write(data) })
   child.on('error', (error) => { log(`could not run it: ${error.message}`) })
   child.unref()

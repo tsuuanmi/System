@@ -13,7 +13,7 @@ Part of the [runbook](runbook.md).
 ## Following a Work, and detaching
 
 Commands that wait follow the Work; Ctrl-C detaches without touching it, and
-only `system work cancel` cancels ([app README](../../packages/app/README.md)
+only `system work cancel` cancels ([cli README](../../packages/cli/README.md#commands)
 has the exit codes). While attempts run, `work show` prints `live`; one quiet
 for `stallMinutes` (10 by default, the `work` row's config) is `stalled: true`,
 a notice, not a verdict.
@@ -29,7 +29,7 @@ otherwise), `SYSTEM_WAIT_RETRY_MS`,
 poll with `SYSTEM_UPGRADE_POLL_MS`; unset, the defaults apply.
 
 The client loads `system items` and the Schedule commands as an extension from the
-`@system/schedule` package, so they exist wherever `bin/system` hands that package to `main`.
+`@system/schedule` package, so they exist wherever `system` hands that package to `main`.
 
 ## The status of a project
 
@@ -80,8 +80,8 @@ system claim df-3 [--repo .] [--force]   # before a Work exists: shown as doing
 system status [--repo <path>] [--state todo|doing|done] [--item <id>] [--json]
 ```
 
-`status` derives each Item's state from git and the Work records ([app
-README](../../packages/app/README.md)). A program reads `status --json` (and `workers --json`,
+`status` derives each Item's state from git and the Work records ([cli
+README](../../packages/cli/README.md#commands)). A program reads `status --json` (and `workers --json`,
 `doctor --json`), never the lines: each Item is `{ id, state, blocked?, claimedBy?, workId?, since?, line }`.
 While a Work for an Item runs or is held,
 `work submit` for it is refused, naming that Work; `--force` allows parallel

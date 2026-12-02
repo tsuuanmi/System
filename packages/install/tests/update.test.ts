@@ -28,9 +28,10 @@ function machine(options: { current?: string; checks?: number; build?: number; h
     waitMs: 60_000,
     log: (line: string) => { log.push(line) },
     write: (path: string, text: string, mode?: number) => { written.set(path, text); modes.set(path, mode) },
-    read: (path: string) => written.get(path),
+    // Every release directory is one with a bin field and a built entry, as a release of ADR-0024 is.
+    read: (path: string) => (/^\/i\/releases\/[^/]+\/packages\/cli\/package\.json$/.test(path) ? '{"bin":{"system":"./lib/bin.js"}}' : written.get(path)),
     remove: (path: string) => { written.delete(path) },
-    exists: (path: string) => dirs.has(path) || links.has(path),
+    exists: (path: string) => dirs.has(path) || links.has(path) || (/^\/i\/releases\/[^/]+\/packages\/cli\/lib\/bin\.js$/.test(path) && dirs.has(path.slice(0, path.indexOf('/packages/')))),
     readlink: (path: string) => links.get(path),
     switchLink: (path: string, target: string) => { links.set(path, target) },
     releases: () => [...dirs].filter((d) => d.startsWith('/i/releases/')).map((d) => d.slice('/i/releases/'.length)),
@@ -57,7 +58,7 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       if (options.skew && links.get('/i/current') === `releases/${SHA}` && command === '/cli/bin/system' && args[0] === 'work') return { status: 1, stdout: 'the client is older: restart the client\n' }
       // The first `node` on PATH is an old Node (below MIN_NODE) that fails; only process.execPath works.
       if (command === 'node') return { status: 1, stdout: 'node: too old\n' }
-      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/(bin\/system|packages\/cli\/lib\/bin\.js)$/.test(args[0] ?? '')) { command = '/cli/bin/system'; args = args.slice(1) }
+      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/packages\/cli\/lib\/bin\.js$/.test(args[0] ?? '')) { command = '/cli/bin/system'; args = args.slice(1) }
       if (args[0] === 'work' && args.some((a) => a.endsWith('install-check.yaml'))) return { status: options.installCheck ?? 0, stdout: 'work:installed\n' }
       if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:installed') return { status: 0, stdout: JSON.stringify({ state: { status: (options.installCheck ?? 0) === 0 ? 'succeeded' : 'failed', reason: 'failed: answers: no such command' } }) }
       if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') return { status: 0, stdout: JSON.stringify({ state: { status: (options.checks ?? 0) === 0 ? 'succeeded' : 'failed' } }) }
@@ -98,7 +99,7 @@ test('a new commit of main is built, checked by a System Work on that commit, th
     'git -C /i/source show',
   ])
   assert.ok(m.ran.some((line) => line.includes(`--repo /i/source --ref ${SHA}`)))
-  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/checks.yaml --input sha256:task`)))
+  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/checks.yaml --input sha256:task`)))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
   assert.ok(m.probes() >= 1)
   assert.ok(m.log.some((line) => line.includes('work:checked')))
@@ -169,34 +170,7 @@ test('a revert writes the launcher too', async () => {
   assert.equal(m.written.get('/i/bin/system'), launcherText())
 })
 
-test('the launcher runs packages/app/bin/system of current, else the bin/system of an older release, with the arguments and exit status', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'launcher-'))
-  try {
-    mkdirSync(join(dir, 'bin'))
-    writeFileSync(join(dir, 'bin', 'system'), launcherText(), { mode: 0o755 })
-    const old = join(dir, 'releases', 'old')
-    mkdirSync(join(old, 'bin'), { recursive: true })
-    writeFileSync(join(old, 'bin', 'system'), '#!/usr/bin/env node\nconsole.log("old", process.argv.slice(2).join(" "));process.exit(3)\n')
-    symlinkSync('releases/old', join(dir, 'current'))
-    const ran = spawnSync(process.execPath, [join(dir, 'bin', 'system'), '--help', 'x'], { encoding: 'utf8' })
-    assert.equal(ran.stdout, 'old --help x\n')
-    assert.equal(ran.status, 3)
-    const fresh = join(dir, 'releases', 'new')
-    mkdirSync(join(fresh, 'packages', 'app', 'bin'), { recursive: true })
-    mkdirSync(join(fresh, 'bin'))
-    writeFileSync(join(fresh, 'bin', 'system'), 'console.log("root")\n')
-    writeFileSync(join(fresh, 'packages', 'app', 'bin', 'system'), 'console.log("app", process.argv.slice(2).join(" "))\n')
-    rmSync(join(dir, 'current'))
-    symlinkSync('releases/new', join(dir, 'current'))
-    const next = spawnSync(process.execPath, [join(dir, 'bin', 'system'), 'a'], { encoding: 'utf8' })
-    assert.equal(next.stdout, 'app a\n')
-    assert.equal(next.status, 0)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('ADR-0024: the launcher runs the bin-field entry of current as node <entry> (no executable bit), before the old paths', () => {
+test('ADR-0024: the launcher runs the bin-field entry of current as node <entry> (no executable bit), and only that', () => {
   const dir = mkdtempSync(join(tmpdir(), 'launcher-bin-'))
   try {
     mkdirSync(join(dir, 'bin'))
@@ -204,6 +178,8 @@ test('ADR-0024: the launcher runs the bin-field entry of current as node <entry>
     const release = join(dir, 'releases', 'new')
     mkdirSync(join(release, 'packages', 'cli', 'lib'), { recursive: true })
     mkdirSync(join(release, 'packages', 'app', 'bin'), { recursive: true })
+    mkdirSync(join(release, 'bin'))
+    writeFileSync(join(release, 'bin', 'system'), 'console.log("root")\n')
     writeFileSync(join(release, 'packages', 'cli', 'package.json'), '{"bin":{"system":"./lib/bin.js"}}')
     writeFileSync(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("bin", process.argv.slice(2).join(" "));process.exit(4)\n', { mode: 0o644 })
     writeFileSync(join(release, 'packages', 'app', 'bin', 'system'), 'console.log("forwarder")\n')
@@ -278,7 +254,7 @@ test('the afterInstall Work is submitted with the new release\'s client, which t
   const m = machine({ current: OLD, afterInstall: true, skew: true })
   assert.equal(await update(m.deps), 0)
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
-  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${SHA}/bin/system work submit --workflow /i/install-check.yaml`)))
+  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)))
   assert.ok(!m.ran.some((line) => line.startsWith('/cli/bin/system work submit --workflow /i/install-check.yaml')))
   assert.ok(!m.ran.some((line) => line.startsWith('node ')))
 })
@@ -352,7 +328,7 @@ test('a running release that knows the release criteria is checked on the releas
   const older = machine({ current: OLD })
   older.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_V2 = 'repo-checks-v2'\n")
   assert.equal(await update(older.deps), 0)
-  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/workflows/checks.yaml`)))
+  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/checks.yaml`)))
   assert.ok(!older.written.has('/i/release-check.yaml'))
 })
 
@@ -481,7 +457,7 @@ test('revert: to the previous release switches current, asks the Host and runs t
   assert.equal(await update({ ...m.deps, to: OLD }), 0)
   assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
   assert.ok(m.probes() >= 1)
-  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${OLD}/bin/system work submit --workflow /i/install-check.yaml`)))
+  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${OLD}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)))
   assert.ok(m.log.some((line) => line.includes('work:installed') && line.includes('passed')))
   assert.equal(pendingIn(m.written), false)
   // no fetch, build or release check: the kept release passed them when it was installed
@@ -528,7 +504,7 @@ test('safeup-1: an overlay that does not parse, or one the release refuses, leav
     m.written.set(unit, unitText)
     const run = m.deps.run
     m.deps.run = async (command: string, args: string[], cwd?: string) => {
-      if (command === process.execPath && args[0] === `/i/releases/${SHA}/bin/system` && args.includes('--dump-config')) {
+      if (command === process.execPath && args[0] === `/i/releases/${SHA}/packages/cli/lib/bin.js` && args.includes('--dump-config')) {
         m.ran.push([command, ...args].join(' '))
         return { status: 1, stdout: output }
       }
@@ -537,7 +513,7 @@ test('safeup-1: an overlay that does not parse, or one the release refuses, leav
     assert.equal(await update({ ...m.deps, unit }), 1, label)
     assert.equal(m.links.get('/i/current'), `releases/${OLD}`, label)
     assert.equal(m.probes(), 0, label)
-    assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/bin/system --patch /i/profile.yml --dump-config`), label)
+    assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js --patch /i/profile.yml --dump-config`), label)
     assert.ok(!m.ran.some((line) => line.includes('task new')), label)
     assert.ok(m.log.some((line) => line.includes(output.trim())), label)
   }
@@ -549,14 +525,14 @@ test('safeup-1: when the new release composes with the Host unit overlays, the u
   m.written.set(unit, '[Service]\nExecStart=/n /i/current/bin/system --patch /i/profile.yml host\n')
   const run = m.deps.run
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (command === process.execPath && args[0] === `/i/releases/${SHA}/bin/system` && args.includes('--dump-config')) {
+    if (command === process.execPath && args[0] === `/i/releases/${SHA}/packages/cli/lib/bin.js` && args.includes('--dump-config')) {
       m.ran.push([command, ...args].join(' '))
       return { status: 0, stdout: '- id: storage\n' }
     }
     return run(command, args, cwd)
   }
   assert.equal(await update({ ...m.deps, unit }), 0)
-  assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/bin/system --patch /i/profile.yml --dump-config`))
+  assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js --patch /i/profile.yml --dump-config`))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
 })
 
@@ -564,24 +540,29 @@ test('ADR-0024: the updater runs the new release through the bin field of its pa
   const unit = '/h/.config/systemd/user/system.service'
   const m = machine({ current: OLD, afterInstall: true })
   m.written.set(unit, '[Service]\nExecStart=/n /i/current/bin/system --patch /i/profile.yml host\n')
-  const exists = m.deps.exists
   const entry = `/i/releases/${SHA}/packages/cli/lib/bin.js`
-  m.deps.exists = (path: string) => path === entry || path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
-  const read = m.deps.read
-  m.deps.read = (path: string) => (path === `/i/releases/${SHA}/packages/cli/package.json` ? '{"bin":{"system":"./lib/bin.js"}}' : read(path))
   assert.equal(await update({ ...m.deps, unit }), 0)
   assert.ok(m.ran.some((line) => line === `${process.execPath} ${entry} --patch /i/profile.yml --dump-config`), m.ran.join('\n'))
   assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} ${entry} work submit --workflow /i/install-check.yaml`)), m.ran.join('\n'))
-  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/bin/system`) || line.includes(`/i/releases/${SHA}/packages/app/bin/system`)), 'the old paths are not run when the field names the entry')
+  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/bin/system`) || line.includes('packages/app')), 'no old path is run')
 })
 
-test('a release that has packages/app/bin/system is run through it, and its workflow is read from packages/workflows (or packages/app/workflows) (lay-3)', async () => {
+test('a release Workflow is read from packages/workflows (lay-3)', async () => {
   const m = machine({ current: OLD })
-  const exists = m.deps.exists
-  m.deps.exists = (path: string) => path.startsWith(`/i/releases/${SHA}/packages/workflows/`) || path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
   assert.equal(await update(m.deps), 0)
   assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/checks.yaml`)))
-  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
+  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`) || line.includes('packages/app')))
+})
+
+test('ADR-0024 release B: a release without a bin field is refused naming it, before anything is switched', async () => {
+  const unit = '/h/.config/systemd/user/system.service'
+  const m = machine({ current: OLD })
+  m.written.set(unit, '[Service]\nExecStart=/n /i/current/bin/system --patch /i/profile.yml host\n')
+  const read = m.deps.read
+  m.deps.read = (path: string) => (path === `/i/releases/${SHA}/packages/cli/package.json` ? '{"name":"@system/cli"}' : read(path))
+  assert.equal(await update({ ...m.deps, unit }), 1)
+  assert.ok(m.log.some((line) => line.includes(`the release /i/releases/${SHA} declares no \`bin\``) && line.includes('current stays')), m.log.join('\n'))
+  assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
 })
 
 // Item inst-2: the update asks the Host to start no new Worker attempt from its first step, so the drain overlaps the build and the check.

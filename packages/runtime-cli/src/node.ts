@@ -1,6 +1,6 @@
 /**
  * The Node a repository asks for (PROP-0007 decision 3), for the PATH of a check and of a Worker alike (fl-3): a Worker whose PATH has an older
- * Node runs `bin/system` into "needs Node >=24.9" and its tests wait out their timeouts.
+ * Node runs `system` into "needs Node >=24.9" and its tests wait out their timeouts.
  *
  * `engines.node` is a node-semver range; no `semver` package is a dependency of the workspace, so `satisfies` reads the subset a repository
  * writes: `||` alternatives, space-separated comparators (`>=`, `>`, `<=`, `<`, `=`), `^`, `~`, `x`/`X`/`*` wildcards, hyphen ranges and prereleases.

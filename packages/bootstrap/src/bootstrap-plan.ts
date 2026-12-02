@@ -14,7 +14,7 @@ import { CHECKS_FILE } from '@system/verifiers/checks'
 import { draftChecks, type DraftChecks } from '@system/verifiers/draft-checks'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
 
-/** The System checkout or release this file runs from (`packages/app/{src,lib}`). */
+/** The System checkout or release this file runs from (`packages/bootstrap/{src,lib}`). */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 interface BootstrapPlan extends DraftChecks {

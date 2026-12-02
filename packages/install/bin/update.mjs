@@ -414,7 +414,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       task = (await must('system task new', run(cli, ['task', 'new', '--text', `Release check of ${commit} for the install`, '--repo', repo, '--ref', commit, ...(running ? ['--against', running] : [])]))).trim()
       save({ task, releaseCheck: undefined })
       if (knowsRelease) write(join(install, 'release-check.yaml'), RELEASE_CHECK_WORKFLOW)
-      const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml', exists), '--input', task])
+      const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml'), '--input', task])
       const work = checked.stdout.split('\n').find((line) => line.startsWith('work:'))?.trim()
       if (!work) {
         const compared = running ? `compared with ${running.slice(0, 12)}; skipped: none` : 'whole commit, none skipped'

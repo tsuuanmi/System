@@ -186,7 +186,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
       plugin can satisfy the System contract without duplicating the model loop.
 - [ ] Select tests by the import graph of the changed files (Jest `--findRelatedTests`, Vitest `related`, Nx affected).
       *Trigger: the required checks exceed their time budget (Charter 12). Risk: the smoke tests boot the Host through
-      `bin/system` and load plugins dynamically, so an import graph misses dependencies.*
+      `system` and load plugins dynamically, so an import graph misses dependencies.*
 - [ ] A check-run planner inside the required-checks Verifier (`packages/verifiers/src/checks.ts` `verify` holds three
       strategies in one closure). *Trigger: `verifiers.test.ts` blocks a change, after dp-6 has taken its "flaky" rule.*
 - [ ] Adaptive routing only on a measured need, such as quota exhaustion.

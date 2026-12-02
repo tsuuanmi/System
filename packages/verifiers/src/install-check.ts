@@ -25,15 +25,11 @@ export const INSTALL_CHECK_V1 = 'install-check-v1'
 
 /**
  * The directory of `system` that the checks put first on PATH (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): the install's `bin`,
- * where the launcher `system` follows `current` (the entry of a release is a file for `node`, not an executable, so no release directory can serve);
- * an install from before the launcher has `packages/app/bin` or the root `bin` of its current release (both go with release B of ADR-0024).
+ * where the launcher `system` follows `current` (the entry of a release is a file for `node`, not an executable, so no release directory can serve).
  */
 const installedBin = (): string => {
   const install = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
-  if (existsSync(join(install, 'bin', 'system'))) return join(install, 'bin')
-  const current = join(install, 'current')
-  const app = join(current, 'packages', 'app', 'bin')
-  return existsSync(join(app, 'system')) ? app : join(current, 'bin')
+  return join(install, 'bin')
 }
 
 export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now): VerifierPort {

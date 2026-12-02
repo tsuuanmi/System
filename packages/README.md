@@ -32,7 +32,6 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
 - [schedule](schedule/README.md) — `@system/schedule`, a library: `system items carry` and Schedule files, the deterministic caller of ADR-0020.
 - [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
-- [app](app/README.md) — `@system/app`, the smoke tests of `system` (they drive it through a real Host) and the command table; deleted in release B of ADR-0024 (the `system` entry and the `system-app` row are in [cli](cli/README.md)).
 - [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and
   `bin/update.mjs` of the `system` wrapper (the unit text, the Node choice, `system update`), the
   `system release prepare` report and the pending install check; no Cordis entry.
@@ -46,7 +45,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 `corepack pnpm build` is one `tsc -b packages/*/tsconfig.build.json`
 (TypeScript build mode): each package compiles `src/` to `lib/` after the
 packages its `tsconfig.build.json` lists in `references`, the `@system/*`
-packages its `src` imports. Every package but `app`, `mcp-server` and
+packages its `src` imports. Every package but `mcp-server` and
 `schedule` is `composite` (it emits `.d.ts`; a referenced package must be).
 A package that imports a new `@system/*` package adds it to `references`;
 without it a build from a clean tree may compile the importer first and fail.

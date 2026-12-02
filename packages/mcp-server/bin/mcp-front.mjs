@@ -40,7 +40,9 @@ export function front({ install, args = [], env = process.env, stdin = process.s
       if (release === undefined) { stderr.write('system mcp: the install has no current release\n'); finish(1); return }
       starts = [...starts.filter((at) => Date.now() - at < 10_000), Date.now()]
       if (starts.length > 5) { stderr.write('system mcp: the server keeps exiting; giving up\n'); finish(1); return }
-      const spawned = spawn(node, [releaseEntry(release, existsSync), 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
+      let entry
+      try { entry = releaseEntry(release, existsSync) } catch (error) { stderr.write(`system mcp: ${error.message}\n`); finish(1); return }
+      const spawned = spawn(node, [entry, 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
       child = spawned
       spawned.stdin.on('error', () => {})
       createInterface({ input: spawned.stdout }).on('line', (line) => {
