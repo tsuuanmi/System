@@ -191,6 +191,8 @@ export interface VerifyResult {
   evidence: string[]
   /** The Verifier's marker of an Outside verdict (`load`: the base fails it too); recorded with the verified event. */
   cause?: PortCause
+  /** The checks of `.system/checks.yaml` a `code.required-checks` run left out because its `paths` do not match the change; recorded with the verified event, so a reader never parses `reason`. */
+  skipped?: string[]
 }
 
 interface CriteriaRequest {

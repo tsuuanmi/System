@@ -196,6 +196,12 @@ test('every method of the table round-trips over the socket', async () => {
   assert.match(lines[3]!, /^note: read dev \(/)
   assert.equal(lines[4], 'note: line 4: not an Item line (- [ ] <id> <title>)')
   assert.deepEqual(((await call('status', { repository: project, state: 'todo', item: 'p-2' })) as string[]).filter((l) => !l.startsWith('note: read ')), ['[ ] p-2 Second - todo: nobody', 'note: line 4: not an Item line (- [ ] <id> <title>)'])
+  // `status.items` is the same Items as data, so a caller never reads the lines.
+  const data = await call('status.items', { repository: project }) as { items: { id: string; listed: boolean; state: string; line: string; blocked?: string }[]; notes: string[]; missing?: true }
+  assert.deepEqual(data.items.map((i) => [i.id, i.state, i.blocked]), [['p-1', 'done', undefined], ['p-2', 'todo', undefined], ['p-3', 'todo', 'blocked by p-2']])
+  assert.deepEqual(data.items.map((i) => i.line), lines.slice(0, 3))
+  assert.equal(data.missing, undefined)
+  assert.equal(data.notes[1], 'line 4: not an Item line (- [ ] <id> <title>)')
   // A claim before a Work: status shows who and since when; an Item that is not in STATUS.md cannot be claimed.
   const claimed = await call('item.claim', { repository: project, item: 'p-2', commandId: 'c-claim' }) as { who: string; at: string }
   assert.equal(claimed.who, 'tan')

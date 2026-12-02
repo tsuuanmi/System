@@ -53,7 +53,7 @@ From the root, using Python 3.8+ and no third-party packages:
 | `python3 tools/docs.py check` | Structure, identity, local paths and supported graph checks |
 | `python3 tools/docs.py sync` | Generate supported index blocks |
 | `python3 tools/docs.py sync --check` | Verify indexes have no drift |
-| `python3 tools/docs.py trace <path-or-ID>` | Trace declared document edges and inverses; for a source path, the docs whose `covers:` includes it |
+| `python3 tools/docs.py trace <path-or-ID>` | Trace declared document edges and inverses; for a source path, the docs whose `covers:` includes it; exit code 3 when no document knows the path or ID (other failures exit 1) |
 | `python3 tools/docs.py impact <base-ref>` | Check changed, covered paths and explicit PR waivers |
 | `python3 tools/bootstrap_docs.py --out <target> --name <name>` | Create a different project's governance skeleton without overwriting files |
 

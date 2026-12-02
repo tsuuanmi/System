@@ -8,7 +8,7 @@ import { NotRunning } from '@system/host'
 import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { itemsCommand } from '../src/command.ts'
 import type { HostClient } from '../../cli/src/remote.ts'
-import { fakeHost } from '../../cli/tests/fake-host.ts'
+import { fakeHost } from './status-fixture.ts'
 
 async function system(args: string[], host: HostClient) {
   let out = ''

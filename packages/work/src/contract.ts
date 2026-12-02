@@ -36,7 +36,7 @@ export { askVerifier, settleVerdict, putVerdict, verifierRerunReason, checkSelec
 export { addConversation } from './conversation.ts'
 export { gatedFiles, gatesOf } from './gates.ts'
 export { readStatus } from './gate.ts'
-export { itemLines, itemOf, readyCount, workStatus, mergeCommitOf, whoHas } from './status.ts'
+export { itemLines, itemStates, type ItemState, itemOf, readyCount, workStatus, mergeCommitOf, whoHas } from './status.ts'
 export { rangeReport } from './measures.ts'
 export { releasesBy, releaseViolationPaths } from './releases.ts'
 export { lateChecks } from './late-checks.ts'

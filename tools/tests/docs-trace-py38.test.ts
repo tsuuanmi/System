@@ -16,3 +16,9 @@ test('docs.py trace runs on python3.8 when that interpreter exists', (t) => {
   const run = spawnSync('python3.8', ['tools/docs.py', 'trace', 'docs/architecture/control-plane.md'], { encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
 })
+
+test('docs.py trace of an unknown path exits 3, apart from a failed check (1)', () => {
+  const unknown = spawnSync('python3', ['tools/docs.py', 'trace', 'no/such/path.ts'], { encoding: 'utf8' })
+  assert.equal(unknown.status, 3, unknown.stderr)
+  assert.equal(spawnSync('python3', ['tools/docs.py', 'trace', 'docs/architecture/control-plane.md'], { encoding: 'utf8' }).status, 0)
+})

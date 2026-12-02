@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
-import { HOLD, PENDING, finishPending, update } from '../bin/update.mjs'
+import { HOLD, PENDING, finishPending, hasAfterInstall, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
@@ -214,7 +214,7 @@ test('with a current release, the new commit is checked as a change from it, and
   const m = machine({ current: OLD })
   const run = m.deps.run
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (args[0] === 'work' && args[1] === 'show') { m.ran.push(args.join(' ')); return { status: 0, stdout: JSON.stringify({ state: { status: 'succeeded', reason: 'all 4 check(s) run passed on x; run: docs 1.0 s; skipped: web, smoke' } }) } }
+    if (args[0] === 'work' && args[1] === 'show') { m.ran.push(args.join(' ')); return { status: 0, stdout: JSON.stringify({ events: [{ type: 'verified', verdict: 'pass', reason: 'any words', skipped: ['web', 'smoke'] }], state: { status: 'succeeded' } }) } }
     return run(command, args, cwd)
   }
   assert.equal(await update(m.deps), 0)
@@ -704,4 +704,23 @@ test('inst-5: where hardlinks fail (another device), node_modules is copied', as
   const m = cachingMachine({ linkFails: true })
   assert.equal(await update(m.deps), 0)
   assert.ok(m.ran.some((line) => line === `cp -a /i/releases/${SHA}/node_modules ${CACHE}.partial/`), m.ran.join('\n'))
+})
+
+test('hasAfterInstall reads the YAML: a quoted key or one after a comment counts, a mention in a comment or a string does not', async () => {
+  assert.equal(await hasAfterInstall('checks: []\nafterInstall:\n  - name: a\n    run: "true"\n'), true)
+  assert.equal(await hasAfterInstall('checks: []\n# the install\n"afterInstall":\n  - name: a\n    run: "true"\n'), true)
+  assert.equal(await hasAfterInstall("checks: []\n'afterInstall': []\n"), true)
+  assert.equal(await hasAfterInstall('checks:\n  - name: a\n    run: echo\n# afterInstall:\n'), false)
+  assert.equal(await hasAfterInstall('checks:\n  - name: a\n    run: |\n      echo\n      afterInstall:\n'), false)
+})
+
+test('the log says the skipped checks are not recorded when the verdict has no `skipped` field (a release before it)', async () => {
+  const m = machine({ current: OLD })
+  const run = m.deps.run
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (args[0] === 'work' && args[1] === 'show') return { status: 0, stdout: JSON.stringify({ events: [{ type: 'verified', verdict: 'pass', reason: 'run: docs; skipped: web' }], state: { status: 'succeeded' } }) }
+    return run(command, args, cwd)
+  }
+  assert.equal(await update(m.deps), 0)
+  assert.ok(m.log.some((line) => line.includes('passed') && line.includes('skipped: not recorded')))
 })

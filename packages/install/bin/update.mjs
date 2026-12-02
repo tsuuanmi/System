@@ -29,6 +29,17 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
+/**
+ * Whether a `.system/checks.yaml` has an `afterInstall` key, read with the YAML parser (the `yaml` package of the verifiers row, in this
+ * release's node_modules: this file is plain JavaScript with no build, so it reaches it by path), not by a line pattern: a quoted key or
+ * one after a comment is the same key to the verifiers.
+ */
+export async function hasAfterInstall(yamlText) {
+  const { parse } = await import('../../verifiers/node_modules/yaml/dist/index.js')
+  const doc = parse(yamlText)
+  return doc !== null && typeof doc === 'object' && !Array.isArray(doc) && Object.hasOwn(doc, 'afterInstall')
+}
+
 /** The Work of the install check: a verify step of `release.install-check`, its input the release commit's task. */
 const INSTALL_CHECK_WORKFLOW = `# Written by \`system update\` (Item fl-5); not a file of the repository, so no Workflow pins the verifier (Q0).
 schema: system.workflow/v1
@@ -114,7 +125,7 @@ async function waitForWork({ show, workId, sleep, now, waitMs }) {
       return { status: undefined, stdout: shown.stdout, error: `cannot read ${workId}: missing state.status` }
     }
     if (TERMINAL.has(status)) {
-      return { status, stdout: shown.stdout, reason: typeof record.state.reason === 'string' ? record.state.reason : undefined }
+      return { status, record, stdout: shown.stdout, reason: typeof record.state.reason === 'string' ? record.state.reason : undefined }
     }
     if (now() >= until) {
       return { status: undefined, stdout: shown.stdout, error: `timed out waiting for ${workId} (${status})` }
@@ -280,7 +291,7 @@ async function revert({ install, to, unit, cli, run, write, read, remove, exists
   const release = join(install, 'releases', commit)
   try {
     const listed = (await run('git', ['-C', repo, 'show', `${commit}:.system/checks.yaml`])).stdout
-    const pending = /^afterInstall:/m.test(listed) && before !== undefined
+    const pending = (await hasAfterInstall(listed)) && before !== undefined
     let task
     if (pending) {
       const made = await run(cli, ['task', 'new', '--text', `Revert check of ${commit} for the install`, '--repo', repo, '--ref', commit])
@@ -411,9 +422,10 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
         return 1
       }
       const result = await waitForWork({ show: () => run(cli, ['work', 'show', work]), workId: work, sleep, now, waitMs })
-      // The verdict names the checks it skipped; the Work record carries it.
-      const skipped = /skipped: ([\w.-]+(?:, [\w.-]+)*)/.exec(result.stdout)?.[1]
-      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped ?? 'none'}` : 'whole commit, none skipped'
+      // The verdict's `skipped` field names the checks it left out; a release before it recorded none says so.
+      const recorded = result.record?.events?.findLast((e) => e.type === 'verified' && Array.isArray(e.skipped))?.skipped
+      const skipped = recorded === undefined ? 'not recorded' : recorded.join(', ') || 'none'
+      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped}` : 'whole commit, none skipped'
       // An unreadable Work is no verdict to store.
       if (result.status !== undefined) save({ releaseCheck: { work, verdict: result.status, criteria } })
       if (result.status !== 'succeeded') {
@@ -426,7 +438,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     // The afterInstall checks of this commit, run against the installed release (not the checkout). When there are any, the switch
     // leaves a record (Item upd-1): a killed update, or a Host that restarts, still finds the check to complete.
     const listed = (await git('show', `${commit}:.system/checks.yaml`)).stdout
-    const pending = /^afterInstall:/m.test(listed) && before !== undefined
+    const pending = (await hasAfterInstall(listed)) && before !== undefined
     if (pending) {
       write(join(install, 'install-check.yaml'), INSTALL_CHECK_WORKFLOW)
       save({ previous: before, workflow: join(install, 'install-check.yaml'), installCheck: 'pending' })

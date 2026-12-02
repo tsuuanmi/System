@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from '../packages/verifiers/node_modules/yaml/dist/index.js'
+import { PENDING } from '../packages/install/bin/update.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -168,7 +169,8 @@ async function rehearse(scratch) {
       const named = updated.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|Unrecognized|error/i.test(line)).slice(-6).join('\n')
       throw new Failed(`\`system update\` of the last release exited ${updated.code} with current ${current ?? 'unset'} (wanted releases/${next}):\n${named || updated.output.trim().split('\n').slice(-6).join('\n')}`)
     }
-    if (!updated.output.includes(`the install checks of ${next.slice(0, 12)} passed`)) throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (no "install checks ... passed" line)')
+    // A passed install check removes the Install record; a failed one switches back and leaves `installCheck: { verdict: 'failed' }` in it.
+    if (existsSync(join(install, PENDING))) throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: current is ${next.slice(0, 12)} and its afterInstall checks passed`)
 
     // Item revert-1: the way back. The new release's `system update --to` (cli follows `current`) switches to the previous release
@@ -180,8 +182,8 @@ async function rehearse(scratch) {
       const named = reverted.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|not in|error/i.test(line)).slice(-6).join('\n')
       throw new Failed(`\`system update --to ${old.slice(0, 12)}\` exited ${reverted.code} with current ${back ?? 'unset'} (wanted releases/${old}):\n${named || reverted.output.trim().split('\n').slice(-6).join('\n')}`)
     }
-    const hadChecks = /^afterInstall:/m.test(git('show', `${old}:.system/checks.yaml`))
-    if (hadChecks && !reverted.output.includes(`the install checks of ${old.slice(0, 12)} passed`)) throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (no "install checks ... passed" line)')
+    const hadChecks = Object.hasOwn(parse(git('show', `${old}:.system/checks.yaml`)) ?? {}, 'afterInstall')
+    if (hadChecks && existsSync(join(install, PENDING))) throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: reverted to ${old.slice(0, 12)}${hadChecks ? ' and its afterInstall checks passed' : ''}`)
   } finally {
     await host.stop()

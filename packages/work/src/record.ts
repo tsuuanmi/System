@@ -150,6 +150,8 @@ export const eventSchema = z.discriminatedUnion('type', [
     rerunOf: contentIdSchema.optional(),
     /** The Verifier's marker of an Outside verdict (the base re-run: `load`). */
     cause: portCause,
+    /** The checks a `code.required-checks` verdict left out (their `paths` do not match the change), as `[]` when none; absent for other verifiers and for records of older releases. */
+    skipped: z.array(z.string()).optional(),
   }).strict(),
   z.object({
     /** A step whose `when`/`unless` condition on an optional output was not met: it does not run, and counts as done for the steps after it. */

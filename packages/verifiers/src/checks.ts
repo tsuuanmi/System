@@ -682,12 +682,15 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         rmSync(scratch, { recursive: true, force: true })
       }
       if (checks.name === REPO_CHECKS_V2 && !ran.length) {
-        return verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence)
+        return { ...verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence), skipped }
       }
       if (strays.length) failed.push(`left running by checks run at once, no check named: ${strays.join(', ')}`)
       const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
-      return failed.length
-        ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
-        : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)
+      return {
+        ...(failed.length
+          ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
+          : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)),
+        skipped,
+      }
   }
 }

@@ -9,7 +9,7 @@ import { NotAnswering, NotRunning } from '@system/host'
 import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { itemsCommand } from '../src/command.ts'
 import type { HostClient } from '../../cli/src/remote.ts'
-import { fakeHost } from '../../cli/tests/fake-host.ts'
+import { fakeHost } from './status-fixture.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -1394,7 +1394,7 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
     'p = sys.argv[2]',
     'if p == "packages/verifiers/src/checks.ts":',
     '  print(f"Unknown document or ID: {p}", file=sys.stderr)',
-    '  sys.exit(1)',
+    '  sys.exit(3)',
     'if p == "packages/app/src/cli.ts":',
     '  print("docs/operations/recovery.md [X]")',
   ].join('\n') + '\n'
@@ -1493,4 +1493,45 @@ test('relmark-1: a Pass skips an Item whose (released: a-1) is done but not in t
     rmSync(home, { recursive: true, force: true })
     rmSync(repo, { recursive: true, force: true })
   }
+})
+
+test('w1: a Pass and carry decide from the structured status, whatever wording the human line has', async () => {
+  const repo = makeRepo()
+  try {
+    const entry = (id: string, extra: Record<string, unknown>) => ({ id, listed: true, title: '', line: `[ ] ${id} words nobody parses`, ...extra })
+    const answer = (items: unknown[]) => ({ 'status.items': () => ({ items, notes: [] }), 'work.list': () => [], 'item.claim': () => { throw new Error('must not claim') } })
+    const blocked = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost(answer([entry('a-2', { state: 'todo', blocked: 'blocked by a-1' })]) as any))
+    assert.equal(blocked.code, 1)
+    assert.match(blocked.err, /Item a-2 is blocked by a-1/)
+    const done = await system(['items', 'carry', 'a-3', '--repo', repo], fakeHost(answer([entry('a-3', { state: 'done' })]) as any))
+    assert.match(done.err, /already done/)
+    const busy = await system(['items', 'carry', 'a-4', '--repo', repo], fakeHost(answer([entry('a-4', { state: 'doing', workId: 'work:x', since: 'T' })]) as any))
+    assert.match(busy.err, /running or held Work/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('w1: tools/docs.py exit code 3 means an unknown path (silent); another failure is said, whatever its wording', async () => {
+  const stub = [
+    'import sys',
+    'p = sys.argv[2]',
+    'if p == "packages/a.ts":',
+    '  print("nothing here under another wording", file=sys.stderr)',
+    '  sys.exit(3)',
+    'print("Unknown document or ID: " + p, file=sys.stderr)',
+    'sys.exit(1)',
+  ].join('\n') + '\n'
+  const repo = gitRepoWith({ 'tools/docs.py': stub, 'packages/a.ts': 'x', 'packages/b.ts': 'y' })
+  const written: string[] = []
+  const original = process.stderr.write
+  process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true }) as typeof process.stderr.write
+  try {
+    await taskInstructions(repo, '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody')
+  } finally {
+    process.stderr.write = original
+    rmSync(repo, { recursive: true, force: true })
+  }
+  assert.ok(!written.join('').includes('packages/a.ts'), 'exit 3 is not reported')
+  assert.match(written.join(''), /\(packages\/b\.ts\)/)
 })

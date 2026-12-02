@@ -4,6 +4,10 @@
 The normative standard is docs/governance/documentation-architecture.md.
 This checker implements level 1 plus limited graph and generator checks; it
 does not claim complete level 2/3 conformance. Run from any directory with Python 3.8+.
+
+Exit codes: 0 success; 1 a check failed or a document could not be read; 2 a
+usage error (argparse); 3 `trace` of a path or ID no document knows (callers
+branch on it, not on the message).
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 PROFILE = "governance/documentation.md"
+EXIT_UNKNOWN = 3  # `trace` of a path or ID no document knows
 RELATIONS = ("implements", "decided-by", "covers", "verified-by",
              "supersedes", "evidence", "related")
 FIELDS = {"id", "type", "status", "date", "created", "summary", "owners",
@@ -411,7 +416,7 @@ class Graph:
                     print(f"docs/{doc.rel}" + (f" [{doc.doc_id}]" if doc.doc_id else ""))
                 return 0
             print(f"Unknown document or ID: {target}", file=sys.stderr)
-            return 1
+            return EXIT_UNKNOWN
         adjacency: dict[str, set[str]] = defaultdict(set)
         for doc in self.docs:
             for field in RELATIONS:

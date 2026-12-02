@@ -11,7 +11,7 @@ import type { Task } from '../src/kinds.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerRequest } from '../src/registry.ts'
 import { ItemGate, readStatus } from '../src/gate.ts'
-import { itemLines, parseStatus, readyCount, workStatus } from '../src/status.ts'
+import { itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
 import type { LiveAttempt } from '../src/live.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
@@ -789,4 +789,18 @@ test('relmark-1: an Item ticked by hand with no merged Work is not taken as rele
     ['[ ] a-2 Second - todo (blocked until released: a-1)'],
   )
   assert.equal(readyCount(parsed, dir, [], [], () => true), 0)
+})
+
+test('itemStates gives each Item as data: state, blocked reason, claim, and the same line as itemLines', () => {
+  const parsed = parseStatus('# Status\n\nAim: x\n\n- [x] a-1 One\n- [ ] a-2 Two (after: a-3)\n- [ ] a-3 Three\n- [ ] a-4 Four\n')
+  const claims = [{ repository: '/r', item: 'a-4', who: 'scheduled/pass', at: '2026-12-02T00:00:00.000Z' }]
+  const states = itemStates(parsed, '/r', [], undefined, {}, claims)
+  assert.deepEqual(states.map((s) => ({ id: s.id, state: s.state, blocked: s.blocked, claimedBy: s.claimedBy, since: s.since, listed: s.listed })), [
+    { id: 'a-1', state: 'done', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-2', state: 'todo', blocked: 'blocked by a-3', claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-3', state: 'todo', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-4', state: 'doing', blocked: undefined, claimedBy: 'scheduled/pass', since: '2026-12-02T00:00:00.000Z', listed: true },
+  ])
+  assert.deepEqual(states.map((s) => s.line), itemLines(parsed, '/r', [], undefined, {}, claims))
+  assert.equal(readyCount(parsed, '/r', []), 2)
 })

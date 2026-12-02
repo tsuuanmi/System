@@ -23,6 +23,8 @@ export interface ClaimTable {
 }
 
 interface StatusFile extends ParsedStatus {
+  /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
+  missing?: true
   /** The repository's top level, as a Work's Task records it. */
   repository: string
   /** The tip it was read at. */
@@ -82,7 +84,7 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
     text = await git(repository, ['show', `${commit}:STATUS.md`])
   } catch { /* none at that commit */ }
   const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text, { batchPrefix })
-  return { repository, commit, ref, note, ...parsed }
+  return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
 }
 
 /** The `who` a Pass claims as: `scheduled/<schedule name>`. */

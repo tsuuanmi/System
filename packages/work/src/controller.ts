@@ -1002,6 +1002,7 @@ export class WorkController {
       verdict: bound.verdict, reason: bound.reason, verdictId, evidence: bound.evidence,
       ...(first ? { rerunOf: first.verdictId } : {}),
       ...(result.cause ? { cause: result.cause } : {}),
+      ...(result.skipped ? { skipped: result.skipped } : {}),
       verifier: { ref: verifier.ref, version: verifier.version },
     })
   }

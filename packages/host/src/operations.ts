@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemLines, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
+import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemStates, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
@@ -98,6 +98,14 @@ function watch(host: Host, p: z.infer<typeof watching>, link: Link, on: boolean)
 interface SubmitParams { workflow?: string; uses: Record<string, string>; capabilities?: string[]; input?: string; worker?: string; force?: boolean; run: boolean; commandId?: string }
 
 export function operations(services: Services) {
+  /** What `status` and `status.items` both print: the Items of the repository's STATUS.md as data, and the notes on reading it. */
+  const statusData = async (host: Host, p: { repository: string; state?: 'todo' | 'doing' | 'done'; item?: string }) => {
+    const status = await readStatus(p.repository)
+    const records = host.view.list()
+    const held = new Map<string, boolean | undefined>()
+    if (services.releaseHolds) for (const commit of new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
+    return { items: itemStates(status, status.repository, records, (workId) => host.view.live(workId), { state: p.state, item: p.item }, host.view.claims(), (c) => held.get(c)), notes: [status.note, ...status.problems], ...(status.missing ? { missing: true as const } : {}) }
+  }
   /** Admit a Work and, unless `run` is false, start it: `work.submit`, and the integration Work of `milestone.merge`. */
   const submit = (host: Host, p: SubmitParams, caller: Caller) => {
     const available = services.capabilities.available()
@@ -317,12 +325,16 @@ export function operations(services: Services) {
       summary: 'The status of a project (`dev`, `main`, `m/<name>` and `origin` here are the defaults of the integration branch, release branch, Batch prefix and remote that the repository\'s `.system/repository.yaml` may change.): one line per Item of the repository\'s `STATUS.md` on its `origin/dev` tip (else `dev`), as `[x] <id> <title> - <state>`. `done`: a Work for the Item was merged into `dev` (read from the Host\'s store), or `[x]` in `STATUS.md` for work done outside System (with the last merged Work and its final Artifact, the merged change or the report, when known; `work show` lists every Artifact); `doing`: a Work whose Task names the Item is running or held (its ID, step, Account, since when, and its live progress, or why it is held); `todo`: nobody, or `todo (blocked by <ids>)` / `todo (blocked until released: <ids>)` / `todo (blocked: cycle)` for a Blocked Item (it comes after Items not done, by `(after: id, id)`, or waits for Items not yet in the running release, by `(released: id, id)`, at the end of its line; derived, never stored). An Item with `(intent: <12 hex>)` shows it after its title. A `done` Item whose merge commit is not in the running release says `done, not yet released`. `state` and `item` narrow it; STATUS.md lines that could not be read follow as `note:` lines, after one that names the ref read, whether `origin dev` was fetched for it (it is fetched when the last fetch is more than 3 minutes old; a failed fetch is named) and how old the ref is. Read the Work by ID for details.',
       params: z.object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() }).strict(),
       async handler(host, p) {
-        const status = await readStatus(p.repository)
-        const records = host.view.list()
-        const held = new Map<string, boolean | undefined>()
-        if (services.releaseHolds) for (const commit of new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
-        return [...itemLines(status, status.repository, records, (workId) => host.view.live(workId), { state: p.state, item: p.item }, host.view.claims(), (c) => held.get(c)), ...[status.note, ...status.problems].map((problem) => `note: ${problem}`)]
+        const { items, notes } = await statusData(host, p)
+        return [...items.map((i) => i.line), ...notes.map((problem) => `note: ${problem}`)]
       },
+    },
+    'status.items': {
+      read: true,
+      authority: 'caller',
+      summary: 'The data behind `status`: `{ items, notes, missing? }`. `missing` is true when the repository\'s `dev` has no STATUS.md. `items` is one `{ id, listed, title, state, line, blocked?, claimedBy?, workId?, since?, idleSince? }` per line `status` prints (same params, same order), where `state` is `todo`, `doing` or `done`, `line` is that human line, `blocked` is the reason of a Blocked `todo` Item (absent when it is Ready), `claimedBy` and `since` name a session that claimed an Item with no active Work, and `workId` and `since` the first running or held Work of a `doing` Item. `notes` are the `note:` lines without the prefix. Callers decide from these fields, not from `line`.',
+      params: z.object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() }).strict(),
+      handler: (host, p) => statusData(host, p),
     },
     'item.claim': {
       authority: 'caller',

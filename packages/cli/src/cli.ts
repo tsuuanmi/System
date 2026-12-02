@@ -228,9 +228,12 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
   const workers = program.command('workers')
     .description('registered Workers, and each configured agent account with why it is or is not available; the last line says how many Accounts have room for more parallel Works')
     .option('--repo <path>', 'a project whose Ready Items the room line counts (repeatable)', (path: string, all: string[] = []) => [...all, path])
-    .action((options: { repo?: string[] }) => {
+    .option('--json', 'print the view as JSON: { registered, accounts, room?, busy? }')
+    .action((options: { repo?: string[]; json?: boolean }) => {
       select(async () => {
-        const { registered, accounts, room, busy } = await host.call('workers.list', given({ repository: options.repo?.map((path) => resolve(path)) })) as unknown as WorkersView
+        const view = await host.call('workers.list', given({ repository: options.repo?.map((path) => resolve(path)) })) as unknown as WorkersView
+        if (options.json) { io.out(`${JSON.stringify(view, null, 2)}\n`); return 0 }
+        const { registered, accounts, room, busy } = view
         io.out(`registered: ${registered.join(', ') || 'none'}\n`)
         for (const a of accounts) {
           io.out(`${a.ref.padEnd(22)} ${a.available ? 'available  ' : 'unavailable'} ${a.version ?? ''} ${a.available ? '' : `- ${a.reason}`}${identityOf(a)} (${a.runtime})\n`)
@@ -402,10 +405,13 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--repo <path>', 'a git repository of the project', '.')
     .option('--state <state>', 'only Items that are todo, doing or done')
     .option('--item <id>', 'only this Item')
-    .action((options: { repo: string; state?: string; item?: string }) => {
+    .option('--json', 'print { items, notes, missing? } as JSON (the Host\'s status.items): each Item as data (id, state, blocked, claimedBy, workId, since, line), the notes without their `note:` prefix')
+    .action((options: { repo: string; state?: string; item?: string; json?: boolean }) => {
       select(async () => {
         if (options.state && !['todo', 'doing', 'done'].includes(options.state)) throw new Error('--state is todo, doing or done')
-        for (const line of await host.call('status', given({ repository: resolve(options.repo), state: options.state as 'todo' | 'doing' | 'done' | undefined, item: options.item }))) io.out(`${line}\n`)
+        const params = given({ repository: resolve(options.repo), state: options.state as 'todo' | 'doing' | 'done' | undefined, item: options.item })
+        if (options.json) { io.out(`${JSON.stringify(await host.call('status.items', params), null, 2)}\n`); return 0 }
+        for (const line of await host.call('status', params)) io.out(`${line}\n`)
         return 0
       })
     })
