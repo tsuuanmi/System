@@ -104,6 +104,8 @@ where a pass with byte-identical inputs exists (a retry of a reopened step, a Wo
 
 Checks run in parallel (Item chk-par-1, 2026-11-27): measured, not adopted. Typecheck, lint, unit and smoke write nothing into the worktree and together took 53 s against 121 s in sequence, but the leak sweep keyed by the one `HOME` and the load on a Host that runs checks of two Works at once block it (reasons in [packages/verifiers/README.md](packages/verifiers/README.md)). Checks per Work are unchanged by this Item: median 3.7 min, p90 14.3 min (the before of chk-reuse-1).
 
+Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operator): the top-level `parallel: <n>` of `.system/checks.yaml` runs up to n checks at once, the setup checks keeping their order; each check is named in its environment, so the leak sweep blames the right one (the first blocker of chk-par-1), and the width is the file's, the load staying bounded by `maxConcurrentChecks` and psi-1 (the second). This repository's real pull_request checks on the change that added it (docs, ratchets, secrets, install, build, typecheck, lint, unit, smoke) took 193 s one after another and 119 s with `parallel: 4`, the same nine passing with about the same time each (load about 8). This repository's file sets the key only in a release after the one that knows it (Escaped defect 7).
+
 ## 3. Open work
 
 Items are in [STATUS.md](STATUS.md); this section keeps only the decisions that still bind. Left to the operator (BS):
