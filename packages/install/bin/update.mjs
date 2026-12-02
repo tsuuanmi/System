@@ -35,7 +35,7 @@ import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './ser
  * one after a comment is the same key to the verifiers.
  */
 export async function hasAfterInstall(yamlText) {
-  const { parse } = await import('../../verifiers/node_modules/yaml/dist/index.js')
+  const { parse } = await import('yaml')
   const doc = parse(yamlText)
   return doc !== null && typeof doc === 'object' && !Array.isArray(doc) && Object.hasOwn(doc, 'afterInstall')
 }

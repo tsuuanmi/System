@@ -115,7 +115,7 @@ checks:
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
     run: node --test --test-timeout=2340000 packages/app/smoke/install-guide.test.ts
     timeoutSeconds: 2400
-    paths: [bin, packages/app/bin/**, packages/install/bin/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
+    paths: [bin, packages/app/bin/**, packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb

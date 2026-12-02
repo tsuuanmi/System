@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseEntry } from '../packages/install/bin/service.mjs'
-import { parse, stringify } from '../packages/verifiers/node_modules/yaml/dist/index.js'
+import { parse, stringify } from 'yaml'
 import { PENDING } from '../packages/install/bin/update.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
