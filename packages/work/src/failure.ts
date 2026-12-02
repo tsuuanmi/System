@@ -1,6 +1,6 @@
 /**
  * The failure schema (`failure@1`): what a producer (a Verifier, a Worker's Runtime, the controller, an effect) says of why
- * something failed, as fields. Every consumer (outside.ts, failure-class.ts, summary.ts, the controller's retry and Outside
+ * something failed, as fields. Every consumer (outside.ts, measures.ts, summary.ts, the controller's retry and Outside
  * holds, the schedule's two-failed-Works rule) reads these fields and never the English `reason` beside them. A record written
  * before this schema carries none, and its failure classes as `unknown`; no text is read back from it.
  *
@@ -35,6 +35,3 @@ export const failureSchema = z.object({
   resetsAt: z.string().optional(),
 }).strict()
 export type FailureFields = z.infer<typeof failureSchema>
-
-/** The kinds a Worker start-up or adapter failure tries again on another Account (they are not the change's). */
-export const isAccountRetryableKind = (kind?: FailureKind): boolean => kind === 'toolchain' || kind === 'adapter'

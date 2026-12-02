@@ -3,10 +3,12 @@
  * their timers, the Accounts that limited an attempt, and today's attempt counts (kept as attempts are dispatched).
  * The timers are in memory only (the controller records a `waiting` event for the record): after a restart the quota is read fresh and routing is as usual.
  */
-import { DEFAULT_LIMIT_MS } from './limits.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import type { QuotaReading } from './headroom.ts'
 import type { Capabilities, Route, WorkerPort } from './registry.ts'
+
+/** How long an Account is out when its failure says nothing of its reset (the 5-hour window). */
+const DEFAULT_LIMIT_MS = 5 * 3_600_000
 
 export interface Clock { now(): number; setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
 /** Its timers never keep the process alive by themselves. */
