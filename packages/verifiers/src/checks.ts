@@ -47,7 +47,8 @@ type CheckEvent = (typeof CHECK_EVENTS)[number]
 const SATISFIED_TESTS = 'satisfied-tests-v1'
 /**
  * A check declares `setup: true` (it makes what later checks use, such as node_modules and dist): it runs first and once, and is never reused.
- * Compatibility, REMOVE in the release after the one that ships this (N-1 rule: this repository's `.system/checks.yaml` declares `setup:` in wave 3):
+ * Compatibility for a repository whose `.system/checks.yaml` declares no `setup:` yet (System declares it since wave 3): REMOVE once DNA's
+ * checks.yaml declares `setup:` and `reads:` (DNA Item scripts-1):
  * a file where no check has a `setup` key reads the checks named `install` and `build` as setup, as every release before did.
  */
 const LEGACY_SETUP_NAMES = ['install', 'build']
@@ -328,7 +329,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       return toolchains.get(commit)!
     }
     /**
-     * Compatibility, REMOVE in the release after the one that ships `reads:` (N-1 rule; wave 3 declares it in this repository's checks.yaml): a file where no
+     * Compatibility, REMOVE once DNA's checks.yaml declares `reads:` (DNA Item scripts-1; System declares it since wave 3): a file where no
      * check has a `reads` key finds what a check reads by scanning its `run`, and the files its `run` names, for the text.
      */
     const scansReads = !checks.checks.some((check) => check.reads !== undefined)

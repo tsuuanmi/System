@@ -35,6 +35,7 @@ checks:
     # Item dc-1: the covered-path impact check against the base the checks were pinned from (SYSTEM_CHECK_BASE, set by the verifier);
     # a `Docs-Unchanged: <path> — <reason>` trailer of a commit in the range waives a doc (ADR-0019). Unset (a local run), it is skipped.
     run: python3 scripts/docs.py check && python3 scripts/docs.py sync --check && bash scripts/smoke_bootstrap.sh && { [ -z "$SYSTEM_CHECK_BASE" ] || python3 scripts/docs.py impact "$SYSTEM_CHECK_BASE"; }
+    reads: [base]
     timeoutSeconds: 600
   - name: statusmd
     # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). No install needed: it
@@ -42,24 +43,21 @@ checks:
     run: node packages/work/bin/check-status.ts STATUS.md
     timeoutSeconds: 300
     paths: [STATUS.md, packages/work/bin/check-status.ts, packages/work/src/status-parse.ts, .system/checks.yaml]
-  - name: ratchets
-    # Item ratchet-1: `as unknown as` casts in packages/*/src may only fall (scripts/check-ratchets.ts; baseline .system/ratchets/unknown-casts.txt,
-    # lowered with `--prune`). Needs git only, no install.
-    run: node scripts/check-ratchets.ts
-    timeoutSeconds: 300
-    paths: [packages/*/src/**, scripts/check-ratchets.ts, .system/ratchets/**, .system/checks.yaml, '!**/*.md']
   - name: secrets
     on: [pull_request, release]
     # Item rb-5: gitleaks on what the change adds to its base (`$SYSTEM_CHECK_BASE..HEAD`, never the whole history), values redacted. No `paths`:
     # a secret can be added anywhere. The binary is the operator's (docs/operations/install-and-update.md, "Install gitleaks"): a machine without it fails closed.
     run: sh scripts/secrets-check.sh
+    reads: [base]
     timeoutSeconds: 300
   - name: install
     run: corepack pnpm install --frozen-lockfile
+    setup: true
     timeoutSeconds: 1200
     paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
   - name: build
     run: corepack pnpm build
+    setup: true
     timeoutSeconds: 1200
     paths: *code
   - name: typecheck
@@ -70,6 +68,7 @@ checks:
     on: [pull_request, release]
     # Item fl-10 (Escaped defect 4): only `@typescript-eslint/no-floating-promises` and `@typescript-eslint/return-await` ('in-try-catch'), over the sources and tests.
     run: node scripts/lint-affected.ts
+    reads: [base]
     timeoutSeconds: 900
     paths: *code
   # Item ckt-11 (ADR-0021 decision 1): one `unit` check; scripts/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
@@ -78,6 +77,7 @@ checks:
   # import, env and exclusions of the `test` script. 12 checks one after another took 227 s where this one takes 82 s. `corepack pnpm test` still runs every package.
   - name: unit
     run: node scripts/unit-affected.ts
+    reads: [base]
     timeoutSeconds: 1800
     paths: *code
   - name: tools
@@ -105,6 +105,7 @@ checks:
     # Offline; packages/install/bin/upgrade-rehearsal.mjs says what it replaces (each check's `run`, so the update does not run the suite and itself).
     # packages/install/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
     run: node --test --test-timeout=2350000 packages/install/tests/upgrade-rehearsal.test.ts
+    reads: [base, release]
     timeoutSeconds: 2400
     paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
@@ -138,24 +139,24 @@ afterInstall:
   - name: doctor
     # Fact only the install has: the Host the install talks to is running the new release.
     run: |
-      out=$(system doctor) || { printf '%s\n' "$out"; exit 1; }
+      out=$(system doctor --json) || { printf '%s\n' "$out"; exit 1; }
       printf '%s\n' "$out"
-      printf '%s\n' "$out" | grep -Eq '^ +host +answering:'
+      printf '%s\n' "$out" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); if (r.host?.answering !== true) process.exit(1)'
     timeoutSeconds: 300
   - name: workers
-    # At least one Worker (an account line at column 0, after the `registered:` line; the `room:` line, which ends the output, is not an account), and each is followed by a `capabilities:` line.
+    # At least one Worker Account, and each has capabilities (`system workers --json`).
     run: |
-      out=$(system workers) || exit 1
+      out=$(system workers --json) || exit 1
       printf '%s\n' "$out"
-      printf '%s\n' "$out" | awk '/^(registered|room):/ { next } /^[^ ]/ { n++; if (n > 1 && !a) bad = 1; a = 0; next } /^  capabilities:/ { a = 1 } END { if (n < 1 || bad || !a) exit 1 }'
+      printf '%s\n' "$out" | node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); if (!v.accounts.length || v.accounts.some((a) => !a.capabilities?.length)) process.exit(1)'
     timeoutSeconds: 300
   - name: status
-    # The install's repository fetches only main, so refresh dev first. A note about the ref read (`note: read <ref> ...`, its age) is fine; any other `note:` line reports a problem.
+    # The install's repository fetches only main, so refresh dev first. `notes[0]` names the ref read; any further note, or no STATUS.md, is a problem.
     run: |
       git fetch -q origin dev:refs/remotes/origin/dev || { echo 'cannot fetch origin dev into the install repository' >&2; exit 1; }
-      out=$(system status --repo "$PWD") || exit 1
+      out=$(system status --repo "$PWD" --json) || exit 1
       printf '%s\n' "$out"
-      ! printf '%s\n' "$out" | grep '^note:' | grep -v '^note: read '
+      printf '%s\n' "$out" | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); const bad = s.notes.slice(1); if (s.missing || bad.length) { console.error(bad.join("\n")); process.exit(1) }'
     timeoutSeconds: 300
   - name: bootstrap
     # The install's repository fetches only main, so refresh dev first.

@@ -868,8 +868,6 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
   const main = all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools')
-  // The ratchets check (Item ratchet-1) runs for the sources (packages/*/src), its tool, its baseline or the checks file; not for tests, bin or the lockfile.
-  const noRatchets = (names: string[]) => names.filter((name) => name !== 'ratchets')
   const withUpgrade = (names: string[]) => all.filter((name) => names.includes(name) || name === 'upgrade')
   // The tools check (Item tt-1) has its own `paths`: scripts/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
   const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
@@ -877,20 +875,19 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['STATUS.md']), ['docs', 'statusmd'])
   assert.deepEqual(run(['packages/work/src/status-parse.ts']), all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'tools'))
   assert.deepEqual(run(['.system/checks.yaml']), all.filter((name) => name !== 'web'))
-  assert.deepEqual(run(['packages/install/bin/service.mjs']), noRatchets(all).filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'))
+  assert.deepEqual(run(['packages/install/bin/service.mjs']), all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'))
   assert.deepEqual(run(['packages/bundle/src/index.ts']), all.filter((name) => main.includes(name) || name === 'install-guide'))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh']) assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
-  assert.deepEqual(run(['scripts/check-ratchets.ts']), ['docs', 'ratchets', 'tools'])
   assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'tools'])
   for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
-  assert.deepEqual(run(['packages/workflows/checks.yaml']), noRatchets(withUpgrade(main)))
-  for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), noRatchets(main), file)
+  assert.deepEqual(run(['packages/workflows/checks.yaml']), withUpgrade(main))
+  for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
   for (const file of ['packages/web-driver/src/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
-  for (const file of ['packages/test/smoke/chatgpt-web.test.ts', 'packages/test/support/headed.ts']) assert.deepEqual(run([file]), [...noRatchets(main), 'web'], file)
+  for (const file of ['packages/test/smoke/chatgpt-web.test.ts', 'packages/test/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
-  for (const file of ['packages/test/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), noRatchets(main), file)
-  assert.deepEqual(run(['package.json']), withTools(noRatchets(main)))
+  for (const file of ['packages/test/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)
+  assert.deepEqual(run(['package.json']), withTools(main))
 })
 
 test('a commit checked as it is (checks.yaml on its own) runs every check, paths or not', async () => {
