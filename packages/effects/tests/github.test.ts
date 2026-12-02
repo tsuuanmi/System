@@ -70,6 +70,8 @@ const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT
 function setup(text = 'change\n') {
   const bare = mkdtempSync(join(root, 'remote-'))
   execFileSync('git', ['init', '--bare', '--quiet', bare])
+  // `hooks/` comes from git's template directory, which a check in the Sandbox cannot see when git is installed under the hidden home.
+  mkdirSync(join(bare, 'hooks'), { recursive: true })
   const work = mkdtempSync(join(root, 'work-'))
   const run = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env, encoding: 'utf8' }).trim()
   run('init', '--quiet', '-b', 'main')
