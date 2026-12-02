@@ -296,7 +296,7 @@ sign the account out of System.
 
 ## The web canary
 
-`tools/web-canary` is the reliability gate of the `web` Workers, read from
+`packages/runtime-web/bin/web-canary` is the reliability gate of the `web` Workers, read from
 System's own records: it stores a fixed Research question (a `task@1`, the same
 Artifact ID every time; its answer cites an English Wikipedia page the citation
 verifier can read, so it measures the Website Worker and not a third-party site)
@@ -304,9 +304,9 @@ and runs `workflows/research.yaml` on it once on each registered `web` Account,
 printing one line per Work: Account, Work ID, status, seconds.
 
 ```
-tools/web-canary                              # run it now
-tools/web-canary --task                       # the canary Task's Artifact ID
-tools/web-canary --report [--since <ISO>]     # read the records
+packages/runtime-web/bin/web-canary                              # run it now
+packages/runtime-web/bin/web-canary --task                       # the canary Task's Artifact ID
+packages/runtime-web/bin/web-canary --report [--since <ISO>]     # read the records
 ```
 
 `--report` classifies the finished Works on the canary Task and prints the gate

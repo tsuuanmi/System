@@ -76,6 +76,6 @@ test('the list holds every test file that mentions bwrap', () => {
       else if (/\.test\.ts$/.test(e.name) && path !== self && /bwrap/.test(readFileSync(join(repo, path), 'utf8'))) found.push(path)
     }
   }
-  for (const dir of ['tests', 'tools/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
+  for (const dir of ['tests', 'scripts/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
   assert.deepEqual([...found].sort(), [...LAYER_TEST_FILES].sort(), `${relative(repo, self)} lists the layer test files`)
 })

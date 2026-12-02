@@ -33,13 +33,15 @@ export function bareSpawns(): string[] {
   const js = [
     ...files(join(root, 'packages', 'app', 'bin'), (n) => n === 'system' || n.endsWith('.mjs')),
     ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => d.name).flatMap((p) => files(join(root, 'packages', p, 'src'), (n) => /\.(ts|mjs|js)$/.test(n))),
-    ...files(join(root, 'tools'), (n) => /\.(mjs|ts)$/.test(n)),
+    ...files(join(root, 'scripts'), (n) => /\.(mjs|ts)$/.test(n)),
+    // The scripts that moved into their packages (check-status.ts, upgrade-rehearsal.mjs, service.mjs ...).
+    ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => files(join(root, 'packages', d.name, 'bin'), (n) => /\.(mjs|ts)$/.test(n))),
   ]
   for (const path of js) scan(path, SPAWN_CALL, /^\s*(\/\/|\*|\/\*)/)
-  for (const path of files(join(root, 'tools', 'hooks'), () => true)) scan(path, SHELL_CALL, /^\s*#/)
+  for (const path of files(join(root, 'scripts', 'hooks'), () => true)) scan(path, SHELL_CALL, /^\s*#/)
   return found
 }
 
-test('no spawn in bin/, packages/*/src, tools/ or tools/hooks names node, corepack or pnpm bare', () => {
+test('no spawn in bin/, packages/*/src, packages/*/bin, scripts/ or scripts/hooks names node, corepack or pnpm bare', () => {
   assert.deepEqual(bareSpawns(), [], 'a bare command takes the PATH\'s Node; use nodeBin(...) or process.execPath (corepack beside it)')
 })

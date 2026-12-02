@@ -472,7 +472,7 @@ test('develop.yaml implement reads the files a context pack names first, widens 
 })
 
 for (const file of ['develop.yaml', 'maintain.yaml']) {
-  test(`${file} implement tells the Worker to run the docs checks against its base when the repository has tools/docs.py`, () => {
+  test(`${file} implement tells the Worker to run the docs checks against its base when the repository has scripts/docs.py`, () => {
     const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
     const spec = resolve(parseWorkflow(fixture(file)), caps, fixture)
     const implement = spec.steps.find((s) => s.id === 'implement') as { instructions?: string }
@@ -482,7 +482,7 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
     assert.match(text, /docs\.py sync --check/)
     assert.match(text, /Docs-Unchanged: <path>/)
     assert.doesNotMatch(text, /docs-waivers/)
-    assert.match(text, /has tools\/docs\.py/)
+    assert.match(text, /has scripts\/docs\.py/)
     assert.match(text, /working directory starts from commit/)
   })
 }

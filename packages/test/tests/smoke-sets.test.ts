@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { set, tags } from '../../../tools/test-sets.ts'
+import { set, tags } from '../../../scripts/test-sets.ts'
 
 const SMOKE = 'packages/test/smoke/'
 const scripts: Record<string, string> = JSON.parse(readFileSync('package.json', 'utf8')).scripts
@@ -53,10 +53,10 @@ test('the check script runs smoke, smoke:full, test and test:tools (the GitHub C
   for (const s of ['smoke', 'smoke:full', 'test', 'test:tools']) assert.ok(steps.includes(s), `check runs ${s}`)
 })
 
-test('the scripts take their file sets from tools/test-sets.ts: no hand-written list of test files, no per-test cap, no fixed concurrency', () => {
+test('the scripts take their file sets from scripts/test-sets.ts: no hand-written list of test files, no per-test cap, no fixed concurrency', () => {
   for (const [script, name] of [['test', 'unit'], ['smoke', 'smoke'], ['smoke:full', 'smoke-full'], ['test:web', 'web']] as const) {
     const text = scripts[script] ?? ''
-    assert.ok(text.includes(`$(node tools/test-sets.ts ${name})`), `${script} reads its files from test-sets.ts ${name}`)
+    assert.ok(text.includes(`$(node scripts/test-sets.ts ${name})`), `${script} reads its files from test-sets.ts ${name}`)
     assert.ok(!/\.test\.ts/.test(text), `${script} names no test file`)
     assert.ok(!/--test-(timeout|concurrency)/.test(text), `${script} sets no per-test timeout or concurrency (the check's timeoutSeconds is the backstop)`)
   }

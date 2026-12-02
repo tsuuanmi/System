@@ -1,5 +1,5 @@
 /**
- * Item rb-5: the `secrets` check (tools/secrets-check.sh) runs gitleaks on what the change adds to its base, names the file and the
+ * Item rb-5: the `secrets` check (scripts/secrets-check.sh) runs gitleaks on what the change adds to its base, names the file and the
  * rule, never prints the value, and fails closed when the binary is missing.
  */
 import assert from 'node:assert/strict'
@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { parse } from 'yaml'
 import { checksFileSchema } from '../src/checks.ts'
 
-const script = new URL('../../../tools/secrets-check.sh', import.meta.url).pathname
+const script = new URL('../../../scripts/secrets-check.sh', import.meta.url).pathname
 // Built from two parts so that this file is not itself a finding of the check it tests.
 const FAKE_KEY = 'AKIA' + 'Z3MSJV4WWPLQ7XRT'
 const gitleaks = process.env.GITLEAKS_BIN || [join(userInfo().homedir, '.local/bin/gitleaks'), '/usr/local/bin/gitleaks', '/usr/bin/gitleaks'].find((p) => existsSync(p))
@@ -44,7 +44,7 @@ test('the repository declares a `secrets` check that runs on every change', () =
   const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
   const check = checks.find((c) => c.name === 'secrets')
   assert.ok(check)
-  assert.match(check.run, /tools\/secrets-check\.sh/)
+  assert.match(check.run, /scripts\/secrets-check\.sh/)
   assert.equal(check.paths, undefined)
 })
 

@@ -39,7 +39,7 @@ Row ids are configuration identity: `runtime-cli` and `runtime-web` replaced `ag
 
 [`system-web-canary.service`](system-web-canary.service) and
 [`.timer`](system-web-canary.timer) are templates (`@NODE@`, `@REPO@`, `@PATH@`)
-for a systemd user timer that runs [`tools/web-canary`](../../tools/web-canary)
+for a systemd user timer that runs [`packages/runtime-web/bin/web-canary`](../../packages/runtime-web/bin/web-canary)
 every six hours, with a random delay and a catch-up after downtime. They are not
 part of the profile and `system init` does not install them; the
 [runbook](../../docs/operations/accounts-and-workers.md#the-web-canary) says how.

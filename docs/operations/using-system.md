@@ -115,7 +115,7 @@ from the commit the checkout is at (`HEAD`), not from the integration branch, wh
 name it holds. Where this page and the Host's tool summaries say `dev`, `main`, `m/<name>` and
 `origin`, those are the defaults. The code reads the file in one place
 (`packages/work/src/repository.ts`); the shell and plain `.mjs` parts that run before
-the Host (`tools/hooks/pre-push`, `tools/secrets-check.sh`, `system update`) still
+the Host (`scripts/hooks/pre-push`, `scripts/secrets-check.sh`, `system update`) still
 spell the defaults.
 
 ## Using System from an agent

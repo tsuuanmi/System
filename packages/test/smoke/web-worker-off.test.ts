@@ -51,7 +51,7 @@ test('system workers lists no web account while the row is off; the CLI accounts
   assert.equal(out.status, 0, out.stderr)
   assert.match(out.stdout, /registered: claude-code\/default, codex\/default\n/)
   assert.doesNotMatch(out.stdout, /web\//)
-  assert.match(out.stdout, /claude-code\/default\s+available.*\(claude-code\)\n/, 'the runtime ends each account line: tools/web-canary reads it')
+  assert.match(out.stdout, /claude-code\/default\s+available.*\(claude-code\)\n/, 'the runtime ends each account line: packages/runtime-web/bin/web-canary reads it')
 })
 
 test('system workers shows each account\'s capabilities and the model of each tier (df-23), and no secret', () => {

@@ -1,7 +1,7 @@
 /**
  * `system bootstrap plan --repo <path>` (Item bs-3): everything a human needs to make a repository ready for System, printed.
  * It writes no file and creates no branch or commit: the draft and the commands are text. It reuses `bootstrapCheck` (bs-2)
- * and `tools/bootstrap_docs.py --plan` (bs-1, of the running release) and runs nothing else of the target.
+ * and `scripts/bootstrap_docs.py --plan` (bs-1, of the running release) and runs nothing else of the target.
  */
 import { execFile } from 'node:child_process'
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
@@ -25,7 +25,7 @@ const shell = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.rep
 
 export async function bootstrapPlan(path: string): Promise<BootstrapPlan> {
   const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
-  const files = await promisify(execFile)('python3', [join(ROOT, 'tools', 'bootstrap_docs.py'), '--out', top, '--name', basename(top), '--plan'], { maxBuffer: 1 << 20 })
+  const files = await promisify(execFile)('python3', [join(ROOT, 'scripts', 'bootstrap_docs.py'), '--out', top, '--name', basename(top), '--plan'], { maxBuffer: 1 << 20 })
     .then((r) => r.stdout, (e: Error) => `could not run bootstrap_docs.py --plan: ${e.message}\n`)
   const results = formatBootstrap(await bootstrapCheck(top))
 

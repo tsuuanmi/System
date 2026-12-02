@@ -1,5 +1,5 @@
 /**
- * WW4: tools/web-canary. The canary Task is stored by a deterministic command
+ * WW4: packages/runtime-web/bin/web-canary. The canary Task is stored by a deterministic command
  * (the real Host, no Worker runs). No browser starts and no test reaches the real
  * site, so it runs in `smoke`; the report tests (a fake `system`) are in
  * packages/runtime-web/tests/canary-report.unit.test.ts (web-3a).
@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
 
-const canary = join(repo, 'tools', 'web-canary')
+const canary = join(repo, 'packages', 'runtime-web', 'bin', 'web-canary')
 const cli = systemCli('system-canary')
 const { home } = cli
 const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [canary, ...args], { env: { ...process.env, ...cli.env, ...env }, encoding: 'utf8', timeout: 60_000 })

@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-/** The files `test:web` runs: the `web` set of tools/test-sets.json, as tools/test-sets.ts prints it. */
-const webFiles = (): string[] => execFileSync(process.execPath, ['tools/test-sets.ts', 'web'], { cwd: repo, encoding: 'utf8' }).split(/\s+/).filter(Boolean).sort()
+/** The files `test:web` runs: the `web` set of scripts/test-sets.json, as scripts/test-sets.ts prints it. */
+const webFiles = (): string[] => execFileSync(process.execPath, ['scripts/test-sets.ts', 'web'], { cwd: repo, encoding: 'utf8' }).split(/\s+/).filter(Boolean).sort()
 
 /** Whether the test file starts a browser through the shared helper: it imports it, or imports chatgpt-support.ts, which does. */
 const usesHeadedHelper = (file: string): boolean => /support\/(headed|browser-test)\.ts'/.test(readFileSync(join(repo, file), 'utf8')) || (/from '\.\/chatgpt-support\.ts'/.test(readFileSync(join(repo, file), 'utf8')) && usesHeadedHelper('packages/runtime-web/tests/chatgpt-support.ts'))

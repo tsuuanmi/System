@@ -6,8 +6,8 @@ for it ([test support](../support/README.md) `start()`; the Host reads its
 profile and credentials when it starts, so a test restarts it after changing
 them), and drives the real CLI, which is a thin client of that Host. They need
 no model or GitHub credentials. The unit tests of each package are in
-`packages/*/tests` and run by `corepack pnpm test`; tests of `tools/` that need
-no booted profile are in [`tools/tests/`](../../../tools/tests) and run by
+`packages/*/tests` and run by `corepack pnpm test`; tests of `scripts/` that need
+no booted profile are in [`scripts/tests/`](../../../scripts/tests) and run by
 `corepack pnpm test:tools`. A test belongs here only when it needs the booted
 profile and `bin/system`.
 
@@ -18,7 +18,7 @@ nothing else.
 
 ## Which file runs where
 
-Every `packages/test/smoke/*.test.ts` is in exactly one set: the files tagged in [tools/test-sets.json](../../../tools/test-sets.json) (`smoke`, `web`, `install-guide`) are those sets, and every other file is in `smoke:full` by the glob of [tools/test-sets.ts](../../../tools/test-sets.ts), so a new file needs no list ([smoke-sets.test.ts](../../../tools/tests/smoke-sets.test.ts) checks the sets). Tag it only to move it:
+Every `packages/test/smoke/*.test.ts` is in exactly one set: the files tagged in [scripts/test-sets.json](../../../scripts/test-sets.json) (`smoke`, `web`, `install-guide`) are those sets, and every other file is in `smoke:full` by the glob of [scripts/test-sets.ts](../../../scripts/test-sets.ts), so a new file needs no list ([smoke-sets.test.ts](../../../scripts/tests/smoke-sets.test.ts) checks the sets). Tag it only to move it:
 
 - `corepack pnpm smoke`, the `smoke` check on `pull_request` and `release`: the core set (init, Host start, `work submit`
   through verify to merge, MCP front, authority): `smoke`, `work`, `verify`, `cli-host`, `intent`, `authority`, `mcp-front`, `publish`.

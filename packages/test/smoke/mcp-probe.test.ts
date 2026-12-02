@@ -1,4 +1,4 @@
-/** `tools/mcp-probe.mjs` (Item fl-6): the `mcp` afterInstall check, against fake servers and the real `bin/system mcp`. */
+/** `scripts/mcp-probe.mjs` (Item fl-6): the `mcp` afterInstall check, against fake servers and the real `bin/system mcp`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { entryOf, repo, systemCli } from '../support/cli.ts'
 
 const dir = mkdtempSync('/tmp/mcp-probe-')
 after(() => rmSync(dir, { recursive: true, force: true }))
-const probe = join(repo, 'tools', 'mcp-probe.mjs')
+const probe = join(repo, 'scripts', 'mcp-probe.mjs')
 const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => spawnSync(process.execPath, [probe, ...args], { encoding: 'utf8', timeout: 60_000, env })
 
 /** A fake MCP server: answers initialize, and tools/list with `tools`; `hang` never answers tools/list. */

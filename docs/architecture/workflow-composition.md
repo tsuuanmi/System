@@ -109,8 +109,8 @@ gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 different stances (pragmatist and skeptic) through their step instructions;
 the one-shared-prompt variant and `review-replay.yaml` were removed on 2026-12-01.
 The `implement` instructions of `develop.yaml` and `maintain.yaml` also tell the Worker to run the
-repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
-finishing, only when the repository has `tools/docs.py`, so Workflows stay generic, and to waive a
+repository's cheap docs checks (`scripts/docs.py check`, `sync --check`, `impact <base>`) before
+finishing, only when the repository has `scripts/docs.py`, so Workflows stay generic, and to waive a
 docs finding with a `Docs-Unchanged: <path> — <reason>` git trailer of its commit (ADR-0019), not a
 waivers file.
 Compared with the earlier

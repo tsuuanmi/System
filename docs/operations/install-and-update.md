@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [tools/install.sh, packages/app/bin/system, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
+covers: [scripts/install.sh, packages/app/bin/system, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
 ---
 
 # Install and update
@@ -14,7 +14,7 @@ Part of the [runbook](runbook.md).
 
 **On a new machine**, this page is the whole guide. You need `git`, `corepack`
 and Node >=24.9 (`nvm install 24`; add the `xvfb` package only for the web
-Worker, with `INSTALL_WEB=1`); [tools/install.sh](../../tools/install.sh) checks
+Worker, with `INSTALL_WEB=1`); [scripts/install.sh](../../scripts/install.sh) checks
 each and says what is missing. Clone, then run the script (the `install-guide`
 check runs this block as it is):
 
@@ -23,7 +23,7 @@ git clone git@github.com:tsuuanmi/System.git && cd System
 ```
 
 ```sh install
-tools/install.sh
+scripts/install.sh
 ```
 
 It builds the install below for the commit you cloned and runs `system init`.
@@ -84,7 +84,8 @@ claude mcp add --scope user system -- ~/.local/bin/system mcp
 
 ## Install gitleaks
 
-The `secrets` check of `.system/checks.yaml` ([tools/secrets-check.sh](../../tools/secrets-check.sh), Item rb-5) runs
+The `secrets` check of `.system/checks.yaml`
+([scripts/secrets-check.sh](../../scripts/secrets-check.sh), Item rb-5) runs
 [gitleaks](https://github.com/gitleaks/gitleaks) on what a change adds to its base, with values redacted. The operator
 installs the binary (8.30.1 on 2026-11-17); a machine without it fails the check with "install gitleaks", never
 passes it.

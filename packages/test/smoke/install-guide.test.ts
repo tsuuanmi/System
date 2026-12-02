@@ -61,7 +61,7 @@ test('the runbook page installs System on an empty HOME and runs one Work to suc
 })
 
 test('a broken command on the page fails the check', { timeout: 300_000 }, () => {
-  const { scratch, ran } = runPage((page) => page.replace('```sh install\ntools/install.sh', '```sh install\ntools/no-such-install.sh'))
+  const { scratch, ran } = runPage((page) => page.replace('```sh install\nscripts/install.sh', '```sh install\nscripts/no-such-install.sh'))
   try {
     assert.notEqual(ran.status, 0)
     assert.match(ran.stderr, /no-such-install\.sh/)

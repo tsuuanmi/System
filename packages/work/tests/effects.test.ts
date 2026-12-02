@@ -445,7 +445,7 @@ for (const [rejected, reason] of [
 // fl-8: a refusal for build or cache output has no base tip; it still reopens implement with the reason and the previous change.
 test('a publish build-output refusal reopens implement with the reason, without a base, and succeeds', async () => {
   const w = world()
-  const reason = 'the change adds build or cache output, which is never published; remove tools/__pycache__/docs.cpython-38.pyc from it'
+  const reason = 'the change adds build or cache output, which is never published; remove scripts/__pycache__/docs.cpython-38.pyc from it'
   const c = controller(w, { apply: async (intent, remote): Promise<ScriptedOutcome> => {
     remote.applies++
     if (remote.applies === 1) return { state: 'failed', rejected: 'build-output', reason, detail: {} }

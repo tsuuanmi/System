@@ -208,7 +208,7 @@ attempt failed at a UI stage in 82+ canary runs on `procedures: generic`, operat
 2026-11-08). An account that still sets `procedures`, either value, is `unavailable` with the
 reason "procedures was removed: the generic Procedures are the only path; delete the line".
 The evidence schema stays `chatgpt-web-evidence@1` through WW-rename (and `state.json` stays `chatgpt-web-account@1`: the move below carries it whole), so no record needs a second reader (nothing validates it against a schema, and
-`tools/web-canary` reads older records as they are) but no longer holds `procedures`. What the
+`packages/runtime-web/bin/web-canary` reads older records as they are) but no longer holds `procedures`. What the
 Procedures do:
 - A `send` the page never shows is `unknown`: the attempt fails as "send outcome unknown:
   not resent" and nothing is sent again. A site error keeps "site error: the answer did not
@@ -232,7 +232,7 @@ Procedures do:
   such stage. An Account offers `tier.economy`, `tier.standard` and `tier.frontier` when the
   map binds the control (the `model.open`, `model.close`, `model.power` and `model.power-status`
   entries), and a step that asks a tier (`workflows/research.yaml` asks `tier.standard`) routes
-  to it. `tools/web-canary --report` counts the distinct values per Account.
+  to it. `packages/runtime-web/bin/web-canary --report` counts the distinct values per Account.
 `chatgpt-{a,b,c}.test.ts` run the attempt tests once, on the Procedures.
 
 **Login** (`system workers login web/chatgpt/<name> [--cookies <file> | --remote]`,

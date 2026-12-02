@@ -1,6 +1,6 @@
 /**
  * Reading a `STATUS.md` (Item df-3, cm-4): no imports but `branch-names.ts` (which has none), so a check can run it before anything is installed
- * (`tools/check-status.ts`).
+ * (`packages/work/bin/check-status.ts`).
  */
 import { DEFAULTS, batchPattern } from './branch-names.ts'
 

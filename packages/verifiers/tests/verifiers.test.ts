@@ -871,7 +871,7 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   // The ratchets check (Item ratchet-1) runs for the sources (packages/*/src), its tool, its baseline or the checks file; not for tests, bin or the lockfile.
   const noRatchets = (names: string[]) => names.filter((name) => name !== 'ratchets')
   const withUpgrade = (names: string[]) => all.filter((name) => names.includes(name) || name === 'upgrade')
-  // The tools check (Item tt-1) has its own `paths`: tools/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
+  // The tools check (Item tt-1) has its own `paths`: scripts/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
   const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
   // The STATUS.md check (Item cm-4) runs for STATUS.md, its tool, its parser or the checks file, and needs no install.
   assert.deepEqual(run(['STATUS.md']), ['docs', 'statusmd'])
@@ -879,9 +879,9 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['.system/checks.yaml']), all.filter((name) => name !== 'web'))
   assert.deepEqual(run(['packages/app/bin/system']), noRatchets(all).filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'))
   assert.deepEqual(run(['packages/bundle/src/index.ts']), all.filter((name) => main.includes(name) || name === 'install-guide'))
-  for (const file of ['docs/operations/install-and-update.md', 'tools/install.sh']) assert.deepEqual(run([file]), file === 'tools/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
-  assert.deepEqual(run(['tools/check-ratchets.ts']), ['docs', 'ratchets', 'tools'])
-  assert.deepEqual(run(['tools/tests/docs-impact.test.ts', 'tools/tests/fixtures/review-evalset/README.md']), ['docs', 'tools'])
+  for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh']) assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
+  assert.deepEqual(run(['scripts/check-ratchets.ts']), ['docs', 'ratchets', 'tools'])
+  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'tools'])
   for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/app/src/update.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
   assert.deepEqual(run(['packages/workflows/checks.yaml']), noRatchets(withUpgrade(main)))
   for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), noRatchets(main), file)

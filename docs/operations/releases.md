@@ -133,7 +133,7 @@ A release that touches `packages/verifiers/src`, `packages/effects/src` or `pack
 Operator's own, not delegated ([PLAN.md](../../PLAN.md), "Release delegated"), unless the Operator approved its commit;
 `system work report` lists a caller's release that did (`releaseViolations`).
 The docs CI's `impact` check fails when the release changes a path a doc `covers:` without changing
-that doc ([the tool](../../tools/docs.py), [governance](../governance/documentation.md)). When the doc
+that doc ([the tool](../../scripts/docs.py), [governance](../governance/documentation.md)). When the doc
 is still true, a `Docs-Unchanged: <path> — <reason>` trailer of a commit of the range (or a line
 `docs-unchanged: <path> — <reason>` in the pull request body) waives it. System's `docs` check runs the same
 impact check on every Work, reading the trailers of `<base>..HEAD`, so most are found earlier; nothing is
@@ -150,7 +150,7 @@ release before, which `ls ~/.system/releases` shows next to `current`) switches 
 through the same switch, drain and `afterInstall` check as an update (the pending record, the Host asked until
 it runs it, a failed check or a Host that does not come up switches back to the release it left). It fetches,
 builds and checks nothing: a kept release passed that when it was installed. A release not in `releases/` is
-refused and nothing changes; the release already current is nothing to do. `tools/upgrade-rehearsal.mjs`
+refused and nothing changes; the release already current is nothing to do. `packages/install/bin/upgrade-rehearsal.mjs`
 rehearses a revert to the previous release.
 
 ```
@@ -175,7 +175,7 @@ The queue merges one change at a time; a profile that still sets `mergeBatchSize
 stops the Host at start (the option was removed, ct-4).
 
 A hand push to `dev` can run the fast checks first: in your checkout run
-`git config core.hooksPath tools/hooks` (`tools/hooks/pre-push`; bypass once with `git push --no-verify`).
+`git config core.hooksPath scripts/hooks` (`scripts/hooks/pre-push`; bypass once with `git push --no-verify`).
 System's own publish pushes from attempt worktrees with `core.hooksPath=/dev/null`, so the hook never runs for it.
 The hook acts only on a push to the remote named `origin` whose URL is not a local path or a `file:` URL,
 and it clears every inherited `GIT_*` repository variable before a check runs,

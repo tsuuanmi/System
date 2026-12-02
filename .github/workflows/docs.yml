@@ -17,13 +17,13 @@ jobs:
         with:
           python-version: '3.11'
       - name: Validate documentation
-        run: python3 tools/docs.py check
+        run: python3 scripts/docs.py check
       - name: Verify generated indexes
-        run: python3 tools/docs.py sync --check
+        run: python3 scripts/docs.py sync --check
       - name: Smoke test portable bootstrap
-        run: bash tools/smoke_bootstrap.sh
+        run: bash scripts/smoke_bootstrap.sh
       - name: Check covered-path impact
         if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 tools/docs.py impact "origin/${{ github.base_ref }}"
+        run: python3 scripts/docs.py impact "origin/${{ github.base_ref }}"

@@ -332,7 +332,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
      * check has a `reads` key finds what a check reads by scanning its `run`, and the files its `run` names, for the text.
      */
     const scansReads = !checks.checks.some((check) => check.reads !== undefined)
-    /** Whether a check reads `text`: its `run` names it, or names a file of the commit whose text does (`sh tools/secrets-check.sh`, `node tools/unit-affected.ts`). */
+    /** Whether a check reads `text`: its `run` names it, or names a file of the commit whose text does (`sh scripts/secrets-check.sh`, `node scripts/unit-affected.ts`). */
     const reads = async (check: Checks['checks'][number], commit: string, text: string): Promise<boolean> => {
       if (check.run.includes(text)) return true
       const files = new Map((await listOf(commit)).map(({ file, entry }) => [file, entry]))

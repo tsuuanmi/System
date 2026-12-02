@@ -185,17 +185,19 @@ const run = (file: string, args: string[], cwd: string) =>
     })
   })
 
-/** The exit code of `tools/docs.py trace` for a path or ID no document knows. */
+/** The exit code of `scripts/docs.py trace` for a path or ID no document knows. */
 const DOCS_UNKNOWN = 3
 
 /**
  * Lines naming the docs to keep in step: for each word of the Item's line that is a tracked path
- * at the repository's HEAD, the docs `tools/docs.py trace` lists for it (those whose `covers:` has
- * it). No model. A repository without tools/docs.py adds nothing; a path the tool does not know
+ * at the repository's HEAD, the docs `scripts/docs.py trace` lists for it (those whose `covers:` has
+ * it). No model. A repository without scripts/docs.py (or, until DNA moves, tools/docs.py) adds nothing; a path the tool does not know
  * adds nothing for that path only; a failing tool adds nothing for it and is said on stderr.
  */
 async function docsToKeepInStep(repository: string, itemLine: string): Promise<string[]> {
-  if (!existsSync(join(repository, 'tools', 'docs.py'))) return []
+  // N-1: a repository that has not moved its scripts yet (DNA) still has tools/docs.py. Remove this fallback with the change that moves DNA's tools/ to scripts/.
+  const script = ['scripts', 'tools'].map((dir) => `${dir}/docs.py`).find((file) => existsSync(join(repository, file)))
+  if (!script) return []
   const lines: string[] = []
   try {
     const tracked = new Set((await run('git', ['ls-tree', '-r', '--name-only', 'HEAD'], repository)).split('\n'))
@@ -204,7 +206,7 @@ async function docsToKeepInStep(repository: string, itemLine: string): Promise<s
       paths.map(async (path) => {
         // docs.py exits DOCS_UNKNOWN (3) for a path no document knows: nothing to add for it, and nothing to say.
         const traced = await new Promise<{ code: unknown; stdout: string; stderr: string }>((done) =>
-          execFile('python3', ['tools/docs.py', 'trace', path], { cwd: repository, maxBuffer: 8 << 20 }, (error, stdout, stderr) => done({ code: error ? (error as { code?: unknown }).code ?? 1 : 0, stdout, stderr })))
+          execFile('python3', [script, 'trace', path], { cwd: repository, maxBuffer: 8 << 20 }, (error, stdout, stderr) => done({ code: error ? (error as { code?: unknown }).code ?? 1 : 0, stdout, stderr })))
         if (traced.code === 0) return traced.stdout
         if (traced.code !== DOCS_UNKNOWN) process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${traced.stderr.trim() || `exit ${String(traced.code)}`}\n`)
         return ''

@@ -682,17 +682,17 @@ function commitFiles(run: (...args: string[]) => string, work: string, files: Re
   run('commit', '--quiet', '-m', 'more')
 }
 
-test('fl-8: a change adding tools/__pycache__/x.pyc is refused, names the file, publishes nothing and is not a rejection of the base', async () => {
+test('fl-8: a change adding scripts/__pycache__/x.pyc is refused, names the file, publishes nothing and is not a rejection of the base', async () => {
   fresh()
   const artifacts = store()
   const { work, run, remoteRef } = setup()
-  commitFiles(run, work, { 'tools/__pycache__/docs.cpython-38.pyc': 'x', 'tools/docs.py': 'ok\n' })
+  commitFiles(run, work, { 'scripts/__pycache__/docs.cpython-38.pyc': 'x', 'scripts/docs.py': 'ok\n' })
   const publisher = githubPublisher(artifacts, { token: async () => undefined }, config())
   const outcome: EffectOutcome & { rejected?: string } = await publisher.apply(intent(await subjectOf(artifacts, work)))
   assert.equal(outcome.state, 'failed')
   assert.equal(outcome.rejected, 'build-output')
-  assert.match(outcome.reason, /tools\/__pycache__\/docs\.cpython-38\.pyc/)
-  assert.doesNotMatch(outcome.reason, /tools\/docs\.py/)
+  assert.match(outcome.reason, /scripts\/__pycache__\/docs\.cpython-38\.pyc/)
+  assert.doesNotMatch(outcome.reason, /scripts\/docs\.py/)
   assert.equal(outcome.detail.base, undefined)
   assert.equal(pulls.length, 0)
   assert.throws(() => remoteRef('system/1111-aaaa'))

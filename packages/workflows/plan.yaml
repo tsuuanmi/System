@@ -4,7 +4,7 @@
 # The Task is taken as `$work.input`, like develop.yaml; its context holds the `intent@1` Artifact. There is no verify or accept
 # step: an accept step must require a verify step, and the line grammar is read by packages/work/src/status-parse.ts, which a
 # Host verifier cannot call without a new verifier capability and criteria version (a release-boundary change). The caller checks
-# the lines with `tools/check-status.ts` when the docs Work adds them.
+# the lines with `packages/work/bin/check-status.ts` when the docs Work adds them.
 schema: system.workflow/v1
 id: plan
 version: 1

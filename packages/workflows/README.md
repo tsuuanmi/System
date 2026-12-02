@@ -31,7 +31,7 @@ the working tree a step's output. The old names (`code-write`, `web-search`,
   before it finishes) → `ship` (uses `ship.yaml`: steps `ship.checks` and `ship.publish`, the
   checked commit to `system/<work>`, one draft pull request) → `accept`. `implement`'s `retry` names `ship.checks` and
   `ship.publish` (sc-7: a conflict or a failing check on the merge reopens it on the
-  base's new tip); it sets `rerunUnchanged` (sc-9: a flaky check is re-run on the same change, not failed as "no change"; version 9). Version 10: `implement` also runs the docs checks (`tools/docs.py check`, `sync --check`, `impact <base> --waivers .system/docs-waivers`) against its base when the repository has `tools/docs.py`, so a stale doc is fixed inside the attempt; the instructions changed, the criteria did not, so no criteria version is pinned. Version 11: `satisfied` counts only from an attempt that started from the Task's base and changed nothing; the controller drops it from a reopened attempt (one given a `previous` change) and from one that changed files, and the instructions say so. Satisfied (ro-15; version 4): `implement` may also write the optional
+  base's new tip); it sets `rerunUnchanged` (sc-9: a flaky check is re-run on the same change, not failed as "no change"; version 9). Version 10: `implement` also runs the docs checks (`scripts/docs.py check`, `sync --check`, `impact <base> --waivers .system/docs-waivers`) against its base when the repository has `scripts/docs.py`, so a stale doc is fixed inside the attempt; the instructions changed, the criteria did not, so no criteria version is pinned. Version 11: `satisfied` counts only from an attempt that started from the Task's base and changed nothing; the controller drops it from a reopened attempt (one given a `previous` change) and from one that changed files, and the instructions say so. Satisfied (ro-15; version 4): `implement` may also write the optional
   output `satisfied`, naming existing tests (`<test file> "<test name>"` per line)
   that show the Item already holds at the base; then `satisfied-check` runs exactly
   those tests on the Task's base, `ship` and `accept` are skipped, and a
@@ -70,7 +70,7 @@ A Workflow is submitted by its bare name (`research`, the file `research.yaml` h
 system work submit --workflow research --input <artifactId>
 ```
 
-[`tools/web-canary`](../../tools/web-canary) runs it on a fixed question for the
+[`packages/runtime-web/bin/web-canary`](../../packages/runtime-web/bin/web-canary) runs it on a fixed question for the
 `web` Accounts ([accounts and workers](../../docs/operations/accounts-and-workers.md#the-web-canary)).
 
 Compatibility policy: criteria versions and Artifact kinds are not deleted (old records must replay), except `citations-v1`, removed on 2026-11-16 by the operator, and `classification@1`, removed on 2026-12-01 by the operator with the Classifier (rm-1); a Work pinned to either cannot be retried, and `work replay` reads events only.
