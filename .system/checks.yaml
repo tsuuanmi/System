@@ -30,6 +30,8 @@ parallel: 4
 gates:
   - .system/checks.yaml
   - .github/workflows/**
+  # ADR-0025: the layer table binds every later Work, so a change to it waits for the operator.
+  - scripts/tests/package-layers.test.ts
 checks:
   - name: docs
     # Item dc-1: the covered-path impact check against the base the checks were pinned from (SYSTEM_CHECK_BASE, set by the verifier);
@@ -85,6 +87,12 @@ checks:
     run: corepack pnpm test:tools
     timeoutSeconds: 900
     paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
+  - name: layers
+    # ADR-0025: every package depends only on a lower layer, in its package.json and its imports (TypeScript's preprocessor, no install
+    # needed beyond typescript). Selected by any package's manifest or source, not by Markdown.
+    run: node --test scripts/tests/package-layers.test.ts
+    timeoutSeconds: 300
+    paths: [packages/**, scripts/tests/package-layers.test.ts, .system/checks.yaml, '!**/*.md']
   - name: smoke
     on: [pull_request, release]
     # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (`system` against throwaway DSH homes,

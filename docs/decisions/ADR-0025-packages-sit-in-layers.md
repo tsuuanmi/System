@@ -1,0 +1,61 @@
+---
+id: ADR-0025
+type: decision
+status: accepted
+date: 2026-12-02
+summary: "The packages sit in seven layers and a package depends only on a lower one (the bundle on test is the one same-layer edge); `@system/attempt` holds what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host` and the bundled-Workflow reader in `@system/workflows`; `scripts/tests/package-layers.test.ts`, the `layers` check, enforces the table and is a Gate path."
+related: [ADR-0017, ADR-0022, ADR-0024, ADR-0015]
+---
+
+# Packages sit in layers
+
+Settled by the operator on 2026-12-02 (Intent `9c880c6e72c4`, wave 2), after that day's package, repeated-call and
+dependency-graph reviews.
+
+## Context
+
+The reviews found a hidden cycle: `@system/schedule` and `@system/mcp-server` depended on `@system/cli` for the Host
+client, so the cli loaded them by file path. `@system/runtime-web` and `@system/verifiers` depended on
+`@system/runtime-cli` only for the code that runs one attempt (workspace, spawner, redaction, Node discovery,
+process liveness), and runtime-web carried its own copies of some of it. Tests of low packages imported the source of
+higher ones. Nothing said which edges were allowed, so each new one looked as good as the last.
+
+## Decision
+
+1. **Seven layers.** A package may depend on packages of a lower layer only, in its package.json and in every import of
+   its files, by name or by a relative path into another package:
+
+   | Layer | Packages |
+   |---|---|
+   | 0 | artifacts, git, web-driver, workflows |
+   | 1 | work |
+   | 2 | host, attempt |
+   | 3 | runtime-cli, runtime-web, verifiers, effects, doctor, bootstrap, install |
+   | 4 | host-process, mcp-server, schedule |
+   | 5 | cli |
+   | 6 | bundle, test |
+
+   The one same-layer edge is the bundle on test (ADR-0024 decision 3: the bundle resolves the fake-workers plugin).
+   Tests may use the shared stand-ins of `@system/test` (`packages/test/support`); a test that composes packages above
+   its own belongs to `@system/test`. Code that runs declares in its package.json every package it imports.
+2. **`@system/attempt` (layer 2)** holds what runs one attempt of an external process: `runAttempt`, the Workspace, the
+   spawner, redaction, the Sandbox policy of a Workspace, Node discovery and process liveness (`processAlive`,
+   `parentOf`, `startOf`). runtime-cli, runtime-web and verifiers use it; none of them depends on another.
+3. **Seams moved down.** The Host client is `@system/host/client`; the bundled-Workflow reader is `@system/workflows`;
+   the `system items carry` command line is the cli's, and schedule exports functions only. The cli imports schedule
+   and mcp-server by name.
+4. **Enforced by a check.** [`scripts/tests/package-layers.test.ts`](../../scripts/tests/package-layers.test.ts) holds
+   this table and reads imports with the TypeScript compiler's preprocessor; the `layers` check of
+   `.system/checks.yaml` runs it, and the test file is a Gate path, so a Work that changes the table is held for the
+   operator. A new package fails the check until it has a layer here and there.
+
+## Consequences
+
+- A package can be changed or tested knowing only the layers below it; a cycle cannot come back unnoticed.
+- The table is written twice, here and in the test; the test is the one that binds, and a change to it needs this ADR
+  amended in the same change.
+- `packages/install/bin/*.mjs` run unbuilt and still call git themselves; they are outside "every git call goes
+  through `@system/git`" until they can import a built package.
+- Standards considered: a layered architecture with a strict downward rule (adopted); dependency-cruiser and ESLint's
+  `import/no-cycle` (rejected: a new dependency for a rule a short test states, and no-cycle allows upward edges that
+  are not yet cycles); TypeScript project references alone (they reject cycles, not upward edges).

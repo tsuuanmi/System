@@ -2,6 +2,7 @@
 
 System's source packages, one pnpm workspace member each. Packages are split
 only when lifecycle or configuration demands it (package guidance of the [MVP-0 plan](https://github.com/tsuuanmi/System/blob/709942819e56c57452bf72c2db019c845fca1d74/PLAN.md), historical).
+A package depends only on packages of a lower layer ([ADR-0025](../docs/decisions/ADR-0025-packages-sit-in-layers.md); the `layers` check).
 
 - [bundle](bundle/README.md) — `@system/bundle`, the only bundle of the
   `system` DSH profile: the explicit Cordis tree.
