@@ -60,7 +60,7 @@ function cycles(items: Item[]): string[][] {
 }
 
 /** The IDs of Items that come after themselves, directly or through others (`after` or `released`). */
-function cyclic(items: Item[]): Set<string> {
+export function cyclic(items: Item[]): Set<string> {
   const by = new Map(items.map((i) => [i.id, i]))
   const result = new Set<string>()
   for (const item of items) {
@@ -87,9 +87,11 @@ export function blockedBy(
   item: Item,
   done: (id: string) => boolean,
   isReleased: (id: string) => boolean = done,
+  /** Whether the Item comes after itself; a read of many Items passes one memoized answer (`statusContext`) instead of `cyclic` for each. */
+  isCyclic: (id: string) => boolean = (id) => cyclic(items).has(id),
 ): BlockedReason | undefined {
   if (!item.after?.length && !item.released?.length) return undefined
-  if (cyclic(items).has(item.id)) return 'cycle'
+  if (isCyclic(item.id)) return 'cycle'
   const after = (item.after ?? []).filter((id) => !done(id))
   const released = (item.released ?? []).filter((id) => !isReleased(id))
   if (!after.length && !released.length) return undefined

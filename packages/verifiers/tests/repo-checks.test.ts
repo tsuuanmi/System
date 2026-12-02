@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { checksFileSchema } from '../src/checks.ts'
+import { checksFileSchema } from '@system/work/contract'
 
 const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
 const running = (word: string) => checks.filter((check) => new RegExp(`pnpm (${word})\\b`).test(check.run)).map((check) => check.name)

@@ -3,15 +3,16 @@
  * `system` on PATH; and the checks file that may list them.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { parse } from 'yaml'
 import { memoryArtifacts } from '../../test/support/memory.ts'
 import { processSpawner } from '../../test/support/process.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksFileSchema, checksSchema, parseChecksFile } from '../src/checks.ts'
+import { makeRepo } from '../../test/support/repo.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema } from '../src/checks.ts'
+import { checksFileSchema, parseChecksFile } from '@system/work/contract'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
 
@@ -33,14 +34,7 @@ function installBin(): string {
 }
 
 function repo(checksYaml: string): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  mkdirSync(join(dir, '.system'))
-  writeFileSync(join(dir, '.system', 'checks.yaml'), checksYaml)
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'release')
-  return dir
+  return makeRepo({ tmp: root, files: { '.system/checks.yaml': checksYaml } }).dir
 }
 
 async function release(yaml: string) {

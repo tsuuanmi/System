@@ -4,7 +4,8 @@
  * (pull requests from other branches merged into `main` are not releases).
  */
 import { git } from '@system/git'
-import { branchRef, repositoryConfig } from './repository.ts'
+import { branchRef } from './repository.ts'
+import { repoRef } from './refs.ts'
 
 /**
  * ms-4: who made a release. A release is a caller's, under the delegation of PLAN ("Release delegated", 2026-11-26),
@@ -78,9 +79,9 @@ export async function releasesOf(repository: string): Promise<string[]> {
  */
 export async function releasesBy(repository: string, approved: readonly string[] = []): Promise<ReleasesBy> {
   try {
-    const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
-    const main = await branchRef(repository, releaseBranch, remote)
-    const dev = await branchRef(repository, integrationBranch, remote)
+    const { top, config: { releaseBranch, integrationBranch, remote } } = await repoRef(repository)
+    const main = await branchRef(top, releaseBranch, remote)
+    const dev = await branchRef(top, integrationBranch, remote)
     if (!main || !dev) return { operator: [], caller: [], violations: [] }
     const devCommits = new Set((await git(repository, ['rev-list', '--first-parent', dev])).split('\n').map((l) => l.trim()).filter(Boolean))
     const releases = releaseMerges(await git(repository, ['log', '--merges', '--first-parent', '--format=%cI%x1f%P%x1f%B%x1f%H%x1e', main]), devCommits)

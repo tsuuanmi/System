@@ -4,29 +4,24 @@
  * repository (file://) and the fake GitHub API.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fakeAgent } from '../support/cli.ts'
 import { publishHarness } from '../support/publish.ts'
+import { gitIn, makeRepo } from '../support/repo.ts'
 
 const { system, restart, github, home, show } = publishHarness('system-milestone-merge')
 
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+
 
 test('a milestone branch whose change passes lands on dev; one whose checks fail leaves dev unchanged and names its Items', async () => {
-  const bare = mkdtempSync(join(home, 'remote-'))
-  execFileSync('git', ['init', '--bare', '--quiet', bare])
-  const work = mkdtempSync(join(home, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env, encoding: 'utf8' }).trim()
-  const ref = (branch: string) => execFileSync('git', ['-C', bare, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' }).trim()
-  const tracked = (branch: string) => execFileSync('git', ['-C', bare, 'ls-tree', '-r', '--name-only', branch], { encoding: 'utf8' }).split('\n').filter(Boolean)
-  git('init', '--quiet', '-b', 'dev')
-  mkdirSync(join(work, '.system'))
-  writeFileSync(join(work, '.system', 'checks.yaml'), 'checks:\n  - name: no-bad\n    run: test ! -f BAD.md\n')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
+  const bare = makeRepo({ tmp: home, bare: true, branch: 'dev' }).dir
+  const made = makeRepo({ tmp: home, branch: 'dev', files: { '.system/checks.yaml': 'checks:\n  - name: no-bad\n    run: test ! -f BAD.md\n' } })
+  const work = made.dir
+  const git = made.git
+  const ref = (branch: string) => gitIn(bare, ['rev-parse', '--verify', `refs/heads/${branch}`])
+  const tracked = (branch: string) => gitIn(bare, ['ls-tree', '-r', '--name-only', branch]).split('\n').filter(Boolean)
   git('remote', 'add', 'origin', `file://${bare}`)
   git('push', '--quiet', 'origin', 'dev')
   /** A milestone branch cut from dev with one commit adding `file`, carrying the Items as trailers, pushed to the origin. */

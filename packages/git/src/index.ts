@@ -5,7 +5,7 @@
  * its worktree ownership and landing are not used.
  */
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -19,6 +19,12 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: 'System', GIT_COMMITTER_EMAIL: 'system@localhost',
   GIT_TERMINAL_PROMPT: '0',
 }
+/**
+ * Hardening DSH's own git runners use (dsh-experimental-worktree, dsh-workspace-changes): a read never takes the optional
+ * index lock (it must not race the user's own git), never fetches a missing object lazily from a promisor remote, and never
+ * downloads LFS content.
+ */
+const HARDEN = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_LFS_SKIP_SMUDGE: '1' }
 /**
  * A call waits for progress, not for a wall clock: a network command that moves fewer than `LOW_SPEED_LIMIT` bytes/s for
  * `LOW_SPEED_TIME` s is stopped by git itself (http), and ssh stops one whose peer answers no keep-alive for
@@ -54,11 +60,16 @@ export class GitError extends Error {
   }
 }
 
+/**
+ * The environment is built from nothing but PATH and HOME, so no repository selector of the caller's process (GIT_DIR,
+ * GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG*, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_NAMESPACE,
+ * GIT_CEILING_DIRECTORIES...) reaches git; only an explicit `env` argument may set one.
+ */
 function environment(env: Record<string, string>): Record<string, string> {
   return {
     PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/',
     ...STALL_ENV, ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
-    ...IDENTITY, ...env,
+    ...HARDEN, ...IDENTITY, ...env,
   }
 }
 
@@ -124,6 +135,79 @@ export async function captureTree(repository: string, worktree: string, base: st
     return { repository, commit, tree, parent: base }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+/** The exit status of a failed git call, whatever its message says. */
+const code = (e: unknown) => (e instanceof GitError ? e.exitCode : undefined)
+
+/**
+ * The content of `path` at `rev`, or undefined when that path (or rev) does not exist. Absent is told by git's own status:
+ * `rev-parse --verify --quiet <rev>:<path>` exits 1 for a missing path or rev and 128 for a real failure (not a repository,
+ * unreadable); the blob is then read by its id. A path that is not a file (a directory) is a GitError.
+ */
+export async function readAt(repo: string, rev: string, path: string): Promise<string | undefined> {
+  const oid = await verify(repo, `${rev}:${path}`)
+  return oid === undefined ? undefined : git(repo, ['cat-file', 'blob', oid])
+}
+
+/** `readAt`, blocking: for a synchronous interface. */
+export function readAtSync(repo: string, rev: string, path: string): string | undefined {
+  const oid = verifySync(repo, `${rev}:${path}`)
+  return oid === undefined ? undefined : gitSync(repo, ['cat-file', 'blob', oid])
+}
+
+/** Every file of the tree at `rev` (`ls-tree -r -z --full-tree`, a format git specifies): mode, type (`blob`, or `commit` for a submodule), object id and path. */
+export async function listTree(repo: string, rev: string): Promise<{ path: string; mode: string; type: string; oid: string }[]> {
+  const out = await git(repo, ['ls-tree', '-r', '-z', '--full-tree', rev, '--'], {}, { maxBuffer: 256 * 1024 * 1024 })
+  return out.split('\0').filter(Boolean).map((entry) => {
+    const tab = entry.indexOf('\t')
+    const [mode, type, oid] = entry.slice(0, tab).split(' ')
+    return { path: entry.slice(tab + 1), mode: mode!, type: type!, oid: oid! }
+  })
+}
+
+/** The full object id `rev` names as a commit (or `tree`), or undefined when it names none: `rev-parse --verify --quiet` exits 1 for that, and any other failure is a GitError. */
+export function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit'): Promise<string | undefined> {
+  return verify(repo, `${rev}^{${kind}}`)
+}
+
+async function verify(repo: string, spec: string): Promise<string | undefined> {
+  try {
+    return (await git(repo, ['rev-parse', '--verify', '--quiet', spec])).trim()
+  } catch (e) {
+    if (code(e) === 1) return undefined
+    throw e
+  }
+}
+
+function verifySync(repo: string, spec: string): string | undefined {
+  try {
+    return gitSync(repo, ['rev-parse', '--verify', '--quiet', spec]).trim()
+  } catch (e) {
+    if (code(e) === 1) return undefined
+    throw e
+  }
+}
+
+/** The top directory of the repository or worktree holding `path`, with symlinks resolved. Not inside one is a GitError. */
+export async function toplevel(path: string): Promise<string> {
+  return realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+}
+
+/** `toplevel`, blocking: for a synchronous interface. */
+export function toplevelSync(path: string): string {
+  return realpathSync(gitSync(path, ['rev-parse', '--show-toplevel']).trim())
+}
+
+/** Whether `a` is an ancestor of `b` (or the same commit): `merge-base --is-ancestor` exits 0 for yes and 1 for no; any other status (an unknown rev, not a repository) is a GitError. */
+export async function isAncestor(repo: string, a: string, b: string): Promise<boolean> {
+  try {
+    await git(repo, ['merge-base', '--is-ancestor', a, b])
+    return true
+  } catch (e) {
+    if (code(e) === 1) return false
+    throw e
   }
 }
 

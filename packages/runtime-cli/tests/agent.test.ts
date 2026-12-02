@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import type { Artifacts } from '@system/artifacts/contract'
 import { memoryArtifacts, memoryWorkTable } from '../../test/support/memory.ts'
 import { processSpawner } from '../../test/support/process.ts'
+import { git, gitRaw, makeRepo } from '../../test/support/repo.ts'
 import { CONVERSATION_KIND, Capabilities, VERDICT_KIND, verdictSchema, GIT_TREE_KIND, NOTICE, TASK_KIND, addConversation, conversationSchema, directTask, WorkController, resolvedSpecSchema, gitTreeSchema, parseWorkflow, resolve, snapshot, taskSchema, type GitTreeContent, type ResolvedSpec, type SpecStore, type WorkerRequest } from '@system/work'
 import { CHECK_RUN_KIND, checkRunSchema } from '../../verifiers/src/checks.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
@@ -27,13 +28,7 @@ after(() => rmSync(root, { recursive: true, force: true }))
 
 const memory = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
 function repo(): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  writeFileSync(join(dir, 'README.md'), 'base\n')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
-  return dir
+  return makeRepo({ tmp: root, files: { 'README.md': 'base\n' } }).dir
 }
 
 function account(runtime: 'claude-code' | 'codex', extra: Partial<Account> = {}): Account {
@@ -74,11 +69,11 @@ test('a code change is captured from the working tree as one pinned commit on th
   const base = (await snapshot(repository)).commit
   assert.equal(tree.parent, base)
   assert.notEqual(tree.commit, base)
-  assert.equal(execFileSync('git', ['-C', repository, 'show', `${tree.commit}:NOTE.md`], { encoding: 'utf8' }), 'edited by claude\n')
-  assert.equal(execFileSync('git', ['-C', repository, 'rev-parse', `refs/system/artifacts/${tree.commit}`], { encoding: 'utf8' }).trim(), tree.commit, 'pinned')
-  assert.equal(execFileSync('git', ['-C', repository, 'status', '--porcelain'], { encoding: 'utf8' }), '', 'the operator checkout is untouched')
+  assert.equal(gitRaw(repository, 'show', `${tree.commit}:NOTE.md`), 'edited by claude\n')
+  assert.equal(git(repository, 'rev-parse', `refs/system/artifacts/${tree.commit}`).trim(), tree.commit, 'pinned')
+  assert.equal(git(repository, 'status', '--porcelain'), '', 'the operator checkout is untouched')
   assert.deepEqual(readdirSync(attempts), [], 'the attempt directory and worktree are removed')
-  assert.equal(execFileSync('git', ['-C', repository, 'worktree', 'list'], { encoding: 'utf8' }).trim().split('\n').length, 1)
+  assert.equal(git(repository, 'worktree', 'list').trim().split('\n').length, 1)
   assert.deepEqual(result.usage, { inputTokens: 258, cacheReadTokens: 120, cacheWriteTokens: 35, outputTokens: 25, costUsd: 0.75, source: 'claude-code modelUsage (includes subagents) over 1 result(s) (inputTokens is fresh; total adds cache_creation and cache_read); cost is a client-side API-equivalent estimate' })
   assert.deepEqual(result.executor, { ref: 'claude-code/default', account: 'default', command: fake, version: 'fake', servedModels: ['served-default', 'served-subagent'], scope: { permissionMode: 'acceptEdits', allowedTools: ['Bash', 'WebSearch', 'WebFetch'], disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'], sandbox: false } })
   assert.equal(artifacts.get(result.log!).state, 'stored')
@@ -133,7 +128,7 @@ test('a step without repo.write stores its outputs as bytes, whatever the Task\'
     assert.ok(stored.envelope.blob)
     assert.equal(Buffer.from(await artifacts.readBytes(id)).toString(), expected)
   }
-  assert.equal(execFileSync('git', ['-C', repository, 'status', '--porcelain'], { encoding: 'utf8' }), '')
+  assert.equal(git(repository, 'status', '--porcelain'), '')
   assert.deepEqual(readdirSync(attempts), [])
 })
 
@@ -159,7 +154,7 @@ test('a step without repo.write that changes the checkout does not output the ch
   }
   assert.deepEqual([...records.rows.values()].filter((r) => !before.has(r.envelope.id) && r.envelope.kind === 'git-tree'), [])
   assert.equal(existsSync(join(repository, 'NOTE.md')), false)
-  assert.equal(execFileSync('git', ['-C', repository, 'status', '--porcelain'], { encoding: 'utf8' }), '')
+  assert.equal(git(repository, 'status', '--porcelain'), '')
   assert.deepEqual(readdirSync(attempts), [])
 })
 
@@ -230,7 +225,7 @@ test('the agent sees a throwaway HOME, its own token and nothing else from the h
     const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-3'))
     const result = await worker.run(request({ task: await task(artifacts, 'FAKE:env', repository) }, ['change']))
     const tree = treeOf(artifacts, result.outputs.change!)
-    const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${tree.commit}:ENV.json`], { encoding: 'utf8' })) as { keys: string[]; home: string }
+    const seen = JSON.parse(gitRaw(repository, 'show', `${tree.commit}:ENV.json`)) as { keys: string[]; home: string }
     assert.deepEqual(seen.keys.filter((k) => !['PATH', 'LANG', 'LC_ALL', 'TZ'].includes(k)), ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_SSH_COMMAND', 'HOME', 'TMPDIR'], 'a repo.write attempt also has its background tasks disabled')
     assert.match(seen.home, /attempts-3\/attempt_[0-9a-f]+\/home$/)
   } finally {
@@ -243,15 +238,15 @@ test("the agent's PATH starts with the Node the repository asks for, as a check'
   const { artifacts } = memory()
   const repository = repo()
   writeFileSync(join(repository, 'package.json'), JSON.stringify({ engines: { node: '>=1' } }))
-  execFileSync('git', ['-C', repository, 'add', '.'])
-  execFileSync('git', ['-C', repository, 'commit', '--quiet', '-m', 'engines'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+  git(repository, 'add', '.')
+  git(repository, 'commit', '--quiet', '-m', 'engines')
   const hostPath = process.env.PATH
   process.env.PATH = '/usr/bin:/bin'
   try {
     const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-node'))
     const result = await worker.run(request({ task: await task(artifacts, 'FAKE:env', repository) }, ['change']))
     const tree = treeOf(artifacts, result.outputs.change!)
-    const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${tree.commit}:ENV.json`], { encoding: 'utf8' })) as { path: string }
+    const seen = JSON.parse(gitRaw(repository, 'show', `${tree.commit}:ENV.json`)) as { path: string }
     assert.equal(seen.path.split(':')[0], dirname(process.execPath))
   } finally {
     process.env.PATH = hostPath
@@ -280,7 +275,7 @@ test('cancel stops the agent with SIGTERM and keeps what it left as partial outp
   assert.deepEqual(result.outputs, {})
   assert.equal(result.usage, undefined, 'a stopped attempt reports no usage: what it printed is incomplete')
   const partial = treeOf(artifacts, result.partial!.change!)
-  assert.equal(execFileSync('git', ['-C', repository, 'show', `${partial.commit}:PARTIAL.md`], { encoding: 'utf8' }), 'half done\n')
+  assert.equal(gitRaw(repository, 'show', `${partial.commit}:PARTIAL.md`), 'half done\n')
 })
 
 test('a running Claude Code attempt reports its progress from the stream as it grows', async () => {
@@ -318,8 +313,8 @@ test('a repo.write attempt in a repository with .system/checks.yaml is told to r
   const withChecks = repo()
   mkdirSync(join(withChecks, '.system'))
   writeFileSync(join(withChecks, '.system', 'checks.yaml'), 'checks: []\n')
-  execFileSync('git', ['-C', withChecks, 'add', '.'])
-  execFileSync('git', ['-C', withChecks, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'checks'])
+  git(withChecks, 'add', '.')
+  git(withChecks, 'commit', '--quiet', '-m', 'checks')
   const told = async (repository: string, capabilities: string[], name: string) => {
     const req = { ...request({ task: await task(artifacts, 'do it', repository) }, ['change']), capabilities }
     const ws = await prepare(artifacts, req, join(root, name))
@@ -508,7 +503,7 @@ test('an attempt over its time limit is stopped like a cancel but fails, naming 
   assert.deepEqual(result.outputs, {})
   assert.ok(Date.now() - started < 60_000, 'SIGTERM was ignored, so SIGKILL ended it after the grace')
   const partial = treeOf(artifacts, result.partial!.change!)
-  assert.equal(execFileSync('git', ['-C', repository, 'show', `${partial.commit}:NOTE.md`], { encoding: 'utf8' }), 'edited by claude\n')
+  assert.equal(gitRaw(repository, 'show', `${partial.commit}:NOTE.md`), 'edited by claude\n')
 })
 
 test('an attempt within its time limit is unaffected, and an operator cancel stays a cancel', async () => {
@@ -571,7 +566,7 @@ test('each Codex attempt gets a fresh CODEX_HOME with only auth.json; a refresh 
   const worker = agentWorker(account('codex', { codexHome, token: undefined }), artifacts, processSpawner, join(root, 'attempts-7'))
   const result = await worker.run(request({ task: await task(artifacts, 'FAKE:env FAKE:refresh', repository) }, ['change']))
   assert.equal(result.status, 'succeeded', result.reason)
-  const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${treeOf(artifacts, result.outputs.change!).commit}:ENV.json`], { encoding: 'utf8' })) as { codexHome: string; codexHomeFiles: string[]; keys: string[] }
+  const seen = JSON.parse(gitRaw(repository, 'show', `${treeOf(artifacts, result.outputs.change!).commit}:ENV.json`)) as { codexHome: string; codexHomeFiles: string[]; keys: string[] }
   assert.deepEqual(seen.codexHomeFiles, ['auth.json'])
   assert.notEqual(seen.codexHome, codexHome)
   assert.ok(!seen.keys.includes('CLAUDE_CODE_OAUTH_TOKEN'))
@@ -630,8 +625,8 @@ test('Codex takes over cancelled Claude work from the partial Artifact, in one W
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   const final = treeOf(artifacts, done.state.steps.implement!.outputs.change!)
   assert.equal(final.parent, treeOf(artifacts, partialId).commit, 'the takeover started from the partial commit')
-  assert.equal(execFileSync('git', ['-C', repository, 'show', `${final.commit}:PARTIAL.md`], { encoding: 'utf8' }), 'half done\n')
-  assert.equal(execFileSync('git', ['-C', repository, 'show', `${final.commit}:NOTE.md`], { encoding: 'utf8' }), 'edited by codex\n')
+  assert.equal(gitRaw(repository, 'show', `${final.commit}:PARTIAL.md`), 'half done\n')
+  assert.equal(gitRaw(repository, 'show', `${final.commit}:NOTE.md`), 'edited by codex\n')
   const dispatched = done.events.filter((e) => e.type === 'dispatched')
   assert.deepEqual(dispatched.map((e) => e.type === 'dispatched' && e.selected), ['claude-code/default', 'codex/default'])
   const second = dispatched[1]
@@ -651,7 +646,7 @@ test('a step asking for a tier runs that tier\'s model; no tier runs standard; t
     const r = { ...request({ task: await task(artifacts, 'FAKE:env', repository) }, ['change']), capabilities }
     const result = await worker.run(r)
     assert.equal(result.status, 'succeeded', result.reason)
-    const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${treeOf(artifacts, result.outputs.change!).commit}:ENV.json`], { encoding: 'utf8' })) as { model?: string }
+    const seen = JSON.parse(gitRaw(repository, 'show', `${treeOf(artifacts, result.outputs.change!).commit}:ENV.json`)) as { model?: string }
     return { seen: seen.model, executor: result.executor }
   }
   const frontier = await run(['repo.write', 'tier.frontier'])
@@ -662,7 +657,7 @@ test('a step asking for a tier runs that tier\'s model; no tier runs standard; t
   assert.equal(plain.executor?.tier, undefined)
   const bare = agentWorker(account('codex', { codexHome: join(root, 'codex-account') }), artifacts, processSpawner, join(root, 'attempts-10'))
   const none = await bare.run({ ...request({ task: await task(artifacts, 'FAKE:env', repository) }, ['change']), capabilities: ['repo.write'] })
-  const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${treeOf(artifacts, none.outputs.change!).commit}:ENV.json`], { encoding: 'utf8' })) as { model?: string }
+  const seen = JSON.parse(gitRaw(repository, 'show', `${treeOf(artifacts, none.outputs.change!).commit}:ENV.json`)) as { model?: string }
   assert.equal(seen.model, undefined, 'an account with no models passes no model flag')
 })
 
@@ -752,8 +747,8 @@ for (const withBase of [true, false]) {
     const putTree = async () => (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer: { type: 'system', ref: 'test' } })).id
     const previous = await putTree()
     writeFileSync(join(repository, 'TIP.md'), 'new base tip\n')
-    execFileSync('git', ['-C', repository, 'add', '.'])
-    execFileSync('git', ['-C', repository, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'new tip'])
+    git(repository, 'add', '.')
+    git(repository, 'commit', '--quiet', '-m', 'new tip')
     const base = await putTree()
     const failure = (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from('merge conflict'), mediaType: 'text/plain', classification: 'local-private', producer: { type: 'system', ref: 'test' } })).id
     const req = request({ task: input, previous, ...(withBase ? { base, failure } : {}) }, ['change'])
@@ -761,7 +756,7 @@ for (const withBase of [true, false]) {
     try {
       const commit = treeOf(artifacts, withBase ? base : previous).commit
       assert.equal(ws.base?.commit, commit)
-      assert.equal(execFileSync('git', ['-C', ws.work, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), commit)
+      assert.equal(git(ws.work, 'rev-parse', 'HEAD').trim(), commit)
       const text = prompt(ws, req)
       if (withBase) {
         assert.ok(text.includes(`- base: the working directory starts from commit ${commit}`))
@@ -777,8 +772,8 @@ for (const conflict of [false, true]) {
     const { artifacts } = memory()
     const repository = repo()
     const commitAll = (m: string) => {
-      execFileSync('git', ['-C', repository, 'add', '.'])
-      execFileSync('git', ['-C', repository, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', m])
+      git(repository, 'add', '.')
+      git(repository, 'commit', '--quiet', '-m', m)
     }
     const input = await task(artifacts, 'reapply', repository)
     const put = async () => (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer: { type: 'system', ref: 'test' } })).id
@@ -787,16 +782,16 @@ for (const conflict of [false, true]) {
     writeFileSync(join(repository, 'DOC.md'), 'doc\n')
     commitAll('change')
     const previous = await put()
-    execFileSync('git', ['-C', repository, 'checkout', '--quiet', '--detach', first.commit])
+    git(repository, 'checkout', '--quiet', '--detach', first.commit)
     writeFileSync(join(repository, conflict ? 'README.md' : 'TIP.md'), 'tip\n')
     commitAll('tip')
     const base = await put()
     const req = request({ task: input, previous, base }, ['change'])
     const ws = await prepare(artifacts, req, join(root, `ws-carry-${conflict}`))
     try {
-      const status = execFileSync('git', ['-C', ws.work, 'status', '--porcelain'], { encoding: 'utf8' })
+      const status = gitRaw(ws.work, 'status', '--porcelain')
       const text = prompt(ws, req)
-      assert.equal(execFileSync('git', ['-C', ws.work, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), ws.base!.commit)
+      assert.equal(git(ws.work, 'rev-parse', 'HEAD').trim(), ws.base!.commit)
       if (conflict) {
         assert.equal(status, '')
         assert.equal(readFileSync(join(ws.work, 'README.md'), 'utf8'), 'tip\n')
@@ -926,7 +921,7 @@ async function messageOf(instructions: string, item?: string): Promise<{ message
   const req = request({ task: await task(artifacts, instructions, repository, item) }, ['change'])
   const result = await worker.run(req)
   assert.equal(result.status, 'succeeded', result.reason)
-  const message = execFileSync('git', ['-C', repository, 'log', '-1', '--format=%B', treeOf(artifacts, result.outputs.change!).commit], { encoding: 'utf8' })
+  const message = gitRaw(repository, 'log', '-1', '--format=%B', treeOf(artifacts, result.outputs.change!).commit)
   return { message, attempt: req.attemptId }
 }
 

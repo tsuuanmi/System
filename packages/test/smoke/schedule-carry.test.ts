@@ -4,12 +4,12 @@
  * sends nothing (exit 0).
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fakeAgent, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-schedule-carry', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -38,10 +38,7 @@ const lines = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').t
 
 function repository(name: string, status: string): string {
   const dir = mkdtempSync(join(home, `${name}-`))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], {
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
-    encoding: 'utf8',
-  })
+  const git = (...args: string[]) => gitIn(dir, args)
   git('init', '--quiet', '-b', 'dev')
   writeFileSync(join(dir, 'STATUS.md'), status)
   mkdirSync(join(dir, 'workflows'), { recursive: true })

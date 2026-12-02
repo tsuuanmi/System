@@ -70,7 +70,10 @@ The controller records `effect-intended` before `apply` and
   select the files the change touches, and after its checks pass the Work is
   held, the reason naming the paths and that `system approve <work>` approves
   that commit (a change that already holds the tip is held too, without a
-  check). The approved commit is pushed as it
+  check). When the tip's `.system/checks.yaml` is there but cannot be read
+  for its gates (the format's parser refuses it, or git fails), every file of
+  the change is held the same way (fail closed); no file at all is no gates.
+  The approved commit is pushed as it
   is (`approvedMerge`) while the base is still its parent, and an Approval
   given for another commit counts for nothing. A gate-path Approval is of the
   change's own commit (Item gate-3): when the base moved, the change is merged

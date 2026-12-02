@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { parseChecksFile } from '@system/verifiers/checks'
+import { parseChecksFile } from '@system/work/contract'
 import { bootstrapPlan } from '../src/bootstrap-plan.ts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
 
 function repository(workflows: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'bootstrap-plan-'))
-  roots.push(dir)
-  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'])
-  mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
-  for (const [name, text] of Object.entries(workflows)) writeFileSync(join(dir, '.github', 'workflows', name), text)
-  return dir
+  const made = makeRepo()
+  roots.push(made.root)
+  for (const [name, text] of Object.entries(workflows)) made.write(`.github/workflows/${name}`, text)
+  if (Object.keys(workflows).length === 0) mkdirSync(join(made.dir, '.github', 'workflows'), { recursive: true })
+  return made.dir
 }
 
 const PLAIN = `name: CI
@@ -156,7 +154,7 @@ test('only uses: steps give an empty draft and a note', async () => {
 
 test('the plan prints the sections and the commands in order, and writes nothing', async () => {
   const dir = repository({ 'ci.yml': PLAIN })
-  const before = readdirSync(dir, { recursive: true }).join() + execFileSync('git', ['-C', dir, 'for-each-ref'], { encoding: 'utf8' })
+  const before = readdirSync(dir, { recursive: true }).join() + git(dir, 'for-each-ref')
   const { text } = await bootstrapPlan(dir)
   const at = ['== files ==', '== checks ==', '== draft .system/checks.yaml ==', '== commands ==']
     .map((h) => { const i = text.indexOf(h); assert.ok(i >= 0, h); return i })
@@ -167,5 +165,5 @@ test('the plan prints the sections and the commands in order, and writes nothing
   assert.ok(order.every((i) => i >= 0), commands)
   assert.deepEqual(order, [...order].sort((a, b) => a - b))
   assert.match(text, /create .*docs\/governance\/documentation\.md/)
-  assert.equal(readdirSync(dir, { recursive: true }).join() + execFileSync('git', ['-C', dir, 'for-each-ref'], { encoding: 'utf8' }), before)
+  assert.equal(readdirSync(dir, { recursive: true }).join() + git(dir, 'for-each-ref'), before)
 })

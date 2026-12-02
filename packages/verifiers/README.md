@@ -100,7 +100,7 @@ checks:
   `merge_group`), else the criteria's (`repo-checks-release-v1` is `release`, every
   other criteria `pull_request`, so a Work's checks step is `pull_request`).
   `system update` submits the release check with `repo-checks-release-v1` when the
-  running release's `checks.ts` knows that name, and `checks.yaml` (`pull_request`)
+  running release's `checks-file.ts` (`@system/work`) knows that name, and `checks.yaml` (`pull_request`)
   otherwise, so an older Host is never sent a name it refuses. `on:` combines with `paths` (both must select the
   check), a check that failed earlier in the Work runs again, and `install` and `build`
   still run when a later check chosen needs them. A run where no check is chosen is
@@ -201,6 +201,9 @@ checks:
 - **Limit:** this checks the web **as it is at verification time**. It never
   proves what the Worker read; that needs the System `fetch` tool (MVP-1).
   Claims are not checked against quotes.
+
+The `.system/checks.yaml` format (schema, keys, parser, criteria names) is `@system/work`'s [checks-file.ts](../work/src/checks-file.ts); the verifier imports it.
+`checks.ts` is the verifier; its parts: `check-plan.ts` (`planChecks`: which checks run; `decide`: the base and one-re-run decision, the two re-runs injected; both pure), `check-reuse.ts` (`reuseIndex`: reuse keys, one index of earlier passes per verify), `check-run.ts` (`runCheck`: one check run, leftovers sweep), `satisfied-tests.ts` (`satisfied-tests-v1`).
 
 Sources: [src/checks.ts](src/checks.ts), [src/citations.ts](src/citations.ts),
 [src/index.ts](src/index.ts); tests: [tests](tests/README.md).

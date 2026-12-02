@@ -5,14 +5,14 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
-import { realpathSync } from 'node:fs'
 import { WorkError } from './errors.ts'
-import { git } from '@system/git'
+import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, itemOf, mergeCommitOf, whoHas, type ItemRef } from './status.ts'
+import { releaseMap } from './release-map.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote, whoHas, type ItemRef } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -22,7 +22,7 @@ export interface ClaimTable {
   keys(): IterableIterator<string>
 }
 
-interface StatusFile extends ParsedStatus {
+export interface StatusFile extends ParsedStatus {
   /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
   missing?: true
   /** The repository's top level, as a Work's Task records it. */
@@ -63,7 +63,7 @@ interface ReadStatusOptions {
  * ref it has is read and the note says the fetch failed and how old the ref is.
  */
 export async function readStatus(path: string, options: ReadStatusOptions = {}): Promise<StatusFile> {
-  const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const top = await toplevel(path)
   const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
   const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
@@ -73,16 +73,13 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
     const result = await fetchOrigin(top, integrationBranch)
     if (result.state === 'fetched') { lastFetch.set(top, Date.now()); fetched = 'fetched just now' } else if (result.state === 'failed') failed = result.error
   }
-  const remote = await git(top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${integrationBranch}^{commit}`]).then(() => true, () => false)
+  const remote = (await resolve(top, `refs/remotes/${origin}/${integrationBranch}`)) !== undefined
   const ref = remote ? `${origin}/${integrationBranch}` : integrationBranch
   const { repository, commit } = await snapshot(top, remote ? `refs/remotes/${ref}` : integrationBranch)
   const age = remote && !fetched ? await refAge(repository, ref) : undefined
   const how = fetched ?? (failed ? `fetch failed (${failed}), not fetched: ${age ?? 'age unknown'}` : `not fetched: ${age ?? 'age unknown'}`)
   const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : `, no ${origin}/${integrationBranch} here`}`
-  let text: string | undefined
-  try {
-    text = await git(repository, ['show', `${commit}:STATUS.md`])
-  } catch { /* none at that commit */ }
+  const text = await readAt(repository, commit, 'STATUS.md')
   const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text, { batchPrefix })
   return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
 }
@@ -139,27 +136,10 @@ export class ItemGate {
     this.read = options.readStatus ?? readStatus
   }
 
-  private async releaseMap(status: StatusFile, item?: string): Promise<((mergeCommit: string) => boolean | undefined) | undefined> {
-    if (!this.options.releaseHolds) return undefined
-    const target = item ? status.items.find((i) => i.id === item) : undefined
-    const needed = target?.released ?? []
-    if (!needed.length) return undefined
-    const wanted = new Set(needed)
-    const commits = new Set(
-      this.options.records()
-        .filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) })
-        .flatMap((r) => mergeCommitOf(r) ?? []),
-    )
-    if (!commits.size) return undefined
-    const held = new Map<string, boolean | undefined>()
-    for (const commit of commits) held.set(commit, await this.options.releaseHolds(status.repository, commit).catch(() => undefined))
-    return (commit) => held.get(commit)
-  }
-
   private async reading(repository: string, item?: string): Promise<Reading> {
     try {
       const status = await this.read(repository)
-      const released = await this.releaseMap(status, item)
+      const released = await releaseMap(status, this.options.records(), this.options.releaseHolds, { of: item ? [item] : [] })
       return { repository, status, released }
     } catch (error) { return { repository, error } }
   }

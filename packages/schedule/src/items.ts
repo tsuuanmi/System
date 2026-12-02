@@ -9,13 +9,12 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
-import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { git } from '@system/git'
+import { git, listTree } from '@system/git'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { countedFailedWorks, failedForTheChange } from '@system/work/contract'
+import { countedFailedWorks, isChangeFailure } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
-import { parseWorkflow } from '@system/work/contract'
+import { dshHomeFromEnv, parseWorkflow } from '@system/work/contract'
 import type { WorkersView } from '@system/cli'
 import { errorLine, explain } from '@system/cli/io'
 import { bundledWorkflowPath, readWorkflowFile, type HostClient, type Result } from '@system/cli/remote'
@@ -158,14 +157,6 @@ export async function acquirePassLock(home: string, repositories: string[]): Pro
   return { release }
 }
 
-const run = (file: string, args: string[], cwd: string) =>
-  new Promise<string>((done, refuse) => {
-    execFile(file, args, { cwd, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
-      if (error) refuse(new Error(stderr.trim() || error.message))
-      else done(stdout)
-    })
-  })
-
 /** The exit code of `scripts/docs.py trace` for a path or ID no document knows. */
 const DOCS_UNKNOWN = 3
 
@@ -181,7 +172,7 @@ async function docsToKeepInStep(repository: string, itemLine: string): Promise<s
   if (!script) return []
   const lines: string[] = []
   try {
-    const tracked = new Set((await run('git', ['ls-tree', '-r', '--name-only', 'HEAD'], repository)).split('\n'))
+    const tracked = new Set((await listTree(repository, 'HEAD')).map((entry) => entry.path))
     const paths = [...new Set(itemLine.split(/\s+/).map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, '')).filter((word) => tracked.has(word)))]
     const outputs = await Promise.all(
       paths.map(async (path) => {
@@ -270,7 +261,7 @@ async function runAndMaybeRetry(
     }
     outcome = followed.state.status
     if (followed.state.status !== 'failed') break
-    if (!failedForTheChange(followed)) break
+    if (!isChangeFailure(followed)) break
     failedCount += 1
     if (failedCount >= 2) break
     priorVerdict = verdictOf(followed)
@@ -339,8 +330,9 @@ interface ParsedStatusItem {
   claimedBy?: string
 }
 
+/** The files the index tracks (`ls-files`, not HEAD's tree: a staged add or remove counts). A git failure throws. */
 const trackedFiles = (repository: string): Promise<Set<string>> =>
-  git(repository, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 }).then((out) => new Set(out.split('\0').filter(Boolean)), () => new Set<string>())
+  git(repository, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 }).then((out) => new Set(out.split('\0').filter(Boolean)))
 
 /** The words of an Item's line that are tracked paths of the repository (pass-8: two Items naming one path do not run at once). */
 function namedPaths(line: string, tracked: Set<string>): Set<string> {
@@ -528,7 +520,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     repos.push(resolved)
   }
 
-  const home = options.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const home = options.home ?? dshHomeFromEnv()
   const nowMs = () => (options.now ?? (() => new Date()))().getTime()
   const lock = await acquirePassLock(home, repos)
   if ('busy' in lock) {
@@ -564,6 +556,8 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
         }
       }
     }
+    /** The records `showWork` has read, with how many events each held, across iterations. */
+    const shown = new Map<string, { events: number; record: WorkRecord }>()
     const settled = new Set<string>()
     const inFlight = new Map<string, Promise<{ key: string; result: ItemCarryResult }>>()
     const results: ItemCarryResult[] = []
@@ -642,13 +636,20 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
 
           if (candidates.length > 0) {
             const allWorks = await host.call('work.list', {})
-            const shown = new Map<string, WorkRecord>()
+            // `events` is absent from a Host of the release before 2026-12-02 (remove this fallback with the next release): its Works are shown again.
+            const listed = new Map(allWorks.map((w) => [w.id, (w as { events?: number }).events]))
+            const fetched = new Set<string>() // shown in this iteration already
+            /**
+             * A record is shown once across the Pass's iterations while its log holds as many events as `work.list` now reports:
+             * the log only grows, so the same count is the same record. A Work retried, held or still running has more events and is shown again.
+             */
             const showWork = async (workId: string): Promise<WorkRecord> => {
-              let record = shown.get(workId)
-              if (!record) {
-                record = await host.call('work.show', { workId })
-                shown.set(workId, record)
-              }
+              const known = shown.get(workId)
+              const events = listed.get(workId)
+              if (known && (fetched.has(workId) || (events !== undefined && known.events === events))) return known.record
+              const record = await host.call('work.show', { workId })
+              shown.set(workId, { events: record.events.length, record })
+              fetched.add(workId)
               return record
             }
             const recordsFor = async (item: ParsedStatusItem): Promise<WorkRecord[]> => {
@@ -873,7 +874,7 @@ async function carryCheck(host: HostClient, repoPaths: string[], options: { now?
       if (a.available && ends - now.getTime() < SIGN_IN_WARNING_MS) findings.push(`${a.ref}: sign-in ends ${a.credentialExpiresAt}`)
     }
   } catch (error) {
-    const explained = explain(error, options.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh'))
+    const explained = explain(error, options.home ?? dshHomeFromEnv())
     findings.push(explained instanceof Error ? singleLine(explained.message) : String(explained))
   }
   if (findings.length === 0) return 0
@@ -890,7 +891,7 @@ async function carryCheck(host: HostClient, repoPaths: string[], options: { now?
  * notifier line with the cause, and exit 1.
  */
 export async function carrySchedule(host: HostClient, file: string, options: CarryScheduleOptions, io: ItemsIo): Promise<number> {
-  const home = options.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const home = options.home ?? dshHomeFromEnv()
   const now = options.now ?? (() => new Date())
   try {
     const schedule = readSchedule(file)

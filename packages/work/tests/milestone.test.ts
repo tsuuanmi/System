@@ -1,34 +1,21 @@
 /** ckt-8: the Task of the integration Work (`WorkService.milestoneTask`): base `origin/dev`, the Items merged into `m/<name>` since it was cut named in its instructions. Temporary repositories with a bare origin. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { WorkService } from '../src/index.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
 
 const caller = { type: 'human', operatorId: 'tan' } as const
-const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' }).toString().trim()
 
 /** A bare origin with `dev`, a clone `local` of it, and a clone `other` that pushes the milestone branch. */
 function setup() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'system-milestone-')))
-  const origin = join(root, 'origin.git')
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'dev', origin])
-  const seed = join(root, 'seed')
-  execFileSync('git', ['init', '-q', '-b', 'dev', seed])
-  writeFileSync(join(seed, 'a.txt'), 'a\n')
-  git(seed, 'add', '.')
-  git(seed, 'commit', '-qm', 'base')
-  git(seed, 'remote', 'add', 'origin', origin)
-  git(seed, 'push', '-q', 'origin', 'dev')
-  const local = join(root, 'local')
-  const other = join(root, 'other')
-  execFileSync('git', ['clone', '-q', '-b', 'dev', origin, local])
-  execFileSync('git', ['clone', '-q', '-b', 'dev', origin, other])
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'a.txt': 'a\n' } })
+  const local = seed.clone('local').dir
+  const other = seed.clone('other').dir
   /** A commit on `branch` of the origin, its message ending with the trailers `Item: <id>` for each of `items`. */
   const land = (branch: string, file: string, items: string[]) => {
     if (git(other, 'branch', '--list', branch) === '') git(other, 'checkout', '-q', '-b', branch, 'origin/dev')
@@ -39,7 +26,7 @@ function setup() {
     git(other, 'push', '-q', 'origin', branch)
     return git(other, 'rev-parse', 'HEAD')
   }
-  return { root, origin, local, land, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  return { root: seed.root, origin: seed.origin!, local, land, cleanup: seed.cleanup }
 }
 
 function service() {

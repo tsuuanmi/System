@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { rmSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'

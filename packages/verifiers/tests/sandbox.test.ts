@@ -3,7 +3,6 @@
  * writable, the passwd home and `$DSH_HOME/system` are hidden, the network is kept. Real bubblewrap, a real git repository, a real process.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -13,6 +12,7 @@ import { memoryArtifacts } from '../../test/support/memory.ts'
 import { localSandbox } from '../../test/support/local-sandbox.ts'
 import { layerSkip } from '../../test/support/layer-gate.ts'
 import { processSpawner } from '../../test/support/process.ts'
+import { makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
@@ -39,14 +39,7 @@ after(() => {
 const store = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CHECKS_KIND, content: checksSchema }, { ...CHECK_RUN_KIND, content: checkRunSchema }).artifacts
 
 function repo(yaml: string): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  mkdirSync(join(dir, '.system'))
-  writeFileSync(join(dir, '.system', 'checks.yaml'), yaml)
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
-  return dir
+  return makeRepo({ tmp: root, files: { '.system/checks.yaml': yaml } }).dir
 }
 
 async function taskOn(artifacts: ReturnType<typeof store>, repository: string) {
@@ -60,11 +53,11 @@ const READ = () => `checks:\n  - name: reads-state\n    run: cat ${join(state, '
 test('a required check that reads the Host state fails in the Sandbox, and passes without it', { skip }, async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo(READ()))
-  const open = requiredChecks(artifacts, processSpawner)
+  const open = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await open.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const request = { workId: 'w', attemptId: `${RUN}-open`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria }
   assert.equal((await open.verify(request)).verdict, 'pass', 'the file is readable outside the Sandbox')
-  const confined = requiredChecks(artifacts, processSpawner, Date.now, {}, undefined, () => localSandbox())
+  const confined = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox() })
   const result = await confined.verify({ ...request, attemptId: `${RUN}-confined` })
   assert.equal(result.verdict, 'fail', result.reason)
   assert.match(result.reason, /reads-state/)
@@ -75,7 +68,7 @@ test('a required check that reads the Host state fails in the Sandbox, and passe
 test('a required check still writes its worktree and scratch home inside the Sandbox', { skip }, async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: writes\n    run: echo x > made.txt && echo y > "$HOME/made.txt" && git status --short\n'))
-  const verifier = requiredChecks(artifacts, processSpawner, Date.now, {}, undefined, () => localSandbox())
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox() })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-w`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
   assert.equal(result.verdict, 'pass', result.reason)
@@ -84,11 +77,11 @@ test('a required check still writes its worktree and scratch home inside the San
 test('a Sandbox that is not mounted, or enforces less than full, is an error of cause load: the check never runs unconfined', async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
-  const criteria = await requiredChecks(artifacts, processSpawner).criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const criteria = await requiredChecks({ artifacts, spawner: processSpawner }).criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const request = { workId: 'w', attemptId: `${RUN}-load`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria }
-  const none = await requiredChecks(artifacts, processSpawner, Date.now, {}, undefined, () => undefined).verify(request)
+  const none = await requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => undefined }).verify(request)
   assert.deepEqual([none.verdict, none.cause], ['error', 'load'])
-  const partial = await requiredChecks(artifacts, processSpawner, Date.now, {}, undefined, () => ({ confine: async (argv) => ({ argv: [...argv], enforcement: 'partial' }) })).verify(request)
+  const partial = await requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => ({ confine: async (argv) => ({ argv: [...argv], enforcement: 'partial' }) }) }).verify(request)
   assert.deepEqual([partial.verdict, partial.cause], ['error', 'load'])
   assert.match(partial.reason, /partial/)
 })

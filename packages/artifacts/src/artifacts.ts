@@ -19,6 +19,7 @@ import {
   type Subject,
 } from './envelope.ts'
 import type { ZodType } from 'zod'
+import { describeIssues } from './issues.ts'
 
 /** The subset of a DSH `KvTable` the store uses. */
 export interface RecordTable {
@@ -131,6 +132,28 @@ export class Artifacts {
     const record = this.records.get(id)
     // Copies: a caller can never change the stored record through what it reads.
     return record ? { state: 'stored', ...structuredClone(record) } : { state: 'missing' }
+  }
+
+  /**
+   * The inline content of the Artifact `id`, parsed with the schema registered for its kind and schema version, when it is stored and of `kind`;
+   * `undefined` when it is missing, of another kind, or holds bytes. A kind that is not registered, or content that no longer fits its schema, throws.
+   */
+  content<T = unknown>(id: string, kind: string): T | undefined {
+    const read = this.get(id)
+    if (read.state === 'missing' || read.envelope.kind !== kind || read.envelope.blob) return undefined
+    const { schemaVersion } = read.envelope
+    const spec = this.kinds.get(`${kind}@${schemaVersion}`)
+    if (!spec || !('content' in spec)) throw new ArtifactError('unknown-kind', `unknown kind ${kind}@${schemaVersion}`)
+    const parsed = spec.content.safeParse(read.envelope.content)
+    if (!parsed.success) throw new ArtifactError('invalid-content', `content of ${id} (${kind}@${schemaVersion}) is invalid: ${describeIssues(parsed.error)}`)
+    return parsed.data as T
+  }
+
+  /** `content`, but an Artifact that is missing or not a `kind` throws one error. */
+  requireContent<T = unknown>(id: string, kind: string): T {
+    const content = this.content<T>(id, kind)
+    if (content === undefined) throw new ArtifactError('unknown-input', `${id} is not a stored ${kind} Artifact with inline content`)
+    return content
   }
 
   /** The IDs of the stored Artifacts of `kind` whose hex digest starts with `prefix`, found by reading every record. */

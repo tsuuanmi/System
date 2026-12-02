@@ -67,16 +67,17 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   for (const name of names) {
     const envelope = envelopeOf(artifacts, request.inputs[name]!)
     if (envelope.kind === GIT_TREE_KIND.kind) {
+      const tree = artifacts.requireContent<GitTreeContent>(envelope.id, GIT_TREE_KIND.kind)
       const start = !ws.base
-      if (start) ws.base = envelope.content as GitTreeContent
-      const commit = (envelope.content as GitTreeContent).commit
-      if (!start && name === 'previous' && ws.base!.repository === (envelope.content as GitTreeContent).repository) carried = { name, commit }
+      if (start) ws.base = tree
+      const commit = tree.commit
+      if (!start && name === 'previous' && ws.base!.repository === tree.repository) carried = { name, commit }
       ws.listed.push({ name, where: start ? `the working directory starts from commit ${commit}` : `commit ${commit} of the repository of the working directory (git show or cherry-pick it); not the starting point` })
     } else if (envelope.kind === TASK_KIND.kind) {
-      const task = envelope.content as Task
+      const task = artifacts.requireContent<Task>(envelope.id, TASK_KIND.kind)
       ws.instructions = task.instructions
       ws.item = task.item
-      if (task.base && !ws.base) ws.base = envelopeOf(artifacts, task.base).content as GitTreeContent
+      if (task.base && !ws.base) ws.base = artifacts.requireContent<GitTreeContent>(task.base, GIT_TREE_KIND.kind)
       ws.listed.push({ name, where: 'the instructions above' })
       for (const [i, id] of (task.context ?? []).entries()) await writeContext(artifacts, ws, `context-${i + 1}`, envelopeOf(artifacts, id))
     } else if (envelope.blob) {
@@ -88,7 +89,7 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
       const path = join(ws.inputs, `${name}.json`)
       writeFileSync(path, JSON.stringify(envelope.content, null, 2), { mode: 0o400 })
       ws.listed.push({ name, where: path })
-      if (name === 'failure' && envelope.kind === 'verdict') writeFailingChecks(artifacts, ws, envelope.content as { evidence?: string[] })
+      if (name === 'failure' && envelope.kind === 'verdict') writeFailingChecks(artifacts, ws, artifacts.requireContent<{ evidence?: string[] }>(envelope.id, 'verdict'))
     }
   }
   if (ws.base) {
@@ -111,9 +112,8 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
 function writeFailingChecks(artifacts: Artifacts, ws: Workspace, verdict: { evidence?: string[] }): void {
   let n = 0
   for (const id of verdict.evidence ?? []) {
-    const read = artifacts.get(id)
-    if (read.state !== 'stored' || read.envelope.kind !== 'check-run') continue
-    const run = read.envelope.content as { name: string; run: string; commit: string; exitCode: number | null; signal: string | null; timedOut: boolean; leftovers?: string[]; stdoutTail: string; stderrTail: string }
+    const run = artifacts.content<{ name: string; run: string; commit: string; exitCode: number | null; signal: string | null; timedOut: boolean; leftovers?: string[]; stdoutTail: string; stderrTail: string }>(id, 'check-run')
+    if (!run) continue
     if (run.exitCode === 0 && !run.timedOut && !run.leftovers?.length) continue
     const file = `failure-${++n}-${run.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60)}.txt`
     const text = [
@@ -154,7 +154,7 @@ async function writeContext(artifacts: Artifacts, ws: Workspace, name: string, e
   }
   const kind = `${envelope.kind}@${envelope.schemaVersion}`
   if (envelope.kind === CONVERSATION_KIND.kind) {
-    const conversation = envelope.content as Conversation
+    const conversation = artifacts.requireContent<Conversation>(envelope.id, CONVERSATION_KIND.kind)
     ws.context.push({ name: `${name}-manifest`, where: write(`${name}-manifest.json`, JSON.stringify(conversation, null, 2)), artifact: envelope.id, kind })
     for (const [i, part] of conversation.parts.entries()) {
       const label = part.role === 'attachment' ? `${name}-attachment-${i + 1}` : `${name}-${part.role}`

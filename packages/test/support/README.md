@@ -20,5 +20,11 @@ Rules:
 - A missing Chrome or Xvfb, or a Chrome that does not start, **fails** the file
   that imports [headed.ts](headed.ts) instead of skipping its tests: the checks
   once passed on a host where those tests fail. `SYSTEM_SKIP_HEADED=1` skips them.
+- [repo.ts](repo.ts) is the one git-repository builder: `makeRepo` (a work tree, optionally with a bare origin and clones) and
+  `git(dir, ...args)` / `gitRaw` / `gitIn` for a directory made another way. A test never hand-rolls `execFileSync('git', ...)` with
+  its own `-c user.*` or environment: identity, `commit.gpgsign=false` and the default branch live there, and the developer's global
+  and system git config is ignored (`GIT_CONFIG_GLOBAL=/dev/null`), so a user whose config signs commits gets the same results as
+  CI. A setup the builder does not cover (a stand-in `ssh`, a bad remote, hooks, a sandbox's own environment) stays in the test, on
+  top of `makeRepo`. [repo.test.ts](../tests/repo.test.ts) runs the builder under a hostile config.
 - A fake never reads a real secret; a fake account home holds secrets beside the
   file under test so a test can show they are never read.

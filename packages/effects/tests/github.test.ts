@@ -3,7 +3,6 @@
  * REST/GraphQL API recording every call.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
 import { memoryArtifacts } from '../../test/support/memory.ts'
+import { git, gitIn, makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, gitTreeSchema, pin, snapshot, type EffectIntent, type EffectOutcome } from '@system/work'
 import { githubPublisher, type PublishConfig } from '../src/github.ts'
 
@@ -31,7 +31,7 @@ before(async () => {
       const url = new URL(req.url!, 'http://x')
       const send = (status: number, value: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
       const headSha = (branch: string) => {
-        try { return execFileSync('git', ['-C', bareOf, 'rev-parse', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
+        try { return git(bareOf, 'rev-parse', `refs/heads/${branch}`) } catch { return '' }
       }
       const view = (p: Pull) => ({ ...p, html_url: `https://github.example/pull/${p.number}`, base: { ref: p.base }, head: { ref: p.head, sha: headSha(p.head) }, merged_at: p.merged ? '2026-11-06T00:00:00Z' : null, merge_commit_sha: p.mergeCommit ?? null })
       if (req.method === 'GET' && url.pathname === '/repos/tester/scratch/pulls') {
@@ -64,27 +64,19 @@ after(() => {
 
 const store = () => memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }).artifacts
 
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-
 /** A working repository whose `origin` is a fresh bare repository, and a commit to publish. */
 function setup(text = 'change\n') {
-  const bare = mkdtempSync(join(root, 'remote-'))
-  execFileSync('git', ['init', '--bare', '--quiet', bare])
+  const bare = makeRepo({ tmp: root, bare: true }).dir
   // `hooks/` comes from git's template directory, which a check in the Sandbox cannot see when git is installed under the hidden home.
   mkdirSync(join(bare, 'hooks'), { recursive: true })
-  const work = mkdtempSync(join(root, 'work-'))
-  const run = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env, encoding: 'utf8' }).trim()
-  run('init', '--quiet', '-b', 'main')
-  writeFileSync(join(work, 'README.md'), 'base\n')
-  run('add', '.')
-  run('commit', '--quiet', '-m', 'base')
+  const made = makeRepo({ tmp: root, files: { 'README.md': 'base\n' } })
+  const work = made.dir
+  const run = made.git
   run('remote', 'add', 'origin', `file://${bare}`)
   run('push', '--quiet', 'origin', 'main')
-  writeFileSync(join(work, 'CHANGE.md'), text)
-  run('add', '.')
-  run('commit', '--quiet', '-m', 'change')
+  made.commit('change', { 'CHANGE.md': text })
   bareOf = bare
-  return { bare, work, run, remoteRef: (branch: string) => execFileSync('git', ['-C', bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { encoding: 'utf8' }).trim() }
+  return { bare, work, run, remoteRef: (branch: string) => git(bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`) }
 }
 
 /** The HEAD commit as an attempt's capture leaves it: a git-tree Artifact, pinned. */
@@ -274,7 +266,7 @@ function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hol
   }, mergeConfig())
   return { publisher, checked }
 }
-const parents = (bare: string, commit: string) => execFileSync('git', ['-C', bare, 'rev-list', '--parents', '-n', '1', commit], { encoding: 'utf8' }).trim().split(' ').slice(1)
+const parents = (bare: string, commit: string) => git(bare, 'rev-list', '--parents', '-n', '1', commit).split(' ').slice(1)
 
 test('merge: a change that already contains the tip moves main to it, with no merge call and no check again', async () => {
   fresh()
@@ -413,12 +405,12 @@ async function gatedChange(artifacts: Artifacts, files: Record<string, string>, 
   w.run('checkout', '--quiet', '--force', '--detach', base)
   mkdirSync(join(w.work, '.system'), { recursive: true })
   const gap = '\n'.repeat(4)
-  const original = `gates: ${gates}\n${gap}checks: []\n${gap}tip: 0\n`
+  const original = `gates: ${gates}\n${gap}checks:\n  - name: t\n    run: 'true'\n${gap}parallel: 1\n`
   writeFileSync(join(w.work, '.system/checks.yaml'), original)
   w.run('add', '.')
   w.run('commit', '--quiet', '-m', 'gates')
   const withGates = w.run('rev-parse', 'HEAD')
-  writeFileSync(join(w.work, '.system/checks.yaml'), original.replace('tip: 0', 'tip: 1'))
+  writeFileSync(join(w.work, '.system/checks.yaml'), original.replace('parallel: 1', 'parallel: 2'))
   w.run('commit', '--quiet', '-am', 'main moves on')
   w.run('push', '--quiet', 'origin', 'HEAD:main')
   const tip = w.run('rev-parse', 'HEAD')
@@ -433,10 +425,22 @@ async function gatedChange(artifacts: Artifacts, files: Record<string, string>, 
   return { ...w, tip, subject: await subjectOf(artifacts, w.work) }
 }
 
+test('gate-1: when the tip\'s .system/checks.yaml cannot be read for its gates, every file of the change is held for approval (fail closed)', async () => {
+  fresh()
+  const artifacts = store()
+  const { subject, tip, remoteRef } = await gatedChange(artifacts, { 'src/any.ts': 'x\n' }, '["docs/**"]\nbogus: 1')
+  const { publisher } = queue(artifacts)
+  const held: EffectOutcome & { held?: string } = await publisher.apply(intent(subject, merging, 'work:2222-bbbb'))
+  assert.equal(held.state, 'failed')
+  assert.ok(held.held, 'held for an approval')
+  assert.match(held.reason, /cannot read the gates/)
+  assert.equal(remoteRef('main'), tip, 'nothing merged')
+})
+
 test('gate-1: a change to a gate path is held after its checks pass, naming the paths and the approval; approving that commit merges it without a check', async () => {
   fresh()
   const artifacts = store()
-  const { subject, tip, remoteRef } = await gatedChange(artifacts, {}, undefined, (t) => t.replace('checks: []', 'checks: [x]'))
+  const { subject, tip, remoteRef } = await gatedChange(artifacts, {}, undefined, (t) => t.replace('name: t', 'name: x'))
   const { publisher, checked } = queue(artifacts)
   const held: EffectOutcome & { held?: string } = await publisher.apply(intent(subject, merging, 'work:1111-aaaa'))
   assert.equal(held.state, 'failed')
@@ -495,11 +499,11 @@ function moveMain(w: ReturnType<typeof setup>, edit: (text: string) => string): 
 test('gate-3: an Approval of a gate-path change survives main moving: the merge is checked again and goes in without a second hold', async () => {
   fresh()
   const artifacts = store()
-  const g = await gatedChange(artifacts, {}, undefined, (t) => t.replace('checks: []', 'checks: [x]'))
+  const g = await gatedChange(artifacts, {}, undefined, (t) => t.replace('name: t', 'name: x'))
   const { publisher, checked } = queue(artifacts)
   const held: EffectOutcome & { held?: string } = await publisher.apply(intent(g.subject, merging, 'work:1111-aaaa'))
   assert.ok(held.held)
-  moveMain(g, (t) => t.replace('tip: 1', 'tip: 2'))
+  moveMain(g, (t) => t.replace('parallel: 2', 'parallel: 3'))
   const done = await publisher.apply({ ...intent(g.subject, merging, 'work:1111-aaaa'), approvedMerge: held.held })
   assert.equal(done.state, 'applied', done.reason)
   assert.equal(checked.length, 2, 'the merge checks ran on the new merge')
@@ -510,12 +514,12 @@ test('gate-3: an Approval of a gate-path change survives main moving: the merge 
 test('gate-3: an Approval given for another commit of the change holds again', async () => {
   fresh()
   const artifacts = store()
-  const g = await gatedChange(artifacts, {}, undefined, (t) => t.replace('checks: []', 'checks: [x]'))
+  const g = await gatedChange(artifacts, {}, undefined, (t) => t.replace('name: t', 'name: x'))
   const { publisher } = queue(artifacts)
   const held: EffectOutcome & { held?: string } = await publisher.apply(intent(g.subject, merging, 'work:1111-aaaa'))
-  writeFileSync(join(g.work, '.system/checks.yaml'), readFileSync(join(g.work, '.system/checks.yaml'), 'utf8').replace('checks: [x]', 'checks: [y]'))
+  writeFileSync(join(g.work, '.system/checks.yaml'), readFileSync(join(g.work, '.system/checks.yaml'), 'utf8').replace('name: x', 'name: y'))
   g.run('commit', '--quiet', '-am', 'amended')
-  moveMain(g, (t) => t.replace('tip: 1', 'tip: 2'))
+  moveMain(g, (t) => t.replace('parallel: 2', 'parallel: 3'))
   const amended = await subjectOf(artifacts, g.work)
   const again: EffectOutcome & { held?: string } = await publisher.apply({ ...intent(amended, merging, 'work:1111-aaaa'), approvedMerge: held.held })
   assert.ok(again.held, again.reason)
@@ -524,7 +528,7 @@ test('gate-3: an Approval given for another commit of the change holds again', a
 test('gate-3: a gate list widened on main after the Approval holds again', async () => {
   fresh()
   const artifacts = store()
-  const g = await gatedChange(artifacts, { 'docs/NOTE.md': 'note\n' }, '[".system/checks.yaml"]', (t) => t.replace('checks: []', 'checks: [x]'))
+  const g = await gatedChange(artifacts, { 'docs/NOTE.md': 'note\n' }, '[".system/checks.yaml"]', (t) => t.replace('name: t', 'name: x'))
   const { publisher } = queue(artifacts)
   const held: EffectOutcome & { held?: string } = await publisher.apply(intent(g.subject, merging, 'work:1111-aaaa'))
   assert.ok(held.held)
@@ -545,10 +549,10 @@ test('merge: main moving while the merge is checked is caught by the lease; the 
   const mine = await subjectOf(artifacts, work)
   // main is ahead of the change's base, so the change needs a merge; then someone merges by hand once while System checks it.
   const other = mkdtempSync(join(root, 'other-'))
-  execFileSync('git', ['clone', '--quiet', '-b', 'main', `file://${bare}`, other], { env })
+  gitIn(root, ['clone', '--quiet', '-b', 'main', `file://${bare}`, other])
   const commitOther = (file: string) => {
     writeFileSync(join(other, file), `${file}\n`)
-    for (const args of [['add', '.'], ['commit', '--quiet', '-m', file], ['push', '--quiet', 'origin', 'HEAD:main']]) execFileSync('git', ['-C', other, ...args], { env })
+    for (const args of [['add', '.'], ['commit', '--quiet', '-m', file], ['push', '--quiet', 'origin', 'HEAD:main']]) git(other, ...args)
   }
   commitOther('AHEAD.md')
   let moved = false
@@ -557,7 +561,7 @@ test('merge: main moving while the merge is checked is caught by the lease; the 
   const outcome = await publisher.apply(intent(mine, merging))
   assert.equal(outcome.state, 'applied', outcome.reason)
   assert.equal(checked.length, 2, 'checked again on the tip that moved')
-  assert.equal(checked[1]!.parent, execFileSync('git', ['-C', other, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim())
+  assert.equal(checked[1]!.parent, git(other, 'rev-parse', 'HEAD').trim())
   assert.equal(remoteRef('main'), outcome.detail.mergeCommit)
 })
 
@@ -601,8 +605,8 @@ test('merge: the system branch is deleted after the merge; without merge, or whe
   const first = await queued.apply(intent(await subjectOf(artifacts, clash.work), merging, 'work:1111-aaaa'))
   assert.equal(first.state, 'applied', first.reason)
   const other = mkdtempSync(join(root, 'other-'))
-  execFileSync('git', ['clone', '--quiet', '-b', 'main', `file://${clash.bare}`, other])
-  const o = (...args: string[]) => execFileSync('git', ['-C', other, ...args], { env, encoding: 'utf8' })
+  gitIn(root, ['clone', '--quiet', '-b', 'main', `file://${clash.bare}`, other])
+  const o = (...args: string[]) => git(other, ...args)
   o('checkout', '--quiet', '-b', 'x', 'HEAD~1')
   writeFileSync(join(other, 'CHANGE.md'), 'two\n')
   o('add', '.'); o('commit', '--quiet', '-m', 'two')

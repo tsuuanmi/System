@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
-import { failureClass } from '../src/measures.ts'
+import { failureClass } from '../src/failures.ts'
 import { summarize } from '../src/summary.ts'
 
 const human = { type: 'human' as const, operatorId: 'tan' }

@@ -4,14 +4,15 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
+import { makeRepo } from '../../packages/test/support/repo.ts'
 
 const tool = resolve('scripts/lint-affected.ts')
-const dir = mkdtempSync(join(tmpdir(), 'lint-affected-'))
-const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
+const made = makeRepo({ branch: 'main' })
+const dir = made.dir
+const git = made.git
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true })
   writeFileSync(join(dir, path), text)
@@ -33,7 +34,6 @@ const change = (files: Record<string, string>) => {
 const base = { SYSTEM_CHECK_BASE: 'base' }
 
 before(() => {
-  git('init', '--quiet', '-b', 'main')
   pkg('a', [])
   pkg('b', ['a'])
   pkg('c', [])
@@ -52,7 +52,7 @@ before(() => {
   git('commit', '--quiet', '-m', 'base')
   git('tag', 'base')
 })
-after(() => rmSync(dir, { recursive: true, force: true }))
+after(made.cleanup)
 
 test('a change under a lints a and b, which depends on it; a change under b lints only b', () => {
   change({ 'packages/a/src/index.ts': 'export const x = 2\n' })

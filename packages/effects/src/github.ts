@@ -41,8 +41,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit, GitError } from '@system/git'
-import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, repositoryConfig, type EffectPort } from '@system/work/contract'
+import { git as runGit, GitError, isAncestor, listTree, readAt, resolve } from '@system/git'
+import { batchPattern, BATCH_SHAPE, CHECKS_FILE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -78,9 +78,6 @@ interface PublishDeps {
 /** How many times the merge queue follows a base that keeps moving before it gives up. */
 const MERGE_ROUNDS = 3
 
-/** The file whose `gates:` list names the paths that hold a change for the Operator's Approval. */
-const GATES_FILE = '.system/checks.yaml'
-
 /** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
 async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
   try {
@@ -99,10 +96,10 @@ async function ignoredAt(git: typeof runGit, repository: string, base: string, p
   const scratch = mkdtempSync(join(tmpdir(), 'system-ignore-'))
   try {
     await git(scratch, ['init', '--quiet'])
-    const files = (await git(repository, ['ls-tree', '-r', '--name-only', '-z', base])).split('\0').filter((f) => f === '.gitignore' || f.endsWith('/.gitignore'))
-    for (const file of files) {
+    const files = (await listTree(repository, base)).filter((e) => e.type === 'blob' && (e.path === '.gitignore' || e.path.endsWith('/.gitignore')))
+    for (const { path: file } of files) {
       mkdirSync(dirname(join(scratch, file)), { recursive: true })
-      writeFileSync(join(scratch, file), await git(repository, ['show', `${base}:${file}`]))
+      writeFileSync(join(scratch, file), (await readAt(repository, base, file))!) // listed by the tree just read, so present
     }
     try {
       return (await git(scratch, ['check-ignore', '--no-index', '-z', '--stdin'], {}, { input: paths.join('\0'), maxBuffer: 64 * 1024 * 1024 })).split('\0').filter(Boolean)
@@ -157,9 +154,9 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
   const git = deps.git ?? runGit
 
   function treeOf(subject: string): GitTreeContent {
-    const read = artifacts.get(subject)
-    if (read.state !== 'stored' || read.envelope.kind !== GIT_TREE_KIND.kind) throw new Error(`${subject} is not a stored git-tree Artifact`)
-    return read.envelope.content as GitTreeContent
+    const tree = artifacts.content<GitTreeContent>(subject, GIT_TREE_KIND.kind)
+    if (!tree) throw new Error(`${subject} is not a stored git-tree Artifact`)
+    return tree
   }
 
   /** ckt-7: the branch an intent publishes against: its `base` param (a milestone branch) or the configured base. */
@@ -187,8 +184,9 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const repository = t.tree.repository
     let base = t.tree.parent
     if (!base) {
-      // No network: the remote-tracking ref this repository already holds.
-      base = (await git(repository, ['merge-base', `refs/remotes/${config.remote}/${t.base}`, t.tree.commit]).catch(() => '')).trim()
+      // No network: the remote-tracking ref this repository already holds; none held (or no common ancestor) leaves every file of the change counted as added.
+      const held = await resolve(repository, remoteRef(config, t.base))
+      base = held ? (await mergeBase(repository, held, t.tree.commit)) ?? '' : ''
     }
     const against = base || (await git(repository, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
     const added = (await git(repository, ['diff', '--no-renames', '--name-only', '-z', '--diff-filter=A', against, t.tree.commit])).split('\0').filter(Boolean)
@@ -199,7 +197,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
   }
 
   async function remoteCommit(t: Awaited<ReturnType<typeof target>>): Promise<string> {
-    const listed = await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.branch}`], t.env)
+    const listed = await git(t.tree.repository, ['ls-remote', t.url, localRef(t.branch)], t.env)
     return listed.trim().split(/\s+/)[0] ?? ''
   }
 
@@ -230,8 +228,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   /** The base's tip on the remote, fetched so it can be merged with; '' when the base does not exist. */
   async function baseTip(t: Awaited<ReturnType<typeof target>>): Promise<string> {
-    const tip = (await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).trim().split(/\s+/)[0] ?? ''
-    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, `refs/heads/${t.base}`], t.env)
+    const tip = (await git(t.tree.repository, ['ls-remote', t.url, localRef(t.base)], t.env)).trim().split(/\s+/)[0] ?? ''
+    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, localRef(t.base)], t.env)
     return tip
   }
 
@@ -241,7 +239,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
    * an unknown side effect is never retried blindly: it names one exact ref, and a ref already gone is success.
    */
   async function deleteBranch(t: Awaited<ReturnType<typeof target>>): Promise<Record<string, string>> {
-    const ref = `refs/heads/${t.branch}`
+    const ref = localRef(t.branch)
     const gone = async () => !(await remoteCommit(t))
     try {
       if (!t.branch.startsWith('system/') || t.branch === `system/${t.base}`) throw new Error(`${t.branch} is not a System work branch`)
@@ -254,18 +252,27 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     }
   }
 
-  const holds = (t: Awaited<ReturnType<typeof target>>, ancestor: string, commit: string) =>
-    git(t.tree.repository, ['merge-base', '--is-ancestor', ancestor, commit]).then(() => true, () => false)
+  const holds = (t: Awaited<ReturnType<typeof target>>, ancestor: string, commit: string) => isAncestor(t.tree.repository, ancestor, commit)
+
+  /** The merge base of two commits, or undefined when they share none (`merge-base` exits 1); any other failure throws. */
+  async function mergeBase(repository: string, a: string, b: string): Promise<string | undefined> {
+    try {
+      return (await git(repository, ['merge-base', a, b])).trim()
+    } catch (error) {
+      if (error instanceof GitError && error.exitCode === 1) return undefined
+      throw error
+    }
+  }
 
   /** Push `commit` to the system branch, moving it only from a commit System published; then reuse or open its pull request. */
   async function publishBranch(t: Awaited<ReturnType<typeof target>>, intent: EffectIntent, commit: string, pull: Pull | undefined, ready: boolean): Promise<{ pull: Pull; draft: boolean }> {
     const current = await remoteCommit(t)
     if (current !== commit) {
       if (current) {
-        const ours = await git(t.tree.repository, ['rev-parse', '--verify', '--quiet', `refs/system/artifacts/${current}`]).then(() => true, () => false)
+        const ours = await resolve(t.tree.repository, `refs/system/artifacts/${current}`)
         if (!ours) throw new Error(`${t.branch} holds ${current}, which System did not publish; resolve it by hand`)
       }
-      await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${t.branch}`, `--force-with-lease=refs/heads/${t.branch}:${current}`], t.env)
+      await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:${localRef(t.branch)}`, `--force-with-lease=${localRef(t.branch)}:${current}`], t.env)
     }
     const merge = intent.params.merge === true
     pull ??= await api<Pull>(t, 'POST', `/repos/${t.slug}/pulls`, {
@@ -289,7 +296,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const failed = (reason: string): EffectOutcome => ({ state: 'failed', reason, detail: { repository: t.slug, branch: t.branch, commit: change } })
     /** A refusal a new change on the newer base can fix: `detail.base` is the Artifact of the tip, handed to the Worker as its starting point (sc-7). */
     const rejected = async (kind: 'conflict' | 'merge-check', tip: string, reason: string, failure?: FailureFields): Promise<EffectOutcome> => {
-      const tree = (await git(t.tree.repository, ['rev-parse', `${tip}^{tree}`])).trim()
+      const tree = await resolve(t.tree.repository, tip, 'tree')
+      if (!tree) throw new Error(`${tip} has no tree in ${t.tree.repository}`)
       await pin(t.tree.repository, tip)
       const base = (await artifacts.put({
         ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit: tip, tree, parent: tip }, subject: { type: 'git-commit', ref: tip },
@@ -299,37 +307,39 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     }
     /** The commit of the approved merge Artifact, if it was made on `tip`. */
     const approvedOn = (subject: string, tip: string): string | undefined => {
-      const read = artifacts.get(subject)
-      const content = read.state === 'stored' && read.envelope.kind === GIT_TREE_KIND.kind ? read.envelope.content as { commit: string; parent?: string } : undefined
+      const content = artifacts.content<GitTreeContent>(subject, GIT_TREE_KIND.kind)
       return content?.parent === tip ? content.commit : undefined
     }
-    /** The files the change touches (against the tip) that the `gates:` of `gatesAt` select. */
-    const gatedPaths = async (t2: typeof t, tip: string, commit: string, gatesAt = tip): Promise<string[]> => {
-      const file = await git(t2.tree.repository, ['show', `${gatesAt}:${GATES_FILE}`]).catch(() => '')
-      const gates = gatesOf(file)
-      if (!gates.length) return []
-      return gatedFiles((await git(t2.tree.repository, ['diff', '--name-only', '-z', `${tip}...${commit}`])).split('\0').filter(Boolean), gates)
+    /**
+     * The files the change touches (against the tip) that the `gates:` of `gatesAt` select. When that file cannot be read for its
+     * gates (refused by the format's parser, or git failing to read it), every file of the change is gated: a merge is held, never let through (fail closed).
+     */
+    const gatedPaths = async (t2: typeof t, tip: string, commit: string, gatesAt = tip): Promise<{ files: string[]; unreadable: boolean }> => {
+      // No file at all is no gates (admission refuses a repository without one); a file the format refuses, or a git failure, is unreadable.
+      const file = await readAt(t2.tree.repository, gatesAt, CHECKS_FILE).catch(() => '')
+      const gates = file === undefined ? [] : gatesOf(file)
+      if (gates !== undefined && !gates.length) return { files: [], unreadable: false }
+      const changed = (await git(t2.tree.repository, ['diff', '--name-only', '-z', `${tip}...${commit}`])).split('\0').filter(Boolean)
+      return gates === undefined ? { files: changed, unreadable: true } : { files: gatedFiles(changed, gates), unreadable: false }
     }
     /** Item gate-3: the gate paths of `change` that an Approval already covers. It is of the change's own commit (the merge's second parent, or the commit itself), under the gate list at the base tip it was given on. */
     const approvedGated = async (subject: string | undefined, tip: string, change: string): Promise<string[]> => {
-      const read = subject ? artifacts.get(subject) : undefined
-      const content = read?.state === 'stored' && read.envelope.kind === GIT_TREE_KIND.kind ? read.envelope.content as { commit: string; parent?: string } : undefined
+      const content = subject ? artifacts.content<GitTreeContent>(subject, GIT_TREE_KIND.kind) : undefined
       if (!content?.parent) return []
       const commits = (await git(t.tree.repository, ['rev-list', '--parents', '-n', '1', content.commit]).catch(() => '')).trim().split(' ')
       if ((commits[2] ?? commits[0]) !== change) return []
-      return gatedPaths(t, tip, change, content.parent).catch(() => [])
+      return gatedPaths(t, tip, change, content.parent).then((g) => g.files, () => [])
     }
     /** ckt-6: the checks that select the Work's files when none selects both them and a file the target changed since the Work's base (pinned checks read from the intent's criteria); else undefined. */
     const disjoint = async (tip: string): Promise<string[] | undefined> => {
       if (!intent.required?.length) return undefined
-      const base = (await git(t.tree.repository, ['merge-base', tip, change]).catch(() => '')).trim()
+      const base = await mergeBase(t.tree.repository, tip, change)
       if (!base) return undefined
       const files = (a: string, b: string) => git(t.tree.repository, ['diff', '--name-only', '--no-renames', '-z', `${a}..${b}`]).then((out) => out.split('\0').filter(Boolean))
       const [work, target] = [await files(base, change), await files(base, tip)]
       const names = new Set<string>()
       for (const { criteria } of intent.required) {
-        const read = artifacts.get(criteria)
-        const checks = read.state === 'stored' && read.envelope.kind === 'checks' ? (read.envelope.content as { checks?: { name: string; paths?: string[]; on?: ('pull_request' | 'merge_group' | 'release')[] }[] }).checks : undefined
+        const checks = artifacts.content<{ checks?: { name: string; paths?: string[]; on?: ('pull_request' | 'merge_group' | 'release')[] }[] }>(criteria, 'checks')?.checks
         if (!Array.isArray(checks)) return undefined
         const found = disjointChecks(checks, work, target)
         if (!found) return undefined
@@ -381,26 +391,29 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       } else if (approved === change) approvedMerge = true
       // Item gate-1: a change touching a gate path (the base's list, never the change's own) waits for the Operator's Approval of the commit that would go in.
       // The Approval is of the change's commit, so main moving on does not ask again (the merge checks above still ran); a gate list widened since covers more of it and does.
-      let gated = approvedMerge ? [] : await gatedPaths(t, tip, change)
+      const gates = approvedMerge ? { files: [], unreadable: false } : await gatedPaths(t, tip, change)
+      let gated = gates.files
       if (gated.length) {
         const covered = await approvedGated(intent.approvedMerge, tip, change)
         gated = gated.filter((file) => !covered.includes(file))
       }
       if (gated.length) {
         mergeSubject ??= (await artifacts.put({
-          ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: (await git(t.tree.repository, ['rev-parse', `${commit}^{tree}`])).trim(), parent: tip }, subject: { type: 'git-commit', ref: commit },
+          ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: (await resolve(t.tree.repository, commit, 'tree'))!, parent: tip }, subject: { type: 'git-commit', ref: commit },
           classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
         })).id
-        const why = `the change touches gate paths ${gated.join(', ')} (gates of ${GATES_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
+        const why = gates.unreadable
+          ? `cannot read the gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}, so every file of the change is held: ${gated.join(', ')}; \`system approve ${intent.workId}\` approves commit ${commit}`
+          : `the change touches gate paths ${gated.join(', ')} (gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
         return { ...failed(why), held: mergeSubject, detail: { ...failed(why).detail, mergeCommit: commit, gated: gated.join(',') } }
       }
       const { pull } = await publishBranch(t, intent, commit, open, true)
       open = pull
       try {
-        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${t.base}`, `--force-with-lease=refs/heads/${t.base}:${tip}`], t.env)
+        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:${localRef(t.base)}`, `--force-with-lease=${localRef(t.base)}:${tip}`], t.env)
       } catch (error) {
         // The lease failed only if the base moved: merge again with the new tip.
-        if ((await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).startsWith(tip)) throw error
+        if ((await git(t.tree.repository, ['ls-remote', t.url, localRef(t.base)], t.env)).startsWith(tip)) throw error
         continue
       }
       return {

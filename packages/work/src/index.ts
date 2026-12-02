@@ -12,11 +12,9 @@ import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
 import { ensureOriginBranch, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { batchPattern, repositoryConfig } from './repository.ts'
-import { DEFECT_KIND, WITHDRAWAL_KIND, addDefect, defectSchema, storedDefects, storedWithdrawals, withdrawDefect, withdrawalSchema, type DefectInput, type DefectWithdrawal, type StoredDefect } from './defect.ts'
-import { INTENT_KIND, addIntent, intentSchema, storedIntents, type Intent } from './intent.ts'
-import { RELEASE_APPROVAL_KIND, addReleaseApproval, releaseApprovalSchema, storedReleaseApprovals } from './release-approval.ts'
-import { CONFIRMATION_KIND, addConfirmation, confirmationSchema, storedConfirmations, type ConfirmationInput } from './confirmation.ts'
+import { batchPattern } from './repository.ts'
+import { repoRef } from './refs.ts'
+import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { WorkError } from './errors.ts'
 import { Host } from './host.ts'
@@ -84,12 +82,15 @@ export class WorkService {
   private readonly artifacts: Artifacts
   private readonly storage: HostStorage
   private readonly config: Config
+  /** The operator's records (Intents, Escaped defects, confirmations, release approvals). */
+  readonly operatorRecords: OperatorRecords
 
   constructor(capabilities: Capabilities, artifacts: Artifacts, storage: HostStorage, config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE } }) {
     this.capabilities = capabilities
     this.artifacts = artifacts
     this.storage = storage
     this.config = config
+    this.operatorRecords = new OperatorRecords(artifacts)
   }
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */
@@ -102,55 +103,15 @@ export class WorkService {
     return this.storage.table
   }
 
-  /** Store an `intent@1` Artifact: what the operator settled with a caller session. */
-  async newIntent(intent: Intent, caller: Caller): Promise<{ intent: string }> {
-    return { intent: (await addIntent(this.artifacts, intent, { type: 'operator', ref: caller.operatorId })).id }
-  }
-
-  /** Store an `escaped-defect@1` Artifact: a defect that escaped the Item or merge commit it names. */
-  async newDefect(defect: DefectInput, caller: Caller): Promise<{ defect: string }> {
-    return { defect: (await addDefect(this.artifacts, defect, { type: 'operator', ref: caller.operatorId })).id }
-  }
-
-  /** Store a `confirmation@1` Artifact: the operator confirmed the stored Artifact it names. */
-  async newConfirmation(confirmation: ConfirmationInput, caller: Caller): Promise<{ confirmation: string }> {
-    return { confirmation: (await addConfirmation(this.artifacts, confirmation, { type: 'operator', ref: caller.operatorId })).id }
-  }
-
-  /** Store a `release-approval@1` Artifact: the Operator approved this commit of `dev` for release. */
-  async newReleaseApproval(commit: string, caller: Caller): Promise<{ approval: string }> {
-    return { approval: (await addReleaseApproval(this.artifacts, { commit }, { type: 'operator', ref: caller.operatorId })).id }
-  }
-
-  /** The approved release commits, as stored. */
-  releaseApprovals(): string[] {
-    return storedReleaseApprovals(this.artifacts).map((a) => a.commit)
-  }
-
-  /** The stored Intents and confirmations, for the operator acts of `rangeReport`. */
-  operatorActs(): { intents: { at: string; settledBy?: 'operator' }[]; confirmations: { date: string }[] } {
-    return { intents: storedIntents(this.artifacts), confirmations: storedConfirmations(this.artifacts) }
-  }
-
-  /** Store an `escaped-defect-withdrawal@1` Artifact: the defect it names was recorded wrongly. */
-  async withdrawDefect(input: { withdraws: string; reason: string; date?: string }, caller: Caller): Promise<{ withdrawal: string }> {
-    return { withdrawal: (await withdrawDefect(this.artifacts, input, { type: 'operator', ref: caller.operatorId })).id }
-  }
-
-  /** The recorded Escaped defects. */
-  defects(): StoredDefect[] { return storedDefects(this.artifacts) }
-
-  /** The recorded withdrawals of Escaped defects. */
-  defectWithdrawals(): DefectWithdrawal[] { return storedWithdrawals(this.artifacts) }
-
   /**
    * ckt-8: the Task of the integration Work of Batch branch `branch`: its base is the tip of the remote's integration branch (fetched now), so the Work's
    * checks are pinned from it, and its instructions name the branch and the Items merged into it since it was cut.
    */
   async milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }> {
-    const { integrationBranch, batchPrefix, remote } = await repositoryConfig(repository)
+    const repo = await repoRef(repository)
+    const { integrationBranch, batchPrefix, remote } = repo.config
     if (!batchPattern(batchPrefix).test(branch)) throw new WorkError(`${branch}: a Batch branch is ${batchPrefix}<name> (lower case letters, digits and -)`)
-    const items = await milestoneItems(repository, branch)
+    const items = await milestoneItems(repo, branch)
     const instructions = [
       `Integrate Batch ${branch} into ${integrationBranch}.`,
       `Merge \`${remote}/${branch}\` into this tree: the working directory is the tip of ${remote}/${integrationBranch}. Run \`git merge --squash ${remote}/${branch}\`, resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
@@ -171,6 +132,8 @@ export class WorkService {
     let intent: string | undefined
     let branch: string | undefined
     let note: string | undefined
+    // The repository is resolved once for this request: its root and `.system/repository.yaml`.
+    const repo = repository ? await repoRef(repository) : undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
       if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
@@ -178,23 +141,23 @@ export class WorkService {
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
-        const { batchPrefix, remote } = await repositoryConfig(status.repository)
+        const { batchPrefix, remote } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
         if (!batchPattern(batchPrefix).test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
         branch = line.branch
-        note = await ensureOriginBranch(status.repository, branch)
+        note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
       }
       if (line.intent) {
         // The Item's Intent travels with its Task as context, so every Worker reads what was wanted.
-        const found = this.artifacts.idsByPrefix(INTENT_KIND.kind, line.intent)
+        const found = this.artifacts.idsByPrefix(recordKind('intent').kind, line.intent)
         if (found.length !== 1) throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
         intent = found[0]
       }
     }
     if (repository) {
       // On a Batch branch ensureOriginBranch has just fetched it; fetching again would only spend time.
-      if (!branch) note = await freshBranch(repository, ref)
+      if (!branch) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit
@@ -227,31 +190,31 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
       })
       return envelope.id
     },
-    getSpec: (specId) => stored(specId, SPEC_KIND)?.content as ResolvedSpec | undefined,
+    getSpec: (specId) => artifacts.content<ResolvedSpec>(specId, SPEC_KIND),
     exists: (id) => artifacts.get(id).state === 'stored',
     kindOf: (id) => stored(id)?.kind,
     unchangedBase(id) {
-      const tree = stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined
+      const tree = artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)
       return tree && tree.commit === tree.parent ? tree.commit : undefined
     },
     async changedTests(id, taskId) {
-      const tree = stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined
+      const tree = artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)
       if (!tree) return undefined
       // tr-1: against the Task's base, whatever attempt produced the change; without one, the attempt's start.
-      const task = taskId ? (stored(taskId, TASK_KIND.kind)?.content as Task | undefined) : undefined
-      const taskBase = task?.base ? (stored(task.base, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined) : undefined
+      const task = taskId ? artifacts.content<Task>(taskId, TASK_KIND.kind) : undefined
+      const taskBase = task?.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
       const from = taskBase?.repository === tree.repository ? taskBase.commit : tree.parent
       return from ? changedTests(tree.repository, from, tree.commit) : undefined
     },
-    commitOf: (id) => (stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined)?.commit,
+    commitOf: (id) => artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)?.commit,
     taskOf(id) {
-      const task = stored(id, TASK_KIND.kind)?.content as Task | undefined
+      const task = artifacts.content<Task>(id, TASK_KIND.kind)
       if (!task) return undefined
-      const base = task.base ? stored(task.base) : undefined
-      return { task, ...(base ? { repository: (base.content as GitTreeContent).repository } : {}) }
+      const base = task.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
+      return { task, ...(base ? { repository: base.repository } : {}) }
     },
     async withNote(id, note, caller) {
-      const task = stored(id)!.content as Task
+      const task = artifacts.requireContent<Task>(id, TASK_KIND.kind)
       const producer = { type: 'operator' as const, ref: caller.operatorId }
       const text = await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(note), mediaType: 'text/markdown', classification: 'local-private', producer })
       const context = [...(task.context ?? []), text.id]
@@ -271,11 +234,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const artifacts = ctx.get('artifacts') as Artifacts
   const dispose = [
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema }),
-    artifacts.registerKind({ ...INTENT_KIND, content: intentSchema }),
-    artifacts.registerKind({ ...DEFECT_KIND, content: defectSchema }),
-    artifacts.registerKind({ ...CONFIRMATION_KIND, content: confirmationSchema }),
-    artifacts.registerKind({ ...RELEASE_APPROVAL_KIND, content: releaseApprovalSchema }),
-    artifacts.registerKind({ ...WITHDRAWAL_KIND, content: withdrawalSchema }),
+    ...registerRecordKinds(artifacts),
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema }),
     artifacts.registerKind({ ...VERDICT_KIND, content: verdictSchema }),
     artifacts.registerKind({ ...CONVERSATION_KIND, content: conversationSchema }),

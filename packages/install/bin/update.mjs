@@ -33,6 +33,7 @@ import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './ser
  * Whether a `.system/checks.yaml` has an `afterInstall` key, read with the YAML parser (the `yaml` package of the verifiers row, in this
  * release's node_modules: this file is plain JavaScript with no build, so it reaches it by path), not by a line pattern: a quoted key or
  * one after a comment is the same key to the verifiers.
+ * It reads the YAML itself rather than through `parseChecksFile` of `@system/work`: this script runs unbuilt, so no workspace package is loaded.
  */
 export async function hasAfterInstall(yamlText) {
   const { parse } = await import('yaml')
@@ -402,8 +403,9 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
 
     // The commit `current` points to, when it is a release of this install; the new commit is checked as a change from it.
     const running = before?.startsWith('releases/') ? before.slice('releases/'.length) : undefined
-    // The release event (ct-1) only when the Host that runs now knows its criteria: its checks.ts names it.
-    const knowsRelease = running !== undefined && (read(join(install, 'releases', running, 'packages', 'verifiers', 'src', 'checks.ts')) ?? '').includes('repo-checks-release-v1')
+    // The release event (ct-1) only when the Host that runs now knows its criteria: the checks-file module of work names it. A running release from
+    // before that module (the last one with the criteria in verifiers' checks.ts) is read at its old path too; REMOVE the old path once no install runs such a release.
+    const knowsRelease = running !== undefined && ['work/src/checks-file.ts', 'verifiers/src/checks.ts'].some((file) => (read(join(install, 'releases', running, 'packages', ...file.split('/'))) ?? '').includes('repo-checks-release-v1'))
     // What the verdict depends on besides the commit: the event its checks are selected for and the release it is a change from.
     const criteria = { event: knowsRelease ? 'release' : 'pull_request', against: running ?? null }
     let task = record.task

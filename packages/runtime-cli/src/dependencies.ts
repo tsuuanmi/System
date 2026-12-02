@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { execFile } from 'node:child_process'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { git } from '@system/git'
 
 const run = promisify(execFile)
 
@@ -51,7 +52,7 @@ async function fillCache(work: string, deps: Dependencies): Promise<string | und
   mkdirSync(join(tmp, 'tree'), { recursive: true })
   try {
     // The export: the base's tracked files, no `.git`, so nothing the cache holds is a worktree.
-    const { stdout } = await run('git', ['-C', work, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+    const stdout = await git(work, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 })
     for (const file of stdout.split('\0').filter(Boolean)) {
       const from = join(work, file), st = lstatSync(from)
       mkdirSync(join(tmp, 'tree', file, '..'), { recursive: true })

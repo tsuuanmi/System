@@ -340,6 +340,11 @@ test('a running release that knows the release criteria is checked on the releas
   assert.match(known.written.get('/i/release-check.yaml')!, /criteria: repo-checks-release-v1/)
   assert.match(known.written.get('/i/release-check.yaml')!, /capability: code\.required-checks/)
 
+  const moved = machine({ current: OLD })
+  moved.written.set(`/i/releases/${OLD}/packages/work/src/checks-file.ts`, "export const REPO_CHECKS_RELEASE = 'repo-checks-release-v1'\n")
+  assert.equal(await update(moved.deps), 0)
+  assert.ok(moved.ran.find((line) => line.includes('work submit'))!.includes('--workflow /i/release-check.yaml'))
+
   const older = machine({ current: OLD })
   older.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_V2 = 'repo-checks-v2'\n")
   assert.equal(await update(older.deps), 0)

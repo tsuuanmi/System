@@ -5,8 +5,8 @@
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { git } from '@system/git'
-import { branchRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
+import { git, resolve } from '@system/git'
+import { branchRef, localRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host/operations'
 
 type Table = ReturnType<typeof operations>
@@ -26,7 +26,8 @@ const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).
 /** Create and push the release branch, and return the report. */
 export async function prepareRelease(host: ReleaseHost, repository: string, given: string): Promise<string> {
   if (!/^[0-9a-fA-F]{7,40}$/.test(given)) throw new Error('give the commit as 7 to 40 hex characters')
-  const commit = lines(await git(repository, ['rev-parse', '--verify', `${given}^{commit}`]))[0]!
+  const commit = await resolve(repository, given)
+  if (!commit) throw new Error(`${given} is not a commit of ${repository}`)
   const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
   const main = await branchRef(repository, releaseBranch, remote)
   const dev = await branchRef(repository, integrationBranch, remote)
@@ -34,7 +35,7 @@ export async function prepareRelease(host: ReleaseHost, repository: string, give
   if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit)) throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
   const branch = `release/${commit.slice(0, 7)}`
   await git(repository, ['branch', '--force', branch, commit])
-  await git(repository, ['push', remote, `${branch}:refs/heads/${branch}`])
+  await git(repository, ['push', remote, `${branch}:${localRef(branch)}`])
 
   const inRange = new Set(lines(await git(repository, ['rev-list', `${main}..${commit}`])))
   const merged: { id: string; item?: string; commit: string; accounts: string[]; cost: string }[] = []

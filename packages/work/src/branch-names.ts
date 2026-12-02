@@ -11,6 +11,12 @@ export const BATCH_SHAPE = /^[A-Za-z0-9._/-]+\/[a-z0-9][a-z0-9-]*$/
 
 export const DEFAULTS = { integrationBranch: 'dev', releaseBranch: 'main', batchPrefix: 'm/', remote: 'origin' } as const
 
+/** The remote-tracking ref of `branch`: `refs/remotes/<remote>/<branch>`. The one place this is spelled; `config` is a repository's or an effect's `{ remote }`. */
+export const remoteRef = (config: { remote: string }, branch: string): string => `refs/remotes/${config.remote}/${branch}`
+
+/** The local ref of `branch`: `refs/heads/<branch>`. */
+export const localRef = (branch: string): string => `refs/heads/${branch}`
+
 /** The pattern of a Batch branch name for `prefix`: `<prefix><name>` (lower case letters, digits and -). */
 export function batchPattern(prefix: string): RegExp {
   return new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}[a-z0-9][a-z0-9-]*$`)

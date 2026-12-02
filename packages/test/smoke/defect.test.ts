@@ -1,7 +1,6 @@
 /** ms-1: `system defect add` and MCP `defect.add` store an `escaped-defect@1` Artifact through a real Host, and `work report` reads it. */
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'

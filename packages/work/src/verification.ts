@@ -118,9 +118,6 @@ export function firstRunOf(events: readonly WorkEvent[], stepId: string): FirstR
   return events.some((e) => e.type === 'observed' && e.seq > seq && e.unchangedAfter === verdictId) ? { verdictId, evidence: last.evidence } : undefined
 }
 
-/** The verdicts that failed and then passed on a re-run of the same change. */
-export const flakyFirstRuns = (events: readonly WorkEvent[]): Set<string> => new Set(events.flatMap((e) => (e.type === 'verified' && e.verdict === 'pass' && e.rerunOf ? [e.rerunOf] : [])))
-
 const VERIFIER_RERUN_MARK = 'then passed on the change (flaky)'
 
 /** The verifier's own re-run (sc-13): the reason of a pass that failed first on the change and passed on a re-run. */

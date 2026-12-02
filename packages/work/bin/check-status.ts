@@ -12,17 +12,20 @@
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { gitSync } from '../../git/src/index.ts'
+import { gitSync, toplevelSync } from '../../git/src/index.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
 const HAS_TEST_CUE = /\b(?:red first|tests)\b/i
 
 function trackedPaths(statusPath: string): Set<string> | undefined {
   for (const cwd of [dirname(resolve(statusPath)), process.cwd()]) {
+    let top: string
     try {
-      const top = gitSync(cwd, ['rev-parse', '--show-toplevel']).trim()
-      return new Set(gitSync(top, ['ls-files', '-z'], {}, { maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean))
-    } catch { continue }
+      top = toplevelSync(cwd)
+    } catch {
+      continue // not inside a repository (git says exit 128 for that and for a real failure alike); the warnings are advisory, so try the next directory
+    }
+    return new Set(gitSync(top, ['ls-files', '-z'], {}, { maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean))
   }
   return undefined
 }

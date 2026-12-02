@@ -4,9 +4,9 @@
  * Remote: a real bare git repository (file://) and the fake GitHub API.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { mainOf, publishHarness } from '../support/publish.ts'
+import { git } from '../support/repo.ts'
 
 const { SE, system, restart, github, profile, project, show } = publishHarness('system-land')
 
@@ -32,7 +32,7 @@ test('landing a change that passed elsewhere merges it into its base with no Wor
   assert.equal(published.state, 'applied', published.reason)
   assert.equal(published.detail!.merged, 'true')
   assert.notEqual(mainOf(p.bare), main)
-  assert.ok(execFileSync('git', ['-C', p.bare, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' }).split('\n').includes('NOTE.md'))
+  assert.ok(git(p.bare, 'ls-tree', '-r', '--name-only', 'main').split('\n').includes('NOTE.md'))
 
   // A change that fails a check (the repository requires that NOTE.md is absent): its Work fails, and landing it merges nothing.
   const q = project('checks:\n  - name: no-note\n    run: test ! -f NOTE.md\n')

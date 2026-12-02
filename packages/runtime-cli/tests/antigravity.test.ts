@@ -1,6 +1,5 @@
 /** The Antigravity Runtime (ag-2), from real outputs of `agy` 1.5.18 kept in fixtures/antigravity/: invocation, parse, limits, staging, quota. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { memoryArtifacts } from '../../test/support/memory.ts'
 import { adapterFor } from '../src/adapters/index.ts'
 import { nodeSubprocess, processSpawner } from '../../test/support/process.ts'
+import { gitRaw, makeRepo } from '../../test/support/repo.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
 import { readAntigravityQuota } from '../src/quota.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
@@ -251,12 +251,7 @@ test('the usage reading shows used share, refuses a malformed answer and a missi
 })
 
 test('the argv of a real attempt: env has throwaway HOME with only .gemini linked and no DBUS_SESSION_BUS_ADDRESS, and two attempts do not see each other HOME files', async () => {
-  const repository = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  writeFileSync(join(repository, 'README.md'), 'base\n')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
+  const repository = makeRepo({ tmp: root, files: { 'README.md': 'base\n' } }).dir
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
   const tree = (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer })).id
@@ -278,7 +273,7 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
       assert.deepEqual(result.finalResult, { status: 'done', reason: 'done' })
       assert.deepEqual(result.usage, { inputTokens: 140, cacheReadTokens: 40, outputTokens: 7, source: result.usage!.source })
       const commit = (artifacts.get(result.outputs.change!) as { envelope: { content: { commit: string } } }).envelope.content.commit
-      const seen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${commit}:ENV.json`], { encoding: 'utf8' })) as { home: string; dbus?: string; keys: string[]; model: string; homeFilesBefore: string[]; brain: { before: string[]; realHome: string; real: string; content: string; token: string } }
+      const seen = JSON.parse(gitRaw(repository, 'show', `${commit}:ENV.json`)) as { home: string; dbus?: string; keys: string[]; model: string; homeFilesBefore: string[]; brain: { before: string[]; realHome: string; real: string; content: string; token: string } }
       assert.notEqual(seen.home, home)
       assert.deepEqual(seen.homeFilesBefore, ['.gemini'])
       assert.equal(seen.dbus, undefined)
@@ -295,7 +290,7 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
     const seqResult = await workers[0]!.run(request(await makeTask('from-a3.txt')))
     assert.equal(seqResult.status, 'succeeded', seqResult.reason)
     const seqCommit = (artifacts.get(seqResult.outputs.change!) as { envelope: { content: { commit: string } } }).envelope.content.commit
-    const seqSeen = JSON.parse(execFileSync('git', ['-C', repository, 'show', `${seqCommit}:ENV.json`], { encoding: 'utf8' })) as { home: string; homeFilesBefore: string[]; brain: { before: string[] } }
+    const seqSeen = JSON.parse(gitRaw(repository, 'show', `${seqCommit}:ENV.json`)) as { home: string; homeFilesBefore: string[]; brain: { before: string[] } }
     assert.deepEqual(seqSeen.homeFilesBefore, ['.gemini'])
     assert.deepEqual(seqSeen.brain.before, [])
     assert.equal(existsSync(join(home, '.gemini', 'antigravity-cli', 'brain')), false)

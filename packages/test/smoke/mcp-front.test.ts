@@ -1,6 +1,5 @@
 /** mcp-2: a `system mcp` started on one release serves its next calls with the client of the release `current` points to after an update. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -9,6 +8,7 @@ import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/
 import { codeVersionAt } from '../../host/src/index.ts'
 import { copyRelease, entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
 
@@ -53,7 +53,7 @@ test('after the install moves to a second release and the Host restarts, status 
     await client.connect(transport)
 
     const project = mkdtempSync(join(base, 'project-'))
-    const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
+    const git = (...args: string[]) => gitIn(project, args)
     git('init', '-q', '-b', 'dev')
     writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
     git('add', '.'); git('commit', '-qm', 'status')

@@ -5,11 +5,12 @@
  * against a local HTTP server). Verdicts are Artifacts bound to exact IDs.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
+import { git } from '../support/repo.ts'
 
 const cli = systemCli('system-verify')
 const home = cli.home
@@ -34,8 +35,7 @@ const artifact = async (id: string) => JSON.parse((await system(['artifact', 'sh
 
 function gitRepo(checks?: string, files: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(home, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
+  git(dir, 'init', '--quiet')
   writeFileSync(join(dir, 'README.md'), 'base\n')
   if (checks) {
     mkdirSync(join(dir, '.system'))
@@ -45,8 +45,8 @@ function gitRepo(checks?: string, files: Record<string, string> = {}): string {
     mkdirSync(dirname(join(dir, name)), { recursive: true })
     writeFileSync(join(dir, name), text)
   }
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '--quiet', '-m', 'base')
   return dir
 }
 
@@ -140,7 +140,7 @@ test('Software Engineering: a Worker that writes `satisfied` on a base that alre
     't/ok.test.mjs': "import { test } from 'node:test'\ntest('holds', () => {})\n",
     'STATUS.md': 'Aim: a project\n- [ ] p-1 Already true\n',
   })
-  execFileSync('git', ['-C', repository, 'branch', '-m', 'dev'])
+  git(repository, 'branch', '-m', 'dev')
   const made = await system(['task', 'new', '--text', 'FAKE:satisfied', '--repo', repository, '--ref', 'dev', '--item', 'p-1'])
   assert.equal(made.status, 0, made.stderr)
   const ran = await system(['work', 'submit', '--workflow', SE, '--input', made.stdout.trim()])
@@ -175,7 +175,7 @@ test('checks.yaml on its own checks the base commit of its input task, as it is'
   const record = await show(ran.stdout.trim())
   const verified = record.events.find((e) => e.type === 'verified')!
   assert.equal(verified.verdict, 'pass')
-  const base = execFileSync('git', ['-C', repository, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const base = git(repository, 'rev-parse', 'HEAD')
   assert.equal((await artifact(verified.evidence![0]!)).envelope.content.commit, base)
 })
 
