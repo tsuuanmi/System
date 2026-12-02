@@ -17,7 +17,7 @@ import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { parseCheckFailure } from '../../work/src/failure-class.ts'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
@@ -1326,6 +1326,64 @@ test('inst-1: a check that reads the last release (origin/main, else main) is no
   // main moved: the rehearsal runs again.
   execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r3', 'release', running)).reason, /run: rehearse [\d.]+ s$/)
+})
+
+test('w1: a check named deps with `setup: true` runs first and once, and is never reused; a later check is reused', async () => {
+  const yaml = 'checks:\n  - name: deps\n    setup: true\n    run: touch "$HOME/deps.done"\n  - name: later\n    run: test -f "$HOME/deps.done"\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml)
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const merged = await verifiedAt(artifacts, verifier, repository, a, 's1', 'merge_group')
+  assert.equal(merged.verdict, 'pass', merged.reason)
+  assert.deepEqual(ranOf(merged.reason), ['deps', 'later'])
+  // Only Markdown changed: `later` is reused, so the setup check has nothing to set up and is skipped, not run for nothing.
+  const release = await verifiedAt(artifacts, verifier, repository, b, 's2', 'release', running)
+  assert.equal(release.verdict, 'pass', release.reason)
+  assert.deepEqual(ranOf(release.reason), ['later'])
+  assert.match(release.reason, /skipped: deps/)
+})
+
+test('w1: a file that declares `setup:` on one check does not read the names install and build as setup', async () => {
+  const yaml = 'parallel: 4\nchecks:\n  - name: install\n    run: "true"\n  - name: first\n    run: \'touch "$HOME/first.start"; ' + waitFor('second.start') + '\'\n  - name: second\n    run: \'touch "$HOME/second.start"; ' + waitFor('first.start') + '\'\n  - name: deps\n    setup: true\n    run: "true"\n'
+  const { result } = await verifyChange(yaml, {}, true)
+  // `first` and `second` need each other running: they start together only because `install` (declared nothing) is not a setup check.
+  assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('w1: `reads: [release]` keys on the release commit without the text being in the run, and `reads: [base]` on the base; undeclared checks do not read either', async () => {
+  const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    reads: [release]\n    paths: ["**", "!**/*.md"]\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n    reads: [base]\n  - name: unaware\n    run: echo "$SYSTEM_CHECK_BASE" origin/main\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse HEAD\n' })
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'x1', 'merge_group')).verdict, 'pass')
+  // Another base and commit: `impact` runs again; `rehearse` (same last release) and `unaware` (declares nothing) are reused.
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason, /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/)
+  // The last release moved: only `rehearse` runs again.
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x3', 'release', running)).reason, /run: rehearse [\d.]+ s, impact pass \(reused [^)]+\), unaware pass \(reused [^)]+\)$/)
+})
+
+test('w1: timeoutSeconds has no ceiling, and the named-test bound is a documented default', () => {
+  const parsed = parseChecksFile('checks:\n  - name: slow\n    run: x\n    timeoutSeconds: 7200\n')
+  assert.ok('checks' in parsed && parsed.checks[0]!.timeoutSeconds === 7200, JSON.stringify(parsed))
+  assert.ok(DEFAULT_NAMED_TEST_TIMEOUT_SECONDS > 300)
+})
+
+test('inDependencyOrder: a check declaring `setup: true` is a setup check whatever its name', async () => {
+  const list = [{ name: 'a' }, { name: 'deps', setup: true }, { name: 'b' }]
+  const order: string[] = []
+  const gate = Promise.withResolvers<void>()
+  const outcomes = inDependencyOrder(list, 8, async ({ name }) => {
+    order.push(`start ${name}`)
+    if (name === 'deps') await gate.promise
+    order.push(`end ${name}`)
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(!order.includes('start b'), order.join(', '))
+  gate.resolve()
+  await Promise.all(outcomes)
+  assert.ok(order.indexOf('start b') > order.indexOf('end deps'))
 })
 
 // Item chk-par-2: `parallel: <n>` runs independent checks at the same time (make -j n). Each stub check shows the overlap itself:

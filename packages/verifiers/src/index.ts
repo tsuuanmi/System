@@ -9,7 +9,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { subprocessSpawner, type Confiner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Capabilities } from '@system/work/contract'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
 import { installCheck } from './install-check.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationCheckSchema, citationCriteriaSchema } from './citations.ts'
 
@@ -28,12 +28,15 @@ export interface Config {
   checkEnv?: Record<string, string>
   /** How many `code.required-checks` runs go at once on the machine; the others wait for a check slot. Default 2. */
   maxConcurrentChecks: number
+  /** Seconds a single test named by `satisfied-tests-v1` may run (a backstop for a hang, not a budget). Default 1800. */
+  namedTestTimeoutSeconds: number
   /** Host names or addresses `research.citation-check` may fetch although internal (loopback, private, link-local); empty by default. Only a test profile sets it. */
   citationInternalHosts: string[]
 }
 export const Config: Schema<Config> = Schema.object({
   checkEnv: Schema.dict(Schema.string()),
   maxConcurrentChecks: Schema.number().min(1).step(1).default(DEFAULT_MAX_CONCURRENT_CHECKS),
+  namedTestTimeoutSeconds: Schema.number().min(1).step(1).default(DEFAULT_NAMED_TEST_TIMEOUT_SECONDS),
   citationInternalHosts: Schema.array(Schema.string()).default([]),
 })
 
@@ -47,7 +50,7 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
-    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox)),
+    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox, config.namedTestTimeoutSeconds)),
     capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]
