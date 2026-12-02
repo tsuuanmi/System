@@ -571,6 +571,9 @@ importers:
       '@system/cli':
         specifier: workspace:*
         version: link:../cli
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
       '@system/host':
         specifier: workspace:*
         version: link:../host

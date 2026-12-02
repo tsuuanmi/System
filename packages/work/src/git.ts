@@ -37,7 +37,7 @@ export async function fetchOrigin(repository: string, branch: string): Promise<{
  * ckt-7: make sure `origin` has `branch`: fetch it, and when it is missing create it from `origin/dev` (a push that never
  * forces, so a branch another caller created meanwhile is fetched and used). Throws a `WorkError` when it cannot be done.
  * When origin fails but this clone already has `origin/<branch>`, it goes on with that and returns a note saying so.
- * tmo-2: each git call has its own bound (`GIT_MS` of @system/git); none shares a budget of a few seconds.
+ * tmo-2: a git call has no wall-clock bound of its own (@system/git stops a stalled transfer, not a slow one); none shares a budget of a few seconds.
  */
 export async function ensureOriginBranch(repository: string, branch: string): Promise<string | undefined> {
   const have = () => git(repository, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]).then(() => true, () => false)

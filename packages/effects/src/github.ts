@@ -37,12 +37,11 @@
  * - The token reaches git through `GIT_CONFIG_*` environment variables, never
  *   its arguments, and the API through the Authorization header.
  */
-import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit } from '@system/git'
+import { git as runGit, GitError } from '@system/git'
 import { disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, MILESTONE_BRANCH, pin, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
 
@@ -81,15 +80,13 @@ const MERGE_ROUNDS = 3
 const GATES_FILE = '.system/checks.yaml'
 
 /** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
-function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['-C', repository, 'merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit], (error, stdout, stderr) => {
-      const [tree, ...files] = stdout.trim().split('\n')
-      if (!error) resolve({ tree: tree! })
-      else if ((error as { code?: number }).code === 1) resolve({ conflicts: files.filter(Boolean) })
-      else reject(new Error(`git merge-tree in ${repository} failed: ${error.message}`))
-    })
-  })
+async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
+  try {
+    return { tree: (await runGit(repository, ['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit])).trim().split('\n')[0]! }
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return { conflicts: error.stdout.trim().split('\n').slice(1).filter(Boolean) }
+    throw error
+  }
 }
 
 /** Build or cache output by name, whatever any .gitignore says. */
@@ -105,13 +102,12 @@ async function ignoredAt(git: typeof runGit, repository: string, base: string, p
       mkdirSync(dirname(join(scratch, file)), { recursive: true })
       writeFileSync(join(scratch, file), await git(repository, ['show', `${base}:${file}`]))
     }
-    return await new Promise<string[]>((resolve, reject) => {
-      const child = execFile('git', ['-C', scratch, 'check-ignore', '--no-index', '-z', '--stdin'], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-        if (!error || (error as { code?: number }).code === 1) resolve(stdout.split('\0').filter(Boolean))
-        else reject(new Error(`git check-ignore failed: ${error.message}`))
-      })
-      child.stdin!.end(paths.join('\0'))
-    })
+    try {
+      return (await git(scratch, ['check-ignore', '--no-index', '-z', '--stdin'], {}, { input: paths.join('\0'), maxBuffer: 64 * 1024 * 1024 })).split('\0').filter(Boolean)
+    } catch (error) {
+      if (error instanceof GitError && error.exitCode === 1) return error.stdout.split('\0').filter(Boolean)
+      throw error
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

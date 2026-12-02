@@ -2,14 +2,13 @@
  * The Host process row: provides the `hostProcess` service, the Host `system host` runs. It serves the operation table of
  * @system/host over the work, artifacts and capabilities services; the `credentials.*` operations only while the credentials row is mounted.
  */
-import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Classification } from '@system/artifacts/contract'
-import { git } from '@system/git'
+import { git, gitSync } from '@system/git'
 import type { GitTreeContent, Task } from '@system/work'
 import { GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -40,7 +39,7 @@ export function workflowFile(artifacts: Context['artifacts'], name: string, inpu
   }
   const base = content<GitTreeContent>(content<Task>(input, TASK_KIND.kind)?.base, GIT_TREE_KIND.kind)
   try {
-    if (base) return execFileSync('git', ['-C', base.repository, 'show', `${base.commit}:workflows/${name}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    if (base) return gitSync(base.repository, ['show', `${base.commit}:workflows/${name}`])
   } catch { /* not in that commit: the Host's own */ }
   try {
     return readFileSync(join(BUNDLED_WORKFLOWS, name), 'utf8')

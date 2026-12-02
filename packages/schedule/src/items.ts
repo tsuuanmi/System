@@ -11,6 +11,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { git } from '@system/git'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
@@ -359,10 +360,7 @@ interface ParsedStatusItem {
 }
 
 const trackedFiles = (repository: string): Promise<Set<string>> =>
-  new Promise((done) => {
-    execFile('git', ['-C', repository, 'ls-files', '-z'], { maxBuffer: 256 * 1024 * 1024 }, (error, stdout) =>
-      done(new Set(error ? [] : stdout.split('\0').filter(Boolean))))
-  })
+  git(repository, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 }).then((out) => new Set(out.split('\0').filter(Boolean)), () => new Set<string>())
 
 /** The words of an Item's line that are tracked paths of the repository (pass-8: two Items naming one path do not run at once). */
 function namedPaths(line: string, tracked: Set<string>): Set<string> {

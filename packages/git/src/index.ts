@@ -4,36 +4,96 @@
  * System 1's worktree recorder (tsuuanmi/system f199a27, packages/plugins/agent-workers/src/worktrees.ts);
  * its worktree ownership and landing are not used.
  */
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-const GIT_MS = 60_000
 /** Never run repository hooks or sign; never prompt. */
 const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false']
+/** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'System', GIT_AUTHOR_EMAIL: 'system@localhost',
   GIT_COMMITTER_NAME: 'System', GIT_COMMITTER_EMAIL: 'system@localhost',
   GIT_TERMINAL_PROMPT: '0',
 }
+/**
+ * A call waits for progress, not for a wall clock: a network command that moves fewer than `LOW_SPEED_LIMIT` bytes/s for
+ * `LOW_SPEED_TIME` s is stopped by git itself (http), and ssh stops one whose peer answers no keep-alive for
+ * `ServerAliveInterval * ServerAliveCountMax` s. A caller's own setting wins; a caller's GIT_SSH or GIT_SSH_COMMAND is left alone.
+ */
+const STALL_ENV = { GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: '60' }
+const STALL_SSH = 'ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4'
 
 /** What a capture returns; `@system/work`'s `GitTreeContent` has this shape. */
 export interface CapturedTree { repository: string; commit: string; tree: string; parent?: string }
 
-export async function git(dir: string, args: string[], env: Record<string, string> = {}, timeoutMs = GIT_MS): Promise<string> {
+/** What a call may ask beyond its arguments. */
+export interface GitOptions {
+  /** A backstop only: the call is killed after this long in total. Absent, nothing kills a call that is making progress. */
+  timeoutMs?: number
+  /** Largest output taken, in bytes (default 16 MiB). */
+  maxBuffer?: number
+  /** Written to git's standard input, which is then closed. */
+  input?: string
+}
+
+/** A failed git call; `exitCode` is the exit status (a number) or the system error code, `stdout` what it wrote before failing. Its message is for humans: read the fields. */
+export class GitError extends Error {
+  readonly exitCode: number | string | undefined
+  readonly stdout: string
+  readonly stderr: string
+  constructor(message: string, exitCode: number | string | undefined, stdout: string, stderr: string) {
+    super(message)
+    this.name = 'GitError'
+    this.exitCode = exitCode
+    this.stdout = stdout
+    this.stderr = stderr
+  }
+}
+
+function environment(env: Record<string, string>): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/',
+    ...STALL_ENV, ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
+    ...IDENTITY, ...env,
+  }
+}
+
+function failure(error: unknown, args: string[], dir: string, timeoutMs: number | undefined, exitCode: number | string | undefined, killed: boolean | undefined): GitError {
+  const e = error as Error & { code?: string; stdout?: string | Buffer; stderr?: string | Buffer }
+  const stderr = (e.stderr ?? '').toString()
+  const said = e.code === 'ENOENT' ? 'git is not installed' : killed && timeoutMs !== undefined ? `it took longer than ${timeoutMs / 1000} s` : (stderr || e.message).trim()
+  return new GitError(`git ${args[0]} in ${dir} failed: ${said}`, exitCode, (e.stdout ?? '').toString(), stderr)
+}
+
+export async function git(dir: string, args: string[], env: Record<string, string> = {}, options: GitOptions = {}): Promise<string> {
+  const { timeoutMs, maxBuffer = 16 * 1024 * 1024, input } = options
   try {
-    const { stdout } = await run('git', ['-C', dir, ...SAFE, ...args], {
-      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/', ...IDENTITY, ...env },
-      timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
+    const call = run('git', ['-C', dir, ...SAFE, ...args], {
+      env: environment(env), maxBuffer, ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
     })
-    return stdout
+    if (input !== undefined) call.child.stdin?.end(input)
+    return (await call).stdout
   } catch (error) {
-    const e = error as NodeJS.ErrnoException & { stderr?: string; killed?: boolean }
-    const said = e.code === 'ENOENT' ? 'git is not installed' : e.killed ? `it took longer than ${timeoutMs / 1000} s` : (e.stderr ?? e.message).trim()
-    throw new Error(`git ${args[0]} in ${dir} failed: ${said}`)
+    const e = error as { code?: number | string; killed?: boolean }
+    throw failure(error, args, dir, timeoutMs, e.code, e.killed)
+  }
+}
+
+/** `git`, blocking: for the few places that cannot wait (a synchronous interface). The same environment, errors and options (but `input`). */
+export function gitSync(dir: string, args: string[], env: Record<string, string> = {}, options: Omit<GitOptions, 'input'> = {}): string {
+  const { timeoutMs, maxBuffer = 16 * 1024 * 1024 } = options
+  try {
+    return execFileSync('git', ['-C', dir, ...SAFE, ...args], {
+      env: environment(env), maxBuffer, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
+    })
+  } catch (error) {
+    const e = error as { status?: number | null; code?: string; signal?: string }
+    throw failure(error, args, dir, timeoutMs, e.code ?? e.status ?? undefined, e.signal === 'SIGKILL')
   }
 }
 
