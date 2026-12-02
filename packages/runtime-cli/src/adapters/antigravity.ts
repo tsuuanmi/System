@@ -173,6 +173,6 @@ export const antigravity: CliAdapter = {
     const agyHome = (resolved.agyHome = isAbsolute(dir) ? dir : home(dir))
     resolved.quotaGroup = group
     if (!existsSync(join(agyHome, ...CONFIG, TOKEN))) throw new Error(`no login in ${agyHome} (HOME=${agyHome} agy, then sign in)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now }) }) }
+    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs }) }) }
   },
 }

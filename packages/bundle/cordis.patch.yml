@@ -63,10 +63,12 @@
     - id: runtime-cli
       name: '@system/runtime-cli'
       config:
-        # Wall-clock limit of one attempt, in minutes (fractions allowed; default 60).
-        # An attempt past it is stopped like a cancel but fails, so a hung test
-        # cannot hold an Account for hours. An account may set its own.
-        attemptTimeoutMinutes: 60
+        # An attempt whose output has not grown for this many minutes (fractions
+        # allowed) is stopped like a cancel but fails "stalled", so a hung test
+        # cannot hold an Account for hours; an attempt that keeps working is
+        # never cut. An account may set its own. `attemptTimeoutMinutes` is an
+        # optional wall-clock backstop (none by default).
+        attemptStallMinutes: 60
         accounts:
           - ref: claude-code/default
             runtime: claude-code

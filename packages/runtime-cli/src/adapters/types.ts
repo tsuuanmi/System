@@ -40,7 +40,7 @@ export interface RegisterInput {
   credentials: CredentialProvider
   /** A path relative to $DSH_HOME/system. */
   home(relative: string): string
-  quota: { ttlMs?: number; now?: () => number }
+  quota: { ttlMs?: number; now?: () => number; /** How long a quota reader waits for its CLI's next output (idle, not total). */ readIdleMs?: number }
   observations?: { get(ref: string): Observed | undefined; put(ref: string, observed: Observed): Promise<unknown> }
 }
 

@@ -61,8 +61,14 @@ export const codeVersionAt = (root: string): string =>
 export const MAX_FRAME = 1024 * 1024
 /** Whether base64 text leaves room in a frame for the rest of its message. */
 export const fitsFrame = (base64: string): boolean => base64.length <= MAX_FRAME - 1024
-/** How long a call waits for its answer, in milliseconds. */
+/**
+ * How long a call may go without any sign of life from the Host, in milliseconds. It is a backstop for a Host that is gone or too busy to answer, not
+ * a limit on a call's duration: while a call is pending the client sends `host.alive` and any reply to it counts, so a call on an open connection
+ * whose Host answers pings is never cut. `ConnectOptions.timeout` (the `SYSTEM_CALL_TIMEOUT_MS` of the CLI) replaces it.
+ */
 export const CALL_TIMEOUT = 10 * 60_000
+/** The method a client sends while a call is pending; the Host answers it before `host.hello` and whatever its table holds. */
+export const PING_METHOD = 'host.alive'
 
 /** The line is not JSON; the connection stays open. */
 export const PARSE_ERROR = -32700
@@ -227,6 +233,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
         return fail(typeof id === 'number' || typeof id === 'string' ? id : null, INVALID_REQUEST, 'invalid request: expected a JSON-RPC 2.0 request with a method and an id')
       }
       try {
+        if (request.method === PING_METHOD) return send({ jsonrpc: '2.0', id, result: {} })
         if (request.method === 'host.hello') {
           const next = callerOf(request.params?.caller)
           if (!next) throw new RpcError(INVALID_PARAMS, 'host.hello needs caller: { type: "human" | "agent", operatorId }')
@@ -319,8 +326,10 @@ export interface Client {
 }
 
 export interface ConnectOptions {
-  /** Milliseconds a call waits for its answer. */
+  /** Milliseconds a call may go without any sign of life from the Host (its answer or a reply to a ping); default `CALL_TIMEOUT`. */
   timeout?: number
+  /** Milliseconds between pings while a call is pending; default a quarter of `timeout`, at most 30 s. */
+  pingMs?: number
   /** Milliseconds to keep trying while the Host is away, such as in the swap of an upgrade; default 0, one try. */
   retry?: number
 }
@@ -376,7 +385,12 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
   const timeout = options.timeout ?? CALL_TIMEOUT
   return new Promise((resolve, reject) => {
     const socket: Socket = createConnection(path)
-    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>()
+    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; rearm: () => void }>()
+    /** The ids of the pings in flight: a reply to one (an old Host's "unknown method" included) is a sign of life. */
+    const pings = new Set<number>()
+    let pinger: NodeJS.Timeout | undefined
+    const pingMs = options.pingMs ?? Math.min(30_000, Math.max(1, timeout / 4))
+    const stopPinging = () => { if (!pending.size && pinger) { clearInterval(pinger); pinger = undefined } }
     const listeners: ((method: string, params: unknown) => void)[] = []
     let next = 1
     let gone: Error | undefined
@@ -384,6 +398,7 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
       gone ??= error
       for (const call of pending.values()) { clearTimeout(call.timer); call.reject(gone) }
       pending.clear()
+      stopPinging()
     }
     // ECONNRESET at connect: the Host closed its socket (stopped, or restarting) before accepting this connection.
     socket.once('error', (error: NodeJS.ErrnoException) => {
@@ -405,6 +420,10 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
           for (const listener of listeners) listener(reply.method, reply.params)
           continue
         }
+        if (pings.delete(reply?.id)) {
+          for (const call of pending.values()) call.rearm()
+          continue
+        }
         const call = pending.get(reply?.id)
         if (!call) {
           // An error without an id (an oversize frame) is for whoever waits.
@@ -413,6 +432,7 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         }
         pending.delete(reply.id)
         clearTimeout(call.timer)
+        stopPinging()
         if (reply.error) call.reject(new RpcError(reply.error.code, reply.error.message))
         else call.resolve(reply.result)
       }
@@ -422,11 +442,18 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         if (gone) return Promise.reject(gone)
         const id = next++
         return new Promise((res, rej) => {
-          const timer = setTimeout(() => {
+          const expire = () => {
             pending.delete(id)
-            rej(new NotAnswering(`the Host is not answering ${method} after ${callTimeout} ms`))
-          }, callTimeout)
-          pending.set(id, { resolve: res, reject: rej, timer })
+            stopPinging()
+            rej(new NotAnswering(`the Host is not answering ${method}: no sign of life for ${callTimeout} ms`))
+          }
+          const call = { resolve: res, reject: rej, timer: setTimeout(expire, callTimeout), rearm: () => { clearTimeout(call.timer); call.timer = setTimeout(expire, callTimeout) } }
+          pending.set(id, call)
+          pinger ??= setInterval(() => {
+            const ping = next++
+            pings.add(ping)
+            if (!socket.destroyed) socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: ping, method: PING_METHOD })}\n`)
+          }, pingMs)
           socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
         })
       },

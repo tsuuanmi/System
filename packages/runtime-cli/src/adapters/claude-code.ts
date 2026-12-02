@@ -235,11 +235,11 @@ export const claudeCode: CliAdapter = {
       persist: (observed) => { observations?.put(account.ref, observed).catch(() => {}) },
       probe: async () => {
         const token = await resolved.token?.()
-        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now }) : []
+        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now, timeoutMs: quota.readIdleMs }) : []
       },
       read: async () => {
         const token = await resolved.token?.()
-        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now }) : { unreadable: 'its token is not configured' }
+        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now, timeoutMs: quota.readIdleMs }) : { unreadable: 'its token is not configured' }
       },
     })
     resolved.onRateLimit = (events) => cache.observe(events)

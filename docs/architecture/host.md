@@ -131,7 +131,9 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   - It reads the Workflow file (a path, or the bare name of a bundled Workflow)
     and sends its contents. A call that changes
     something carries a fresh `commandId`, sent once more with the same one
-    after a timeout (10 minutes: "not answering"); a write never goes over the
+    after a timeout ("not answering": no sign of life from the Host for `CALL_TIMEOUT`,
+    10 minutes by default; the client pings with `host.alive` while a call is pending,
+    so a long call on a live connection is never cut); a write never goes over the
     read-only connection a Host upgrading to other code serves reads on.
   - Following, exit codes (0, 1, 3, 5), Ctrl-C detaching (or
     `--cancel-on-interrupt`) and the "not running" line are in the

@@ -21,10 +21,10 @@ export interface Dependencies {
   install?: (dir: string) => Promise<void>
 }
 
-/** The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
+/** No time limit: an install ends by itself (success, or a network error), and its length depends on the machine. The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
 const pnpmInstall = async (dir: string) => {
   const bin = dirname(process.execPath)
-  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], { cwd: dir, timeout: 600_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` } })
+  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], { cwd: dir, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` } })
 }
 
 /** Every `node_modules` directory of a tree, as paths relative to it (not entering one). */

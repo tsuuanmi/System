@@ -75,8 +75,10 @@ export interface Account {
   quotaGroup?: 'gemini' | '3p'
   /** The model to run for each offered tier; a step with no tier gets `standard`, else the CLI's default. */
   models?: Partial<Record<Tier, string>>
-  /** Wall-clock limit of one attempt, in minutes (fractions allowed). */
+  /** Optional wall-clock backstop of one attempt, in minutes (fractions allowed); none when absent. */
   attemptTimeoutMinutes?: number
+  /** An attempt whose stream grows no more for this many minutes is stopped and fails "stalled". */
+  attemptStallMinutes?: number
   /** What one attempt may spend before it is stopped and fails "over budget" (PROP-0007 decision 2). */
   attemptBudget?: AttemptBudget
   /** Off by default: run the Runtime's process through `ctx.sandbox.confine` (adapters/sandbox.ts, ADR-0016). */
@@ -198,7 +200,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
     secrets,
     ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
     artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
-    timeoutMinutes: account.attemptTimeoutMinutes, cancelReason: 'cancelled; the agent was stopped',
+    timeoutMinutes: account.attemptTimeoutMinutes, stallMinutes: account.attemptStallMinutes, cancelReason: 'cancelled; the agent was stopped',
     log: () => stdout(),
     prompt: () => promptText,
     turn: async (ctx) => {
@@ -235,10 +237,12 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       // Output that grew is activity: what it says so far is the attempt's progress.
       const read = adapter.progress()
       let seen = 0
+      ctx.activity()
       const watch = setInterval(() => {
         const out = spawned.stdout()
         if (out.length === seen) return
         seen = out.length
+        ctx.activity()
         const progress = read(out)
         request.progress?.(progress)
         if (budget?.inputTokens !== undefined && (progress.inputTokens ?? 0) > budget.inputTokens) ctx.stop(`over budget: input tokens (${progress.inputTokens} of ${budget.inputTokens})`)

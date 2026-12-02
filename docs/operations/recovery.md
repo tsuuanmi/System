@@ -61,7 +61,9 @@ system: the System Host is not running for <home>: systemctl --user start system
 The message `system: the System Host for <home> is not answering (...)` points to a
 section of the runbook; it is this one, on this page.
 
-The socket accepts connections but a call got no answer in 10 minutes. A call
+The socket accepts connections but the Host gave no sign of life (no answer, and no
+reply to the client's `host.alive` pings) for 10 minutes; a call that is merely long
+is not cut. A call
 that changes something (every write: `submit`, `run`, `retry`, `cancel`,
 `approve`, `task new`, `milestone merge`, `intent new`, `claim`, ...) carries a fresh
 `commandId` and is sent once more with the same one, so the Host does it once:
@@ -70,8 +72,9 @@ look at `system work list` before sending it again yourself.
 Every command but `system work wait` (and `system items carry --schedule <file>`,
 which waits up to 5 minutes for the Host at the start of a pass before notifying
 and exiting 1; see [scheduled session](scheduled-session.md)) fails at once with
-this. `system work wait` keeps waiting with a backoff; after 10 minutes
-unreachable (or its `--timeout`) it exits **6**, never a success, and the Works
+this. `system work wait` keeps waiting with a backoff for as long as the Host takes to
+come back; at its `--timeout` (the only bound it has) while the Host is
+unreachable it exits **6**, never a success, and the Works
 may still be running: run it again or `system work list`. Its exits are in the
 [app README](../../packages/app/README.md).
 

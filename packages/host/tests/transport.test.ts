@@ -253,6 +253,40 @@ test('a call whose Host answers after 11 s gets its answer', async (t) => {
   }
 })
 
+test('a call on an open connection whose Host answers pings is not cut by the call timeout, however long the handler takes', async () => {
+  const { path } = await served({ 'test.long': { authority: 'caller', handler: () => new Promise((resolve) => setTimeout(() => resolve('late'), 600)) } })
+  const client = await connect(path, { timeout: 150, pingMs: 40 })
+  await client.call('host.hello', { version: VERSION, caller: human })
+  assert.equal(await client.call('test.long'), 'late')
+  client.close()
+})
+
+test('a pinged Host that stops answering pings is cut after the call timeout, and a keepalive before hello is answered', async () => {
+  const { createServer } = await import('node:net')
+  const path = join(sockets, 'pings-then-silent.sock')
+  const server = createServer((socket) => {
+    let first = true
+    socket.on('data', (chunk) => {
+      for (const line of chunk.toString().split('\n').filter(Boolean)) {
+        const message = JSON.parse(line)
+        if (message.method === 'host.alive' && first) { first = false; socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} })}\n`) }
+      }
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(path, resolve))
+  after(() => { server.close() })
+  const client = await connect(path, { timeout: 200, pingMs: 50 })
+  const started = Date.now()
+  await assert.rejects(client.call('host.status'), (error) => error instanceof NotAnswering && /no sign of life/.test(error.message))
+  assert.ok(Date.now() - started >= 200, 'the answered ping restarted the clock')
+  client.close()
+  const { path: real } = await served()
+  const bare = raw(real)
+  bare.socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'host.alive' })}\n`)
+  assert.deepEqual(await bare.lines(), { jsonrpc: '2.0', id: 1, result: {} })
+  bare.socket.destroy()
+})
+
 test('close lets an admitted call finish, then drops an idle client without waiting for it', async () => {
   let release!: () => void
   const slow = new Promise<void>((resolve) => { release = resolve })

@@ -23,7 +23,7 @@ export interface FakeQuotaOptions {
   events?: unknown[]
   /** While this file exists every read fails with its text. */
   errorFile?: string
-  mode?: 'error' | 'garbage' | 'exit' | 'hang'
+  mode?: 'error' | 'garbage' | 'exit' | 'hang' | 'drip'
 }
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
 export function fakeQuotaCli(dir: string, options: FakeQuotaOptions) {

@@ -20,6 +20,8 @@ import { REGISTERING, SIGNED_OUT_REASON, type AccountRuntime, type AccountStatus
 import { lazyVersion, subprocessSpawner } from './spawner.ts'
 
 /** What a Runtime can do, declared in code; none for a runtime that is refused. */
+/** An attempt whose output has not grown for this long is stalled and stopped; wide, since a model turn can be slow. The row's `attemptStallMinutes` overrides it. */
+const DEFAULT_ATTEMPT_STALL_MINUTES = 60
 const abilitiesOf = (runtime: string): readonly string[] => (RUNTIME_ABILITIES as Record<string, readonly string[]>)[runtime] ?? []
 
 export * from './adapters/index.ts'
@@ -69,8 +71,10 @@ export interface AccountConfig {
   quotaGroup?: 'gemini' | '3p'
   /** The model per tier; each listed tier adds the capability `tier.<name>`. */
   models?: Partial<Record<Tier, string>>
-  /** Wall-clock limit of one attempt, in minutes; overrides the row's. */
+  /** Optional wall-clock backstop of one attempt, in minutes; overrides the row's. */
   attemptTimeoutMinutes?: number
+  /** Stop an attempt whose output has not grown for this many minutes; overrides the row's. */
+  attemptStallMinutes?: number
   /** How many attempts of this account run at once; overrides the row's. */
   maxConcurrentAttempts?: number
   /** What one attempt may spend (input tokens, minutes) before it is stopped as over budget; overrides the row's. */
@@ -80,8 +84,10 @@ export interface AccountConfig {
 }
 
 export interface Config {
-  /** Wall-clock limit of one attempt, in minutes (fractions allowed); default 60. */
+  /** Optional wall-clock backstop of one attempt, in minutes (fractions allowed); default none. */
   attemptTimeoutMinutes?: number
+  /** Stop an attempt whose output has not grown for this many minutes (fractions allowed); default 60. */
+  attemptStallMinutes?: number
   /** How many attempts of one account run at once (the Host's slots); default 1. */
   maxConcurrentAttempts?: number
   /** What one attempt may spend before it is stopped as over budget; default none. */
@@ -90,7 +96,7 @@ export interface Config {
   quotaCeilingPercent?: number
   accounts?: AccountConfig[]
   /** A test hook: the quota cache's lifetime (default 10 minutes) and clock. */
-  quota?: { ttlMs?: number; now?: () => number }
+  quota?: { ttlMs?: number; now?: () => number; readIdleMs?: number }
 }
 
 /** Optional composites default to `undefined`: Schemastery would otherwise fill an unset list or object with `[]`/`{}`, which `apply` reads as a value. */
@@ -110,17 +116,19 @@ const accountSchema = Schema.object({
   quotaGroup: Schema.string(),
   models: Schema.dict(Schema.string()).default(undefined as never),
   attemptTimeoutMinutes: Schema.number(),
+  attemptStallMinutes: Schema.number(),
   maxConcurrentAttempts: Schema.number(),
   attemptBudget: budgetSchema,
   sandbox: Schema.boolean(),
 })
 export const Config: Schema<Config> = Schema.object({
   attemptTimeoutMinutes: Schema.number(),
+  attemptStallMinutes: Schema.number(),
   maxConcurrentAttempts: Schema.number(),
   attemptBudget: budgetSchema,
   quotaCeilingPercent: Schema.number(),
   accounts: Schema.array(accountSchema).default([]),
-  quota: Schema.object({ ttlMs: Schema.number(), now: Schema.function() }).default(undefined as never),
+  quota: Schema.object({ ttlMs: Schema.number(), readIdleMs: Schema.number(), now: Schema.function() }).default(undefined as never),
 }) as Schema<Config>
 
 /** The configured models in tier order; a tier that is not a tier is left for the registration to refuse. */
@@ -189,6 +197,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const offered = [...new Set([...abilitiesOf(account.runtime), ...account.capabilities, ...tiers.map(tierCapability)])]
       status.capabilities = offered
       const attemptTimeoutMinutes = account.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
+      const attemptStallMinutes = account.attemptStallMinutes ?? config.attemptStallMinutes ?? DEFAULT_ATTEMPT_STALL_MINUTES
       let askVersion: () => Promise<string>
       // A runtime with no adapter is refused here; the web Runtime's Accounts are the runtime-web row's.
       const adapter = adapterFor(account.runtime)
@@ -196,9 +205,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const command = await subprocess.resolveExecutable(account.command ?? adapter.defaultCommand)
       status.command = command
       askVersion = lazyVersion(subprocess, command)
-      const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: offered, command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(sandbox ? { sandbox } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
+      const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: offered, command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptStallMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(sandbox ? { sandbox } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
       // The adapter checks the credential and sets the Account's hooks; the provider's account ID comes from the account's own files: unknown leaves it registered; a known one registers once.
-      const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, subprocess, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now }, observations })
+      const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, subprocess, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now, readIdleMs: config.quota?.readIdleMs }, observations })
       quotas.set(account.ref, cache)
       const key = id && `${account.runtime}:${id}`
       if (id) status.providerAccount = id

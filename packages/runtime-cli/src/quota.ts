@@ -102,11 +102,16 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})
 /** Above this a Unix time is in milliseconds, not seconds. */
 const SECONDS_LIMIT = 1e11
 const MAX_LINE = 1 << 20
-const DEFAULT_TIMEOUT_MS = 30_000
-const VERSION_TIMEOUT_MS = 10_000
+/**
+ * How long a reader waits for a CLI's next output (an idle bound, restarted by each chunk, never a total time): 2 minutes for a read and 5 for a probe,
+ * which is a model turn. The row's `quota.readIdleMs` replaces both. A read that goes quiet for that long is "quota unknown" (`unreadable`), which
+ * ranks last and never stops a step from being admitted.
+ */
+export const DEFAULT_READ_IDLE_MS = 120_000
+const DEFAULT_TIMEOUT_MS = DEFAULT_READ_IDLE_MS
 const KILL_MS = 2000
-const CLAUDE_VERSION = /^(\d+\.\d+\.\d+) \(Claude Code\)$/
-const CODEX_VERSION = /^codex-cli (\d+\.\d+\.\d+)$/
+/** The first semantic version (with its prerelease) in a `--version` line: the CLIs wrap it in words that change between releases. */
+const SEMVER = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -247,7 +252,7 @@ interface ReadOptions {
   subprocess: SubprocessRuntime
   command: string
   signal?: AbortSignal
-  /** Default 30 s. */
+  /** How long to wait for the CLI's next output (idle, not total); default `DEFAULT_READ_IDLE_MS`. */
   timeoutMs?: number
   /** The clock for `observedAt`, in milliseconds. */
   now?: () => number
@@ -291,13 +296,17 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
       resolve(outcome)
     }
     const stopped = () => finish({ fail: 'the read was stopped' })
-    const timer = setTimeout(() => finish({ fail: `the read timed out after ${options.timeoutMs} ms` }), options.timeoutMs)
+    // An idle bound: each chunk of output restarts it, so a CLI that is answering slowly under load is waited for.
+    let timer: NodeJS.Timeout
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => finish({ fail: `the read timed out: no output for ${options.timeoutMs} ms` }), options.timeoutMs) }
+    arm()
     child.stdin?.on('error', () => undefined)
     child.done.then(
       (outcome) => finish({ fail: `its output ended before it answered (exit ${outcome.exitCode ?? outcome.signal ?? 'unknown'})` }),
       (error: Error) => finish({ fail: `it could not be started: ${String(error.message).slice(0, 200)}` }),
     )
     child.stdout?.on('data', (chunk: Buffer | string) => {
+      if (!settled) arm()
       buffered += chunk.toString()
       let end = buffered.indexOf('\n')
       while (end >= 0 && !settled) {
@@ -320,7 +329,7 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
 }
 
 /** `<command> --version` as its bare version, or why it is not one. Nothing but `--version` is spawned. */
-async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: string, own: Record<string, string>, pattern: RegExp, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
+async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: string, own: Record<string, string>, idleMs: number, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
   let child: SubprocessHandle
   try {
     child = subprocess.spawn({ argv: [command, '--version'], cwd, env: env(own), graceMs: KILL_MS, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
@@ -328,11 +337,14 @@ async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: st
     return { raw: `could not run: ${String((error as Error).message).slice(0, 100)}` }
   }
   let out = ''
-  child.stdout?.on('data', (chunk: Buffer | string) => { if (out.length < 4096) out += chunk.toString() })
   let timer: NodeJS.Timeout | undefined
   let abort: (() => void) | undefined
+  // The version is evidence only: a CLI quiet for the read's idle bound is "not read", not a fault.
+  let quiet: () => void = () => undefined
+  child.stdout?.on('data', (chunk: Buffer | string) => { if (out.length < 4096) out += chunk.toString(); quiet() })
   const early = new Promise<{ raw: string }>((resolve) => {
-    timer = setTimeout(() => resolve({ raw: 'timed out' }), VERSION_TIMEOUT_MS)
+    quiet = () => { clearTimeout(timer); timer = setTimeout(() => resolve({ raw: 'timed out' }), idleMs) }
+    quiet()
     abort = () => resolve({ raw: 'stopped' })
     if (signal?.aborted) abort()
     else signal?.addEventListener('abort', abort, { once: true })
@@ -347,8 +359,8 @@ async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: st
       // Let the pipe deliver what was written before the exit.
       await new Promise((resolve) => setImmediate(resolve))
       const line = out.trim().split('\n')[0] ?? ''
-      const match = pattern.exec(line)
-      return match?.[1] ? { version: match[1] } : { raw: line.slice(0, 60) }
+      const match = SEMVER.exec(line)
+      return match ? { version: match[0] } : { raw: line.slice(0, 60) }
     }
     if (first.raw === 'timed out' || first.raw === 'stopped') child.terminate()
     return first
@@ -359,8 +371,8 @@ async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: st
 }
 
 /** The CLI's version as evidence beside a reading, never a gate; only a CLI that cannot be run stops the read. */
-async function cliVersionOf(subprocess: SubprocessRuntime, command: string, cwd: string, pattern: RegExp, signal?: AbortSignal): Promise<{ cliVersion?: string; failed?: string }> {
-  const found = await versionOf(subprocess, command, cwd, {}, pattern, signal)
+async function cliVersionOf(subprocess: SubprocessRuntime, command: string, cwd: string, idleMs: number, signal?: AbortSignal): Promise<{ cliVersion?: string; failed?: string }> {
+  const found = await versionOf(subprocess, command, cwd, {}, idleMs, signal)
   if ('version' in found) return { cliVersion: found.version }
   return found.raw.startsWith('could not run') ? { failed: `the CLI ${found.raw}` } : {}
 }
@@ -396,7 +408,7 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
   try {
     // A missing cwd makes spawn fail with the CLI's own ENOENT; name the directory instead of blaming the CLI.
     if (!existsSync(options.home)) return { unreadable: `its claudeHome ${options.home} does not exist and could not be created` }
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, CLAUDE_VERSION, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal)
     if (notRun) return { unreadable: notRun }
     const id = randomUUID()
     const now = options.now ?? Date.now
@@ -430,8 +442,8 @@ interface ClaudeProbeOptions extends ReadOptions {
   model?: string
 }
 
-/** A probe is a real model turn, so it is given longer than a read. */
-const PROBE_TIMEOUT_MS = 60_000
+/** A probe is a real model turn, so it is given longer than a read (an idle bound too, unless the row sets `quota.readIdleMs`). */
+const PROBE_TIMEOUT_MS = 300_000
 
 /**
  * The smallest attempt that yields a reading (ss-5): `claude -p` with a one-word prompt at the economy tier, in an
@@ -480,7 +492,7 @@ export function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport>
 
 async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaReport> {
   try {
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, CODEX_VERSION, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal)
     if (notRun) return { unreadable: notRun }
     const now = options.now ?? Date.now
     const outcome = await exchange({

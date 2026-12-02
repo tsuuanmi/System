@@ -28,6 +28,8 @@ export interface StorageStatus {
 /** Whether a Host answers on the home's socket; reported, never a failure of the doctor. */
 export interface HostStatus {
   answering: boolean
+  /** The Host's socket accepted the connection but the Host gave no sign of life in time: it is running and busy (or hung), which is unknown, not "no Host". */
+  busy?: boolean
   detail: string
 }
 
@@ -82,7 +84,7 @@ export function formatReport(report: DoctorReport): string {
     lines.push(`  ${row.id.padEnd(17)} ${state.padEnd(8)} ${row.required ? 'required' : 'optional'}  ${row.name}`)
   }
   lines.push(`  storage probe     ${report.storage.ok ? 'ok' : 'failed'}  backend ${report.storage.backend}: ${report.storage.detail}`)
-  lines.push(`  host              ${report.host.answering ? 'answering' : 'not answering'}: ${report.host.detail}`)
+  lines.push(`  host              ${report.host.answering ? 'answering' : report.host.busy ? 'busy' : 'not answering'}: ${report.host.detail}`)
   lines.push(`  ${report.cpuPressure}`)
   for (const problem of report.problems) lines.push(`  problem: ${problem}`)
   return `${lines.join('\n')}\n`

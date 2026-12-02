@@ -334,6 +334,25 @@ test('a repo.write attempt in a repository with .system/checks.yaml is told to r
   assert.equal(await told(withChecks, ['research'], 'ws-research'), false)
 })
 
+test('the prompt of a repo.write attempt names no fixed time cap for a command', async () => {
+  const { artifacts } = memory()
+  const req = { ...request({ task: await task(artifacts, 'do it', repo()) }, ['change']), capabilities: ['repo.write'] }
+  const ws = await prepare(artifacts, req, join(root, 'ws-nocap'))
+  try {
+    const text = prompt(ws, req)
+    assert.ok(text.includes('foreground'))
+    assert.ok(!text.includes('timeout'), 'no `timeout 600` or similar in the prompt')
+  } finally { await cleanup(ws) }
+})
+
+test('an attempt that prints nothing for its stall limit is stopped and fails "stalled", keeping its partial output', async () => {
+  const { artifacts } = memory()
+  const worker = agentWorker(account('claude-code', { attemptStallMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-stall'), 300)
+  const result = await worker.run(request({ task: await task(artifacts, 'FAKE:edit FAKE:stubborn', repo()) }, ['change']))
+  assert.equal(result.status, 'failed')
+  assert.equal(result.reason, 'attempt stalled: no output for 0.05 minutes')
+})
+
 test('an attempt over its budget is stopped and fails "over budget", its partial output kept', { timeout: 120_000 }, async () => {
   const { artifacts } = memory()
   const tokens = agentWorker(account('claude-code', { attemptBudget: { inputTokens: 100 } }), artifacts, processSpawner, join(root, 'attempts-budget'))

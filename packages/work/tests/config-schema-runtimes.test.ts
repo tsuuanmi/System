@@ -58,7 +58,7 @@ test('the shipped patch accounts and the defaults of today validate', async () =
   const config = check(agents.Config, row.config)
   assert.equal(config.accounts.length, 2)
   assert.equal(config.accounts[0].models.frontier, 'opus')
-  assert.equal(config.attemptTimeoutMinutes, 60)
+  assert.equal(config.attemptStallMinutes, 60)
   assert.deepEqual(check(agents.Config, undefined).accounts, [])
   assert.deepEqual(check(web.Config, undefined).accounts, [])
   assert.deepEqual(check(app.Config, undefined), {})

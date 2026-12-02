@@ -21,7 +21,7 @@ const { composeEntries } = await import(pathToFileURL(fromDsh.resolve('@deepseek
 interface Entry { id?: string; config?: any; disabled?: boolean }
 const bundle = parse(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as unknown[]
 const flat = (entries: Entry[]): Entry[] => entries.flatMap((e) => [e, ...(Array.isArray(e.config) ? flat(e.config) : [])])
-const agents = (overlay: string) => flat(composeEntries([bundle, parse(overlay) as unknown[]])).find((e) => e.id === 'runtime-cli')!.config as { attemptTimeoutMinutes?: number; accounts: { ref: string; capabilities?: string[]; models?: Record<string, string>; command?: string }[] }
+const agents = (overlay: string) => flat(composeEntries([bundle, parse(overlay) as unknown[]])).find((e) => e.id === 'runtime-cli')!.config as { attemptTimeoutMinutes?: number; attemptStallMinutes?: number; accounts: { ref: string; capabilities?: string[]; models?: Record<string, string>; command?: string }[] }
 const refs = (config: ReturnType<typeof agents>) => config.accounts.map((a) => a.ref)
 
 test('an overlay account with a ref the bundle has changes only the fields it names', () => {
@@ -30,7 +30,7 @@ test('an overlay account with a ref the bundle has changes only the fields it na
   const codex = config.accounts[1]!
   assert.deepEqual(codex.capabilities, ['repo.write', 'brainstorm.idea-b', 'research'], 'a list of names is replaced whole')
   assert.equal(codex.models?.standard, 'gpt-6.1-sol', 'what the overlay does not name stays the bundle\'s')
-  assert.equal(config.attemptTimeoutMinutes, 60)
+  assert.equal(config.attemptStallMinutes, 60)
 })
 
 test('an overlay account with a new ref is added after the bundle\'s; a scalar replaces; null removes a field', () => {

@@ -79,6 +79,7 @@ it is sent.
 A connection the Host closes (it stopped) rejects the calls in flight and later
 ones with `NotRunning`.
 
-`call` rejects after `timeout` ms (default 10 minutes, `CALL_TIMEOUT`) with
-`NotAnswering`, "the Host is not answering"; `connect` rejects with `NotRunning`,
+While a call is pending the client sends `host.alive` (answered before `host.hello`, outside the method table) every quarter of the timeout (at most 30 s, `pingMs`); any
+reply to it, even an old Host's "unknown method", is a sign of life. `call` rejects, once the Host has shown none for `timeout` ms (default 10 minutes, `CALL_TIMEOUT`), with
+`NotAnswering`, "the Host is not answering" (a long call on a live connection is never cut); `connect` rejects with `NotRunning`,
 "the Host is not running", on ENOENT or ECONNREFUSED. A server error rejects with an `RpcError` carrying its `code`.

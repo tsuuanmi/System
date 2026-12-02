@@ -37,6 +37,8 @@ if (argv.includes('--version')) {
     if (kind === 'claude') {
       if (message.type === 'control_request' && message.request?.subtype === 'get_usage') {
         send({ type: 'system', subtype: 'init' })
+        // `drip`: stays slow but not quiet, each line well inside an idle bound that the whole answer far exceeds.
+        if (mode === 'drip') for (let i = 0; i < 10; i++) { await new Promise((resolve) => setTimeout(resolve, 150)); send({ type: 'system', subtype: 'status' }) }
         send({ type: 'control_response', response: { request_id: message.request_id, ...(mode === 'error' || failing() !== undefined ? { subtype: 'error', error: failing() ?? 'scripted failure' } : { subtype: 'success', response: answer }) } })
       }
     } else if (message.method === 'initialize') {

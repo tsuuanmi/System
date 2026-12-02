@@ -221,6 +221,15 @@ test('waitFor gives up at the timeout with timedOut set and the Works as they ar
   assert.ok(Date.now() - started < 60_000)
 })
 
+test('waitFor waits through an outage of any length: with no bound set, a Host back after hours is still read', { timeout: 120_000 }, async (t) => {
+  // The clock jumps an hour at each look: any wall-clock bound on the outage would have given up.
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => (clock += 3_600_000))
+  const waited = await fakeRemote({ 'work:a': 'succeeded' }, { readOnly: [] }, 4).waitFor(['work:a'], { any: false })
+  assert.equal(waited.decided, 'work:a')
+  assert.equal(unreachable(waited), undefined)
+})
+
 test('waitFor reconnects after repeated Host startup failures', { timeout: 120_000 }, async () => {
   const waited = await fakeRemote({ 'work:a': 'succeeded' }, { readOnly: [] }, 4).waitFor(['work:a'], { any: false })
   assert.equal(waited.decided, 'work:a')

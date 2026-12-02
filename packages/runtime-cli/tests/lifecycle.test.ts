@@ -37,15 +37,38 @@ test('the time limit stops the turn through its signal and fails with the limit 
   assert.ok(result.partial?.report)
 })
 
-test('the default time limit is 60 minutes', async () => {
-  let seen = ''
+test('with no limit configured the lifecycle sets no wall-clock timer', async () => {
   const { artifacts } = memoryArtifacts()
+  const seen: number[] = []
   const real = global.setTimeout
-  global.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => { if (ms === 60 * 60_000) seen = 'sixty'; return real(fn, ms, ...rest) }) as typeof setTimeout
+  global.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => { if (ms !== undefined && ms >= 60_000) seen.push(ms); return real(fn, ms, ...rest) }) as typeof setTimeout
   try {
     await runAttempt({ artifacts, ref: 'x/y', executor, request: request([]), dir: join(root, 'default-limit'), cancelReason: 'c', log: () => '', turn: async () => ({}) })
   } finally { global.setTimeout = real }
-  assert.equal(seen, 'sixty')
+  assert.deepEqual(seen, [])
+})
+
+test('a stall limit stops a turn that reports no activity for that long, and names it', async () => {
+  const { result } = await run(request([]), async (ctx) => {
+    ctx.activity()
+    await aborted(ctx)
+    return {}
+  }, { timeoutMinutes: undefined, stallMinutes: 0.0005 })
+  assert.equal(result.status, 'failed')
+  assert.equal(result.reason, 'attempt stalled: no output for 0.0005 minutes')
+})
+
+test('activity restarts the stall clock, so a turn that keeps reporting is never cut', async () => {
+  const { result } = await run(request([]), async (ctx) => {
+    for (let i = 0; i < 8; i++) { ctx.activity(); await new Promise((resolve) => setTimeout(resolve, 10)) }
+    return {}
+  }, { timeoutMinutes: undefined, stallMinutes: 0.0015 })
+  assert.equal(result.status, 'succeeded', result.reason)
+})
+
+test('a turn that never reports activity is not stall-limited', async () => {
+  const { result } = await run(request([]), async () => { await new Promise((resolve) => setTimeout(resolve, 150)); return {} }, { timeoutMinutes: undefined, stallMinutes: 0.0005 })
+  assert.equal(result.status, 'succeeded', result.reason)
 })
 
 test('a cancel is cancelled, not failed, with the partial outputs and the Runtime\'s reason', async () => {
