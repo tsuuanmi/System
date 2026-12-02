@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { releaseEntry } from './service.mjs'
 import { parse, stringify } from 'yaml'
 import { PENDING } from './records.mjs'
+import { releaseLock, takeLock } from './build-lock.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const argv = process.argv.slice(2)
@@ -121,31 +122,25 @@ async function rehearse(scratch) {
     const entry = join(cache, old)
     const lock = `${entry}.lock`
     mkdirSync(cache, { recursive: true })
-    const deadline = Date.now() + 700_000
     for (;;) {
-      if (existsSync(join(entry, 'tree'))) {
+      const taken = await takeLock(lock, { ready: () => existsSync(join(entry, 'tree')) })
+      if (taken === 'ready') {
         log(`reusing the built last release ${old.slice(0, 12)}`)
         sh('cp', ['-a', '--reflink=auto', `${join(entry, 'tree')}/.`, release])
         if (existsSync(join(entry, 'store'))) sh('cp', ['-a', '--reflink=auto', join(entry, 'store'), store])
         break
       }
-      let mine = false
-      try { mkdirSync(lock); mine = true } catch { /* another rehearsal is building it */ }
-      if (mine) {
-        try {
-          build()
-          const partial = `${entry}.partial-${process.pid}`
-          rmSync(partial, { recursive: true, force: true })
-          mkdirSync(partial, { recursive: true })
-          sh('cp', ['-a', '--reflink=auto', release, join(partial, 'tree')])
-          rmSync(join(partial, 'tree', '.git'), { force: true })
-          if (existsSync(store)) sh('cp', ['-a', '--reflink=auto', store, join(partial, 'store')])
-          renameSync(partial, entry)
-        } finally { rmSync(lock, { recursive: true, force: true }) }
-        break
-      }
-      if (Date.now() > deadline) throw new Error(`waited too long for another rehearsal to build the last release in ${cache}`)
-      await new Promise((again) => setTimeout(again, 1000))
+      try {
+        build()
+        const partial = `${entry}.partial-${process.pid}`
+        rmSync(partial, { recursive: true, force: true })
+        mkdirSync(partial, { recursive: true })
+        sh('cp', ['-a', '--reflink=auto', release, join(partial, 'tree')])
+        rmSync(join(partial, 'tree', '.git'), { force: true })
+        if (existsSync(store)) sh('cp', ['-a', '--reflink=auto', store, join(partial, 'store')])
+        renameSync(partial, entry)
+      } finally { releaseLock(lock) }
+      break
     }
   }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
