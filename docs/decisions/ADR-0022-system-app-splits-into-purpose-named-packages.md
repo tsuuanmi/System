@@ -4,14 +4,15 @@ type: decision
 status: proposed
 date: 2026-12-01
 summary: "`@system/app` splits into purpose-named packages after DSH's layout (a seam apart from its backends, a thin client apart from the server, data apart from code): workflows, bootstrap, doctor, host-process, cli, mcp-server, install and schedule; `app` keeps the startup row `system-app` and `bin/system`; no CLI contribution registry."
-related: [ADR-0017, ADR-0001, ADR-0015, ADR-0016, ADR-0019, ADR-0020]
+related: [ADR-0017, ADR-0001, ADR-0015, ADR-0016, ADR-0019, ADR-0020, ADR-0024]
 ---
 
 # `@system/app` splits into purpose-named packages
 
 Extends [ADR-0017](ADR-0017-plugin-boundaries-follow-dsh-seams.md) (two entries per package, no plugin-to-plugin
-import). Proposed 2026-12-01 for Item split-0 (Intent `24f0828cc9a1`). The moves are Items split-1 to split-8; this
-decision does not move code.
+import). Amended by [ADR-0024](ADR-0024-no-system-app.md): `@system/app` is deleted; what it kept moves to cli and
+`@system/test`. Proposed 2026-12-01 for Item split-0 (Intent `24f0828cc9a1`). The moves are Items split-1 to
+split-8; this decision does not move code.
 
 ## Context
 

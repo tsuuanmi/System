@@ -94,4 +94,8 @@ acceptance does not imply its code exists.
   Attempt is DSH's dsh-sandbox-local with a local patch adding hidden, read-only and single-file roots; the policy is an
   allowlist that hides the home and $DSH_HOME/system and opens only what the Attempt needs; the patch is kept with no
   upstream Discussion; an enforcement other than full is refused.
+- [ADR-0024 — No `@system/app`](ADR-0024-no-system-app.md) — accepted — `@system/app` is deleted: `system` is the built
+  entry `lib/bin.js` of `@system/cli`, declared in its package.json `bin` field and found only through it, and the
+  `system-app` row lives in cli; `@system/test` holds the smoke suite, fake-workers and test-support; `@system/install`
+  stays its own package; the root `bin` and `workflows` links go; compatibility is kept with the previous release only.
 <!-- docs:end index:decision -->

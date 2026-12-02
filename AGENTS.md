@@ -38,8 +38,11 @@ vocabulary. Changes to this repository are checked by
   and available Worker execution. Do not build a parallel plugin manager or
   general-purpose model loop.
 - **Config-first optionality:** optional plugins are disabled/enabled in the
-  effective DSH composition, not deleted from the codebase as a first resort.
-  Plugin admission must respect dependency, version and security checks.
+  effective DSH composition. Plugin admission must respect dependency, version
+  and security checks. Unused code is decided three ways (operator, 2026-12-02):
+  - code nothing reads (no caller in src, bin or a check) is deleted;
+  - an optional feature that is in use is disabled in config, not deleted;
+  - a retired feature is deleted, with one line why in PLAN.md or an ADR.
 - **Cross-domain MVP:** one core supports both Software Engineering and
   Research, with domain differences in Worker adapters, task definitions and
   verification policies. No domain-specific controller branch.
@@ -66,6 +69,24 @@ vocabulary. Changes to this repository are checked by
     passes. When the Item cannot find the root cause, it deletes the test,
     writes why in the Item's result and records an Escaped defect; the
     behaviour the test guarded keeps a deterministic test.
+- **No petty failures** (operator, 2026-12-02): System is in development, so
+  nothing may fail for a reason unrelated to the work.
+  - No total-time limit. A wait goes on while there is progress (the process
+    lives, the connection is open, output still comes); a stall is judged by
+    "no progress for N", and every remaining bound is a wide backstop read
+    from config, never a constant: duration depends on load, the number of
+    checks and the machine.
+  - No regex over English text in the output of git, a CLI or an error
+    message. Use machine-readable output: `--porcelain`, `-z`, JSON, exit
+    codes, structured fields. Only four exceptions: the ChatGPT UI text the
+    web driver matches, kept in the UI map YAML; formats System itself
+    specifies (STATUS.md Item lines, `sha256:` IDs); secret redaction; kernel
+    ABI formats (`/proc`).
+  - No hardcoded names, paths or hosts: branches and the remote come from
+    `.system/repository.yaml`, tools are found on `PATH` or in config.
+  - Every git call goes through `@system/git`.
+  - Compatibility is kept with the previous release only (N-1); each
+    compatibility path says in a comment which release removes it.
 - **Standards and determinism** (Charter 8): before inventing a format or
   mechanism, name the existing standard you considered (git, JSON Schema,
   MCP, systemd...). What System records stays deterministic and
