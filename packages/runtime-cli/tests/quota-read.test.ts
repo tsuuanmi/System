@@ -8,7 +8,8 @@ import { until } from '../../testing/support/memory.ts'
 import { nodeSubprocess } from '../../testing/support/process.ts'
 import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../testing/support/quota.ts'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { probeClaudeQuota, readClaudeQuota, readCodexQuota } from '../src/quota.ts'
+import { probeClaudeQuota, readClaudeQuota } from '../src/quota/claude-code.ts'
+import { readCodexQuota } from '../src/quota/codex.ts'
 
 const subprocess = nodeSubprocess() as unknown as SubprocessRuntime
 const OBS = Date.parse('2026-11-10T12:00:00.000Z')
@@ -199,6 +200,6 @@ test('a quota reader that never answers is spawned through ctx.subprocess and te
   assert.ok(typeof pid === 'number')
   await until(() => gone(pid), 'quota process exit')
 })
-test('quota.ts imports no node:child_process', () => {
-  assert.doesNotMatch(readFileSync(new URL('../src/quota.ts', import.meta.url), 'utf8'), /node:child_process/)
+test('no quota module imports node:child_process', () => {
+  for (const file of ['quota.ts', 'quota/claude-code.ts', 'quota/codex.ts', 'quota/antigravity.ts']) assert.doesNotMatch(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /node:child_process/, file)
 })

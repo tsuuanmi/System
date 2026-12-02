@@ -8,7 +8,7 @@ import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../testin
 import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { nodeSubprocess } from '../../testing/support/process.ts'
 import { apply, type AccountConfig } from '../src/index.ts'
-import { readAntigravityQuota } from '../src/quota.ts'
+import { readAntigravityQuota } from '../src/quota/antigravity.ts'
 import { observed, viewOf } from '../../testing/support/accounts-view.ts'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 

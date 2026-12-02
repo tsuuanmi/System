@@ -153,7 +153,7 @@ registration or in a status listing (`Capabilities.statuses()`).
 - **Source:** System 1, `/home/tan/workspaces/system-agents` commit `15e2bd5`:
   `packages/plugins/runtime-claude-agent-sdk/src/limits.ts` and
   `packages/plugins/runtime-codex-sdk/src/rate-limits.ts`; not its ledger, pools,
-  reservations or per-model windows. Code: [quota.ts](src/quota.ts). The reading is
+  reservations or per-model windows. Code: the shared part (report types, JSON Schema compiler, probe process, failure shape, cache) is [quota.ts](src/quota.ts); each vendor's reader is its own module in [src/quota/](src/quota/): [claude-code.ts](src/quota/claude-code.ts), [codex.ts](src/quota/codex.ts), [antigravity.ts](src/quota/antigravity.ts); the adapter of a Runtime picks its reader. The reading is
   returned here; routing records the readings it used (below).
 
 `system workers` and the MCP tool `workers.list` show each account's last reading, read

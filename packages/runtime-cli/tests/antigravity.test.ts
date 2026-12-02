@@ -11,7 +11,7 @@ import { adapterFor } from '../src/adapters/index.ts'
 import { nodeSubprocess, processSpawner } from '../../testing/support/process.ts'
 import { gitRaw, makeRepo } from '../../testing/support/repo.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { readAntigravityQuota } from '../src/quota.ts'
+import { readAntigravityQuota } from '../src/quota/antigravity.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 

@@ -13,7 +13,7 @@ The web Runtime's own tests are in [runtime-web](../../runtime-web/tests/README.
 The booted profile is covered by [packages/testing/smoke/agents.test.ts](../../testing/smoke/README.md),
 and the real CLIs by the credential-gated `packages/testing/smoke/real-agents.test.ts`.
 
-[quota.test.ts](quota.test.ts) specifies the sc-3 parsers, schemas (fixture [codex-0.171.0-rate-limits.json](codex-0.171.0-rate-limits.json), a real answer) and ten-minute cache;
+[quota.test.ts](quota.test.ts) specifies the shared part: the ten-minute cache; [quota-claude-code.test.ts](quota-claude-code.test.ts) and [quota-codex.test.ts](quota-codex.test.ts) the sc-3 parsers and schemas per vendor (fixture [codex-0.171.0-rate-limits.json](codex-0.171.0-rate-limits.json), a real answer);
 [quota-read.test.ts](quota-read.test.ts) checks CLI protocols and process cleanup;
 [quota-row.test.ts](quota-row.test.ts) checks per-account reads on the runtime-cli row.
 The synthetic fixtures and CLIs live in [test support](../../testing/support/README.md).
