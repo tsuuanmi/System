@@ -7,11 +7,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
-import type { BrowserContext, Page } from 'patchright-core'
-import { CHROME, skipHeaded } from '../../test/support/headed.ts'
+import { CHROME, skipHeaded } from './headed.ts'
 import { launch, webDefaults } from '../../runtime-web/src/chatgpt.ts'
-import { realSubprocess } from '../../test/support/process.ts'
+import { realSubprocess } from './process.ts'
 import { startXvfb, type Display } from '../../runtime-web/src/display.ts'
+
+type BrowserContext = Awaited<ReturnType<typeof launch>>
+type Page = Awaited<ReturnType<BrowserContext['newPage']>>
 
 export const starts = { xvfb: 0, chrome: 0 }
 const root = mkdtempSync(join(tmpdir(), 'system-shared-chrome-'))

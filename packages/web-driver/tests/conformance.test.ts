@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { after } from 'node:test'
 import { skipHeaded } from '../../test/support/headed.ts'
-import { page, release } from './shared-chrome.ts'
+import { page, release } from '../../test/support/shared-chrome.ts'
 import { shippedMap } from '../src/driver.ts'
 import { loadUiMap } from '../src/ui-ops/map.ts'
 import { conformance, type Fixture, type Scenario } from './conformance.ts'
