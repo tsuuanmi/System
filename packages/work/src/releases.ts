@@ -6,19 +6,6 @@
 import { git } from '@system/git'
 
 /**
- * The merge times (ISO, UTC) in the output of `git log --merges --first-parent --format='%cI %P'` whose second parent
- * is in `devFirstParent` (the commits of `git rev-list --first-parent <dev>`).
- */
-export function releaseTimes(log: string, devFirstParent: ReadonlySet<string>): string[] {
-  const times: string[] = []
-  for (const line of log.split('\n')) {
-    const [time, , second] = line.trim().split(/\s+/)
-    if (time && second && devFirstParent.has(second)) times.push(new Date(time).toISOString())
-  }
-  return times
-}
-
-/**
  * ms-4: who made a release. A release is a caller's, under the delegation of PLAN ("Release delegated", 2026-11-26),
  * when its merge commit message carries the line `Released-By: caller` (the marker a caller puts in the pull request
  * body), or when its pull request is one of `CALLER_RELEASE_PRS`: the releases made before the marker existed.

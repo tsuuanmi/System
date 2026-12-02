@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { failureClass, parseCheckFailure } from '../src/failure-class.ts'
 import { rangeReport } from '../src/measures.ts'
-import { isCallerRelease, releaseTimes, releasesByMaker } from '../src/releases.ts'
+import { isCallerRelease, releasesByMaker } from '../src/releases.ts'
 import type { EscapedDefect } from '../src/defect.ts'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 
@@ -169,13 +169,6 @@ test('ms-4: the releases of 2026-11-26 (#466, #469, #471, #478, #490) are a call
     ['2026-11-26T10:46:23Z', 'm1 d1', merge(466)], ['2026-11-26T09:19:52Z', 'm2 d2', merge(456)], ['2026-11-26T15:43:46Z', 'm3 d3', merge(490)], ['2026-11-26T14:00:00Z', 'm4 f1', merge(491)],
   ].map(([t, p, m]) => `${t}\x1f${p}\x1f${m}\n\x1e`).join('')
   assert.deepEqual(releasesByMaker(log, new Set(['d1', 'd2', 'd3'])), { operator: ['2026-11-26T09:19:52.000Z'], caller: ['2026-11-26T10:46:23.000Z', '2026-11-26T15:43:46.000Z'] })
-})
-
-test('releaseTimes keeps the merges of a fake git log whose second parent is on dev (`%cI %P` per line, blank lines ignored)', () => {
-  const log = '2026-11-17T10:00:00+00:00 a1 d1\n\n2026-11-16T09:30:00+02:00 a2 f1\n2026-11-15T09:30:00+00:00 a3 d2\n'
-  assert.deepEqual(releaseTimes(log, new Set(['d1', 'd2'])), ['2026-11-17T10:00:00.000Z', '2026-11-15T09:30:00.000Z'])
-  assert.deepEqual(releaseTimes(log, new Set()), [])
-  assert.deepEqual(releaseTimes('', new Set(['d1'])), [])
 })
 
 test('superseded and withdrawn defects are not counted; a supersedes chain resolves to its latest', () => {

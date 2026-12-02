@@ -108,11 +108,8 @@ export const flakyFirstRuns = (events: readonly WorkEvent[]): Set<string> => new
 
 const VERIFIER_RERUN_MARK = 'then passed on the change (flaky)'
 
-/** The verifier's own re-run (sc-13): the reason of a pass that failed first on the change and passed on a re-run; `isFlakyPass` reads it. */
+/** The verifier's own re-run (sc-13): the reason of a pass that failed first on the change and passed on a re-run. */
 export const verifierRerunReason = (names: string[], firstFailed: string): string => `re-run once: ${names.join(', ')} failed, ${VERIFIER_RERUN_MARK}; first run: ${firstFailed}; `
-
-/** Whether a pass is flaky: the controller's re-run of the check (`rerunOf`), or the verifier's own re-run. */
-export const isFlakyPass = (verdict: { verdict: string; reason: string; rerunOf?: string }): boolean => verdict.verdict === 'pass' && (!!verdict.rerunOf || verdict.reason.includes(VERIFIER_RERUN_MARK))
 
 /** Store a `verdict@1` Artifact bound to its subject, criteria and evidence; returns its ID. */
 export async function putVerdict(artifacts: Artifacts, verdict: Verdict): Promise<string> {

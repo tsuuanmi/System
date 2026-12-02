@@ -3,7 +3,7 @@
 One adapter per CLI Runtime. Everything that differs between Runtimes lives here; `agent.ts` and `index.ts` ask the registry and never branch on a Runtime's name (`tests/adapters.test.ts` fails if one does).
 
 - [types.ts](types.ts) — `CliAdapter`: invocation, credential staging (`preflight`), output parse, progress, attempt summary, quota reader, account identity, registration.
-- [index.ts](index.ts) — the registry keyed by Runtime name (`adapterFor`) and `summarizeAttempt`.
+- [index.ts](index.ts) — the registry keyed by Runtime name (`adapterFor`).
 - [claude-code.ts](claude-code.ts) — Claude Code, with the flags pinned by rb-4 (`--allowedTools`, `--disallowedTools`).
 - [sandbox.ts](sandbox.ts) — the `sandbox` Account option (off by default, every CLI Runtime): the Sandbox policy of an attempt, as a pure function (the host's facts as arguments); `agent.ts` confines the process through `ctx.sandbox.confine`.
 - [final-result.ts](final-result.ts) — shared `{status: done|blocked, reason}` final-result schema and parser for Codex and Antigravity (`finish-1`); `blocked` fails the attempt with the Worker's own reason (never "no change" or a missing output), a missing or invalid result fails naming it, and the structured `finalResult` is kept in `WorkerResult` and the `observed` attempt record.

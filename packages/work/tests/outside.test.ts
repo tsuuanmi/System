@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attemptCause, outsideCause, outsideRun } from '../src/outside.ts'
+import { attemptCause, outsideCause, outsideNext, type OutsideRun } from '../src/outside.ts'
+import type { WorkEvent } from '../src/record.ts'
+
+const outsideRun = (events: readonly WorkEvent[], stepId: string): { count: number } & Partial<OutsideRun> =>
+  events.reduce<OutsideRun | undefined>((run, event) => outsideNext(run, event, stepId), undefined) ?? { count: 0 }
 
 test('the real reasons of 2026-11-10/11 classify', () => {
   assert.equal(outsideCause('Your workspace is out of credits'), 'quota')

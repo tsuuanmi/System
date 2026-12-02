@@ -48,9 +48,6 @@ export function outsideNext(run: OutsideRun | undefined, event: WorkEvent, stepI
   return run
 }
 
-export const outsideRun = (events: readonly WorkEvent[], stepId: string): { count: number; cause?: OutsideCause; reason?: string } =>
-  events.reduce<OutsideRun | undefined>((run, event) => outsideNext(run, event, stepId), undefined) ?? { count: 0 }
-
 /**
  * The Outside cause of a reason, or `undefined`. `from: 'verdict'` is a verifier's reason: it is Outside only by the marker
  * its Verifier writes (the base re-run's `cause: 'load'`, or in old records its "the base fails it too"), never by a pattern, so a test's name cannot make
