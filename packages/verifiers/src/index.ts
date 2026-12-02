@@ -16,7 +16,6 @@ import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationChe
 export * from './checks.ts'
 export { inDependencyOrder, outputTail, stopLeftovers } from './check-run.ts'
 export * from './citations.ts'
-export * from './draft-checks.ts'
 export * from './install-check.ts'
 
 export const name = 'system-verifiers'

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { toplevel } from '@system/git'
 import { CHECKS_FILE } from '@system/work/contract'
-import { draftChecks, type DraftChecks } from '@system/verifiers/draft-checks'
+import { draftChecks, type DraftChecks } from './draft-checks.ts'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
 
 /** The System checkout or release this file runs from (`packages/bootstrap/{src,lib}`). */

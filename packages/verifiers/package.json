@@ -8,7 +8,6 @@
   "exports": {
     ".": "./lib/index.js",
     "./checks": "./lib/checks.js",
-    "./draft-checks": "./lib/draft-checks.js",
     "./package.json": "./package.json"
   },
   "files": [
