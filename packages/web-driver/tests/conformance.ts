@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Page } from 'patchright-core'
-import { type Baseline, Procedures, type Result, type UiMap } from '../src/index.ts'
+import { type Baseline, Procedures, type Result } from '../src/procedures.ts'
+import type { UiMap } from '../src/ui-ops/map.ts'
 
 export type Case = 'happy' | 'attach' | 'attach as chip' | 'temporary' | 'signed out' | 'challenge' | 'site error' | 'forbidden mode' | 'work composer' | 'mode switch absent' | 'unknown send' | 'previous answer' | 'previous answer, no markers' | 'labelled blocks' | 'plain blocks' | 'observe model' | 'observe model, menu left open' | 'select power' | 'select power, stuck'
 

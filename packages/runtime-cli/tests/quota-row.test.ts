@@ -26,15 +26,13 @@ async function mount(dir: string, accounts: AccountConfig[], now: () => number, 
     credentials: { describe: async (): Promise<{ configured: boolean }> => ({ configured: options.configured ?? true }), resolve: async (): Promise<{ value: string }> => ({ value: options.token ?? 'tok-1' }) },
     capabilities,
   }
-  let agents: unknown
-  const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {}, provide: (key: string, value: unknown): void => { if (key === 'agents') agents = value } }
+  const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {} }
   // The optional quota clock is the plan's test seam, added by implement.
   // Unknown allows deliberately invalid configuration values at this boundary.
   const config = { accounts, quota: { now }, ...(options.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: options.quotaCeilingPercent }) }
   await apply(ctx as never, config as Config)
   assert.deepEqual(stand.spawned, [], 'registration must not spawn')
   stand.state.refuse = options.refuseSpawn ?? false
-  const row = object(agents)
   return { ...viewOf(capabilities), quota: (ref: string) => viewOf(capabilities).quota(ref) as Promise<unknown> }
 }
 function claude(dir: string, version = '2.1.322') {

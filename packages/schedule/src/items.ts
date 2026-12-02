@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { git } from '@system/git'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { summarize } from '@system/work/contract'
+import { countedFailedWorks, failedForTheChange } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { parseWorkflow } from '@system/work/contract'
 import type { WorkersView } from '@system/cli'
@@ -99,25 +99,6 @@ const isMerged = (record: WorkRecord): boolean =>
 
 const verdictOf = (record: WorkRecord): string | undefined =>
   record.events.findLast((e): e is Extract<WorkEvent, { type: 'verified' }> => e.type === 'verified' && e.verdict !== 'pass' && !!e.verdictId)?.verdictId
-
-/** Failed Works older than this no longer count toward the two-failed-Works rule (ADR-0020 decision 4). */
-const FAILED_WORK_WINDOW_MS = 7 * 86_400_000
-
-/** A failed Work with a failure of the change itself: one whose non-touch failures are all Outside failures (outside.ts) is not (agyf-1, pass-3). */
-function failedForTheChange(record: WorkRecord): boolean {
-  if (record.state.status !== 'failed') return false
-  const nonTouch = summarize(record).failures.filter((f) => f.kind !== 'touch')
-  return nonTouch.length === 0 || !nonTouch.every((f) => f.outside !== undefined)
-}
-
-/** The Works the two-failed-Works rule counts at `now`: admitted in the last 7 days and failed for the change itself. */
-function countedFailedWorks(records: WorkRecord[], now: number): WorkRecord[] {
-  return records.filter((r) => {
-    const first = r.events[0]
-    const at = first?.type === 'admitted' ? Date.parse(first.at) : NaN
-    return !(at < now - FAILED_WORK_WINDOW_MS) && failedForTheChange(r)
-  })
-}
 
 const skipReason = (id: string, failed: WorkRecord[]): string =>
   `Item ${id} already has ${failed.length} failed Works (${failed.map((r) => r.id).join(', ')})`

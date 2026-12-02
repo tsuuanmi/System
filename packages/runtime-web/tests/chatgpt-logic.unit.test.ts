@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
-import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, chromeTmpdir, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, webDefaults, webPrompt } from '../src/chatgpt.ts'
+import { ProviderError } from '@system/web-driver'
+import { CHROME_ARGS, failureOf, IGNORED_DEFAULT_ARGS, chromeTmpdir, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, webDefaults, webPrompt } from '../src/chatgpt.ts'
 import { parseCookies } from '../src/chatgpt-login.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-chatgpt-logic-'))
@@ -207,4 +208,13 @@ test('a profile that a running Chrome holds is left alone', async () => {
   assert.equal(profileLockPid(dir), process.pid)
   await prepareProfile(dir)
   assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
+})
+
+test('failureOf maps what the site said to the failure fields routing reads, and nothing else', () => {
+  assert.deepEqual(failureOf(new ProviderError('quota_exhausted', 'x')), { kind: 'quota', cause: 'quota_exhausted' })
+  assert.deepEqual(failureOf(new ProviderError('reauth_required', 'x')), { kind: 'signed-out', cause: 'reauth_required' })
+  assert.deepEqual(failureOf(new ProviderError('challenge', 'x')), { kind: 'signed-out', cause: 'challenge' })
+  assert.deepEqual(failureOf(new ProviderError('invalid_input', 'x', { attach: true })), { kind: 'attach' })
+  assert.equal(failureOf(new ProviderError('overloaded', 'x')), undefined)
+  assert.equal(failureOf(new Error('x')), undefined)
 })

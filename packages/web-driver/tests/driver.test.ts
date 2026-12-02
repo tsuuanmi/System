@@ -10,7 +10,9 @@ import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
 import { skipHeaded } from '../../test/support/headed.ts'
 import { page, release } from './shared-chrome.ts'
-import { ChatGptWebDriver, Procedures, ProviderError, shippedMap, type DriverTimeouts } from '../src/index.ts'
+import { ProviderError } from '../src/core/errors.ts'
+import { ChatGptWebDriver, shippedMap, type DriverTimeouts } from '../src/driver.ts'
+import { Procedures } from '../src/procedures.ts'
 import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
 
 const skip = skipHeaded
@@ -26,7 +28,6 @@ async function start(options: FakeOptions = {}, timeouts: DriverTimeouts = {}): 
   const tab = await page()
   opened.push(() => release(tab), () => fake.stop())
   const driver = new ChatGptWebDriver({ origin: fake.origin, timeouts: { readyMs: 8000, ...timeouts } })
-  driver.healEnabled = () => false
   return { fake, page: tab, driver }
 }
 

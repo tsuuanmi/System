@@ -20,6 +20,9 @@
       "path": "../doctor/tsconfig.build.json"
     },
     {
+      "path": "../git/tsconfig.build.json"
+    },
+    {
       "path": "../host-process/tsconfig.build.json"
     },
     {

@@ -16,6 +16,6 @@ runs the remote sign-in against that page over a real Xvfb and VNC server
 the VNC socket of the whole screen, real pointer input reaching the page, Save,
 Cancel, expiry, and that Xvfb, the VNC server and the browser are gone after;
 and the failure at once without a VNC server on `PATH`, an attempt on its own Xvfb, Xvfbs started together from one display number, and the refusal
-without Xvfb or with `headless`, and of an account that still sets `procedures`, of an unknown site, a ref that does not fit it and a second slot ([accounts.test.ts](accounts.test.ts)).
+without Xvfb, of an unknown site, a ref that does not fit it and a second slot ([accounts.test.ts](accounts.test.ts)).
 
 The booted profile is covered by [packages/test/smoke/chatgpt-web.test.ts](../../test/smoke/README.md) (the row on), [packages/test/smoke/web-worker-off.test.ts](../../test/smoke/web-worker-off.test.ts) (the row off: no web Accounts), and the website by the credential-gated `packages/test/smoke/real-web.test.ts`.

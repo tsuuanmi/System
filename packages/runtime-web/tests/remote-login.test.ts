@@ -334,7 +334,7 @@ async function accountsOf(account: Record<string, unknown>, path?: string) {
   const was = process.env.PATH
   if (path !== undefined) process.env.PATH = path
   try {
-    apply(ctx as never, { accounts: [{ ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research'], executablePath: CHROME, ...account }] })
+    apply(ctx as never, { accounts: [{ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], chromePath: CHROME, ...account }] })
   } finally {
     process.env.PATH = was
   }
@@ -346,10 +346,4 @@ test('without Xvfb the account is unavailable and the reason names it', { timeou
   assert.equal(accounts[0]!.available, false)
   assert.match(accounts[0]!.reason, /Xvfb is not installed/)
   assert.equal(registered, 0)
-})
-
-test('headless is not an option: an account that asks for it is unavailable', { timeout: 30_000 }, async () => {
-  const { accounts } = await accountsOf({ headless: true })
-  assert.equal(accounts[0]!.available, false)
-  assert.match(accounts[0]!.reason, /headless is not an option/)
 })

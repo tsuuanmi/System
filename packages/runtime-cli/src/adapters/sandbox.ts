@@ -21,9 +21,6 @@ import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { gitSync } from '@system/git'
 import type { Workspace } from '../workspace.ts'
 
-/** The Account's option: `true`. The keys of sb-1 (`allowRead`, `allowedDomains`) are gone with Claude Code's own sandbox. */
-export type SandboxOption = true
-
 /** What the host says; a test injects it. */
 export interface SandboxHost {
   /** The operator's real home: the passwd entry, never $HOME. */
@@ -46,13 +43,6 @@ export const realHost = (): SandboxHost => ({
 
 /** The reason of an attempt that cannot get its layer (it never runs unwrapped). */
 export const SANDBOX_LAYER_UNAVAILABLE = 'the sandbox layer cannot start'
-
-/** The Account's `sandbox` option, checked: `true`, or why it is refused. */
-export function parseSandbox(value: unknown): SandboxOption | undefined {
-  if (value === undefined) return undefined
-  if (value !== true) throw new Error('sandbox must be true (the keys of the Claude Code sandbox of sb-1 are gone)')
-  return true
-}
 
 /** What the host says about an attempt, as the policy needs it. */
 interface PolicyFacts {

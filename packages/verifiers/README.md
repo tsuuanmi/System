@@ -137,8 +137,7 @@ checks:
   `<test file> "<test name>"` per line, each run as `node <file>` with that name; a test that
   matches nothing fails; each test is bounded by the verifiers row's config `namedTestTimeoutSeconds`, default 1800, a backstop for a hang) are the
   only ones; any other name refuses the Work at admission, naming it. A `red:`
-  key in a check is ignored (old files and old `checks@1` still parse): the
-  verdict's reason says `note: red: in .system/checks.yaml is ignored`.
+  key in a check is accepted and read by nothing (DNA's checks file still has it, and so do the `checks@1` pinned from it); it goes with DNA's Item that drops it.
 
 ## `research.citation-check` (version 4)
 

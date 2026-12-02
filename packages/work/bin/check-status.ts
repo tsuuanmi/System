@@ -10,20 +10,19 @@
  * Item itemlint-1: warns on stderr (`warning: <id>: ...`) for an open Item whose line cannot be a brief (names no tracked
  * path from `git ls-files`, or has neither `red first` nor `tests`), without changing the exit code.
  */
-import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { gitSync } from '../../git/src/index.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
 const HAS_TEST_CUE = /\b(?:red first|tests)\b/i
 
 function trackedPaths(statusPath: string): Set<string> | undefined {
   for (const cwd of [dirname(resolve(statusPath)), process.cwd()]) {
-    const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' })
-    if (top.status !== 0) continue
-    const listed = spawnSync('git', ['ls-files', '-z'], { cwd: top.stdout.trim(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    if (listed.status !== 0) continue
-    return new Set(listed.stdout.split('\0').filter(Boolean))
+    try {
+      const top = gitSync(cwd, ['rev-parse', '--show-toplevel']).trim()
+      return new Set(gitSync(top, ['ls-files', '-z'], {}, { maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean))
+    } catch { continue }
   }
   return undefined
 }

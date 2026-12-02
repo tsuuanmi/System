@@ -112,7 +112,7 @@ test('parse: denied actions with a structured done response are only noted, the 
   assert.deepEqual(parsed.finalResult, { status: 'done', reason: 'done' })
 })
 
-test('parse: an ERROR result fails with its text and fields: a quota status or error is quota with its reset, other errors have none', () => {
+test('parse: an ERROR result fails with its text and fields: a quota status or error is quota without a reset, other errors have none', () => {
   const result = (error: string, status = 'ERROR') => JSON.stringify({ event: 'result', result: { status, error } })
   assert.deepEqual([adapter.parse(result('boom')).ok, adapter.parse(result('boom')).message, adapter.parse(result('boom')).failure], [false, 'boom', undefined])
   // The result's own status code is a field; no vendor text is read for it.
@@ -125,7 +125,7 @@ test('parse: an ERROR result fails with its text and fields: a quota status or e
     assert.equal(parsed.ok, false)
     assert.equal(parsed.failure?.kind, 'quota', parsed.message)
   }
-  assert.equal(adapter.parse(result(`RESOURCE_EXHAUSTED: resets ${reset}`)).failure?.resetsAt, reset)
+  assert.equal(adapter.parse(result(`RESOURCE_EXHAUSTED: resets ${reset}`)).failure?.resetsAt, undefined, 'a reset in the text is not read')
   assert.equal(adapter.parse(result('Eligibility check failed')).failure, undefined)
   assert.equal(adapter.parse(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', denied_actions: [{ action: 'read_file' }], response: '' } })).failure?.kind, 'adapter')
   assert.equal(adapter.parse('not json').ok, false)

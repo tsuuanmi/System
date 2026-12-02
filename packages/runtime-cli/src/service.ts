@@ -1,6 +1,4 @@
-/**
- * The `agents` service's types and its place in Cordis's `Context` (ADR-0017 decision 1): what `ctx.agents` offers other plugins.
- */
+/** The types of the Accounts this row lists through `capabilities` (`system workers`). */
 import type { Tier } from '@system/work'
 import type { QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
@@ -31,13 +29,4 @@ export interface AccountStatus {
   reason: string
   command?: string
   version?: string
-}
-
-/** What `ctx.agents` offers: nothing yet; the Accounts and their quota are read through `capabilities` (a listing each). The row's presence is the service. */
-export type AgentsService = Record<string, never>
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    agents: AgentsService
-  }
 }

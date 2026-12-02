@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { shippedMap } from '@system/web-driver'
-import { apply, offeredTiers, type AccountConfig } from '../src/index.ts'
+import { offeredTiers } from '../src/chatgpt.ts'
+import { apply, type AccountConfig } from '../src/index.ts'
 
 interface Listing { ref: string; status(): { runtime: string; available: boolean; reason: string; abilities?: string[]; capabilities: string[]; label?: string; note?: string }; quota?(fresh?: boolean): Promise<unknown> }
 
@@ -21,16 +22,17 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
     artifacts: {}, subprocess: {}, dshHomePath: (...segments: string[]) => join(home, ...segments),
   }
   const ctx = { get: (key: string) => { read.push(key); return services[key] }, registry: { values: () => [] }, effect: () => {}, provide: () => {} }
-  apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research'], ...own })) })
+  apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })
   return { listings, workers, read }
 }
 
 test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
-  const { listings } = mount([{ label: 'main', priority: 'primary', procedures: 'x' } as never, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
+  const { listings } = mount([{ label: 'main' }, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
   assert.deepEqual(listings.map((l) => l.ref), ['web/chatgpt/default', 'web/chatgpt/second'])
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label, first!.note], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main', 'priority is ignored: routing goes by quota headroom'])
-  // The second registers, so its list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
+  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities.slice(0, 3), first!.label], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'])
+  // Both register, so each list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
+  assert.ok(first!.capabilities.slice(3).every((c) => c.startsWith('tier.')), first!.capabilities.join(', '))
   assert.equal(second!.abilities, undefined)
   assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
   assert.ok(second!.capabilities.slice(3).every((c) => c.startsWith('tier.')), second!.capabilities.join(', '))
@@ -51,23 +53,15 @@ test('an Account the row refuses is listed unavailable with its reason, register
     { ref: 'web/gemini/default', site: 'gemini' },
     { ref: 'web/default' },
     { site: undefined },
-    { runtime: 'codex' },
     { maxConcurrentAttempts: 2 },
   ])
   const reasons = listings.map((l) => l.status().reason)
-  assert.equal(reasons.length, 5)
+  assert.equal(reasons.length, 4)
   assert.equal(reasons[0], 'unknown site gemini; the shipped sites are: chatgpt')
   assert.match(reasons[1]!, /ref web\/default does not match site chatgpt/)
   assert.equal(reasons[2], 'a web account names its site (site: chatgpt)')
-  assert.match(reasons[3]!, /runtime is codex/)
   assert.deepEqual(workers, [])
   assert.ok(listings.every((l) => !l.status().available))
-})
-
-// WW2-iv: the legacy driver is gone, and the option that chose between it and the generic Procedures with it. It is refused before any browser is looked for.
-test('an account that still sets procedures, either value, is refused with the reason', () => {
-  const { listings } = mount(['legacy', 'generic', 'Generic'].map((procedures) => ({ procedures }) as never))
-  for (const listing of listings) assert.match(listing.status().reason, /procedures was removed: the generic Procedures are the only path; delete the line/)
 })
 
 test('a web Account runs one attempt at a time, whatever it says', () => {

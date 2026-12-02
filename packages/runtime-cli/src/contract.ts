@@ -1,5 +1,5 @@
 /**
- * What other packages may import from `@system/runtime-cli` (ADR-0017 decision 1): the service's type and its place in `Context`, the
+ * What other packages may import from `@system/runtime-cli` (ADR-0017 decision 1): the
  * types and pure functions its callers use. It imports no plugin entry and opens no service.
  */
 export { nodeBin, satisfies } from './node.ts'
@@ -8,7 +8,7 @@ export { attemptPolicy } from './adapters/sandbox.ts'
 export { runAttempt, type TurnContext } from './lifecycle.ts'
 export type { QuotaReport } from './quota.ts'
 export { maskValues } from './redact.ts'
-export type { AccountRuntime, AccountStatus, AgentsService } from './service.ts'
+export type { AccountRuntime, AccountStatus } from './service.ts'
 export { lazyVersion, subprocessSpawner } from './spawner.ts'
 export { RUNTIME_ABILITIES } from './runtimes.ts'
 export { mediaTypeOf, type Workspace } from './workspace.ts'

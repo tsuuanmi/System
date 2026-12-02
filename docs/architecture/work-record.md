@@ -38,7 +38,7 @@ also writes its fields, an optional `failure` (`kind`, `check`, `test`, `cause`,
 [failure.ts](../../packages/work/src/failure.ts)) on the `observed`, `verified`, `effect-observed`
 and `terminal` events (and in `verdict@1`, an additive optional field, so no version moved); the
 controller's own failures carry `noChange` on `observed` and `hold` (`approval`, `inconclusive`)
-on `terminal`. `outside.ts` and `failure-class.ts` read the fields and never a reason's words, so
+on `terminal`. `outside.ts` and `failureClass` (measures.ts) read the fields and never a reason's words, so
 a rewording changes no class and no hold. A record written before the fields (including the
 retired `cause` and `rateLimited` marks, which still load) has no `failure` and classes `unknown`;
 nothing is read back from its text. A failed attempt whose `failure.kind` is `toolchain` or

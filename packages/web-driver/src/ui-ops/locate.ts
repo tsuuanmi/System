@@ -1,5 +1,5 @@
 // Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/locate.ts. Changes: packages/web-driver/README.md.
-/** Compile UI map candidates to engine locators, and back (for overlay entries). */
+/** Compile UI map candidates to engine locators. */
 import type { Frame, Locator, Page } from 'patchright-core'
 import type { Candidate, Localized } from './map.ts'
 
@@ -30,19 +30,4 @@ export function toLocator(root: Root, candidate: Candidate, locales: readonly st
   if ('label' in candidate) return root.getByLabel(localizedRegex(candidate.label, locales))
   if ('text' in candidate) return root.getByText(localizedRegex(candidate.text, locales))
   return root.locator(candidate.css)
-}
-
-const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/**
- * Turn a normalized locator (`locator.normalize()`) into a map candidate, so a healed
- * element can be written to the overlay. Only durable forms are accepted.
- */
-export function candidateFromLocator(locator: Locator, locale: string): Candidate | undefined {
-  const text = String(locator)
-  const testId = /^getByTestId\('((?:[^'\\]|\\.)*)'\)$/.exec(text)
-  if (testId) return { testId: testId[1]!.replace(/\\(.)/g, '$1') }
-  const role = /^getByRole\('([a-z]+)', \{ name: '((?:[^'\\]|\\.)*)'(?:, exact: true)? \}\)$/.exec(text)
-  if (role) return { role: role[1]!, name: { [locale]: `^${escapeRegex(role[2]!.replace(/\\(.)/g, '$1'))}$` } }
-  return undefined
 }

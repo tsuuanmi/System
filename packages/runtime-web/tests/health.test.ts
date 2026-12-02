@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { Capabilities, type WorkerPort } from '@system/work'
+import type { ProviderErrorKind } from '@system/web-driver'
 import { AccountHealth, classify, healthWorker, unavailableReason, type HealthSettings } from '../src/health.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-health-'))
@@ -35,42 +36,39 @@ function health(dir = join(root, `account-${count++}`)) {
   }
   return { health: make(), make, clock, notices, dir }
 }
-const failed = (reason: string, failedStage = 'wait') => ({ failedStage, reason, reachedSite: true })
+const failed = (kind?: ProviderErrorKind, failedStage = 'wait') => ({ failedStage, ...(kind ? { kind } : {}), reachedSite: true })
 
-test('classify: a sign-in wall, a login page and "Session ended, invalid_state" need a sign-in', () => {
-  assert.equal(classify(failed('web/chatgpt/second: chatgpt-web: signed out; sign in again (system workers login)', 'auth')), 'needs-sign-in')
-  assert.equal(classify(failed('web/chatgpt/second: chatgpt-web: signed out while the Chat/Work switch was awaited', 'mode')), 'needs-sign-in')
-  assert.equal(classify(failed('web/chatgpt/second: chatgpt-web: unknown sign-in page (/auth/login); use the remote login', 'auth')), 'needs-sign-in')
-  assert.equal(classify(failed('Session ended, invalid_state', 'auth')), 'needs-sign-in')
+test('classify: a sign-in wall needs a sign-in, whatever words the reason has', () => {
+  assert.equal(classify(failed('reauth_required', 'auth')), 'needs-sign-in')
+  assert.equal(classify(failed('reauth_required', 'mode')), 'needs-sign-in')
 })
 
-test('classify: a Cloudflare or CAPTCHA challenge is challenged, before the login words its message also holds', () => {
-  assert.equal(classify(failed('web/chatgpt/second: chatgpt-web: the site shows a challenge (Verify you are human); pass it in the login profile (system workers login) and Save', 'auth')), 'challenged')
-  assert.equal(classify(failed('blocked by Cloudflare', 'open')), 'challenged')
-  assert.equal(classify(failed('a CAPTCHA is shown', 'auth')), 'challenged')
+test('classify: a challenge is challenged', () => {
+  assert.equal(classify(failed('challenge', 'auth')), 'challenged')
+  assert.equal(classify(failed('challenge', 'open')), 'challenged')
 })
 
 test('classify: a site error or a suspected rate limit is a cooldown', () => {
-  assert.equal(classify(failed('web/chatgpt/second: site error: the answer did not load (retryable)')), 'cooling')
-  assert.equal(classify(failed("web/chatgpt/second: chatgpt-web: the site shows its own error page instead of the app; nothing was sent", 'auth')), 'cooling')
-  assert.equal(classify(failed('You are sending too many requests; rate limit', 'send')), 'cooling')
+  assert.equal(classify(failed('overloaded')), 'cooling')
+  assert.equal(classify(failed('overloaded', 'auth')), 'cooling')
+  assert.equal(classify(failed('quota_exhausted', 'send')), 'cooling')
 })
 
 test('classify: other failures, and a bare timeout, say nothing about the Account', () => {
-  assert.equal(classify(failed('web/chatgpt/second: the wait stage timed out after 900 s: x')), undefined)
-  assert.equal(classify(failed('web/chatgpt/second wrote no output block for report')), undefined)
-  assert.equal(classify(failed('attempt exceeded its time limit of 60 minutes', 'wait')), undefined)
+  assert.equal(classify(failed('timeout')), undefined)
+  assert.equal(classify(failed('ui_drift')), undefined)
+  assert.equal(classify(failed()), undefined)
 })
 
 test('classify: a failure attributed to the Host never counts', () => {
-  // Any error before the browser reached the Site, even one that would otherwise read as a sign-in wall.
-  assert.equal(classify({ failedStage: 'launch', reason: 'web/chatgpt/second: launch: signed out', reachedSite: false }), undefined)
-  assert.equal(classify({ failedStage: undefined, reason: 'the prompt is 300000 bytes', reachedSite: false }), undefined)
-  // A goto timeout while the Host is busy; with a quiet Host the same timeout is only unclassified (not a rate limit).
-  assert.equal(classify({ failedStage: 'open', reason: 'web/chatgpt/second: open: page.goto: Timeout 10000ms exceeded', reachedSite: true, hostBusy: true }), undefined)
-  assert.equal(classify({ failedStage: 'open', reason: 'web/chatgpt/second: open: page.goto: Timeout 10000ms exceeded', reachedSite: true }), undefined)
+  // Any error before the browser reached the Site, even one that would otherwise be a sign-in wall.
+  assert.equal(classify({ failedStage: 'launch', kind: 'reauth_required', reachedSite: false }), undefined)
+  assert.equal(classify({ kind: 'invalid_input', reachedSite: false }), undefined)
+  // A goto timeout while the Host is busy; with a quiet Host the same timeout is only unclassified.
+  assert.equal(classify({ failedStage: 'open', kind: 'timeout', reachedSite: true, hostBusy: true }), undefined)
+  assert.equal(classify({ failedStage: 'open', kind: 'timeout', reachedSite: true }), undefined)
   // A real sign-in wall is the Account's even while the Host is busy.
-  assert.equal(classify({ ...failed('chatgpt-web: signed out', 'auth'), hostBusy: true }), 'needs-sign-in')
+  assert.equal(classify({ ...failed('reauth_required', 'auth'), hostBusy: true }), 'needs-sign-in')
 })
 
 test('a new Account is ready, with no file until something happens', () => {
@@ -82,7 +80,7 @@ test('a new Account is ready, with no file until something happens', () => {
 
 test('a sign-in wall quarantines at once: unavailable with the action, and nothing but a recheck leads out', () => {
   const { health: h, clock, notices } = health()
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
   assert.equal(h.record.state, 'needs-sign-in')
   assert.equal(h.unavailable(), `needs sign-in since ${hhmm(START)}: run \`system workers login web/chatgpt/second --remote\`, then \`system workers recheck web/chatgpt/second\``)
   clock.now += 24 * 3600_000
@@ -97,14 +95,14 @@ test('a sign-in wall quarantines at once: unavailable with the action, and nothi
 
 test('a challenge quarantines at once, with its own action', () => {
   const { health: h } = health()
-  h.failure(failed('the site shows a challenge (Verify you are human)', 'auth'))
+  h.failure(failed('challenge', 'auth'))
   assert.equal(h.record.state, 'challenged')
   assert.match(h.unavailable()!, new RegExp(`^challenged since ${hhmm(START)}: .*system workers login web/chatgpt/second --remote.*system workers recheck web/chatgpt/second`))
 })
 
 test('a site error cools down 2 minutes, then 5 after a consecutive one, and a success clears it; the cooldown ends by itself', () => {
   const { health: h, clock } = health()
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
   assert.equal(h.record.state, 'cooling')
   assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
   assert.equal(h.unavailable(), `cooling down since ${hhmm(START)} after a site error, until ${hhmm(START + 120_000)}; it ends by itself`)
@@ -112,46 +110,46 @@ test('a site error cools down 2 minutes, then 5 after a consecutive one, and a s
   assert.ok(h.unavailable())
   clock.now += 1_000
   assert.equal(h.unavailable(), undefined, 'ready again at cooldownUntil')
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
   assert.equal(h.record.cooldownUntil, new Date(clock.now + 300_000).toISOString())
   clock.now += 300_000
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
   assert.equal(h.record.cooldownUntil, new Date(clock.now + 300_000).toISOString(), 'the last cooldown repeats')
   h.success()
   assert.equal(h.record.state, 'ready')
   assert.equal(h.record.consecutive, 0)
   assert.equal(h.record.lastSuccess, new Date(clock.now).toISOString())
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
   assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString(), 'after a success it starts at 2 minutes again')
 })
 
 test('a failure that says nothing, a Host timeout and a cancel leave the state alone', () => {
   const { health: h, notices } = health()
-  h.failure(failed('web/chatgpt/second: the wait stage timed out after 900 s'))
-  h.failure({ failedStage: 'launch', reason: 'launch timed out', reachedSite: false })
-  h.failure({ failedStage: 'open', reason: 'open: page.goto: Timeout 60000ms exceeded', reachedSite: true, hostBusy: true })
+  h.failure(failed('timeout'))
+  h.failure({ failedStage: 'launch', reachedSite: false })
+  h.failure({ failedStage: 'open', reachedSite: true, hostBusy: true })
   assert.equal(h.record.state, 'ready')
   assert.equal(h.record.consecutive, 0)
   assert.deepEqual(notices, [])
   const { health: sick } = health()
-  sick.failure(failed('signed out', 'auth'))
+  sick.failure(failed('reauth_required', 'auth'))
   const before = { ...sick.record }
-  sick.failure({ failedStage: 'launch', reason: 'x', reachedSite: false })
+  sick.failure({ failedStage: 'launch', reachedSite: false })
   assert.deepEqual(sick.record, before)
 })
 
 test('one notice per state change: a log line and lastNotice; the same state seen again gives none', () => {
   const { health: h, notices, clock } = health()
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
-  h.failure(failed('Session ended, invalid_state', 'auth'))
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
   assert.equal(notices.length, 1)
   assert.match(notices[0]!, new RegExp(`^web/chatgpt/second: needs sign-in since ${hhmm(START)}: run .system workers login`))
   assert.equal(h.record.lastNotice?.state, 'needs-sign-in')
   assert.equal(h.record.lastNotice?.at, new Date(clock.now).toISOString())
   assert.equal(h.record.lastNotice?.text, notices[0]!.replace(/^web\/chatgpt\/second: /, ''))
   // A different state is a change, and so is the return to ready.
-  h.failure(failed('the site shows a challenge', 'auth'))
+  h.failure(failed('challenge', 'auth'))
   assert.equal(notices.length, 2)
   h.recheckPassed()
   assert.equal(notices.length, 3)
@@ -162,8 +160,8 @@ test('one notice per state change: a log line and lastNotice; the same state see
 
 test('a second consecutive site error is the same state: a longer cooldown, no new notice; the expiry is noticed once', () => {
   const { health: h, notices, clock } = health()
-  h.failure(failed('site error: the answer did not load (retryable)'))
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
+  h.failure(failed('overloaded'))
   assert.equal(notices.length, 1)
   clock.now += 300_000
   assert.equal(h.unavailable(), undefined)
@@ -174,7 +172,7 @@ test('a second consecutive site error is the same state: a longer cooldown, no n
 
 test('the state is a durable, owner-only file in the Account directory and survives a restart', async () => {
   const { health: h, make, dir, clock } = health()
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
   await h.settled()
   const file = join(dir, 'state.json')
   assert.equal(statSync(file).mode & 0o777, 0o600)
@@ -190,13 +188,13 @@ test('the state is a durable, owner-only file in the Account directory and survi
   const lines: string[] = []
   const third = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (l) => lines.push(l), settings: SETTINGS })
   made.push(third)
-  third.failure(failed('chatgpt-web: signed out', 'auth'))
+  third.failure(failed('reauth_required', 'auth'))
   assert.deepEqual(lines, [])
 })
 
 test('a cooldown survives a restart, and a corrupt or foreign file is a fresh ready Account that is rewritten', async () => {
   const { health: h, make, dir, clock } = health()
-  h.failure(failed('site error: the answer did not load (retryable)'))
+  h.failure(failed('overloaded'))
   await h.settled()
   assert.ok(make().unavailable())
   clock.now += 120_000
@@ -215,10 +213,10 @@ test('routing skips an Account in quarantine and uses the other; it is back when
   capabilities.registerWorker(port('web/chatgpt/default', a.health))
   capabilities.registerWorker(port('web/chatgpt/second', b.health))
   assert.equal(capabilities.routeWorker(['research']).selected?.ref, 'web/chatgpt/default')
-  a.health.failure(failed('chatgpt-web: signed out', 'auth'))
+  a.health.failure(failed('reauth_required', 'auth'))
   assert.equal(capabilities.routeWorker(['research']).selected?.ref, 'web/chatgpt/second')
   assert.ok(capabilities.available().workers.has('research'))
-  b.health.failure(failed('the site shows a challenge', 'auth'))
+  b.health.failure(failed('challenge', 'auth'))
   assert.equal(capabilities.routeWorker(['research']).selected, undefined)
   assert.equal(capabilities.available().workers.has('research'), false)
   // Still registered (a pinned Work names it), and the other's slots and run are untouched.
@@ -230,14 +228,14 @@ test('routing skips an Account in quarantine and uses the other; it is back when
 test('unavailableReason is the line `system workers` shows', () => {
   const { health: h } = health()
   assert.equal(unavailableReason(h), undefined)
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
   assert.match(unavailableReason(h)!, new RegExp(`^needs sign-in since ${hhmm(START)}`))
 })
 
 test('an unsettled save is finished before the directory is removed: no temp file is left to make the removal fail', async () => {
   const { health: h, dir } = health()
-  h.failure(failed('chatgpt-web: signed out', 'auth'))
-  h.failure(failed('the site shows a challenge', 'auth'))
+  h.failure(failed('reauth_required', 'auth'))
+  h.failure(failed('challenge', 'auth'))
   // The writes are still in flight here; the way the file's cleanup waits for them is the thing under test.
   await settledAll()
   assert.deepEqual(readdirSync(dir), ['state.json'])

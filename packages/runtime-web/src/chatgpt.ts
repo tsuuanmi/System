@@ -23,7 +23,7 @@ import type { Artifacts } from '@system/artifacts/contract'
 import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, shippedMap, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
 import { exited, mediaTypeOf, runAttempt, type TurnContext, type Workspace } from '@system/runtime-cli/contract'
 import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
-import type { PortCause, WorkerRequest, WorkerResult } from '@system/work'
+import type { FailureFields, WorkerRequest, WorkerResult } from '@system/work'
 import { ensureChrome } from './chrome.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { acquireDisplay, type Display } from './display.ts'
@@ -108,16 +108,13 @@ export function webDefaults(profileDir: string, site = 'chatgpt'): WebConfig {
 
 /**
  * The driver on the clocks of this account: its `checkAuth` and `open` (the login and the recheck), its map and its page
- * diagnostics. A turn is the Procedures' (`genericTurn`), whose clocks are `procedureMap`'s. Nothing is healed (no
- * decision store exists, so `healEnabled` is false).
+ * diagnostics. A turn is the Procedures' (`genericTurn`), whose clocks are `procedureMap`'s.
  */
 export function chatGptDriver(web: WebConfig): ChatGptWebDriver {
-  const driver = new ChatGptWebDriver({
+  return new ChatGptWebDriver({
     origin: new URL(web.url).origin,
     timeouts: { readyMs: clockMs(web, 'load'), loadBackstopMs: navigationMs(web), ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}) },
   })
-  driver.healEnabled = () => false
-  return driver
 }
 
 /** What the page shows, as the driver reads it; the words the operator reads when it is not a chat. */
@@ -231,13 +228,22 @@ function escapedMarkdown(markdown: string): boolean {
   return /^ {0,3}\\[~`]/m.test(markdown) || /\\:/.test(markdown)
 }
 
-/** A failure of the attempt's own; `outside` is the marker of an Outside failure that the Worker's result carries (the attach). */
+/** A failure of the attempt's own; `fields` is why it failed as the Worker's result carries it (`failureOf`). */
 class Failure extends Error {
-  readonly outside?: PortCause
-  constructor(message: string, outside?: PortCause) {
+  readonly fields?: FailureFields
+  constructor(message: string, fields?: FailureFields) {
     super(message)
-    if (outside) this.outside = outside
+    if (fields) this.fields = fields
   }
+}
+
+/** What a driver error says to routing, in one place: a usage limit is `quota`, a sign-in wall or a challenge `signed-out`, a text the site did not take `attach`; the rest say nothing. */
+export function failureOf(error: unknown): FailureFields | undefined {
+  if (!(error instanceof ProviderError)) return undefined
+  if (error.attach) return { kind: 'attach' }
+  if (error.kind === 'quota_exhausted') return { kind: 'quota', cause: error.kind }
+  if (error.kind === 'reauth_required' || error.kind === 'challenge') return { kind: 'signed-out', cause: error.kind }
+  return undefined
 }
 
 /** Chrome's profile lock is a socket at `$TMPDIR/org.chromium.Chromium.XXXXXX/SingletonSocket`, and a socket path may be 107 bytes at most. */
@@ -508,7 +514,7 @@ async function genericTurn(port: TurnPort): Promise<{ text: string; blocks: Arra
   await staged('open', () => page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }))
   const procedures = new Procedures(page, procedureMap(web, port.map), {
     origin, readyMs: clockMs(web, 'load'),
-    engine: { heal: false, onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`), onCopyRefused: (event) => port.note(`copy refused: ${event.reason}`) },
+    engine: { onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`) },
   })
   /** Nothing is left in the composer as a draft when the prompt was not sent. */
   const unsent = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -711,7 +717,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
     if (result.status !== 'failed') return
     const data = evidence.data
     account.health.failure({
-      failedStage: data.failedStage, reason: result.reason ?? '', reachedSite: data.stages.some((s) => s.stage === 'open' || s.stage === 'auth'),
+      failedStage: data.failedStage, kind: data.failedKind, reachedSite: data.stages.some((s) => s.stage === 'open' || s.stage === 'auth'),
       hostBusy: busyAtStart || hostBusy(healthSettings),
     })
   }
@@ -754,6 +760,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       const failed = driverFailed ?? name
       const seconds = limitOf(failed)
       const first = (error as Error).message.split('\n')[0] ?? ''
+      if (error instanceof ProviderError) evidence.set({ failedKind: error.kind })
       if (error instanceof ProviderError && error.siteError) {
         evidence.set({ siteError: true, waitEnded: 'site error' })
         throw new Failure(error.message)
@@ -764,7 +771,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       if (failed === 'wait' && ranOut) evidence.set({ waitEnded: 'timeout' })
       if (timedOut && seconds !== undefined) throw new Failure(`${account.ref}: the ${failed} stage timed out after ${seconds} s`)
       if (ranOut) throw new Failure(`${account.ref}: the ${failed} stage timed out${seconds === undefined ? '' : ` after ${seconds} s`}: ${first}`)
-      if (error instanceof ProviderError && error.kind !== 'aborted') throw new Failure(`${account.ref}: ${error.message}${error.kind === 'reauth_required' ? '; sign in again (system workers login)' : ''}`, error.attach ? 'attach' : undefined)
+      if (error instanceof ProviderError && error.kind !== 'aborted') throw new Failure(`${account.ref}: ${error.message}${error.kind === 'reauth_required' ? '; sign in again (system workers login)' : ''}`, failureOf(error))
       throw error
     }
   }
@@ -882,7 +889,8 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
           if (found) partial.snapshot = await put(Buffer.from(JSON.stringify(found satisfies PageDiagnostics)), 'application/json')
         }
         const reason = error instanceof Failure ? error.message : `${account.ref}: ${(error as Error).message.split('\n')[0]}`
-        return { failure: reason, partial, ...(error instanceof Failure && error.outside ? { cause: error.outside } : {}) }
+        const fields = error instanceof Failure ? error.fields : failureOf(error)
+        return { failure: reason, partial, ...(fields ? { fields } : {}) }
       }
     },
   })

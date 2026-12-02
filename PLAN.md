@@ -85,11 +85,13 @@ Record the measures at the end of every milestone. The measures of effect (Verif
 Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution) and the headline measure (verified Items merged per operator touch) come from `system work report --since <date>`, not by hand;
 Escaped defects are recorded with `system defect add` (`escaped-defect@1`), and `--escaped <n>` is only an override the report labels. The active core's lines and the docs' are a trend recorded here at each milestone, never a gate ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)); `work report --since` shows the core's lines at the range's start and end. Older columns: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#2-growth-and-feedback-budgets-charter-11-and-12); the FL-close columns and paragraphs: [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
 
-| Measure (trend) | DP close (2026-11-18) | 2026-11-27 (counted from the tree at `4f6cb24`) |
-|---|---|---|
-| Active core, lines (`.ts` of `packages/work/src` and `packages/artifacts/src`) | 5,117 (4,840 before DP) | 5,639 |
-| All package source, lines (`packages/*/src` `.ts`) | 17,098 (2026-11-17) | 19,303 |
-| Docs under `docs/`, lines (files) | 3,624 (35) (2026-11-17) | 5,058 (52) |
+| Measure (trend) | DP close (2026-11-18) | 2026-11-27 (counted from the tree at `4f6cb24`) | 2026-12-02 start (`7458724`) → end (`2a5f876`) |
+|---|---|---|---|
+| Active core, lines (`.ts` of `packages/work/src` and `packages/artifacts/src`) | 5,117 (4,840 before DP) | 5,639 | 7,059 → 7,088 |
+| All package source, lines (`packages/*/src` `.ts`) | 17,098 (2026-11-17) | 19,303 | 22,429 → 23,469 |
+| Docs under `docs/`, lines (files) | 3,624 (35) (2026-11-17) | 5,058 (52) | 5,491 (54) → 5,657 (56) |
+
+Restructuring of 2026-12-02 (Intent 207bc2d27ebf, [ADR-0024](docs/decisions/ADR-0024-no-system-app.md); releases `7458724` to `2a5f876`: tmo-1..3 and the flaky fixes, the check speed-ups, releases A and B, wave 3), counted with `git grep -c ''` on both commits, the core by the definition of `packages/work/src/core-lines.ts` (the same figure `work report --since 2026-12-02T00:00:00+07:00` prints): the core grew 29 lines, all package source 1,040, docs 166 lines, test lines 29,474 → 31,236 (`*.test.ts` under `packages/`, 180 → 196 files), and packages with a `package.json` fell 21 → 19 (`git ls-tree` of each commit). Lines grew while packages and dead code went, so the trend is judged by the effects below, not the lines. Operator-facing effects measured the same day: the checks of a pull_request Work 193 s → 119 s (`parallel: 4`, chk-par-2), build about 53 s → about 15 s (`tsc -b`), a one-package lint 17-20 s → about 8 s, a test-support-only unit 92 s → about 30 s. These were carried directly by the operator, so they have no Works and are not first-Work merges.
 
 **Escaped defects** are counted from records (`system defect add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
 
@@ -109,6 +111,8 @@ Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operato
 The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` baseline in `.system/ratchets` and
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
+
+`Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 
 ## 3. Open work
 
@@ -179,6 +183,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   smoke-1, safeup-1, safeup-2, help-1, ref-1, docimp-1, rel-4, rel-5, agyf-1, agyf-2, rsrc-1, cat-1, fin-2; rel-3 is replaced by rel-4 and rel-5); fewer
   failed rounds, the docs check first; supply of Items; the research Worker; a Schedule that carries one Work, with the web canary as its first use. The
   Schedule runs at most 4 Works at once for the first week. The citation ratio policy stays until the operator has read work:b88bf2af.
+- The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
 
 ## 4. Future, not current gates
 

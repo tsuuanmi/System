@@ -10,15 +10,14 @@
  * first failing line), `error` when the commit cannot be checked out. `system update` uses it after the Host runs the release; no Workflow
  * file of the repository pins it (the Q0 rule: the running Host's verifiers must know what a release is checked with).
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
-import { addWorktree, git, removeWorktree } from '@system/git'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { TASK_KIND, type VerifierPort } from '@system/work/contract'
-import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, parseChecksFile, type Checks } from './checks.ts'
+import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, pinChecks, type Checks } from './checks.ts'
+import { checkout } from './checkout.ts'
 import { failureLine } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
@@ -49,22 +48,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
     async criteria({ name, input }) {
       if (name !== INSTALL_CHECK_V1) throw new Error(`unknown criteria ${name} for release.install-check; known: ${INSTALL_CHECK_V1}`)
       if (!input) throw new Error('the Work has no input task naming the release commit')
-      const read = artifacts.get(input)
-      if (read.state !== 'stored' || read.envelope.kind !== TASK_KIND.kind) throw new Error('the install checks are pinned from a task with a base commit (system task new --repo)')
-      const task = read.envelope.content as Task
-      if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
-      const tree = treeOf(task.base)
-      let text: string
-      try {
-        text = await git(tree.repository, ['show', `${tree.commit}:${CHECKS_FILE}`])
-      } catch {
-        throw new Error(`no ${CHECKS_FILE} at commit ${tree.commit} of ${tree.repository}`)
-      }
-      const parsed = parseChecksFile(text)
-      if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${tree.commit} is invalid: ${parsed.problem}`)
-      if (!parsed.afterInstall) throw new Error(`no afterInstall checks in ${CHECKS_FILE} at ${tree.commit}`)
-      const content: Checks = { name: INSTALL_CHECK_V1, source: { repository: tree.repository, commit: tree.commit, path: CHECKS_FILE }, checks: parsed.afterInstall }
-      return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [task.base], classification: 'operator-shared', producer })).id
+      return pinChecks(artifacts, input, { name, pick: 'afterInstall' })
     },
     verify: verifyInstall,
   }
@@ -76,15 +60,9 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       if (pinned.state !== 'stored' || pinned.envelope.kind !== CHECKS_KIND.kind) return result('error', 'the pinned criteria are not stored', [])
       const checks = (pinned.envelope.content as Checks).checks
       const scratch = join(tmpdir(), `system-install-check-${request.attemptId.replace(/[^A-Za-z0-9-]/g, '-')}`)
-      rmSync(scratch, { recursive: true, force: true })
-      mkdirSync(scratch)
-      const worktree = join(scratch, 'work')
-      try {
-        await addWorktree(tree.repository, worktree, tree.commit)
-      } catch (error) {
-        rmSync(scratch, { recursive: true, force: true })
-        return result('error', `could not check out ${tree.commit}: ${(error as Error).message}`, [])
-      }
+      const out = await checkout(tree.repository, tree.commit, scratch)
+      if ('error' in out) return result('error', out.error, [])
+      const worktree = out.worktree
       const evidence: string[] = []
       const failed: string[] = []
       const fields: FailureFields[] = []
@@ -112,8 +90,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
           }
         }
       } finally {
-        await removeWorktree(tree.repository, worktree)
-        rmSync(scratch, { recursive: true, force: true })
+        await out.done()
       }
       return failed.length
         ? result('fail', `failed: ${failed.join('; ')}`, evidence, fields[0])

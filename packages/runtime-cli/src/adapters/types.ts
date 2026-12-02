@@ -6,7 +6,6 @@ import type { Account } from '../agent.ts'
 import type { Observed, QuotaCache, QuotaEvent } from '../quota.ts'
 import type { Invocation, Parsed, Runtime } from '../runtimes.ts'
 import type { Workspace } from '../workspace.ts'
-import type { SandboxOption } from './sandbox.ts'
 
 export interface InvocationInput {
   command: string
@@ -18,7 +17,7 @@ export interface InvocationInput {
   /** The staged credential's variables. */
   env: Record<string, string>
   /** The Account's `sandbox` option: the process runs in the layer of sandbox.ts (agent.ts wraps it); recorded in the scope. */
-  sandbox?: SandboxOption
+  sandbox?: boolean
 }
 
 /** A credential staged in a directory: its variables, and what to do once the CLI is done (keep a refreshed login). */

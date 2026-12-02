@@ -17,7 +17,7 @@ import { processSpawner } from '../../test/support/process.ts'
 import { CONVERSATION_KIND, Capabilities, VERDICT_KIND, verdictSchema, GIT_TREE_KIND, NOTICE, TASK_KIND, addConversation, conversationSchema, directTask, WorkController, resolvedSpecSchema, gitTreeSchema, parseWorkflow, resolve, snapshot, taskSchema, type GitTreeContent, type ResolvedSpec, type SpecStore, type WorkerRequest } from '@system/work'
 import { CHECK_RUN_KIND, checkRunSchema } from '../../verifiers/src/checks.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { lazyVersion } from '../src/index.ts'
+import { lazyVersion } from '../src/spawner.ts'
 import { CAPTURE_CUT_MARKER, subprocessSpawner } from '../src/spawner.ts'
 import { cleanup, prepare, prompt } from '../src/workspace.ts'
 
@@ -347,7 +347,7 @@ test('the prompt of a repo.write attempt names no fixed time cap for a command',
 
 test('an attempt that prints nothing for its stall limit is stopped and fails "stalled", keeping its partial output', async () => {
   const { artifacts } = memory()
-  const worker = agentWorker(account('claude-code', { attemptStallMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-stall'), 300)
+  const worker = agentWorker(account('claude-code', { attemptStallMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-stall'), { graceMs: 300 })
   const result = await worker.run(request({ task: await task(artifacts, 'FAKE:edit FAKE:stubborn', repo()) }, ['change']))
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'attempt stalled: no output for 0.05 minutes')
@@ -369,7 +369,7 @@ test('an attempt over its budget is stopped and fails "over budget", its partial
 test('an agent ignoring SIGTERM is killed when the grace ends', async () => {
   const { artifacts } = memory()
   const abort = new AbortController()
-  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-6'), 300)
+  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-6'), { graceMs: 300 })
   const started = Date.now()
   const ready = join(root, 'ready-stubborn')
   const running = worker.run(request({ question: await task(artifacts, `FAKE:stubborn FAKE:ready=${ready}`) }, ['report'], abort.signal))
@@ -477,7 +477,7 @@ test('a cancel ends what the agent forked', async () => {
   const { artifacts } = memory()
   const child = join(root, 'cancel-child.pid')
   const ready = join(root, 'cancel-ready')
-  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-cancel-group'), 300)
+  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-cancel-group'), { graceMs: 300 })
   const abort = new AbortController()
   const running = worker.run(request({ question: await task(artifacts, `FAKE:sleep FAKE:grandchild=${child} FAKE:ready=${ready}`) }, ['report'], abort.signal))
   await appears(ready, 'the agent')
@@ -500,7 +500,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch
 test('an attempt over its time limit is stopped like a cancel but fails, naming the limit, and keeps its partial output', async () => {
   const { artifacts } = memory()
   const repository = repo()
-  const worker = agentWorker(account('claude-code', { attemptTimeoutMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-timeout'), 300)
+  const worker = agentWorker(account('claude-code', { attemptTimeoutMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-timeout'), { graceMs: 300 })
   const started = Date.now()
   const result = await worker.run(request({ task: await task(artifacts, 'FAKE:edit FAKE:stubborn', repository) }, ['change']))
   assert.equal(result.status, 'failed')
@@ -529,7 +529,7 @@ test('the time limit stops what the agent spawned in its process group, but not 
   const { artifacts } = memory()
   const child = join(root, 'grandchild.pid')
   const escaped = join(root, 'escaped.pid')
-  const worker = agentWorker(account('claude-code', { attemptTimeoutMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-group'), 300)
+  const worker = agentWorker(account('claude-code', { attemptTimeoutMinutes: 0.05 }), artifacts, processSpawner, join(root, 'attempts-group'), { graceMs: 300 })
   const result = await worker.run(request({ question: await task(artifacts, `FAKE:sleep FAKE:grandchild=${child} FAKE:escaped=${escaped}`) }, ['report']))
   assert.equal(result.status, 'failed')
   const [grandchild, runaway] = [child, escaped].map((file) => Number(readFileSync(file, 'utf8')))
@@ -549,7 +549,7 @@ test('the time limit stops what the agent spawned in its process group, but not 
 test('the attempt ends when the agent exits, even if a process it left behind holds its output open', { timeout: 120_000 }, async () => {
   const { artifacts } = memory()
   const holder = join(root, 'holder.pid')
-  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-holder'), 300, 300)
+  const worker = agentWorker(account('claude-code'), artifacts, processSpawner, join(root, 'attempts-holder'), { graceMs: 300, drainMs: 300 })
   const started = Date.now()
   try {
     const result = await worker.run(request({ question: await task(artifacts, `FAKE:outputs FAKE:holdstdout=${holder}`) }, ['report']))

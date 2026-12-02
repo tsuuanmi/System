@@ -40,9 +40,10 @@ export async function recheck(subprocess: SubprocessRuntime, web: WebConfig, hea
     return report(true, 'the Account is signed in, in Chat mode' + (web.temporaryChat ? ', in a temporary chat' : '') + '; nothing was sent')
   } catch (error) {
     const reason = (error as Error).message.split('\n')[0] ?? 'failed'
+    const kind = error instanceof ProviderError ? error.kind : undefined
     // A refusal to open the page at all is the Host's; what the page showed moves the state as an attempt's failure does.
-    if (reachedSite) health.failure({ failedStage: error instanceof ProviderError ? error.kind : undefined, reason, reachedSite })
-    return report(false, reason + (reachedSite && !classify({ reason, reachedSite }) ? ' (the state is unchanged)' : ''))
+    if (reachedSite) health.failure({ kind, reachedSite })
+    return report(false, reason + (reachedSite && !classify({ kind, reachedSite }) ? ' (the state is unchanged)' : ''))
   } finally {
     await context?.close().catch(() => {})
     await display.stop()

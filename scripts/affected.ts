@@ -17,9 +17,9 @@
  * imports of packages/test/support, which no package declares), Nx and Turborepo `affected` (a project graph built from imports, of which
  * this is a small case, without adopting either build system).
  */
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, matchesGlob, normalize } from 'node:path'
+import { gitSync } from '../packages/git/src/index.ts'
 
 export type Manifest = { name: string; dir: string; deps: string[] }
 
@@ -42,7 +42,7 @@ const included = (paths: string[], file: string) => paths.reduce((in_, glob) => 
 export function changedFiles(base: string | undefined, head = 'HEAD'): string[] | undefined {
   if (!base) return undefined
   try {
-    return execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter((f) => f && !matchesGlob(f, '**/*.md'))
+    return gitSync('.', ['diff', '--name-only', base, head]).split('\n').filter((f) => f && !matchesGlob(f, '**/*.md'))
   } catch {
     return undefined // an unknown base
   }

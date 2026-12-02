@@ -11,12 +11,10 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./program": "./lib/program.js",
     "./io": "./lib/io.js",
     "./remote": "./lib/remote.js",
     "./package.json": "./package.json",
-    "./row": "./lib/row.js",
-    "./host-program": "./lib/host-program.js"
+    "./row": "./lib/row.js"
   },
   "files": [
     "lib"

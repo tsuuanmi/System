@@ -12,7 +12,7 @@ const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
 
 /** A fake machine: a filesystem of paths and links, the commands run and their answers, the Host's probes. */
-function machine(options: { current?: string; checks?: number; build?: number; hostUp?: boolean; releases?: string[]; afterInstall?: boolean; installCheck?: number; skew?: boolean; unitFailed?: boolean } = {}) {
+function machine(options: { current?: string; checks?: number; build?: number; hostUp?: boolean; releases?: string[]; afterInstall?: boolean; installCheck?: number; skew?: boolean; unitFailed?: boolean; unregistered?: string[] } = {}) {
   const ran: string[] = []
   const links = new Map<string, string>(options.current ? [['/i/current', `releases/${options.current}`]] : [])
   const dirs = new Set<string>(['/i/source', ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`)])
@@ -29,9 +29,9 @@ function machine(options: { current?: string; checks?: number; build?: number; h
     log: (line: string) => { log.push(line) },
     write: (path: string, text: string, mode?: number) => { written.set(path, text); modes.set(path, mode) },
     // Every release directory is one with a bin field and a built entry, as a release of ADR-0024 is.
-    read: (path: string) => (/^\/i\/releases\/[^/]+\/packages\/cli\/package\.json$/.test(path) ? '{"bin":{"system":"./lib/bin.js"}}' : written.get(path)),
+    read: (path: string) => (/^\/i\/releases\/[^/]+\/\.git$/.test(path) ? `gitdir: /i/source/.git/worktrees/${path.split('/')[3]}\n` : /^\/i\/releases\/[^/]+\/packages\/cli\/package\.json$/.test(path) ? '{"bin":{"system":"./lib/bin.js"}}' : written.get(path)),
     remove: (path: string) => { written.delete(path) },
-    exists: (path: string) => dirs.has(path) || links.has(path) || (/^\/i\/releases\/[^/]+\/packages\/cli\/lib\/bin\.js$/.test(path) && dirs.has(path.slice(0, path.indexOf('/packages/')))),
+    exists: (path: string) => (path.startsWith('/i/source/.git/worktrees/') ? !options.unregistered?.includes(path.split('/')[5]!) : false) || dirs.has(path) || links.has(path) || (/^\/i\/releases\/[^/]+\/packages\/cli\/lib\/bin\.js$/.test(path) && dirs.has(path.slice(0, path.indexOf('/packages/')))),
     readlink: (path: string) => links.get(path),
     switchLink: (path: string, target: string) => { links.set(path, target) },
     releases: () => [...dirs].filter((d) => d.startsWith('/i/releases/')).map((d) => d.slice('/i/releases/'.length)),
@@ -48,7 +48,13 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       }
       if (command === 'journalctl') return { status: 0, stdout: 'May 1 system[1]: boom: cannot load plugin\nMay 1 system[1]: exited\n' }
       if (args.includes('rev-parse')) return { status: 0, stdout: `${SHA}\n` }
-      if (args.includes('worktree') && args.includes('remove')) { dirs.delete(args.at(-1)!); return { status: 0, stdout: '' } }
+      if (args.includes('worktree') && args.includes('prune')) return { status: 0, stdout: '' }
+      if (command === 'rm') { dirs.delete(args.at(-1)!); return { status: 0, stdout: '' } }
+      if (args.includes('worktree') && args.includes('remove')) {
+        if (options.unregistered?.includes(args.at(-1)!.slice(12))) return { status: 128, stdout: `fatal: '${args.at(-1)}' is not a working tree\n` }
+        dirs.delete(args.at(-1)!)
+        return { status: 0, stdout: '' }
+      }
       if (args.includes('worktree')) { dirs.add(`/i/releases/${SHA}`); return { status: 0, stdout: '' } }
       if (args[0] === 'task') return { status: 0, stdout: 'sha256:task\n' }
       if (args.includes('show') && args.some((a) => a.endsWith(':checks.yaml') || a.includes('.system/checks.yaml'))) {
@@ -204,6 +210,15 @@ test('after a switch, only the current release and the one before stay', async (
   assert.equal(await update(m.deps), 0)
   assert.deepEqual(m.deps.releases().sort(), [OLD, SHA].sort())
   assert.ok(m.ran.some((line) => line.startsWith(`git -C /i/source worktree remove --force /i/releases/${'c'.repeat(40)}`)))
+})
+
+test('a release the repository no longer registers as a worktree is removed as a directory, without a fatal line', async () => {
+  const gone = 'c'.repeat(40)
+  const m = machine({ current: OLD, releases: [OLD, gone], unregistered: [gone] })
+  assert.equal(await update(m.deps), 0)
+  assert.deepEqual(m.deps.releases().sort(), [OLD, SHA].sort())
+  assert.ok(!m.ran.some((line) => line.includes(`worktree remove --force /i/releases/${gone}`)), 'it is not asked to remove what it does not know')
+  assert.deepEqual(m.log.filter((line) => line.includes(gone) || line.includes('fatal')), [])
 })
 
 test('with a current release, the new commit is checked as a change from it, and the log says what it was compared with and what was skipped', async () => {

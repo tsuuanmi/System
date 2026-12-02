@@ -104,7 +104,7 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
     ...(usage ? {} : { usageGap: 'claude-code result events carried no input and output token counts' }),
     ok: last.is_error === false,
     message: String(last.result ?? last.subtype ?? ''),
-    ...(last.is_error === false ? {} : failureOf(last)),
+    ...(last.is_error === false ? {} : failureOf(last, stdout)),
     servedModels: results.some((r) => r.modelUsage) ? [...new Set(results.flatMap((r) => Object.keys(r.modelUsage ?? {})))].sort() : undefined,
     usage: usage && {
       ...usage,
@@ -119,14 +119,18 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
 
 /**
  * Why a Claude Code run failed, from its `result` event: `api_error_status` is the HTTP status of the API error that ended the
- * run (429 rate limit or quota, 401 signed out). Without a status the message is read at the vendor-text boundary (vendor-text.ts).
+ * run (429 rate limit or quota, 401 signed out), and a quota failure's reset is that of the full window in the stream's `rate_limit_event`s. Without a status the message is read at the vendor-text boundary (vendor-text.ts).
  */
-function failureOf(result: ClaudeResult): { failure: FailureFields } | Record<string, never> {
+function failureOf(result: ClaudeResult, stdout: string): { failure: FailureFields } | Record<string, never> {
   const status = result.api_error_status
-  if (status === 429) return { failure: { kind: 'quota', cause: 'http-429' } }
-  if (status === 401) return { failure: { kind: 'signed-out', cause: 'http-401' } }
-  const said = vendorFailure(String(result.result ?? result.subtype ?? ''))
-  return said ? { failure: said } : {}
+  let failure: FailureFields | undefined
+  if (status === 429) failure = { kind: 'quota', cause: 'http-429' }
+  else if (status === 401) return { failure: { kind: 'signed-out', cause: 'http-401' } }
+  else failure = vendorFailure(String(result.result ?? result.subtype ?? ''))
+  if (failure?.kind !== 'quota') return failure ? { failure } : {}
+  // The reset is the stream's own: the latest reset of a `rate_limit_event` window that is full (never the English of the message).
+  const resets = rateLimitEvents(stdout).filter((w) => w.percentUsed >= 100 && w.resetsAt).map((w) => w.resetsAt!).sort()
+  return { failure: { ...failure, ...(resets.length ? { resetsAt: resets.at(-1) } : {}) } }
 }
 
 /** The last quota event of each window in a Claude Code stream. */

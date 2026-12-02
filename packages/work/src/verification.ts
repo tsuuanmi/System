@@ -10,6 +10,21 @@ import { VERDICT_KIND, type Verdict } from './kinds.ts'
 import type { WorkEvent } from './record.ts'
 import type { VerifierPort, VerifyRequest, VerifyResult } from './registry.ts'
 
+/**
+ * A check declares `setup: true` (it makes what later checks use, such as node_modules and dist): it runs first and once, and is never reused.
+ * Compatibility for a repository whose `.system/checks.yaml` declares no `setup:` yet (System declares it since wave 3): REMOVE once DNA's
+ * checks.yaml declares `setup:` and `reads:` (DNA Item scripts-1):
+ * a file where no check has a `setup` key reads the checks named `install` and `build` as setup, as every release before did.
+ */
+const LEGACY_SETUP_NAMES = ['install', 'build']
+/** Whether `check` is a setup check: its `setup` once `withSetup` resolved it, else the legacy names (a list that was not resolved). */
+export const isSetup = (check: { name: string; setup?: boolean | undefined }): boolean => check.setup ?? LEGACY_SETUP_NAMES.includes(check.name)
+/** `checks` with `setup` resolved on every check: the declared value when any check of the file declares one, else the legacy names. */
+export const withSetup = <C extends { name: string; setup?: boolean | undefined }>(checks: readonly C[]): (C & { setup: boolean })[] => {
+  const declared = checks.some((check) => check.setup !== undefined)
+  return checks.map((check) => ({ ...check, setup: declared ? check.setup === true : LEGACY_SETUP_NAMES.includes(check.name) }))
+}
+
 /** A verdict counts only for the exact subject and criteria asked about, with stored evidence; anything else is `error`. */
 export function bindVerdict(result: VerifyResult, subject: string, criteria: string, exists: (id: string) => boolean): Pick<VerifyResult, 'verdict' | 'reason' | 'evidence' | 'failure'> {
   const evidence = [...new Set(result.evidence ?? [])]
@@ -140,11 +155,11 @@ export const checkSelected = (check: { paths?: readonly string[]; on?: readonly 
 /**
  * ckt-6: the names of the `merge_group` checks that select a file the Work changed when no check selects both that and a file the target
  * changed since the Work's base (the re-check would judge nothing the two share); `undefined` when one does, so the re-check runs.
- * ckt-11: a check before the first `install` or `build` (docs, statusmd, secrets: it needs neither) is left out of the overlap, so a merge
+ * ckt-11: a check before the first setup check (`setup: true`) (docs, statusmd, secrets: it needs neither) is left out of the overlap, so a merge
  * that is disjoint runs no check at all, those included; one without `paths` would otherwise make every merge overlap.
  */
-export function disjointChecks(checks: readonly { name: string; paths?: readonly string[]; on?: readonly CheckEvent[] }[], work: readonly string[], target: readonly string[]): string[] | undefined {
-  const needsInstall = checks.findIndex((check) => check.name === 'install' || check.name === 'build')
+export function disjointChecks(checks: readonly { name: string; setup?: boolean; paths?: readonly string[]; on?: readonly CheckEvent[] }[], work: readonly string[], target: readonly string[]): string[] | undefined {
+  const needsInstall = withSetup(checks).findIndex((check) => check.setup)
   const overlapping = needsInstall < 0 ? checks : checks.slice(needsInstall)
   if (overlapping.some((check) => checkSelected(check, work, 'merge_group') && checkSelected(check, target, 'merge_group'))) return undefined
   return checks.filter((check) => checkSelected(check, work, 'merge_group')).map((check) => check.name)

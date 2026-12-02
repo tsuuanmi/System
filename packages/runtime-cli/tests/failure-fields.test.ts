@@ -14,6 +14,17 @@ test('claude-code: the result event\'s api_error_status is the field: 429 quota,
   assert.equal(claude.parse(result({ api_error_status: 500 })).failure, undefined)
 })
 
+test('claude-code: a quota failure carries the reset of the rate_limit_event window that is full; none without one', () => {
+  const at = Math.floor(Date.now() / 1000) + 7200
+  const event = (info: object) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: info })
+  const rejected = event({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: at })
+  assert.deepEqual(claude.parse(`${rejected}\n${result({ api_error_status: 429 })}`).failure, { kind: 'quota', cause: 'http-429', resetsAt: new Date(at * 1000).toISOString() })
+  assert.deepEqual(claude.parse(`${event({ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4, resetsAt: at })}\n${result({ api_error_status: 429 })}`).failure, { kind: 'quota', cause: 'http-429' })
+  assert.deepEqual(claude.parse(result({ api_error_status: 429 })).failure, { kind: 'quota', cause: 'http-429' })
+  // The English "resets 3pm" is not read any more.
+  assert.deepEqual(claude.parse(result({ result: "You've hit your limit · resets 3pm (UTC)" })).failure, { kind: 'quota', cause: 'vendor-text' })
+})
+
 test('claude-code: without a status only the vendor text names the cause, and a success has no failure', () => {
   assert.equal(claude.parse(result({ result: "You've hit your 5-hour limit · resets 6pm (UTC)" })).failure?.kind, 'quota')
   assert.equal(claude.parse(result({ result: 'Invalid API key · Please run /login' })).failure?.kind, 'signed-out')

@@ -12,8 +12,6 @@ import { REPOSITORY_DEFAULTS, askVerifier, putVerdict, settleVerdict, type Capab
 import type { EffectIntent, VerificationStore } from '@system/work'
 import { githubPublisher, type MergeCheck, type PublishConfig } from './github.ts'
 
-export * from './github.ts'
-
 export const name = 'system-effects'
 export const inject = ['capabilities', 'artifacts', 'credentials']
 

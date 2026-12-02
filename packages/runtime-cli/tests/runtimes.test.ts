@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { baseEnv } from '../src/runtimes.ts'
-import { ADAPTERS, adapterFor, checkSandbox } from '../src/adapters/index.ts'
+import { ADAPTERS, adapterFor } from '../src/adapters/index.ts'
 import { FINAL_RESULT_SCHEMA } from '../src/adapters/final-result.ts'
 
 const claude = adapterFor('claude-code')!
@@ -182,14 +182,6 @@ test('the recorded scope is the Codex -s mode of its argv', () => {
   const { argv, scope } = codexInvocation('codex', sbWs, 'p', '/h')
   assert.deepEqual(scope, { sandbox: argv[argv.indexOf('-s') + 1] })
   assert.equal(scope.sandbox, 'workspace-write')
-})
-
-test('the sandbox option is refused on a web account and checked for its shape; every CLI Runtime takes it', () => {
-  assert.throws(() => checkSandbox('web', true), /a web account has none/)
-  assert.throws(() => checkSandbox('claude-code', { allowRead: ['/x'] }), /must be true/)
-  assert.throws(() => checkSandbox('codex', false), /must be true/)
-  assert.equal(checkSandbox('claude-code', undefined), undefined)
-  for (const runtime of ['claude-code', 'codex', 'antigravity']) assert.equal(checkSandbox(runtime, true), true)
 })
 
 test('the Codex Runtime runs in the workspace-write sandbox, never a wider one, and passes --output-schema and -o', () => {

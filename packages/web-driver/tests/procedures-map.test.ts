@@ -9,8 +9,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, describe, it } from 'node:test'
 import { bindingProblems } from '../src/procedures.ts'
-import { shippedMapProblem } from '../src/index.ts'
-import { DEFAULT_SETTINGS, loadUiMap, shippedMapOf } from '../src/ui-ops/index.ts'
+import { shippedMapProblem } from '../src/driver.ts'
+import { DEFAULT_SETTINGS, loadUiMap } from '../src/ui-ops/map.ts'
+import { shippedMapOf } from '../src/ui-ops/site.ts'
 
 const read = (name: string): string => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8')
 const BASE = `
@@ -146,7 +147,7 @@ describe('a shipped map is read once (WW6f)', () => {
 
   it('an invalid map gives one clear reason, the first schema error', () => {
     const url = copy('invalid.ui.yaml')
-    writeFileSync(url, read('chatgpt.ui.yaml').replace('ui-map@1.8', 'ui-map@1.8\nstray: 1\nstray2: 2'))
+    writeFileSync(url, read('chatgpt.ui.yaml').replace('ui-map@1.9', 'ui-map@1.9\nstray: 1\nstray2: 2'))
     const problem = shippedMapProblem(url)!
     assert.match(problem, /^ui-map@1\.0: data must NOT have additional properties/)
     assert.doesNotMatch(problem, /\n/)

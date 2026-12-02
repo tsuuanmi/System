@@ -15,7 +15,7 @@ the `system-app` row, as a second entry, `@system/cli/row`.
   (it depends on `@system/doctor` and `@system/host-process` by contract only);
 
 - `src/cli.ts`: `buildProgram` over a `HostClient`, `formatTrace`, `exitCode`;
-- `src/program.ts`: `newProgram`, the `system` program the app's `doctor` and `host` commands share (`@system/cli/program`);
+- `src/program.ts`: `newProgram`, the `system` program the app's `doctor` and `host` commands share;
 - `src/remote.ts`: the `HostClient` over the Host's socket, derived from the operation table (one call policy for the CLI and `system mcp`);
 - `src/client.ts`: `main` and `openCurrent`; `src/io.ts`: caller, secrets, confirmation and error lines;
 - `release prepare` is `prepareRelease` of `@system/install`;

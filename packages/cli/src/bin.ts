@@ -13,6 +13,7 @@ import { constants, homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { MIN_NODE, checkoutEntry, hostCommand, installEntry, installProfile, installRoot, launcherText, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from '@system/install/service'
+import { remoteUrl } from './remote-url.ts'
 
 const PROFILE = 'system'
 
@@ -230,7 +231,7 @@ async function runUpdate(args: string[]): Promise<number> {
     child.on('error', (error) => done({ status: 127, stdout: `${error.message}\n` }))
     child.on('exit', (code) => done({ status: code ?? 1, stdout }))
   })
-  const origin = spawnSync('git', ['-C', repo, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim()
+  const origin = await remoteUrl(repo).catch(() => '')
   return update({
     to,
     install: base,

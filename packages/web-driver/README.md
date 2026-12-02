@@ -22,19 +22,20 @@ fix in it is in the copied code and map, none was dropped.
 |---|---|
 | `src/driver.ts` | `packages/plugins/provider-chatgpt-web/src/driver.ts` |
 | `ui/chatgpt.ui.yaml` | `packages/plugins/provider-chatgpt-web/ui/chatgpt-web.ui.yaml` |
-| `src/ui-ops/*.ts` (map, locate, engine, outline, network, answers, site, heal) | `packages/ui-ops/src/*.ts` |
+| `src/ui-ops/*.ts` (map, locate, engine, outline, network, answers, site) | `packages/ui-ops/src/*.ts` |
 | `ui/ui-map.v1.json` | `schemas/ui-map.v1.json` |
-| `src/core/` (`answer-text`, `errors`, `web-turns`, driver types, `canonical`, `files`, `util`) | the parts of `packages/provider-core/src` and `packages/libs/src` that the above import |
-| `tests/engine.test.ts`, `tests/heal.test.ts` | `packages/ui-ops/tests/*.spec.ts` |
+| `src/core/` (`errors`, `canonical`, `util`) | the parts of `packages/provider-core/src` and `packages/libs/src` that the above import |
+| `tests/engine.test.ts` | `packages/ui-ops/tests/*.spec.ts` |
 | `tests/fake-chatgpt.ts` | `packages/plugins/provider-chatgpt-web/fixtures/fake-chatgpt.ts` |
 
 What the driver still does for the Runtime: the sign-in states (`checkAuth`: composer, login
 page, the logged-out home held (`signedOutHoldMs`), a challenge, the site's own error page), Chat mode and the
 refusal of a Work composer, Temporary chat by the page's own control (`open`), and the page's
-structure as diagnostics. The rest of System 1's driver is ported and unused: model and Power
-selection (`selectMode`) and `ask` were the legacy turn's and are gone; Deep research reads,
-conversation snapshot and deletion, credential sign-in and the account identity stay, as the
-Runtime never used them.
+structure as diagnostics. The rest of System 1's driver is deleted (2026-12-02: code nothing reads):
+`ask` and model and Power selection were the legacy turn's; Deep research reads, the conversation
+snapshot and deletion, credential sign-in, the account identity, the feature probe and the idle check
+were never used by the Runtime. The model-proposed self-heal is deleted too (it was disabled in code and never ran; `ui-map@1.9`).
+`src/index.ts` exports only what `@system/runtime-web` imports.
 
 ## Differences from System 1
 
@@ -45,15 +46,12 @@ changed but the header line.
   scheduler, ledger, gateway, accounts and vault, System 1's `Browser`,
   `Display`, registry and portable state (System has its own Host, slots,
   [chrome.ts](../runtime-web/src/chrome.ts) and [display.ts](../runtime-web/src/display.ts)),
-  `reconcile.ts` and `start.ts` of provider-core (only the `TurnSnapshot` type
-  is kept, in `src/core/driver.ts`), the `ui-outline` schema, and System 1's
+  `reconcile.ts` and `start.ts` of provider-core, the `ui-outline` schema, and System 1's
   driver specs (cut from its suite by its ADR-0084; `tests/driver.test.ts` is
   new and covers what the login and the recheck rely on). Imports of `@tsuuanmi/system-libs`,
   `-provider-core` and `-ui-ops` are relative paths.
-- **Nothing is reported to the attempt's log.** `onDrift` and `onCopyRefused` are unset and
-  `healEnabled` is `false`: no decision store exists, and a heal acts without recording its
-  decision (System 1's INV-13). The heal code is ported and never runs here. The local
-  `overlay` is not passed (System has no overlay file). `onStall`, `onReport`, `onSubmitted` and
+- **Nothing is reported to the attempt's log by the driver.** It sets no `onDrift` and has no heal.
+  The local `overlay` is not passed (System has no overlay file). `onStall`, `onReport`, `onSubmitted` and
   `onAttached` went with `ask`; `onStage` reports `open` and `auth` only.
 - **UI-map validation without the schema registry.** System 1 asked its
   `SchemaRegistry` (Ajv with `ajv-formats`) for `ui-map@1.0`. `loadUiMap` here
@@ -215,10 +213,10 @@ legacy driver turn and the account option `procedures` are gone, see the
   `timeouts.load`, `modeReadyMs` is `timeouts.mode`. The Procedures' clocks are the map's
   `settings`, set from the account by `procedureMap`.
 - **The site's text is the map's (`ui-map@1.8`).** The driver reads from the map what it used to hold: `site.conversationUrl`,
-  `conversationPath` and `conversationApi` (with `{id}`), `mutationRequest` (the requests a deletion lets through only for the
-  bound conversation), `loginPath`, `signInUrl`, `cookieDomains` (the cookie import) and `powerReading` (the Power status), and
-  `answer.userPrefix` beside `answer.prefix` ("You said:", "ChatGPT said:"). Its clocks are `settings` too: `readyMs`,
-  `loadBackstopMs`, `snapshotMs`, `resolveMs`, `verifyMs`, `clickMs`, `pageGapMs`, `signInMs`, `signInIdleMs`, all generous. A wait
+  `conversationPath` (with `{id}`), `cookieDomains` (the cookie import) and `powerReading` (the Power status), and
+  `answer.prefix` ("ChatGPT said:"). Its clocks are `settings` too: `readyMs`,
+  `loadBackstopMs`, `resolveMs`, `verifyMs`, `clickMs`, all generous (`ui-map@1.9` dropped `conversationApi`, `mutationRequest`,
+  `loginPath`, `signInUrl`, `answer.userPrefix`, `snapshotMs`, `pageGapMs`, `signInMs` and `signInIdleMs`: only deleted code read them). A wait
   that sees progress (a page still loading, an answer running) is not cut while it continues: `UiEngine.waitFor` takes a
   `progress` probe and a backstop. No code reads the English text of Playwright's errors: a detached frame is told by its state
   (`isDetached()`), a timeout by the error class.

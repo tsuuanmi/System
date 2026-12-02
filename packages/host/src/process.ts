@@ -24,7 +24,7 @@ const upgradePath = (home: string): string => join(home, 'system', 'upgrade.json
 export const UPGRADE_EXIT = 75
 
 /** How often the Host looks at its code on disk, in milliseconds. */
-export const UPGRADE_POLL = 10_000
+const UPGRADE_POLL = 10_000
 
 interface ServeHostOptions {
   host: Host
@@ -137,7 +137,7 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
 }
 
 /** How long a stopped Host's process may stay alive before it is made to exit. */
-export const EXIT_GRACE = 10_000
+const EXIT_GRACE = 10_000
 
 /**
  * After the Host has stopped, its process should end once its event loop is

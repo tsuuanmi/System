@@ -1,7 +1,8 @@
 // Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/tests/engine.spec.ts, vitest to node:test. Changes: packages/web-driver/README.md.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { loadUiMap, readbackDiff } from '../src/ui-ops/index.ts'
+import { readbackDiff } from '../src/ui-ops/engine.ts'
+import { loadUiMap } from '../src/ui-ops/map.ts'
 
 const MAP = `
 schema: ui-map@1.0
@@ -17,13 +18,11 @@ elements:
     candidates:
       - { testId: prompt-textarea }
       - { role: textbox }
-    fingerprint: { role: textbox }
   composer.send:
     scope: composer.form
     candidates:
       - { testId: send-button }
       - { role: button, name: { en: '^Send prompt$', vi: '^Gửi lời nhắc$' } }
-    fingerprint: { role: button, name: { en: 'send', vi: 'gửi' }, nearRole: textbox }
   response.stop:
     candidates: [{ testId: stop-button }]
   turn.user:
@@ -47,7 +46,6 @@ actions:
     fallback: { press: Enter, on: composer.input }
     verify: { anyOf: [{ network: conversation.post }, { countIncreased: turn.user }] }
     sideEffect: irreversible
-    heal: deterministic
     timeouts: { resolveMs: 1500, verifyMs: 3000 }
 network:
   conversation.post: { method: POST, url: '/backend-api/conversation$' }

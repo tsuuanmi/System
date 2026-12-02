@@ -5,7 +5,7 @@ The `runtime-cli` row: each configured agent CLI account becomes a System Worker
 [ADR-0005](../../docs/decisions/ADR-0005-subscription-tokens-for-workers.md)).
 
 - **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH), `credentials` (DSH). It reads no other Runtime's service or config.
-  **Provides:** `ctx.agents` (`system workers`).
+  **Provides:** nothing; each Account is listed and registered through `capabilities` (`system workers`).
 - **Accounts:** one config entry per account; an account whose CLI or
   credential is missing is skipped with its reason. Routing is by headroom (see
   Routing by headroom); `system work retry --worker <ref>` names one.
@@ -188,7 +188,7 @@ each, once per choice):
 5. An attempt that fails because its account is out of quota or credits (sc-14) is recorded as
    `limited`, not failed. The account's reading is read again at once (`quota(ref, { fresh })`
    drops the cache) and the account is passed over for every step until its reset, taken from the
-   error text when it says (an ISO time, `|<unix seconds>`, "in 2 hours", "resets 3pm"), else for
+   failure's structured `resetsAt` (Claude Code: the full window of its `rate_limit_event`s; Codex and Antigravity state none), else for
    5 hours, even when every reader fails; a readable fresh reading of the account is believed
    over this record (in memory; after a restart quota is read fresh). The step is
    routed again: another account under the ceiling takes it, or with none it waits as in rule 4.

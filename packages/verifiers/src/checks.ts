@@ -22,9 +22,10 @@ import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { branchRef, checkSelected, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
+import { branchRef, checkSelected, isSetup, withSetup, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
+import { checkout } from './checkout.ts'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
 import { failureLine, nodeBin } from './reasons.ts'
 import { z } from 'zod'
@@ -45,21 +46,9 @@ type CheckEvent = (typeof CHECK_EVENTS)[number]
  * A listed test that matches nothing is a failure, so a wrong name never passes.
  */
 const SATISFIED_TESTS = 'satisfied-tests-v1'
-/**
- * A check declares `setup: true` (it makes what later checks use, such as node_modules and dist): it runs first and once, and is never reused.
- * Compatibility for a repository whose `.system/checks.yaml` declares no `setup:` yet (System declares it since wave 3): REMOVE once DNA's
- * checks.yaml declares `setup:` and `reads:` (DNA Item scripts-1):
- * a file where no check has a `setup` key reads the checks named `install` and `build` as setup, as every release before did.
- */
-const LEGACY_SETUP_NAMES = ['install', 'build']
 type Check = Checks['checks'][number]
-/** Whether `check` is a setup check: its `setup` once `withSetup` resolved it, else the legacy names (a list that was not resolved). */
-const isSetup = (check: { name: string; setup?: boolean | undefined }): boolean => check.setup ?? LEGACY_SETUP_NAMES.includes(check.name)
-/** `checks` with `setup` resolved on every check: the declared value when any check of the file declares one, else the legacy names. */
-const withSetup = (checks: Checks): Checks => {
-  const declared = checks.checks.some((check) => check.setup !== undefined)
-  return { ...checks, checks: checks.checks.map((check) => ({ ...check, setup: declared ? check.setup === true : LEGACY_SETUP_NAMES.includes(check.name) })) }
-}
+/** `checks` with `setup` resolved on every check (the rule is work's `withSetup`). */
+const resolveSetup = (checks: Checks): Checks => ({ ...checks, checks: withSetup(checks.checks) })
 /**
  * The bound of one named test of `satisfied-tests-v1` when the verifier's config names none: generous, since a test that hangs is
  * caught by this bound alone; a repository whose tests run longer sets `namedTestTimeoutSeconds` in the verifiers row.
@@ -89,9 +78,9 @@ const checkSchema = z.object({
   paths: z.array(z.string().min(1)).min(1).optional(),
   /** The events the check runs on (GitHub Actions' `on:`); without it, on every event. */
   on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
-  /** Ignored: read for old files and old `checks@1` (a verdict reason notes it). */
+  /** Accepted only so DNA's `.system/checks.yaml` (and `checks@1` pinned from it) still parses; read by nothing. Remove with DNA's Item that drops `red:` from its file. */
   red: z.enum(['pass', 'fail']).optional(),
-  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see LEGACY_SETUP_NAMES). */
+  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see work's `withSetup`). */
   setup: z.boolean().optional(),
   /** What the check's result depends on besides its files: `base` (the base and commit IDs: it compares them, `SYSTEM_CHECK_BASE`), `release` (the last release commit); both go into the reuse key. A file with no `reads` key at all keeps the text scan of `run` and the files it names (compatibility, see `scansReads`). */
   reads: z.array(z.enum(['base', 'release'])).min(1).optional(),
@@ -205,10 +194,7 @@ export function stopLeftovers(home: string, check?: string, stopped: Set<number>
   return found
 }
 
-/** Whether a check runs for `event` on a change touching `touched` (the rule is `checkSelected` of `@system/work`, shared with the merge queue). */
-export const selected = checkSelected
-
-/** Whether `paths` include `file`: the same rule as `selected` reads. */
+/** Whether `paths` include `file`: the same rule as `checkSelected` reads. */
 const pathIncluded = (paths: readonly string[], file: string): boolean => checkSelected({ paths }, [file])
 
 /** Item chk-reuse-1: the files whose change invalidates every check's pass when the checks install dependencies: package manifests and the lockfile. */
@@ -405,35 +391,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       // A typo must not silently mean "every check passes".
       if (!(CRITERIA_NAMES as readonly string[]).includes(name)) throw new Error(`unknown criteria ${name} for code.required-checks; known: ${CRITERIA_NAMES.join(', ')}`)
       if (!input) throw new Error('the Work has no input task naming a repository')
-      // The checks come from a base the Worker did not write, never from the change itself.
-      const read = artifacts.get(input)
-      if (read.state !== 'stored') throw new Error(`${input} is not a stored Artifact`)
-      let baseId: string
-      let base: GitTreeContent
-      if (read.envelope.kind === GIT_TREE_KIND.kind) {
-        // land-1: a change that already exists has no Task; its checks come from its parent commit, the base it was made on.
-        const change = read.envelope.content as GitTreeContent
-        if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
-        const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
-        base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
-        baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
-      } else {
-        if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
-        const task = read.envelope.content as Task
-        if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
-        baseId = task.base
-        base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
-      }
-      let text: string
-      try {
-        text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
-      } catch {
-        throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
-      }
-      const parsed = parseChecksFile(text)
-      if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
-      const content: Checks = { name, source: { repository: base.repository, commit: base.commit, path: CHECKS_FILE }, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
-      return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
+      return pinChecks(artifacts, input, { name, pick: 'checks' })
     },
     async verify(request): Promise<VerifyResult> {
       try {
@@ -449,25 +407,18 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
       /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
       const fieldsByCheck = new Map<string, FailureFields>()
-      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
+      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason, subject: request.subject, criteria: request.criteria, evidence })
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
       const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
-      const checks = withSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
-      const ignoredRed = checks.checks.some((check) => check.red)
+      const checks = resolveSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
       // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
       const missing = missingEnvPath(givenEnv)
       if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
       const scratch = scratchOf(request.attemptId)
-      rmSync(scratch, { recursive: true, force: true })
-      mkdirSync(scratch)
-      const worktree = join(scratch, 'work')
-      try {
-        await addWorktree(tree.repository, worktree, tree.commit)
-      } catch (error) {
-        rmSync(scratch, { recursive: true, force: true })
-        return verdict('error', `could not check out ${tree.commit}: ${(error as Error).message}`, [])
-      }
+      const out = await checkout(tree.repository, tree.commit, scratch)
+      if ('error' in out) return verdict('error', out.error, [])
+      const worktree = out.worktree
       const evidence: string[] = []
       const failed: string[] = []
       /** The checks that failed on the change, in file order: the verdict's failure fields are the first one's. */
@@ -601,7 +552,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         }
         // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
         const event = request.event ?? eventOfCriteria(checks.name)
-        const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : selected(check, touched, event)
+        const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : checkSelected(check, touched, event)
         // The setup checks (install, build) still run when a later check chosen needs them, whatever `on` and `paths` say of them.
         const needsSetup = checks.checks.some((check) => !isSetup(check) && (picked(check) || failedBefore.has(check.name)))
         const wanted = checks.checks.filter((check) => picked(check) || failedBefore.has(check.name) || (needsSetup && isSetup(check)))
@@ -693,8 +644,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           }
         }
       } finally {
-        await removeWorktree(tree.repository, worktree)
-        rmSync(scratch, { recursive: true, force: true })
+        await out.done()
       }
       if (checks.name === REPO_CHECKS_V2 && !ran.length) {
         return { ...verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence), skipped }
@@ -708,4 +658,43 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         skipped,
       }
   }
+}
+
+/**
+ * Pin the criteria of a check list: `.system/checks.yaml` at the base of `input` (a Task, or a change's tree: a change that already exists has no Task and is checked
+ * against its parent commit), never from the change itself, parsed and stored as `checks@1`. `pick` names the list: `checks`, or `afterInstall` (refused when the file has none).
+ */
+export async function pinChecks(artifacts: Artifacts, input: string, { name, pick }: { name: string; pick: 'checks' | 'afterInstall' }): Promise<string> {
+  const producer = { type: 'verifier' as const, ref: pick === 'checks' ? 'code.required-checks' : 'release.install-check' }
+  const read = artifacts.get(input)
+  if (read.state !== 'stored') throw new Error(`${input} is not a stored Artifact`)
+  let baseId: string
+  let base: GitTreeContent
+  if (read.envelope.kind === GIT_TREE_KIND.kind) {
+    const change = read.envelope.content as GitTreeContent
+    if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
+    const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
+    base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
+    baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
+  } else {
+    if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
+    const task = read.envelope.content as Task
+    if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
+    baseId = task.base
+    base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
+  }
+  let text: string
+  try {
+    text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
+  } catch {
+    throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
+  }
+  const parsed = parseChecksFile(text)
+  if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
+  if (pick === 'afterInstall' && !parsed.afterInstall) throw new Error(`no afterInstall checks in ${CHECKS_FILE} at ${base.commit}`)
+  const source = { repository: base.repository, commit: base.commit, path: CHECKS_FILE as typeof CHECKS_FILE }
+  const content: Checks = pick === 'checks'
+    ? { name, source, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
+    : { name, source, checks: parsed.afterInstall! }
+  return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
 }
