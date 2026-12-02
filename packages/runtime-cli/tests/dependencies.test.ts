@@ -3,12 +3,12 @@
  * filled once outside the Sandbox. The install is a counting stand-in that builds a pnpm-shaped tree.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { memoryArtifacts } from '../../test/support/memory.ts'
+import { makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import { sandboxPolicy, attemptPolicy } from '../src/adapters/sandbox.ts'
 import { cleanup, prepare } from '../src/workspace.ts'
@@ -17,18 +17,7 @@ const root = mkdtempSync(join(tmpdir(), 'system-deps-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function repo(lock: string): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  writeFileSync(join(dir, 'pnpm-lock.yaml'), lock)
-  writeFileSync(join(dir, '.gitignore'), 'node_modules/\n')
-  mkdirSync(join(dir, 'packages', 'a'), { recursive: true })
-  mkdirSync(join(dir, 'packages', 'b'), { recursive: true })
-  writeFileSync(join(dir, 'packages', 'a', 'package.json'), '{"name":"@s/a"}')
-  writeFileSync(join(dir, 'packages', 'b', 'package.json'), '{"name":"@s/b"}')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
-  return dir
+  return makeRepo({ tmp: root, files: { 'pnpm-lock.yaml': lock, '.gitignore': 'node_modules/\n', 'packages/a/package.json': '{"name":"@s/a"}', 'packages/b/package.json': '{"name":"@s/b"}' } }).dir
 }
 
 let installs = 0

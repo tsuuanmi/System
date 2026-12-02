@@ -15,6 +15,7 @@ import { memoryArtifacts } from '../../test/support/memory.ts'
 import { localSandbox } from '../../test/support/local-sandbox.ts'
 import { layerSkip } from '../../test/support/layer-gate.ts'
 import { processSpawner } from '../../test/support/process.ts'
+import { git } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import type { Workspace } from '../src/workspace.ts'
 import { agentWorker, type Account, type Confiner } from '../src/agent.ts'
@@ -46,7 +47,6 @@ test('the policy hides the passwd home and the Host state, opens the attempt and
 
 const skip = layerSkip('bwrap', 'unprivileged user namespaces are off here (bubblewrap cannot start)')
 
-const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
 const memory = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
 
 /** A fake home with a `.ssh`, a fake DSH_HOME/system with a store and a listening Host socket, a repository, and the probe script; the layer is told the fake home. */
@@ -96,7 +96,7 @@ test('a Worker in the layer cannot read the Host store, reach its socket, list ~
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.message, 'state=denied;creds=denied;tmp=ok;socket=denied;ssh=denied;home=empty;hooks=denied;config=denied;commit=ok;nodetest=ok;network=open;')
     assert.deepEqual((result.executor!.scope as { sandbox: unknown }).sandbox, 'bwrap', 'the attempt records the runner that confined it (enforcement is full, or it never ran)')
-    assert.equal(execFileSync('git', ['-C', s.repository, 'config', '--get', 'core.bare'], { encoding: 'utf8' }).trim(), 'false', 'the config is as it was')
+    assert.equal(git(s.repository, 'config', '--get', 'core.bare').trim(), 'false', 'the config is as it was')
   } finally { s.close() }
 })
 
