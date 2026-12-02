@@ -10,9 +10,9 @@ import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh
 import { Artifacts, type BlobStore, type RecordTable } from './artifacts.ts'
 import { recordSchema } from './envelope.ts'
 
-export * from './artifacts.ts'
-export * from './canonical.ts'
-export * from './envelope.ts'
+// What the row's importers use (the Artifacts class and the records and stores it is built from); everything else is `./contract`.
+export { Artifacts, type BlobStore, type KindSpec, type RecordTable } from './artifacts.ts'
+export type { ArtifactRecord } from './envelope.ts'
 
 export const name = 'system-artifacts'
 export const inject = ['storageDomain', 'attachments']

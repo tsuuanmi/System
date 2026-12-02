@@ -149,15 +149,6 @@ export class Artifacts {
     return found
   }
 
-  /** The IDs of the Artifacts whose `lineage.supersedes` names `id`, found by reading every record. */
-  supersededBy(id: string): string[] {
-    const found: string[] = []
-    for (const key of this.records.keys()) {
-      if (this.records.get(key)?.envelope.lineage.supersedes?.includes(id)) found.push(key)
-    }
-    return found
-  }
-
   /** Every stored Artifact ID, for the operator's store walk (`system doctor --store`); not for hot paths. */
   ids(): string[] {
     return [...this.records.keys()]
