@@ -122,6 +122,11 @@ test('gate: item.claim needs a readable STATUS.md with a line for the Item; forc
   assert.equal(await gone.gate.claimTarget('/x', 'a-2', true), '/x')
 })
 
+test('gate: a git error of several lines is one line in the refusal (git adds "Stopping at filesystem boundary" in the Sandbox)', async () => {
+  const gone = setup(new Error('git rev-parse in /x failed: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n'))
+  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), (error: Error) => !error.message.includes('\n') && /could not be read: git rev-parse .* not set\)\.; to go on without it, give force$/.test(error.message))
+})
+
 test('gate: task.new refuses a Blocked Item with its own wording, and does not mind busy; force goes on', async () => {
   const { gate, running } = setup()
   running('a-2')

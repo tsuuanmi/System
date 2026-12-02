@@ -120,7 +120,7 @@ export interface GateOptions {
 }
 
 const unreadable = (repository: string, error: unknown): string =>
-  `STATUS.md of ${repository} could not be read: ${(error as Error).message}; to go on without it, give force`
+  `STATUS.md of ${repository} could not be read: ${(error as Error).message.replace(/\s+/g, ' ').trim()}; to go on without it, give force`
 const noLine = (item: string, status: Pick<StatusFile, 'ref' | 'repository'>): string =>
   `Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; to go on without it, give force`
 
