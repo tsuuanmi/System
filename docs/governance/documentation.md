@@ -35,6 +35,12 @@ assumptions into another project. For reuse, see [bootstrap](bootstrap.md).
 Other standard areas will be added when source, specific design, validation
 or engineering knowledge actually exists.
 
+`.system/` at the root of a repository is System's configuration of that
+repository, in every repository System works on (as `.github/` is GitHub's):
+`checks.yaml` (the required checks and the Gate paths) and, when its defaults do
+not fit, `repository.yaml` (the branch names and the remote). Operator,
+2026-12-02: it stays there.
+
 ## Local identity and graph policy
 
 Typed IDs: `PROP-NNNN` for proposals, `RES-NNNN` for research and
