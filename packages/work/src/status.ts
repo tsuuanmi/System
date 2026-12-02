@@ -6,7 +6,7 @@
 import { blockedBy, blockedText, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkEvent, WorkRecord } from './record.ts'
-import { summarize } from './summary.ts'
+import { isChangeFailure, outsideFailureCount } from './failures.ts'
 
 export { parseStatus, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 export { blockedText }
@@ -205,7 +205,7 @@ export function itemStates(
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
     const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released) : undefined
     const last = merged.at(-1) ?? satisfied.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
-    const outside = works.reduce((n, r) => n + summarize(r).outsideFailures, 0)
+    const outside = works.reduce((n, r) => n + outsideFailureCount(r), 0)
     const text = state === 'done'
       ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outside ? `; outside failures: ${outside}` : ''}`
       : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
@@ -226,19 +226,12 @@ export function itemStates(
 /** The window in which a failed Work counts toward the two-failed-Works rule (ADR-0020 decision 4). */
 const FAILED_WORKS_WINDOW_MS = 7 * 86_400_000
 
-/** A failed Work with a failure of the change itself: not one whose failures (the touch ones aside) are all Outside failures (outside.ts; agyf-1, pass-3). */
-export function failedForTheChange(record: WorkRecord): boolean {
-  if (record.state.status !== 'failed') return false
-  const nonTouch = summarize(record).failures.filter((f) => f.kind !== 'touch')
-  return nonTouch.length === 0 || !nonTouch.every((f) => f.outside !== undefined)
-}
-
 /**
  * The two-failed-Works rule, the one copy: the Works admitted in the last 7 days (at `now`) that failed for a cause of the change
  * itself. Two or more of one Item, and a Pass skips the Item; `readyCount` leaves it out too.
  */
 export const countedFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
-  works.filter((r) => now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && failedForTheChange(r))
+  works.filter((r) => now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && isChangeFailure(r))
 
 /** Whether a Pass skips the Item by the two-failed-Works rule. */
 const skippedByFailures = (works: WorkRecord[], now?: number): boolean => countedFailedWorks(works, now).length >= 2

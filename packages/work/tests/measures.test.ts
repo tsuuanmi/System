@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureClass, rangeReport } from '../src/measures.ts'
+import { failureClass } from '../src/failures.ts'
+import { rangeReport } from '../src/measures.ts'
 import { isCallerRelease, releasesByMaker } from '../src/releases.ts'
 import type { EscapedDefect } from '../src/operator-records.ts'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'

@@ -11,7 +11,8 @@ import type { Task } from '../src/kinds.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerRequest } from '../src/registry.ts'
 import { ItemGate, readStatus } from '../src/gate.ts'
-import { countedFailedWorks, failedForTheChange, itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
+import { isChangeFailure } from '../src/failures.ts'
+import { countedFailedWorks, itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
 import type { LiveAttempt } from '../src/live.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
@@ -822,7 +823,7 @@ test('the two-failed-Works rule is one rule: a Work with a failure of the change
     return record
   }
   const mixed = [await fail('one', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }]), await fail('two', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }])]
-  assert.equal(failedForTheChange(mixed[0]!), true)
+  assert.equal(isChangeFailure(mixed[0]!), true)
   assert.equal(countedFailedWorks(mixed, Date.now()).length, 2)
   assert.equal(readyCount(status, dir, mixed), 1, 'df-4 only: both Works failed for the change at least once')
 })

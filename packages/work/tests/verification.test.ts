@@ -1,7 +1,7 @@
 /** Verification through its interface: pin, `accepts`, a missing subject, a throw, binding, storage, and the one flaky rule. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askVerifier, bindVerdict, firstRunOf, flakyFirstRuns, rerunVerdict, settleVerdict, verifierRerunReason, type AskInput, type VerificationStore } from '../src/verification.ts'
+import { askVerifier, bindVerdict, firstRunOf, rerunVerdict, settleVerdict, verifierRerunReason, type AskInput, type VerificationStore } from '../src/verification.ts'
 import type { VerifierPort, VerifyRequest, VerifyResult } from '../src/registry.ts'
 import type { WorkEvent } from '../src/record.ts'
 
@@ -104,7 +104,6 @@ test('flaky: one definition for the controller re-run, the verifier re-run and t
   ] as unknown as WorkEvent[]
   assert.deepEqual(firstRunOf(events.slice(0, 2), 's'), first)
   assert.equal(firstRunOf(events.slice(0, 1), 's'), undefined)
-  assert.deepEqual([...flakyFirstRuns(events)], [first.verdictId])
 })
 
 test('ckt-6: disjointChecks names the checks of the Work when none selects a file of both sides, and is undefined when one does', async () => {

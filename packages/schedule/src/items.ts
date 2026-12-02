@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { git } from '@system/git'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { countedFailedWorks, failedForTheChange } from '@system/work/contract'
+import { countedFailedWorks, isChangeFailure } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { parseWorkflow } from '@system/work/contract'
 import type { WorkersView } from '@system/cli'
@@ -270,7 +270,7 @@ async function runAndMaybeRetry(
     }
     outcome = followed.state.status
     if (followed.state.status !== 'failed') break
-    if (!failedForTheChange(followed)) break
+    if (!isChangeFailure(followed)) break
     failedCount += 1
     if (failedCount >= 2) break
     priorVerdict = verdictOf(followed)
