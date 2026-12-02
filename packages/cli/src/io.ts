@@ -92,3 +92,6 @@ export function explain(error: unknown, home: string): unknown {
   if (error instanceof NotAnswering) return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, { cause: error })
   return error
 }
+
+/** A repeatable option's values, in order (a commander option's collector). */
+export const collect = (value: string, previous: string[]): string[] => [...previous, value]

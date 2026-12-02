@@ -12,6 +12,7 @@ import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
 import { prepareRelease } from '@system/install'
 import { newProgram } from './program.ts'
+import { collect } from './io.ts'
 import { readWorkflowFile, type Followed, type HostClient } from './remote.ts'
 
 /** cat-1: the bytes `artifact cat` asks for per call; in base64 (4/3 larger) they fit `MAX_FRAME` with room for the reply's other fields. */
@@ -21,11 +22,6 @@ const CAT_PART = MAX_FRAME / 2
 const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T
 
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
-
-/** A repeatable option's values, in order. */
-function collect(value: string, previous: string[]): string[] {
-  return [...previous, value]
-}
 
 /** What a human types to confirm: the first eight characters of an ID or digest, without its prefix. */
 const shortCode = (id: string): string => id.replace(/^\w+:/, '').slice(0, 8)

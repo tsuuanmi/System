@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as cli from '../src/cli.ts'
+import { quotaLine } from '../src/cli.ts'
 import { fakeHost } from './fake-host.ts'
 import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
 
-// Resolve the planned export at runtime so the tests compile before it exists.
-function quotaLine(report: QuotaReport, now: number): string {
-  const format = Reflect.get(cli, 'quotaLine') as ((report: QuotaReport, now: number) => string) | undefined
-  assert.equal(typeof format, 'function', 'cli exports quotaLine')
-  return format!(report, now)
-}
 const now = new Date(2026, 10, 10, 12).getTime()
 const observedAt = new Date(now - 120_000).toISOString()
 
