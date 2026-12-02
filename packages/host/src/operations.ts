@@ -152,7 +152,7 @@ export function operations(services: Services) {
     'work.list': {
       read: true,
       authority: 'caller',
-      summary: 'Every Work as `{ id, status, specId, item? }`; `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none. With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
+      summary: 'Every Work as `{ id, status, specId, events, item? }`; `events` is how many events its log holds (the log only grows, so the same count means the same record); `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none. With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
       params: z.object({ since: date.optional() }).strict(),
       handler(host, p) {
         const from = p.since === undefined ? undefined : Date.parse(p.since)
@@ -161,7 +161,7 @@ export function operations(services: Services) {
           .map((r) => {
             const first = r.events[0]!
             const item = first.type === 'admitted' ? first.item?.id : undefined
-            return { id: r.id, status: workStatus(r), specId: r.state.specId, ...(item ? { item } : {}) }
+            return { id: r.id, status: workStatus(r), specId: r.state.specId, events: r.events.length, ...(item ? { item } : {}) }
           })
       },
     },

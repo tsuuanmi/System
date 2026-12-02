@@ -556,8 +556,8 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
         }
       }
     }
-    /** The records `showWork` has read, with the status `work.list` gave for each, across iterations. */
-    const shown = new Map<string, { status: string | undefined; record: WorkRecord }>()
+    /** The records `showWork` has read, with how many events each held, across iterations. */
+    const shown = new Map<string, { events: number; record: WorkRecord }>()
     const settled = new Set<string>()
     const inFlight = new Map<string, Promise<{ key: string; result: ItemCarryResult }>>()
     const results: ItemCarryResult[] = []
@@ -636,17 +636,19 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
 
           if (candidates.length > 0) {
             const allWorks = await host.call('work.list', {})
-            const listed = new Map(allWorks.map((w) => [w.id, w.status]))
+            // `events` is absent from a Host of the release before 2026-12-02 (remove this fallback with the next release): its Works are shown again.
+            const listed = new Map(allWorks.map((w) => [w.id, (w as { events?: number }).events]))
             const fetched = new Set<string>() // shown in this iteration already
             /**
-             * A record is shown once across the Pass's iterations while it stays as it was: a Work that is not running or held keeps its record
-             * (the log is append-only once terminal), unless `work.list` now reports another status for it (a retry). A running or held Work is shown again.
+             * A record is shown once across the Pass's iterations while its log holds as many events as `work.list` now reports:
+             * the log only grows, so the same count is the same record. A Work retried, held or still running has more events and is shown again.
              */
             const showWork = async (workId: string): Promise<WorkRecord> => {
               const known = shown.get(workId)
-              if (known && (fetched.has(workId) || (known.status !== undefined && known.status === listed.get(workId) && known.record.state.status !== 'running' && known.record.state.status !== 'held'))) return known.record
+              const events = listed.get(workId)
+              if (known && (fetched.has(workId) || (events !== undefined && known.events === events))) return known.record
               const record = await host.call('work.show', { workId })
-              shown.set(workId, { status: listed.get(workId), record })
+              shown.set(workId, { events: record.events.length, record })
               fetched.add(workId)
               return record
             }

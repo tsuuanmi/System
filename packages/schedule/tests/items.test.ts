@@ -10,7 +10,7 @@ import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { itemsCommand } from '../src/command.ts'
 import type { HostClient } from '../../cli/src/remote.ts'
 import { fakeHost } from './status-fixture.ts'
-import { git, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
+import { git, gitIn, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -27,7 +27,7 @@ async function system(args: string[], host: HostClient, home?: string) {
 function makeRepo(workflows: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-items-test-'))
   // A repository: the Pass reads its tracked files, and a git failure is no longer taken as "no files".
-  execFileSync('git', ['init', '-q', dir], { stdio: 'pipe' })
+  gitIn(dir, ['init', '-q'])
   if (Object.keys(workflows).length) {
     mkdirSync(join(dir, 'workflows'), { recursive: true })
     for (const [name, content] of Object.entries(workflows)) writeFileSync(join(dir, 'workflows', name), content)
@@ -369,7 +369,7 @@ test('perf-1: a terminal Work of an Item that stays a candidate is shown once ac
       status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
       // One Account at a time: a-2 stays a candidate while a-1 runs, so the second iteration reads it again.
       'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', item: 'a-2' }],
+      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: 1, item: 'a-2' }],
       'work.show': ({ workId }) => { shown.push(workId); return workRecord(workId, repo, 'a-2', 'failed') },
       'item.claim': () => ({ who: 'tan', at: 'T' }),
       'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
@@ -382,6 +382,42 @@ test('perf-1: a terminal Work of an Item that stays a candidate is shown once ac
     assert.equal(res.code, 0, res.err)
     assert.deepEqual(started, ['a-1', 'a-2'])
     assert.deepEqual(shown, ['work:old'])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('perf-2: a Work retried and failed again between two iterations, with the same status, is shown again (its log grew)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const merged = new Set<string>()
+    const started: string[] = []
+    const shown: string[] = []
+    let workSeq = 0
+    let retried = false
+    let lists = 0
+    const workMeta = new Map<string, string>()
+    const failedOnce = () => workRecord('work:old', repo, 'a-2', 'failed')
+    const failedTwice = () => { const r = failedOnce(); r.events.push({ type: 'retried', seq: 1, at: RECENT }); return r }
+    const host = fakeHost({
+      status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      // The second listing comes after work:old was retried elsewhere and failed again: same status, one more event.
+      'work.list': () => { retried = ++lists > 1; return [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: retried ? 2 : 1, item: 'a-2' }] },
+      'work.show': ({ workId }) => { shown.push(workId); return retried ? failedTwice() : failedOnce() },
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
+      'work.submit': () => { const id = `work:${++workSeq}`; workMeta.set(id, started.at(-1)!); return { id } },
+      'artifact.put': () => ({ id: 'sha256:report-pass' }),
+    }, {
+      run: async (id) => { const item = workMeta.get(id)!; merged.add(item); return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' }) },
+    })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(res.code, 0, res.err)
+    assert.deepEqual(started, ['a-1', 'a-2'])
+    assert.deepEqual(shown, ['work:old', 'work:old'])
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
@@ -1246,7 +1282,7 @@ test('pass-1: uncaught error on --schedule sends one notifier line with cause an
 
 test('pass-1: --schedule pass that finds an earlier pass still running exits 0 and sends nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'system-pass1-lock-'))
-  execFileSync('git', ['init', '-q', dir], { stdio: 'pipe' })
+  gitIn(dir, ['init', '-q'])
   const home = mkdtempSync(join(tmpdir(), 'system-pass1-home-'))
   const listener = await startNotifyListener()
   try {

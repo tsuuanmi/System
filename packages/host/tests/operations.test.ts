@@ -254,6 +254,8 @@ test('work.list takes `since` (admission time, inclusive) and shows the Item of 
   const at = async (id: string) => ((await client.call('work.show', { workId: id })) as { events: { at: string }[] }).events[0]!.at
   assert.deepEqual((await rows()).map((r) => [r.id, r.item]), [[plain.id, undefined], [itemWork.id, 'ns-9']])
   assert.equal('item' in (await rows())[0]!, false)
+  // `events` counts the Work's log, so a caller can tell a record it already read from one that grew.
+  assert.deepEqual(((await client.call('work.list') as { events: number }[])).map((r) => r.events), await Promise.all([plain.id, itemWork.id].map(async (id) => ((await client.call('work.show', { workId: id })) as { events: unknown[] }).events.length)))
   assert.deepEqual((await rows({ since: await at(plain.id) })).map((r) => r.id), [plain.id, itemWork.id])
   assert.deepEqual((await rows({ since: await at(itemWork.id) })).map((r) => r.id), [itemWork.id])
   assert.deepEqual(await rows({ since: new Date(Date.parse(await at(itemWork.id)) + 1).toISOString() }), [])
