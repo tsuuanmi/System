@@ -5,7 +5,7 @@
  * added to it.
  */
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,16 +15,31 @@ import { callerSchema, z } from '@system/work/contract'
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
-const SYSTEM_PACKAGES = ['artifacts', 'work', 'runtime-cli', 'runtime-web', 'verifiers', 'effects', 'doctor', 'host', 'cli', 'app']
+/** Packages whose files are not what the Host runs: the shared test stand-ins and smoke tests. */
+const NOT_RUN = new Set(['test'])
+
+/** The built `lib` of every workspace package under `root` (`packages/*` with a `package.json`), read at call time so a new package needs no edit here. */
+const libsOf = (root: string): Record<string, string> => {
+  let names: string[] = []
+  try { names = readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((e) => e.isDirectory() && !NOT_RUN.has(e.name) && existsSync(join(root, 'packages', e.name, 'package.json'))).map((e) => e.name) } catch { /* no packages */ }
+  return Object.fromEntries(names.map((name) => [name, join(root, 'packages', name, 'lib')]))
+}
 
 const jsFiles = (dir: string, at = ''): string[] =>
   readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsFiles(dir, join(at, e.name)) : e.name.endsWith('.js') ? [join(at, e.name)] : []))
 
-/** Files besides the built code that change what the Host does. */
-const BEHAVIOUR_FILES = [new URL('../../bundle/cordis.patch.yml', import.meta.url).pathname]
+/** Files besides the built code that change what the Host does: the bundle's Cordis patch and the Workflows read at run time. */
+const behaviourFilesOf = (root: string): string[] => {
+  let workflows: string[] = []
+  try { workflows = readdirSync(join(root, 'packages', 'workflows')).filter((f) => f.endsWith('.yaml')).sort().map((f) => join(root, 'packages', 'workflows', f)) } catch { /* none */ }
+  return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), ...workflows]
+}
+
+/** The checkout this module sits in. */
+const CHECKOUT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '')
 
 /** The shipped UI maps and their schema: data, but part of what the runtime-web row runs, so changing one is an upgrade (WW6f). */
-const UI_DIR = new URL('../../web-driver/ui', import.meta.url).pathname
+const uiOf = (root: string): string => join(root, 'packages', 'web-driver', 'ui')
 
 /**
  * What identifies the code: a short sha256 over the built `.js` files of the
@@ -33,14 +48,18 @@ const UI_DIR = new URL('../../web-driver/ui', import.meta.url).pathname
  * empty. The Host and each client compute it from their own files, so a
  * Host still running old code refuses a client built from new code.
  */
-export function codeVersion(libs: Record<string, string> = Object.fromEntries(SYSTEM_PACKAGES.map((name) => [name, new URL(`../../${name}/lib`, import.meta.url).pathname])), extra: string[] = BEHAVIOUR_FILES, ui: string = UI_DIR): string {
+export function codeVersion(libs: Record<string, string> = libsOf(CHECKOUT), extra: string[] = behaviourFilesOf(CHECKOUT), ui: string = uiOf(CHECKOUT)): string {
   const hash = createHash('sha256')
   for (const name of Object.keys(libs).sort()) {
     let files: string[] = []
     try { files = jsFiles(libs[name]!).sort() } catch { /* not built */ }
     for (const file of files) hash.update(`${name}/${file}\0`).update(readFileSync(join(libs[name]!, file))).update('\0')
   }
-  for (const file of extra) hash.update(`${file.split('/').at(-1)}\0`).update(readFileSync(file)).update('\0')
+  for (const file of extra) {
+    let bytes: Buffer | undefined
+    try { bytes = readFileSync(file) } catch { /* not shipped here */ }
+    if (bytes) hash.update(`${file.split('/').at(-1)}\0`).update(bytes).update('\0')
+  }
   let maps: string[] = []
   try { maps = readdirSync(ui).filter((f) => f.endsWith('.yaml') || f.endsWith('.json')).sort() } catch { /* no maps */ }
   for (const file of maps) hash.update(`ui/${file}\0`).update(readFileSync(join(ui, file))).update('\0')
@@ -51,11 +70,10 @@ export const VERSION: string = codeVersion()
 
 /** The code a Host watches for an upgrade: `SYSTEM_CODE` (an install's `current` link, set by `system`), else this checkout. */
 export const codeRoot = (env: Record<string, string | undefined> = process.env): string =>
-  env.SYSTEM_CODE ?? fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '')
+  env.SYSTEM_CODE ?? CHECKOUT
 
 /** The code version of the code under `root`, read through it at each call, so a switched link reads the other code. */
-export const codeVersionAt = (root: string): string =>
-  codeVersion(Object.fromEntries(SYSTEM_PACKAGES.map((name) => [name, join(root, 'packages', name, 'lib')])), [join(root, 'packages', 'bundle', 'cordis.patch.yml')])
+export const codeVersionAt = (root: string): string => codeVersion(libsOf(root), behaviourFilesOf(root), uiOf(root))
 
 /** The largest line, in bytes, either side accepts. */
 export const MAX_FRAME = 1024 * 1024

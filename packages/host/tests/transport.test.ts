@@ -324,7 +324,7 @@ test('close stops waiting for a call that outlasts the grace, and its client see
 /** An install's code root as `codeVersionAt` reads it: two packages' built files and the bundle's patch. */
 function root(text: string): string {
   const dir = fresh()
-  for (const name of ['work', 'host']) { mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true }); writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), `export const v = '${text}'\n`) }
+  for (const name of ['work', 'host']) { mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true }); writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n'); writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), `export const v = '${text}'\n`) }
   mkdirSync(join(dir, 'packages', 'bundle'), { recursive: true })
   writeFileSync(join(dir, 'packages', 'bundle', 'cordis.patch.yml'), '[]\n')
   return dir
@@ -341,6 +341,28 @@ test('the code at a root is this build for its own root, and follows a link that
   symlinkSync(b, current)
   assert.equal(codeVersionAt(current), codeVersionAt(b))
   assert.notEqual(codeVersionAt(a), codeVersionAt(b))
+})
+
+test('the code version covers every workspace package, the Workflows and the bundle, but not the test stand-ins', () => {
+  const dir = root('a')
+  const add = (name: string) => { mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true }); writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n'); writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), 'x\n') }
+  const before = codeVersionAt(dir)
+  for (const name of ['install', 'git']) {
+    add(name)
+    const added = codeVersionAt(dir)
+    assert.notEqual(added, before, `${name} is part of the code`)
+    writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), 'y\n')
+    assert.notEqual(codeVersionAt(dir), added, `a change in ${name} is an upgrade`)
+  }
+  const withPackages = codeVersionAt(dir)
+  add('test')
+  assert.equal(codeVersionAt(dir), withPackages, 'the test stand-ins are not what the Host runs')
+  mkdirSync(join(dir, 'packages', 'workflows'), { recursive: true })
+  writeFileSync(join(dir, 'packages', 'workflows', 'develop.yaml'), 'a: 1\n')
+  const flows = codeVersionAt(dir)
+  assert.notEqual(flows, withPackages, 'a Workflow file is read at run time')
+  writeFileSync(join(dir, 'packages', 'workflows', 'develop.yaml'), 'a: 2\n')
+  assert.notEqual(codeVersionAt(dir), flows)
 })
 
 test('the code root is SYSTEM_CODE when set (an install\'s current link), else this checkout', () => {
