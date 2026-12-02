@@ -7,7 +7,7 @@
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext } from 'patchright-core'
 import { ProviderError } from '@system/web-driver'
-import { chatGptDriver, launch, singleTab, type WebConfig } from './chatgpt.ts'
+import { chatGptDriver, clockMs, launch, navigationMs, singleTab, type WebConfig } from './chatgpt.ts'
 import { startXvfb } from './display.ts'
 import { classify, type AccountHealth, type HealthState } from './health.ts'
 
@@ -25,13 +25,13 @@ interface RecheckOptions {
 
 export async function recheck(subprocess: SubprocessRuntime, web: WebConfig, health: AccountHealth, options: RecheckOptions = {}): Promise<RecheckReport> {
   const report = (ready: boolean, detail: string): RecheckReport => ({ ready, state: health.record.state, detail })
-  const display = await startXvfb(subprocess)
+  const display = await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
   let context: BrowserContext | undefined
   let reachedSite = false
   try {
     context = await (options.launcher ?? launch)(web, display)
     const { page } = await singleTab(context)
-    page.setDefaultNavigationTimeout(web.timeouts.load * 1000)
+    page.setDefaultNavigationTimeout(navigationMs(web))
     const driver = chatGptDriver(web)
     // The driver's own opening: the site's home, the sign-in state, Chat mode, and the temporary chat when asked; it types nothing.
     reachedSite = true

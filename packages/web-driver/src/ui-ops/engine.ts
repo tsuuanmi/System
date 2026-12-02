@@ -166,9 +166,9 @@ export interface EngineOptions {
   beforeHealedAction?: (event: HealEvent) => void | Promise<void>
   /** Set false to disable healing entirely (e.g. no decision store is available). */
   heal?: boolean
-  /** Default resolve timeout when an action does not set one (default 5 s). */
+  /** Default resolve timeout when an action does not set one (default: the map's `settings.resolveMs`). */
   defaultResolveMs?: number
-  /** Default verify timeout when an action does not set one (default 15 s). */
+  /** Default verify timeout when an action does not set one (default: the map's `settings.verifyMs`). */
   defaultVerifyMs?: number
   /**
    * Values a drift outline masks: the account's own name and address, as the driver reads them
@@ -229,7 +229,7 @@ export class UiEngine {
   }
 
   /** Resolve an element, waiting until one candidate has exactly one visible match (`many`: any). */
-  async resolve(id: string, timeoutMs = this.options.defaultResolveMs ?? 5000): Promise<Resolved> {
+  async resolve(id: string, timeoutMs = this.options.defaultResolveMs ?? this.map.settings.resolveMs): Promise<Resolved> {
     const deadline = Date.now() + timeoutMs
     for (;;) {
       const found = await this.tryResolve(id)
@@ -247,7 +247,8 @@ export class UiEngine {
     const detached = (): boolean => 'isDetached' in root && root.isDetached()
     if (detached()) return undefined
     return this.matchIn(id, this.element(id), root).catch((error: unknown) => {
-      if (detached() || /detached/i.test((error as Error).message)) return undefined
+      // A root that went away while it was searched is no match; the state is read again, never the error's words.
+      if (detached() || this.page.isClosed()) return undefined
       throw error
     })
   }
@@ -271,6 +272,7 @@ export class UiEngine {
     const collapse = (s: string): string => s.replace(/[\s\u00a0]+/g, ' ').trim()
     const start = collapse(body).slice(0, attachLabelChars)
     let seen = ''
+    let stuck = false
     for (const end = Date.now() + attachWaitMs; ; await sleep(TICK_MS)) {
       const adding = (await this.count(addingId)) > 0
       const composer = lineText(await typedText(input))
@@ -282,12 +284,12 @@ export class UiEngine {
         if (composer === lineText(header + body) && added === 0) return { outcome: 'text', chips: 0 }
         if (composer === lineText(header) && added === 1 && named >= 1) return { outcome: 'attachment', chips: added }
       }
+      stuck = adding
       seen = `${adding ? 'an attachment is still being added' : 'no attachment is being added'}; the composer holds ${composer.length} characters (header ${lineText(header).length}, header and body ${lineText(header + body).length}); ${added} new chip(s), ${named} named by the body's first ${start.length} characters`
       if (Date.now() >= end) break
     }
     // The site's own failure (nm-4): say how much was pasted and what to change, counts only.
     const kb = Math.max(1, Math.round(Buffer.byteLength(body) / 1024))
-    const stuck = /still being added/.test(seen)
     throw new ProviderError('ui_drift', `${this.map.provider}: attach text failed: ${stuck ? 'the attachment was still being added' : 'neither the text nor one named attachment was found'} after ${attachWaitMs} ms (${seen}). The site did not finish taking an input of ${kb} KB as pasted text: ${stuck ? 'shorten the input, or raise timeouts.attach if the site is only slow' : 'shorten the input'}`, { attach: true })
   }
 
@@ -342,12 +344,18 @@ export class UiEngine {
     return this.evaluate({ state: id }, new Map(), root)
   }
 
-  /** Poll a condition until it holds; a timeout is a typed failure. */
-  async waitFor(condition: Condition, timeoutMs: number, baselines: Baselines = new Map()): Promise<void> {
-    const deadline = Date.now() + timeoutMs
+  /**
+   * Poll a condition until it holds; a timeout is a typed failure. `timeoutMs` is how long nothing may move: with `progress`,
+   * every poll that reports progress (a page still loading) restarts it, and only `backstopMs` ends the wait regardless.
+   */
+  async waitFor(condition: Condition, timeoutMs: number, baselines: Baselines = new Map(), progress?: { active: () => Promise<boolean>; backstopMs: number }): Promise<void> {
+    const start = Date.now()
+    let deadline = start + timeoutMs
     for (;;) {
       if (await this.evaluate(condition, baselines)) return
-      if (Date.now() >= deadline) throw new ProviderError('timeout', `${this.map.provider}: condition not met within ${timeoutMs} ms: ${JSON.stringify(condition)}`)
+      const now = Date.now()
+      if (progress && now < start + progress.backstopMs && (await progress.active().catch(() => true))) deadline = Math.max(deadline, Math.min(Date.now() + timeoutMs, start + progress.backstopMs))
+      if (Date.now() >= deadline) throw new ProviderError('timeout', `${this.map.provider}: condition not met within ${timeoutMs} ms${progress ? ' without progress' : ''}: ${JSON.stringify(condition)}`)
       await sleep(TICK_MS)
     }
   }
@@ -371,7 +379,7 @@ export class UiEngine {
   async copied(control: Locator): Promise<string> {
     await this.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(this.page.url()).origin })
     await this.page.evaluate(() => navigator.clipboard.writeText(''))
-    await control.click({ timeout: 3000 })
+    await control.click({ timeout: this.map.settings.clickMs })
     let text = ''
     for (let tries = 0; tries < 10 && !text; tries++) {
       text = await this.page.evaluate(() => navigator.clipboard.readText())
@@ -389,8 +397,8 @@ export class UiEngine {
     if (!spec) throw new ProviderError('config_error', `${this.map.provider}: unknown action ${id}`)
     const guarded = options.guards !== false
     if (guarded) await this.checkGuards()
-    const resolveMs = spec.timeouts?.resolveMs ?? this.options.defaultResolveMs ?? 5000
-    const verifyMs = spec.timeouts?.verifyMs ?? this.options.defaultVerifyMs ?? 15_000
+    const resolveMs = spec.timeouts?.resolveMs ?? this.options.defaultResolveMs ?? this.map.settings.resolveMs
+    const verifyMs = spec.timeouts?.verifyMs ?? this.options.defaultVerifyMs ?? this.map.settings.verifyMs
     const baselines = await this.baselines(spec.verify)
 
     let target: Resolved | undefined
@@ -434,7 +442,7 @@ export class UiEngine {
         // A frame can be replaced while it is searched (pages re-render their iframes).
         if (frame.isDetached()) continue
         const found = await this.matchIn(id, spec, frame).catch((error: unknown) => {
-          if (frame.isDetached() || /detached/i.test((error as Error).message)) return undefined
+          if (frame.isDetached()) return undefined
           throw error
         })
         if (found) return found

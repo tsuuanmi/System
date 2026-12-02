@@ -15,7 +15,7 @@ import { refuseBrowser } from './no-browser.ts'
 export const XVFB_MISSING = 'Xvfb is not installed (apt install xvfb): System runs the browser headed on a private display, never headless'
 
 /** The first of `names` found executable on `PATH` (the names in order, as System 1's login plugin looks for a VNC server), or undefined. */
-function findOnPath(names: readonly string[]): string | undefined {
+export function findOnPath(names: readonly string[]): string | undefined {
   for (const name of names) {
     for (const dir of (process.env.PATH ?? '').split(delimiter)) {
       if (!dir) continue
@@ -52,11 +52,22 @@ export interface Proc {
   stop(): Promise<void>
 }
 
+/**
+ * How long a program may take: to come up (`startMs`, Xvfb owning its display number; the wait ends at once when it exits), and
+ * to leave after SIGTERM (`graceMs`) before it is killed. Generous, because they are backstops: a loaded Host is not a failure.
+ */
+export interface DisplayClocks {
+  startMs?: number
+  graceMs?: number
+}
+const DEFAULT_START_MS = 60_000
+const DEFAULT_GRACE_MS = 10_000
+
 const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } }
 
 /** Spawn `argv` through `subprocess`; a shell writes its pid to `pidFile` and `exec`s it, so the pid is the program's. */
 export function startProc(subprocess: SubprocessRuntime, argv: readonly string[], options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean }): Proc {
-  const graceMs = options.graceMs ?? 2000
+  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS
   const handle = subprocess.spawn({
     // `inetd`: the program's stdin and stdout are the one socket of the control channel (fd 7), as `inetd` gives them; a pair of pipes is not a socket.
     argv: ['/bin/sh', '-c', `echo "$$" > "$1.tmp" && mv "$1.tmp" "$1" && shift && exec "$@"${options.inetd ? ' <&7 >&7 7>&-' : ''}`, 'sh', options.pidFile, ...argv],
@@ -77,7 +88,7 @@ export function startProc(subprocess: SubprocessRuntime, argv: readonly string[]
     async stop() {
       if (over) return
       handle.terminate()
-      await handle.waitForExit(AbortSignal.timeout(graceMs + 3000)).catch(() => false)
+      await handle.waitForExit(AbortSignal.timeout(graceMs * 2)).catch(() => false)
     },
   }
 }
@@ -102,6 +113,7 @@ function xauthority(number: string, cookie: Buffer): Buffer {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+// The X11 paths stay literal: `/tmp/.X11-unix` and `/tmp/.X<n>-lock` are the X ABI's own places, not a choice of this package (`TMPDIR` does not move them).
 const socketOf = (number: number) => `/tmp/.X11-unix/X${number}`
 /** Whether `pid` is the Xvfb that owns display `number`: the socket can be another Xvfb's while this one is still losing the race, its lock file names the owner. */
 const owns = (number: number, pid: number) => {
@@ -124,7 +136,7 @@ function sweep(number: number, pid: number): void {
 }
 
 /** Start an Xvfb on the first free display number from a random start; one that loses a race for a number exits, and the next number is tried. */
-export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display> {
+export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayClocks = {}): Promise<Display> {
   refuseBrowser()
   const xvfb = findXvfb()
   if (!xvfb) throw new Error(XVFB_MISSING)
@@ -137,9 +149,9 @@ export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display>
       const number = first + i
       if (existsSync(socketOf(number)) || existsSync(`/tmp/.X${number}-lock`)) continue
       writeFileSync(auth, xauthority(String(number), cookie), { mode: 0o600 })
-      const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { cwd: dir, pidFile: join(dir, `xvfb-${number}.pid`) })
+      const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { cwd: dir, pidFile: join(dir, `xvfb-${number}.pid`), ...(clocks.graceMs === undefined ? {} : { graceMs: clocks.graceMs }) })
       const ours = () => { const pid = child.pid(); return pid !== undefined && owns(number, pid) }
-      for (let waited = 0; child.running() && !ours() && waited < 10_000; waited += 25) await sleep(25)
+      for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? DEFAULT_START_MS); waited += 25) await sleep(25)
       if (child.running() && ours()) {
         return {
           display: `:${number}`, pid: child.pid()!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
@@ -160,8 +172,8 @@ export async function startXvfb(subprocess: SubprocessRuntime): Promise<Display>
 }
 
 /** What a browser runs on: the operator's own `DISPLAY` when one is set, else a private Xvfb. */
-export async function acquireDisplay(subprocess: SubprocessRuntime): Promise<Display> {
+export async function acquireDisplay(subprocess: SubprocessRuntime, clocks: DisplayClocks = {}): Promise<Display> {
   const own = process.env.DISPLAY
   if (own) return { display: own, pid: 0, env: { DISPLAY: own }, stop: async () => {} }
-  return startXvfb(subprocess)
+  return startXvfb(subprocess, clocks)
 }

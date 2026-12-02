@@ -42,11 +42,35 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
         profileDir: web/chatgpt/default        # the default; under $DSH_HOME/system unless absolute; mode 0700
         temporaryChat: true                    # each attempt in a temporary chat
         url: https://chatgpt.com/
-        executablePath: ...                    # default: CHROME_PATH, a recent system Chrome, else the managed Chrome for Testing
-        timeouts: {load: 60, answer: 900, stable: 3}   # seconds; also launch (30) and mode (the UI map's own, 15)
+        chromePath: ...                        # default: CHROME_PATH, a recent system Chrome found on PATH (google-chrome, google-chrome-stable, chromium, chromium-browser), else the managed Chrome for Testing; `executablePath` is its older name
+        timeouts: {load: 120, answer: 1800, stable: 3}   # seconds, all optional; see "Clocks" below
         cooldownSeconds: [120, 300]            # cooldown after the 1st, 2nd... consecutive site error (see Account health)
         hostLoad: 8                            # 1-minute load average above which a page timeout is the Host's; default 2 x CPUs
 ```
+
+## Clocks
+
+No total-time limit cuts a wait that is still making progress (operator rule, intent 207bc2d27ebf). Every clock is in seconds,
+optional, and has a generous default in `TIMEOUT_DEFAULTS` ([chatgpt.ts](src/chatgpt.ts)); the UI map's `settings` hold the
+site's own (`readyMs`, `modeReadyMs`, `attachWaitMs`, `sendAckMs`, `answerTimeoutMs`, ...), and an account's number wins.
+
+| key | default | what it bounds |
+|---|---|---|
+| `load` | 120 | how long a page may show nothing of the app; a page still loading restarts it |
+| `loadBackstop` | 1800 | a page that is still loading, and every navigation |
+| `answer` | 1800 | how long nothing may move while an answer is awaited |
+| `backstop` | 21600 | the whole wait for an answer |
+| `stable` | 3 | how long the answer's text must hold once it can be complete |
+| `launch`, `launchGrace` | 120, 10 | Chrome's start (also Xvfb's and the VNC socket's), and the margin after it for a launch that neither returns nor fails |
+| `mode`, `attach` | the map's | the Chat/Work switch; a pasted body settling |
+| `screenshot`, `diagnostics` | 30, 30 | the failure evidence |
+| `login`, `remote` | 1800, 3600 | a manual sign-in's wait; a remote sign-in session's life |
+
+A timeout is told by Playwright's own error class (`errors.TimeoutError`), never by the words of its message.
+Chrome is found by name on `PATH` (no install directory is assumed) unless `chromePath` is set. Chrome's `TMPDIR` is
+`os.tmpdir()`, so `TMPDIR`; only a directory too deep for its 107-byte profile socket (55 characters are allowed)
+is replaced by a short owner-only one under `XDG_RUNTIME_DIR`, else the platform's own. [display.ts](src/display.ts) keeps
+`/tmp/.X11-unix` and `/tmp/.X<n>-lock` literal: they are the X ABI's own places, which `TMPDIR` does not move.
 
 ## Accounts and attempts
 
@@ -85,7 +109,7 @@ One attempt:
    afterwards is too late. Then the worker's own tab is opened first, every
    other page is closed, and so is any that arrives later (the context's `page`
    event), before the first navigation. Chrome gets its own clock, `timeouts.launch`
-   (30 s unless set), apart from the page clocks: a short page clock in a
+   (120 s unless set), apart from the page clocks: a short page clock in a
    test measured the host's load, not the driver. A launch that fails, times out
    or is abandoned does not leave Chrome running: the process group that took
    the profile's lock since the launch began is killed only if this process
@@ -99,7 +123,7 @@ One attempt:
    ([web-driver](../web-driver/README.md#generic-procedures-ww2-ii-new-here)) bound to the
    ChatGPT map: `open` loads the site's home and `checkAuth` reads the page's state (up to
    `load` seconds; a visible composer is signed in; a challenge, the login page, the logged-out
-   home held 3 s and the site's own error page are each their own failure), `openChat` and
+   home held (the map's `signedOutHoldMs`) and the site's own error page are each their own failure), `openChat` and
    `ensureMode` select **Chat** (a composer that names Work is refused: Work spends the Codex
    quota) and, when `temporaryChat`, **Temporary chat** by the page's own control. System never
    types into or solves a challenge. `observeModel` and `selectPower` read and set the Power
@@ -109,7 +133,8 @@ One attempt:
    body of a two-part prompt, and `send` sends it. Nothing in the Runtime knows a selector: the UI
    map is the Procedures'.
 3. **Wait** (`waitForAnswer`): the answer's finished marker and text unchanged for `stable`
-   seconds, within `answer` seconds (no stall clock, only that deadline).
+   seconds. `answer` is how long NOTHING may move (no running marker, no new text, no new turn); each of those restarts it,
+   so an answer that is still streaming or thinking is never cut, and only `backstop` (6 h) ends the wait regardless.
 4. **Read** (`readAnswer`): the answer's rendered text, its code blocks with their labels and
    the links in it. There is no Markdown: the Procedures never press Copy.
 5. **Drift:** what the Procedures report (a drifted element) goes to the attempt's log as counts
@@ -167,12 +192,12 @@ structure-only DOM above. Inputs under the map's `attachMinChars` stay in the on
 part. `timeouts.attach` (seconds) overrides the map's `attachWaitMs` for the wait.
 A chip left in the composer by a failed attempt is not removed (the browser closes with the attempt).
 The `mode` stage waits for the Chat/Work switch (bounded by `timeouts.mode`, else the
-map's `settings.modeReadyMs`) and fails closed as `signed out`, `challenge` or
+map's `settings.modeReadyMs`, 60 s) and fails closed as `signed out`, `challenge` or
 `mode unknown`.
 Cancel and `attemptTimeoutMinutes` close the browser (`context.close()`, a clean
 exit), as they stop a CLI; the record names that `close` stage, which is `ok` only
 once the browser process (the one in Chrome's `SingletonLock`) has exited. One
-that outlives `close()` for 3 s is killed and the stage fails, saying so. A UI
+that outlives `close()` for a few seconds is killed and the stage fails, saying so. A UI
 change is a change to the map (`packages/web-driver/ui/chatgpt.ui.yaml`),
 not to this Runtime. After a lost attempt the Account's slot is held while the
 process in Chrome's `SingletonLock` lives.

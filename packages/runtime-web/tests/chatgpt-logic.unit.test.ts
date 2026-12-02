@@ -171,10 +171,10 @@ test('webPrompt names the Artifact ID and kind of each context Artifact', () => 
 })
 
 // WW1 defect 3: the 1.5 s of `timeouts.load` that this file gives a slow page used to be Chrome's launch timeout too, and failed under load.
-test('Chrome gets a launch clock of its own, 30 s unless configured, whatever the page clocks are', () => {
+test('Chrome gets a launch clock of its own, 120 s unless configured, whatever the page clocks are', () => {
   const defaults = webDefaults(join(root, 'p'))
-  assert.equal(launchTimeoutMs(defaults), 30_000)
-  assert.equal(launchTimeoutMs({ ...defaults, timeouts: { load: 1.5, answer: 5, stable: 0.5 } }), 30_000, 'the 1.5 s of a page test is not a launch clock')
+  assert.equal(launchTimeoutMs(defaults), 120_000)
+  assert.equal(launchTimeoutMs({ ...defaults, timeouts: { load: 1.5, answer: 5, stable: 0.5 } }), 120_000, 'the 1.5 s of a page test is not a launch clock')
   assert.equal(launchTimeoutMs({ ...defaults, timeouts: { ...defaults.timeouts, launch: 5 } }), 5000)
 })
 

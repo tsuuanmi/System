@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { errors } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { FakeChatGpt, type FakeOptions } from '../../web-driver/tests/fake-chatgpt.ts'
 import { CHROME, skipHeaded } from '../../test-support/headed.ts'
@@ -92,7 +93,7 @@ test('a failure names its stage and keeps the page as evidence: screenshot, reda
   const cases = [
     ['auth', { signedIn: false }, {}, false],
     ['mode', { modeSwitch: false }, { timeouts: { load: 10, answer: 20, stable: 0.5, mode: 1 } }, false],
-    ['wait', { thinkMs: 60_000 }, { timeouts: { load: 10, answer: 2, stable: 0.5 } }, true],
+    ['wait', { thinkMs: 60_000 }, { timeouts: { load: 10, answer: 2, stable: 0.5, backstop: 4 } }, true],
   ] as const
   for (const [stage, options, config, submitted] of cases) {
     const { artifacts, result } = await run(options, ['report'], { config })
@@ -272,11 +273,11 @@ test('a failure in the open stage names that stage and its own limit, not the an
   const page = {
     close: async () => {}, setDefaultNavigationTimeout: () => {}, url: () => 'about:blank', screenshot: async () => { throw new Error('none') },
     evaluate: async () => ({ width: 1, height: 1 }),
-    goto: async () => { throw Object.assign(new Error('page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating'), { name: 'TimeoutError' }) },
+    goto: async () => { throw new errors.TimeoutError('a words-of-Playwright message that is never read') },
   }
-  const result = await webAttempt(account(web(fake, { timeouts: { load: 60, answer: 20, stable: 0.5 } })), artifacts, join(root, 'attempts'), request({ task: await task(artifacts, 'x') }, ['report']), async () => ({ close: async () => {}, pages: () => [], on: () => {}, newPage: async () => page }) as never)
+  const result = await webAttempt(account(web(fake, { timeouts: { load: 60, answer: 20, stable: 0.5, loadBackstop: 90 } })), artifacts, join(root, 'attempts'), request({ task: await task(artifacts, 'x') }, ['report']), async () => ({ close: async () => {}, pages: () => [], on: () => {}, newPage: async () => page }) as never)
   assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /: open: page\.goto timed out after 60 s$/)
+  assert.match(result.reason!, /: open: timed out after 90 s$/)
   assert.doesNotMatch(result.reason!, /answer/)
 })
 

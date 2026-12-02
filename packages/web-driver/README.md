@@ -29,7 +29,7 @@ fix in it is in the copied code and map, none was dropped.
 | `tests/fake-chatgpt.ts` | `packages/plugins/provider-chatgpt-web/fixtures/fake-chatgpt.ts` |
 
 What the driver still does for the Runtime: the sign-in states (`checkAuth`: composer, login
-page, the logged-out home held 3 s, a challenge, the site's own error page), Chat mode and the
+page, the logged-out home held (`signedOutHoldMs`), a challenge, the site's own error page), Chat mode and the
 refusal of a Work composer, Temporary chat by the page's own control (`open`), and the page's
 structure as diagnostics. The rest of System 1's driver is ported and unused: model and Power
 selection (`selectMode`) and `ask` were the legacy turn's and are gone; Deep research reads,
@@ -117,7 +117,7 @@ changed but the header line.
   `composer.attachment` (a button in `[data-composer-attachments]` whose aria-label is the
   start of the text, whitespace collapsed, and an ellipsis) and `composer.attachment-adding`
   ("Adding pasted text…"), and the settings `attachMinChars` (4000: inputs below it stay one
-  part, used by the Runtime's `webPrompt`), `attachWaitMs` (30 s) and `attachLabelChars` (24).
+  part, used by the Runtime's `webPrompt`), `attachWaitMs` (120 s) and `attachLabelChars` (24).
   It accepts the composer holding header and body, or the header and exactly one new chip
   whose label starts with the body's first characters with nothing adding; at the deadline
   anything else is `ui_drift` ("still being added", or "neither the text nor one named
@@ -130,7 +130,7 @@ changed but the header line.
   when `mode.group` was not there yet ("the Chat/Work switch was not found"), which
   failed real attempts on a page that was only slow, with nothing captured. `open` (and the Procedures' `ensureMode`) now
   waits for the switch, bounded by the map's new `settings.modeReadyMs` (`ui-map@1.5`;
-  15 s) and requires the mode it shows to hold for `settings.modeSettleMs`, sampled
+  60 s since 1.8) and requires the mode it shows to hold for `settings.modeSettleMs`, sampled
   every poll (a site that restores its mode late changes it; a change, even one that
   comes back, starts the hold again; a mode that cannot be read does not count). The whole wait ends at the deadline, each page operation in it too (WW1h), and the
   mode is read again right before the send, after the insert. At the
@@ -187,7 +187,7 @@ legacy driver turn and the account option `procedures` are gone, see the
 - **Answer.** Scope is the turn after the pre-send baseline (`send` returns it). Each poll,
   in this order: the Site's error inside the answer (`failed`, `retryable`, never an answer),
   a challenge or error page, running, the done marker (when the map has one), the text held
-  for `answerStableMs`. The deadline is `unknown`. `readAnswer` returns the text, the code
+  for `answerStableMs`. `answerTimeoutMs` (30 min) is how long nothing may move: a running marker, a change of the text or a new turn restarts it, and `answerBackstopMs` (6 h) is the wide limit of the whole wait; either is `unknown`. `readAnswer` returns the text, the code
   blocks as `{ label, code }` (label element paired by order; a count that does not pair gives
   every block the label `''`, so none fills an output by name, and the evidence counts the
   labels) and the outside links. Leaked tokens stay the Runtime's.
@@ -205,7 +205,7 @@ legacy driver turn and the account option `procedures` are gone, see the
   closed): the code label *before* a `pre` (one label element per block, paired by order; only
   the live widget's header bar is bound); the action ids and the `auth.*` and `site.error-page`
   states are fixed names checked by `bindingProblems`, not schema fields; the model picker and
-  read-back (a `generic` attempt records no model), a stall clock for a wait (only the deadline),
+  read-back (a `generic` attempt records no model), a stall clock that sees a still page that is not running (the idle limit stands for it),
   the Copy-based Markdown, answer-level `errors` rules (the Procedures use the `answer.error`
   state) and the reload-once on the site's error page (the attempt does it around `checkAuth`).
 
@@ -214,7 +214,15 @@ legacy driver turn and the account option `procedures` are gone, see the
 - `chatGptDriver(web)` (in runtime-web) builds the driver on one account's clocks: `readyMs` is
   `timeouts.load`, `modeReadyMs` is `timeouts.mode`. The Procedures' clocks are the map's
   `settings`, set from the account by `procedureMap`.
-- The page gap (`pageGapMs`) and sessions of System 1's Browser are not used: one attempt owns its
+- **The site's text is the map's (`ui-map@1.8`).** The driver reads from the map what it used to hold: `site.conversationUrl`,
+  `conversationPath` and `conversationApi` (with `{id}`), `mutationRequest` (the requests a deletion lets through only for the
+  bound conversation), `loginPath`, `signInUrl`, `cookieDomains` (the cookie import) and `powerReading` (the Power status), and
+  `answer.userPrefix` beside `answer.prefix` ("You said:", "ChatGPT said:"). Its clocks are `settings` too: `readyMs`,
+  `loadBackstopMs`, `snapshotMs`, `resolveMs`, `verifyMs`, `clickMs`, `pageGapMs`, `signInMs`, `signInIdleMs`, all generous. A wait
+  that sees progress (a page still loading, an answer running) is not cut while it continues: `UiEngine.waitFor` takes a
+  `progress` probe and a backstop. No code reads the English text of Playwright's errors: a detached frame is told by its state
+  (`isDetached()`), a timeout by the error class.
+- The page gap (`pageGapMs`, now the map's) and sessions of System 1's Browser are not used: one attempt owns its
   Chrome profile.
 - `conversation: 'temporary'` is the Runtime's default (`temporaryChat: true`).
 

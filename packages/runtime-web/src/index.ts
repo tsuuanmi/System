@@ -37,10 +37,12 @@ export interface WebAccountSettings {
   temporaryChat?: boolean
   /** The page to open (default https://chatgpt.com/). */
   url?: string
-  /** The Chrome to drive; default `CHROME_PATH`, a system Chrome as new as the engine's Chromium, else the pinned Chrome for Testing, installed under $DSH_HOME/system/browsers on first use. */
+  /** The Chrome to drive; default `CHROME_PATH`, a system Chrome (found on `PATH`) as new as the engine's Chromium, else the pinned Chrome for Testing, installed under $DSH_HOME/system/browsers on first use. */
+  chromePath?: string
+  /** The older name of `chromePath`; both may not be set to different paths. */
   executablePath?: string
-  /** Seconds per stage (`load`, `answer`, `launch`, `mode`, `attach`) and how long the answer's text must stay unchanged (`stable`). */
-  timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'mode' | 'attach', number>>
+  /** Seconds per stage, all optional with generous defaults (see `TIMEOUT_DEFAULTS` in chatgpt.ts): `load`, `answer`, `mode` are how long nothing may move; `backstop`, `loadBackstop`, `launch`, `launchGrace`, `attach`, `screenshot`, `diagnostics`, `login`, `remote`; `stable` is how long the answer's text must stay unchanged. */
+  timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote', number>>
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
   maxOutsideChars?: number
   /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
@@ -85,6 +87,7 @@ const accountSchema = Schema.object({
   profileDir: Schema.string(),
   temporaryChat: Schema.boolean(),
   url: Schema.string(),
+  chromePath: Schema.string(),
   executablePath: Schema.string(),
   timeouts: Schema.dict(Schema.number()).default(undefined as never),
   maxOutsideChars: Schema.number(),
@@ -165,11 +168,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     const system = systemPath(ctx)
     if (!findXvfb()) throw new Error(XVFB_MISSING)
     const browsers = systemPath(ctx, 'browsers')
-    const command = discoverChrome(entry.executablePath, { managedDir: browsers }).path
+    if (entry.chromePath !== undefined && entry.executablePath !== undefined && entry.chromePath !== entry.executablePath) throw new Error('chromePath and executablePath (its older name) are both set, to different paths: set chromePath only')
+    const chromePath = entry.chromePath ?? entry.executablePath
+    const command = discoverChrome(chromePath, { managedDir: browsers }).path
     const profile = entry.profileDir ?? join(system, 'web', site, name)
     const defaults = webDefaults(isAbsolute(profile) ? profile : systemPath(ctx, profile), site)
     const web: WebConfig = {
-      ...defaults, ...(entry.executablePath ? { executablePath: entry.executablePath } : {}), managedDir: browsers, temporaryChat: entry.temporaryChat ?? defaults.temporaryChat,
+      ...defaults, ...(chromePath ? { executablePath: chromePath } : {}), managedDir: browsers, temporaryChat: entry.temporaryChat ?? defaults.temporaryChat,
       url: entry.url ?? defaults.url, timeouts: { ...defaults.timeouts, ...entry.timeouts }, maxOutsideChars: entry.maxOutsideChars ?? defaults.maxOutsideChars,
     }
     new URL(web.url)
