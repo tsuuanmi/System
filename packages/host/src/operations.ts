@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemStates, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
+import { roomOf, activeCoreLines, handMerges, lateChecks, directTask, projectStatus, itemOf, mergeCommitOf, parseWorkflow, rangeReport, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
@@ -82,13 +82,12 @@ function watch(host: Host, p: z.infer<typeof watching>, link: Link, on: boolean)
 interface SubmitParams { workflow?: string; uses: Record<string, string>; capabilities?: string[]; input?: string; worker?: string; force?: boolean; run: boolean; commandId?: string }
 
 export function operations(services: Services) {
+  /** One function for the life of the Host, so the answers `projectStatus` remembers per process stay keyed to it. */
+  const releaseHolds = services.releaseHolds?.bind(services)
   /** What `status` and `status.items` both print: the Items of the repository's STATUS.md as data, and the notes on reading it. */
   const statusData = async (host: Host, p: { repository: string; state?: 'todo' | 'doing' | 'done'; item?: string }) => {
-    const status = await readStatus(p.repository)
-    const records = host.view.list()
-    const held = new Map<string, boolean | undefined>()
-    if (services.releaseHolds) for (const commit of new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
-    return { items: itemStates(status, status.repository, records, (workId) => host.view.live(workId), { state: p.state, item: p.item }, host.view.claims(), (c) => held.get(c)), notes: [status.note, ...status.problems], ...(status.missing ? { missing: true as const } : {}) }
+    const status = await projectStatus(p.repository, { records: host.view.list(), claims: host.view.claims(), releaseHolds, filter: { state: p.state, item: p.item }, live: (workId) => host.view.live(workId) })
+    return { items: status.items, notes: status.notes, ...(status.missing ? { missing: true as const } : {}) }
   }
   /** Admit a Work and, unless `run` is false, start it: `work.submit`, and the integration Work of `milestone.merge`. */
   const submit = (host: Host, p: SubmitParams, caller: Caller) => {
@@ -393,15 +392,9 @@ export function operations(services: Services) {
         }
         const ready = await Promise.all(([p.repository ?? []].flat(2) as string[]).map(async (path: string) => {
           try {
-            const status = await readStatus(path)
+            const status = await projectStatus(path, { records, claims: host.view.claims(), releaseHolds, filter: { state: 'todo' } })
             if (status.problems.length) return { repository: status.repository, error: status.problems.join('; ') }
-            const wanted = new Set(status.items.flatMap((i) => i.released ?? []))
-            const held = new Map<string, boolean | undefined>()
-            if (services.releaseHolds && wanted.size) {
-              const commits = new Set(records.filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) }).flatMap((r) => mergeCommitOf(r) ?? []))
-              for (const commit of commits) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
-            }
-            return { repository: status.repository, count: readyCount(status, status.repository, records, host.view.claims(), (c) => held.get(c)) }
+            return { repository: status.repository, count: status.readyCount }
           } catch (error) {
             return { repository: path, error: (error as Error).message }
           }

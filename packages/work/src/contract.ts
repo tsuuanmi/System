@@ -31,6 +31,7 @@ export { failureSchema, FAILURE_KINDS, FAILURE_VERSION, type FailureFields, type
 export { DEFAULT_QUOTA_CEILING_PERCENT } from './headroom.ts'
 export { summarize } from './summary.ts'
 export { laterPasses } from './later-pass.ts'
+export { projectStatus, type ProjectStatus } from './project-status.ts'
 export { classify, isChangeFailure, flaky, failureClass, type ClassifiedFailure, type FailureCause } from './failures.ts'
 export { parseStatus } from './status-parse.ts'
 export { parseWorkflow, directTask, resolve } from './workflow.ts'

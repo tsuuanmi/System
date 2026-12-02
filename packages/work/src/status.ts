@@ -3,7 +3,7 @@
  * and the Works that carry them out, derived from a STATUS.md already read (see gate.ts, which reads it).
  * Nothing here is stored.
  */
-import { blockedBy, blockedText, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
+import { blockedBy, blockedText, cyclic, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkEvent, WorkRecord } from './record.ts'
 import { isChangeFailure, outsideFailureCount } from './failures.ts'
@@ -26,6 +26,29 @@ const isActive = (record: WorkRecord) => record.state.status === 'running' || re
 function worksFor(records: WorkRecord[], item: ItemRef): WorkRecord[] {
   return records.filter((r) => itemOf(r)?.id === item.id && itemOf(r)?.repository === item.repository)
     .sort((a, b) => (admittedAt(a) < admittedAt(b) ? -1 : admittedAt(a) > admittedAt(b) ? 1 : 0))
+}
+
+/** The Works of every Item of a read, grouped once: `(repository, item)` to its Works, oldest admitted first (what `worksFor` finds by a scan of all records). */
+type WorksIndex = (item: ItemRef) => WorkRecord[]
+const indexKey = (item: ItemRef): string => `${item.repository === undefined ? '' : `r${item.repository}`}\0${item.id}`
+export function worksIndex(records: WorkRecord[]): WorksIndex {
+  const by = new Map<string, WorkRecord[]>()
+  for (const r of records) {
+    const item = itemOf(r)
+    if (item) { const key = indexKey(item); by.set(key, [...(by.get(key) ?? []), r]) }
+  }
+  for (const list of by.values()) list.sort((a, b) => (admittedAt(a) < admittedAt(b) ? -1 : admittedAt(a) > admittedAt(b) ? 1 : 0))
+  return (item) => by.get(indexKey(item)) ?? []
+}
+
+/**
+ * What one status read shares between its Items: the Works index and the Items that come after themselves (`cyclic`, computed
+ * once per read, on first use, not for every Blocked Item). Built per request, never kept between them.
+ */
+export interface StatusContext { works: WorksIndex; isCyclic: (id: string) => boolean }
+export function statusContext(status: Pick<ParsedStatus, 'items'>, records: WorkRecord[], cyclicOf: (items: Item[]) => Set<string> = cyclic): StatusContext {
+  let cycles: Set<string> | undefined
+  return { works: worksIndex(records), isCyclic: (id) => (cycles ??= cyclicOf(status.items)).has(id) }
 }
 
 /** A Work for the Item that is running or held, if any. */
@@ -119,8 +142,9 @@ export function itemBlockedBy(
   records: WorkRecord[],
   id: string,
   released?: (mergeCommit: string) => boolean | undefined,
+  context: StatusContext = statusContext(status, records),
 ): BlockedReason | undefined {
-  const worksOf = (other: string) => worksFor(records, { id: other, repository })
+  const worksOf = (other: string) => context.works({ id: other, repository })
   const done = (other: string) => { const i = status.items.find((x) => x.id === other); return !!i && isDone(i, worksOf(other)) }
   const inRelease = (other: string) => {
     const i = status.items.find((x) => x.id === other)
@@ -132,7 +156,7 @@ export function itemBlockedBy(
     return isDone(i, works) && !isNotYetReleased(works, released)
   }
   const item = status.items.find((i) => i.id === id)
-  return item && !done(id) ? blockedBy(status.items, item, done, inRelease) : undefined
+  return item && !done(id) ? blockedBy(status.items, item, done, inRelease, context.isCyclic) : undefined
 }
 
 /**
@@ -181,11 +205,18 @@ export interface ItemState {
   idleSince?: string
 }
 
+/** `; outside failures: <n>` over the Works of a done Item, or nothing. */
+const outsideNote = (works: WorkRecord[]): string => {
+  const n = works.reduce((sum, r) => sum + outsideFailureCount(r), 0)
+  return n ? `; outside failures: ${n}` : ''
+}
+
 /** The Items `itemLines` prints, as data. */
 export function itemStates(
   status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[],
   live?: (workId: string) => LiveAttempt[], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}, claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
+  context: StatusContext = statusContext(status, records),
 ): ItemState[] {
   const listed = new Set(status.items.map((i) => i.id))
   const named = [...records.flatMap((r) => (itemOf(r)?.repository === repository && isActive(r) ? [itemOf(r)!.id] : [])), ...claims.filter((c) => c.repository === repository).map((c) => c.item)]
@@ -193,7 +224,7 @@ export function itemStates(
   const lines: ItemState[] = []
   for (const item of [...status.items.map((i) => ({ ...i, listed: true })), ...unlisted.map((id) => ({ id, title: '', done: false, listed: false }))]) {
     if (filter.item && item.id !== filter.item) continue
-    const works = worksFor(records, { id: item.id, repository })
+    const works = context.works({ id: item.id, repository })
     const active = works.filter(isActive)
     // Done is derived: ticked by hand (done outside System) or a Work for the Item was merged into `dev`.
     const merged = works.filter(wasMerged)
@@ -203,11 +234,10 @@ export function itemStates(
     const state = isDone(item, works) ? 'done' : active.length || claim ? 'doing' : 'todo'
     if (filter.state && filter.state !== state) continue
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
-    const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released) : undefined
+    const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released, context) : undefined
     const last = merged.at(-1) ?? satisfied.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
-    const outside = works.reduce((n, r) => n + outsideFailureCount(r), 0)
     const text = state === 'done'
-      ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outside ? `; outside failures: ${outside}` : ''}`
+      ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outsideNote(works)}`
       : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
         : blocked ? `todo (${blockedText(blocked)})` : 'todo: nobody'
     const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}${'branch' in item && item.branch ? ` (branch: ${item.branch})` : ''}`
@@ -246,10 +276,11 @@ export const readyCount = (
   records: WorkRecord[],
   claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
+  context: StatusContext = statusContext(status, records),
 ): number =>
-  itemStates(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released)
+  itemStates(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released, context)
     .filter((i) => !i.blocked)
-    .filter((i) => !i.listed || !skippedByFailures(worksFor(records, { id: i.id, repository })))
+    .filter((i) => !i.listed || !skippedByFailures(context.works({ id: i.id, repository })))
     .length
 
 /** The most recent earlier Works a Worker is told of in detail. */

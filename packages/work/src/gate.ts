@@ -12,7 +12,8 @@ import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, itemOf, mergeCommitOf, whoHas, type ItemRef } from './status.ts'
+import { releaseMap } from './release-map.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote, whoHas, type ItemRef } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -22,7 +23,7 @@ export interface ClaimTable {
   keys(): IterableIterator<string>
 }
 
-interface StatusFile extends ParsedStatus {
+export interface StatusFile extends ParsedStatus {
   /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
   missing?: true
   /** The repository's top level, as a Work's Task records it. */
@@ -139,27 +140,10 @@ export class ItemGate {
     this.read = options.readStatus ?? readStatus
   }
 
-  private async releaseMap(status: StatusFile, item?: string): Promise<((mergeCommit: string) => boolean | undefined) | undefined> {
-    if (!this.options.releaseHolds) return undefined
-    const target = item ? status.items.find((i) => i.id === item) : undefined
-    const needed = target?.released ?? []
-    if (!needed.length) return undefined
-    const wanted = new Set(needed)
-    const commits = new Set(
-      this.options.records()
-        .filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) })
-        .flatMap((r) => mergeCommitOf(r) ?? []),
-    )
-    if (!commits.size) return undefined
-    const held = new Map<string, boolean | undefined>()
-    for (const commit of commits) held.set(commit, await this.options.releaseHolds(status.repository, commit).catch(() => undefined))
-    return (commit) => held.get(commit)
-  }
-
   private async reading(repository: string, item?: string): Promise<Reading> {
     try {
       const status = await this.read(repository)
-      const released = await this.releaseMap(status, item)
+      const released = await releaseMap(status, this.options.records(), this.options.releaseHolds, { of: item ? [item] : [] })
       return { repository, status, released }
     } catch (error) { return { repository, error } }
   }
