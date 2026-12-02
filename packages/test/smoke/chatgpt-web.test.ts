@@ -40,14 +40,12 @@ before(async () => {
   config:
     accounts:
       - ref: web/chatgpt/default
-        runtime: web
         site: chatgpt
         capabilities: [research]
         url: ${signedIn}/
         executablePath: ${CHROME}
         timeouts: {load: 20, answer: 30, stable: 0.5}
       - ref: web/chatgpt/anon
-        runtime: web
         site: chatgpt
         capabilities: [web.search]
         url: ${signedOut}/

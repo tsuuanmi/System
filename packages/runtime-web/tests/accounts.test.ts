@@ -22,7 +22,7 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
     artifacts: {}, subprocess: {}, dshHomePath: (...segments: string[]) => join(home, ...segments),
   }
   const ctx = { get: (key: string) => { read.push(key); return services[key] }, registry: { values: () => [] }, effect: () => {}, provide: () => {} }
-  apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research'], ...own })) })
+  apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })
   return { listings, workers, read }
 }
 
@@ -52,15 +52,13 @@ test('an Account the row refuses is listed unavailable with its reason, register
     { ref: 'web/gemini/default', site: 'gemini' },
     { ref: 'web/default' },
     { site: undefined },
-    { runtime: 'codex' },
     { maxConcurrentAttempts: 2 },
   ])
   const reasons = listings.map((l) => l.status().reason)
-  assert.equal(reasons.length, 5)
+  assert.equal(reasons.length, 4)
   assert.equal(reasons[0], 'unknown site gemini; the shipped sites are: chatgpt')
   assert.match(reasons[1]!, /ref web\/default does not match site chatgpt/)
   assert.equal(reasons[2], 'a web account names its site (site: chatgpt)')
-  assert.match(reasons[3]!, /runtime is codex/)
   assert.deepEqual(workers, [])
   assert.ok(listings.every((l) => !l.status().available))
 })

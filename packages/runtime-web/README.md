@@ -11,7 +11,7 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
 
 - **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH). It provides no service and reads no other Runtime's
   service or config (ADR-0018 decision 3).
-- **Accounts** are this row's own `config.accounts` (`runtime: web` may be written, or left out; it is kept for ~/.system/profile.yml, which still sets it: remove it once that profile no longer does).
+- **Accounts** are this row's own `config.accounts`.
   At start the row checks each (Xvfb, the Chrome, the settings), registers its Worker in the Worker registry
   and keeps its sign-in state; `system workers` shows the result, a refused Account with its reason. Sign-in and recheck
   are the Worker's own (`signIn`, `recheck`), so `system workers login` and `recheck` reach them by ref; an Account that
@@ -35,7 +35,6 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
     attemptTimeoutMinutes: 60              # default for every account here; an account may set its own
     accounts:
       - ref: web/chatgpt/default             # web/<site>/<name>, <site> equal to `site`
-        runtime: web
         site: chatgpt                          # picks the shipped UI map and the Site's defaults; an unknown one is refused with the shipped sites
         capabilities: [research]   # web.search and web.browse are the web Runtime's abilities, not granted here; brainstorm.idea-<role> too, by role
         # all optional, with these defaults:

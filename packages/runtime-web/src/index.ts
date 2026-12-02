@@ -45,11 +45,6 @@ export interface WebAccountSettings {
 export interface AccountConfig extends WebAccountSettings {
   /** `web/<site>/<name>`. */
   ref: string
-  /**
-   * Always `web` when given. N-1 compatibility: kept because ~/.system/profile.yml still sets it on every web Account;
-   * remove it (and the check in `accountProblem`) once ~/.system/profile.yml no longer sets `runtime` under runtime-web.
-   */
-  runtime?: string
   /** The Site (`chatgpt`), which picks the shipped UI map and the defaults. */
   site?: string
   capabilities: string[]
@@ -69,7 +64,6 @@ export interface Config {
 
 const accountSchema = Schema.object({
   ref: Schema.string().required(),
-  runtime: Schema.string(),
   site: Schema.string(),
   capabilities: Schema.array(Schema.string()).required(),
   label: Schema.string(),
@@ -89,9 +83,8 @@ export const Config: Schema<Config> = Schema.object({
   accounts: Schema.array(accountSchema).default([]),
 }) as Schema<Config>
 
-/** Why a web Account's `runtime`, Site and ref do not fit, if they do not: its ref is `web/<site>/<name>`. */
-function accountProblem(account: Pick<AccountConfig, 'ref' | 'runtime' | 'site'>): string | undefined {
-  if (account.runtime !== undefined && account.runtime !== 'web') return `runtime is ${account.runtime}; an Account of this row is a web Account (or leave runtime out)`
+/** Why a web Account's Site and ref do not fit, if they do not: its ref is `web/<site>/<name>`. */
+function accountProblem(account: Pick<AccountConfig, 'ref' | 'site'>): string | undefined {
   if (!account.site) return 'a web account names its site (site: chatgpt)'
   const [runtime, site, name, ...rest] = account.ref.split('/')
   if (runtime !== 'web' || site !== account.site || !name || rest.length) return `the ref ${account.ref} does not match site ${account.site}: a web account is web/<site>/<name>, here web/${account.site}/<name>`

@@ -255,7 +255,7 @@ async function readableQuotaAccount() {
   disabled: false
   config:
     accounts:
-      - {ref: web/chatgpt/quota, runtime: web, site: chatgpt, capabilities: [research]}
+      - {ref: web/chatgpt/quota, site: chatgpt, capabilities: [research]}
 `)
   await cli.start()
   return fake
