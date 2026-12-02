@@ -9,7 +9,7 @@ the `system-app` row, as a second entry, `@system/cli/row`.
 
 - `src/bin.ts`: the entry, `"bin": { "system": "./lib/bin.js" }` (npm's field; every place that finds the entry reads it, none hardcodes a path).
   `node lib/bin.js` is how it runs, so the built file needs no executable bit. It chooses a Node `>=24.9` (as `nodeChoice` of
-  [`@system/install`](../install/README.md) decides), writes the profile and units (`init`), runs `update` and `host --supervise`, starts `dsh --profile system`
+  [`@system/install`](../install/README.md) decides), parses the arguments and dispatches: `init` and `update` are `initInstall`, `runUpdate` and `finishPendingCheck` of `@system/install` (it hands in the code root, the Schedule reader and the remote URL); it runs `host --supervise`, starts `dsh --profile system`
   for `doctor` and `host`, and hands every other command to `client.ts`. It imports only `@system/install/service` before the Node choice, so it loads under an older Node;
 - `src/row.ts` (`@system/cli/row`): the `system-app` Cordis row, which `packages/bundle/cordis.patch.yml` mounts, and `src/host-program.ts`, the program of `doctor` and `host`
   (it depends on `@system/doctor` and `@system/host-process` by contract only);
@@ -72,7 +72,7 @@ What `system` does ([ADR-0004](../../docs/decisions/ADR-0004-mvp-0-operating-dec
   (`installRoot`). A release runs as the install's `current` link: the Host
   watches the code there (`SYSTEM_CODE`) and upgrades when the link moves.
 
-`bin.ts` loads `service.mjs` and `update.mjs` (`system update`) of [@system/install](../install/README.md) through its exports (`@system/install/service`, `@system/install/update`); the MCP front, above, is [mcp-front.mjs](../mcp-server/bin/mcp-front.mjs).
+`bin.ts` loads `service.mjs` of [@system/install](../install/README.md) statically (`@system/install/service`) and the rest of `@system/install` (`init`, `update`) by a dynamic `import('@system/install')`; the MCP front, above, is [mcp-front.mjs](../mcp-server/bin/mcp-front.mjs).
 
 `DSH_HOME` defaults to `~/.dsh`. The wrapper uses the workspace's pinned DSH
 launcher and puts the workspace's pinned `pnpm` on `PATH`, because

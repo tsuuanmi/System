@@ -7,12 +7,12 @@
 //
 // Under a Node older than 24.9 this file still has to load, to pick the newer Node: it statically imports only plain-JavaScript
 // modules of @system/install (service.mjs), and loads everything else after the choice.
-import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { constants, homedir, userInfo } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { MIN_NODE, checkoutEntry, hostCommand, installEntry, installProfile, installRoot, launcherText, nodeChoice, scheduleUnits, schedulesDir, serviceMode, supervise, syncScheduleUnits, unitPath, unitText } from '@system/install/service'
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync } from 'node:fs'
+import { constants, homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { MIN_NODE, hostCommand, installEntry, installRoot, nodeChoice, supervise } from '@system/install/service'
 import { remoteUrl } from './remote-url.ts'
 
 const PROFILE = 'system'
@@ -116,171 +116,21 @@ function dsh(args: string[]): Promise<number> {
   return run(process.execPath, [dshBin, ...args], { ...process.env, DSH_HOME: home, PATH: path })
 }
 
-/** The Host's user unit (default home only), or why there is none. It is never enabled or started here. */
-async function installService(args: string[]): Promise<void> {
-  const mode = serviceMode({ home, homedir: homedir(), platform: process.platform, args, env: process.env })
-  if (mode === 'skip') return
-  if (mode === 'foreground') {
-    process.stdout.write(`no service for ${home} (only ~/.dsh gets one): run \`system host\` in the foreground, with DSH_HOME=${home}\n`)
-    return
-  }
-  const unit = unitPath(homedir())
-  mkdirSync(dirname(unit), { recursive: true })
-  // An install's profile file (`~/.system/profile.yml`: the Accounts and Effects of this machine) is the Host's patch.
-  const profile = installProfile(repo, existsSync)
-  writeFileSync(unit, unitText({ node: process.execPath, entry, home, path: process.env.PATH ?? '', patch: profile && existsSync(profile) ? profile : undefined }))
-  process.stdout.write(`service unit written: ${unit}\n`)
-  await installSchedules(dirname(unit))
-  for (const [command, ...rest] of [['systemctl', '--user', 'daemon-reload'], ['loginctl', 'enable-linger', userInfo().username]] as [string, ...string[]][]) {
-    const ran = spawnSync(command, rest, { stdio: 'inherit' })
-    if (ran.error || ran.status !== 0) process.stderr.write(`system: \`${[command, ...rest].join(' ')}\` failed${ran.error ? `: ${ran.error.message}` : ` with status ${ran.status}`}\n`)
-  }
-  process.stdout.write('to run the Host as a service: systemctl --user enable --now system\n')
+/** What `@system/install` needs to know of where this code runs from. */
+const context = { repo, install, entry, home }
+
+/** Run a body of `@system/install`; an Error it throws is a message of `system`, not a crash. */
+async function installing(body: () => Promise<number>): Promise<number> {
+  try { return await body() } catch (error) { return fail((error as Error).message) }
 }
 
-/**
- * The user units of each Schedule file under `<install>/schedules` (ADR-0020 decision 6): written when new or
- * changed, removed when their file is gone, never enabled. A file that does not parse is said on stderr, fails
- * `init`, and leaves its earlier units alone.
- */
-async function installSchedules(unitDir: string): Promise<void> {
-  const dir = schedulesDir(process.env.SYSTEM_INSTALL || join(homedir(), '.system'))
-  const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.yaml')).sort() : []
-  const { readSchedule } = await import('@system/schedule')
-  const schedules: { name: string; file: string; at: string[]; checkAt?: string }[] = []
-  const keep: string[] = []
-  for (const file of files) {
-    const name = basename(file, '.yaml')
-    try {
-      const { at, checkAt } = readSchedule(join(dir, file))
-      schedules.push({ name, file: join(dir, file), at, checkAt })
-    } catch (error) {
-      keep.push(name)
-      process.stderr.write(`system: ${(error as Error).message}\n`)
-      process.exitCode = 1
-    }
-  }
-  const wanted = scheduleUnits({ node: process.execPath, entry, home, path: process.env.PATH ?? '', schedules })
-  const { written, removed } = syncScheduleUnits(unitDir, wanted, keep)
-  for (const file of written) process.stdout.write(`schedule unit written: ${join(unitDir, file)}\n`)
-  for (const file of removed) process.stdout.write(`schedule unit removed: ${join(unitDir, file)}\n`)
-  if (written.length) process.stdout.write('to run a Schedule: systemctl --user enable --now system-schedule-<name>.timer\n')
-}
-
-/** The install's launcher (lay-2), for a release of an install; a checkout runs its own entry. */
-function installLauncher(): void {
-  if (entry === checkoutEntry(repo)) return
-  mkdirSync(dirname(entry), { recursive: true })
-  writeFileSync(entry, launcherText(), { mode: 0o755 })
-  chmodSync(entry, 0o755)
-  process.stdout.write(`launcher written: ${entry} (link it as \`system\` on PATH)\n`)
-}
-
+/** `system init`: the profile, the launcher, the Host's user unit and the Schedule units (`initInstall` of @system/install). */
 async function init(args: string[]): Promise<void> {
-  const manifestPath = join(profileDir, 'package.json')
-  const current = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies?: object; dsh?: { profile?: object } } : {}
-  // The bundle list is exactly the System bundle; other manifest fields are kept.
-  const manifest = {
-    ...current,
-    name: `dsh-profile-${PROFILE}`,
-    private: true,
-    dependencies: { ...current.dependencies, '@system/bundle': `link:${join(install, 'packages', 'bundle')}` },
-    dsh: { ...current.dsh, profile: { ...current.dsh?.profile, bundles: ['@system/bundle'] } },
-  }
-  mkdirSync(profileDir, { recursive: true, mode: 0o700 })
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  try {
-    // The operator's patch layer is created once and never overwritten.
-    writeFileSync(join(profileDir, 'cordis.patch.yml'), '# Operator overrides for the system profile.\n[]\n', { flag: 'wx' })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-  }
-  const status = await dsh(['plugin', '--profile', PROFILE, 'install'])
-  if (status !== 0) fail(`dsh plugin install failed with status ${status}`)
-  process.stdout.write(`profile ready: ${profileDir}\n`)
-  installLauncher()
-  await installService(args)
-}
-
-/** The deps of `update` and of `finishPending` that read and write the install's files. */
-const files = {
-  write: (path: string, text: string, mode?: number): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode !== undefined) chmodSync(path, mode) },
-  read: (path: string): string | undefined => { try { return readFileSync(path, 'utf8') } catch { return undefined } },
-  remove: (path: string): void => { rmSync(path, { force: true }) },
-  exists: existsSync,
-  switchLink: (link: string, target: string): void => { rmSync(`${link}.new`, { force: true }); symlinkSync(target, `${link}.new`); renameSync(`${link}.new`, link) },
-}
-
-/** `system update [--wait <minutes>] [--to <release>]`: see update.mjs. */
-async function runUpdate(args: string[]): Promise<number> {
-  const { update } = await import('@system/install/update')
-  const at = args.indexOf('--wait')
-  const waitMs = (at >= 0 ? Number(args[at + 1]) : 75) * 60_000
-  if (!(waitMs > 0)) fail('--wait takes a number of minutes')
-  const toAt = args.indexOf('--to')
-  const to = toAt >= 0 ? args[toAt + 1] : undefined
-  if (toAt >= 0 && !to) fail('--to takes a release (a commit in ~/.system/releases)')
-  const base = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
-  mkdirSync(join(base, 'releases'), { recursive: true })
-  const path = [dirname(process.execPath), process.env.PATH].filter(Boolean).join(':')
-  /** Run a command with its output shown and kept; resolves its status and output. */
-  const capture = (command: string, args: string[], cwd?: string): Promise<{ status: number; stdout: string }> => new Promise((done) => {
-    const child = spawn(command, args, { cwd, stdio: ['inherit', 'pipe', 'inherit'], env: { ...process.env, PATH: path } })
-    let stdout = ''
-    child.stdout.on('data', (data) => { stdout += data; process.stdout.write(data) })
-    child.on('error', (error) => done({ status: 127, stdout: `${error.message}\n` }))
-    child.on('exit', (code) => done({ status: code ?? 1, stdout }))
-  })
-  const origin = await remoteUrl(repo).catch(() => '')
-  return update({
-    to,
-    install: base,
-    // update.mjs runs the entry as a command; it is a file for Node, so it runs as `node <entry>` (no executable bit needed).
-    cli: entry,
-    origin,
-    unit: unitPath(homedir()),
-    run: (command, args, cwd) => command === entry ? capture(process.execPath, [entry, ...args], cwd) : capture(command, args, cwd),
-    ...files,
-    readlink: (link) => { try { return readlinkSync(link) } catch { return undefined } },
-    releases: () => readdirSync(join(base, 'releases')),
-    // A hello of the new code: accepted only by a Host running it; to a Host of other code, the ask to upgrade.
-    probe: async (release) => {
-      const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href) as typeof import('@system/host')
-      const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'process.js')).href) as typeof import('@system/host/process')
-      try {
-        const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })
-        client.close()
-        return true
-      } catch {
-        return false
-      }
-    },
-    sleep: (ms) => new Promise((done) => { setTimeout(done, ms) }),
-    now: Date.now,
-    log: (line) => process.stderr.write(`system update: ${line}\n`),
-    waitMs,
-  })
-}
-
-/** `system update --finish-pending`: what a Host started on a release with a pending install check runs (Item upd-1); see update.mjs. */
-async function finishPendingCheck(): Promise<number> {
-  const { finishPending } = await import('@system/install/update')
-  const { isAlive } = await import('@system/install/records')
-  const base = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
-  return finishPending({
-    install: base,
-    commit: basename(realpathSync(repo)),
-    alive: isAlive,
-    run: (command, args) => new Promise((done) => {
-      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'inherit'], env: process.env })
-      let stdout = ''
-      child.stdout.on('data', (data) => { stdout += data; process.stdout.write(data) })
-      child.on('error', (error) => done({ status: 127, stdout: `${error.message}\n` }))
-      child.on('exit', (code) => done({ status: code ?? 1, stdout }))
-    }),
-    ...files,
-    log: (line) => process.stderr.write(`system update: ${line}\n`),
-  })
+  const { initInstall } = await import('@system/install')
+  // `@system/install` sits below `@system/schedule`, so the Schedule reader is handed in.
+  const { readSchedule } = await import('@system/schedule')
+  const status = await installing(() => initInstall({ ...context, args, profile: PROFILE, dsh, readSchedule }))
+  if (status !== 0) process.exitCode = status
 }
 
 const args = process.argv.slice(2)
@@ -289,8 +139,8 @@ if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
   const { front } = await import('@system/mcp-server/front')
   await finish(await front({ install, args: args.slice(1) }))
 } else if (args[0] === 'init') await init(args.slice(1))
-else if (args[0] === 'update' && args[1] === '--finish-pending') await finish(await finishPendingCheck())
-else if (args[0] === 'update') await finish(await runUpdate(args.slice(1)))
+else if (args[0] === 'update' && args[1] === '--finish-pending') await finish(await installing(async () => (await import('@system/install')).finishPendingCheck(context)))
+else if (args[0] === 'update') await finish(await installing(async () => (await import('@system/install')).runUpdate(context, args.slice(1), () => remoteUrl(repo).catch(() => ''))))
 else if (thin(args)) {
   // The Host's thin client does not boot DSH: no profile is needed to ask a Host.
   const { main } = await import('./client.ts')
