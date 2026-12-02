@@ -5,5 +5,10 @@
     "outDir": "lib",
     "noEmit": false
   },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [
+    { "path": "../cli/tsconfig.build.json" },
+    { "path": "../host/tsconfig.build.json" },
+    { "path": "../work/tsconfig.build.json" }
+  ]
 }

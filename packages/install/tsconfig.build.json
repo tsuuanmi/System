@@ -4,7 +4,12 @@
     "rootDir": "src",
     "outDir": "lib",
     "noEmit": false,
-    "declaration": true
+    "composite": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [
+    { "path": "../git/tsconfig.build.json" },
+    { "path": "../host/tsconfig.build.json" },
+    { "path": "../work/tsconfig.build.json" }
+  ]
 }
