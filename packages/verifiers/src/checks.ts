@@ -53,7 +53,7 @@ const TAIL = 16 * 1024
 
 export const CHECKS_KIND = { kind: 'checks', schemaVersion: 1 } as const
 /** The top-level keys of a checks file and the keys of one check: the one place that lists them. The schemas below must have exactly these keys (`satisfies`), and criteria-pins.test.ts reads them from `main` (Escaped defect 7: a file uses only keys the last release knows). */
-export const CHECKS_FILE_KEYS = ['checks', 'afterInstall', 'gates'] as const
+export const CHECKS_FILE_KEYS = ['checks', 'afterInstall', 'gates', 'parallel'] as const
 export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red'] as const
 const checkSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -72,16 +72,19 @@ export const checksFileSchema = z.object({
   afterInstall: z.array(checkSchema).min(1).max(20).optional(),
   /** Item gate-1: globs of paths whose change is held for the Operator's Approval after its checks pass (read from the base commit by the merge queue, packages/effects). */
   gates: z.array(z.string().min(1)).optional(),
+  /** Item chk-par-2: how many checks run at once (make's `-j`); without it, 1: one after another in file order, as before. */
+  parallel: z.number().int().min(1).max(16).optional(),
 } satisfies Record<(typeof CHECKS_FILE_KEYS)[number], z.ZodTypeAny>).strict()
 /** The checks of a `.system/checks.yaml` text (and its `afterInstall` list when it has one), or why the schema refuses it (`checks.yaml` as `bootstrap check` and admission both read it). */
-export function parseChecksFile(text: string): { checks: Checks['checks']; afterInstall?: Checks['checks'] } | { problem: string } {
+export function parseChecksFile(text: string): { checks: Checks['checks']; afterInstall?: Checks['checks']; parallel?: number } | { problem: string } {
   const parsed = checksFileSchema.safeParse(parse(text))
-  return parsed.success ? { checks: parsed.data.checks, ...(parsed.data.afterInstall ? { afterInstall: parsed.data.afterInstall } : {}) } : { problem: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }
+  return parsed.success ? { checks: parsed.data.checks, ...(parsed.data.afterInstall ? { afterInstall: parsed.data.afterInstall } : {}), ...(parsed.data.parallel ? { parallel: parsed.data.parallel } : {}) } : { problem: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }
 }
 export const checksSchema = z.object({
   name: z.string(),
   source: z.object({ repository: z.string(), commit: z.string(), path: z.literal(CHECKS_FILE) }).strict(),
   checks: checksFileSchema.shape.checks,
+  parallel: checksFileSchema.shape.parallel,
 }).strict()
 export type Checks = z.infer<typeof checksSchema>
 
@@ -149,14 +152,17 @@ const LEAKED = /^(Xvfb|chrome|chromium|chrome-headless-shell)$/
 /**
  * The Xvfb and Chrome processes a check left running: those of this user whose environment carries the check's own
  * throwaway HOME (children keep it, and a leaked process is reparented, so its ancestry is no help). Each is killed.
+ * With `check`, only those whose environment also names that check (`SYSTEM_CHECK_NAME`): checks that run at once share the HOME.
  */
-export function stopLeftovers(home: string): string[] {
+export function stopLeftovers(home: string, check?: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry)) continue
     try {
       const name = readFileSync(`/proc/${entry}/comm`, 'utf8').trim()
-      if (!LEAKED.test(name) || !readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0').includes(`HOME=${home}`)) continue
+      if (!LEAKED.test(name)) continue
+      const environ = readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0')
+      if (!environ.includes(`HOME=${home}`) || (check !== undefined && !environ.includes(`SYSTEM_CHECK_NAME=${check}`))) continue
       process.kill(Number(entry), 'SIGKILL')
       found.push(`${name} pid ${entry}`)
     } catch {
@@ -192,6 +198,44 @@ function anyWithHome(home: string): boolean {
 }
 
 const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`
+
+/**
+ * Item chk-par-2: run `list` at most `width` at a time (make's `-j`; GitHub Actions' `needs`): a check starts once every setup
+ * check (`SETUP_CHECKS`) before it in the list has finished, passed or not, and of the ready ones the first in the list starts
+ * first. Width 1 is one after another in list order. A throw starts nothing more. One settled result per check, in list order,
+ * whatever order the checks finish in.
+ */
+export function inDependencyOrder<C extends { name: string }, T>(list: readonly C[], width: number, run: (check: C) => Promise<T>): Promise<PromiseSettledResult<T>>[] {
+  const results = list.map(() => Promise.withResolvers<T>())
+  const started = list.map(() => false)
+  const finished = list.map(() => false)
+  let running = 0
+  let thrown: { error: unknown } | undefined
+  const ready = (i: number): boolean => list.slice(0, i).every((check, j) => finished[j] || !SETUP_CHECKS.includes(check.name))
+  const pump = (): void => {
+    for (let i = 0; i < list.length && (thrown || running < width); i++) {
+      if (started[i]) continue
+      if (thrown) {
+        started[i] = true
+        results[i]!.reject(thrown.error)
+        continue
+      }
+      if (!ready(i)) continue
+      started[i] = true
+      running++
+      void run(list[i]!).then((value) => results[i]!.resolve(value), (error: unknown) => {
+        thrown ??= { error }
+        results[i]!.reject(error)
+      }).finally(() => {
+        finished[i] = true
+        running--
+        pump()
+      })
+    }
+  }
+  pump()
+  return results.map(({ promise }) => promise.then((value): PromiseSettledResult<T> => ({ status: 'fulfilled', value }), (reason: unknown): PromiseSettledResult<T> => ({ status: 'rejected', reason })))
+}
 
 /** The tests a `satisfied-tests-v1` run names: `<test file> "<test name>"` per line, files relative to the repository and inside it. */
 function parseTests(text: string): { file: string; name: string }[] {
@@ -328,7 +372,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       const parsed = parseChecksFile(text)
       if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
-      const content: Checks = { name, source: { repository: base.repository, commit: base.commit, path: CHECKS_FILE }, checks: parsed.checks }
+      const content: Checks = { name, source: { repository: base.repository, commit: base.commit, path: CHECKS_FILE }, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
       return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
     },
     async verify(request): Promise<VerifyResult> {
@@ -366,6 +410,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const failed: string[] = []
       const ran: string[] = []
       const skipped: string[] = []
+      /** Leftovers no check could be named for (a process of a check run alongside others that dropped `SYSTEM_CHECK_NAME`): they fail the verdict. */
+      const strays: string[] = []
       let flaky = ''
       /** reopen-1: per failed check, whether the base fails it too or the change broke it; set when the base was run. */
       let baseNote = ''
@@ -398,17 +444,19 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           const run = read.envelope.content as z.infer<typeof checkRunSchema>
           if (run.exitCode !== 0 || run.timedOut || run.leftovers?.length) failedBefore.add(run.name)
         }
+        /** How many checks run at once (Item chk-par-2): the pinned `parallel`, else one after another. */
+        const width = checks.parallel ?? 1
         /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
-        const runCheck = async (check: Checks['checks'][number], cwd: string, commit: string, home = scratch): Promise<{ id: string; failed?: string; ms: number }> => {
+        const execCheck = async (check: Checks['checks'][number], cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string }> => {
           const started = now()
           const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
-          const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
+          const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, SYSTEM_CHECK_NAME: check.name, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
           const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
-          const leftovers = stopLeftovers(home)
+          const leftovers = stopLeftovers(home, alongside ? check.name : undefined)
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const run = {
             name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
@@ -416,7 +464,6 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             ...(key ? { key } : {}), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
             ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
           }
-          const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
           let failure: string | undefined
           if (run.timedOut) {
             const running = interrupted(output)
@@ -426,8 +473,31 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           } else if (leftovers.length) {
             failure = `${check.name} (left running: ${leftovers.join(', ')})`
           }
-          return { id, ...(failure ? { failed: failure } : {}), ms: run.durationMs }
+          return { run, ...(failure ? { failed: failure } : {}) }
         }
+        /**
+         * The checks of `list` on one commit's worktree, `width` at a time once the setup checks before each have finished (`inDependencyOrder`);
+         * each `check-run@1` is stored, and returned, in list order, whatever order they finished in (one after another, each as soon as it ends).
+         * A check that throws (a refused Sandbox) is rethrown once every check still running has ended, so none outlives its worktree.
+         */
+        const runChecks = async (list: Checks['checks'], cwd: string, commit: string, home = scratch, at = width): Promise<{ id: string; failed?: string; ms: number }[]> => {
+          const alongside = at > 1 && list.length > 1
+          const outcomes = inDependencyOrder(list, at, (check) => execCheck(check, cwd, commit, home, alongside))
+          const results: { id: string; failed?: string; ms: number }[] = []
+          for (const pending of outcomes) {
+            const outcome = await pending
+            if (outcome.status === 'rejected') {
+              await Promise.all(outcomes)
+              throw outcome.reason
+            }
+            const { run, failed } = outcome.value
+            const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
+            results.push({ id, ...(failed ? { failed } : {}), ms: run.durationMs })
+          }
+          if (alongside) strays.push(...stopLeftovers(home))
+          return results
+        }
+        const runCheck = async (check: Checks['checks'][number], cwd: string, commit: string): Promise<{ id: string; failed?: string; ms: number }> => (await runChecks([check], cwd, commit, scratch, 1))[0]!
         if (checks.name === SATISFIED_TESTS) {
           let listed: ReturnType<typeof parseTests>
           try {
@@ -476,6 +546,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         const stillNeedsSetup = wanted.some((check) => !SETUP_CHECKS.includes(check.name) && !reused.has(check.name))
         const chosen = wanted.filter((check) => !reused.has(check.name) && (!SETUP_CHECKS.includes(check.name) || stillNeedsSetup))
         for (const check of checks.checks) if (!wanted.includes(check) || (SETUP_CHECKS.includes(check.name) && !chosen.includes(check))) skipped.push(check.name)
+        const results = new Map((await runChecks(chosen, worktree, tree.commit)).map((result, i) => [chosen[i]!, result]))
         for (const check of wanted) {
           const earlierPass = reused.get(check.name)
           if (earlierPass) {
@@ -483,8 +554,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             ran.push(`${check.name} pass (reused ${earlierPass.verdict})`)
             continue
           }
-          if (!chosen.includes(check)) continue
-          const result = await runCheck(check, worktree, tree.commit)
+          const result = results.get(check)
+          if (!result) continue
           evidence.push(result.id)
           ran.push(`${check.name} ${(result.ms / 1000).toFixed(1)} s${!picked(check) ? ' (failed earlier)' : ''}`)
           if (result.failed) {
@@ -510,10 +581,10 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           try {
             const last = Math.max(...names.map((name) => chosen.findIndex((c) => c.name === name)))
             const baseFailed = new Set<string>()
-            for (const check of chosen.slice(0, last + 1)) {
-              const result = await runCheck(check, baseTree, base, baseHome)
+            const prefix = chosen.slice(0, last + 1)
+            for (const [i, result] of (await runChecks(prefix, baseTree, base, baseHome)).entries()) {
               evidence.push(result.id)
-              if (result.failed) baseFailed.add(check.name)
+              if (result.failed) baseFailed.add(prefix[i]!.name)
             }
             return baseFailed
           } finally {
@@ -523,10 +594,10 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         /** The one re-run (sc-13): the named checks again on the change, in file order; each one's failure, undefined when it passes. */
         const rerunOnChange = async (names: string[]): Promise<Map<string, string | undefined>> => {
           const again = new Map<string, string | undefined>()
-          for (const check of chosen.filter((c) => names.includes(c.name))) {
-            const result = await runCheck(check, worktree, tree.commit)
+          const named = chosen.filter((c) => names.includes(c.name))
+          for (const [i, result] of (await runChecks(named, worktree, tree.commit)).entries()) {
             evidence.push(result.id)
-            again.set(check.name, result.failed)
+            again.set(named[i]!.name, result.failed)
           }
           return again
         }
@@ -559,6 +630,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       if (checks.name === REPO_CHECKS_V2 && !ran.length) {
         return verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence)
       }
+      if (strays.length) failed.push(`left running by checks run at once, no check named: ${strays.join(', ')}`)
       const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
       return failed.length
         ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
