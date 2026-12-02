@@ -2,7 +2,7 @@
 # ChatGPT Web UI map (ui-map@1.0, ADR-0021). Checked against the live site on 2026-10-11
 # (a research note, now in Git history).
 # When the site changes, edit this file (and the fixture), not the driver code.
-schema: ui-map@1.8
+schema: ui-map@1.9
 provider: chatgpt-web
 uiRevision: '2026-10-11'
 locales: [en]
@@ -154,7 +154,6 @@ elements:
     scope: mode.group
     candidates:
       - { role: button, name: { en: '^Chat$' }, exact: true }
-    fingerprint: { role: button, name: { en: '^chat$' } }
   mode.work:
     scope: mode.group
     candidates:
@@ -163,7 +162,6 @@ elements:
   temporary.toggle:
     candidates:
       - { role: button, name: { en: '^Temporary chat$' } }
-    fingerprint: { role: button, name: { en: 'temporary' } }
   temporary.off:
     candidates:
       - { role: button, name: { en: '^Turn off temporary chat$' } }
@@ -186,13 +184,11 @@ elements:
       - { css: '[contenteditable="true"][data-composer-markdown]' }
       - { role: textbox, name: { en: '^Ask ChatGPT$' } }
       - { testId: prompt-textarea }
-    fingerprint: { role: textbox }
   composer.send:
     scope: composer.form
     candidates:
       - { role: button, name: { en: '^Send( prompt)?$' } }
       - { testId: send-button }
-    fingerprint: { role: button, name: { en: 'send|submit' }, nearRole: textbox }
   composer.stop:
     scope: composer.form
     candidates:
@@ -229,7 +225,6 @@ elements:
     description: The Deep research entry of the "+" tools popover (absent in Temporary chat).
     candidates:
       - { role: button, name: { en: '^Deep research\b' } }
-    fingerprint: { role: button, name: { en: 'deep research' } }
   tools.web-search:
     description: The Web search entry of the "+" tools popover ("Web search Find real-time news and info").
     candidates:
@@ -418,14 +413,12 @@ actions:
     target: mode.chat
     verify: { attr: { of: mode.chat, name: aria-pressed, equals: 'true' } }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 3000 }
   temporary.enable:
     do: click
     target: temporary.toggle
     verify: { anyOf: [{ url: 'temporary-chat=true' }, { visible: temporary.off }] }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
   login.fill-email:
     do: insertText
@@ -476,7 +469,6 @@ actions:
     target: composer.model
     verify: { visible: model.menu }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
   model.close:
     description: Closes the model menu again after a read (WW8a). The menu is verified gone, so nothing is typed under it.
@@ -497,21 +489,18 @@ actions:
     target: composer.tools
     verify: { anyOf: [{ visible: tools.deep-research }, { visible: tools.web-search }, { visible: tools.create-image }] }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
   tools.deep-research:
     do: click
     target: tools.deep-research
     verify: { visible: composer.deep-research }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
   tools.web-search:
     do: click
     target: tools.web-search
     verify: { visible: composer.web-search }
     sideEffect: reversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
   composer.clear:
     description: >-
@@ -530,7 +519,6 @@ actions:
     # One paste event (typing 66 KB took 5.5 min), typed instead when the editor ignores it. The engine reads the text back; Send's label is not part of this check, so a renamed Send cannot fail it.
     verify: { visible: composer.input }
     sideEffect: none
-    heal: deterministic
     timeouts: { resolveMs: 15000, verifyMs: 5000 }
   composer.attach:
     description: >-
@@ -542,7 +530,6 @@ actions:
     require: [editable]
     verify: { visible: composer.input }
     sideEffect: none
-    heal: deterministic
     timeouts: { resolveMs: 15000, verifyMs: 5000 }
   composer.send:
     do: click
@@ -551,7 +538,6 @@ actions:
     fallback: { press: Enter, on: composer.input }
     verify: { anyOf: [{ network: conversation.post }, { countIncreased: turn.user }, { visible: composer.stop }] }
     sideEffect: irreversible
-    heal: deterministic
     timeouts: { resolveMs: 5000, verifyMs: 20000 }
 
   conversation.open-options:

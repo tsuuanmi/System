@@ -183,6 +183,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   smoke-1, safeup-1, safeup-2, help-1, ref-1, docimp-1, rel-4, rel-5, agyf-1, agyf-2, rsrc-1, cat-1, fin-2; rel-3 is replaced by rel-4 and rel-5); fewer
   failed rounds, the docs check first; supply of Items; the research Worker; a Schedule that carries one Work, with the web canary as its first use. The
   Schedule runs at most 4 Works at once for the first week. The citation ratio policy stays until the operator has read work:b88bf2af.
+- The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
 
 ## 4. Future, not current gates
 

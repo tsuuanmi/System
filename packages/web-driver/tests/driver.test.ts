@@ -26,7 +26,6 @@ async function start(options: FakeOptions = {}, timeouts: DriverTimeouts = {}): 
   const tab = await page()
   opened.push(() => release(tab), () => fake.stop())
   const driver = new ChatGptWebDriver({ origin: fake.origin, timeouts: { readyMs: 8000, ...timeouts } })
-  driver.healEnabled = () => false
   return { fake, page: tab, driver }
 }
 

@@ -146,7 +146,7 @@ describe('a shipped map is read once (WW6f)', () => {
 
   it('an invalid map gives one clear reason, the first schema error', () => {
     const url = copy('invalid.ui.yaml')
-    writeFileSync(url, read('chatgpt.ui.yaml').replace('ui-map@1.8', 'ui-map@1.8\nstray: 1\nstray2: 2'))
+    writeFileSync(url, read('chatgpt.ui.yaml').replace('ui-map@1.9', 'ui-map@1.9\nstray: 1\nstray2: 2'))
     const problem = shippedMapProblem(url)!
     assert.match(problem, /^ui-map@1\.0: data must NOT have additional properties/)
     assert.doesNotMatch(problem, /\n/)

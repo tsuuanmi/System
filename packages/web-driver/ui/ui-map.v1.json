@@ -22,9 +22,10 @@
         "ui-map@1.5",
         "ui-map@1.6",
         "ui-map@1.7",
-        "ui-map@1.8"
+        "ui-map@1.8",
+        "ui-map@1.9"
       ],
-      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`)."
+      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`); 1.9 drops the model-proposed self-heal: the action's `heal` and the element's `fingerprint` (the heal was disabled in code and never ran), so a map that sets them is refused."
     },
     "provider": {
       "type": "string",
@@ -567,23 +568,6 @@
             "$ref": "#/$defs/candidate"
           }
         },
-        "fingerprint": {
-          "type": "object",
-          "properties": {
-            "role": {
-              "type": "string",
-              "maxLength": 32
-            },
-            "name": {
-              "$ref": "#/$defs/localized"
-            },
-            "nearRole": {
-              "type": "string",
-              "maxLength": 32
-            }
-          },
-          "additionalProperties": false
-        },
         "frames": {
           "enum": [
             "main",
@@ -672,13 +656,6 @@
             "irreversible"
           ]
         },
-        "heal": {
-          "enum": [
-            "off",
-            "deterministic",
-            "model"
-          ]
-        },
         "timeouts": {
           "type": "object",
           "properties": {
@@ -700,27 +677,7 @@
           "const": true
         }
       },
-      "additionalProperties": false,
-      "if": {
-        "properties": {
-          "sideEffect": {
-            "const": "irreversible"
-          }
-        },
-        "required": [
-          "sideEffect"
-        ]
-      },
-      "then": {
-        "properties": {
-          "heal": {
-            "enum": [
-              "off",
-              "deterministic"
-            ]
-          }
-        }
-      }
+      "additionalProperties": false
     },
     "network": {
       "type": "object",

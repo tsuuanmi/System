@@ -12,7 +12,7 @@ describe('the shipped ChatGPT map holds the site text', () => {
   const map = shippedMap()
 
   it('carries the URL paths, patterns and prefixes the driver reads', () => {
-    assert.equal(map.schema, 'ui-map@1.8')
+    assert.equal(map.schema, 'ui-map@1.9')
     const { site, answer } = map
     assert.equal(site!.conversationPath, '/c/{id}')
     assert.equal(site!.conversationApi, '/backend-api/conversation/{id}')

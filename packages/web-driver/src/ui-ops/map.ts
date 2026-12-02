@@ -31,12 +31,6 @@ export type Condition =
   | { stableTextMs: number; of: string }
   | { anyOf: Condition[] } | { allOf: Condition[] } | { not: Condition }
 
-export interface Fingerprint {
-  role?: string
-  name?: Localized
-  nearRole?: string
-}
-
 export interface ElementSpec {
   description?: string
   /** `any` searches every frame (a report rendered in an iframe); such elements take no scope. */
@@ -46,7 +40,6 @@ export interface ElementSpec {
   scope?: string
   cardinality?: 'one' | 'many'
   candidates: SourcedCandidate[]
-  fingerprint?: Fingerprint
 }
 
 export type SideEffect = 'none' | 'reversible' | 'irreversible'
@@ -60,7 +53,6 @@ export interface ActionSpec {
   fallback?: { press: string; on: string }
   verify: Condition
   sideEffect: SideEffect
-  heal?: 'off' | 'deterministic' | 'model'
   timeouts?: { resolveMs?: number; verifyMs?: number }
   /** Not yet checked on the live site (`ui-map@1.2`). */
   unverified?: true
@@ -197,7 +189,7 @@ export interface UiAnswer {
 const DEFAULT_ANSWER: UiAnswer = { leakedTokens: [] }
 
 export interface UiMap {
-  schema: 'ui-map@1.0' | 'ui-map@1.1' | 'ui-map@1.2' | 'ui-map@1.3' | 'ui-map@1.4' | 'ui-map@1.5' | 'ui-map@1.6' | 'ui-map@1.7' | 'ui-map@1.8'
+  schema: 'ui-map@1.0' | 'ui-map@1.1' | 'ui-map@1.2' | 'ui-map@1.3' | 'ui-map@1.4' | 'ui-map@1.5' | 'ui-map@1.6' | 'ui-map@1.7' | 'ui-map@1.8' | 'ui-map@1.9'
   provider: string
   uiRevision: string
   locales: string[]

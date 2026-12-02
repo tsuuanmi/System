@@ -108,16 +108,13 @@ export function webDefaults(profileDir: string, site = 'chatgpt'): WebConfig {
 
 /**
  * The driver on the clocks of this account: its `checkAuth` and `open` (the login and the recheck), its map and its page
- * diagnostics. A turn is the Procedures' (`genericTurn`), whose clocks are `procedureMap`'s. Nothing is healed (no
- * decision store exists, so `healEnabled` is false).
+ * diagnostics. A turn is the Procedures' (`genericTurn`), whose clocks are `procedureMap`'s.
  */
 export function chatGptDriver(web: WebConfig): ChatGptWebDriver {
-  const driver = new ChatGptWebDriver({
+  return new ChatGptWebDriver({
     origin: new URL(web.url).origin,
     timeouts: { readyMs: clockMs(web, 'load'), loadBackstopMs: navigationMs(web), ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}) },
   })
-  driver.healEnabled = () => false
-  return driver
 }
 
 /** What the page shows, as the driver reads it; the words the operator reads when it is not a chat. */
@@ -517,7 +514,7 @@ async function genericTurn(port: TurnPort): Promise<{ text: string; blocks: Arra
   await staged('open', () => page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }))
   const procedures = new Procedures(page, procedureMap(web, port.map), {
     origin, readyMs: clockMs(web, 'load'),
-    engine: { heal: false, onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`), onCopyRefused: (event) => port.note(`copy refused: ${event.reason}`) },
+    engine: { onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`), onCopyRefused: (event) => port.note(`copy refused: ${event.reason}`) },
   })
   /** Nothing is left in the composer as a draft when the prompt was not sent. */
   const unsent = async <T>(run: () => Promise<T>): Promise<T> => {

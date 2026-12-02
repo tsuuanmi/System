@@ -9,7 +9,7 @@
  * - one-shot turns run in Temporary chat; persistent turns bind `/c/<id>`.
  */
 import { type OpenOptions, type AuthState, type DeleteOptions, ProviderError, type ProviderFeature, type ResearchState, type TurnSnapshot, sleep, splitAfterLastFence, withMissingSources } from './core/index.ts'
-import { copiedMarkdown, type CopyRefusedEvent, type DriftEvent, type HealEvent, deletionUnverified, inspectConversationMenu, linksIn, pageIdle, preWrapText, shippedMapOf, shippedMapProblemOf, UiEngine, type UiMap, type UiOutline } from './ui-ops/index.ts'
+import { copiedMarkdown, type CopyRefusedEvent, type DriftEvent, deletionUnverified, inspectConversationMenu, linksIn, pageIdle, preWrapText, shippedMapOf, shippedMapProblemOf, UiEngine, type UiMap, type UiOutline } from './ui-ops/index.ts'
 import type { Frame, Locator, Page, Route } from 'patchright-core'
 
 export interface DriverTimeouts {
@@ -105,11 +105,6 @@ export class ChatGptWebDriver {
   onDrift: ((event: DriftEvent) => void) | undefined
   /** An answer's Copy that was not kept, so it was read as rendered text: counts only; the plugin records it (`provider.copy-refused`). */
   onCopyRefused: ((event: CopyRefusedEvent) => void) | undefined
-  onHeal: ((event: HealEvent) => void) | undefined
-  /** Records a chosen heal before it acts (INV-13); a throw aborts the action. */
-  beforeHealedAction: ((event: HealEvent) => void | Promise<void>) | undefined
-  /** Whether self-heal may run; the plugin turns it off when no decision store exists. */
-  healEnabled: () => boolean = () => true
   /** Each stage of a turn as it starts and ends; the Runtime writes it into its evidence record. */
   onStage: ((event: StageEvent) => void) | undefined
   private readonly origin: string
@@ -626,9 +621,6 @@ export class ChatGptWebDriver {
       engine = new UiEngine(page, this.map, {
         onDrift: (event) => this.onDrift?.(event),
         onCopyRefused: (event) => this.onCopyRefused?.(event),
-        onHeal: (event) => this.onHeal?.(event),
-        beforeHealedAction: (event) => this.beforeHealedAction?.(event),
-        heal: this.healEnabled(),
       })
       this.engines.set(page, engine)
     }

@@ -2,14 +2,12 @@
 /**
  * The UI engine (docs/design/ui-operations.md): resolves map elements to unique,
  * visible elements, runs actions and verifies their postconditions, evaluates states
- * with passive network signals, and heals a drifted element within bounds.
+ * with passive network signals.
  */
-import { createHash } from 'node:crypto'
 import { ProviderError } from '../core/errors.ts'
 import { sleep } from '../core/util.ts'
 import type { Frame, Locator, Page } from 'patchright-core'
-import { type Scored, choose, parseAiSnapshot, scoreNodes } from './heal.ts'
-import { candidateFromLocator, toLocator } from './locate.ts'
+import { toLocator } from './locate.ts'
 import { attachBinding, type ActionSpec, type Candidate, type Condition, type ElementSpec, type UiMap } from './map.ts'
 import { NetworkObserver } from './network.ts'
 import { outlineOf, type UiOutline } from './outline.ts'
@@ -22,7 +20,7 @@ export interface AttachOutcome {
 
 export interface Resolved {
   locator: Locator
-  /** Index of the winning candidate; -1 for a healed element. */
+  /** Index of the winning candidate. */
   candidate: number
 }
 
@@ -140,32 +138,10 @@ export interface CopyRefusedEvent {
   allowance?: number
 }
 
-export interface HealEvent {
-  provider: string
-  element: string
-  action: string
-  outcome: 'healed' | 'rejected' | 'failed'
-  model: boolean
-  /** The durable locator to append to the overlay (healed only). */
-  candidate?: Candidate
-  scores: Scored[]
-  snapshotHash: string
-  mapHash: string
-}
-
 export interface EngineOptions {
   onDrift?: (event: DriftEvent) => void
   /** A Copy that was not kept (see `CopyRefusedEvent`). */
   onCopyRefused?: (event: CopyRefusedEvent) => void
-  /** After a heal settles: `healed` (verified), `failed` (acted, postcondition not met), or `rejected` (no action). */
-  onHeal?: (event: HealEvent) => void
-  /**
-   * Called with the chosen heal **before** the healed element is acted on, so the
-   * decision is recorded before its effect (INV-13). A throw aborts the action.
-   */
-  beforeHealedAction?: (event: HealEvent) => void | Promise<void>
-  /** Set false to disable healing entirely (e.g. no decision store is available). */
-  heal?: boolean
   /** Default resolve timeout when an action does not set one (default: the map's `settings.resolveMs`). */
   defaultResolveMs?: number
   /** Default verify timeout when an action does not set one (default: the map's `settings.verifyMs`). */
@@ -389,7 +365,7 @@ export class UiEngine {
   }
 
   /**
-   * Run an action: guards, resolve (candidates, then a bounded heal, then the fallback),
+   * Run an action: guards, resolve (candidates, then the fallback),
    * preconditions, the action itself, and its postcondition.
    */
   async act(id: string, args: ActArgs = {}, options: ActOptions = {}): Promise<void> {
@@ -402,18 +378,12 @@ export class UiEngine {
     const baselines = await this.baselines(spec.verify)
 
     let target: Resolved | undefined
-    let healed: HealEvent | undefined
     try {
       target = await this.resolve(spec.target, resolveMs)
     } catch (error) {
       if (!(error instanceof ProviderError) || error.kind !== 'ui_drift') throw error
       if (guarded) await this.checkGuards()
-      const heal = this.options.heal === false ? undefined : await this.heal(id, spec)
-      if (heal) {
-        ;({ target, event: healed } = heal)
-        await this.options.beforeHealedAction?.(heal.event)
-      }
-      else if (spec.fallback && options.allowFallback !== false) {
+      if (spec.fallback && options.allowFallback !== false) {
         const on = await this.resolve(spec.fallback.on, resolveMs)
         await on.locator.press(spec.fallback.press)
         await this.verify(id, spec, verifyMs, baselines)
@@ -426,13 +396,7 @@ export class UiEngine {
 
     await this.require(target.locator, spec, resolveMs)
     await this.perform(spec, target.locator, args)
-    try {
-      await this.verify(id, spec, verifyMs, baselines)
-    } catch (error) {
-      if (healed) this.options.onHeal?.({ ...healed, outcome: 'failed' })
-      throw error
-    }
-    if (healed) this.options.onHeal?.(healed)
+    await this.verify(id, spec, verifyMs, baselines)
   }
 
   private async tryResolve(id: string): Promise<Resolved | undefined> {
@@ -515,7 +479,7 @@ export class UiEngine {
     }
   }
 
-  /** The map's `errors` conditions guard every action: a login surface or challenge is never healed around. */
+  /** The map's `errors` conditions guard every action: a login surface or challenge stops it. */
   private async checkGuards(): Promise<void> {
     await this.checkErrors('act')
   }
@@ -537,35 +501,6 @@ export class UiEngine {
         throw new ProviderError(rule.kind, rule.message ?? `${this.map.provider}: ${rule.kind} (${JSON.stringify(rule.when)})`, rule.feature ? { feature: rule.feature } : undefined)
       }
     }
-  }
-
-  private async heal(action: string, spec: ActionSpec): Promise<{ target: Resolved; event: HealEvent } | undefined> {
-    const policy = spec.heal ?? 'off'
-    if (policy === 'off') return undefined
-    const element = this.element(spec.target)
-    if (!element.fingerprint) return undefined
-    const scope = element.scope ? await this.tryResolve(element.scope) : undefined
-    const root = scope?.locator ?? this.page.locator('body')
-    const snapshot = await root.ariaSnapshot({ mode: 'ai' })
-    const scores = scoreNodes(parseAiSnapshot(snapshot), element.fingerprint, this.map.locales).slice(0, 5)
-    const base: HealEvent = {
-      provider: this.map.provider, element: spec.target, action, outcome: 'rejected', model: false, scores,
-      snapshotHash: `sha256:${createHash('sha256').update(snapshot).digest('hex')}`, mapHash: this.map.hash,
-    }
-    // A model proposal (policy `model`) arrives with the ctx.models seam; until then healing is deterministic.
-    const best = choose(scores)
-    const located = best && this.page.locator(`aria-ref=${best.ref}`)
-    if (!best || !located || (await located.count()) !== 1) {
-      this.options.onHeal?.(base)
-      return undefined
-    }
-    const durable = await located.normalize()
-    if ((await durable.filter({ visible: true }).count()) !== 1) {
-      this.options.onHeal?.(base)
-      return undefined
-    }
-    const candidate = candidateFromLocator(durable, this.map.locales[0] ?? 'en')
-    return { target: { locator: durable, candidate: -1 }, event: { ...base, outcome: 'healed', ...(candidate ? { candidate } : {}) } }
   }
 
   private async require(locator: Locator, spec: ActionSpec, timeoutMs: number): Promise<void> {
