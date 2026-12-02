@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { shippedMap, shippedMapProblem } from '@system/web-driver'
-import { RUNTIME_ABILITIES, lazyVersion } from '@system/runtime-cli/contract'
+import { lazyVersion } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import { systemPath, type Capabilities, type RemoteSignIn, type SignInReport, type SignInStep, type WorkerStatus } from '@system/work/contract'
 import { SITES, offeredTiers, webDefaults, webWorker, type WebConfig } from './chatgpt.ts'
@@ -21,6 +21,9 @@ import { startRemoteLogin, type RemoteSession } from './remote-login.ts'
 
 export const name = 'system-runtime-web'
 export const inject = ['capabilities', 'artifacts', 'subprocess']
+
+/** What the web Runtime can do, declared here and not granted in the profile (nm-1): a web Account's capabilities are these plus the Roles and Tiers its profile entry grants. The CLI Runtimes' abilities are runtime-cli's. */
+const WEB_ABILITIES = ['web.search', 'web.browse'] as const
 
 /** The `web` settings of an Account entry; the row validates them and fills the defaults. */
 export interface WebAccountSettings {
@@ -171,7 +174,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const health = new AccountHealth(web.profileDir, entry.ref, { log, settings: healthSettings })
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
-    const all = [...new Set([...RUNTIME_ABILITIES.web, ...offered])]
+    const all = [...new Set([...WEB_ABILITIES, ...offered])]
     const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings }, artifacts, attempts)
     // ADR-0018 decision 2: sign-in and recheck are the Worker's own, found by its ref.
     worker.signIn = (request: SignInStep) => request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
@@ -191,7 +194,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const entry of config.accounts ?? []) {
     // Listed whether or not it registers: `system workers` shows a refused Account with its reason; its Worker, once registered, supplies the same view.
     const status: WorkerStatus = {
-      runtime: 'web', capabilities: [...new Set([...RUNTIME_ABILITIES.web, ...entry.capabilities])], models: {}, available: false, reason: 'registering',
+      runtime: 'web', capabilities: [...new Set([...WEB_ABILITIES, ...entry.capabilities])], models: {}, available: false, reason: 'registering',
       ...(entry.label ? { label: entry.label } : {}),
     }
     let version: () => Promise<string> = async () => ''

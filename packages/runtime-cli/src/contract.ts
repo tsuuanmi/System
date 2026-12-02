@@ -1,14 +1,5 @@
 /**
- * What other packages may import from `@system/runtime-cli` (ADR-0017 decision 1): the
- * types and pure functions its callers use. It imports no plugin entry and opens no service.
+ * What other packages may import from `@system/runtime-cli` (ADR-0017 decision 1): a type only. What runs an attempt of a process
+ * (the lifecycle, the workspace, the spawner, redaction, Node discovery) is `@system/attempt`, which the web Runtime and the verifiers import.
  */
-export { nodeBin, satisfies } from './node.ts'
-export { exited, recordingPid, type Account, type Confiner, type Spawner } from './agent.ts'
-export { attemptPolicy } from './adapters/sandbox.ts'
-export { runAttempt, type TurnContext } from './lifecycle.ts'
 export type { QuotaReport } from './quota.ts'
-export { maskValues } from './redact.ts'
-export type { AccountRuntime, AccountStatus } from './service.ts'
-export { lazyVersion, subprocessSpawner } from './spawner.ts'
-export { RUNTIME_ABILITIES } from './runtimes.ts'
-export { mediaTypeOf, type Workspace } from './workspace.ts'

@@ -7,16 +7,14 @@ import { blockedBy, blockedText, cyclic, type BlockedReason, type Item, type Par
 import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkEvent, WorkRecord } from './record.ts'
 import { isChangeFailure, outsideFailureCount } from './failures.ts'
+import { factsOf, type ItemRef } from './facts.ts'
 
 export { parseStatus, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 export { blockedText }
 
-type Admitted = Extract<WorkEvent, { type: 'admitted' }>
-export type ItemRef = NonNullable<Admitted['item']>
+export type { ItemRef }
 
-/** The Item of a repository's STATUS.md the Work was admitted for, if any. */
-export const itemOf = (record: WorkRecord): ItemRef | undefined => (record.events[0]!.type === 'admitted' ? (record.events[0] as Admitted).item : undefined)
-const admittedAt = (record: WorkRecord): string => record.events[0]!.at
+const admittedAt = (record: WorkRecord): string => factsOf(record).admittedAt
 /** A Work's status for people: `admitted, not running` when it was admitted and nothing has been done for it yet (its record is only its admission). */
 export const workStatus = (record: WorkRecord): string => (record.state.status === 'running' && record.events.length === 1 ? 'admitted, not running' : record.state.status)
 
@@ -24,9 +22,12 @@ const isActive = (record: WorkRecord) => record.state.status === 'running' || re
 
 /** The Works for an Item of a repository, oldest admitted first. */
 function worksFor(records: WorkRecord[], item: ItemRef): WorkRecord[] {
-  return records.filter((r) => itemOf(r)?.id === item.id && itemOf(r)?.repository === item.repository)
-    .sort((a, b) => (admittedAt(a) < admittedAt(b) ? -1 : admittedAt(a) > admittedAt(b) ? 1 : 0))
+  return oldestFirst(records.filter((r) => factsOf(r).item?.id === item.id && factsOf(r).item?.repository === item.repository))
 }
+
+/** The records, oldest admitted first (a stable sort: equal times keep their order). */
+const oldestFirst = (records: WorkRecord[]): WorkRecord[] =>
+  records.map((record) => ({ record, at: admittedAt(record) })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((x) => x.record)
 
 /** The Works of every Item of a read, grouped once: `(repository, item)` to its Works, oldest admitted first (what `worksFor` finds by a scan of all records). */
 type WorksIndex = (item: ItemRef) => WorkRecord[]
@@ -34,11 +35,11 @@ const indexKey = (item: ItemRef): string => `${item.repository === undefined ? '
 export function worksIndex(records: WorkRecord[]): WorksIndex {
   const by = new Map<string, WorkRecord[]>()
   for (const r of records) {
-    const item = itemOf(r)
+    const item = factsOf(r).item
     if (item) { const key = indexKey(item); by.set(key, [...(by.get(key) ?? []), r]) }
   }
-  for (const list of by.values()) list.sort((a, b) => (admittedAt(a) < admittedAt(b) ? -1 : admittedAt(a) > admittedAt(b) ? 1 : 0))
-  return (item) => by.get(indexKey(item)) ?? []
+  const sorted = new Map([...by].map(([key, list]) => [key, oldestFirst(list)]))
+  return (item) => sorted.get(indexKey(item)) ?? []
 }
 
 /**
@@ -92,11 +93,7 @@ function doing(record: WorkRecord, live: ((workId: string) => LiveAttempt[]) | u
 }
 
 /** Whether a Work's effects merged its change into `dev`: a `git.publish` the merge queue applied (it merges only into a base in `mergeInto`). */
-const mergedEntry = (record: WorkRecord) => Object.entries(record.state.effects).find(([, e]) => e.state === 'applied' && e.detail?.merged === 'true')
-export const wasMerged = (record: WorkRecord): boolean => !!mergedEntry(record)
-
-/** The commit on `dev` a merged Work made, when its merge effect recorded it. */
-export const mergeCommitOf = (record: WorkRecord): string | undefined => mergedEntry(record)?.[1].detail?.mergeCommit
+const wasMerged = (record: WorkRecord): boolean => factsOf(record).merged
 
 /** Whether a Work changed nothing: it did not succeed and a step of it failed on `no change` (a `repo.write` tree equal to its base). */
 const changedNothing = (record: WorkRecord): boolean =>
@@ -106,9 +103,9 @@ const artifactsOf = (record: WorkRecord): string[] => Object.values(record.state
 
 /** The Artifact a Work finally published or had accepted, or undefined when its record does not say. */
 const finalArtifactOf = (record: WorkRecord): string | undefined => {
-  const merged = mergedEntry(record)
-  if (merged) {
-    const intent = record.events.findLast((e) => e.type === 'effect-intended' && e.operationId === merged[0])
+  const { mergeOperation } = factsOf(record)
+  if (mergeOperation) {
+    const intent = record.events.findLast((e) => e.type === 'effect-intended' && e.operationId === mergeOperation)
     if (intent?.type === 'effect-intended' && intent.subject) return intent.subject
   } else {
     const pass = record.events.findLast((e) => e.type === 'verified' && e.verdict === 'pass')
@@ -123,12 +120,12 @@ const finalArtifactOf = (record: WorkRecord): string | undefined => {
 }
 
 /** Whether an Item is done: ticked by hand (done outside System), a Work for it was merged into `dev`, or one ended Satisfied. */
-const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || r.state.result === 'satisfied')
+const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || factsOf(r).satisfied)
 
 /** Whether an Item's last merged Work is known not to be in the running release. */
 const isNotYetReleased = (works: WorkRecord[], released?: (mergeCommit: string) => boolean | undefined): boolean => {
   const merged = works.filter(wasMerged)
-  return merged.length > 0 && released?.(mergeCommitOf(merged.at(-1)!) ?? '') === false
+  return merged.length > 0 && released?.(factsOf(merged.at(-1)!).mergeCommit ?? '') === false
 }
 
 /**
@@ -152,7 +149,7 @@ export function itemBlockedBy(
     const works = worksOf(other)
     // A release holds only what was merged: an Item ticked by hand with no merged Work has no commit to look for, so it
     // is not taken as released (an Item Satisfied with no change has nothing to release).
-    if (!works.some(wasMerged)) return works.some((r) => r.state.result === 'satisfied')
+    if (!works.some(wasMerged)) return works.some((r) => factsOf(r).satisfied)
     return isDone(i, works) && !isNotYetReleased(works, released)
   }
   const item = status.items.find((i) => i.id === id)
@@ -167,7 +164,7 @@ function idleSince(active: WorkRecord[], claim: Claim | undefined, live: ((workI
   if (!active.length) return claim?.at
   if (!live) return undefined
   const idle = active.filter((r) => r.state.status !== 'held' && !stepWait(r) && live(r.id).length === 0)
-  return idle.length === active.length ? idle.map((r) => r.events.at(-1)!.at).sort().at(-1) : undefined
+  return idle.length === active.length ? idle.map((r) => factsOf(r).lastEventAt).sort().at(-1) : undefined
 }
 
 /**
@@ -219,7 +216,7 @@ export function itemStates(
   context: StatusContext = statusContext(status, records),
 ): ItemState[] {
   const listed = new Set(status.items.map((i) => i.id))
-  const named = [...records.flatMap((r) => (itemOf(r)?.repository === repository && isActive(r) ? [itemOf(r)!.id] : [])), ...claims.filter((c) => c.repository === repository).map((c) => c.item)]
+  const named = [...records.flatMap((r) => (factsOf(r).item?.repository === repository && isActive(r) ? [factsOf(r).item!.id] : [])), ...claims.filter((c) => c.repository === repository).map((c) => c.item)]
   const unlisted = [...new Set([...named, ...(filter.item ? [filter.item] : [])])].filter((id) => !listed.has(id))
   const lines: ItemState[] = []
   for (const item of [...status.items.map((i) => ({ ...i, listed: true })), ...unlisted.map((id) => ({ id, title: '', done: false, listed: false }))]) {
@@ -229,7 +226,7 @@ export function itemStates(
     // Done is derived: ticked by hand (done outside System) or a Work for the Item was merged into `dev`.
     const merged = works.filter(wasMerged)
     // Or a Work for it ended Satisfied: a test showed it already holds at the base (ro-15).
-    const satisfied = works.filter((r) => r.state.result === 'satisfied')
+    const satisfied = works.filter((r) => factsOf(r).satisfied)
     const claim = claims.find((c) => c.item === item.id && c.repository === repository)
     const state = isDone(item, works) ? 'done' : active.length || claim ? 'doing' : 'todo'
     if (filter.state && filter.state !== state) continue

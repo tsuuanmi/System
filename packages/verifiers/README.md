@@ -208,7 +208,7 @@ The `.system/checks.yaml` format (schema, keys, parser, criteria names) is `@sys
 Sources: [src/checks.ts](src/checks.ts), [src/citations.ts](src/citations.ts),
 [src/index.ts](src/index.ts); tests: [tests](tests/README.md).
 
-`gates:` (Item gate-1): top-level globs of `.system/checks.yaml` naming paths whose change the merge queue holds for the Operator's Approval ([effects README](../effects/README.md)). The verifier ignores it. This repository's own list is `.system/checks.yaml` and `.github/workflows/**` (Item gate-2).
+`gates:` (Item gate-1): top-level globs of `.system/checks.yaml` naming paths whose change the merge queue holds for the Operator's Approval ([effects README](../effects/README.md)). The verifier ignores it. This repository's own list is `.system/checks.yaml`, `.github/workflows/**` (Item gate-2) and the layer table `scripts/tests/package-layers.test.ts` (ADR-0025).
 
 ## Failure fields
 

@@ -17,9 +17,8 @@ import { layerSkip } from '../../test/support/layer-gate.ts'
 import { processSpawner } from '../../test/support/process.ts'
 import { git } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
-import type { Workspace } from '../src/workspace.ts'
-import { agentWorker, type Account, type Confiner } from '../src/agent.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, sandboxPolicy, type SandboxHost } from '../src/adapters/sandbox.ts'
+import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, sandboxPolicy, type Confiner, type SandboxHost, type Workspace } from '@system/attempt'
+import { agentWorker, type Account } from '../src/agent.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'system-sandbox-'))

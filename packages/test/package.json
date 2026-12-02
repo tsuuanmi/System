@@ -25,16 +25,22 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis-plugin-loader": "1.1.0",
     "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@system/cli": "workspace:*",
     "@system/doctor": "workspace:*",
+    "@system/effects": "workspace:*",
     "@system/host": "workspace:*",
     "@system/host-process": "workspace:*",
     "@system/mcp-server": "workspace:*",
+    "@system/attempt": "workspace:*",
     "@system/runtime-cli": "workspace:*",
+    "@system/runtime-web": "workspace:*",
     "@system/schedule": "workspace:*",
-    "commander": "15.0.0"
+    "@system/verifiers": "workspace:*",
+    "commander": "15.0.0",
+    "yaml": "2.9.1"
   }
 }

@@ -9,7 +9,7 @@
   "include": ["src"],
   "references": [
     { "path": "../artifacts/tsconfig.build.json" },
-    { "path": "../git/tsconfig.build.json" },
+    { "path": "../attempt/tsconfig.build.json" },
     { "path": "../work/tsconfig.build.json" }
   ]
 }

@@ -7,13 +7,14 @@ import { Command } from 'commander'
 import { CLASSIFICATIONS, CONTENT_ID_RE, type Envelope, type ReadResult } from '@system/artifacts/contract'
 import { holdDecision, TERMINAL, type WorkTrace } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
+import { readWorkflowFile } from '@system/work/workflow-files'
 import type { QuotaReport } from '@system/runtime-cli/contract'
 import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host'
+import type { Followed, HostClient } from '@system/host/client'
 import { operations, type Services } from '@system/host/operations'
 import { prepareRelease } from '@system/install'
 import { newProgram } from './program.ts'
 import { collect } from './io.ts'
-import { readWorkflowFile, type Followed, type HostClient } from './remote.ts'
 
 /** cat-1: the bytes `artifact cat` asks for per call; in base64 (4/3 larger) they fit `MAX_FRAME` with room for the reply's other fields. */
 const CAT_PART = MAX_FRAME / 2

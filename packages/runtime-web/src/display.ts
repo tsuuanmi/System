@@ -10,6 +10,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, w
 import { hostname, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { CLOCKS } from '@system/work/contract'
 import { refuseBrowser } from './no-browser.ts'
 
 export const XVFB_MISSING = 'Xvfb is not installed (apt install xvfb): System runs the browser headed on a private display, never headless'
@@ -60,14 +61,12 @@ export interface DisplayClocks {
   startMs?: number
   graceMs?: number
 }
-const DEFAULT_START_MS = 60_000
-const DEFAULT_GRACE_MS = 10_000
 
 const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } }
 
 /** Spawn `argv` through `subprocess`; a shell writes its pid to `pidFile` and `exec`s it, so the pid is the program's. */
 export function startProc(subprocess: SubprocessRuntime, argv: readonly string[], options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean }): Proc {
-  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS
+  const graceMs = options.graceMs ?? CLOCKS.displayGraceMs
   const handle = subprocess.spawn({
     // `inetd`: the program's stdin and stdout are the one socket of the control channel (fd 7), as `inetd` gives them; a pair of pipes is not a socket.
     argv: ['/bin/sh', '-c', `echo "$$" > "$1.tmp" && mv "$1.tmp" "$1" && shift && exec "$@"${options.inetd ? ' <&7 >&7 7>&-' : ''}`, 'sh', options.pidFile, ...argv],
@@ -151,7 +150,7 @@ export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayCl
       writeFileSync(auth, xauthority(String(number), cookie), { mode: 0o600 })
       const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { cwd: dir, pidFile: join(dir, `xvfb-${number}.pid`), ...(clocks.graceMs === undefined ? {} : { graceMs: clocks.graceMs }) })
       const ours = () => { const pid = child.pid(); return pid !== undefined && owns(number, pid) }
-      for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? DEFAULT_START_MS); waited += 25) await sleep(25)
+      for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? CLOCKS.displayStartMs); waited += 25) await sleep(25)
       if (child.running() && ours()) {
         return {
           display: `:${number}`, pid: child.pid()!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },

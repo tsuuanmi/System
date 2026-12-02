@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { releaseEntry } from '../../install/bin/service.mjs'
+import { releaseEntry } from '@system/install/service'
 
 /** Newline-delimited JSON messages: the line, and its parsed form when it is a JSON object. */
 const parse = (line) => { try { const value = JSON.parse(line); return value && typeof value === 'object' ? value : undefined } catch { return undefined } }

@@ -68,8 +68,8 @@ after(async () => {
 
 test('split-8: the Pass code is @system/schedule\'s, not the thin client\'s', () => {
   const lib = (name: string, file: string) => existsSync(join(import.meta.dirname, '..', '..', name, 'lib', file))
-  assert.ok(lib('schedule', 'items.js') && lib('schedule', 'schedule.js'))
-  assert.ok(!lib('cli', 'items.js') && !lib('cli', 'schedule.js'))
+  assert.ok(lib('schedule', 'pass.js') && lib('schedule', 'carry.js') && lib('schedule', 'schedule.js'))
+  assert.ok(!lib('cli', 'pass.js') && !lib('cli', 'carry.js') && !lib('cli', 'schedule.js'))
 })
 
 test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker and sends one line', () => {

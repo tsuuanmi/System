@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildProgram, type Run } from '../src/cli.ts'
-import type { HostClient } from '../src/remote.ts'
+import type { HostClient } from '@system/host/client'
 import { fakeHost } from './fake-host.ts'
 
 const record = (id: string, status: string, extra: object = {}) => ({ id, events: [], state: { status, ...extra } }) as any

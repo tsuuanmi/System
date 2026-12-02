@@ -5,18 +5,13 @@
  */
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import type { QuotaReading } from './headroom.ts'
+import { CLOCKS } from './clocks.ts'
 import type { Capabilities, Route, WorkerPort } from './registry.ts'
 
-/** How long an Account is out when its failure says nothing of its reset (the 5-hour window). */
-const DEFAULT_LIMIT_MS = 5 * 3_600_000
 
 export interface Clock { now(): number; setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
 /** Its timers never keep the process alive by themselves. */
 const systemClock: Clock = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms).unref(), clearTimer: (t) => clearTimeout(t as NodeJS.Timeout) }
-/** A step over the quota Ceiling is routed again at its reset, or at least this often. */
-export const QUOTA_RETRY_MS = 5 * 60_000
-/** A step held back by CPU pressure is looked at again this often. */
-const CPU_RETRY_MS = 30_000
 const DAY_MS = 86_400_000
 
 interface QuotaWait { workId: string; stepId: string; worker: string; since: number; until?: string; /** Set when the wait is CPU pressure (percent), not quota. */ cpu?: number }
@@ -49,7 +44,7 @@ export class AccountAdmission {
       const was = this.waits.get(step.key)
       if (!was || was.cpu === undefined) {
         this.clock.clearTimer(was?.timer)
-        const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, this.options.retryMs ?? CPU_RETRY_MS)
+        const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, this.options.retryMs ?? CLOCKS.cpuRetryMs)
         this.waits.set(step.key, { ...step, worker: capabilities.rankable(needs, only, free)[0]?.ref ?? '', since: was?.since ?? now, cpu: percent, timer })
       } else was.cpu = percent
       return { candidates: [], cpuWait: { percent } }
@@ -62,7 +57,7 @@ export class AccountAdmission {
     const was = this.waits.get(step.key)
     if (route.quotaWait && (!was || was.cpu !== undefined || was.until !== until)) {
       this.clock.clearTimer(was?.timer)
-      const delay = Math.min(this.options.retryMs ?? QUOTA_RETRY_MS, until ? Math.max(0, Date.parse(until) - now) : Infinity)
+      const delay = Math.min(this.options.retryMs ?? CLOCKS.quotaRetryMs, until ? Math.max(0, Date.parse(until) - now) : Infinity)
       const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, delay)
       this.waits.set(step.key, { ...step, worker: capabilities.rankable(needs, only, free)[0]!.ref, since: was?.since ?? now, ...(until ? { until } : {}), timer })
     }
@@ -85,7 +80,7 @@ export class AccountAdmission {
   }
 
   /** The Account limited an attempt: passed over until `until` (ms), else the default 5 hours. */
-  limit(ref: string, until: number = this.clock.now() + DEFAULT_LIMIT_MS): void { this.limited.set(ref, until) }
+  limit(ref: string, until: number = this.clock.now() + CLOCKS.accountLimitMs): void { this.limited.set(ref, until) }
 
   /** A Worker attempt was dispatched on the Account; before the first read the seed finds it in the record. */
   count(ref: string): void {

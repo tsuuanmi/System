@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { prepareRelease, type ReleaseHost } from '../src/release.ts'
 import { git } from '../../test/support/repo.ts'
+import { mergedWork } from '../../test/support/records.ts'
 
 /** A Host that answers each method from its handler; an unlisted one is a test bug. */
 const fakeHost = (handlers: Record<string, (params: any) => unknown>): ReleaseHost => ({
@@ -39,13 +40,8 @@ function fixture() {
   return { root, repo, one, two, three, current }
 }
 
-const withEffects = (id: string, item: string | undefined, mergeCommit: string, account: string) => ({
-  id, events: [
-    { type: 'admitted', seq: 0, at: '2026-11-28T00:00:00Z', ...(item ? { item: { id: item, repository: 'x' } } : {}) },
-    { type: 'dispatched', seq: 1, at: '2026-11-28T00:00:01Z', stepId: 's', executor: 'worker', selected: account },
-  ],
-  state: { status: 'succeeded', effects: { op: { state: 'applied', detail: { merged: 'true', mergeCommit } } } },
-}) as any
+const withEffects = (id: string, item: string | undefined, mergeCommit: string, account: string) =>
+  mergedWork(id, { account, mergeCommit, ...(item ? { item: { id: item, repository: 'x' } } : {}) }) as any
 
 test('rel-1: release prepare pushes release/<7 hex> at the commit and reports the merged Works, Items, defects, waivers and non-delegated paths', async () => {
   const f = fixture()

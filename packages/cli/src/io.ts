@@ -1,22 +1,9 @@
 /**
  * The terminal side of the CLI, shared by the Host-side app row and the thin
- * client: who is calling, secrets and confirmations from a person, and how an
- * error reaches the operator.
+ * client: secrets and confirmations from a person. Who is calling and how an
+ * error reads are in `@system/host/client`.
  */
-import { userInfo } from 'node:os'
-import type { Caller } from '@system/work'
-import { NotAnswering, NotRunning } from '@system/host'
-
-/** The operator a CLI call acts for (ADR-0004 decision 1). */
-export function operatorId(): string {
-  return process.env.SYSTEM_OPERATOR_ID || userInfo().username
-}
-
-/** Who made this CLI call (ADR-0011): a human only at a terminal; SYSTEM_CALLER=agent may lower that, nothing raises it. */
-export function caller(): Caller {
-  const type = process.env.SYSTEM_CALLER === 'agent' || !process.stdin.isTTY ? 'agent' : 'human'
-  return { type, operatorId: operatorId() }
-}
+import { operatorId } from '@system/host/client'
 
 /** Read a secret: hidden on a terminal, or the whole of piped stdin less its final newline. */
 export async function readSecret(prompt: string): Promise<string> {
@@ -78,19 +65,6 @@ export async function confirmHuman(prompt: string, expected: string): Promise<st
     lines.close()
   }
   return operatorId()
-}
-
-/** What an operator reads when a command fails: one line, and the stack only with SYSTEM_DEBUG=1. */
-export function errorLine(error: unknown): string {
-  const failure = error instanceof Error ? error : new Error(String(error))
-  return process.env.SYSTEM_DEBUG === '1' && failure.stack ? `system: ${failure.stack}\n` : `system: ${failure.message}\n`
-}
-
-/** The operator-facing error for what the transport reports, or the error itself. */
-export function explain(error: unknown, home: string): unknown {
-  if (error instanceof NotRunning) return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
-  if (error instanceof NotAnswering) return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, { cause: error })
-  return error
 }
 
 /** A repeatable option's values, in order (a commander option's collector). */

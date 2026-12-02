@@ -9,6 +9,7 @@
     ".": "./lib/index.js",
     "./service": "./bin/service.mjs",
     "./update": "./bin/update.mjs",
+    "./records": "./bin/records.mjs",
     "./package.json": "./package.json"
   },
   "files": [

@@ -7,7 +7,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Host } from '@system/work'
-import { WorkError } from '@system/work/contract'
+import { CLOCKS, WorkError } from '@system/work/contract'
 import { VERSION, codeRoot, codeVersionAt, serve } from './index.ts'
 import { operations, type Services } from './operations.ts'
 
@@ -24,7 +24,7 @@ const upgradePath = (home: string): string => join(home, 'system', 'upgrade.json
 export const UPGRADE_EXIT = 75
 
 /** How often the Host looks at its code on disk, in milliseconds. */
-const UPGRADE_POLL = 10_000
+const UPGRADE_POLL = CLOCKS.upgradePollMs
 
 interface ServeHostOptions {
   host: Host
@@ -137,7 +137,7 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
 }
 
 /** How long a stopped Host's process may stay alive before it is made to exit. */
-const EXIT_GRACE = 10_000
+const EXIT_GRACE = CLOCKS.exitGraceMs
 
 /**
  * After the Host has stopped, its process should end once its event loop is

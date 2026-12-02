@@ -3,10 +3,11 @@
  * Worker attempt last reported, in memory only, never an event. An attempt
  * quiet for `stallMinutes` is stalled once, until it reports again.
  */
+import { CLOCKS } from './clocks.ts'
 import type { Progress } from './registry.ts'
 
 /** How long an attempt may be quiet before it is reported stalled, by default. */
-export const DEFAULT_STALL_MINUTES = 10
+export const DEFAULT_STALL_MINUTES = CLOCKS.attemptQuietReportMs / 60_000
 
 /** A running attempt as `work.show` reports it. */
 export interface LiveAttempt {

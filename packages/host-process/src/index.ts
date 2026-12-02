@@ -10,7 +10,7 @@ import Schema from '@deepseek-ai/schemastery'
 import type { Classification } from '@system/artifacts/contract'
 import { isAncestor, readAtSync, resolve } from '@system/git'
 import type { GitTreeContent, Task } from '@system/work'
-import { GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
+import { CLOCKS, GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { codeRoot } from '@system/host'
 import type { Services } from '@system/host/operations'
@@ -110,7 +110,7 @@ export async function releaseHolds(repository: string, commit: string): Promise<
 }
 
 /** How often the Host looks for the update hold (Item inst-2), in milliseconds. */
-const HOLD_POLL = 2000
+const HOLD_POLL = CLOCKS.holdPollMs
 
 /** Be the Host of this home (`HostProcessService.run`). */
 async function runHost(ctx: Context, mounted: Mounted): Promise<number> {

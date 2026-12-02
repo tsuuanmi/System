@@ -6,7 +6,7 @@
  */
 import { join } from 'node:path'
 import { dshHomeFromEnv } from '@system/work/contract'
-import { attemptPolicy, type Confiner, type Workspace } from '@system/runtime-cli/contract'
+import { attemptPolicy, type Confiner, type Workspace } from '@system/attempt'
 
 /** The Sandbox as a verifier gets it: undefined when `ctx.sandbox` is not mounted. */
 export type SandboxGetter = () => Confiner | undefined

@@ -12,10 +12,10 @@
  */
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Spawner } from '@system/runtime-cli/contract'
+import type { Spawner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
-import { CHECKS_FILE, TASK_KIND, installDir, type VerifierPort } from '@system/work/contract'
+import { CHECKS_FILE, CLOCKS, TASK_KIND, installDir, type VerifierPort } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, pinChecks, type Checks } from './checks.ts'
 import { outputTail } from './check-run.ts'
 import { checkout } from './checkout.ts'
@@ -66,11 +66,11 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       try {
         for (const check of checks) {
           const started = now()
-          const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
+          const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + CLOCKS.checkBackstopMs)
           // Unconfined (ADR-0023, Item sbx-7): the checks read the install's `current` link and the releases and ask the Host on its socket.
           const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':') }
-          const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
-          const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: 5000, env })
+          const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
+          const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: CLOCKS.checkGraceMs, env })
           const outcome = await spawned.done
           const timedOut = backstop.aborted || outcome.exitCode === 124
           const run = {

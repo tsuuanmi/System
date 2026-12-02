@@ -11,7 +11,8 @@ import { z } from 'zod'
 import { WorkError } from './errors.ts'
 import { noLane, type Lane } from './lane.ts'
 import { acceptMove, decisionOf, dependentsOf, nextMove, rerunOf, resolveRef, retryMove, settled, verdictOf, type Finish } from './next-move.ts'
-import { AccountAdmission, QUOTA_RETRY_MS } from './admission.ts'
+import { AccountAdmission } from './admission.ts'
+import { CLOCKS } from './clocks.ts'
 import { cpuWaitReason, type PressureReader } from './pressure.ts'
 import type { FailureFields } from './failure.ts'
 import { isAccountRetryableOutside, outsideCause } from './outside.ts'
@@ -55,9 +56,6 @@ export interface SpecStore {
   /** Store a copy of Task `id` with `note` added to its context as a text Artifact; returns the copy's ID. */
   withNote(id: string, note: string, caller: Caller): Promise<string>
 }
-
-/** How often a running attempt checks for a cancel request. */
-const CANCEL_POLL_MS = 250
 
 export const SPEC_KIND = 'workflow-spec'
 export const SPEC_SCHEMA_VERSION = 1
@@ -194,7 +192,7 @@ export class WorkController {
   /** The running Worker attempts' progress, in memory only. */
   private readonly running: LiveAttempts
 
-  constructor(table: WorkTable, specs: SpecStore, capabilities: Capabilities, lane: Lane = noLane, slots: Slots = new Slots(capabilities), stallMinutes = DEFAULT_STALL_MINUTES, quotaRetryMs = QUOTA_RETRY_MS, pressure: { read?: PressureReader; max?: number } = {}) {
+  constructor(table: WorkTable, specs: SpecStore, capabilities: Capabilities, lane: Lane = noLane, slots: Slots = new Slots(capabilities), stallMinutes = DEFAULT_STALL_MINUTES, quotaRetryMs = CLOCKS.quotaRetryMs, pressure: { read?: PressureReader; max?: number } = {}) {
     this.accounts = new AccountAdmission({
       retryMs: quotaRetryMs,
       ...(pressure.read ? { pressure: pressure.read } : {}),
@@ -832,7 +830,7 @@ export class WorkController {
   private async executeWorker(attempt: WorkerAttempt): Promise<WorkerExecution> {
     const { workId, attemptId, step: s, inputs, reopenReason } = attempt
     const abort = new AbortController()
-    const poll = setInterval(() => { if (this.cancels.get(workId)) abort.abort() }, CANCEL_POLL_MS)
+    const poll = setInterval(() => { if (this.cancels.get(workId)) abort.abort() }, CLOCKS.cancelPollMs)
     // A poll never keeps the process alive by itself.
     poll.unref()
     const progress = this.running.start({ workId, stepId: s.id, attemptId, worker: attempt.worker.ref })

@@ -23,7 +23,7 @@
     "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",
-    "@system/git": "workspace:*",
+    "@system/attempt": "workspace:*",
     "@system/work": "workspace:*",
     "ajv": "8.20.0"
   },

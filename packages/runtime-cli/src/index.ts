@@ -10,17 +10,15 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier } from '@system/work'
-import { TIERS, systemPath, z, tierCapability, type Capabilities } from '@system/work/contract'
-import { agentWorker, type Account, type AttemptBudget, type Confiner } from './agent.ts'
+import { CLOCKS, TIERS, systemPath, z, tierCapability, type Capabilities } from '@system/work/contract'
+import { subprocessSpawner, lazyVersion, type Confiner } from '@system/attempt'
+import { agentWorker, type Account, type AttemptBudget } from './agent.ts'
 import { adapterFor } from './adapters/index.ts'
 import type { QuotaCache, QuotaReport } from './quota.ts'
 import { RUNTIME_ABILITIES, type Runtime } from './runtimes.ts'
 import { REGISTERING, SIGNED_OUT_REASON, type AccountRuntime, type AccountStatus } from './service.ts'
-import { lazyVersion, subprocessSpawner } from './spawner.ts'
 
 /** What a Runtime can do, declared in code; none for a runtime that is refused. */
-/** An attempt whose output has not grown for this long is stalled and stopped; wide, since a model turn can be slow. The row's `attemptStallMinutes` overrides it. */
-const DEFAULT_ATTEMPT_STALL_MINUTES = 60
 const abilitiesOf = (runtime: string): readonly string[] => (RUNTIME_ABILITIES as Record<string, readonly string[]>)[runtime] ?? []
 
 export const name = 'system-runtime-cli'
@@ -178,7 +176,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const offered = [...new Set([...abilitiesOf(account.runtime), ...account.capabilities, ...tiers.map(tierCapability)])]
       status.capabilities = offered
       const attemptTimeoutMinutes = account.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
-      const attemptStallMinutes = account.attemptStallMinutes ?? config.attemptStallMinutes ?? DEFAULT_ATTEMPT_STALL_MINUTES
+      const attemptStallMinutes = account.attemptStallMinutes ?? config.attemptStallMinutes ?? CLOCKS.attemptOutputStallMs / 60_000
       let askVersion: () => Promise<string>
       // A runtime with no adapter is refused here (the web Runtime's Accounts are the runtime-web row's; the profile check refuses one under this row).
       const adapter = adapterFor(account.runtime)

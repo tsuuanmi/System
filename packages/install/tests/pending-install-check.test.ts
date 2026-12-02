@@ -45,3 +45,14 @@ test('ADR-0024 release B: a pending release without a bin entry is not run, and 
   assert.equal(completePendingInstallCheck(join(install, 'current'), (line) => lines.push(line), start), false)
   assert.ok(lines.some((line) => line.includes(`releases/${SHA}`) && line.includes('declares no `bin`')), lines.join('\n'))
 })
+
+test('an unreadable Install record is logged, not taken for an absent one, and starts nothing', () => {
+  const install = join(dir, 'unreadable')
+  mkdirSync(join(install, 'releases', SHA), { recursive: true })
+  symlinkSync(`releases/${SHA}`, join(install, 'current'))
+  writeFileSync(join(install, 'pending-install-check.json'), '{not json')
+  const log: string[] = []
+  const start = (() => { throw new Error('must not start') }) as unknown as typeof spawn
+  assert.equal(completePendingInstallCheck(join(install, 'current'), (line) => { log.push(line) }, start), false)
+  assert.ok(log.some((line) => line.includes('pending-install-check.json')), 'says which record')
+})

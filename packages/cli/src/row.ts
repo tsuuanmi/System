@@ -7,12 +7,12 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
-import { dshHome, describeCpuPressure } from '@system/work/contract'
+import { CLOCKS, dshHome, describeCpuPressure } from '@system/work/contract'
 import type { Run } from './cli.ts'
 import { buildHostProgram, type HostProcess } from './host-program.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
 import type { HostProcessService } from '@system/host-process/contract'
-import { caller, errorLine, explain } from './io.ts'
+import { caller, errorLine, explain } from '@system/host/client'
 import { NotAnswering, VERSION, connect } from '@system/host'
 import { operatorSocketPath, socketPath } from '@system/host/process'
 
@@ -34,7 +34,7 @@ function dshVersion(): string {
  * How long a probe waits without any sign of life from the Host before it reads it as busy (the client pings while a call is pending, so a Host
  * that is only slow keeps answering). A busy Host is "unknown", never "no Host": only a refused or missing socket says the Host is not running.
  */
-const PROBE_QUIET_MS = 3000
+const PROBE_QUIET_MS = CLOCKS.probeQuietMs
 
 /** Whether the operator socket (ADR-0016) answers a hello: the one the operator commands need; `unknown` when it connected but did not answer in time. */
 async function operatorAnswers(home: string): Promise<'yes' | 'no' | 'unknown'> {

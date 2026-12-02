@@ -7,7 +7,7 @@
 import type { LaterPass } from './later-pass.ts'
 import { failuresOf, type Failure } from './failures.ts'
 import type { WorkRecord } from './record.ts'
-import { cacheReadShare } from './usage.ts'
+import { factsOf } from './facts.ts'
 
 export type { Failure } from './failures.ts'
 
@@ -66,8 +66,6 @@ interface WorkSummary {
 /** `later` (cls-5): the cross-Work view, from the Host's records: a failed check whose change passed it later, in this Work or another, is `flaky`, and a "no change" after a reopen whose previous change passed later is `process`; without it only this Work is read. */
 export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
   const touches: string[] = []
-  const usage: WorkSummary['usage'] = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, freshInputTokens: 0, outputTokens: 0, cacheReadShare: 'unknown', observedAttempts: 0, unsplitAttempts: 0, unknownAttempts: 0 }
-  let splitInputTokens = 0
   let attempts = 0
   let waitedForSlotMs = 0
   let rateLimitedAttempts = 0
@@ -79,31 +77,12 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
       waitedForSlotMs += event.waitedMs ?? 0
     }
     if (event.type === 'observed' && (event.rateLimited || event.limited)) rateLimitedAttempts += 1
-    if (event.type === 'observed') {
-      if (event.usage.state === 'observed') {
-        usage.inputTokens += event.usage.inputTokens
-        usage.outputTokens += event.usage.outputTokens
-        usage.observedAttempts += 1
-        if (event.usage.costUsd !== undefined) usage.costUsdEstimate = (usage.costUsdEstimate ?? 0) + event.usage.costUsd
-        const { cacheReadTokens, cacheWriteTokens = 0 } = event.usage
-        if (cacheReadTokens === undefined) {
-          usage.unsplitAttempts += 1
-        } else {
-          usage.cacheReadTokens += cacheReadTokens
-          usage.cacheWriteTokens += cacheWriteTokens
-          usage.freshInputTokens += event.usage.inputTokens - cacheReadTokens - cacheWriteTokens
-          splitInputTokens += event.usage.inputTokens
-        }
-      } else {
-        usage.unknownAttempts += 1
-      }
-    }
     if (event.type === 'terminal' && event.outcome === 'cancelled' && event.caller?.type === 'human') touches.push('cancel')
     if (event.type === 'reopened' && event.caller?.type === 'human') touches.push(`retry ${event.stepId}`)
     if (event.type === 'decided') touches.push(`${event.decision} ${event.stepId}`)
   }
-  usage.cacheReadShare = cacheReadShare(usage.cacheReadTokens, splitInputTokens)
-  const first = Date.parse(record.events[0]!.at)
-  const last = Date.parse(record.events.at(-1)!.at)
-  return { id: record.id, status: record.state.status, durationMs: last - first, attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
+  const facts = factsOf(record)
+  const { costUsd, costKnown: _known, splitInputTokens: _split, ...totals } = facts.usage
+  const usage: WorkSummary['usage'] = { ...totals, ...(costUsd !== undefined ? { costUsdEstimate: costUsd } : {}) }
+  return { id: record.id, status: record.state.status, durationMs: Date.parse(facts.lastEventAt) - Date.parse(facts.admittedAt), attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
 }

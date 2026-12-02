@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { memoryWorkTable } from '../../test/support/memory.ts'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
 import { TERMINAL, type WorkRecord } from '../src/record.ts'
@@ -11,7 +11,7 @@ import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
 const caller = { type: 'human', operatorId: 'prefer-test' } as const
 const digest = (value: string) => `sha256:${createHash('sha256').update(value).digest('hex')}`
-const reading = (percentUsed: number): QuotaReport => ({ observedAt: '2026-11-12T00:00:00Z', windows: { five_hour: { percentUsed } } })
+const reading = (percentUsed: number): QuotaReport => ({ windows: { five_hour: { percentUsed } } })
 const webCaps = ['research', 'research.web']
 type Account = Pick<WorkerPort, 'ref' | 'capabilities' | 'quota'> & { run?: () => Promise<WorkerResult> }
 const accounts = (): Account[] => [

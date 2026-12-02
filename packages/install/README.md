@@ -9,6 +9,14 @@ Install and update, a library plus scripts with no Cordis entry
   `@system/install/update`. They decide what needs no DSH: the unit text, the Node choice, `releaseEntry` (the `bin` field of the release's
   `packages/cli/package.json`; a release without one is refused, naming it), `installEntry`, the text of the launcher `<install>/bin/system`
   (it runs the same entry as `node <entry>`), `releaseWorkflow`, and `system update` ([install and update](../../docs/operations/install-and-update.md)).
+- [bin/records.mjs](bin/records.mjs), typed by [records.d.mts](bin/records.d.mts) (export `@system/install/records`): the two
+  records `system update` leaves in the install directory, the hold `upgrade-hold.json` and the Install record
+  `pending-install-check.json`: names, shape (an unreadable record is reported, not taken for absent), read, write, remove and whether
+  the writer lives. `update.mjs` and the two Host readers below use it.
+- `initInstall`, `runUpdate`, `finishPendingCheck` ([src/init.ts](src/init.ts), [src/update-command.ts](src/update-command.ts)): the bodies of `system init`,
+  `system update` and `system update --finish-pending`, which `bin.ts` of `@system/cli` calls after it parsed the arguments and found the code root
+  (`InstallContext`: repo, install, entry, home). `initInstall` takes `readSchedule` of `@system/schedule` as a dependency, because this package is below it.
+  The Host of another release is probed by the path of that release's own `lib` on purpose (it reads the other release's code).
 - `prepareRelease` ([src/release.ts](src/release.ts)): `system release prepare`, the branch and the report
   ([releases](../../docs/operations/releases.md)).
 - `completePendingInstallCheck` ([src/pending-install-check.ts](src/pending-install-check.ts)): what a Host

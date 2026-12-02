@@ -5,8 +5,7 @@ markers in the task's instructions (`FAKE:edit`, `FAKE:sleep`, `FAKE:holdstdout`
 what it does; it records the model flag it was given and, for `--output-format stream-json`, prints events as lines (`FAKE:followup`: two results); `FAKE:grandchild`/`FAKE:escaped` start descendants for the time-limit kill tests. [agent.test.ts](agent.test.ts) runs the adapter with it against
 a real git repository, including a Codex takeover of cancelled Claude work.
 
-[lifecycle.test.ts](lifecycle.test.ts) specifies the attempt lifecycle both Runtimes share (`src/lifecycle.ts`) with a stand-in turn:
-the time limit and its reason, cancel with partial outputs, a missing declared output, the bounded log.
+The attempt lifecycle both Runtimes share is specified in [@system/attempt](../../attempt/tests/README.md).
 
 [index.test.ts](index.test.ts) tests the row's Accounts as the Worker registry lists them (identity, label, models, slots), and that a `web` Account under it is refused.
 The web Runtime's own tests are in [runtime-web](../../runtime-web/tests/README.md).

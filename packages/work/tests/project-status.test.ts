@@ -1,20 +1,15 @@
 /** ProjectStatus: one STATUS.md reader; cyclic once per read, release holds only for `released:` dependencies of this repository. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkEvent, WorkRecord } from '../src/record.ts'
+import type { WorkRecord } from '../src/record.ts'
+import { mergedWork } from '../../test/support/records.ts'
 import { projectStatus } from '../src/project-status.ts'
 import { parseStatus, cyclic } from '../src/status-parse.ts'
 
 const REPO = '/repo/a'
 const OTHER = '/repo/b'
-const merged = (workId: string, item: string, repository: string, mergeCommit: string): WorkRecord => ({
-  id: workId,
-  events: [
-    { type: 'admitted', seq: 0, at: '2026-11-30T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:' + 'a'.repeat(64), item: { id: item, repository }, criteria: {}, verifiers: {}, source: { kind: 'direct-task' } } as WorkEvent,
-    { type: 'terminal', seq: 1, at: '2026-11-30T00:01:00.000Z', outcome: 'succeeded', reason: 'ok', results: {} } as WorkEvent,
-  ],
-  state: { status: 'succeeded', specId: 'sha256:' + 'a'.repeat(64), criteria: {}, steps: {}, results: {}, effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } } },
-}) as WorkRecord
+const merged = (workId: string, item: string, repository: string, mergeCommit: string): WorkRecord =>
+  mergedWork(workId, { item: { id: item, repository }, at: '2026-11-30T00:00:00.000Z', mergeCommit })
 const status = (text: string) => async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(text) })
 
 test('a read with many blocked Items computes cyclic once', async () => {

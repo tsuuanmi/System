@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Command } from 'commander'
 import { addWorktree, git, readAt, removeWorktree, resolve, toplevel } from '@system/git'
-import { branchRef, CHECKS_FILE, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
+import { branchRef, CHECKS_FILE, CLOCKS, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
 
 interface BootstrapResult {
   name: string
@@ -19,14 +19,13 @@ interface BootstrapResult {
 }
 
 const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?|[^@/\s:]+@)github\.com[:/]/i
-const DOCS_MS = 120_000
 /** A glob that reaches only documentation: `*.md` (any depth) and `docs/**`. */
 const DOCS_ONLY = /^(?:docs\/.*|(?:\*\*\/)?[^/]*\.md)$/
 
 const message = (error: unknown): string => (error as Error).message
 
 /** Run every check on the repository that contains `path`, in the order of the items. */
-export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
+export async function bootstrapCheck(path: string, options: { docsBackstopMs?: number } = {}): Promise<BootstrapResult[]> {
   const top = await toplevel(path)
   const results: BootstrapResult[] = []
   const item = async (name: string, check: () => Promise<string | undefined>): Promise<string | undefined> => {
@@ -81,12 +80,12 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
   for (const file of ref ? ['scripts/docs.py', 'tools/docs.py'] : []) {
     if ((await readAt(top, ref!, file)) !== undefined) { script = file; break }
   }
-  await item('docs', async () => (script ? docsCheck(top, ref!, script) : undefined))
+  await item('docs', async () => (script ? docsCheck(top, ref!, script, options.docsBackstopMs ?? CLOCKS.docsCheckBackstopMs) : undefined))
   return results
 }
 
 /** `python3 <script> check` (the repository's `docs.py`) in a temporary worktree of `ref`; the problem is the end of its output. */
-async function docsCheck(top: string, ref: string, script: string): Promise<string | undefined> {
+async function docsCheck(top: string, ref: string, script: string, backstopMs: number): Promise<string | undefined> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-bootstrap-'))
   const worktree = join(scratch, 'tree')
   try {
@@ -94,14 +93,14 @@ async function docsCheck(top: string, ref: string, script: string): Promise<stri
     if (!commit) throw new Error(`${ref} names no commit`)
     await addWorktree(top, worktree, commit)
     await promisify(execFile)('python3', [script, 'check'], {
-      cwd: worktree, timeout: DOCS_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
+      cwd: worktree, timeout: backstopMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/' },
     })
     return undefined
   } catch (error) {
     const e = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string; killed?: boolean }
     if (e.code === 'ENOENT') return 'python3 is not installed'
-    if (e.killed) return `python3 ${script} check took longer than ${DOCS_MS / 1000} s`
+    if (e.killed) return `python3 ${script} check took longer than ${backstopMs / 1000} s`
     const tail = `${e.stdout ?? ''}${e.stderr ?? ''}`.trim().split('\n').slice(-8).join(' | ')
     return `python3 ${script} check failed${tail ? `: ${tail}` : `: ${e.message}`}`
   } finally {

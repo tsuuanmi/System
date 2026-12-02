@@ -10,7 +10,6 @@ import { realSubprocess, nodeSubprocess } from '../../test/support/process.ts'
 import { observed, viewOf } from '../../test/support/accounts-view.ts'
 import type { WorkerPort } from '../../work/src/registry.ts'
 import { memoryArtifacts } from '../../test/support/memory.ts'
-import { webDefaults, webWorker } from '../../runtime-web/src/chatgpt.ts'
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
@@ -181,10 +180,8 @@ for (const value of [1, 80, 100]) {
     assert.equal(Reflect.get(ports[0]!, 'quotaCeilingPercent'), value)
   })
 }
-test('web port has no quota; CLI default ceiling is unset', async (t) => {
+test('the CLI default ceiling is unset', async (t) => {
   const dir = tempDir('quota-ceiling-default-')
-  const web = webWorker({ ref: 'web/chatgpt/test', capabilities: ['research'], command: 'fake-chrome', version: async () => 'fake', web: webDefaults(join(dir, 'profile')), subprocess: realSubprocess() }, memoryArtifacts().artifacts, join(dir, 'attempts'))
-  assert.equal(Reflect.get(web, 'quota'), undefined, 'web Accounts have no quota reader')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const c = claude(dir)
   const ports: WorkerPort[] = []

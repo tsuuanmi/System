@@ -188,10 +188,9 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
 })
 
 // nm-1: abilities come from the Runtime's adapter in code, not from the profile.
-test('each Runtime declares its abilities: Claude Code repo.read, repo.write, web.search; Codex repo.read, repo.write; web web.search, web.browse', () => {
+test('each Runtime declares its abilities: Claude Code repo.read, repo.write, web.search; Codex repo.read, repo.write', () => {
   assert.deepEqual(RUNTIME_ABILITIES['claude-code'], ['repo.read', 'repo.write', 'web.search'])
   assert.deepEqual(RUNTIME_ABILITIES.codex, ['repo.read', 'repo.write'])
-  assert.deepEqual(RUNTIME_ABILITIES.web, ['web.search', 'web.browse'])
 })
 
 test('a CLI Account registers with its Runtime abilities and what its profile grants; status lists the one set dispatch matches', async () => {

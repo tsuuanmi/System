@@ -12,7 +12,6 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./io": "./lib/io.js",
-    "./remote": "./lib/remote.js",
     "./package.json": "./package.json",
     "./row": "./lib/row.js"
   },
@@ -32,7 +31,9 @@
     "@system/host": "workspace:*",
     "@system/host-process": "workspace:*",
     "@system/install": "workspace:*",
+    "@system/mcp-server": "workspace:*",
     "@system/runtime-cli": "workspace:*",
+    "@system/schedule": "workspace:*",
     "@system/work": "workspace:*",
     "commander": "15.0.0"
   },

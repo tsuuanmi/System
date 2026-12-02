@@ -5,6 +5,7 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
+import { CLOCKS } from './clocks.ts'
 import { WorkError } from './errors.ts'
 import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
@@ -12,7 +13,8 @@ import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
 import { releaseMap } from './release-map.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, whoHas, type ItemRef } from './status.ts'
+import { factsOf, type ItemRef } from './facts.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -46,12 +48,11 @@ async function refAge(repository: string, ref: string): Promise<string | undefin
   } catch { return undefined }
 }
 
-/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than this. */
-const STATUS_FETCH_MAX_AGE_MS = 3 * 60_000
+/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than `CLOCKS.statusFetchMaxAgeMs`. */
 const lastFetch = new Map<string, number>()
 
 interface ReadStatusOptions {
-  /** Fetch again when the last fetch is older than this (default `STATUS_FETCH_MAX_AGE_MS`); 0 always fetches. */
+  /** Fetch again when the last fetch is older than this (default `CLOCKS.statusFetchMaxAgeMs`); 0 always fetches. */
   fetchAfterMs?: number
 }
 
@@ -66,7 +67,7 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
   const top = await toplevel(path)
   const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
-  const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
+  const maxAge = options.fetchAfterMs ?? CLOCKS.statusFetchMaxAgeMs
   let fetched = was !== undefined && Date.now() - was < maxAge ? `fetched ${Math.round((Date.now() - was) / 1000)} s ago` : undefined
   let failed: string | undefined
   if (!fetched) {
@@ -167,7 +168,7 @@ export class ItemGate {
     return (named) => {
       if (!force) {
         const busy = this.busy(named)
-        if (busy) throw new WorkError(`Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`)
+        if (busy) throw new WorkError(`Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`)
         if (named.repository) this.refuse(named.id, reading, 'to run it on purpose, give force (--force)')
       }
       return {
@@ -205,7 +206,7 @@ export class ItemGate {
     if (who !== undefined && !SCHEDULED_WHO.test(who)) throw new WorkError(`who must be scheduled/<name>, not ${who}`)
     const holder = who ?? caller.operatorId
     const busy = this.busy({ id: item, repository })
-    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'})`)
+    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'})`)
     const held = this.claimed.get(claimKey(repository, item))
     if (held && held.who !== holder && !force) throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
     const claim: Claim = { repository, item, who: holder, at: new Date().toISOString() }

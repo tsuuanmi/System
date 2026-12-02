@@ -52,3 +52,16 @@ test('inst-2: a hold whose update is gone, or one for the commit this Host alrea
   upgradeHoldFollower(join(gone, 'releases', OLD), { hold: (on) => { held.push(on) }, log: () => {}, alive: () => true, now: Date.now })()
   assert.equal(held.length, 0)
 })
+
+test('an unreadable hold is logged once, not taken for an absent one, and holds nothing', () => {
+  const base = install('broken')
+  const held: boolean[] = []
+  const log: string[] = []
+  const step = upgradeHoldFollower(join(base, 'current'), { hold: (on) => { held.push(on) }, log: (line) => { log.push(line) }, alive: () => true, now: Date.now })
+  writeFileSync(join(base, UPGRADE_HOLD), '{"commit": 7}')
+  step()
+  step()
+  assert.deepEqual(held, [])
+  assert.equal(log.length, 1)
+  assert.ok(log[0]!.includes(UPGRADE_HOLD), 'names the record')
+})

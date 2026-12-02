@@ -25,6 +25,7 @@ The controller records `effect-intended` before `apply` and
     base: dev                        # what pull requests target (ADR-0008)
     mergeInto: [dev]                 # the bases System may merge into; default none
     apiUrl: https://api.github.com
+    apiBackstopMs: 300000            # optional; the wide backstop of one API call, from the clocks table
     repository: owner/name           # optional; parsed from a github.com remote
     tokenRef: GITHUB_TOKEN           # system credentials set GITHUB_TOKEN
 ```

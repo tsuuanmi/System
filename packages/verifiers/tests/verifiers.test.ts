@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import type { Spawner } from '@system/runtime-cli/contract'
+import type { Spawner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import { memoryArtifacts } from '../../test/support/memory.ts'
 import { processSpawner } from '../../test/support/process.ts'

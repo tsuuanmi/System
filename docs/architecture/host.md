@@ -123,7 +123,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   events after that `seq` with the current status. The CLI polls it every
   second. Ctrl-C detaches the client, and the Work goes on.
   - **Implemented (H4b-1):** the CLI is a thin client (`packages/cli`:
-    `remote.ts` is the Host client over the socket, derived from the
+    the Host client over the socket is `client.ts` of `@system/host` (`@system/host/client`), derived from the
     operation table (one `call(method, params)`; `system mcp` uses its call policy too), `client.ts` its entry, run by
     the `system` entry for every command but `init`, `host` and `doctor`, without
     booting DSH). `buildProgram` is its commands; `doctor` and `host` are a program of their own (`buildHostProgram`),
@@ -131,7 +131,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   - It reads the Workflow file (a path, or the bare name of a bundled Workflow)
     and sends its contents. A call that changes
     something carries a fresh `commandId`, sent once more with the same one
-    after a timeout ("not answering": no sign of life from the Host for `CALL_TIMEOUT`,
+    after a timeout ("not answering": no sign of life from the Host for `CLOCKS.callStallMs`,
     10 minutes by default; the client pings with `host.alive` while a call is pending,
     so a long call on a live connection is never cut); a write never goes over the
     read-only connection a Host upgrading to other code serves reads on.
@@ -240,7 +240,7 @@ After a merge the code on disk is newer than the code a Host runs, and every
 new client is refused. The Host restarts itself, and never interrupts an
 attempt to do it.
 
-- **Noticing.** A timer (`UPGRADE_POLL`, 10 s) recomputes the code-version hash,
+- **Noticing.** A timer (`CLOCKS.upgradePollMs`, 10 s) recomputes the code-version hash,
   a few hundred small files, of the code it was started as: an install's
   `current` link (`SYSTEM_CODE`), so `system update` switching it is new code,
   or the checkout. Not `fs.watch`: a build deletes and rewrites
@@ -260,7 +260,7 @@ attempt to do it.
   IDs of the Works whose runs it held to `$DSH_HOME/system/upgrade.json`
   (mode 0600, replaced atomically through `dsh-atomic-write`),
   releases the lock and exits with status 75. A SIGTERM meanwhile wins: exit 0
-  and no file. A process still alive `EXIT_GRACE` (10 s) after any stop is
+  and no file. A process still alive `CLOCKS.exitGraceMs` (10 s) after any stop is
   made to exit with that status and logs what is still open
   (`process.getActiveResourcesInfo()`): once, a stopped Host held its
   supervisor for an hour (2026-11-08).

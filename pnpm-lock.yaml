@@ -227,20 +227,35 @@ importers:
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
 
+  packages/attempt:
+    dependencies:
+      '@deepseek-ai/dsh-subprocess':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-http-proxy@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
   packages/bootstrap:
     dependencies:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/verifiers':
-        specifier: workspace:*
-        version: link:../verifiers
       '@system/work':
         specifier: workspace:*
         version: link:../work
       commander:
         specifier: 15.0.0
         version: 15.0.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/bundle:
     dependencies:
@@ -325,9 +340,15 @@ importers:
       '@system/install':
         specifier: workspace:*
         version: link:../install
+      '@system/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -445,15 +466,18 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/host':
         specifier: workspace:*
         version: link:../host
+      '@system/install':
+        specifier: workspace:*
+        version: link:../install
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
 
   packages/runtime-cli:
     dependencies:
@@ -475,9 +499,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/git':
+      '@system/attempt':
         specifier: workspace:*
-        version: link:../git
+        version: link:../attempt
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -509,9 +533,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/runtime-cli':
+      '@system/attempt':
         specifier: workspace:*
-        version: link:../runtime-cli
+        version: link:../attempt
       '@system/web-driver':
         specifier: workspace:*
         version: link:../web-driver
@@ -534,9 +558,6 @@ importers:
 
   packages/schedule:
     dependencies:
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/git':
         specifier: workspace:*
         version: link:../git
@@ -546,6 +567,9 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -565,6 +589,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: 1.1.0
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)(node-addon-require-builtin@0.1.9)
       '@deepseek-ai/dsh-cmdline':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
@@ -574,12 +601,18 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
+      '@system/attempt':
+        specifier: workspace:*
+        version: link:../attempt
       '@system/cli':
         specifier: workspace:*
         version: link:../cli
       '@system/doctor':
         specifier: workspace:*
         version: link:../doctor
+      '@system/effects':
+        specifier: workspace:*
+        version: link:../effects
       '@system/host':
         specifier: workspace:*
         version: link:../host
@@ -592,12 +625,21 @@ importers:
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
+      '@system/runtime-web':
+        specifier: workspace:*
+        version: link:../runtime-web
       '@system/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@system/verifiers':
+        specifier: workspace:*
+        version: link:../verifiers
       commander:
         specifier: 15.0.0
         version: 15.0.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/verifiers:
     dependencies:
@@ -613,12 +655,12 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/attempt':
+        specifier: workspace:*
+        version: link:../attempt
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/runtime-cli':
-        specifier: workspace:*
-        version: link:../runtime-cli
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -659,6 +701,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1

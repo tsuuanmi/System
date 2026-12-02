@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { memoryWorkTable } from '../../test/support/memory.ts'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
 import { fold, TERMINAL, type WorkRecord } from '../src/record.ts'
@@ -11,7 +11,7 @@ import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
 const caller = { type: 'human', operatorId: 'quota-test' } as const
 const digest = (value: string) => `sha256:${createHash('sha256').update(value).digest('hex')}`
-const reading = (five: number, seven?: number, resetsAt?: string): QuotaReport => ({ observedAt: '2026-11-10T00:00:00Z', windows: { five_hour: { percentUsed: five, resetsAt }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven, resetsAt } }) } })
+const reading = (five: number, seven?: number, resetsAt?: string): QuotaReport => ({ windows: { five_hour: { percentUsed: five, resetsAt }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven, resetsAt } }) } })
 // These structural additions are the Worker port contract in the SC plan.
 // They compile on the old port too, without changing production code.
 type Account = Pick<WorkerPort, 'ref'> & { quota?: (fresh?: boolean) => Promise<QuotaReport>; run?: (request: WorkerRequest) => Promise<WorkerResult | undefined> }

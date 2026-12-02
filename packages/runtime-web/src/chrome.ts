@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { dshHomeFromEnv } from '@system/work/contract'
+import { CLOCKS, dshHomeFromEnv } from '@system/work/contract'
 import { findOnPath } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { Browser, computeExecutablePath, install as puppeteerInstall } from '@puppeteer/browsers'
@@ -43,7 +43,7 @@ export function engineChromiumMajor(): number {
 export function chromeMajor(path: string): number | undefined {
   refuseBrowser()
   try {
-    const major = /(\d+)\.\d+\.\d+/.exec(execFileSync(path, ['--version'], { encoding: 'utf8', timeout: 10_000 }))?.[1]
+    const major = /(\d+)\.\d+\.\d+/.exec(execFileSync(path, ['--version'], { encoding: 'utf8', timeout: CLOCKS.toolProbeBackstopMs }))?.[1]
     return major === undefined ? undefined : Number(major)
   } catch {
     return undefined

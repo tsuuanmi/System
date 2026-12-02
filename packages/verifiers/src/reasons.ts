@@ -1,13 +1,13 @@
 /**
  * What a check needs besides its command (PROP-0007 decision 4): the fields and the one line saying why it failed. The Node the
- * repository asks for (decision 3) is `nodeBin` of `@system/runtime-cli/contract`, which a Worker's PATH uses too (fl-3).
+ * repository asks for (decision 3) is `nodeBin` of `@system/attempt`, which a Worker's PATH uses too (fl-3).
  *
  * A check's free-form output is only quoted: its tail, unfiltered. No reporter glyph, package-manager noise or JUnit file is parsed:
  * a NODE_OPTIONS reporter would be inherited by every node child of the check (nested `node --test` runs, Hosts the smoke tests start).
  */
-import { maskValues } from '@system/runtime-cli/contract'
+import { maskValues } from '@system/attempt'
 
-export { nodeBin, satisfies } from '@system/runtime-cli/contract'
+export { nodeBin, satisfies } from '@system/attempt'
 
 /** The most a check's own output adds to a verdict's reason. */
 const OWN_ERROR_MAX = 300

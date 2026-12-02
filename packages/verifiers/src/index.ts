@@ -6,7 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { subprocessSpawner, type Confiner } from '@system/runtime-cli/contract'
+import { subprocessSpawner, type Confiner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Capabilities } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
@@ -16,7 +16,6 @@ import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationChe
 export * from './checks.ts'
 export { inDependencyOrder, outputTail, stopLeftovers } from './check-run.ts'
 export * from './citations.ts'
-export * from './draft-checks.ts'
 export * from './install-check.ts'
 
 export const name = 'system-verifiers'

@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
+import { CLOCKS } from '@system/work/contract'
 import { isSignedOut } from './vendor-text.ts'
 import { exclusiveHome } from './exclusive-home.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
@@ -102,14 +103,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})
 /** Above this a Unix time is in milliseconds, not seconds. */
 const SECONDS_LIMIT = 1e11
 const MAX_LINE = 1 << 20
-/**
- * How long a reader waits for a CLI's next output (an idle bound, restarted by each chunk, never a total time): 2 minutes for a read and 5 for a probe,
- * which is a model turn. The row's `quota.readIdleMs` replaces both. A read that goes quiet for that long is "quota unknown" (`unreadable`), which
- * ranks last and never stops a step from being admitted.
- */
-export const DEFAULT_READ_IDLE_MS = 120_000
-const DEFAULT_TIMEOUT_MS = DEFAULT_READ_IDLE_MS
-const KILL_MS = 2000
+/** How long a reader waits for a CLI's next output is an idle bound (`CLOCKS.quotaReadIdleMs`, `quotaProbeIdleMs`), restarted by each chunk, never a total time; the row's `quota.readIdleMs` replaces both. A read gone quiet is "quota unknown" (`unreadable`), which ranks last and never stops a step from being admitted. */
 /** The first semantic version (with its prerelease) in a `--version` line: the CLIs wrap it in words that change between releases. */
 const SEMVER = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/
 
@@ -252,7 +246,7 @@ interface ReadOptions {
   subprocess: SubprocessRuntime
   command: string
   signal?: AbortSignal
-  /** How long to wait for the CLI's next output (idle, not total); default `DEFAULT_READ_IDLE_MS`. */
+  /** How long to wait for the CLI's next output (idle, not total); default `CLOCKS.quotaReadIdleMs`. */
   timeoutMs?: number
   /** The clock for `observedAt`, in milliseconds. */
   now?: () => number
@@ -278,7 +272,7 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
   return new Promise((resolve) => {
     let child: SubprocessHandle
     try {
-      child = options.subprocess.spawn({ argv: [options.command, ...options.args], cwd: options.cwd, env: options.env, graceMs: KILL_MS, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
+      child = options.subprocess.spawn({ argv: [options.command, ...options.args], cwd: options.cwd, env: options.env, graceMs: CLOCKS.quotaKillMs, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
     } catch (error) {
       resolve({ fail: `it could not be started: ${String((error as Error).message).slice(0, 200)}` })
       return
@@ -332,7 +326,7 @@ function exchange(options: ExchangeOptions): Promise<Outcome> {
 async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: string, own: Record<string, string>, idleMs: number, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
   let child: SubprocessHandle
   try {
-    child = subprocess.spawn({ argv: [command, '--version'], cwd, env: env(own), graceMs: KILL_MS, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
+    child = subprocess.spawn({ argv: [command, '--version'], cwd, env: env(own), graceMs: CLOCKS.quotaKillMs, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
   } catch (error) {
     return { raw: `could not run: ${String((error as Error).message).slice(0, 100)}` }
   }
@@ -408,7 +402,7 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
   try {
     // A missing cwd makes spawn fail with the CLI's own ENOENT; name the directory instead of blaming the CLI.
     if (!existsSync(options.home)) return { unreadable: `its claudeHome ${options.home} does not exist and could not be created` }
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, options.timeoutMs ?? CLOCKS.quotaReadIdleMs, options.signal)
     if (notRun) return { unreadable: notRun }
     const id = randomUUID()
     const now = options.now ?? Date.now
@@ -420,7 +414,7 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
       cwd: options.home,
       start: [{ type: 'control_request', request_id: id, request: { subtype: 'get_usage', skip_behaviors: true } }],
       signal: options.signal,
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs ?? CLOCKS.quotaReadIdleMs,
       onMessage(message) {
         if (message.type !== 'control_response' || !isRecord(message.response) || message.response.request_id !== id) return undefined
         const response = message.response
@@ -442,9 +436,6 @@ interface ClaudeProbeOptions extends ReadOptions {
   model?: string
 }
 
-/** A probe is a real model turn, so it is given longer than a read (an idle bound too, unless the row sets `quota.readIdleMs`). */
-const PROBE_TIMEOUT_MS = 300_000
-
 /**
  * The smallest attempt that yields a reading (ss-5): `claude -p` with a one-word prompt at the economy tier, in an
  * empty directory, with the account's own token and HOME. Ends at the first `rate_limit_event` that tells a window.
@@ -464,7 +455,7 @@ export async function probeClaudeQuota(options: ClaudeProbeOptions): Promise<Quo
       cwd,
       start: [],
       signal: options.signal,
-      timeoutMs: options.timeoutMs ?? PROBE_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs ?? CLOCKS.quotaProbeIdleMs,
       onMessage(message) {
         if (message.type !== 'rate_limit_event') return undefined
         const events = quotaFromRateLimitEvent(message, now())
@@ -492,7 +483,7 @@ export function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport>
 
 async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaReport> {
   try {
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, options.timeoutMs ?? CLOCKS.quotaReadIdleMs, options.signal)
     if (notRun) return { unreadable: notRun }
     const now = options.now ?? Date.now
     const outcome = await exchange({
@@ -503,7 +494,7 @@ async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaRepor
       cwd: options.codexHome,
       start: [{ method: 'initialize', id: 1, params: { clientInfo: { name: 'system', title: 'system agents quota', version: '0' }, capabilities: null } }],
       signal: options.signal,
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs ?? CLOCKS.quotaReadIdleMs,
       onMessage(message, send) {
         // The server's own requests and notifications are not answered.
         if (message.id === undefined || message.method !== undefined) return undefined
@@ -548,7 +539,7 @@ async function readAntigravityQuotaNow(options: AntigravityQuotaOptions): Promis
       cwd: options.home,
       start: [],
       signal: options.signal,
-      timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs ?? CLOCKS.quotaReadIdleMs,
       onMessage(message) {
         if (message.status === 'ERROR' || message.error !== undefined) {
           const said = typeof message.error === 'string' ? message.error : JSON.stringify(message.error ?? message)
@@ -576,11 +567,8 @@ export interface QuotaCache {
 export type Observed = { observedAt: number; windows: { five_hour?: QuotaWindow; seven_day?: QuotaWindow } }
 
 /** `seed` is a saved event reading (after a restart); `persist` is handed each new one. */
-/** A reading older than this, or none, is probed before a step is dispatched (ss-5). */
-const PROBE_STALE_MS = 30 * 60_000
-
-/** `probe` (claude-code) is the smallest attempt that yields a reading; it runs at most once per 30 minutes, and its events are observed like an attempt's. */
-export function createQuotaCache({ read, ttlMs = 600_000, now = Date.now, seed, persist, probe }: { read: () => Promise<QuotaReport>; ttlMs?: number; now?: () => number; seed?: Observed; persist?: (observed: Observed) => void; probe?: () => Promise<QuotaEvent[]> }): QuotaCache {
+/** `probe` (claude-code) is the smallest attempt that yields a reading; it runs at most once per `CLOCKS.quotaProbeStaleMs`, and a reading older than that, or none, is probed before a step is dispatched (ss-5), and its events are observed like an attempt's. */
+export function createQuotaCache({ read, ttlMs = CLOCKS.quotaTtlMs, now = Date.now, seed, persist, probe }: { read: () => Promise<QuotaReport>; ttlMs?: number; now?: () => number; seed?: Observed; persist?: (observed: Observed) => void; probe?: () => Promise<QuotaEvent[]> }): QuotaCache {
   let cached: { report: QuotaReport; expiresAt: number } | undefined
   let pending: Promise<QuotaReport> | undefined
   let probedAt: number | undefined
@@ -616,8 +604,8 @@ export function createQuotaCache({ read, ttlMs = 600_000, now = Date.now, seed, 
       pending ??= read().then(async (report) => {
         let shown = fromEvents && noPlanLimits(report) ? eventReading(fromEvents) : report
         const missing = 'unreadable' in shown
-        const old = 'windows' in shown && shown.source === 'rate_limit_event' && now() - Date.parse(shown.observedAt) > PROBE_STALE_MS
-        if (probe && (missing || old) && (probedAt === undefined || now() - probedAt >= PROBE_STALE_MS)) {
+        const old = 'windows' in shown && shown.source === 'rate_limit_event' && now() - Date.parse(shown.observedAt) > CLOCKS.quotaProbeStaleMs
+        if (probe && (missing || old) && (probedAt === undefined || now() - probedAt >= CLOCKS.quotaProbeStaleMs)) {
           probedAt = now()
           try {
             const events = await probe()

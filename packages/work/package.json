@@ -8,7 +8,8 @@
   "exports": {
     ".": "./lib/index.js",
     "./contract": "./lib/contract.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./workflow-files": "./lib/workflow-files.js"
   },
   "files": [
     "lib"
@@ -21,6 +22,7 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
+    "@system/workflows": "workspace:*",
     "yaml": "2.9.1",
     "zod": "4.6.6"
   },
