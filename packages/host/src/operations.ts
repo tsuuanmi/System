@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemStates, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
+import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemStates, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
@@ -21,24 +21,8 @@ export interface Services {
   newTask(instructions: string, repository: string | undefined, ref: string | undefined, context: string[], caller: Caller, item?: string, against?: string): Promise<{ task: string; base?: string; note?: string }>
   /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
   milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
-  /** Store an `intent@1` Artifact. */
-  newIntent(intent: { title: string; body: string; supersedes?: string; settledBy?: 'operator' }, caller: Caller): Promise<{ intent: string }>
-  /** Store a `confirmation@1` Artifact. */
-  newConfirmation(confirmation: { subject: string; note: string; date?: string }, caller: Caller): Promise<{ confirmation: string }>
-  /** The stored Intents (when, by whom settled) and confirmations, for the operator acts of `work.report`. */
-  operatorActs(): { intents: { at: string; settledBy?: 'operator' }[]; confirmations: { date: string }[] }
-  /** Store a `release-approval@1` Artifact. */
-  newReleaseApproval(commit: string, caller: Caller): Promise<{ approval: string }>
-  /** The commits the Operator approved for release. */
-  releaseApprovals(): string[]
-  /** Store an `escaped-defect@1` Artifact. */
-  newDefect(defect: { subject: string; foundBy: string; reason: string; date?: string; supersedes?: string }, caller: Caller): Promise<{ defect: string }>
-  /** Store an `escaped-defect-withdrawal@1` Artifact. */
-  withdrawDefect(withdrawal: { withdraws: string; reason: string; date?: string }, caller: Caller): Promise<{ withdrawal: string }>
-  /** The recorded withdrawals of Escaped defects. */
-  defectWithdrawals(): { withdraws: string; reason: string; date: string }[]
-  /** The recorded Escaped defects (`escaped-defect@1` content), for `work.report`. */
-  defects(): { id: string; item?: string; commit?: string; foundBy: string; reason: string; date: string; supersedes?: string }[]
+  /** The operator's records: Intents, confirmations, Escaped defects and their withdrawals, release approvals. */
+  operatorRecords: OperatorRecords
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
   workflowFile(name: string, input: string | undefined): string | undefined
   /** The credential store, when its row is mounted: without it the Host serves no `credentials.*` operation (`serveHost`), though the table, which the clients derive from, lists them. */
@@ -218,12 +202,12 @@ export function operations(services: Services) {
         const records = host.view.list()
         // Releases are merges of `dev` into `main` seen in each repository the Host knows Items for.
         const repositories = new Set(records.flatMap((r) => { const first = r.events[0]!; return first.type === 'admitted' && first.item?.repository ? [first.item.repository] : [] }))
-        const releasesByMaker = await Promise.all([...repositories].map((repository) => releasesBy(repository, services.releaseApprovals())))
+        const releasesByMaker = await Promise.all([...repositories].map((repository) => releasesBy(repository, services.operatorRecords.all('approval').map((a) => a.commit))))
         const releases = releasesByMaker.flatMap((r) => r.operator)
         const callerReleases = releasesByMaker.flatMap((r) => r.caller)
         const violations = releasesByMaker.flatMap((r) => r.violations)
         const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals() })
+        return rangeReport(records, { intents: services.operatorRecords.all('intent'), confirmations: services.operatorRecords.all('confirmation'), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') })
       },
     },
     'work.events': {
@@ -265,7 +249,7 @@ export function operations(services: Services) {
       params: z.object({ commit: z.string().regex(/^[0-9a-fA-F]{7,40}$/), commandId }).strict(),
       handler(_host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'release.approve: needs a human caller')
-        return services.newReleaseApproval(p.commit.toLowerCase(), caller)
+        return services.operatorRecords.add('approval', { commit: p.commit.toLowerCase() }, caller)
       },
     },
     'task.new': {
@@ -292,32 +276,32 @@ export function operations(services: Services) {
       authority: 'caller',
       summary: 'Store an `intent@1` Artifact, what the operator settled with a caller session before Items carry it out: `{ intent }`, the Artifact ID. `body` is Markdown (Outcome, Why, Constraints, Out of scope). With `supersedes`, the Intent replaces an earlier one, which must be a stored `intent@1` Artifact; a changed Intent is a new Intent. Set `settledByOperator: true` only when the operator settled this Intent in this session: it counts as an operator act in `work.report`; without it the Intent is not counted.',
       params: z.object({ title: z.string().min(1).max(200), body: z.string().min(1), supersedes: artifactId.optional(), settledByOperator: z.boolean().optional(), commandId }).strict(),
-      handler: (_host, { settledByOperator, commandId: _id, ...intent }, caller) => services.newIntent({ ...intent, ...(settledByOperator ? { settledBy: 'operator' as const } : {}) }, caller),
+      handler: (_host, { settledByOperator, commandId: _id, ...intent }, caller) => services.operatorRecords.add('intent', { ...intent, ...(settledByOperator ? { settledBy: 'operator' as const } : {}) }, caller),
     },
     'artifact.confirm': {
       authority: 'caller',
       summary: 'Store a `confirmation@1` Artifact: the operator confirmed the stored Artifact `subject` (a dataset, a set of labels): `{ confirmation }`, the Artifact ID. `note` says what was confirmed; `date` (default now) is when. Call it only when the operator confirmed it in this session: `work.report` counts each as an operator act.',
       params: z.object({ subject: artifactId, note: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.newConfirmation(p, caller),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('confirmation', p, caller),
     },
     'defect.add': {
       authority: 'caller',
       summary: 'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
       params: z.object({ subject: z.string().min(1), foundBy: z.string().min(1).max(500), reason: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), supersedes: artifactId.optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.newDefect(p, caller),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('defect', p, caller),
     },
     'defect.list': {
       read: true,
       authority: 'caller',
       summary: 'The recorded Escaped defects and withdrawals: `{ defects, withdrawals }` as stored (a defect that another supersedes or a withdrawal names is still listed; the reader leaves it out as `work.report` does). `system release prepare` reads it.',
       params: z.object({}).strict(),
-      handler: () => ({ defects: services.defects(), withdrawals: services.defectWithdrawals() }),
+      handler: () => ({ defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') }),
     },
     'defect.withdraw': {
       authority: 'caller',
       summary: 'Store an `escaped-defect-withdrawal@1` Artifact: the `escaped-defect@1` Artifact `withdraws` was recorded wrongly and is no longer counted by `work.report`: `{ withdrawal }`, the Artifact ID. `reason` says why; `date` (default now) is when. `withdraws` must be a stored `escaped-defect@1` Artifact.',
       params: z.object({ withdraws: artifactId, reason: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.withdrawDefect(p, caller),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('withdrawal', p, caller),
     },
     status: {
       read: true,

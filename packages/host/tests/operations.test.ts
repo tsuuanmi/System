@@ -40,15 +40,13 @@ function services(f: Fixture, artifacts: Artifacts): Services & { seen: Record<s
       if (!data) throw new Error(`no Artifact ${id}`)
       return data
     },
-    async newIntent(intent) { return { intent: `intent:${intent.title}` } },
-    async newDefect(defect) { return { defect: `defect:${defect.subject}` } },
-    async withdrawDefect(w) { return { withdrawal: `withdrawal:${w.withdraws}` } },
-    defects: () => [],
-    async newConfirmation(confirmation) { return { confirmation: `confirmation:${confirmation.subject}` } },
-    operatorActs: () => ({ intents: [], confirmations: [] }),
-    async newReleaseApproval(commit) { return { approval: `approval:${commit}` } },
-    releaseApprovals: () => [],
-    defectWithdrawals: () => [],
+    operatorRecords: {
+      async add(kind: string, input: Record<string, string>) {
+        const key = { intent: input.title, defect: input.subject, withdrawal: input.withdraws, confirmation: input.subject, approval: input.commit }[kind]
+        return { [kind]: `${kind}:${key}` }
+      },
+      all: () => [],
+    } as unknown as Services['operatorRecords'],
     async newTask(instructions, repository, ref, context) { return { task: `task:${instructions}:${repository ?? ''}:${ref ?? ''}:${context.join(',')}` } },
     async milestoneTask(repository, branch) { return { task: input(f), items: [`item-of:${repository}:${branch}`] } },
     workflowFile: (name) => { try { return workflowFile(name) } catch { return undefined } },

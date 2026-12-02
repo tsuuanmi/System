@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { failureClass, rangeReport } from '../src/measures.ts'
 import { isCallerRelease, releasesByMaker } from '../src/releases.ts'
-import type { EscapedDefect } from '../src/defect.ts'
+import type { EscapedDefect } from '../src/operator-records.ts'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 
 const agent = { type: 'agent' as const, operatorId: 'tan' }

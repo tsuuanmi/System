@@ -41,6 +41,7 @@ export { itemLines, itemStates, type ItemState, itemOf, readyCount, failedForThe
 export { rangeReport } from './measures.ts'
 export { releasesBy, releaseViolationPaths } from './releases.ts'
 export { lateChecks } from './late-checks.ts'
+export type { ConfirmationInput, DefectInput, DefectWithdrawal, EscapedDefect, Intent, OperatorRecords, RecordKind, StoredDefect } from './operator-records.ts'
 export { handMerges } from './hand-merges.ts'
 export { activeCoreLines } from './core-lines.ts'
 export { roomOf } from './headroom.ts'

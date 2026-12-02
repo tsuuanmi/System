@@ -8,7 +8,7 @@ import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
 import { assistingActs, summarize, type Failure } from './summary.ts'
 import { mergeCommitOf, wasMerged } from './status.ts'
-import type { DefectWithdrawal, EscapedDefect } from './defect.ts'
+import type { DefectWithdrawal, EscapedDefect } from './operator-records.ts'
 import type { CoreLines } from './core-lines.ts'
 
 /**
