@@ -120,7 +120,7 @@ test('a release under <install>/releases runs as the install, through its curren
 test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own packages/app/bin/system', () => {
   const exists = (path: string) => path === '/home/tan/.system/current'
   assert.equal(installEntry('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/bin/system')
-  assert.equal(installEntry('/home/tan/workspaces/System', exists), '/home/tan/workspaces/System/packages/app/bin/system')
+  assert.equal(installEntry('/home/tan/workspaces/System', exists, () => undefined), '/home/tan/workspaces/System/packages/app/bin/system', 'a checkout without a bin field')
 })
 
 test('with a profile file, the unit runs the Host with it as a patch', () => {

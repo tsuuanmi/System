@@ -5,16 +5,15 @@
  * it runs in seconds on every change instead of waiting for the web check.
  */
 import assert from 'node:assert/strict'
-import { existsSync, globSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const scripts = (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
-
-/** The files `test:web` names, its globs expanded. */
-const webFiles = (): string[] => scripts['test:web']!.split(/\s+/).filter((word) => /\.test\.ts$/.test(word)).flatMap((word) => globSync(word, { cwd: repo })).sort()
+/** The files `test:web` runs: the `web` set of tools/test-sets.json, as tools/test-sets.ts prints it. */
+const webFiles = (): string[] => execFileSync(process.execPath, ['tools/test-sets.ts', 'web'], { cwd: repo, encoding: 'utf8' }).split(/\s+/).filter(Boolean).sort()
 
 /** Whether the test file starts a browser through the shared helper: it imports it, or imports chatgpt-support.ts, which does. */
 const usesHeadedHelper = (file: string): boolean => /test-support\/(headed|browser-test)\.ts'/.test(readFileSync(join(repo, file), 'utf8')) || (/from '\.\/chatgpt-support\.ts'/.test(readFileSync(join(repo, file), 'utf8')) && usesHeadedHelper('packages/runtime-web/tests/chatgpt-support.ts'))
