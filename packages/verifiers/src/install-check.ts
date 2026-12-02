@@ -3,7 +3,7 @@
  *
  * Subject: the release commit's git tree (or a task whose base it is). Criteria `install-check-v1`: the `afterInstall` list of
  * `.system/checks.yaml` at that commit, pinned as a `checks@1` Artifact. Each command runs `sh -c` in a worktree of the commit with
- * the install's `current/bin` first on PATH, so `system` is the installed one, not the checkout's, and with the Host's own
+ * the install's `bin` (its launcher, which follows `current`) first on PATH, so `system` is the installed one, not the checkout's, and with the Host's own
  * environment (the checks talk to the Host). They run outside the Sandbox: they are the released code the Operator approved, and the
  * Sandbox hides the install and the Host's socket (ADR-0023); `code.required-checks`, a Worker's code, stays confined. Every check runs; its exit, duration and output tails are one evidence Artifact.
  * Verdict: `pass` when every check exits 0, `fail` when any does not (a timeout is a failure; the reason names each failed check with its
@@ -23,9 +23,15 @@ import { firstFailure, interrupted } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
 
-/** The directory of `system` in the install's `current` release (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): `packages/app/bin`, else the root `bin` of an older release (lay-3). */
+/**
+ * The directory of `system` that the checks put first on PATH (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): the install's `bin`,
+ * where the launcher `system` follows `current` (the entry of a release is a file for `node`, not an executable, so no release directory can serve);
+ * an install from before the launcher has `packages/app/bin` or the root `bin` of its current release (both go with release B of ADR-0024).
+ */
 const installedBin = (): string => {
-  const current = join(process.env.SYSTEM_INSTALL || join(homedir(), '.system'), 'current')
+  const install = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
+  if (existsSync(join(install, 'bin', 'system'))) return join(install, 'bin')
+  const current = join(install, 'current')
   const app = join(current, 'packages', 'app', 'bin')
   return existsSync(join(app, 'system')) ? app : join(current, 'bin')
 }

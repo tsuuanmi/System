@@ -6,13 +6,33 @@
     "noEmit": false,
     "composite": true
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
-    { "path": "../artifacts/tsconfig.build.json" },
-    { "path": "../bootstrap/tsconfig.build.json" },
-    { "path": "../host/tsconfig.build.json" },
-    { "path": "../install/tsconfig.build.json" },
-    { "path": "../runtime-cli/tsconfig.build.json" },
-    { "path": "../work/tsconfig.build.json" }
+    {
+      "path": "../artifacts/tsconfig.build.json"
+    },
+    {
+      "path": "../bootstrap/tsconfig.build.json"
+    },
+    {
+      "path": "../doctor/tsconfig.build.json"
+    },
+    {
+      "path": "../host-process/tsconfig.build.json"
+    },
+    {
+      "path": "../host/tsconfig.build.json"
+    },
+    {
+      "path": "../install/tsconfig.build.json"
+    },
+    {
+      "path": "../runtime-cli/tsconfig.build.json"
+    },
+    {
+      "path": "../work/tsconfig.build.json"
+    }
   ]
 }

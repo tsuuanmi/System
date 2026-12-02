@@ -4,6 +4,30 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
+/**
+ * The `system` entry a package.json declares: its `bin` field (npm's standard), a string or `{ system }`, resolved against the
+ * package directory. A text that is not JSON, or has no such field, has none.
+ */
+export function binField(manifest, dir) {
+  try {
+    const bin = JSON.parse(manifest)?.bin
+    const path = typeof bin === 'string' ? bin : bin?.system
+    return typeof path === 'string' ? join(dir, path) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const readText = (path) => { try { return readFileSync(path, 'utf8') } catch { return undefined } }
+
+/** The entry of the System code at `root` (a checkout or a release): the `bin` field of `packages/cli/package.json`, whose file must exist; else undefined. */
+export function cliEntry(root, exists = existsSync, read = readText) {
+  const dir = join(root, 'packages', 'cli')
+  const text = read(join(dir, 'package.json'))
+  const entry = text === undefined ? undefined : binField(text, dir)
+  return entry !== undefined && exists(entry) ? entry : undefined
+}
+
 export const MIN_NODE = '24.9.0'
 
 const parse = (version) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number)
@@ -89,17 +113,27 @@ export function installRoot(repo, exists) {
 
 /**
  * The entry a unit runs (lay-2): `<install>/bin/system`, the launcher the install owns, for a release of an install; for a checkout,
- * its own `packages/app/bin/system`.
+ * its own entry (the `bin` field of its `packages/cli/package.json`). A unit runs it as `node <entry>`, so it need not be executable.
  */
-export function installEntry(repo, exists) {
-  return installRoot(repo, exists) === repo ? join(repo, 'packages', 'app', 'bin', 'system') : join(dirname(dirname(repo)), 'bin', 'system')
+export function installEntry(repo, exists, read = readText) {
+  return installRoot(repo, exists) === repo ? checkoutEntry(repo, read) : join(dirname(dirname(repo)), 'bin', 'system')
+}
+
+/** The entry of a checkout: the path its `bin` field names (the file is there once built); `packages/app/bin/system` of a tree without the field (goes with release B of ADR-0024). */
+export function checkoutEntry(repo, read = readText) {
+  const dir = join(repo, 'packages', 'cli')
+  const text = read(join(dir, 'package.json'))
+  return (text === undefined ? undefined : binField(text, dir)) ?? join(repo, 'packages', 'app', 'bin', 'system')
 }
 
 /**
- * The entry of the release directory `release` (lay-3): its `packages/app/bin/system`, else the `bin/system` of a release from before
- * the layout change. The one function that runs a release by path; `exists` is the file test.
+ * The entry of the release directory `release` (lay-3): the `bin` field of its `packages/cli/package.json`; else the `packages/app/bin/system`
+ * of a release from before it, else the `bin/system` of one from before the layout change (both go with release B of ADR-0024: no release
+ * will then lack the field). The one function that runs a release by path; `exists` is the file test, `read` returns a file's text or undefined.
  */
-export function releaseEntry(release, exists) {
+export function releaseEntry(release, exists, read = readText) {
+  const declared = cliEntry(release, exists, read)
+  if (declared !== undefined) return declared
   const entry = join(release, 'packages', 'app', 'bin', 'system')
   return exists(entry) ? entry : join(release, 'bin', 'system')
 }
@@ -114,19 +148,28 @@ export function releaseWorkflow(release, name, exists) {
 }
 
 /**
- * The text of `<install>/bin/system` (lay-2): runs `current/packages/app/bin/system`, else `current/bin/system` (a rollback to a release
- * before the layout change), with the same arguments and exit status; a signal it gets goes to that child.
+ * The text of `<install>/bin/system` (lay-2): runs the entry `current` declares (the `bin` field of its `packages/cli/package.json`), else
+ * `current/packages/app/bin/system`, else `current/bin/system` (a rollback to a release before the field, or before the layout change;
+ * those two go with release B of ADR-0024), with the same arguments and exit status; a signal it gets goes to that child. It runs the
+ * entry as `node <entry>`, so the entry needs no executable bit.
  */
 export function launcherText() {
   return `#!/usr/bin/env node
 // Written by \`system update\` and \`system init\`: the install's entry. It follows the \`current\` link, so a switch of it is new code.
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const current = join(dirname(dirname(fileURLToPath(import.meta.url))), 'current')
-const entry = [join(current, 'packages', 'app', 'bin', 'system'), join(current, 'bin', 'system')].find((path) => existsSync(path))
+const declared = (() => {
+  try {
+    const bin = JSON.parse(readFileSync(join(current, 'packages', 'cli', 'package.json'), 'utf8')).bin
+    const path = typeof bin === 'string' ? bin : bin?.system
+    return typeof path === 'string' ? join(current, 'packages', 'cli', path) : undefined
+  } catch { return undefined }
+})()
+const entry = [declared, join(current, 'packages', 'app', 'bin', 'system'), join(current, 'bin', 'system')].find((path) => path !== undefined && existsSync(path))
 if (!entry) {
   process.stderr.write(\`system: no release is current under \${current}: run \\\`system update\\\`\\n\`)
   process.exit(1)

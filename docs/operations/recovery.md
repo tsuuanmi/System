@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Backing up, reading logs, and what to do when the Host or a check fails.
-covers: [packages/app/src/cli.ts, packages/cli/src/io.ts]
+covers: [packages/cli/src/host-program.ts, packages/cli/src/io.ts]
 related: [operations/runbook, architecture/host]
 ---
 

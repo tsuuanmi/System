@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-27
 summary: Following a Work, the STATUS.md of a project, and using System from an agent.
-covers: [packages/app/src/index.ts, packages/cli/src/client.ts]
+covers: [packages/cli/src/row.ts, packages/cli/src/client.ts]
 ---
 
 # Using System

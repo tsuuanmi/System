@@ -3,8 +3,8 @@
  */
 import type { Command } from 'commander'
 import { formatReport, formatStoreReport, runDoctor, type DoctorHost, type StoreReport } from '@system/doctor/contract'
-import type { Run } from '@system/cli'
-import { newProgram } from '@system/cli/program'
+import type { Run } from './cli.ts'
+import { newProgram } from './program.ts'
 
 /** What `doctor` and `host` run against: the process that boots DSH. */
 export interface HostProcess extends DoctorHost {
@@ -44,7 +44,7 @@ export function buildHostProgram(host: HostProcess, io: { out(text: string): voi
     })
   program.command('host')
     .description('run the Host: own every Work of this home and serve $DSH_HOME/system/host.sock until SIGTERM or SIGINT, or until the code on disk changes (exit 75)')
-    // Handled by bin/system before DSH starts: the supervisor is that wrapper, which runs this command again after an exit 75.
+    // Handled by the `system` entry (bin.ts) before DSH starts: the supervisor is that wrapper, which runs this command again after an exit 75.
     .option('--supervise', 'stay as a supervisor and run the Host again after an exit 75 (new code); any other exit ends it')
     .action(() => {
       select(() => {

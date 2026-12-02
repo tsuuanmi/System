@@ -2,7 +2,7 @@
 
 The `system-doctor` row ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)):
 provides the `doctor` service that `system doctor` (the argv parsing stays in
-[`@system/app`](../app/README.md)) reads. **Injects:** nothing; it reads `loader`, `storage`,
+[`@system/cli`](../cli/README.md)) reads. **Injects:** nothing; it reads `loader`, `storage`,
 `storageDomain`, `work`, `artifacts` and `profileContext` when asked, so a composition without
 one still answers and the report names what is missing.
 

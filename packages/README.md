@@ -33,7 +33,7 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
 - [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
 - [schedule](schedule/README.md) — `@system/schedule`, a library: `system items carry` and Schedule files, the deterministic caller of ADR-0020.
 - [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
-- [app](app/README.md) — `@system/app`, the app row: `doctor` and `host`, `system mcp`, with the `system` wrapper (`app/bin`); its [smoke tests](app/smoke/README.md) drive them through a real Host.
+- [app](app/README.md) — `@system/app`, the smoke tests of `system` (they drive it through a real Host) and the command table; deleted in release B of ADR-0024 (the `system` entry and the `system-app` row are in [cli](cli/README.md)).
 - [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and
   `bin/update.mjs` of the `system` wrapper (the unit text, the Node choice, `system update`), the
   `system release prepare` report and the pending install check; no Cordis entry.

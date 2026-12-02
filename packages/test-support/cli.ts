@@ -1,5 +1,5 @@
 /**
- * Driving the real `bin/system` from smoke tests: one throwaway DSH home per
+ * Driving the real `system` entry from smoke tests: one throwaway DSH home per
  * test file, a runner bound to it, and the Host (`bin/system host`) that every
  * Work command talks to.
  */
@@ -12,6 +12,14 @@ import { VERSION, connect } from '../host/src/index.ts'
 import { withoutCpuLimit } from './fakes.ts'
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+/**
+ * The `system` entry of a tree laid out like this checkout (this checkout, or a copy of it that may not exist yet): the `bin` field of this
+ * checkout's packages/cli/package.json, under `root`. Smoke tests run it as `node <entry>`.
+ */
+export const entryOf = (root: string): string => {
+  const bin = (JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')) as { bin: string | { system: string } }).bin
+  return join(root, 'packages', 'cli', typeof bin === 'string' ? bin : bin.system)
+}
 export const fakeAgent = join(repo, 'packages', 'runtime-cli', 'tests', 'fake-agent.mjs')
 
 /**
@@ -75,7 +83,7 @@ export interface SystemCli {
  * A throwaway DSH home (or `home`, such as the operator's own) and a runner for it.
  * A socket path is limited to about 100 bytes, and tmpdir() may be longer.
  */
-export function systemCli(prefix: string, base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' }, home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)), entry = join(repo, 'packages', 'app', 'bin', 'system')): SystemCli {
+export function systemCli(prefix: string, base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' }, home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)), entry = entryOf(repo)): SystemCli {
   const env = { ...process.env, DSH_HOME: home, ...base }
   const socket = join(home, 'system', 'host.sock')
   const hosts: RunningHost[] = []

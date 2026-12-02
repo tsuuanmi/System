@@ -146,7 +146,7 @@ export async function finishInstallCheck({ install, run, read, write, remove, ex
   const { commit, previous, task, workflow } = record
   // A failed check switches back; the record keeps the steps that passed, so the Install of this commit can resume (Item inst-3).
   const failed = (work) => write(join(install, PENDING), JSON.stringify({ ...record, previous: undefined, workflow: undefined, installCheck: { work, verdict: 'failed' } }, null, 2))
-  const newCli = releaseEntry(join(install, 'releases', commit), exists)
+  const newCli = releaseEntry(join(install, 'releases', commit), exists, read)
   // The workflow file is written by the update; a killed one may not have left it intact, so write it again.
   write(workflow, INSTALL_CHECK_WORKFLOW)
   log(`verifying the install of ${commit.slice(0, 12)} with its afterInstall checks, as a System Work`)
@@ -390,7 +390,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       if (record.profile === profile) log(`${commit.slice(0, 12)} composed with this Host unit's profile before (the Install record)`)
       else {
         log(`checking ${commit.slice(0, 12)} against the Host unit's profile`)
-        const composed = await run(process.execPath, [releaseEntry(release, exists), ...overlays.flatMap((overlay) => ['--patch', overlay]), '--dump-config'])
+        const composed = await run(process.execPath, [releaseEntry(release, exists, read), ...overlays.flatMap((overlay) => ['--patch', overlay]), '--dump-config'])
         if (composed.status !== 0) {
           const output = composed.stdout.trim()
           log(`the new release ${commit.slice(0, 12)} failed to compose with the Host unit's profile (status ${composed.status})${output ? `:\n${output}` : ''}; current stays ${before ?? 'unset'}`)

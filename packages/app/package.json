@@ -2,18 +2,13 @@
   "name": "@system/app",
   "version": "0.0.0",
   "private": true,
-  "description": "The System CLI app row: `system doctor`, `system work`",
+  "description": "The System smoke tests, and a thin forwarder `bin/system` for the running release's updater (both go in release B of ADR-0024)",
   "type": "module",
-  "main": "lib/index.js",
-  "exports": {
-    ".": "./lib/index.js",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "lib"
-  ],
   "engines": {
     "dsh": "0.2.2-rc.5"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "dependencies": {
     "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
@@ -26,12 +21,5 @@
     "@system/schedule": "workspace:*",
     "@system/work": "workspace:*",
     "commander": "15.0.0"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0"
-  },
-  "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@deepseek-ai/cordis": "4.1.0"
   }
 }

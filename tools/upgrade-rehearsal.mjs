@@ -18,6 +18,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseEntry } from '../packages/install/bin/service.mjs'
 import { parse, stringify } from '../packages/verifiers/node_modules/yaml/dist/index.js'
 import { PENDING } from '../packages/install/bin/update.mjs'
 
@@ -146,8 +147,10 @@ async function rehearse(scratch) {
     }
   }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
-  const appCli = join(install, 'current', 'packages', 'app', 'bin', 'system')
-  const cli = existsSync(appCli) ? appCli : join(install, 'current', 'bin', 'system')
+  // The entry of the release `current` points to NOW: the `bin` field of its packages/cli/package.json, else the older paths (the last release
+  // may be from before the field; the old paths go with release B of ADR-0024). It is asked again after the update, which changes `current`.
+  const cliNow = () => releaseEntry(join(install, 'current'), existsSync)
+  const cli = cliNow()
   const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', npm_config_store_dir: store, ...gitEnv }
   delete env.SYSTEM_CODE
   sh(process.execPath, [cli, 'init'], { env })
@@ -157,7 +160,7 @@ async function rehearse(scratch) {
     log('the last release\'s Host is up; publishing the commit under check as main (and dev) of the local origin')
     git('-c', 'core.hooksPath=/dev/null', 'push', '-q', '--force', origin, `${next}:refs/heads/main`, `${next}:refs/heads/dev`)
     const updateWith = (extra) => new Promise((done) => {
-      const child = spawn(process.execPath, [cli, 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [cliNow(), 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       let output = ''
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; process.stdout.write(data) })
       child.on('exit', (code) => done({ code, output }))

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, repo, systemCli } from '../../test-support/cli.ts'
 
 const dir = mkdtempSync('/tmp/mcp-probe-')
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -52,7 +52,7 @@ test('a command that is not there fails', () => {
 
 test('the real bin/system mcp answers initialize and tools/list', () => {
   const cli = systemCli('mcp-probe')
-  const r = run(['--', process.execPath, join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], cli.env)
+  const r = run(['--', process.execPath, entryOf(repo), 'mcp'], cli.env)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /\d+ tools?/)
 })

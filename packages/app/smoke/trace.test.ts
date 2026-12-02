@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
-import { fakeAgent, repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, fakeAgent, repo, systemCli } from '../../test-support/cli.ts'
 
 const cli = systemCli('system-trace')
 const home = cli.home
@@ -90,7 +90,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
 
   // Caller operation `work.trace` through `system mcp`
   const client = new Client({ name: 'trace-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], env: { ...process.env, DSH_HOME: home } })
+  const transport = new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: { ...process.env, DSH_HOME: home } })
   await client.connect(transport)
   try {
     const res = await client.callTool({ name: 'work.trace', arguments: { workId } }) as { isError?: boolean; content: { text: string }[] }

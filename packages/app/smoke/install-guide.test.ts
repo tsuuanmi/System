@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, repo, systemCli } from '../../test-support/cli.ts'
 import { withFakes } from '../../test-support/fakes.ts'
 
 const FAKES_ON = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
@@ -41,7 +41,7 @@ test('the runbook page installs System on an empty HOME and runs one Work to suc
   const { scratch, home, env, ran } = runPage()
   try {
     assert.equal(ran.status, 0, `${ran.stdout}\n${ran.stderr}`)
-    const cli = systemCli('system-install', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home }, env.DSH_HOME!, join(env.SYSTEM_INSTALL!, 'current', 'packages', 'app', 'bin', 'system'))
+    const cli = systemCli('system-install', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home }, env.DSH_HOME!, entryOf(join(env.SYSTEM_INSTALL!, 'current')))
     try {
       writeFileSync(join(env.DSH_HOME!, 'profiles', 'system', 'cordis.patch.yml'), FAKES_ON)
       await cli.start()

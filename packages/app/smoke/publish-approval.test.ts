@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { NOT_ALLOWED, VERSION, connect } from '../../host/src/index.ts'
 import { operatorSocketPath, socketPath } from '../../host/src/process.ts'
-import { repo } from '../../test-support/cli.ts'
+import { entryOf, repo } from '../../test-support/cli.ts'
 import { publishHarness, type Event } from '../../test-support/publish.ts'
 
 const { home, env, SE, system, restart, github, profile, project, show } = publishHarness('system-publish-approval')
@@ -21,7 +21,7 @@ const hasScript = spawnSync('script', ['--version']).status === 0
 
 /** Run `system` on a real pseudo-terminal, typing `input`. */
 function onTerminal(args: string[], input: string) {
-  const command = [process.execPath, join(repo, 'packages', 'app', 'bin', 'system'), ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')
+  const command = [process.execPath, entryOf(repo), ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')
   return spawnSync('script', ['-qec', command, '/dev/null'], { env: { ...env, SYSTEM_CALLER: '' }, input, encoding: 'utf8', timeout: 180_000 })
 }
 

@@ -108,6 +108,6 @@
     - id: system-host
       name: '@system/host-process'
 
-    # The System CLI app: parses `system <command>` and exits.
+    # The System CLI app: parses `system <command>` and exits. The row is the `./row` entry of @system/cli (its main is the thin client).
     - id: system-app
-      name: '@system/app'
+      name: '@system/cli/row'

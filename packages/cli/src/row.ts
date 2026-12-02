@@ -1,5 +1,5 @@
 /**
- * The System app row: reads the launcher's inner arguments, runs one command
+ * The System app row (the `@system/cli/row` entry): reads the launcher's inner arguments, runs one command
  * after the host has started, and exits through the launcher's shutdown path.
  */
 import { readFileSync } from 'node:fs'
@@ -8,11 +8,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
 import { dshHome, describeCpuPressure } from '@system/work/contract'
-import type { Run } from '@system/cli'
-import { buildHostProgram, type HostProcess } from './cli.ts'
+import type { Run } from './cli.ts'
+import { buildHostProgram, type HostProcess } from './host-program.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
 import type { HostProcessService } from '@system/host-process/contract'
-import { caller, errorLine, explain } from '@system/cli/io'
+import { caller, errorLine, explain } from './io.ts'
 import { VERSION, connect } from '@system/host'
 import { operatorSocketPath, socketPath } from '@system/host/process'
 

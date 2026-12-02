@@ -2,7 +2,7 @@
 
 The `system-host` row ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)):
 provides the `hostProcess` service that `system host` (the argv parsing stays in
-[`@system/app`](../app/README.md)) runs. `run()` starts the Host core of the `work` row on the
+[`@system/cli`](../cli/README.md)) runs. `run()` starts the Host core of the `work` row on the
 home, serves the operation table of [`@system/host`](../host/README.md) on its sockets, and ends
 on SIGTERM or SIGINT (status 0) or on new code on disk (`UPGRADE_EXIT`).
 

@@ -51,7 +51,7 @@ for (const { id, config, message } of wrong) {
 test('the shipped patch accounts and the defaults of today validate', async () => {
   const agents = await import('../../runtime-cli/src/index.ts')
   const web = await import('../../runtime-web/src/index.ts')
-  const app = await import('../../app/src/index.ts')
+  const app = await import('../../cli/src/row.ts')
   const check = (schema: unknown, value: unknown) => (schema as { (value: unknown): any })(value)
   const patch = parse(readFileSync(new URL('../../bundle/cordis.patch.yml', import.meta.url), 'utf8')) as { insert: { id: string; config?: unknown }[] }[]
   const row = patch.flatMap((entry) => entry.insert ?? []).find((entry) => entry.id === 'runtime-cli')!

@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [tools/install.sh, packages/app/bin/system, packages/install/bin/service.mjs, packages/host/src/process.ts]
+covers: [tools/install.sh, packages/app/bin/system, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
 ---
 
 # Install and update
@@ -40,7 +40,8 @@ place), apart from any checkout you develop in:
   build-cache/<commit>-<lock>/   the last build (`node_modules`, `packages`), copied into a new release of that commit
   pending-install-check.json     the Install record: the steps the commit being installed has passed
   upgrade-hold.json              while `system update` runs: the Host starts no new Worker attempt
-  bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs
+  bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs, as `node <entry>`,
+                                 the entry `current` declares (the `bin` field of its packages/cli/package.json), else
                                  current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`, else `packages/app/workflows/<name>`, else `workflows/<name>`)
   current -> releases/<commit>   the code the Host runs
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
@@ -50,12 +51,15 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update` installs the newest commit of `main` ([Upgrading](releases.md#upgrading));
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
 `system init --help` and `system update --help` (or `-h`) print usage and run nothing.
-`packages/app/bin/system` stays the entry of every release; the commands that need no DSH
-run in `packages/cli/lib/client.js`, which it loads from the release; `system mcp` runs from `packages/mcp-server`
-and `system items` from `packages/schedule`.
+The entry of a release is the `bin` field of its `packages/cli/package.json` (`lib/bin.js`, built from
+`packages/cli/src/bin.ts`), which `node` runs: the launcher, the unit, `system update`, the Host's pending install
+check and the MCP front all read that field and run `node <entry>`, so the file needs no executable bit.
+(`packages/app/bin/system` is a forwarder to it, kept for one release: a running release's `system update` looks for
+that path in the release it installs.) The commands that need no DSH run in `packages/cli/lib/client.js`; `system mcp`
+runs from `packages/mcp-server` and `system items` from `packages/schedule`.
 `system init`, run from the install, links the profile to `current` and writes
 the launcher `~/.system/bin/system` and the user unit (which runs the launcher; a checkout
-that is not an install keeps its own `packages/app/bin/system`); it never enables
+that is not an install keeps its own entry, the file its `bin` field names); it never enables
 or starts the unit
 ([bin/README.md](../../packages/app/bin/README.md)):
 

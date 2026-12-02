@@ -57,7 +57,7 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       if (options.skew && links.get('/i/current') === `releases/${SHA}` && command === '/cli/bin/system' && args[0] === 'work') return { status: 1, stdout: 'the client is older: restart the client\n' }
       // The first `node` on PATH is an old Node (below MIN_NODE) that fails; only process.execPath works.
       if (command === 'node') return { status: 1, stdout: 'node: too old\n' }
-      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/bin\/system$/.test(args[0] ?? '')) { command = '/cli/bin/system'; args = args.slice(1) }
+      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/(bin\/system|packages\/cli\/lib\/bin\.js)$/.test(args[0] ?? '')) { command = '/cli/bin/system'; args = args.slice(1) }
       if (args[0] === 'work' && args.some((a) => a.endsWith('install-check.yaml'))) return { status: options.installCheck ?? 0, stdout: 'work:installed\n' }
       if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:installed') return { status: 0, stdout: JSON.stringify({ state: { status: (options.installCheck ?? 0) === 0 ? 'succeeded' : 'failed', reason: 'failed: answers: no such command' } }) }
       if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') return { status: 0, stdout: JSON.stringify({ state: { status: (options.checks ?? 0) === 0 ? 'succeeded' : 'failed' } }) }
@@ -191,6 +191,26 @@ test('the launcher runs packages/app/bin/system of current, else the bin/system 
     const next = spawnSync(process.execPath, [join(dir, 'bin', 'system'), 'a'], { encoding: 'utf8' })
     assert.equal(next.stdout, 'app a\n')
     assert.equal(next.status, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('ADR-0024: the launcher runs the bin-field entry of current as node <entry> (no executable bit), before the old paths', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'launcher-bin-'))
+  try {
+    mkdirSync(join(dir, 'bin'))
+    writeFileSync(join(dir, 'bin', 'system'), launcherText(), { mode: 0o755 })
+    const release = join(dir, 'releases', 'new')
+    mkdirSync(join(release, 'packages', 'cli', 'lib'), { recursive: true })
+    mkdirSync(join(release, 'packages', 'app', 'bin'), { recursive: true })
+    writeFileSync(join(release, 'packages', 'cli', 'package.json'), '{"bin":{"system":"./lib/bin.js"}}')
+    writeFileSync(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("bin", process.argv.slice(2).join(" "));process.exit(4)\n', { mode: 0o644 })
+    writeFileSync(join(release, 'packages', 'app', 'bin', 'system'), 'console.log("forwarder")\n')
+    symlinkSync('releases/new', join(dir, 'current'))
+    const ran = spawnSync(process.execPath, [join(dir, 'bin', 'system'), 'work', 'list'], { encoding: 'utf8' })
+    assert.equal(ran.stdout, 'bin work list\n')
+    assert.equal(ran.status, 4)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -538,6 +558,21 @@ test('safeup-1: when the new release composes with the Host unit overlays, the u
   assert.equal(await update({ ...m.deps, unit }), 0)
   assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/bin/system --patch /i/profile.yml --dump-config`))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
+})
+
+test('ADR-0024: the updater runs the new release through the bin field of its packages/cli/package.json, and --dump-config too', async () => {
+  const unit = '/h/.config/systemd/user/system.service'
+  const m = machine({ current: OLD, afterInstall: true })
+  m.written.set(unit, '[Service]\nExecStart=/n /i/current/bin/system --patch /i/profile.yml host\n')
+  const exists = m.deps.exists
+  const entry = `/i/releases/${SHA}/packages/cli/lib/bin.js`
+  m.deps.exists = (path: string) => path === entry || path.startsWith(`/i/releases/${SHA}/packages/app/`) || exists(path)
+  const read = m.deps.read
+  m.deps.read = (path: string) => (path === `/i/releases/${SHA}/packages/cli/package.json` ? '{"bin":{"system":"./lib/bin.js"}}' : read(path))
+  assert.equal(await update({ ...m.deps, unit }), 0)
+  assert.ok(m.ran.some((line) => line === `${process.execPath} ${entry} --patch /i/profile.yml --dump-config`), m.ran.join('\n'))
+  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} ${entry} work submit --workflow /i/install-check.yaml`)), m.ran.join('\n'))
+  assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/bin/system`) || line.includes(`/i/releases/${SHA}/packages/app/bin/system`)), 'the old paths are not run when the field names the entry')
 })
 
 test('a release that has packages/app/bin/system is run through it, and its workflow is read from packages/workflows (or packages/app/workflows) (lay-3)', async () => {

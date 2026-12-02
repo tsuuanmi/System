@@ -8,6 +8,7 @@
   "exports": {
     ".": "./lib/index.js",
     "./service": "./bin/service.mjs",
+    "./update": "./bin/update.mjs",
     "./package.json": "./package.json"
   },
   "files": [
