@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { git as sh, makeRepo } from '../../test/support/repo.ts'
 import { addWorktree, captureTree, git, GitError, gitSync, isAncestor, listTree, readAt, readAtSync, removeWorktree, resolve, toplevel, toplevelSync } from '@system/git'
 
 function repo() {
-  const dir = mkdtempSync(join(tmpdir(), 'system-git-'))
-  const sh = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
-  sh('init', '-q')
-  sh('config', 'user.email', 't@t')
-  sh('config', 'user.name', 't')
-  writeFileSync(join(dir, 'a.txt'), 'one\n')
-  sh('add', '.')
-  sh('commit', '-qm', 'base')
-  return { dir, base: sh('rev-parse', 'HEAD') }
+  const r = makeRepo({ files: { 'a.txt': 'one\n' } })
+  return { dir: r.dir, base: r.git('rev-parse', 'HEAD') }
 }
 
 test('git runs in a directory and names the failure', async () => {
@@ -23,7 +16,7 @@ test('git runs in a directory and names the failure', async () => {
   try {
     assert.equal((await git(dir, ['rev-parse', 'HEAD'])).trim(), base)
     await assert.rejects(git(dir, ['rev-parse', '--verify', 'nope^{commit}']), /git rev-parse in .* failed/)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally { rmSync(dirname(dir), { recursive: true, force: true }) }
 })
 
 test('a worktree is added, captured as an exact commit, and removed', async () => {
@@ -42,7 +35,7 @@ test('a worktree is added, captured as an exact commit, and removed', async () =
     await removeWorktree(dir, wt)
     assert.equal(existsSync(wt), false)
     assert.doesNotMatch(await git(dir, ['worktree', 'list']), /wt-/)
-  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(wt, { recursive: true, force: true }) }
+  } finally { rmSync(dirname(dir), { recursive: true, force: true }); rmSync(wt, { recursive: true, force: true }) }
 })
 
 test('rel-4: the Docs-Unchanged trailers of the attempt\'s own commits carry into the captured commit', async () => {
@@ -51,16 +44,15 @@ test('rel-4: the Docs-Unchanged trailers of the attempt\'s own commits carry int
   try {
     await addWorktree(dir, wt, base)
     writeFileSync(join(wt, 'b.txt'), 'two\n')
-    const sh = (...args: string[]) => execFileSync('git', ['-C', wt, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
-    sh('add', '.')
-    sh('commit', '-qm', 'mine\n\nDocs-Unchanged: docs/x.md — still true')
+    sh(wt, 'add', '.')
+    sh(wt, 'commit', '-qm', 'mine\n\nDocs-Unchanged: docs/x.md — still true')
     const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x\nWork: w')
     const trailers = (await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim()
     assert.equal(trailers, 'docs/x.md — still true')
     const plain = await captureTree(dir, wt, base, 'Item: x')
     assert.equal(plain.commit === base, false)
     await removeWorktree(dir, wt)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally { rmSync(dirname(dir), { recursive: true, force: true }) }
 })
 
 test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured as a commit holding it', async () => {
@@ -68,15 +60,14 @@ test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured
   const wt = join(dir, '..', `wt-waiver-${Date.now()}`)
   try {
     await addWorktree(dir, wt, base)
-    const sh = (...args: string[]) => execFileSync('git', ['-C', wt, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
-    sh('commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true')
+    sh(wt, 'commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true')
     const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x')
     assert.notEqual(captured.commit, base)
     assert.equal(captured.parent, base)
     assert.equal(captured.tree, (await git(dir, ['rev-parse', `${base}^{tree}`])).trim())
     assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
     await removeWorktree(dir, wt)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally { rmSync(dirname(dir), { recursive: true, force: true }) }
 })
 
 /** Run `body` with a `git` first on PATH that is the shell script `script`. */
@@ -117,11 +108,10 @@ test('a failure carries its exit status and output as fields; input reaches stdi
   assert.equal(sync?.exitCode, 3)
   assert.equal(sync?.stderr, 'oops\n')
   const { dir, base } = repo()
-  try { assert.equal(gitSync(dir, ['rev-parse', 'HEAD']).trim(), base) } finally { rmSync(dir, { recursive: true, force: true }) }
+  try { assert.equal(gitSync(dir, ['rev-parse', 'HEAD']).trim(), base) } finally { rmSync(dirname(dir), { recursive: true, force: true }) }
 })
 
 const rm = (...dirs: string[]) => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) }
-const sh = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
 test('readAt tells an absent path or rev from a failure', async () => {
   const { dir, base } = repo()
@@ -134,7 +124,7 @@ test('readAt tells an absent path or rev from a failure', async () => {
     assert.equal(await readAt(dir, 'no-such-rev', 'a.txt'), undefined)
     await assert.rejects(readAt(outside, 'HEAD', 'a.txt'), GitError)
     assert.throws(() => readAtSync(outside, 'HEAD', 'a.txt'), GitError)
-  } finally { rm(dir, outside) }
+  } finally { rm(dirname(dir), outside) }
 })
 
 test('listTree lists every file of a rev, paths with odd characters intact', async () => {
@@ -150,7 +140,7 @@ test('listTree lists every file of a rev, paths with odd characters intact', asy
     assert.equal(tree[0]!.type, 'blob')
     assert.equal(tree[0]!.oid, sh(dir, 'rev-parse', `${base}:a.txt`))
     await assert.rejects(listTree(dir, 'no-such-rev'), GitError)
-  } finally { rm(dir) }
+  } finally { rm(dirname(dir)) }
 })
 
 test('resolve gives an id or undefined, and throws on a real failure', async () => {
@@ -161,7 +151,7 @@ test('resolve gives an id or undefined, and throws on a real failure', async () 
     assert.equal(await resolve(dir, 'nope'), undefined)
     assert.equal(await resolve(dir, 'HEAD', 'tree'), sh(dir, 'rev-parse', 'HEAD^{tree}'))
     await assert.rejects(resolve(outside, 'HEAD'), GitError)
-  } finally { rm(dir, outside) }
+  } finally { rm(dirname(dir), outside) }
 })
 
 test('toplevel is the realpath of the repository top; outside one it throws', async () => {
@@ -174,7 +164,7 @@ test('toplevel is the realpath of the repository top; outside one it throws', as
     assert.equal(await toplevel(join(link, 'deep')), realpathSync(dir))
     assert.equal(toplevelSync(join(link, 'deep')), realpathSync(dir))
     await assert.rejects(toplevel(outside), GitError)
-  } finally { rm(dir, link, outside) }
+  } finally { rm(dirname(dir), link, outside) }
 })
 
 test('isAncestor is exit 0, 1, and a throw for anything else', async () => {
@@ -188,7 +178,7 @@ test('isAncestor is exit 0, 1, and a throw for anything else', async () => {
     assert.equal(await isAncestor(dir, next, base), false)
     await assert.rejects(isAncestor(dir, 'no-such-rev', next), GitError)
     await assert.rejects(isAncestor(outside, base, next), GitError)
-  } finally { rm(dir, outside) }
+  } finally { rm(dirname(dir), outside) }
 })
 
 test('git runs hardened and never inherits a repository selector from the process', async () => {
@@ -213,6 +203,6 @@ test('git runs hardened and never inherits a repository selector from the proces
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
     Object.assign(process.env, saved)
-    rm(dir, other.dir)
+    rm(dirname(dir), dirname(other.dir))
   }
 })
