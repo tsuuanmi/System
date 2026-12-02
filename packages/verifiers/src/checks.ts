@@ -22,7 +22,7 @@ import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { checkSelected, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
+import { branchRef, checkSelected, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
@@ -311,16 +311,20 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       return false
     }
-    /** The last release a check that reads `origin/main` (the upgrade rehearsal) starts from: `origin/main`, else `main`, as this repository has it now. */
-    const lastRelease = () => git(repository, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main^{commit}'])
-      .catch(() => git(repository, ['rev-parse', '--verify', '-q', 'refs/heads/main^{commit}'])).then((out) => out.trim(), () => '')
+    /** The last release a check that reads `origin/main` (the upgrade rehearsal) starts from: the remote's release branch, else the local one, as this repository has it now (`.system/repository.yaml`; `origin/main` and `main` by default). */
+    const lastRelease = async (): Promise<string> => {
+      const { releaseBranch, remote } = await repositoryConfig(repository)
+      const ref = await branchRef(repository, releaseBranch, remote)
+      return ref ? git(repository, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).then((out) => out.trim(), () => '') : ''
+    }
     const installs = checks.checks.some((check) => SETUP_CHECKS.includes(check.name))
     const keyOf = async (check: Checks['checks'][number], commit: string, base: string): Promise<string> => {
       const files = (await listOf(commit)).filter(({ file }) => (check.paths ? pathIncluded(check.paths, file) : true) || (installs && isManifest(file))).map(({ entry }) => entry).sort()
       const { name, run, timeoutSeconds, paths } = check
       const history = await reads(check, commit, BASE_VARIABLE) ? { base, commit } : {}
       // A check that reads the last release (origin/main) depends on that commit too: its pass is not reused once the release moved.
-      const release = await reads(check, commit, 'origin/main') ? { release: await lastRelease() } : {}
+      const { releaseBranch, remote } = await repositoryConfig(repository)
+      const release = await reads(check, commit, `${remote}/${releaseBranch}`) ? { release: await lastRelease() } : {}
       return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history, ...release })).digest('hex')
     }
     let passes: Map<string, string> | undefined

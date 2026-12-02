@@ -12,7 +12,7 @@ export type { DshContext }
 import type { Capabilities, WorkService } from '@system/work'
 
 export { TASK_KIND, GIT_TREE_KIND } from './kinds.ts'
-export { MILESTONE_BRANCH } from './status-parse.ts'
+export { batchPattern, branchRef, BRANCH_NAME, DEFAULTS as REPOSITORY_DEFAULTS, parseRepositoryConfig, repositoryConfig, type RepositoryConfig } from './repository.ts'
 export { CONVERSATION_KIND } from './conversation.ts'
 export { TIERS, requestedTier, tierCapability, writesRepository } from './registry.ts'
 export type { WorkerPort, WorkerStatus, AccountListing, AccountView, SignInStep, SignInReport, RemoteSignIn, RecheckReport, VerifierPort, EffectPort } from './registry.ts'

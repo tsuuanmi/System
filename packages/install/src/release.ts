@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { git } from '@system/git'
-import { mergeCommitOf, releaseViolationPaths, type z } from '@system/work/contract'
+import { branchRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host/operations'
 
 type Table = ReturnType<typeof operations>
@@ -15,14 +15,6 @@ type Params<M extends Method> = Omit<z.input<NonNullable<Table[M]['params']>>, '
 type Result<M extends Method> = Awaited<ReturnType<Table[M]['handler']>>
 /** The one call of the Host client that the report reads with (`HostClient` of `@system/app` satisfies it). */
 export interface ReleaseHost { call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> }
-
-/** The first of `refs` that names a commit in the repository. */
-async function firstRef(repository: string, refs: string[]): Promise<string | undefined> {
-  for (const ref of refs) {
-    try { await git(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return ref } catch { /* next */ }
-  }
-  return undefined
-}
 
 /** The commit `current` (`$SYSTEM_CODE`, else `~/.system/current`) runs: the name of the release directory it links to. */
 function runningCommit(): string | undefined {
@@ -35,13 +27,14 @@ const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).
 export async function prepareRelease(host: ReleaseHost, repository: string, given: string): Promise<string> {
   if (!/^[0-9a-fA-F]{7,40}$/.test(given)) throw new Error('give the commit as 7 to 40 hex characters')
   const commit = lines(await git(repository, ['rev-parse', '--verify', `${given}^{commit}`]))[0]!
-  const main = await firstRef(repository, ['refs/remotes/origin/main', 'refs/heads/main'])
-  const dev = await firstRef(repository, ['refs/remotes/origin/dev', 'refs/heads/dev'])
-  if (!main || !dev) throw new Error('the repository needs a main and a dev branch')
-  if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit)) throw new Error(`${commit.slice(0, 12)} is not on dev's first-parent history`)
+  const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
+  const main = await branchRef(repository, releaseBranch, remote)
+  const dev = await branchRef(repository, integrationBranch, remote)
+  if (!main || !dev) throw new Error(`the repository needs a ${releaseBranch} and a ${integrationBranch} branch`)
+  if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit)) throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
   const branch = `release/${commit.slice(0, 7)}`
   await git(repository, ['branch', '--force', branch, commit])
-  await git(repository, ['push', 'origin', `${branch}:refs/heads/${branch}`])
+  await git(repository, ['push', remote, `${branch}:refs/heads/${branch}`])
 
   const inRange = new Set(lines(await git(repository, ['rev-list', `${main}..${commit}`])))
   const merged: { id: string; item?: string; commit: string; accounts: string[]; cost: string }[] = []

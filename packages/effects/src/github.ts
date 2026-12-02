@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit, GitError } from '@system/git'
-import { disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, MILESTONE_BRANCH, pin, type EffectPort } from '@system/work/contract'
+import { batchPattern, BRANCH_NAME, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -165,6 +165,11 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   async function target(intent: EffectIntent) {
     const tree = treeOf(intent.subject)
+    // ckt-7: a `base` param is a Batch branch of the subject repository (its `.system/repository.yaml` names the prefix).
+    if (typeof intent.params.base === 'string') {
+      const { batchPrefix } = await repositoryConfig(tree.repository)
+      if (!batchPattern(batchPrefix).test(intent.params.base)) throw new Error(`base must be ${batchPrefix}<name>, a Batch branch (ckt-7)`)
+    }
     const url = (await git(tree.repository, ['remote', 'get-url', config.remote])).trim()
     const slug = config.repository ?? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1]
     if (!slug) throw new Error(`cannot tell the GitHub repository of remote ${config.remote} (${url}); set repository`)
@@ -418,7 +423,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       for (const key of Object.keys(params)) if (key !== 'ready' && key !== 'merge' && key !== 'base') throw new Error(`unknown parameter ${key}; git.publish takes only ready, merge and base`)
       if ('ready' in params && typeof params.ready !== 'boolean') throw new Error('ready must be true or false')
       if ('merge' in params && typeof params.merge !== 'boolean') throw new Error('merge must be true or false')
-      if ('base' in params && (typeof params.base !== 'string' || !MILESTONE_BRANCH.test(params.base))) throw new Error('base must be m/<name>, a milestone branch (ckt-7)')
+      if ('base' in params && (typeof params.base !== 'string' || !BRANCH_NAME.test(params.base))) throw new Error('base must be a Batch branch name (<batch prefix><name>, ckt-7)')
       if (params.merge === true && params.ready === true) throw new Error('merge and ready cannot be combined; a merged pull request is already ready')
       // A milestone branch is merged into on the same allowlist entry as the configured base: the branch is cut from it.
       if (params.merge === true && !config.mergeInto.includes(config.base)) {

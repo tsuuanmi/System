@@ -4,11 +4,13 @@
  */
 import { parse } from 'yaml'
 import { git } from '@system/git'
+import { DEFAULTS, repositoryConfig } from './repository.ts'
 
 export async function lateChecks(repositories: readonly string[]): Promise<Set<string>> {
   const names = new Set<string>()
   for (const repository of repositories) {
-    for (const ref of ['refs/remotes/origin/dev', 'refs/heads/dev']) {
+    const { integrationBranch, remote } = await repositoryConfig(repository).catch(() => DEFAULTS)
+    for (const ref of [`refs/remotes/${remote}/${integrationBranch}`, `refs/heads/${integrationBranch}`]) {
       try {
         const doc = parse(await git(repository, ['show', `${ref}:.system/checks.yaml`])) as { checks?: { name?: unknown; on?: unknown }[] }
         for (const c of doc.checks ?? []) if (typeof c.name === 'string' && Array.isArray(c.on) && !c.on.includes('pull_request')) names.add(c.name)

@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { Artifacts } from '@system/artifacts/contract'
-import { askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
+import { REPOSITORY_DEFAULTS, askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
 import type { EffectIntent, VerificationStore } from '@system/work'
 import { githubPublisher, type MergeCheck, type PublishConfig } from './github.ts'
 
@@ -22,8 +22,8 @@ export interface Config extends PublishConfig {
   tokenRef: string
 }
 export const Config: Schema<Config> = Schema.object({
-  remote: Schema.string().default('origin'),
-  base: Schema.string().default('main'),
+  remote: Schema.string().default(REPOSITORY_DEFAULTS.remote),
+  base: Schema.string().default(REPOSITORY_DEFAULTS.integrationBranch),
   mergeInto: Schema.array(Schema.string()).default([]),
   apiUrl: Schema.string().default('https://api.github.com'),
   repository: Schema.string(),

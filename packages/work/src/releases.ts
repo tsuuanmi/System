@@ -4,6 +4,7 @@
  * (pull requests from other branches merged into `main` are not releases).
  */
 import { git } from '@system/git'
+import { branchRef, repositoryConfig } from './repository.ts'
 
 /**
  * ms-4: who made a release. A release is a caller's, under the delegation of PLAN ("Release delegated", 2026-11-26),
@@ -62,14 +63,6 @@ function releaseMerges(log: string, devFirstParent: ReadonlySet<string>): { at: 
   return out
 }
 
-/** The first of `refs` that exists in the repository, else undefined. */
-async function firstRef(repository: string, refs: string[]): Promise<string | undefined> {
-  for (const ref of refs) {
-    try { await git(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return ref } catch { /* try the next */ }
-  }
-  return undefined
-}
-
 /**
  * The release times of one repository: merges into `origin/main` when it has one (the released tip), else `main`,
  * of `origin/dev` when it has one, else `dev`; none when it has no main or no dev, or is not a repository.
@@ -85,8 +78,9 @@ export async function releasesOf(repository: string): Promise<string[]> {
  */
 export async function releasesBy(repository: string, approved: readonly string[] = []): Promise<ReleasesBy> {
   try {
-    const main = await firstRef(repository, ['refs/remotes/origin/main', 'refs/heads/main'])
-    const dev = await firstRef(repository, ['refs/remotes/origin/dev', 'refs/heads/dev'])
+    const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
+    const main = await branchRef(repository, releaseBranch, remote)
+    const dev = await branchRef(repository, integrationBranch, remote)
     if (!main || !dev) return { operator: [], caller: [], violations: [] }
     const devCommits = new Set((await git(repository, ['rev-list', '--first-parent', dev])).split('\n').map((l) => l.trim()).filter(Boolean))
     const releases = releaseMerges(await git(repository, ['log', '--merges', '--first-parent', '--format=%cI%x1f%P%x1f%B%x1f%H%x1e', main]), devCommits)
