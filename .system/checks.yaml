@@ -1,9 +1,10 @@
 # Required checks System runs on a change to this repository
 # (code.required-checks, pinned from the base commit at admission).
 #
-# The verifier runs every check in order in ONE worktree with ONE throwaway
-# HOME, so the checks share what earlier ones produced: `install` and `build`
-# run once and the later checks reuse node_modules and dist. One check per
+# The verifier runs the checks in ONE worktree with ONE throwaway HOME, so the
+# checks share what earlier ones produced: `install` and `build` run first and
+# once, and the later checks reuse node_modules and dist, up to `parallel` of
+# them at once (packages/verifiers/README.md, "Parallel"). One check per
 # part, so a failure names the part that failed. No shared package store: the
 # install takes under 10 s from an empty HOME, so leaking host state into the
 # check would buy nothing.
@@ -24,6 +25,8 @@
 # for `system approve <work>` after its checks pass. Only the paths that decide what binds later Works; a wider list would hold most merges.
 # timeoutSeconds (operator, 2026-12-02): only a backstop for a hung check, so each is at least 5 times the longest run
 # seen (the medians and maxima of 2026-11-29 to 12-02 are in the commit that set them); a busy machine makes a check slower, not wrong.
+# Up to 4 checks at once (Item chk-par-2): typecheck, lint, unit and smoke of a pull_request fit; measured 193 s to 119 s.
+parallel: 4
 gates:
   - .system/checks.yaml
   - .github/workflows/**
