@@ -33,15 +33,16 @@ latest reopening (`reopening`, with a caller's reason), the Outside failures in 
 commit an Approval covers (`effects[].approvedMerge`). A record stored without
 them folds to the same facts when it is opened; no event gained a required field.
 
-**Why a failure is Outside (cause-1).** The port that writes a failure's reason
-also says its cause, as an optional `cause` (`attach`, `conflict` or `load`) on
-the `observed`, `verified` and `effect-observed` events; the controller's own
-failures carry `noChange` on `observed` and `hold` (`approval`, `inconclusive`)
-on `terminal`. `outside.ts` is the only reader: it takes `cause` first and
-matches the reason's words only for events without one, so old records
-classify as before and a rewording elsewhere changes no hold. A failed attempt
-classified as `toolchain` or `adapter` keeps the step `pending` in `fold` so the
-controller tries another Account.
+**Why a failure happened (failure@1).** The producer that writes a failure's reason
+also writes its fields, an optional `failure` (`kind`, `check`, `test`, `cause`, `resetsAt`;
+[failure.ts](../../packages/work/src/failure.ts)) on the `observed`, `verified`, `effect-observed`
+and `terminal` events (and in `verdict@1`, an additive optional field, so no version moved); the
+controller's own failures carry `noChange` on `observed` and `hold` (`approval`, `inconclusive`)
+on `terminal`. `outside.ts` and `failure-class.ts` read the fields and never a reason's words, so
+a rewording changes no class and no hold. A record written before the fields (including the
+retired `cause` and `rateLimited` marks, which still load) has no `failure` and classes `unknown`;
+nothing is read back from its text. A failed attempt whose `failure.kind` is `toolchain` or
+`adapter` keeps the step `pending` in `fold` so the controller tries another Account.
 
 **Attempt tool scope (scope-1).** An `observed` event's `worker` record may
 carry an optional `scope` describing the tool bounds the attempt ran with

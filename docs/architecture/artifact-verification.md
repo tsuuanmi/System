@@ -128,7 +128,9 @@ per Work at admission as an Artifact (a verifier that cannot pin them refuses
 the Work), and the controller stores the `verdict@1` Artifact itself after
 refusing, as `error`, a verdict about another subject or other criteria, a
 `pass` without evidence, unstored evidence, or a subject kind the verifier
-does not accept. A verdict whose subject has since been replaced counts as
+does not accept. A fail or inconclusive verdict carries its `failure` fields (the failed check and
+its first failing test, or `load` when the base fails it too), stored in the verdict and on the
+`verified` event. A verdict whose subject has since been replaced counts as
 `stale`. Asking a verify step again (`work retry --step`, PROP-0006, [retired](../governance/retired.md)) runs it
 on the same subject with the same pinned criteria; the earlier verdict stays
 recorded and no longer counts. The two verifiers are described in
