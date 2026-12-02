@@ -41,7 +41,6 @@ import { refuseBrowser } from './no-browser.ts'
 import { chromeTmpdir, clockMs, launch, navigationMs, type WebConfig } from './chatgpt.ts'
 import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } from './display.ts'
 
-
 interface RemoteOptions {
   ttlMs?: number
   /** For the printed `ssh` line; default the Host's user and host name. */
@@ -74,7 +73,13 @@ const LOOPBACK = '127.0.0.1'
 const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost'])
 // The package exports only `./core/rfb.js`; its directory is the package root's `core/`.
 const NOVNC_ROOT = dirname(dirname(createRequire(import.meta.url).resolve('@novnc/novnc')))
-const TYPES: Record<string, string> = { '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
+const TYPES: Record<string, string> = {
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+}
 
 /** The VNC server of one session: it takes only the X authority of the private Xvfb. */
 interface Vnc {
@@ -100,7 +105,11 @@ function bridge(socket: string, ws: WebSocket): void {
 /** `x0vncserver` listens on an owner-only unix socket and is up for the whole session. */
 function socketVnc(subprocess: SubprocessRuntime, vncPath: string, display: Display, socketDir: string, readyMs: number): Vnc {
   const socket = join(socketDir, 'vnc.sock')
-  const child = startProc(subprocess, [vncPath, '-display', display.display, '-rfbport', '-1', '-rfbunixpath', socket, '-rfbunixmode', '0600', '-SecurityTypes', 'None'], { cwd: socketDir, pidFile: join(socketDir, 'vnc.pid'), env: { ...process.env, ...display.env } })
+  const child = startProc(
+    subprocess,
+    [vncPath, '-display', display.display, '-rfbport', '-1', '-rfbunixpath', socket, '-rfbunixmode', '0600', '-SecurityTypes', 'None'],
+    { cwd: socketDir, pidFile: join(socketDir, 'vnc.pid'), env: { ...process.env, ...display.env } },
+  )
   return {
     async ready() {
       for (const deadline = Date.now() + readyMs; !existsSync(socket); await new Promise((done) => setTimeout(done, 100))) {
@@ -128,8 +137,11 @@ function inetdVnc(subprocess: SubprocessRuntime, vncPath: string, display: Displ
     let child: Proc
     try {
       child = startProc(subprocess, [vncPath, '-inetd', '-display', display.display, '-auth', display.env.XAUTHORITY!, '-shared', '-nopw', '-quiet'], {
-        cwd: socketDir, pidFile: join(socketDir, `vnc-${count++}.pid`), env: { ...process.env, ...display.env },
-        inetd: true, stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 }, control: 'pipe' },
+        cwd: socketDir,
+        pidFile: join(socketDir, `vnc-${count++}.pid`),
+        env: { ...process.env, ...display.env },
+        inetd: true,
+        stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 }, control: 'pipe' },
       })
     } catch {
       connection.destroy()
@@ -137,19 +149,31 @@ function inetdVnc(subprocess: SubprocessRuntime, vncPath: string, display: Displ
     }
     children.add(child)
     const channel = child.handle.control
-    if (!channel) { connection.destroy(); return }
+    if (!channel) {
+      connection.destroy()
+      return
+    }
     channel.on('error', () => undefined)
     connection.pipe(channel)
     channel.pipe(connection)
     // The connection ends with the process, and the process with the connection.
-    void child.exited.then(() => { children.delete(child); connection.destroy() })
-    connection.once('close', () => { void child.stop() })
+    void child.exited.then(() => {
+      children.delete(child)
+      connection.destroy()
+    })
+    connection.once('close', () => {
+      void child.stop()
+    })
   })
   return {
-    ready: () => new Promise<void>((resolve, reject) => {
-      listener.once('error', reject)
-      listener.listen(socket, () => { chmodSync(socket, 0o600); resolve() })
-    }),
+    ready: () =>
+      new Promise<void>((resolve, reject) => {
+        listener.once('error', reject)
+        listener.listen(socket, () => {
+          chmodSync(socket, 0o600)
+          resolve()
+        })
+      }),
     attach: (ws) => bridge(socket, ws),
     pids: () => [...children].filter((child) => child.running()).flatMap((child) => child.pid() ?? []),
     stop: async () => {
@@ -195,17 +219,23 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   let server: Server | undefined
   let wss: WebSocketServer | undefined
   try {
-    vnc = basename(vncPath) === 'x11vnc' ? inetdVnc(subprocess, vncPath, display, socketDir) : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
+    vnc =
+      basename(vncPath) === 'x11vnc'
+        ? inetdVnc(subprocess, vncPath, display, socketDir)
+        : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
     await vnc.ready()
     context = await launch(web, display)
-    const first = context.pages()[0] ?? await context.newPage()
+    const first = context.pages()[0] ?? (await context.newPage())
     await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) }).catch(() => {})
     // The profile restores its last session's tabs: the sign-in page is the one in front.
     await first.bringToFront().catch(() => {})
     server = createServer()
     wss = new WebSocketServer({ noServer: true })
     // A taken port is a typed failure, never an uncaught 'error' event.
-    await new Promise<void>((resolve, reject) => { server!.once('error', reject); server!.listen(0, LOOPBACK, resolve) })
+    await new Promise<void>((resolve, reject) => {
+      server!.once('error', reject)
+      server!.listen(0, LOOPBACK, resolve)
+    })
     return serve(web, { display, context, vnc, socketDir, server, wss }, options)
   } catch (error) {
     server?.close()
@@ -238,9 +268,15 @@ function serve(web: WebConfig, started: Started, options: RemoteOptions): Remote
 
   let outcome: Promise<LoginReport> | undefined
   let resolveDone!: (report: LoginReport) => void
-  const done = new Promise<LoginReport>((resolve) => { resolveDone = resolve })
-  const ttlTimer = setTimeout(() => { void finish('expired') }, ttl)
-  context.on('close', () => { void finish('closed') })
+  const done = new Promise<LoginReport>((resolve) => {
+    resolveDone = resolve
+  })
+  const ttlTimer = setTimeout(() => {
+    void finish('expired')
+  }, ttl)
+  context.on('close', () => {
+    void finish('closed')
+  })
 
   function finish(why: 'save' | 'cancel' | 'expired' | 'closed'): Promise<LoginReport> {
     if (outcome) return outcome
@@ -250,8 +286,16 @@ function serve(web: WebConfig, started: Started, options: RemoteOptions): Remote
         if (why === 'save') await keepSessionCookies(context).catch(() => {})
         // A clean close, so the profile keeps what the sign-in set (cf_clearance, the session).
         await context.close().catch(() => {})
-        if (why === 'save') return await checkSignedIn(web, display).catch((error: Error) => ({ signedIn: false, detail: `the check failed: ${error.message.split('\n')[0]}` }))
-        return { signedIn: false, detail: { cancel: 'cancelled', expired: `expired after ${Math.round(ttl / 60_000)} minute(s) without Save`, closed: 'the browser was closed before Save' }[why] }
+        if (why === 'save')
+          return await checkSignedIn(web, display).catch((error: Error) => ({ signedIn: false, detail: `the check failed: ${error.message.split('\n')[0]}` }))
+        return {
+          signedIn: false,
+          detail: {
+            cancel: 'cancelled',
+            expired: `expired after ${Math.round(ttl / 60_000)} minute(s) without Save`,
+            closed: 'the browser was closed before Save',
+          }[why],
+        }
       } finally {
         await vnc.stop()
         await display.stop()
@@ -308,8 +352,19 @@ function serve(web: WebConfig, started: Started, options: RemoteOptions): Remote
 
   const sshTarget = `${options.user ?? userInfo().username}@${options.host ?? hostname()}`
   return {
-    url: `${origin}${base}`, port, ssh: `ssh -L ${port}:${LOOPBACK}:${port} ${sshTarget}`, sshTarget, expiresAt,
-    display: display.display, xvfbPid: display.pid, vncPids: () => vnc.pids(), socketDir, done, cancel: async () => { await finish('cancel') },
+    url: `${origin}${base}`,
+    port,
+    ssh: `ssh -L ${port}:${LOOPBACK}:${port} ${sshTarget}`,
+    sshTarget,
+    expiresAt,
+    display: display.display,
+    xvfbPid: display.pid,
+    vncPids: () => vnc.pids(),
+    socketDir,
+    done,
+    cancel: async () => {
+      await finish('cancel')
+    },
   }
 }
 

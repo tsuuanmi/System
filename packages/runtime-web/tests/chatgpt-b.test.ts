@@ -10,10 +10,29 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
 import { FakeChatGpt, type FakeOptions } from '../../web-driver/tests/fake-chatgpt.ts'
-import { CHROME, skipHeaded } from '../../test/support/headed.ts'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { CONVERSATION_KIND, TASK_KIND, conversationSchema, taskSchema, type Conversation, type WorkerRequest, type WorkerResult } from '@system/work'
-import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, chromeTmpdir, launch, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, singleTab, webAttempt, webDefaults, webPrompt, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
+import {
+  CHROME_ARGS,
+  IGNORED_DEFAULT_ARGS,
+  chromeTmpdir,
+  launch,
+  launchTimeoutMs,
+  parseBlocks,
+  prepareProfile,
+  stripLanguageLabel,
+  stripLeaked,
+  unblocked,
+  profileLockPid,
+  singleTab,
+  webAttempt,
+  webDefaults,
+  webPrompt,
+  webWorker,
+  type WebAccount,
+  type WebConfig,
+} from '../src/chatgpt.ts'
 import { parseCookies, webLogin } from '../src/chatgpt-login.ts'
 import { sharedDisplay, skip, root, site, blocks, web, run, text, sleep, evidenceOf } from './chatgpt-support.ts'
 
@@ -39,8 +58,16 @@ for (const end of ['a clean close', 'a SIGKILL'] as const) {
       const second = await launch(config, display)
       open.push(second)
       await sleep(2500)
-      assert.deepEqual(second.pages().map((page) => page.url()), ['about:blank'], 'nothing was restored')
-      if (end === 'a clean close') assert.ok((await second.cookies(fake.origin)).some((cookie) => cookie.name === 'kept'), 'the session-only cookie is still there')
+      assert.deepEqual(
+        second.pages().map((page) => page.url()),
+        ['about:blank'],
+        'nothing was restored',
+      )
+      if (end === 'a clean close')
+        assert.ok(
+          (await second.cookies(fake.origin)).some((cookie) => cookie.name === 'kept'),
+          'the session-only cookie is still there',
+        )
       await second.close()
     } finally {
       await Promise.all(open.map((context) => context.close().catch(() => {})))
@@ -60,7 +87,9 @@ test('the worker tab is opened first, every other page is closed, and a page tha
     assert.equal(tabs.closed, 4)
     assert.deepEqual(context.pages(), [tabs.page], 'one working tab')
     await tabs.page.goto(`${fake.origin}/`)
-    await tabs.page.evaluate(() => { window.open('about:blank') })
+    await tabs.page.evaluate(() => {
+      window.open('about:blank')
+    })
     await sleep(1000)
     assert.deepEqual(context.pages(), [tabs.page], 'the late tab is gone')
     assert.equal(tabs.late(), 1)
@@ -95,13 +124,19 @@ test('outputs are filled from the rendered text when the site shows the fences a
 })
 
 test('an output is never filled from escaped Markdown: without a fence in the rendered text the attempt fails', { skip, timeout: 120_000 }, async () => {
-  const { result } = await run({ answer: 'no fences here, only https://example.org', copied: () => '\\~\\~\\~\\~report\\\nx\\\n\\~\\~\\~\\~ https\\://example.org', literalFences: true }, ['report'])
+  const { result } = await run(
+    { answer: 'no fences here, only https://example.org', copied: () => '\\~\\~\\~\\~report\\\nx\\\n\\~\\~\\~\\~ https\\://example.org', literalFences: true },
+    ['report'],
+  )
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /wrote no output block for report/)
 })
 
 test('the outside limit counts the rendered text when the outputs were filled from it', { skip, timeout: 120_000 }, async () => {
-  const { result } = await run({ answer: `${'A long remark before the block. '.repeat(10)}\n\n~~~~report\nthe report\n~~~~`, copied: escapedCopy, literalFences: true }, ['report'])
+  const { result } = await run(
+    { answer: `${'A long remark before the block. '.repeat(10)}\n\n~~~~report\nthe report\n~~~~`, copied: escapedCopy, literalFences: true },
+    ['report'],
+  )
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /continues outside its output blocks/)
 })
@@ -114,7 +149,9 @@ test('two rendered blocks with the label of an output are ambiguous: the attempt
 
 // nm-4: a research answer with a snippet the site shows with no header bar among its labelled blocks: the labels were dropped, so no output was found.
 test('a snippet with no header among the labelled blocks does not hide the outputs by name', { skip, timeout: 120_000 }, async () => {
-  const answer = ['Method.', '', '```', 'curl https://example.org', '```', '', '```report', 'the report', '```', '', '```sources', '[{"id":"s1"}]', '```'].join('\n')
+  const answer = ['Method.', '', '```', 'curl https://example.org', '```', '', '```report', 'the report', '```', '', '```sources', '[{"id":"s1"}]', '```'].join(
+    '\n',
+  )
   const { artifacts, result } = await run({ answer, bareSnippets: true }, ['report', 'sources'])
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(await text(artifacts, result.outputs.report!), 'the report')
@@ -129,7 +166,10 @@ test('a tilde-fenced review holding code fences fills its output verbatim from t
 })
 
 // The real shape: a three-backtick `review` block that its own inner fence closes, the rest of the review after it.
-const CUT = '```review\n## 1. Verdict\n\nneeds changes\n\n```ts\nconst before = 1\n```\n\n## 2. Defects\n\n' + 'A long finding about the code that went on after the block closed. '.repeat(8) + '\n\n```json\n{"a":1}\n```'
+const CUT =
+  '```review\n## 1. Verdict\n\nneeds changes\n\n```ts\nconst before = 1\n```\n\n## 2. Defects\n\n' +
+  'A long finding about the code that went on after the block closed. '.repeat(8) +
+  '\n\n```json\n{"a":1}\n```'
 test('an answer that continues outside its output block fails and is kept as partial output', { skip, timeout: 120_000 }, async () => {
   const { artifacts, result } = await run({ answer: CUT }, ['review'])
   assert.equal(result.status, 'failed')
@@ -152,8 +192,16 @@ test('the outside limit is a setting: a short remark outside the block is fine, 
 // WW8a: the model and Power the page showed are recorded; WW8b: the Power is then selected from the step's tier.
 // The levels come from the live menu (five on this page): economy is the first, standard the middle, frontier the last, no tier the middle.
 // web-4: also the former WW8a test: the evidence records the model and Power the page showed before (all runs), and a menu left open (the last run) is closed before the insert.
-test('a step selects the Power level of its tier before the send, the evidence says what was chosen and what the page showed before, and a menu left open is closed before the insert', { skip, timeout: 180_000 }, async () => {
-  for (const [tier, power, target] of [['economy', 'Instant', 'economy'], ['standard', 'Medium', 'standard'], ['frontier', 'Max', 'frontier'], [undefined, 'Medium', 'standard']] as const) {
+test('a step selects the Power level of its tier before the send, the evidence says what was chosen and what the page showed before, and a menu left open is closed before the insert', {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  for (const [tier, power, target] of [
+    ['economy', 'Instant', 'economy'],
+    ['standard', 'Medium', 'standard'],
+    ['frontier', 'Max', 'frontier'],
+    [undefined, 'Medium', 'standard'],
+  ] as const) {
     const menuOpen = tier === undefined
     const { artifacts, result, fake } = await run({ menuOpen }, ['report'], { tier })
     assert.equal(result.status, 'succeeded', `${tier}: ${result.reason}`)
@@ -165,7 +213,10 @@ test('a step selects the Power level of its tier before the send, the evidence s
     assert.deepEqual([evidence.power, evidence.powerTarget, evidence.powerLevels, evidence.powerBefore], [power, target, 5, 'Instant'], `${tier}`)
     assert.deepEqual([fake.sent[0]!.power, fake.sent[0]!.menuOpen], [power, false], `${tier}`)
     const stages = evidence.stages.map((stage: { stage: string }) => stage.stage)
-    assert.ok(stages.indexOf('power') > stages.indexOf('observe') && stages.indexOf('power') < stages.indexOf('insert'), 'selected between the observation and the insert')
+    assert.ok(
+      stages.indexOf('power') > stages.indexOf('observe') && stages.indexOf('power') < stages.indexOf('insert'),
+      'selected between the observation and the insert',
+    )
   }
 })
 
@@ -175,7 +226,10 @@ test('a Power slider that stays at one level fails before the send, and the evid
   assert.match(result.reason!, /Power level 5 of 5 could not be set \(reads 1 of 5\)/)
   assert.equal(fake.sent.length, 0)
   const evidence = await evidenceOf(artifacts, result)
-  assert.deepEqual([evidence.promptSendAttempted, evidence.promptSubmitted, evidence.failedStage, evidence.powerTarget, evidence.powerLevels], [false, false, 'power', 'frontier', 5])
+  assert.deepEqual(
+    [evidence.promptSendAttempted, evidence.promptSubmitted, evidence.failedStage, evidence.powerTarget, evidence.powerLevels],
+    [false, false, 'power', 'frontier', 5],
+  )
   assert.equal(evidence.power, undefined)
 })
 

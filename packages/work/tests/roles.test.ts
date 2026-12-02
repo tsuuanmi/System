@@ -74,7 +74,6 @@ test('a Workflow with a develop.implement step is refused when no Worker provide
   )
 })
 
-
 test('research investigate needs web.search, prefers web.browse and resolves without the role', () => {
   const spec = resolve(parseWorkflow(fixture('research.yaml')), { ...everything, workers: new Set(['web.search', 'tier.standard']) }, fixture)
   const step = spec.steps.find((s) => s.id === 'investigate')!
@@ -109,7 +108,9 @@ test('no shipped Workflow names a retired capability', () => {
   const dirs = ['packages/workflows']
   for (const dir of dirs) {
     for (const name of readdirSync(join(repo, dir)).filter((n) => n.endsWith('.yaml'))) {
-      const lines = readFileSync(join(repo, dir, name), 'utf8').split('\n').filter((l) => /^\s*capabilities:|^\s*prefer:/.test(l))
+      const lines = readFileSync(join(repo, dir, name), 'utf8')
+        .split('\n')
+        .filter((l) => /^\s*capabilities:|^\s*prefer:/.test(l))
       for (const line of lines) assert.doesNotMatch(line, retired, `${dir}/${name}: ${line}`)
     }
   }

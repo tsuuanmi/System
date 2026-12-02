@@ -3,29 +3,39 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { assertConsistent, caller, fixture, seeded, unfinished, type Fixture } from '../../test/support/fixture.ts'
+import { assertConsistent, caller, fixture, seeded, unfinished, type Fixture } from '../../testing/support/fixture.ts'
 import { commitLane } from '../src/lane.ts'
 import { fold, workRecordSchema, type WorkRecord } from '../src/record.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-host-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 let homes = 0
-const newHome = () => { const path = join(dir, `home-${homes++}`); mkdirSync(path); return path }
+const newHome = () => {
+  const path = join(dir, `home-${homes++}`)
+  mkdirSync(path)
+  return path
+}
 const turn = () => new Promise((resolve) => setImmediate(resolve))
-const types = (record: WorkRecord) => record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
+const types = (record: WorkRecord) =>
+  record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
 
 async function until(condition: () => boolean): Promise<void> {
   for (let tries = 0; tries < 12_000 && !condition(); tries++) await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(condition(), true, 'the Host should finish the Work without an explicit run')
 }
 
-const turns = async () => { for (let n = 0; n < 20; n++) await turn() }
+const turns = async () => {
+  for (let n = 0; n < 20; n++) await turn()
+}
 
 function countPublishes(f: Fixture): () => number {
   const publisher = f.capabilities.routeEffect('git.publish').selected!
   const apply = publisher.apply.bind(publisher)
   let count = 0
-  publisher.apply = async (intent) => { count++; return apply(intent) }
+  publisher.apply = async (intent) => {
+    count++
+    return apply(intent)
+  }
   return () => count
 }
 
@@ -56,12 +66,13 @@ test('no copy of the store outlives its Host: a second Host is refused while one
 test('the lane runs one section at a time, in order, and a failure does not block the next', async () => {
   const lane = commitLane()
   const log: string[] = []
-  const section = (name: string, turns: number, fails = false) => lane(async () => {
-    log.push(`start ${name}`)
-    for (let n = 0; n < turns; n++) await turn()
-    log.push(`end ${name}`)
-    if (fails) throw new Error(name)
-  })
+  const section = (name: string, turns: number, fails = false) =>
+    lane(async () => {
+      log.push(`start ${name}`)
+      for (let n = 0; n < turns; n++) await turn()
+      log.push(`end ${name}`)
+      if (fails) throw new Error(name)
+    })
   const [a, b, c] = [section('a', 5, true), section('b', 0), section('c', 2)]
   await assert.rejects(a, /a/)
   await Promise.all([b, c])
@@ -101,7 +112,11 @@ test('writes of different Works never overlap: every change goes through the one
   let most = 0
   const counted = async <T>(write: () => Promise<T>) => {
     most = Math.max(most, ++writing)
-    try { return await write() } finally { writing-- }
+    try {
+      return await write()
+    } finally {
+      writing--
+    }
   }
   const { put, update } = f.table
   f.table.put = (key, value) => counted(() => put.call(f.table, key, value))
@@ -119,7 +134,10 @@ test('two runs of one Work together: one drives it, the other is refused, nothin
   const host = await f.startHost(newHome())
   const { id } = await host.submit(f.admission('brainstorm.yaml'))
   const results = await Promise.allSettled([host.run(id), host.run(id)])
-  assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'rejected'])
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ['fulfilled', 'rejected'],
+  )
   assert.equal(f.attempts.length, 3)
   assertConsistent(f, id)
   await host.close()
@@ -190,7 +208,11 @@ test('submitting twice with one commandId gives one Work; its ID derives from th
   assert.match(first.id, /^work:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   const elsewhere = fixture()
   const elsewhereHost = await elsewhere.startHost(newHome())
-  assert.equal((await elsewhereHost.submit(elsewhere.admission('brainstorm.yaml'), { commandId: 'cmd-1' })).id, first.id, 'the same commandId gives the same ID in another store')
+  assert.equal(
+    (await elsewhereHost.submit(elsewhere.admission('brainstorm.yaml'), { commandId: 'cmd-1' })).id,
+    first.id,
+    'the same commandId gives the same ID in another store',
+  )
   await elsewhereHost.close()
   assert.notEqual((await host.submit(f.admission('brainstorm.yaml'), { commandId: 'cmd-2' })).id, first.id)
   await host.close()
@@ -211,7 +233,10 @@ test('the same commandId with different arguments is refused', async () => {
   const host = await f.startHost(newHome())
   const admission = f.admission('brainstorm.yaml')
   const { id } = await host.submit(admission, { commandId: 'cmd-1' })
-  await assert.rejects(host.submit({ ...admission, caller: { type: 'human', operatorId: 'someone-else' } }, { commandId: 'cmd-1' }), /commandId cmd-1 .* different arguments/)
+  await assert.rejects(
+    host.submit({ ...admission, caller: { type: 'human', operatorId: 'someone-else' } }, { commandId: 'cmd-1' }),
+    /commandId cmd-1 .* different arguments/,
+  )
   await assert.rejects(host.run(id, { commandId: 'cmd-1' }), /commandId cmd-1 .* different arguments/)
   const { id: other } = await host.submit(f.admission('develop.yaml'))
   await host.run(id, { commandId: 'cmd-2' })
@@ -266,7 +291,13 @@ test('a receipt is stored in the Work record, in the update of the event that ca
   assert.deepEqual(updates, [{ events: 1, receipts: 2 }], 'the receipt grew in the update that appended the terminal event')
   const stored = f.controller.get(id)!
   assert.equal(stored.events.at(-1)!.type, 'terminal')
-  assert.deepEqual(stored.receipts!.map((r) => [r.commandId, r.result]), [['sub-1', { workId: id, status: 'running' }], ['run-1', { workId: id, status: 'succeeded' }]])
+  assert.deepEqual(
+    stored.receipts!.map((r) => [r.commandId, r.result]),
+    [
+      ['sub-1', { workId: id, status: 'running' }],
+      ['run-1', { workId: id, status: 'succeeded' }],
+    ],
+  )
   await host.close()
 
   const restarted = await f.startHost(home)
@@ -289,8 +320,14 @@ test('a cancel that is only requested is receipted with the terminal event it le
   assert.equal(await host.cancel(id, { caller, reason: 'stop', commandId: 'cancel-1' }), 'requested')
   f.release('idea-a')
   await running
-  assert.deepEqual(f.controller.get(id)!.receipts!.map((r) => [r.commandId, r.result.status]), [['run-1', 'cancelled'], ['cancel-1', 'cancelled']])
-  assert.equal((await host.cancel(id, { caller, reason: 'stop', commandId: 'cancel-1' })), 'requested')
+  assert.deepEqual(
+    f.controller.get(id)!.receipts!.map((r) => [r.commandId, r.result.status]),
+    [
+      ['run-1', 'cancelled'],
+      ['cancel-1', 'cancelled'],
+    ],
+  )
+  assert.equal(await host.cancel(id, { caller, reason: 'stop', commandId: 'cancel-1' }), 'requested')
   await host.close()
 })
 
@@ -300,7 +337,10 @@ test('a cancel that is recorded directly is receipted too', async () => {
   const { id } = await host.submit(f.admission('brainstorm.yaml'))
   const done = await host.cancel(id, { caller, reason: 'stop', commandId: 'cancel-1' })
   assert.notEqual(done, 'requested')
-  assert.deepEqual(f.controller.get(id)!.receipts!.map((r) => r.commandId), ['cancel-1'])
+  assert.deepEqual(
+    f.controller.get(id)!.receipts!.map((r) => r.commandId),
+    ['cancel-1'],
+  )
   await host.close()
 })
 
@@ -335,7 +375,18 @@ test('a lost Worker attempt confirmed gone at start is dispatched again without 
   try {
     await until(() => second.view.get(id)!.state.status === 'succeeded')
     const record = second.view.get(id)!
-    assert.deepEqual(types(record), ['admitted', 'dispatched:idea-a', 'dispatched:idea-b', 'observed:idea-a', 'attempt-lost:idea-b', 'dispatched:idea-b', 'observed:idea-b', 'dispatched:synthesis', 'observed:synthesis', 'terminal:succeeded'])
+    assert.deepEqual(types(record), [
+      'admitted',
+      'dispatched:idea-a',
+      'dispatched:idea-b',
+      'observed:idea-a',
+      'attempt-lost:idea-b',
+      'dispatched:idea-b',
+      'observed:idea-b',
+      'dispatched:synthesis',
+      'observed:synthesis',
+      'terminal:succeeded',
+    ])
     assert.deepEqual(f.attempts, ['idea-a', 'idea-b', 'idea-b', 'synthesis'])
     const attempts = record.state.steps['idea-b']!.attempts
     assert.equal(attempts.length, 2)
@@ -360,7 +411,10 @@ test('a lost Worker attempt not confirmed gone is not dispatched again', async (
   assert.deepEqual(f.attempts, ['idea-a', 'idea-b'], 'nothing is dispatched by itself')
   // The lost attempt may still run: until its process is confirmed gone it keeps its Account's slot (slots.test.ts).
   f.gone(record.state.steps['idea-b']!.attempts[0]!)
-  assert.deepEqual((await second.slots.settle()).map((l) => l.stepId), ['idea-b'])
+  assert.deepEqual(
+    (await second.slots.settle()).map((l) => l.stepId),
+    ['idea-b'],
+  )
   assert.deepEqual(second.slots.uncertain(), [])
   await turns()
   assert.deepEqual(f.attempts, ['idea-a', 'idea-b'], 'settling after start still waits for an explicit run')
@@ -508,7 +562,14 @@ test('a Work that finished is not marked, and a held Work stays held', async () 
 function intendedEffect(f: Fixture, record: WorkRecord): WorkRecord {
   const cut = record.events.findIndex((e) => e.type === 'effect-intended') + 1
   const events = record.events.slice(0, cut)
-  const stored = { ...record, events, state: fold(f.controller.specOf(record).steps.map((s) => s.id), events) }
+  const stored = {
+    ...record,
+    events,
+    state: fold(
+      f.controller.specOf(record).steps.map((s) => s.id),
+      events,
+    ),
+  }
   f.table.rows.set(record.id, workRecordSchema.parse(stored))
   return stored
 }
@@ -556,7 +617,11 @@ test('an effect found absent on start is published only by an explicit run', asy
   assert.equal(done.state.status, 'succeeded')
   assert.equal(Object.values(done.state.effects)[0]!.state, 'applied')
   assert.equal(publishes(), 2, 'only the explicit run publishes again')
-  assert.deepEqual(done.events.filter((e) => e.type === 'attempt-lost'), [], 'an effect step has no attempt to lose')
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'attempt-lost'),
+    [],
+    'an effect step has no attempt to lose',
+  )
   workRecordSchema.parse(done)
   assertConsistent(f, id)
   await second.close()
@@ -580,7 +645,14 @@ test('a settled Worker attempt with an effect found absent at start is not dispa
   // Simulate losing the effect observation while the independent Worker is in flight.
   const record = first.view.get(id)!
   const events = record.events.filter((e) => e.type !== 'effect-observed').map((e, seq) => ({ ...e, seq }))
-  const cut = workRecordSchema.parse({ ...record, events, state: fold(admission.spec.steps.map((s) => s.id), events) })
+  const cut = workRecordSchema.parse({
+    ...record,
+    events,
+    state: fold(
+      admission.spec.steps.map((s) => s.id),
+      events,
+    ),
+  })
   f.table.rows.set(id, cut)
   f.gone(cut.state.steps['idea-b']!.attempts[0]!)
   const attempts = [...f.attempts]
@@ -620,23 +692,49 @@ test('a Work submit does not hold the commit lane while STATUS.md is being read'
   const f = fixture()
   let reading!: () => void
   let started!: () => void
-  const began = new Promise<void>((go) => { started = go })
-  const slow = new Promise<void>((go) => { reading = go })
+  const began = new Promise<void>((go) => {
+    started = go
+  })
+  const slow = new Promise<void>((go) => {
+    reading = go
+  })
   f.specStore.taskOf = () => ({ task: { instructions: 'x', base: 'sha256:' + 'b'.repeat(64), item: 'a-1' }, repository: '/repo' }) as never
   f.specStore.withNote = async (input) => input
   let reads = 0
   const host = await f.startHost(newHome(), {
     readStatus: async () => {
-      if (reads++ === 0) { started(); await slow }
-      return { repository: '/repo', commit: 'c'.repeat(12), ref: 'dev', note: 'read dev', aim: [], items: [{ id: 'a-1', title: 'One', done: false }], problems: [] }
+      if (reads++ === 0) {
+        started()
+        await slow
+      }
+      return {
+        repository: '/repo',
+        commit: 'c'.repeat(12),
+        ref: 'dev',
+        note: 'read dev',
+        aim: [],
+        items: [{ id: 'a-1', title: 'One', done: false }],
+        problems: [],
+      }
     },
   })
   const submit = host.submit({ ...f.admission('brainstorm.yaml'), force: false })
   await began
   // STATUS.md is being read: the lane is free, so a section runs now.
   try {
-    assert.equal(await Promise.race([host.claim('/repo', 'a-2', caller, true).then(() => 'claimed', () => 'refused'), new Promise((r) => setTimeout(() => r('lane held'), 1000))]), 'claimed')
-  } finally { reading() }
+    assert.equal(
+      await Promise.race([
+        host.claim('/repo', 'a-2', caller, true).then(
+          () => 'claimed',
+          () => 'refused',
+        ),
+        new Promise((r) => setTimeout(() => r('lane held'), 1000)),
+      ]),
+      'claimed',
+    )
+  } finally {
+    reading()
+  }
   assert.equal((await submit).state.status, 'running')
   await host.close()
 })

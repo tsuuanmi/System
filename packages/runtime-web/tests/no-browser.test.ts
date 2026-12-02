@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { chromeMajor } from '../src/chrome.ts'
-import { realSubprocess } from '../../test/support/process.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
 import { launch, webDefaults } from '../src/chatgpt.ts'
 import { acquireDisplay, startXvfb } from '../src/display.ts'
 import { startRemoteLogin } from '../src/remote-login.ts'
@@ -35,7 +35,10 @@ before(() => {
 })
 after(() => {
   process.env.PATH = saved.PATH
-  for (const [key, value] of [['SYSTEM_NO_BROWSER', saved.NO_BROWSER], ['DISPLAY', saved.DISPLAY]] as const) {
+  for (const [key, value] of [
+    ['SYSTEM_NO_BROWSER', saved.NO_BROWSER],
+    ['DISPLAY', saved.DISPLAY],
+  ] as const) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
   }

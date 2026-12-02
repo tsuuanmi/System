@@ -26,7 +26,16 @@ const RENAMED: Record<string, string> = { hygiene: 'maintain', integrate: 'merge
 export function bundledWorkflowPath(name: string): string {
   const dir = bundledWorkflowsDir()
   const file = `${name}.yaml`
-  const names = (): string[] => { try { return readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5)).sort() } catch { return [] } }
+  const names = (): string[] => {
+    try {
+      return readdirSync(dir)
+        .filter((f) => f.endsWith('.yaml'))
+        .map((f) => f.slice(0, -5))
+        .sort()
+    } catch {
+      return []
+    }
+  }
   if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
   const now = Object.hasOwn(RENAMED, name) ? RENAMED[name] : undefined
   if (now) throw new Error(`workflow "${name}" is now "${now}"; name ${now} instead`)

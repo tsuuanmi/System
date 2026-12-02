@@ -4,9 +4,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-interface BuildConfig { compilerOptions: { composite?: boolean }, references?: { path: string }[] }
+interface BuildConfig {
+  compilerOptions: { composite?: boolean }
+  references?: { path: string }[]
+}
 
-const built = readdirSync('packages').filter((p) => existsSync(join('packages', p, 'tsconfig.build.json'))).sort()
+const built = readdirSync('packages')
+  .filter((p) => existsSync(join('packages', p, 'tsconfig.build.json')))
+  .sort()
 const config = (p: string): BuildConfig => JSON.parse(readFileSync(join('packages', p, 'tsconfig.build.json'), 'utf8'))
 const imports = (p: string): string[] => {
   const found = new Set<string>()

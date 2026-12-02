@@ -33,7 +33,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
   const producer = { type: 'verifier' as const, ref: 'release.install-check' }
   const treeOf = (id: string): GitTreeContent => {
     const task = artifacts.content<Task>(id, TASK_KIND.kind)
-    const tree = artifacts.content<GitTreeContent>(task ? task.base ?? '' : id, 'git-tree')
+    const tree = artifacts.content<GitTreeContent>(task ? (task.base ?? '') : id, 'git-tree')
     if (!tree) throw new Error(`${id} is not a git tree or a task with a base`)
     return tree
   }
@@ -51,46 +51,62 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
   }
 
   async function verifyInstall(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
-      const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[], failure?: FailureFields): VerifyResult => ({ ...(failure ? { failure } : {}), verdict, reason, subject: request.subject, criteria: request.criteria, evidence })
-      const tree = treeOf(request.subject)
-      const pinned = artifacts.content<Checks>(request.criteria, CHECKS_KIND.kind)
-      if (!pinned) return result('error', 'the pinned criteria are not stored', [])
-      const checks = pinned.checks
-      const scratch = join(tmpdir(), `system-install-check-${request.attemptId.replace(/[^A-Za-z0-9-]/g, '-')}`)
-      const out = await checkout(tree.repository, tree.commit, scratch)
-      if ('error' in out) return result('error', out.error, [])
-      const worktree = out.worktree
-      const evidence: string[] = []
-      const failed: string[] = []
-      const fields: FailureFields[] = []
-      try {
-        for (const check of checks) {
-          const started = now()
-          const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + CLOCKS.checkBackstopMs)
-          // Unconfined (ADR-0023, Item sbx-7): the checks read the install's `current` link and the releases and ask the Host on its socket.
-          const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':') }
-          const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
-          const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: CLOCKS.checkGraceMs, env })
-          const outcome = await spawned.done
-          const timedOut = backstop.aborted || outcome.exitCode === 124
-          const run = {
-            name: check.name, run: check.run, commit: tree.commit, exitCode: outcome.exitCode, signal: outcome.signal, timedOut,
-            durationMs: Math.max(0, Math.round(now() - started)), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()),
-          }
-          evidence.push((await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id)
-          if (timedOut) {
-            failed.push(`${check.name} (timed out after ${check.timeoutSeconds} s)`)
-            fields.push({ kind: 'check', check: check.name, cause: 'timeout' })
-          } else if (outcome.exitCode !== 0) {
-            failed.push(failureLine(check.name, outcome.exitCode, outcome.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }).reason)
-            fields.push({ kind: 'check', check: check.name })
-          }
+    const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[], failure?: FailureFields): VerifyResult => ({
+      ...(failure ? { failure } : {}),
+      verdict,
+      reason,
+      subject: request.subject,
+      criteria: request.criteria,
+      evidence,
+    })
+    const tree = treeOf(request.subject)
+    const pinned = artifacts.content<Checks>(request.criteria, CHECKS_KIND.kind)
+    if (!pinned) return result('error', 'the pinned criteria are not stored', [])
+    const checks = pinned.checks
+    const scratch = join(tmpdir(), `system-install-check-${request.attemptId.replace(/[^A-Za-z0-9-]/g, '-')}`)
+    const out = await checkout(tree.repository, tree.commit, scratch)
+    if ('error' in out) return result('error', out.error, [])
+    const worktree = out.worktree
+    const evidence: string[] = []
+    const failed: string[] = []
+    const fields: FailureFields[] = []
+    try {
+      for (const check of checks) {
+        const started = now()
+        const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + CLOCKS.checkBackstopMs)
+        // Unconfined (ADR-0023, Item sbx-7): the checks read the install's `current` link and the releases and ask the Host on its socket.
+        const env = { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(':') }
+        const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
+        const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: CLOCKS.checkGraceMs, env })
+        const outcome = await spawned.done
+        const timedOut = backstop.aborted || outcome.exitCode === 124
+        const run = {
+          name: check.name,
+          run: check.run,
+          commit: tree.commit,
+          exitCode: outcome.exitCode,
+          signal: outcome.signal,
+          timedOut,
+          durationMs: Math.max(0, Math.round(now() - started)),
+          stdoutTail: outputTail(spawned.stdout()),
+          stderrTail: outputTail(spawned.stderr()),
         }
-      } finally {
-        await out.done()
+        evidence.push(
+          (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id,
+        )
+        if (timedOut) {
+          failed.push(`${check.name} (timed out after ${check.timeoutSeconds} s)`)
+          fields.push({ kind: 'check', check: check.name, cause: 'timeout' })
+        } else if (outcome.exitCode !== 0) {
+          failed.push(failureLine(check.name, outcome.exitCode, outcome.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }).reason)
+          fields.push({ kind: 'check', check: check.name })
+        }
       }
-      return failed.length
-        ? result('fail', `failed: ${failed.join('; ')}`, evidence, fields[0])
-        : result('pass', `all ${checks.length} afterInstall check(s) passed on ${tree.commit}: ${checks.map((c) => c.name).join(', ')}`, evidence)
+    } finally {
+      await out.done()
+    }
+    return failed.length
+      ? result('fail', `failed: ${failed.join('; ')}`, evidence, fields[0])
+      : result('pass', `all ${checks.length} afterInstall check(s) passed on ${tree.commit}: ${checks.map((c) => c.name).join(', ')}`, evidence)
   }
 }

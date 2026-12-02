@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { exists, localRef, remoteRef, repoRef, tip } from '../src/refs.ts'
 
 test('the roles of a repository are remote-tracking refs from its configuration; tip and exists read them', async () => {
@@ -27,5 +27,7 @@ test('the roles of a repository are remote-tracking refs from its configuration;
     assert.equal(await tip(resolved, { batch: 'x' }), commit)
     assert.equal(await tip(resolved, 'release'), undefined)
     assert.equal(await exists(resolved, resolved.integrationRef()), true)
-  } finally { r.cleanup() }
+  } finally {
+    r.cleanup()
+  }
 })

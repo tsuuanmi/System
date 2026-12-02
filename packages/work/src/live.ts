@@ -71,12 +71,19 @@ export class LiveAttempts {
 
   of(workId: string): LiveAttempt[] {
     const now = Date.now()
-    return [...this.entries.values()].filter((e) => e.workId === workId).map((e) => ({
-      stepId: e.stepId, attemptId: e.attemptId, worker: e.worker,
-      startedAt: new Date(e.started).toISOString(), lastActivityAt: new Date(e.active).toISOString(),
-      elapsedSeconds: Math.round((now - e.started) / 1000), quietSeconds: Math.round((now - e.active) / 1000),
-      stalled: e.stalled, ...(e.progress ? { progress: e.progress } : {}),
-    }))
+    return [...this.entries.values()]
+      .filter((e) => e.workId === workId)
+      .map((e) => ({
+        stepId: e.stepId,
+        attemptId: e.attemptId,
+        worker: e.worker,
+        startedAt: new Date(e.started).toISOString(),
+        lastActivityAt: new Date(e.active).toISOString(),
+        elapsedSeconds: Math.round((now - e.started) / 1000),
+        quietSeconds: Math.round((now - e.active) / 1000),
+        stalled: e.stalled,
+        ...(e.progress ? { progress: e.progress } : {}),
+      }))
   }
 
   private arm(entry: Entry): void {

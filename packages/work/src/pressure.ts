@@ -19,7 +19,11 @@ export function parseCpuPressure(text: string): number | undefined {
 }
 
 export const readCpuPressure: PressureReader = () => {
-  try { return parseCpuPressure(readFileSync(PRESSURE_FILE, 'utf8')) } catch { return undefined }
+  try {
+    return parseCpuPressure(readFileSync(PRESSURE_FILE, 'utf8'))
+  } catch {
+    return undefined
+  }
 }
 
 /** The line `system doctor` prints. */

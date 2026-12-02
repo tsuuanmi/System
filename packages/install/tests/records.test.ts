@@ -4,8 +4,12 @@ import { HOLD, PENDING, installCheckPending, readHold, readInstallRecord, update
 
 const memory = (files: Record<string, string>) => ({
   read: (path: string) => files[path],
-  write: (path: string, text: string) => { files[path] = text },
-  remove: (path: string) => { delete files[path] },
+  write: (path: string, text: string) => {
+    files[path] = text
+  },
+  remove: (path: string) => {
+    delete files[path]
+  },
 })
 
 test('the records keep the names and the on-disk shape of the last release', () => {
@@ -23,15 +27,27 @@ test('a record is absent, valid or invalid; an unreadable one is reported, never
   assert.deepEqual(readInstallRecord(memory({}), '/i'), {})
   assert.deepEqual(readHold(memory({}), '/i'), {})
   assert.deepEqual(readInstallRecord(memory({ '/i/pending-install-check.json': '{"commit":"c"}' }), '/i'), { record: { commit: 'c' } })
-  for (const text of ['{not json', 'null', '[]', '{"commit":3}']) assert.ok(readInstallRecord(memory({ '/i/pending-install-check.json': text }), '/i').invalid, text)
+  for (const text of ['{not json', 'null', '[]', '{"commit":3}'])
+    assert.ok(readInstallRecord(memory({ '/i/pending-install-check.json': text }), '/i').invalid, text)
   for (const text of ['{not json', '{"commit":"c"}', '{"pid":1}']) assert.ok(readHold(memory({ '/i/upgrade-hold.json': text }), '/i').invalid, text)
-  const failing = { read: (): string => { throw new Error('EACCES') } }
+  const failing = {
+    read: (): string => {
+      throw new Error('EACCES')
+    },
+  }
   assert.match(readHold(failing, '/i').invalid!, /cannot be read.*EACCES/)
 })
 
 test('liveness of the writer and whether the install check waits', () => {
-  assert.equal(updateAlive({ commit: 'c', updatePid: 5 }, (pid) => pid === 5), true)
-  assert.equal(updateAlive({ commit: 'c' }, () => true), false, 'no pid, no writer')
+  assert.equal(
+    updateAlive({ commit: 'c', updatePid: 5 }, (pid) => pid === 5),
+    true,
+  )
+  assert.equal(
+    updateAlive({ commit: 'c' }, () => true),
+    false,
+    'no pid, no writer',
+  )
   assert.equal(installCheckPending({ commit: 'c', previous: 'p' }), true)
   assert.equal(installCheckPending({ commit: 'c', previous: 'p', installCheck: 'pending' }), true)
   assert.equal(installCheckPending({ commit: 'c', previous: 'p', installCheck: { work: 'w', verdict: 'failed' } }), false)

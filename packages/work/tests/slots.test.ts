@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { CLAUDE, CODEX, SPARE, assertConsistent, caller, fixture, seeded } from '../../test/support/fixture.ts'
+import { CLAUDE, CODEX, SPARE, assertConsistent, caller, fixture, seeded } from '../../testing/support/fixture.ts'
 import type { WorkRecord } from '../src/record.ts'
 import { Slots } from '../src/slots.ts'
 import { Capabilities, type VerifierPort, type WorkerPort } from '../src/registry.ts'
@@ -12,10 +12,17 @@ import { summarize } from '../src/summary.ts'
 const dir = mkdtempSync(join(tmpdir(), 'system-slots-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 let homes = 0
-const newHome = () => { const path = join(dir, `home-${homes++}`); mkdirSync(path); return path }
+const newHome = () => {
+  const path = join(dir, `home-${homes++}`)
+  mkdirSync(path)
+  return path
+}
 const turn = () => new Promise((resolve) => setImmediate(resolve))
-const turns = async (n = 20) => { for (let i = 0; i < n; i++) await turn() }
-const types = (record: WorkRecord) => record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
+const turns = async (n = 20) => {
+  for (let i = 0; i < n; i++) await turn()
+}
+const types = (record: WorkRecord) =>
+  record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
 
 test('Brainstorm: idea-a (Claude) and idea-b (Codex) are in execute at once', { timeout: 120_000 }, async () => {
   const f = fixture()
@@ -31,7 +38,10 @@ test('Brainstorm: idea-a (Claude) and idea-b (Codex) are in execute at once', { 
     f.release('idea-b')
     const done = await running
     assert.equal(done.state.status, 'succeeded')
-    assert.deepEqual(done.events.filter((e) => e.type === 'dispatched').map((e) => e.type === 'dispatched' && e.selected), [CLAUDE, CODEX, CLAUDE])
+    assert.deepEqual(
+      done.events.filter((e) => e.type === 'dispatched').map((e) => e.type === 'dispatched' && e.selected),
+      [CLAUDE, CODEX, CLAUDE],
+    )
     assertConsistent(f, id)
   } finally {
     await host.close()
@@ -111,7 +121,11 @@ test('a waiting step goes in Work admission order when its slot frees', { timeou
   const f = fixture()
   const host = await f.startHost(newHome())
   try {
-    const ids = [(await host.submit(f.admission('brainstorm.yaml'))).id, (await host.submit(f.admission('brainstorm.yaml'))).id, (await host.submit(f.admission('brainstorm.yaml'))).id]
+    const ids = [
+      (await host.submit(f.admission('brainstorm.yaml'))).id,
+      (await host.submit(f.admission('brainstorm.yaml'))).id,
+      (await host.submit(f.admission('brainstorm.yaml'))).id,
+    ]
     f.hold('idea-a')
     // Asked in the reverse order: the third Work holds the slot first.
     const runs = [host.run(ids[2]!), host.run(ids[1]!), host.run(ids[0]!)]
@@ -145,7 +159,9 @@ test('a cancel while two attempts run records both, then one terminal event', { 
   }
 })
 
-test('a Host killed with two attempts in flight: both are lost, their slots are held until settled, and nothing is dispatched by itself', { timeout: 120_000 }, async () => {
+test('a Host killed with two attempts in flight: both are lost, their slots are held until settled, and nothing is dispatched by itself', {
+  timeout: 120_000,
+}, async () => {
   const f = fixture()
   const home = newHome()
   const first = await f.startHost(home)
@@ -163,7 +179,10 @@ test('a Host killed with two attempts in flight: both are lost, their slots are 
   try {
     const [a, b] = [second.view.get(id)!.state.steps['idea-a']!.attempts[0]!, second.view.get(id)!.state.steps['idea-b']!.attempts[0]!]
     assert.deepEqual(types(second.view.get(id)!), ['admitted', 'dispatched:idea-a', 'dispatched:idea-b', 'attempt-lost:idea-a', 'attempt-lost:idea-b'])
-    assert.deepEqual(second.slots.uncertain(), [{ workId: id, stepId: 'idea-a', attemptId: a }, { workId: id, stepId: 'idea-b', attemptId: b }])
+    assert.deepEqual(second.slots.uncertain(), [
+      { workId: id, stepId: 'idea-a', attemptId: a },
+      { workId: id, stepId: 'idea-b', attemptId: b },
+    ])
     await turns()
     assert.deepEqual(f.attempts, ['idea-a', 'idea-b'], 'nothing is dispatched by itself')
 
@@ -219,7 +238,9 @@ test('a lost attempt whose Worker cannot confirm it gone keeps its slot', { time
   }
 })
 
-test('a lost attempt confirmed gone at the next start frees its slot at once; one confirmed later is settled when its Work waits for the slot', { timeout: 120_000 }, async () => {
+test('a lost attempt confirmed gone at the next start frees its slot at once; one confirmed later is settled when its Work waits for the slot', {
+  timeout: 120_000,
+}, async () => {
   const f = fixture()
   const home = newHome()
   const first = await f.startHost(home)
@@ -269,7 +290,13 @@ for (let seed = 1; seed <= 50; seed++) {
       for (const record of await Promise.all(runs)) {
         assert.equal(record.state.status, 'succeeded')
         assert.equal(record.events.length, 8, 'admitted, three dispatched, three observed, one terminal')
-        assert.deepEqual(record.events.filter((e) => e.type === 'dispatched').map((e) => e.type === 'dispatched' && e.stepId).sort(), ['idea-a', 'idea-b', 'synthesis'])
+        assert.deepEqual(
+          record.events
+            .filter((e) => e.type === 'dispatched')
+            .map((e) => e.type === 'dispatched' && e.stepId)
+            .sort(),
+          ['idea-a', 'idea-b', 'synthesis'],
+        )
         assertConsistent(f, record.id)
       }
       assert.ok((f.peak[CLAUDE] ?? 0) <= 1 + (seed % 2) && (f.peak[CODEX] ?? 0) <= 1 + (seed % 2), 'never more than the limit')
@@ -279,11 +306,17 @@ for (let seed = 1; seed <= 50; seed++) {
   })
 }
 
-test('three Works reach their checks at once: only two run until one finishes, and the third shows as waiting for a check slot', { timeout: 120_000 }, async () => {
+test('three Works reach their checks at once: only two run until one finishes, and the third shows as waiting for a check slot', {
+  timeout: 120_000,
+}, async () => {
   const f = fixture({ checks: 2 })
   const host = await f.startHost(newHome())
   try {
-    const ids = [(await host.submit(f.admission('checks.yaml'))).id, (await host.submit(f.admission('checks.yaml'))).id, (await host.submit(f.admission('checks.yaml'))).id]
+    const ids = [
+      (await host.submit(f.admission('checks.yaml'))).id,
+      (await host.submit(f.admission('checks.yaml'))).id,
+      (await host.submit(f.admission('checks.yaml'))).id,
+    ]
     f.hold('checks')
     const runs = ids.map((id) => host.run(id))
     await f.arrived('checks', 2)
@@ -291,12 +324,19 @@ test('three Works reach their checks at once: only two run until one finishes, a
     assert.equal(f.checkAttempts.length, 2, 'the third check does not start')
     const waiting = ids.filter((id) => host.view.live(id).some((a) => a.waiting === 'a check slot'))
     assert.equal(waiting.length, 1)
-    assert.equal(host.view.get(waiting[0]!)!.events.some((e) => e.type === 'dispatched'), false, 'a waiting check is not dispatched')
+    assert.equal(
+      host.view.get(waiting[0]!)!.events.some((e) => e.type === 'dispatched'),
+      false,
+      'a waiting check is not dispatched',
+    )
     f.release('checks')
     for (const record of await Promise.all(runs)) assert.equal(record.state.status, 'succeeded')
     assert.equal(f.checkAttempts.length, 3)
     assert.equal(f.checkPeak(), 2, 'never more than the limit')
-    assert.deepEqual(ids.flatMap((id) => host.view.live(id)), [])
+    assert.deepEqual(
+      ids.flatMap((id) => host.view.live(id)),
+      [],
+    )
     for (const id of ids) assertConsistent(f, id)
   } finally {
     await host.close()
@@ -336,7 +376,9 @@ test('a lost check keeps its check slot until its process is confirmed gone, the
   }
 })
 
-test('a step whose first capable Account is full goes to the next capable Account with a free slot, and the record says why', { timeout: 120_000 }, async () => {
+test('a step whose first capable Account is full goes to the next capable Account with a free slot, and the record says why', {
+  timeout: 120_000,
+}, async () => {
   const f = fixture({ spare: true })
   const host = await f.startHost(newHome())
   try {
@@ -346,7 +388,10 @@ test('a step whose first capable Account is full goes to the next capable Accoun
     const runs = [host.run(a.id), host.run(b.id)]
     await f.arrived('idea-a', 2)
     const selected = [a.id, b.id].map((id) => host.view.get(id)!.events.find((e) => e.type === 'dispatched' && e.stepId === 'idea-a'))
-    assert.deepEqual(selected.map((e) => e?.type === 'dispatched' && e.selected), [CLAUDE, SPARE])
+    assert.deepEqual(
+      selected.map((e) => e?.type === 'dispatched' && e.selected),
+      [CLAUDE, SPARE],
+    )
     const second = selected[1]
     assert.ok(second?.type === 'dispatched' && second.candidates.find((c) => c.ref === CLAUDE)?.reason.includes('no free slot'))
     f.release('idea-a')
@@ -371,7 +416,10 @@ test('a step waits when every capable Account is full; the time it waited is rec
     await Promise.all(runs)
     const waited = (id: string) => host.view.get(id)!.events.flatMap((e) => (e.type === 'dispatched' && e.waitedMs !== undefined ? [e.waitedMs] : []))
     assert.deepEqual(waited(a.id), [], 'the first Work found a free slot at once')
-    assert.ok(waited(b.id).some((ms) => ms >= 50), `the second Work's waiting is recorded: ${waited(b.id)}`)
+    assert.ok(
+      waited(b.id).some((ms) => ms >= 50),
+      `the second Work's waiting is recorded: ${waited(b.id)}`,
+    )
     assert.ok(summarize(host.view.get(b.id)!).waitedForSlotMs >= 50)
     assert.equal(summarize(host.view.get(a.id)!).waitedForSlotMs, 0)
   } finally {
@@ -383,9 +431,19 @@ test('withCheck waits for a free check slot and releases it on a throw', async (
   const verifier = { ref: 'v', maxConcurrentChecks: 1 } as VerifierPort
   const slots = new Slots(new Capabilities())
   let release!: () => void
-  const first = slots.withCheck(verifier, 'a', () => new Promise<void>((resolve) => { release = resolve }))
+  const first = slots.withCheck(
+    verifier,
+    'a',
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+  )
   let ran = false
-  const second = slots.withCheck(verifier, 'b', async () => { ran = true; throw new Error('boom') })
+  const second = slots.withCheck(verifier, 'b', async () => {
+    ran = true
+    throw new Error('boom')
+  })
   await new Promise((r) => setTimeout(r, 5))
   assert.equal(ran, false)
   release()
@@ -396,8 +454,12 @@ test('withCheck waits for a free check slot and releases it on a throw', async (
 
 test('Accounts with one slotKey share one slot; other Accounts and the Account limit still apply (agyconc-1)', () => {
   const slots = new Slots(new Capabilities())
-  const worker = (ref: string, slotKey?: string, maxConcurrentAttempts?: number) => ({ ref, capabilities: [], slotKey, maxConcurrentAttempts, run: async () => ({}) }) as never as WorkerPort
-  const a = worker('antigravity/a2', '/h/a2'), b = worker('antigravity/a2-3p', '/h/a2'), c = worker('antigravity/a1', '/h/a1'), d = worker('claude/x', undefined, 2)
+  const worker = (ref: string, slotKey?: string, maxConcurrentAttempts?: number) =>
+    ({ ref, capabilities: [], slotKey, maxConcurrentAttempts, run: async () => ({}) }) as never as WorkerPort
+  const a = worker('antigravity/a2', '/h/a2'),
+    b = worker('antigravity/a2-3p', '/h/a2'),
+    c = worker('antigravity/a1', '/h/a1'),
+    d = worker('claude/x', undefined, 2)
   assert.equal(slots.reserve(a, 'one'), true)
   assert.equal(slots.hasFree(b), false, 'same sign-in: busy while the first runs')
   assert.equal(slots.reserve(b, 'two'), false)

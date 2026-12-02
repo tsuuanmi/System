@@ -21,7 +21,11 @@ const stateDir = (): string => join(dshHomeFromEnv(), 'system')
  * `argv` wrapped for the Sandbox, with the paths the check needs: `scratch` is its root and HOME, `cwd` its worktree, `env` its variables
  * (PATH names the toolchain). Throws `SandboxRefused`.
  */
-export async function confine(sandbox: SandboxGetter, argv: string[], where: { scratch: string; cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal }): Promise<string[]> {
+export async function confine(
+  sandbox: SandboxGetter,
+  argv: string[],
+  where: { scratch: string; cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal },
+): Promise<string[]> {
   const confiner = sandbox()
   if (!confiner) throw new SandboxRefused('the sandbox layer cannot start: the sandbox service (the sandbox-local row) is not mounted')
   const ws = { root: where.scratch, home: where.scratch, work: where.cwd } as Workspace

@@ -5,32 +5,23 @@ import { heldLine, type HeldWork } from './held.ts'
 
 export const singleLine = (text: string): string => text.replace(/[\r\n]+/g, ' ').trim()
 
-const formatShare = (share: number | null | undefined): string =>
-  share === null || share === undefined ? 'unknown' : `${Math.round(share * 100)}%`
+const formatShare = (share: number | null | undefined): string => (share === null || share === undefined ? 'unknown' : `${Math.round(share * 100)}%`)
 
 const formatCost = (cost: number | null): string => (cost === null ? 'unknown' : `$${cost.toFixed(2)}`)
 
 export function formatPassReport(date: string, repositories: string[], results: ItemCarryResult[], errors: string[], held: HeldWork[] = []): string {
   const taken = results.filter((r) => r.outcome !== 'skipped')
   const skipped = results.filter((r) => r.outcome === 'skipped')
-  const lines: string[] = [
-    `# Pass report (${date})`,
-    '',
-    `Repositories: ${repositories.join(', ')}`,
-    '',
-    '## Items',
-    '',
-  ]
+  const lines: string[] = [`# Pass report (${date})`, '', `Repositories: ${repositories.join(', ')}`, '', '## Items', '']
   if (taken.length === 0) {
     lines.push('None.')
   } else {
-    lines.push(
-      '| Item | Repository | Works | Outcome | Account | Tokens | Cache-read share | Cost |',
-      '|---|---|---|---|---|---|---|---|',
-    )
+    lines.push('| Item | Repository | Works | Outcome | Account | Tokens | Cache-read share | Cost |', '|---|---|---|---|---|---|---|---|')
     for (const r of taken) {
       const works = r.works.join(', ') || '-'
-      lines.push(`| ${r.item} | ${r.repository ?? '-'} | ${works} | ${r.outcome} | ${r.account ?? 'unknown'} | ${r.tokens} | ${formatShare(r.cacheReadShare)} | ${formatCost(r.cost)} |`)
+      lines.push(
+        `| ${r.item} | ${r.repository ?? '-'} | ${works} | ${r.outcome} | ${r.account ?? 'unknown'} | ${r.tokens} | ${formatShare(r.cacheReadShare)} | ${formatCost(r.cost)} |`,
+      )
     }
   }
   lines.push('', '## Items skipped', '')

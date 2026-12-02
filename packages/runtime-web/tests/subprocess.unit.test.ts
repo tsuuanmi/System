@@ -7,17 +7,27 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { nodeSubprocess } from '../../test/support/process.ts'
+import { nodeSubprocess } from '../../testing/support/process.ts'
 import { findXvfb, startXvfb } from '../src/display.ts'
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
-const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 
 test('display.ts and remote-login.ts import no node:child_process', () => {
   for (const file of ['display.ts', 'remote-login.ts']) assert.doesNotMatch(readFileSync(join(src, file), 'utf8'), /from 'node:child_process'/, file)
 })
 
-test('an Xvfb is spawned through the subprocess service, and stop leaves no process', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 30_000 }, async () => {
+test('an Xvfb is spawned through the subprocess service, and stop leaves no process', {
+  skip: findXvfb() ? false : 'Xvfb is not installed',
+  timeout: 30_000,
+}, async () => {
   delete process.env.SYSTEM_NO_BROWSER
   const subprocess = nodeSubprocess()
   const display = await startXvfb(subprocess as never)
@@ -29,7 +39,10 @@ test('an Xvfb is spawned through the subprocess service, and stop leaves no proc
   assert.equal(alive(display.pid), false, 'Xvfb is still running after stop')
 })
 
-test('stop removes the X socket and lock of an Xvfb that was killed instead of exiting (web-1)', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 30_000 }, async () => {
+test('stop removes the X socket and lock of an Xvfb that was killed instead of exiting (web-1)', {
+  skip: findXvfb() ? false : 'Xvfb is not installed',
+  timeout: 30_000,
+}, async () => {
   delete process.env.SYSTEM_NO_BROWSER
   const display = await startXvfb(nodeSubprocess() as never)
   const number = display.display.slice(1)
@@ -41,7 +54,10 @@ test('stop removes the X socket and lock of an Xvfb that was killed instead of e
   assert.equal(existsSync(`/tmp/.X${number}-lock`), false, 'the X lock is removed')
 })
 
-test('a spawn the service refuses is the display\'s failure, and nothing is left running', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 30_000 }, async () => {
+test("a spawn the service refuses is the display's failure, and nothing is left running", {
+  skip: findXvfb() ? false : 'Xvfb is not installed',
+  timeout: 30_000,
+}, async () => {
   delete process.env.SYSTEM_NO_BROWSER
   const subprocess = nodeSubprocess()
   subprocess.state.refuse = true

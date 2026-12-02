@@ -11,7 +11,11 @@ export function subprocessSpawner(subprocess: SubprocessRuntime): Spawner {
   return {
     spawn(spec) {
       const handle = subprocess.spawn({
-        argv: recordingPid(spec), cwd: spec.cwd, env: spec.env, signal: spec.signal, graceMs: spec.graceMs,
+        argv: recordingPid(spec),
+        cwd: spec.cwd,
+        env: spec.env,
+        signal: spec.signal,
+        graceMs: spec.graceMs,
         stdio: { stdin: 'ignore', stdout: { maxBytes: MAX_CAPTURE_BYTES }, stderr: { maxBytes: 64 * 1024 } },
       })
       return {
@@ -41,7 +45,12 @@ export function lazyVersion(subprocess: SubprocessRuntime, command: string): () 
   return () => {
     asked ??= (async () => {
       try {
-        const handle = subprocess.spawn({ argv: [command, '--version'], cwd: process.cwd(), graceMs: CLOCKS.versionProbeGraceMs, stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } } })
+        const handle = subprocess.spawn({
+          argv: [command, '--version'],
+          cwd: process.cwd(),
+          graceMs: CLOCKS.versionProbeGraceMs,
+          stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } },
+        })
         await handle.done
         return (handle.collected.stdout?.readFrom(0).text ?? '').trim().split('\n')[0] ?? ''
       } catch {

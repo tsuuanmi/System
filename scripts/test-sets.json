@@ -1,13 +1,13 @@
 {
   "smoke": [
-    "packages/test/smoke/smoke.test.ts",
-    "packages/test/smoke/work.test.ts",
-    "packages/test/smoke/verify.test.ts",
-    "packages/test/smoke/cli-host.test.ts",
-    "packages/test/smoke/intent.test.ts",
-    "packages/test/smoke/authority.test.ts",
-    "packages/test/smoke/mcp-front.test.ts",
-    "packages/test/smoke/publish.test.ts"
+    "packages/testing/smoke/smoke.test.ts",
+    "packages/testing/smoke/work.test.ts",
+    "packages/testing/smoke/verify.test.ts",
+    "packages/testing/smoke/cli-host.test.ts",
+    "packages/testing/smoke/intent.test.ts",
+    "packages/testing/smoke/authority.test.ts",
+    "packages/testing/smoke/mcp-front.test.ts",
+    "packages/testing/smoke/publish.test.ts"
   ],
   "web": [
     "packages/runtime-web/tests/chatgpt-a.test.ts",
@@ -18,10 +18,10 @@
     "packages/runtime-web/tests/remote-login.test.ts",
     "packages/web-driver/tests/driver.test.ts",
     "packages/web-driver/tests/conformance.test.ts",
-    "packages/test/smoke/chatgpt-web.test.ts"
+    "packages/testing/smoke/chatgpt-web.test.ts"
   ],
   "install-guide": [
-    "packages/test/smoke/install-guide.test.ts"
+    "packages/testing/smoke/install-guide.test.ts"
   ],
   "upgrade": [
     "packages/install/tests/upgrade-rehearsal.test.ts"

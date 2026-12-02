@@ -24,7 +24,10 @@ const isWebAccount = (account: Account): boolean => account.runtime === 'web' ||
 export function profileMigration(patches: readonly unknown[]): string | undefined {
   const rows = patches.filter(isRecord)
   const oldRows = [...new Set(rows.map((row) => row.id).filter((id): id is string => id === OLD_CLI || id === OLD_WEB))]
-  const misplaced = rows.filter((row) => (row.id === OLD_CLI || row.id === CLI) && !row.insert).flatMap((row) => accountsOf(row).filter(isWebAccount)).map((account) => String(account.ref))
+  const misplaced = rows
+    .filter((row) => (row.id === OLD_CLI || row.id === CLI) && !row.insert)
+    .flatMap((row) => accountsOf(row).filter(isWebAccount))
+    .map((account) => String(account.ref))
   if (!oldRows.length && !misplaced.length) return undefined
 
   // The CLI row: each patch of `agents` or `runtime-cli` with the web Accounts taken out; the web row: the `web-worker` patches, plus those Accounts.
@@ -48,7 +51,10 @@ export function profileMigration(patches: readonly unknown[]): string | undefine
     const { config, ...rest } = row
     const moved = accountsOf(row).filter(isWebAccount)
     webAccounts.push(...moved)
-    if (!isRecord(config)) { cliRows.push({ ...rest, id: CLI }); continue }
+    if (!isRecord(config)) {
+      cliRows.push({ ...rest, id: CLI })
+      continue
+    }
     // `webWorkerWaitSeconds` waited for the web row's service: gone.
     const { webWorkerWaitSeconds: _wait, accounts, ...kept } = config
     const rest_ = Array.isArray(accounts) ? { accounts: accounts.filter((a) => !(isRecord(a) && isWebAccount(a))) } : {}
@@ -57,12 +63,23 @@ export function profileMigration(patches: readonly unknown[]): string | undefine
   const out: Patch[] = cliRows
   if (webAccounts.length || Object.keys(webFields).length || Object.keys(webConfig).length) {
     // A web Account was served only while the old web-worker row was on: the new row says so.
-    out.push({ id: WEB, ...(webAccounts.length && webFields.disabled === undefined ? { disabled: false } : {}), ...webFields, ...(webAccounts.length || Object.keys(webConfig).length ? { config: { ...webConfig, ...(webAccounts.length ? { accounts: webAccounts } : {}) } } : {}) })
+    out.push({
+      id: WEB,
+      ...(webAccounts.length && webFields.disabled === undefined ? { disabled: false } : {}),
+      ...webFields,
+      ...(webAccounts.length || Object.keys(webConfig).length ? { config: { ...webConfig, ...(webAccounts.length ? { accounts: webAccounts } : {}) } } : {}),
+    })
   }
 
   const why = [
-    ...(oldRows.length ? [`the profile patches ${oldRows.map((id) => `the row ${id}`).join(' and ')}, which ${oldRows.length > 1 ? 'are' : 'is'} now named ${oldRows.map((id) => (id === OLD_CLI ? CLI : WEB)).join(' and ')}; a patch of an old id matches no row`] : []),
-    ...(misplaced.length ? [`the row ${CLI} lists the web Account${misplaced.length > 1 ? 's' : ''} ${misplaced.join(', ')}; a web Account belongs to the row ${WEB}`] : []),
+    ...(oldRows.length
+      ? [
+          `the profile patches ${oldRows.map((id) => `the row ${id}`).join(' and ')}, which ${oldRows.length > 1 ? 'are' : 'is'} now named ${oldRows.map((id) => (id === OLD_CLI ? CLI : WEB)).join(' and ')}; a patch of an old id matches no row`,
+        ]
+      : []),
+    ...(misplaced.length
+      ? [`the row ${CLI} lists the web Account${misplaced.length > 1 ? 's' : ''} ${misplaced.join(', ')}; a web Account belongs to the row ${WEB}`]
+      : []),
   ]
   return [
     `the profile is not migrated to the rows of ADR-0018: ${why.join('; and ')}.\nWrite these rows instead (System never rewrites a profile):`,
@@ -74,7 +91,12 @@ export function profileMigration(patches: readonly unknown[]): string | undefine
 /** `profileMigration` over the patch files of a profile (a file that is missing or does not read is dsh's to report) and the overlays dsh parsed from the command line. */
 export function profileMigrationOfFiles(files: readonly string[], overlays: readonly unknown[] = []): string | undefined {
   const read = (file: string): unknown[] => {
-    try { const parsed: unknown = parse(readFileSync(file, 'utf8')); return Array.isArray(parsed) ? parsed : [] } catch { return [] }
+    try {
+      const parsed: unknown = parse(readFileSync(file, 'utf8'))
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
   }
   return profileMigration([...files.flatMap(read), ...overlays])
 }

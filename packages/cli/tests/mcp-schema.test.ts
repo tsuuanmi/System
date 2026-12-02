@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { operations, type Services } from '../../host/src/operations.ts'
 import { tableOf } from '../../host/src/index.ts'
 import { buildProgram, type Run } from '../src/cli.ts'
-import { tools } from '../../mcp-server/src/mcp.ts'
+import { tools } from '../../mcp/src/mcp.ts'
 import { fakeHost } from './fake-host.ts'
 
 const table = tableOf(operations({} as Services))
@@ -15,7 +15,18 @@ const table = tableOf(operations({} as Services))
 async function printed(): Promise<any[]> {
   let out = ''
   let run: Run | undefined
-  const program = buildProgram(fakeHost(), { out: (t: string) => { out += t }, err() {} } as any, (r) => { run = r })
+  const program = buildProgram(
+    fakeHost(),
+    {
+      out: (t: string) => {
+        out += t
+      },
+      err() {},
+    } as any,
+    (r) => {
+      run = r
+    },
+  )
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'schema'])
   assert.equal(await run!(), 0)

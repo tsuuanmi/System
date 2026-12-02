@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the fast checks before a hand push to `dev` (Items rb-2, ckt-4: docs, STATUS, typecheck, and the unit tests and lint of the packages the push affects). Enable with
+# Runs the fast checks before a hand push to `dev` (Items rb-2, ckt-4: docs, STATUS, typecheck, the unit tests and lint of the packages the push affects, and the format check). Enable with
 # `git config core.hooksPath scripts/hooks`. Skip once with `git push --no-verify`.
 # Only a hand push to the real `origin` is checked (Escaped defect 01d80c6a): a push to another remote name, or to a local path or
 # file URL (a stand-in origin, as packages/install/bin/upgrade-rehearsal.mjs pushes to), does nothing.
@@ -35,5 +35,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   check 'unit-affected' "$bin/node" "$here/../unit-affected.ts" --base origin/dev --head "$local_sha" </dev/null
   # eslint on the same selection: a hand push skips the pull_request tier, where the `lint` check runs, so a lint failure would show first at release.
   check 'lint-affected' "$bin/node" "$here/../lint-affected.ts" --base origin/dev --head "$local_sha" </dev/null
+  # Biome's format check (biome.json) over every included file: it takes under a second, and the `format` check of the pull_request tier would otherwise fail first at release.
+  check 'corepack pnpm format:check' "$bin/corepack" pnpm format:check
 done
 exit 0

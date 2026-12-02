@@ -1,0 +1,46 @@
+{
+  "name": "@system/testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The System work mechanism tests: the smoke suite, the scripted Worker and verifier (fakes) and the shared test stand-ins; no row of it is enabled in the System bundle",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "dsh": "0.2.2-rc.5"
+  },
+  "dependencies": {
+    "@system/artifacts": "workspace:*",
+    "@system/work": "workspace:*",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis-plugin-loader": "1.1.0",
+    "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@system/cli": "workspace:*",
+    "@system/doctor": "workspace:*",
+    "@system/effects": "workspace:*",
+    "@system/host": "workspace:*",
+    "@system/host-server": "workspace:*",
+    "@system/mcp": "workspace:*",
+    "@system/attempt": "workspace:*",
+    "@system/runtime-cli": "workspace:*",
+    "@system/runtime-web": "workspace:*",
+    "@system/schedule": "workspace:*",
+    "@system/verifiers": "workspace:*",
+    "commander": "15.0.0",
+    "yaml": "2.9.1"
+  }
+}

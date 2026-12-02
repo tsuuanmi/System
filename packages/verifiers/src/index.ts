@@ -50,10 +50,24 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
-    capabilities.registerVerifier(requiredChecks({ artifacts, spawner: subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), checkEnv: config.checkEnv, maxConcurrentChecks: config.maxConcurrentChecks, sandbox, namedTestTimeoutSeconds: config.namedTestTimeoutSeconds })),
+    capabilities.registerVerifier(
+      requiredChecks({
+        artifacts,
+        spawner: subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime),
+        checkEnv: config.checkEnv,
+        maxConcurrentChecks: config.maxConcurrentChecks,
+        sandbox,
+        namedTestTimeoutSeconds: config.namedTestTimeoutSeconds,
+      }),
+    ),
     capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]
-  ctx.effect(() => () => { for (const d of dispose) d() }, 'verifier registrations')
+  ctx.effect(
+    () => () => {
+      for (const d of dispose) d()
+    },
+    'verifier registrations',
+  )
   ctx.provide('verifiers', { refs: ['code.required-checks', 'release.install-check', 'research.citation-check'] })
 }

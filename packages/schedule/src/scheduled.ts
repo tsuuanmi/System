@@ -38,16 +38,19 @@ export async function carrySchedule(host: HostClient, file: string, options: Car
     if (options.check) return await carryCheck(host, schedule.repositories, { home, now }, io)
     const waitForHostMs = options.waitForHostMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_MS') ?? CLOCKS.scheduleHostWaitMs
     const waitIntervalMs = options.waitIntervalMs ?? positiveEnvMs('SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS')
-    return await carryPass(host, schedule.repositories, { maxParallel: schedule.maxParallel, home, now, waitForHostMs, waitIntervalMs, name: basename(file, '.yaml') || file }, io)
+    return await carryPass(
+      host,
+      schedule.repositories,
+      { maxParallel: schedule.maxParallel, home, now, waitForHostMs, waitIntervalMs, name: basename(file, '.yaml') || file },
+      io,
+    )
   } catch (error) {
     const explained = explain(error, home)
     const message = explained instanceof Error ? explained.message : String(explained)
     io.err(errorLine(explained))
     const date = now().toISOString().slice(0, 10)
     const name = basename(file, '.yaml') || file
-    const line = options.check
-      ? `${date} ${name}: check failed: ${singleLine(message)}`
-      : `${date} ${name}: pass failed, cause: ${singleLine(message)}`
+    const line = options.check ? `${date} ${name}: check failed: ${singleLine(message)}` : `${date} ${name}: pass failed, cause: ${singleLine(message)}`
     await notifyPass(line, io)
     return 1
   }

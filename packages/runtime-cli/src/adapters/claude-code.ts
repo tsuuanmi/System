@@ -5,7 +5,8 @@ import { isAbsolute } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
-import { createQuotaCache, probeClaudeQuota, quotaFromRateLimitEvent, readClaudeQuota, type QuotaEvent } from '../quota.ts'
+import { createQuotaCache, type QuotaEvent } from '../quota.ts'
+import { probeClaudeQuota, quotaFromRateLimitEvent, readClaudeQuota } from '../quota/claude-code.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { readClaudeAccountId } from '../identity.ts'
 import { vendorFailure } from '../vendor-text.ts'
@@ -23,13 +24,25 @@ function invocation({ command, ws, prompt, model, codeWrite, env, sandbox }: Inv
   const denied = ['Bash(git push:*)', 'Bash(gh:*)', ...(codeWrite ? ['Monitor'] : [])]
   return {
     argv: [
-      command, '-p', prompt, '--output-format', 'stream-json', '--verbose',
+      command,
+      '-p',
+      prompt,
+      '--output-format',
+      'stream-json',
+      '--verbose',
       ...(model ? ['--model', model] : []),
-      '--permission-mode', 'acceptEdits',
-      '--add-dir', ws.inputs, '--add-dir', ws.outputs,
-      '--json-schema', FINAL_RESULT_SCHEMA,
-      '--allowedTools', ...allowed,
-      '--disallowedTools', ...denied,
+      '--permission-mode',
+      'acceptEdits',
+      '--add-dir',
+      ws.inputs,
+      '--add-dir',
+      ws.outputs,
+      '--json-schema',
+      FINAL_RESULT_SCHEMA,
+      '--allowedTools',
+      ...allowed,
+      '--disallowedTools',
+      ...denied,
     ],
     scope: { permissionMode: 'acceptEdits', allowedTools: allowed, disallowedTools: denied, sandbox: Boolean(sandbox) },
     env: { ...baseEnv(ws), ...env, ...(codeWrite ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } : {}) },
@@ -48,7 +61,13 @@ interface ClaudeResult {
   modelUsage?: Record<string, unknown>
 }
 
-interface Counts { input?: number; read?: number; write?: number; output?: number; cost?: number }
+interface Counts {
+  input?: number
+  read?: number
+  write?: number
+  output?: number
+  cost?: number
+}
 
 const count = (n: unknown) => (Number.isInteger(n) ? (n as number) : undefined)
 const price = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : undefined)
@@ -56,13 +75,25 @@ const price = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n :
 /** One model's entry of a result's `modelUsage`, which includes the models of subagents. */
 function modelCounts(m: unknown): Counts {
   const u = (m ?? {}) as Record<string, unknown>
-  return { input: count(u.inputTokens), read: count(u.cacheReadInputTokens), write: count(u.cacheCreationInputTokens), output: count(u.outputTokens), cost: price(u.costUSD) }
+  return {
+    input: count(u.inputTokens),
+    read: count(u.cacheReadInputTokens),
+    write: count(u.cacheCreationInputTokens),
+    output: count(u.outputTokens),
+    cost: price(u.costUSD),
+  }
 }
 
 /** A result's `usage`, which excludes subagents; its cost, `total_cost_usd`, includes them. */
 function usageCounts(r: ClaudeResult): Counts {
   const u = r.usage ?? {}
-  return { input: count(u.input_tokens), read: count(u.cache_read_input_tokens), write: count(u.cache_creation_input_tokens), output: count(u.output_tokens), cost: price(r.total_cost_usd) }
+  return {
+    input: count(u.input_tokens),
+    read: count(u.cache_read_input_tokens),
+    write: count(u.cache_creation_input_tokens),
+    output: count(u.output_tokens),
+    cost: price(r.total_cost_usd),
+  }
 }
 
 /**
@@ -77,7 +108,9 @@ function totalUsage(results: ClaudeResult[], byModel: boolean): Omit<NonNullable
   const sum = (of: (p: Counts) => number) => parts.reduce((total, p) => total + of(p), 0)
   return {
     inputTokens: sum((p) => p.input! + (p.read ?? 0) + (p.write ?? 0)),
-    ...(parts.every((p) => p.read !== undefined && p.write !== undefined) ? { cacheReadTokens: sum((p) => p.read!), cacheWriteTokens: sum((p) => p.write!) } : {}),
+    ...(parts.every((p) => p.read !== undefined && p.write !== undefined)
+      ? { cacheReadTokens: sum((p) => p.read!), cacheWriteTokens: sum((p) => p.write!) }
+      : {}),
     outputTokens: sum((p) => p.output!),
     ...(parts.every((p) => p.cost !== undefined) ? { costUsd: sum((p) => p.cost!) } : {}),
   }
@@ -129,7 +162,10 @@ function failureOf(result: ClaudeResult, stdout: string): { failure: FailureFiel
   else failure = vendorFailure(String(result.result ?? result.subtype ?? ''))
   if (failure?.kind !== 'quota') return failure ? { failure } : {}
   // The reset is the stream's own: the latest reset of a `rate_limit_event` window that is full (never the English of the message).
-  const resets = rateLimitEvents(stdout).filter((w) => w.percentUsed >= 100 && w.resetsAt).map((w) => w.resetsAt!).sort()
+  const resets = rateLimitEvents(stdout)
+    .filter((w) => w.percentUsed >= 100 && w.resetsAt)
+    .map((w) => w.resetsAt!)
+    .sort()
   return { failure: { ...failure, ...(resets.length ? { resetsAt: resets.at(-1) } : {}) } }
 }
 
@@ -141,7 +177,9 @@ function rateLimitEvents(stdout: string): QuotaEvent[] {
     if (!line.includes('rate_limit_event')) continue
     try {
       for (const event of quotaFromRateLimitEvent(JSON.parse(line) as unknown, observedAt)) last.set(event.window, event)
-    } catch { /* not JSON: not an event */ }
+    } catch {
+      /* not JSON: not an event */
+    }
   }
   return [...last.values()]
 }
@@ -160,7 +198,11 @@ function progress(): (stdout: string) => Progress {
     const end = stdout.lastIndexOf('\n') + 1
     for (const line of stdout.slice(consumed, Math.max(consumed, end)).split('\n')) {
       let event: any
-      try { event = JSON.parse(line) } catch { continue }
+      try {
+        event = JSON.parse(line)
+      } catch {
+        continue
+      }
       if (event?.type === 'assistant' && event.message) {
         const u = event.message.usage ?? {}
         messages.set(String(event.message.id ?? messages.size), {
@@ -172,7 +214,12 @@ function progress(): (stdout: string) => Progress {
     }
     consumed = Math.max(consumed, end)
     const all = [...messages.values()]
-    return { turns: messages.size, ...(lastTool ? { lastTool } : {}), tokens: all.reduce((a, m) => a + m.tokens, 0), inputTokens: all.reduce((a, m) => a + m.input, 0) }
+    return {
+      turns: messages.size,
+      ...(lastTool ? { lastTool } : {}),
+      tokens: all.reduce((a, m) => a + m.tokens, 0),
+      inputTokens: all.reduce((a, m) => a + m.input, 0),
+    }
   }
 }
 
@@ -205,23 +252,32 @@ function summarize(output: string): AttemptSummary {
       // The heartbeats of one tool call carry its ID; the longest one is how long the call took.
       const key = String(event.tool_use_id ?? event.parent_tool_use_id)
       const before = elapsed.get(key)
-      if (!before || event.elapsed_time_seconds > before.seconds) elapsed.set(key, { tool: String(event.tool_name ?? before?.tool ?? 'unknown'), seconds: event.elapsed_time_seconds })
+      if (!before || event.elapsed_time_seconds > before.seconds)
+        elapsed.set(key, { tool: String(event.tool_name ?? before?.tool ?? 'unknown'), seconds: event.elapsed_time_seconds })
     } else if (event.type === 'result') {
       if (typeof event.duration_ms === 'number') durationMs = (durationMs ?? 0) + event.duration_ms
       if (typeof event.num_turns === 'number') numTurns = event.num_turns
     }
   }
   const longest = [...elapsed.entries()]
-    .map(([key, { tool, seconds }]) => { const call = calls.get(key); return { tool: call?.tool ?? tool, seconds, ...(call?.command === undefined ? {} : { command: call.command }) } })
+    .map(([key, { tool, seconds }]) => {
+      const call = calls.get(key)
+      return { tool: call?.tool ?? tool, seconds, ...(call?.command === undefined ? {} : { command: call.command }) }
+    })
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, MAX_LONGEST)
   const toolSeconds = [...elapsed.values()].reduce((sum, { seconds }) => sum + seconds, 0)
   const unknown = unknownSummary('claude-code')
   return {
-    runtime: 'claude-code', toolCalls, filesRead: [...read].slice(0, MAX_FILES), filesEdited: [...edited].slice(0, MAX_FILES), longest,
+    runtime: 'claude-code',
+    toolCalls,
+    filesRead: [...read].slice(0, MAX_FILES),
+    filesEdited: [...edited].slice(0, MAX_FILES),
+    longest,
     toolSeconds: Object.keys(toolCalls).length || elapsed.size ? toolSeconds : unknown.toolSeconds,
     toolShare: durationMs ? Math.round((toolSeconds / (durationMs / 1000)) * 100) / 100 : unknown.toolShare,
-    durationMs: durationMs ?? unknown.durationMs, numTurns: numTurns ?? unknown.numTurns,
+    durationMs: durationMs ?? unknown.durationMs,
+    numTurns: numTurns ?? unknown.numTurns,
   }
 }
 
@@ -247,19 +303,29 @@ export const claudeCode: CliAdapter = {
     const h = account.claudeHome ?? `claude/${account.ref.split('/')[1] ?? 'default'}`
     const claudeHome = isAbsolute(h) ? h : home(h)
     // The row owns this home: create it (mode 700) so the quota reader's cwd exists. A failure leaves the account registered; the quota reason names the directory.
-    try { mkdirSync(claudeHome, { recursive: true, mode: 0o700 }) } catch { /* reported by the quota read */ }
+    try {
+      mkdirSync(claudeHome, { recursive: true, mode: 0o700 })
+    } catch {
+      /* reported by the quota read */
+    }
     const cache = createQuotaCache({
       ...quota,
       seed: observations?.get(account.ref),
       // A failed write never fails an attempt.
-      persist: (observed) => { observations?.put(account.ref, observed).catch(() => {}) },
+      persist: (observed) => {
+        observations?.put(account.ref, observed).catch(() => {})
+      },
       probe: async () => {
         const token = await resolved.token?.()
-        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now, timeoutMs: quota.readIdleMs }) : []
+        return token
+          ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now, timeoutMs: quota.readIdleMs })
+          : []
       },
       read: async () => {
         const token = await resolved.token?.()
-        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now, timeoutMs: quota.readIdleMs }) : { unreadable: 'its token is not configured' }
+        return token
+          ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now, timeoutMs: quota.readIdleMs })
+          : { unreadable: 'its token is not configured' }
       },
     })
     resolved.onRateLimit = (events) => cache.observe(events)

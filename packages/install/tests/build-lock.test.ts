@@ -27,7 +27,9 @@ test('a waiter outlasts any total time while the builder lives, and returns when
     ready: () => ++looks > 5000,
     alive: () => true,
     everyMs: 1000,
-    sleep: async (ms) => { slept += ms },
+    sleep: async (ms) => {
+      slept += ms
+    },
   })
   assert.equal(taken, 'ready')
   assert.ok(slept >= 4999 * 1000, `${slept} ms of waiting: a builder that lives is waited for, however long`)
@@ -38,7 +40,17 @@ test('a lock whose builder is gone is taken over at once', async () => {
   const dir = scratch()
   const lock = join(dir, 'x.lock')
   writeFileSync(lock, '7')
-  assert.equal(await takeLock(lock, { ready: () => false, alive: () => false, pid: 9, sleep: async () => { throw new Error('it must not wait') } }), 'mine')
+  assert.equal(
+    await takeLock(lock, {
+      ready: () => false,
+      alive: () => false,
+      pid: 9,
+      sleep: async () => {
+        throw new Error('it must not wait')
+      },
+    }),
+    'mine',
+  )
   assert.equal(readFileSync(lock, 'utf8'), '9')
   rmSync(dir, { recursive: true })
 })

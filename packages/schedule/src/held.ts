@@ -7,7 +7,12 @@ import { sameRepository } from './repository.ts'
 /** A hold older than this is a finding of `--check` (ADR-0020 decision 5): the Operator has had time to answer it. */
 export const HELD_FINDING_MS = 12 * 3_600_000
 
-export interface HeldWork { id: string; item: string; repository: string; since: string }
+export interface HeldWork {
+  id: string
+  item: string
+  repository: string
+  since: string
+}
 
 /** Every Work of the repositories that is held (awaiting approval or a decision), with the time of its last event. */
 export async function heldWorks(host: HostClient, repositories: string[]): Promise<HeldWork[]> {
@@ -22,4 +27,5 @@ export async function heldWorks(host: HostClient, repositories: string[]): Promi
   return held
 }
 
-export const heldLine = (w: HeldWork): string => `${w.item} (${basename(w.repository) || w.repository}): Work ${w.id} held since ${w.since || 'unknown'}; run \`system approve ${w.id}\``
+export const heldLine = (w: HeldWork): string =>
+  `${w.item} (${basename(w.repository) || w.repository}): Work ${w.id} held since ${w.since || 'unknown'}; run \`system approve ${w.id}\``

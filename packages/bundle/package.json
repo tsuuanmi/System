@@ -26,12 +26,12 @@
     "@system/runtime-cli": "workspace:*",
     "@system/cli": "workspace:*",
     "@system/doctor": "workspace:*",
-    "@system/host-process": "workspace:*",
+    "@system/host-server": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/verifiers": "workspace:*",
     "@system/runtime-web": "workspace:*",
     "@system/work": "workspace:*",
-    "@system/test": "workspace:*"
+    "@system/testing": "workspace:*"
   }
 }

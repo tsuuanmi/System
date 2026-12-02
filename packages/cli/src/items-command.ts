@@ -4,9 +4,12 @@ import type { Extension } from './cli.ts'
 import { collect } from './io.ts'
 
 export const itemsCommand: Extension = ({ program, host, io, select, home }) => {
-  const items = program.command('items').description('carry out Items of a project\'s STATUS.md')
-  items.command('carry [id]')
-    .description('carry one Item of STATUS.md, or without an Item ID run one pass over the given repositories in order (up to free Accounts and --max-parallel)')
+  const items = program.command('items').description("carry out Items of a project's STATUS.md")
+  items
+    .command('carry [id]')
+    .description(
+      'carry one Item of STATUS.md, or without an Item ID run one pass over the given repositories in order (up to free Accounts and --max-parallel)',
+    )
     .option('--repo <path>', 'a git repository of the project (repeatable for a pass)', collect, [])
     .option('--max-parallel <n>', 'maximum Works to run in parallel during a pass')
     .option('--schedule <file>', 'a Schedule file (~/.system/schedules/<name>.yaml): its repositories and maxParallel')
@@ -15,7 +18,8 @@ export const itemsCommand: Extension = ({ program, host, io, select, home }) => 
       select(async () => {
         if (options.check && options.schedule === undefined) throw new Error('--check goes with --schedule')
         if (options.schedule !== undefined) {
-          if (id !== undefined || options.repo.length > 0 || options.maxParallel !== undefined) throw new Error('--schedule is a pass of its own: give no Item ID, --repo or --max-parallel')
+          if (id !== undefined || options.repo.length > 0 || options.maxParallel !== undefined)
+            throw new Error('--schedule is a pass of its own: give no Item ID, --repo or --max-parallel')
           return carrySchedule(host, options.schedule, { check: options.check, home }, io)
         }
         if (id !== undefined) {

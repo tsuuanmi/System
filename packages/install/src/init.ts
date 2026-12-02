@@ -7,7 +7,17 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { checkoutEntry, installProfile, launcherText, scheduleUnits, schedulesDir, serviceMode, syncScheduleUnits, unitPath, unitText } from '../bin/service.mjs'
+import {
+  checkoutEntry,
+  installProfile,
+  launcherText,
+  scheduleUnits,
+  schedulesDir,
+  serviceMode,
+  syncScheduleUnits,
+  unitPath,
+  unitText,
+} from '../bin/service.mjs'
 
 /** Where the code runs from: `install` is the release (`<install>/current` for an install, the checkout otherwise), `entry` what units run. */
 export interface InstallContext {
@@ -31,7 +41,11 @@ export interface InitDeps extends InstallContext {
 /** The user units of each Schedule file under `<install>/schedules` (ADR-0020 decision 6): written when new or changed, removed when their file is gone, never enabled. Returns 1 when a file does not parse (said on stderr; its earlier units stay). */
 function installSchedules(context: InstallContext, readSchedule: InitDeps['readSchedule'], unitDir: string): number {
   const dir = schedulesDir(process.env.SYSTEM_INSTALL || join(homedir(), '.system'))
-  const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.yaml')).sort() : []
+  const files = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((name) => name.endsWith('.yaml'))
+        .sort()
+    : []
   const schedules: { name: string; file: string; at: string[]; checkAt?: string }[] = []
   const keep: string[] = []
   let status = 0
@@ -67,12 +81,19 @@ function installService(deps: InitDeps): number {
   mkdirSync(dirname(unit), { recursive: true })
   // An install's profile file (`~/.system/profile.yml`: the Accounts and Effects of this machine) is the Host's patch.
   const profile = installProfile(repo, existsSync)
-  writeFileSync(unit, unitText({ node: process.execPath, entry, home, path: process.env.PATH ?? '', patch: profile && existsSync(profile) ? profile : undefined }))
+  writeFileSync(
+    unit,
+    unitText({ node: process.execPath, entry, home, path: process.env.PATH ?? '', patch: profile && existsSync(profile) ? profile : undefined }),
+  )
   process.stdout.write(`service unit written: ${unit}\n`)
   const status = installSchedules(deps, deps.readSchedule, dirname(unit))
-  for (const [command, ...rest] of [['systemctl', '--user', 'daemon-reload'], ['loginctl', 'enable-linger', userInfo().username]] as [string, ...string[]][]) {
+  for (const [command, ...rest] of [
+    ['systemctl', '--user', 'daemon-reload'],
+    ['loginctl', 'enable-linger', userInfo().username],
+  ] as [string, ...string[]][]) {
     const ran = spawnSync(command, rest, { stdio: 'inherit' })
-    if (ran.error || ran.status !== 0) process.stderr.write(`system: \`${[command, ...rest].join(' ')}\` failed${ran.error ? `: ${ran.error.message}` : ` with status ${ran.status}`}\n`)
+    if (ran.error || ran.status !== 0)
+      process.stderr.write(`system: \`${[command, ...rest].join(' ')}\` failed${ran.error ? `: ${ran.error.message}` : ` with status ${ran.status}`}\n`)
   }
   process.stdout.write('to run the Host as a service: systemctl --user enable --now system\n')
   return status
@@ -92,7 +113,7 @@ export async function initInstall(deps: InitDeps): Promise<number> {
   const { install, home, profile } = deps
   const profileDir = join(home, 'profiles', profile)
   const manifestPath = join(profileDir, 'package.json')
-  const current = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies?: object; dsh?: { profile?: object } } : {}
+  const current = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies?: object; dsh?: { profile?: object } }) : {}
   // The bundle list is exactly the System bundle; other manifest fields are kept.
   const manifest = {
     ...current,

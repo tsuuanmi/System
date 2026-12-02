@@ -11,20 +11,35 @@ function fakeStore(items: Record<string, Stored>) {
   const reads: string[] = []
   const lists: string[] = []
   const artifacts = {
-    idsByKind: (kind: string) => { lists.push(kind); return Object.keys(items).filter((id) => items[id]!.kind === kind) },
-    get: (id: string) => { reads.push(id); return { state: 'stored', envelope: items[id] } },
-    content: (id: string, kind: string) => { reads.push(id); return items[id]!.kind === kind ? items[id]!.content : undefined },
+    idsByKind: (kind: string) => {
+      lists.push(kind)
+      return Object.keys(items).filter((id) => items[id]!.kind === kind)
+    },
+    get: (id: string) => {
+      reads.push(id)
+      return { state: 'stored', envelope: items[id] }
+    },
+    content: (id: string, kind: string) => {
+      reads.push(id)
+      return items[id]!.kind === kind ? items[id]!.content : undefined
+    },
   } as unknown as Artifacts
   return { artifacts, reads, lists }
 }
 
 const run = (name: string, key: string, extra: object = {}): Stored => ({ kind: 'check-run', content: { name, key, exitCode: 0, timedOut: false, ...extra } })
-const verdict = (evidence: string[], reason = 'all passed'): Stored => ({ kind: 'verdict', content: { verdict: 'pass', reason, evidence, verifier: { ref: 'code.required-checks' } } })
+const verdict = (evidence: string[], reason = 'all passed'): Stored => ({
+  kind: 'verdict',
+  content: { verdict: 'pass', reason, evidence, verifier: { ref: 'code.required-checks' } },
+})
 const checks = { name: 'repo-checks-v1', source: { repository: '/nowhere', commit: 'c', path: '.system/checks.yaml' }, checks: [] } as unknown as Checks
 
 test('find: one pass over the verdicts and the check-runs answers every check', async () => {
   const { artifacts, reads, lists } = fakeStore({
-    r1: run('lint', 'k-lint'), r2: run('test', 'k-test'), r3: run('docs', 'k-docs', { exitCode: 1 }), r4: run('old', 'k-old'),
+    r1: run('lint', 'k-lint'),
+    r2: run('test', 'k-test'),
+    r3: run('docs', 'k-docs', { exitCode: 1 }),
+    r4: run('old', 'k-old'),
     v1: verdict(['r1', 'r2', 'r3']),
   })
   const index = reuseIndex(artifacts, '/nowhere', { checks, extraNames: [], nodeVersion: 'v24' })
@@ -39,7 +54,9 @@ test('find: one pass over the verdicts and the check-runs answers every check', 
 
 test('find: a verdict that ran a check is named over one that reused it; timed out or leftover runs never count', async () => {
   const { artifacts } = fakeStore({
-    r1: run('lint', 'k'), r2: run('slow', 'k2', { timedOut: true }), r3: run('leaky', 'k3', { leftovers: ['Xvfb pid 1'] }),
+    r1: run('lint', 'k'),
+    r2: run('slow', 'k2', { timedOut: true }),
+    r3: run('leaky', 'k3', { leftovers: ['Xvfb pid 1'] }),
     v1: verdict(['r1'], 'all 1 check(s) run passed; run: lint pass (reused sha256:x)'),
     v2: verdict(['r1', 'r2', 'r3']),
   })

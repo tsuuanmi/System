@@ -39,7 +39,10 @@ export const Config: Schema<Config> = Schema.object({
 export function mergeCheck(capabilities: Capabilities, artifacts: Artifacts): (subject: string, intent: EffectIntent) => Promise<MergeCheck> {
   const store: VerificationStore = {
     exists: (id) => artifacts.get(id).state === 'stored',
-    kindOf: (id) => { const stored = artifacts.get(id); return stored.state === 'stored' ? stored.envelope.kind : undefined },
+    kindOf: (id) => {
+      const stored = artifacts.get(id)
+      return stored.state === 'stored' ? stored.envelope.kind : undefined
+    },
     putVerdict: (verdict) => putVerdict(artifacts, verdict),
   }
   return async (subject, intent) => {
@@ -49,20 +52,31 @@ export function mergeCheck(capabilities: Capabilities, artifacts: Artifacts): (s
     for (const { capability, criteria, verifier: pinned } of intent.required ?? []) {
       if (!pinned) return { verdict: 'error', reason: `no verifier is pinned for ${capability} at admission`, evidence, verdicts }
       const verifier = capabilities.verifierFor(pinned.ref)
-      if (!verifier || !verifier.capabilities.includes(capability)) return { verdict: 'error', reason: `${pinned.ref}@${pinned.version}, pinned for ${capability} at admission, is not registered`, evidence, verdicts }
+      if (!verifier || !verifier.capabilities.includes(capability))
+        return { verdict: 'error', reason: `${pinned.ref}@${pinned.version}, pinned for ${capability} at admission, is not registered`, evidence, verdicts }
       // Deliberate (PLAN DP decision: a merge awaits an Approval): a changed verifier version holds the merge; the controller refuses a step with `error` instead.
       const attemptId = `merge:${intent.operationId}`
       // The same check slots as the checks step (df-14): at most `maxConcurrentChecks` suites run at once, merge re-checks included.
-      const asked = await askVerifier(store, { verifier, pin: pinned, onPinMismatch: 'hold', request: { workId: intent.workId, attemptId, stepId: intent.stepId, capability, subject, criteria, event: 'merge_group' }, around: (run) => capabilities.slots.withCheck(verifier, `${attemptId}:${randomUUID()}`, run) })
+      const asked = await askVerifier(store, {
+        verifier,
+        pin: pinned,
+        onPinMismatch: 'hold',
+        request: { workId: intent.workId, attemptId, stepId: intent.stepId, capability, subject, criteria, event: 'merge_group' },
+        around: (run) => capabilities.slots.withCheck(verifier, `${attemptId}:${randomUUID()}`, run),
+      })
       if ('refusal' in asked) {
-        if (asked.refusal.verdict === 'hold') { hold ??= asked.refusal.reason; continue }
+        if (asked.refusal.verdict === 'hold') {
+          hold ??= asked.refusal.reason
+          continue
+        }
         return { verdict: 'error', reason: asked.refusal.reason, evidence, verdicts }
       }
       const { bound, verdictId } = await settleVerdict(store, { verifier, capability, subject, criteria, result: asked.result })
-      evidence.push(...bound.evidence ?? [])
+      evidence.push(...(bound.evidence ?? []))
       verdicts.push(verdictId)
       if (bound.verdict === 'inconclusive') hold ??= `inconclusive: ${bound.reason}`
-      else if (bound.verdict !== 'pass') return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts, ...(bound.failure ? { failure: bound.failure } : {}) }
+      else if (bound.verdict !== 'pass')
+        return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts, ...(bound.failure ? { failure: bound.failure } : {}) }
     }
     if (!intent.required?.length) return { verdict: 'error', reason: 'the effect requires no checks to run on the merge', evidence, verdicts }
     if (hold) return { verdict: 'hold', reason: hold, evidence, verdicts }
@@ -72,7 +86,8 @@ export function mergeCheck(capabilities: Capabilities, artifacts: Artifacts): (s
 
 export function apply(ctx: Context, config: Config): void {
   // ct-4: the merge queue's batch mode (ct-3) was removed; an operator who set it must not have it silently ignored.
-  if ('mergeBatchSize' in config) throw new Error('the effects option mergeBatchSize was removed (ct-4): the merge queue merges one change at a time; delete it from the profile')
+  if ('mergeBatchSize' in config)
+    throw new Error('the effects option mergeBatchSize was removed (ct-4): the merge queue merges one change at a time; delete it from the profile')
   const capabilities = ctx.get('capabilities') as Capabilities
   const credentials = ctx.get('credentials') as CredentialProvider
   const ref = credentialRef(config.tokenRef)
@@ -82,7 +97,14 @@ export function apply(ctx: Context, config: Config): void {
       token: async () => (await credentials.resolve(ref))?.value,
       check: mergeCheck(capabilities, ctx.get('artifacts') as Artifacts),
     },
-    { remote: config.remote, base: config.base, mergeInto: config.mergeInto, apiUrl: config.apiUrl, apiBackstopMs: config.apiBackstopMs, repository: config.repository },
+    {
+      remote: config.remote,
+      base: config.base,
+      mergeInto: config.mergeInto,
+      apiUrl: config.apiUrl,
+      apiBackstopMs: config.apiBackstopMs,
+      repository: config.repository,
+    },
   )
   const dispose = capabilities.registerEffect(publisher)
   ctx.effect(() => dispose, 'effect registrations')

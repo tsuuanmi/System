@@ -29,9 +29,10 @@ const windowSchema = z.object({ percentUsed: z.number(), resetsAt: z.string().op
 const agentsDomain = defineDomain({
   name: 'system_agents',
   version: 1,
-  tables: { quota: domainTable(z.object({ observedAt: z.number(), windows: z.object({ five_hour: windowSchema.optional(), seven_day: windowSchema.optional() }) })) },
+  tables: {
+    quota: domainTable(z.object({ observedAt: z.number(), windows: z.object({ five_hour: windowSchema.optional(), seven_day: windowSchema.optional() }) })),
+  },
 })
-
 
 export interface AccountConfig {
   ref: string
@@ -117,7 +118,6 @@ function modelsOf(models: AccountConfig['models']): Partial<Record<Tier, string>
   return Object.fromEntries(TIERS.filter((tier) => models?.[tier]).map((tier) => [tier, models![tier]]))
 }
 
-
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const capabilities = ctx.get('capabilities')!
   const artifacts = ctx.get('artifacts') as Artifacts
@@ -154,17 +154,39 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const dispose: (() => void)[] = []
   // Every account is listed from the start, as registering: the Host serves while this loop is still going (WW6e).
   const entries = (config.accounts ?? []).map((account) => {
-    const status: AccountStatus = { ref: account.ref, runtime: account.runtime, capabilities: [...new Set([...abilitiesOf(account.runtime), ...account.capabilities])], models: modelsOf(account.models), ...(account.label ? { label: account.label } : {}), available: false, reason: REGISTERING }
+    const status: AccountStatus = {
+      ref: account.ref,
+      runtime: account.runtime,
+      capabilities: [...new Set([...abilitiesOf(account.runtime), ...account.capabilities])],
+      models: modelsOf(account.models),
+      ...(account.label ? { label: account.label } : {}),
+      available: false,
+      reason: REGISTERING,
+    }
     statuses.push(status)
     // Listed from the start: `system workers` shows the accounts still registering, and one that is refused; its Worker, once registered, supplies the same view.
-    dispose.push(capabilities.registerListing({ ref: account.ref, status: () => statusOf(status), quota: (fresh) => quota(account.ref, { fresh }), version: async () => (await versions.get(account.ref)?.()) as string }))
+    dispose.push(
+      capabilities.registerListing({
+        ref: account.ref,
+        status: () => statusOf(status),
+        quota: (fresh) => quota(account.ref, { fresh }),
+        version: async () => (await versions.get(account.ref)?.()) as string,
+      }),
+    )
     return { account, status }
   })
   const ceiling = config.quotaCeilingPercent
-  if (ceiling !== undefined && !(typeof ceiling === 'number' && ceiling >= 1 && ceiling <= 100)) throw new Error(`quotaCeilingPercent is ${String(ceiling)}; it must be a number from 1 to 100`)
+  if (ceiling !== undefined && !(typeof ceiling === 'number' && ceiling >= 1 && ceiling <= 100))
+    throw new Error(`quotaCeilingPercent is ${String(ceiling)}; it must be a number from 1 to 100`)
   // After the accounts are listed (as registering), which `system workers` serves while this awaits. Optional: a bare context (a test's) keeps no readings across a restart.
   const domain = await (ctx.get('storageDomain') as DomainFacility | undefined)?.open(agentsDomain)
-  if (domain) ctx.effect(() => () => { void domain.close() }, 'system_agents domain')
+  if (domain)
+    ctx.effect(
+      () => () => {
+        void domain.close()
+      },
+      'system_agents domain',
+    )
   const observations = domain?.table('quota')
   for (const { account, status } of entries) {
     try {
@@ -172,7 +194,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (unknown.length) throw new Error(`unknown tier ${unknown.join(', ')}; tiers are ${TIERS.join(', ')}`)
       const tiers = TIERS.filter((tier) => account.models?.[tier])
       const slots = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
-      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1)) throw new Error(`maxConcurrentAttempts is ${slots}; it must be a whole number of at least 1`)
+      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1))
+        throw new Error(`maxConcurrentAttempts is ${slots}; it must be a whole number of at least 1`)
       const offered = [...new Set([...abilitiesOf(account.runtime), ...account.capabilities, ...tiers.map(tierCapability)])]
       status.capabilities = offered
       const attemptTimeoutMinutes = account.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
@@ -184,14 +207,44 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const command = await subprocess.resolveExecutable(account.command ?? adapter.defaultCommand)
       status.command = command
       askVersion = lazyVersion(subprocess, command)
-      const resolved: Account = { ref: account.ref, runtime: account.runtime as Runtime, capabilities: offered, command, version: askVersion, models: account.models, attemptTimeoutMinutes, attemptStallMinutes, attemptBudget: account.attemptBudget ?? config.attemptBudget, ...(account.sandbox ? { sandbox: true } : {}), maxConcurrentAttempts: slots, quotaCeilingPercent: ceiling, quota: (fresh) => quota(account.ref, { fresh }) }
+      const resolved: Account = {
+        ref: account.ref,
+        runtime: account.runtime as Runtime,
+        capabilities: offered,
+        command,
+        version: askVersion,
+        models: account.models,
+        attemptTimeoutMinutes,
+        attemptStallMinutes,
+        attemptBudget: account.attemptBudget ?? config.attemptBudget,
+        ...(account.sandbox ? { sandbox: true } : {}),
+        maxConcurrentAttempts: slots,
+        quotaCeilingPercent: ceiling,
+        quota: (fresh) => quota(account.ref, { fresh }),
+      }
       // The adapter checks the credential and sets the Account's hooks; the provider's account ID comes from the account's own files: unknown leaves it registered; a known one registers once.
-      const { quota: cache, providerAccount: id } = await adapter.register({ account, resolved, command, subprocess, credentials, home: (relative) => systemPath(ctx, relative), quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now, readIdleMs: config.quota?.readIdleMs }, observations })
+      const { quota: cache, providerAccount: id } = await adapter.register({
+        account,
+        resolved,
+        command,
+        subprocess,
+        credentials,
+        home: (relative) => systemPath(ctx, relative),
+        quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now, readIdleMs: config.quota?.readIdleMs },
+        observations,
+      })
       quotas.set(account.ref, cache)
       const key = id && `${account.runtime}:${id}`
       if (id) status.providerAccount = id
-      if (key && seen.has(key)) throw new Error(`provider account ${id} is already registered as ${seen.get(key)}; two refs on one account would count its quota twice`)
-      dispose.push(capabilities.registerWorker({ ...agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined }), status: () => statusOf(status), version: askVersion }))
+      if (key && seen.has(key))
+        throw new Error(`provider account ${id} is already registered as ${seen.get(key)}; two refs on one account would count its quota twice`)
+      dispose.push(
+        capabilities.registerWorker({
+          ...agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined }),
+          status: () => statusOf(status),
+          version: askVersion,
+        }),
+      )
       if (key) seen.set(key, account.ref)
       status.available = true
       status.reason = 'registered'
@@ -201,5 +254,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       quotas.delete(account.ref)
     }
   }
-  ctx.effect(() => () => { for (const d of dispose) d() }, 'agent registrations')
+  ctx.effect(
+    () => () => {
+      for (const d of dispose) d()
+    },
+    'agent registrations',
+  )
 }

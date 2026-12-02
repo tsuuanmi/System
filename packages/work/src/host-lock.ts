@@ -40,6 +40,9 @@ export async function acquireHostLock(home: string, options: { platform?: NodeJS
   })
   return {
     home: canonical,
-    release: () => new Promise<void>((closed) => { server.close(() => closed()) }),
+    release: () =>
+      new Promise<void>((closed) => {
+        server.close(() => closed())
+      }),
   }
 }

@@ -41,6 +41,9 @@ repository, in every repository System works on (as `.github/` is GitHub's):
 not fit, `repository.yaml` (the branch names and the remote). Operator,
 2026-12-02: it stays there.
 
+Code formatting is Biome's, configured in `biome.json` at the root (formatter only);
+the `format` check in `.system/checks.yaml` enforces it.
+
 ## Local identity and graph policy
 
 Typed IDs: `PROP-NNNN` for proposals, `RES-NNNN` for research and

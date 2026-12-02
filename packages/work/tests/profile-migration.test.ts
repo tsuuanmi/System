@@ -16,7 +16,13 @@ const printed = (message: string): { id: string; disabled?: boolean; config?: { 
 
 test('a profile with the new rows and no web Account under the CLI row is not refused', () => {
   assert.equal(profileMigration([]), undefined)
-  assert.equal(profileMigration([{ id: 'runtime-cli', config: { accounts: [cli] } }, { id: 'runtime-web', disabled: false, config: { accounts: [web] } }]), undefined)
+  assert.equal(
+    profileMigration([
+      { id: 'runtime-cli', config: { accounts: [cli] } },
+      { id: 'runtime-web', disabled: false, config: { accounts: [web] } },
+    ]),
+    undefined,
+  )
   assert.equal(profileMigration([{ id: 'effects', config: { base: 'dev' } }]), undefined)
 })
 
@@ -28,17 +34,29 @@ test('the old row ids are refused naming both rows, with the new rows to write',
   assert.match(message, /\bagents\b/)
   assert.match(message, /\bweb-worker\b/)
   const rows = printed(message)
-  assert.deepEqual(rows.map((row) => row.id), ['runtime-cli', 'runtime-web'])
-  assert.deepEqual(rows[0]!.config!.accounts!.map((a) => a.ref), ['claude-code/c2'])
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['runtime-cli', 'runtime-web'],
+  )
+  assert.deepEqual(
+    rows[0]!.config!.accounts!.map((a) => a.ref),
+    ['claude-code/c2'],
+  )
   assert.equal(rows[0]!.config!.attemptTimeoutMinutes, 30)
   assert.equal(rows[1]!.disabled, false)
-  assert.deepEqual(rows[1]!.config!.accounts!.map((a) => a.ref), ['web/chatgpt/default'])
+  assert.deepEqual(
+    rows[1]!.config!.accounts!.map((a) => a.ref),
+    ['web/chatgpt/default'],
+  )
   assert.doesNotMatch(message, /registerWaitSeconds: 10/, 'the 30 s and 60 s waits are gone')
 })
 
 test('a web Account under the old agents row alone turns the web row on', () => {
   const rows = printed(profileMigration([{ id: 'agents', config: { accounts: [web] } }])!)
-  assert.deepEqual(rows.map((row) => row.id), ['runtime-cli', 'runtime-web'])
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['runtime-cli', 'runtime-web'],
+  )
   assert.equal(rows[1]!.disabled, false)
 })
 
@@ -47,9 +65,18 @@ test('a web Account under the new CLI row is refused, and its row moves', () => 
   assert.match(message, /runtime-cli/)
   assert.match(message, /web\/chatgpt\/default/)
   const rows = printed(message)
-  assert.deepEqual(rows.map((row) => row.id), ['runtime-cli', 'runtime-web'])
-  assert.deepEqual(rows[0]!.config!.accounts!.map((a) => a.ref), ['claude-code/c2'])
-  assert.deepEqual(rows[1]!.config!.accounts!.map((a) => a.ref), ['web/chatgpt/default'])
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['runtime-cli', 'runtime-web'],
+  )
+  assert.deepEqual(
+    rows[0]!.config!.accounts!.map((a) => a.ref),
+    ['claude-code/c2'],
+  )
+  assert.deepEqual(
+    rows[1]!.config!.accounts!.map((a) => a.ref),
+    ['web/chatgpt/default'],
+  )
 })
 
 test('a patch of the old web-worker row alone is refused with the same fields under the new id', () => {

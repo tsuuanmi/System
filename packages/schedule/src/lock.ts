@@ -18,7 +18,14 @@ export async function acquirePassLock(home: string, repositories: string[]): Pro
   const sorted = [...new Set(repositories.map(canonicalRepo))].sort()
   const servers: Server[] = []
   const release = async () => {
-    await Promise.all(servers.map((server) => new Promise<void>((done) => { server.close(() => done()) })))
+    await Promise.all(
+      servers.map(
+        (server) =>
+          new Promise<void>((done) => {
+            server.close(() => done())
+          }),
+      ),
+    )
   }
   for (const repo of sorted) {
     const server = createServer((socket) => socket.destroy())

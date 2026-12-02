@@ -11,16 +11,24 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Spawner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
-import { memoryArtifacts } from '../../test/support/memory.ts'
-import { processSpawner } from '../../test/support/process.ts'
-import { git, makeRepo } from '../../test/support/repo.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { processSpawner } from '../../testing/support/process.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
 import { inDependencyOrder, stopLeftovers } from '../src/check-run.ts'
 import { parseChecksFile } from '@system/work/contract'
-import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
+import {
+  CITATION_CHECK_KIND,
+  CITATION_CRITERIA_KIND,
+  citationCheck,
+  type CitationOptions,
+  citationCheckSchema,
+  citationCriteriaSchema,
+  normalize,
+} from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
 const LOCAL = { internalHosts: ['127.0.0.1'] }
@@ -35,10 +43,14 @@ before(async () => {
   server = createServer((req, res) => {
     if (req.url === '/article') {
       res.writeHead(200, { 'content-type': 'text/html' })
-      res.end('<html><body><p>System verifies <b>citations</b>&nbsp;exactly &amp; carefully.</p><script>var hidden = "secret quote here"</script></body></html>')
+      res.end(
+        '<html><body><p>System verifies <b>citations</b>&nbsp;exactly &amp; carefully.</p><script>var hidden = "secret quote here"</script></body></html>',
+      )
     } else if (req.url === '/paris') {
       res.writeHead(200, { 'content-type': 'text/html' })
-      res.end('<p>Its capital, largest city and main cultural and economic centre is <a href="/wiki/Paris">Paris</a>, with a metropolitan population of over 13 million.</p>')
+      res.end(
+        '<p>Its capital, largest city and main cultural and economic centre is <a href="/wiki/Paris">Paris</a>, with a metropolitan population of over 13 million.</p>',
+      )
     } else if (req.url === '/france') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end('<p>Paris is the capital and most populous city of France.</p>')
@@ -58,10 +70,16 @@ after(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const store = () => memoryArtifacts(
-  { ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CHECKS_KIND, content: checksSchema },
-  { ...CHECK_RUN_KIND, content: checkRunSchema }, { ...VERDICT_KIND, content: verdictSchema }, { ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }, { ...CITATION_CHECK_KIND, content: citationCheckSchema },
-).artifacts
+const store = () =>
+  memoryArtifacts(
+    { ...TASK_KIND, content: taskSchema },
+    { ...GIT_TREE_KIND, content: gitTreeSchema },
+    { ...CHECKS_KIND, content: checksSchema },
+    { ...CHECK_RUN_KIND, content: checkRunSchema },
+    { ...VERDICT_KIND, content: verdictSchema },
+    { ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema },
+    { ...CITATION_CHECK_KIND, content: citationCheckSchema },
+  ).artifacts
 const producer = { type: 'operator' as const, ref: 'tester' }
 
 function repo(checksYaml?: string, extra: Record<string, string> = {}): string {
@@ -71,7 +89,9 @@ function repo(checksYaml?: string, extra: Record<string, string> = {}): string {
 async function taskOn(artifacts: Artifacts, repository: string): Promise<{ task: string; tree: GitTreeContent; treeId: string }> {
   const tree = await snapshot(repository)
   const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
-  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+  const task = (
+    await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+  ).id
   return { task, tree, treeId }
 }
 
@@ -98,13 +118,34 @@ const CHECKS = 'checks:\n  - name: value-is-good\n    run: grep -qx good value.t
 test('criteria are pinned from .system/checks.yaml at the base commit, refused when absent or invalid', async () => {
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
-  const pinned = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo(CHECKS))).task, operatorId: 't' })
+  const pinned = await verifier.criteria({
+    capability: 'code.required-checks',
+    name: 'repo-checks-v1',
+    input: (await taskOn(artifacts, repo(CHECKS))).task,
+    operatorId: 't',
+  })
   const read = artifacts.get(pinned)
   assert.equal(read.state === 'stored' && read.envelope.kind, 'checks')
   assert.deepEqual(read.state === 'stored' && (read.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name), ['value-is-good', 'prints'])
-  await assert.rejects(() => verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: undefined, operatorId: 't' }), /no input task/)
-  await assert.rejects(async () => verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo())).task, operatorId: 't' }), /no \.system\/checks\.yaml at commit/)
-  await assert.rejects(async () => verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo('checks: []\n'))).task, operatorId: 't' }), /is invalid/)
+  await assert.rejects(
+    () => verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: undefined, operatorId: 't' }),
+    /no input task/,
+  )
+  await assert.rejects(
+    async () =>
+      verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo())).task, operatorId: 't' }),
+    /no \.system\/checks\.yaml at commit/,
+  )
+  await assert.rejects(
+    async () =>
+      verifier.criteria({
+        capability: 'code.required-checks',
+        name: 'repo-checks-v1',
+        input: (await taskOn(artifacts, repo('checks: []\n'))).task,
+        operatorId: 't',
+      }),
+    /is invalid/,
+  )
 })
 
 test('an unknown criteria name refuses admission, naming the known ones: a typo never means "every check passes"', async () => {
@@ -112,7 +153,11 @@ test('an unknown criteria name refuses admission, naming the known ones: a typo 
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const { task } = await taskOn(artifacts, repo(CHECKS))
   for (const name of ['v1', 'red-vl', 'repo-checks-v3', 'red-v1', 'tests-frozen-v1']) {
-    await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' }), /unknown criteria .*known: repo-checks-v1, repo-checks-v2, repo-checks-release-v1, satisfied-tests-v1$/, name)
+    await assert.rejects(
+      verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' }),
+      /unknown criteria .*known: repo-checks-v1, repo-checks-v2, repo-checks-release-v1, satisfied-tests-v1$/,
+      name,
+    )
   }
   await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
 })
@@ -126,7 +171,10 @@ test('a change given as the input pins the checks from its parent commit, not fr
   // The change rewrites the checks file to nothing; the criteria still come from the base it was made on.
   const subject = await change(artifacts, repository, tree.commit, { '.system/checks.yaml': 'checks:\n  - name: weak\n    run: "true"\n' })
   const pinned = artifacts.get(await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: subject, operatorId: 't' }))
-  assert.deepEqual(pinned.state === 'stored' && (pinned.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name), ['value-is-good', 'prints'])
+  assert.deepEqual(pinned.state === 'stored' && (pinned.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name), [
+    'value-is-good',
+    'prints',
+  ])
 })
 
 test('checks run on the exact subject commit: a good change passes with one evidence Artifact per check', async () => {
@@ -150,7 +198,10 @@ test('a change that breaks a check fails; a Worker editing checks.yaml cannot we
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
-  const subject = await change(artifacts, repository, tree.commit, { 'value.txt': 'bad\n', '.system/checks.yaml': 'checks:\n  - name: nothing\n    run: "true"\n' })
+  const subject = await change(artifacts, repository, tree.commit, {
+    'value.txt': 'bad\n',
+    '.system/checks.yaml': 'checks:\n  - name: nothing\n    run: "true"\n',
+  })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
   assert.equal(result.verdict, 'fail')
   assert.match(result.reason, /value-is-good \(exit 1\)/)
@@ -187,11 +238,14 @@ test('an inconclusive verdict follows the change when it passes on re-run', asyn
   const { result, runs, commits, base, repository } = await verifyChange(flakyChecks(2), { 'NOTES.md': 'x\n' })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.match(result.reason, /re-run/)
-  assert.match(result.reason, /flaky/)
+  assert.deepEqual(result.flaky, { checks: ['transient'] })
   assert.equal(result.evidence.length, 3, 'a recovered change does not run the base twice')
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], base, commits[0]])
-  assert.deepEqual(runs.map((run) => run.exitCode), [1, 1, 0])
+  assert.deepEqual(
+    runs.map((run) => run.exitCode),
+    [1, 1, 0],
+  )
   assert.equal(git(repository, 'worktree', 'list').trim().split('\n').length, 1, 'all worktrees are removed')
 })
 
@@ -202,18 +256,29 @@ test("a base that passes on re-run makes the change's failure count", async () =
   assert.match(result.reason, /re-run/)
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], base, commits[0], base])
-  assert.deepEqual(runs.map((run) => run.exitCode), [1, 1, 1, 0])
+  assert.deepEqual(
+    runs.map((run) => run.exitCode),
+    [1, 1, 1, 0],
+  )
 })
 
 test('still inconclusive after the re-run is held with all four runs as evidence', async () => {
-  const { result, runs, commits, base } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', { 'NOTES.md': 'x\n' })
+  const { result, runs, commits, base } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', {
+    'NOTES.md': 'x\n',
+  })
   assert.equal(result.verdict, 'inconclusive', result.reason)
   assert.match(result.reason, /also on a re-run/)
   assert.equal(result.evidence.length, 7)
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], commits[0], base, base, commits[0], base, base])
-  assert.deepEqual(runs.map((run) => run.name), ['ok', 'broken', 'ok', 'broken', 'broken', 'ok', 'broken'])
-  assert.deepEqual(runs.map((run) => run.exitCode), [0, 1, 0, 1, 1, 0, 1])
+  assert.deepEqual(
+    runs.map((run) => run.name),
+    ['ok', 'broken', 'ok', 'broken', 'broken', 'ok', 'broken'],
+  )
+  assert.deepEqual(
+    runs.map((run) => run.exitCode),
+    [0, 1, 0, 1, 1, 0, 1],
+  )
 })
 
 test('the re-run is bounded to one', async () => {
@@ -223,7 +288,7 @@ test('the re-run is bounded to one', async () => {
   assert.deepEqual(commits, [commits[0], base, commits[0], base])
 })
 
-test('a red: key of DNA\'s checks.yaml still parses and changes nothing, in a pass or a fail', async () => {
+test("a red: key of DNA's checks.yaml still parses and changes nothing, in a pass or a fail", async () => {
   const { result } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n    red: pass\n', { 'NOTES.md': 'x\n' })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.doesNotMatch(result.reason, /red/)
@@ -234,7 +299,9 @@ test('a red: key of DNA\'s checks.yaml still parses and changes nothing, in a pa
 })
 
 test('a check the base fails too is inconclusive, with the evidence of both runs', async () => {
-  const { result, commits, base, repository } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', { 'NOTES.md': 'x\n' })
+  const { result, commits, base, repository } = await verifyChange('checks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', {
+    'NOTES.md': 'x\n',
+  })
   assert.equal(result.verdict, 'inconclusive')
   assert.match(result.reason, /broken/)
   assert.match(result.reason, /the base fails it too/)
@@ -255,14 +322,17 @@ test('a check that passes on the base keeps the fail verdict, and the base was r
 
 test('a failing check that is not a test run puts the last lines of its stderr (else stdout) into the reason', async () => {
   const doc = 'DOC-IMP-001 docs/operations/runbook.md: covered path changed; update it or waive it'
-  const { result } = await verifyChange(`checks:\n  - name: docs\n    run: 'grep -qx good value.txt && exit 0; echo noise >&2; echo "${doc}" >&2; exit 1'\n  - name: lint\n    run: 'grep -qx good value.txt && exit 0; echo "only stdout says it"; exit 2'\n`, { 'value.txt': 'bad\n' })
+  const { result } = await verifyChange(
+    `checks:\n  - name: docs\n    run: 'grep -qx good value.txt && exit 0; echo noise >&2; echo "${doc}" >&2; exit 1'\n  - name: lint\n    run: 'grep -qx good value.txt && exit 0; echo "only stdout says it"; exit 2'\n`,
+    { 'value.txt': 'bad\n' },
+  )
   assert.equal(result.verdict, 'fail')
   assert.ok(result.reason.includes(`docs: noise | ${doc}`), result.reason)
   assert.ok(result.reason.includes('lint: only stdout says it'), result.reason)
   assert.deepEqual(result.failure, { kind: 'check', check: 'docs' }, 'a check names itself and no test')
 })
 
-test('a failed check\'s reason is the tail of its output, unfiltered, bounded and masked; no test is read from reporter glyphs', () => {
+test("a failed check's reason is the tail of its output, unfiltered, bounded and masked; no test is read from reporter glyphs", () => {
   const spec = '✖ failing tests:\n\ntest at file:///a/b.test.ts:3:1\n✖ does x (1.2ms)\n  AssertionError: boom\n'
   assert.equal(failureLine('unit', 1, null, spec).reason, 'unit: test at file:///a/b.test.ts:3:1 | ✖ does x (1.2ms) | AssertionError: boom')
   assert.equal(failureLine('unit', 1, null, 'plain stderr').reason, 'unit: plain stderr')
@@ -273,7 +343,9 @@ test('a failed check\'s reason is the tail of its output, unfiltered, bounded an
 })
 
 test('when only some failed checks fail on the base too, the verdict is fail', async () => {
-  const { result } = await verifyChange('checks:\n  - name: broken\n    run: "false"\n  - name: value-is-good\n    run: grep -qx good value.txt\n', { 'value.txt': 'bad\n' })
+  const { result } = await verifyChange('checks:\n  - name: broken\n    run: "false"\n  - name: value-is-good\n    run: grep -qx good value.txt\n', {
+    'value.txt': 'bad\n',
+  })
   assert.equal(result.verdict, 'fail')
 })
 
@@ -284,9 +356,16 @@ test('nothing runs on the base when the subject is the base itself', async () =>
 })
 
 test('the base run runs the checks before the failed one first', async () => {
-  const { result } = await verifyChange('checks:\n  - name: setup\n    run: touch ready\n  - name: needs-ready\n    run: test -f ready && exit 1\n  - name: after\n    run: "true"\n', { 'NOTES.md': 'x\n' })
+  const { result } = await verifyChange(
+    'checks:\n  - name: setup\n    run: touch ready\n  - name: needs-ready\n    run: test -f ready && exit 1\n  - name: after\n    run: "true"\n',
+    { 'NOTES.md': 'x\n' },
+  )
   assert.equal(result.verdict, 'inconclusive')
-  assert.equal(result.evidence.length, 8, 'three on the change, two on the base, then one on the change and two on the base: nothing after the last failed check')
+  assert.equal(
+    result.evidence.length,
+    8,
+    'three on the change, two on the base, then one on the change and two on the base: nothing after the last failed check',
+  )
 })
 
 test('a check over its timeout fails', async () => {
@@ -301,7 +380,16 @@ test('a check over its timeout fails', async () => {
 })
 
 async function sources(artifacts: Artifacts, json: unknown): Promise<string> {
-  return (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(JSON.stringify(json)), mediaType: 'application/json', classification: 'public', producer })).id
+  return (
+    await artifacts.putBytes({
+      kind: 'file',
+      schemaVersion: 1,
+      data: Buffer.from(JSON.stringify(json)),
+      mediaType: 'application/json',
+      classification: 'public',
+      producer,
+    })
+  ).id
 }
 
 /** `criteria` pins other criteria content instead of the verifier's own defaults. */
@@ -314,15 +402,34 @@ async function cite(json: unknown, pinned?: Record<string, unknown>) {
   const subject = await sources(artifacts, json)
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'citations', capability: 'research.citation-check', subject, criteria })
   const evidence = artifacts.get(result.evidence[0]!)
-  return { result, evidence: evidence.state === 'stored' ? evidence.envelope.content as { problems: string[]; minConfirmedRatio?: number; confirmedRatio?: number; results: { found: boolean; status: number | null; contentHash?: string }[] } : undefined }
+  return {
+    result,
+    evidence:
+      evidence.state === 'stored'
+        ? (evidence.envelope.content as {
+            problems: string[]
+            minConfirmedRatio?: number
+            confirmedRatio?: number
+            results: { found: boolean; status: number | null; contentHash?: string }[]
+          })
+        : undefined,
+  }
 }
 
 /** A listener counting the requests that reach it, and a page on `base` redirecting to it. */
 async function withListener(run: (hits: string[], port: number) => Promise<void>) {
   const hits: string[] = []
-  const listener = createServer((req, res) => { hits.push(req.url ?? ''); res.writeHead(200); res.end('System verifies citations') })
+  const listener = createServer((req, res) => {
+    hits.push(req.url ?? '')
+    res.writeHead(200)
+    res.end('System verifies citations')
+  })
   await new Promise<void>((r) => listener.listen(0, '127.0.0.1', r))
-  try { await run(hits, (listener.address() as { port: number }).port) } finally { listener.close() }
+  try {
+    await run(hits, (listener.address() as { port: number }).port)
+  } finally {
+    listener.close()
+  }
 }
 
 async function citeWith(options: CitationOptions | undefined, url: string) {
@@ -332,7 +439,10 @@ async function citeWith(options: CitationOptions | undefined, url: string) {
   const subject = await sources(artifacts, { sources: [{ id: 's1', url, quote: 'system verifies citations', claims: ['c'] }] })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'citations', capability: 'research.citation-check', subject, criteria })
   const evidence = artifacts.get(result.evidence[0]!)
-  return { result, results: (evidence.state === 'stored' ? evidence.envelope.content : { results: [] }) as { results: { status: number | null; error?: string }[] } }
+  return {
+    result,
+    results: (evidence.state === 'stored' ? evidence.envelope.content : { results: [] }) as { results: { status: number | null; error?: string }[] },
+  }
 }
 
 test('a URL on an internal address is not fetched: unreachable, internal address, no request reaches the listener', async () => {
@@ -347,34 +457,65 @@ test('a URL on an internal address is not fetched: unreachable, internal address
 
 test('a redirect to a local listener is not followed: no request reaches the listener', async () => {
   await withListener(async (hits, port) => {
-    const redirector = createServer((_req, res) => { res.writeHead(302, { location: `http://localhost:${port}/secret` }); res.end() })
+    const redirector = createServer((_req, res) => {
+      res.writeHead(302, { location: `http://localhost:${port}/secret` })
+      res.end()
+    })
     await new Promise<void>((r) => redirector.listen(0, '127.0.0.1', r))
     try {
       // A resolver in code: the redirector's address reads as public, `localhost` as what it is.
-      const resolve = async (host: string) => host === 'localhost' ? ['127.0.0.1'] : ['93.184.216.34']
+      const resolve = async (host: string) => (host === 'localhost' ? ['127.0.0.1'] : ['93.184.216.34'])
       const { results } = await citeWith({ resolve }, `http://127.0.0.1:${(redirector.address() as { port: number }).port}/go`)
       assert.match(results.results[0]!.error ?? '', /internal address/)
       assert.deepEqual(hits, [])
-    } finally { redirector.close() }
+    } finally {
+      redirector.close()
+    }
   })
 })
 
 test('internal addresses of every kind are refused, a relative redirect to a public page is followed, a redirect loop ends', async () => {
-  const addresses = ['127.0.0.1', '127.1.2.3', '10.0.0.1', '172.16.0.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '0.0.0.0',
-    '::1', '::', 'fe80::1', 'fc00::1', 'fd12:3456::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1']
+  const addresses = [
+    '127.0.0.1',
+    '127.1.2.3',
+    '10.0.0.1',
+    '172.16.0.1',
+    '172.31.255.1',
+    '192.168.1.1',
+    '169.254.169.254',
+    '0.0.0.0',
+    '::1',
+    '::',
+    'fe80::1',
+    'fc00::1',
+    'fd12:3456::1',
+    '::ffff:127.0.0.1',
+    '::ffff:10.0.0.1',
+    '::ffff:7f00:1',
+  ]
   for (const address of addresses) {
     const { results } = await citeWith({ resolve: async () => [address] }, 'http://example.test/x')
     assert.match(results.results[0]!.error ?? '', /internal address/, address)
   }
   // One internal address among several is enough.
-  assert.match((await citeWith({ resolve: async () => ['93.184.216.34', '10.0.0.1'] }, 'http://example.test/x')).results.results[0]!.error ?? '', /internal address/)
+  assert.match(
+    (await citeWith({ resolve: async () => ['93.184.216.34', '10.0.0.1'] }, 'http://example.test/x')).results.results[0]!.error ?? '',
+    /internal address/,
+  )
   // The allow list lets a named internal host through.
   assert.equal((await citeWith({ resolve: async () => ['10.0.0.1'], internalHosts: ['127.0.0.1'] }, `${base}/article`)).result.verdict, 'pass')
   // A relative redirect to a public page is followed; a loop ends.
   const site = createServer((req, res) => {
-    if (req.url === '/a') { res.writeHead(301, { location: '/article' }); res.end() }
-    else if (req.url === '/article') { res.writeHead(200); res.end('System verifies citations') }
-    else { res.writeHead(302, { location: req.url }); res.end() }
+    if (req.url === '/a') {
+      res.writeHead(301, { location: '/article' })
+      res.end()
+    } else if (req.url === '/article') {
+      res.writeHead(200)
+      res.end('System verifies citations')
+    } else {
+      res.writeHead(302, { location: req.url })
+      res.end()
+    }
   })
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
   const port = (site.address() as { port: number }).port
@@ -382,11 +523,15 @@ test('internal addresses of every kind are refused, a relative redirect to a pub
     const pub = { resolve: async () => ['93.184.216.34'] }
     assert.equal((await citeWith(pub, `http://127.0.0.1:${port}/a`)).result.verdict, 'pass')
     assert.match((await citeWith(pub, `http://127.0.0.1:${port}/loop`)).results.results[0]!.error ?? '', /redirect/)
-  } finally { site.close() }
+  } finally {
+    site.close()
+  }
 })
 
 test('a quote found at its URL passes, ignoring markup, entities, case and whitespace; evidence keeps the page hash', async () => {
-  const { result, evidence } = await cite({ sources: [{ id: 's1', url: `${base}/article`, quote: 'system verifies CITATIONS exactly & carefully', claims: ['c'] }] })
+  const { result, evidence } = await cite({
+    sources: [{ id: 's1', url: `${base}/article`, quote: 'system verifies CITATIONS exactly & carefully', claims: ['c'] }],
+  })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.equal(evidence?.results[0]?.status, 200)
   assert.match(evidence?.results[0]?.contentHash ?? '', /^sha256:/)
@@ -394,13 +539,16 @@ test('a quote found at its URL passes, ignoring markup, entities, case and white
 
 // Why not a pass any more: 0 of 1 confirmed is below the default ratio of 0.5, so a lone unconfirmed source still holds the Work.
 test('a quote not on the page, or only inside a script, is not confirmed: inconclusive when it is the only source', async () => {
-  assert.equal((await cite({ sources: [{ id: 's1', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] }] })).result.verdict, 'inconclusive')
+  assert.equal(
+    (await cite({ sources: [{ id: 's1', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] }] })).result.verdict,
+    'inconclusive',
+  )
   assert.equal((await cite({ sources: [{ id: 's1', url: `${base}/article`, quote: 'secret quote here', claims: ['c'] }] })).result.verdict, 'inconclusive')
 })
 
 test('an unreachable or missing page is inconclusive', async () => {
   assert.equal((await cite({ sources: [{ id: 's1', url: `${base}/gone`, quote: 'system verifies citations', claims: ['c'] }] })).result.verdict, 'inconclusive')
-  const closed = (await cite({ sources: [{ id: 's1', url: 'http://127.0.0.1:1/x', quote: 'system verifies citations', claims: ['c'] }] }))
+  const closed = await cite({ sources: [{ id: 's1', url: 'http://127.0.0.1:1/x', quote: 'system verifies citations', claims: ['c'] }] })
   assert.equal(closed.result.verdict, 'inconclusive')
   assert.equal(closed.evidence?.results[0]?.status, null)
 })
@@ -410,11 +558,29 @@ test('an unknown criteria version, citations-v1 among them, is refused at admiss
   const verifier = citationCheck(artifacts, LOCAL)
   const subject = await sources(artifacts, { sources: [{ id: 's1', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] }] })
   for (const name of ['citations-v1', 'citations-v4', 'v1']) {
-    await assert.rejects(verifier.criteria({ capability: 'research.citation-check', name, operatorId: 't' }), /unknown criteria .* known: citations-v2, citations-v3$/, name)
+    await assert.rejects(
+      verifier.criteria({ capability: 'research.citation-check', name, operatorId: 't' }),
+      /unknown criteria .* known: citations-v2, citations-v3$/,
+      name,
+    )
     // Criteria already pinned under that name (a Work admitted before its removal), with or without the loose-match setting.
     for (const extra of [{}, { minWordMatch: 0.8 }]) {
-      const criteria = (await artifacts.put({ ...CITATION_CRITERIA_KIND, content: { name, minSources: 1, minQuoteChars: 8, fetchTimeoutMs: 20_000, maxBytes: 1 << 20, ...extra }, classification: 'public', producer })).id
-      const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'citations', capability: 'research.citation-check', subject, criteria })
+      const criteria = (
+        await artifacts.put({
+          ...CITATION_CRITERIA_KIND,
+          content: { name, minSources: 1, minQuoteChars: 8, fetchTimeoutMs: 20_000, maxBytes: 1 << 20, ...extra },
+          classification: 'public',
+          producer,
+        })
+      ).id
+      const result = await verifier.verify({
+        workId: 'w',
+        attemptId: `${RUN}-a`,
+        stepId: 'citations',
+        capability: 'research.citation-check',
+        subject,
+        criteria,
+      })
       assert.equal(result.verdict, 'error', name)
       assert.match(result.reason, /unknown criteria/)
     }
@@ -435,17 +601,50 @@ async function citeV2(json: unknown, report?: string, name = 'citations-v2') {
   const verifier = citationCheck(artifacts, LOCAL)
   const criteria = await verifier.criteria({ capability: 'research.citation-check', name, operatorId: 't' })
   const subject = await sources(artifacts, json)
-  const reportId = report === undefined ? undefined : (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(report), mediaType: 'text/markdown', classification: 'public', producer })).id
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'citations', capability: 'research.citation-check', subject, criteria, ...(reportId ? { inputs: { report: reportId } } : {}) })
+  const reportId =
+    report === undefined
+      ? undefined
+      : (
+          await artifacts.putBytes({
+            kind: 'file',
+            schemaVersion: 1,
+            data: Buffer.from(report),
+            mediaType: 'text/markdown',
+            classification: 'public',
+            producer,
+          })
+        ).id
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-a`,
+    stepId: 'citations',
+    capability: 'research.citation-check',
+    subject,
+    criteria,
+    ...(reportId ? { inputs: { report: reportId } } : {}),
+  })
   const evidence = artifacts.get(result.evidence[0]!)
-  return { result, evidence: evidence.state === 'stored' ? evidence.envelope.content as { problems: string[]; confirmedRatio?: number; results: { id: string; found: boolean; readable?: boolean; wordRatio?: number; passage?: string }[] } : undefined }
+  return {
+    result,
+    evidence:
+      evidence.state === 'stored'
+        ? (evidence.envelope.content as {
+            problems: string[]
+            confirmedRatio?: number
+            results: { id: string; found: boolean; readable?: boolean; wordRatio?: number; passage?: string }[]
+          })
+        : undefined,
+  }
 }
 
 const parisQuote = 'Its capital, largest city and main cultural and economic centre is Paris.'
 const franceQuote = 'Paris is the capital and largest city of France.'
 
 test('v2: the shortened and the reworded canary quotes pass', async () => {
-  for (const [path, quote] of [['paris', parisQuote], ['france', franceQuote]] as const) {
+  for (const [path, quote] of [
+    ['paris', parisQuote],
+    ['france', franceQuote],
+  ] as const) {
     const json = { sources: [{ id: 's1', url: `${base}/${path}`, quote, claims: ['c'] }] }
     const v2 = await citeV2(json)
     assert.equal(v2.result.verdict, 'pass', v2.result.reason)
@@ -456,29 +655,38 @@ test('v2: the shortened and the reworded canary quotes pass', async () => {
 })
 
 test('v2: a quote of other words is not confirmed; the reason names the source with its ratio', async () => {
-  const { result, evidence } = await citeV2({ sources: [{ id: 's1', url: `${base}/france`, quote: 'Berlin is the largest metropolis on the river Spree', claims: ['c'] }] })
+  const { result, evidence } = await citeV2({
+    sources: [{ id: 's1', url: `${base}/france`, quote: 'Berlin is the largest metropolis on the river Spree', claims: ['c'] }],
+  })
   assert.equal(result.verdict, 'inconclusive')
   assert.match(result.reason, /s1 \(HTTP 200, 22% of the quote/)
   assert.equal(evidence?.results[0]?.found, false)
 })
 
 test('v2: the words must come in order', async () => {
-  const { evidence } = await citeV2({ sources: [{ id: 's1', url: `${base}/france`, quote: 'France of city populous most and capital the is Paris', claims: ['c'] }] })
+  const { evidence } = await citeV2({
+    sources: [{ id: 's1', url: `${base}/france`, quote: 'France of city populous most and capital the is Paris', claims: ['c'] }],
+  })
   assert.equal(evidence?.results[0]?.found, false)
 })
 
 test('v2: a report citing [s2] with only s1 in sources fails, naming s2', async () => {
-  const { result } = await citeV2({ sources: [{ id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] }] }, 'Paris is the capital [s1]. It is big [s2].')
+  const { result } = await citeV2(
+    { sources: [{ id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] }] },
+    'Paris is the capital [s1]. It is big [s2].',
+  )
   assert.equal(result.verdict, 'fail')
   assert.match(result.reason, /s2/)
   assert.doesNotMatch(result.reason, /s1/)
 })
 
 test('v2: a source the report never cites fails, naming it; Markdown links are not citations', async () => {
-  const two = { sources: [
-    { id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] },
-    { id: 's2', url: `${base}/paris`, quote: parisQuote, claims: ['c'] },
-  ] }
+  const two = {
+    sources: [
+      { id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] },
+      { id: 's2', url: `${base}/paris`, quote: parisQuote, claims: ['c'] },
+    ],
+  }
   const unused = await citeV2(two, 'Paris is the capital [s1]. See [the guide](https://example.com).')
   assert.equal(unused.result.verdict, 'fail')
   assert.match(unused.result.reason, /s2/)
@@ -486,10 +694,12 @@ test('v2: a source the report never cites fails, naming it; Markdown links are n
 })
 
 test('v2: a 403 source is unreadable, not wrong: with one confirmed readable source it passes', async () => {
-  const { result, evidence } = await citeV2({ sources: [
-    { id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] },
-    { id: 's2', url: `${base}/forbidden`, quote: parisQuote, claims: ['c'] },
-  ] })
+  const { result, evidence } = await citeV2({
+    sources: [
+      { id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] },
+      { id: 's2', url: `${base}/forbidden`, quote: parisQuote, claims: ['c'] },
+    ],
+  })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.equal(evidence?.confirmedRatio, 1)
   assert.equal(evidence?.results[1]?.readable, false)
@@ -497,10 +707,12 @@ test('v2: a 403 source is unreadable, not wrong: with one confirmed readable sou
 })
 
 test('v2: when no source is readable the verdict is inconclusive', async () => {
-  const { result, evidence } = await citeV2({ sources: [
-    { id: 's1', url: `${base}/forbidden`, quote: franceQuote, claims: ['c'] },
-    { id: 's2', url: 'http://127.0.0.1:1/x', quote: parisQuote, claims: ['c'] },
-  ] })
+  const { result, evidence } = await citeV2({
+    sources: [
+      { id: 's1', url: `${base}/forbidden`, quote: franceQuote, claims: ['c'] },
+      { id: 's2', url: 'http://127.0.0.1:1/x', quote: parisQuote, claims: ['c'] },
+    ],
+  })
   assert.equal(result.verdict, 'inconclusive')
   assert.equal(evidence?.confirmedRatio, undefined)
 })
@@ -518,16 +730,18 @@ test('normalize drops Markdown code and emphasis marks and keeps link text (real
 })
 
 test('normalize finds a quote whose punctuation follows a link (France, Wikipedia)', () => {
-  const page = '<p>Its capital, largest city and main cultural and economic centre is <a href="/wiki/Paris">Paris</a>, with a metropolitan population of over 13 million.</p>'
+  const page =
+    '<p>Its capital, largest city and main cultural and economic centre is <a href="/wiki/Paris">Paris</a>, with a metropolitan population of over 13 million.</p>'
   const quote = 'Its capital, largest city and main cultural and economic centre is Paris, with a metropolitan population of over 13 million.'
   assert.ok(normalize(page).includes(normalize(quote)))
 })
 
 test('normalize finds a quote that ends a link before a full stop (Paris, Wikipedia)', () => {
-  const page = "<p>As the capital of France, Paris is the seat of France's national government<a href=\"#cite\">.</a> As the capital of France, Paris is the seat of France's <a href=\"/wiki/Government\">national government</a>.</p>"
+  const page =
+    '<p>As the capital of France, Paris is the seat of France\'s national government<a href="#cite">.</a> As the capital of France, Paris is the seat of France\'s <a href="/wiki/Government">national government</a>.</p>'
   const quote = "As the capital of France, Paris is the seat of France's national government."
   assert.ok(normalize(page).includes(normalize(quote)))
-  assert.ok(normalize("see (<a href=\"/x\">this</a> ) one").includes(normalize('see (this) one')))
+  assert.ok(normalize('see (<a href="/x">this</a> ) one').includes(normalize('see (this) one')))
 })
 
 test('normalize treats inline elements as no word boundary (RFC 9113, RFC 9001)', () => {
@@ -556,17 +770,31 @@ test('normalize does not find a quote with different words', () => {
 })
 
 test('a quote that differs from the page only in Markdown formatting is found', async () => {
-  const { result } = await cite({ sources: [{ id: 's1', url: `${base}/article`, quote: '**System** verifies [`citations`](https://example.com/x) _exactly_', claims: ['c'] }] })
+  const { result } = await cite({
+    sources: [{ id: 's1', url: `${base}/article`, quote: '**System** verifies [`citations`](https://example.com/x) _exactly_', claims: ['c'] }],
+  })
   assert.equal(result.verdict, 'pass', result.reason)
 })
 
-const twoOfThree = () => ({ sources: [
-  { id: 's1', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] },
-  { id: 's2', url: `${base}/article`, quote: 'exactly & carefully', claims: ['c'] },
-  { id: 's3', url: `${base}/gone`, quote: 'a quote on a missing page', claims: ['c'] },
-] })
-const threeReadable = () => ({ sources: [...twoOfThree().sources.slice(0, 2), { id: 's3', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] }] })
-const criteriaWith = (extra: Record<string, unknown>) => ({ name: 'citations-v2', minWordMatch: 0.8, minSources: 1, minQuoteChars: 8, fetchTimeoutMs: 20_000, maxBytes: 1 << 20, ...extra })
+const twoOfThree = () => ({
+  sources: [
+    { id: 's1', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] },
+    { id: 's2', url: `${base}/article`, quote: 'exactly & carefully', claims: ['c'] },
+    { id: 's3', url: `${base}/gone`, quote: 'a quote on a missing page', claims: ['c'] },
+  ],
+})
+const threeReadable = () => ({
+  sources: [...twoOfThree().sources.slice(0, 2), { id: 's3', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] }],
+})
+const criteriaWith = (extra: Record<string, unknown>) => ({
+  name: 'citations-v2',
+  minWordMatch: 0.8,
+  minSources: 1,
+  minQuoteChars: 8,
+  fetchTimeoutMs: 20_000,
+  maxBytes: 1 << 20,
+  ...extra,
+})
 
 test('2 of 3 readable confirmed passes at the default 0.5, naming the unconfirmed source; evidence has ratio and threshold', async () => {
   const { result, evidence } = await cite(threeReadable())
@@ -593,11 +821,16 @@ test('an unreadable page is not counted: 2 readable confirmed and one 404 pass',
 })
 
 test('the reason names every unconfirmed source with why: quote not found, or unreadable', async () => {
-  const { result } = await cite({ sources: [
-    { id: 'ok', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] },
-    { id: 'nf', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] },
-    { id: 'ff', url: 'http://127.0.0.1:1/x', quote: 'system verifies citations', claims: ['c'] },
-  ] }, criteriaWith({ minConfirmedRatio: 0.3 }))
+  const { result } = await cite(
+    {
+      sources: [
+        { id: 'ok', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] },
+        { id: 'nf', url: `${base}/article`, quote: 'a sentence the page never says', claims: ['c'] },
+        { id: 'ff', url: 'http://127.0.0.1:1/x', quote: 'system verifies citations', claims: ['c'] },
+      ],
+    },
+    criteriaWith({ minConfirmedRatio: 0.3 }),
+  )
   assert.equal(result.verdict, 'pass', result.reason)
   assert.match(result.reason, /nf \(HTTP 200, 0% of the quote's words/)
   assert.match(result.reason, /unreadable, not counted: ff \(fetch failed: /)
@@ -611,14 +844,23 @@ test('a ratio outside 0 to 1 is not valid criteria', () => {
 // 2026-11-07: Xvfb processes leaked by a Worker's own tests held a finished attempt "running" for 33 min.
 test('a check that leaves an Xvfb or Chrome behind fails, naming it; the leftover is stopped', async () => {
   const artifacts = store()
-  const repository = repo('checks:\n  - name: leaky\n    run: ln -s "$(command -v sleep)" Xvfb && setsid ./Xvfb 120 >/dev/null 2>&1 & until [ "$(cat /proc/$!/comm 2>/dev/null)" = Xvfb ]; do sleep 0.05; done\n  - name: clean\n    run: echo fine\n')
+  const repository = repo(
+    'checks:\n  - name: leaky\n    run: ln -s "$(command -v sleep)" Xvfb && setsid ./Xvfb 120 >/dev/null 2>&1 & until [ "$(cat /proc/$!/comm 2>/dev/null)" = Xvfb ]; do sleep 0.05; done\n  - name: clean\n    run: echo fine\n',
+  )
   const { task, treeId } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   // The leftover is known by the pid the verifier names, never by its name: this machine is shared.
   let leftover = 0
   try {
-    const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
+    const result = await verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-a`,
+      stepId: 'checks',
+      capability: 'code.required-checks',
+      subject: treeId,
+      criteria,
+    })
     assert.equal(result.verdict, 'fail')
     assert.match(result.reason, /leaky \(left running: Xvfb pid \d+\)/)
     leftover = Number(/Xvfb pid (\d+)/.exec(result.reason)![1])
@@ -626,13 +868,22 @@ test('a check that leaves an Xvfb or Chrome behind fails, naming it; the leftove
     const run = artifacts.get(result.evidence[0]!)
     assert.match(JSON.stringify(run.state === 'stored' && (run.envelope.content as { leftovers: string[] }).leftovers), /Xvfb pid \d+/)
     // SIGKILL is sent; the process is gone once init has reaped it, which a loaded machine takes a while to do.
-    for (const end = Date.now() + 30_000; Date.now() < end;) {
-      try { process.kill(leftover, 0) } catch { break }
+    for (const end = Date.now() + 30_000; Date.now() < end; ) {
+      try {
+        process.kill(leftover, 0)
+      } catch {
+        break
+      }
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.throws(() => process.kill(leftover, 0), 'the leftover is stopped')
   } finally {
-    if (leftover) try { process.kill(leftover, 'SIGKILL') } catch { /* stopped */ }
+    if (leftover)
+      try {
+        process.kill(leftover, 'SIGKILL')
+      } catch {
+        /* stopped */
+      }
   }
 })
 
@@ -651,14 +902,16 @@ async function verdictOf(checks: string, files: Record<string, string>, added: R
   return verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
 }
 
-test('the checks run on the Node the repository asks for, whatever Node is first on the Host\'s PATH', async () => {
+test("the checks run on the Node the repository asks for, whatever Node is first on the Host's PATH", async () => {
   // A Node 22 first on PATH, as the Host had twice.
   const old = mkdtempSync(join(root, 'node22-'))
   writeFileSync(join(old, 'node'), '#!/bin/sh\necho v22.0.0\nexit 0\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${old}:${path}`
   try {
-    const result = await verdictOf('checks:\n  - name: node\n    run: test "$(node -p process.versions.node | cut -d. -f1)" = 24\n', { 'package.json': '{ "engines": { "node": ">=24.9.0" } }\n' })
+    const result = await verdictOf('checks:\n  - name: node\n    run: test "$(node -p process.versions.node | cut -d. -f1)" = 24\n', {
+      'package.json': '{ "engines": { "node": ">=24.9.0" } }\n',
+    })
     assert.equal(result.verdict, 'pass', result.reason)
   } finally {
     process.env.PATH = path
@@ -666,7 +919,8 @@ test('the checks run on the Node the repository asks for, whatever Node is first
 })
 
 test('a failed check says in one line which check and the tail of its output', async () => {
-  const failing = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds', () => { assert.equal(1 + 1, 3) })\ntest('fine', () => {})\n"
+  const failing =
+    "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds', () => { assert.equal(1 + 1, 3) })\ntest('fine', () => {})\n"
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f adds.test.mjs || node --test adds.test.mjs\n', {}, { 'adds.test.mjs': failing })
   assert.equal(result.verdict, 'fail')
   assert.match(result.reason, /^failed: unit: .*diff: 'simple'/, 'the reason is the tail of the output, unparsed')
@@ -690,11 +944,15 @@ test('a change whose own helper breaks a check is failed, not held, though the b
 
 test('a check that is not a test run quotes the tail of its output, unfiltered (no package-manager noise list)', () => {
   const noisy = 'Progress: resolved 120, reused 120, downloaded 0, added 0\nsrc/a.ts:3 lint: no-unused-vars\nDone in 2.1s\n'
-  assert.equal(failureLine('lint', 1, null, noisy).reason, 'lint: Progress: resolved 120, reused 120, downloaded 0, added 0 | src/a.ts:3 lint: no-unused-vars | Done in 2.1s')
+  assert.equal(
+    failureLine('lint', 1, null, noisy).reason,
+    'lint: Progress: resolved 120, reused 120, downloaded 0, added 0 | src/a.ts:3 lint: no-unused-vars | Done in 2.1s',
+  )
 })
 
 test('a timed-out check is a check failure with the timeout as its cause', { timeout: 180_000 }, async () => {
-  const hanging = "import { writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\ntest('first', () => {})\ntest('waits forever', () => {\n  writeFileSync('started', '')\n  return new Promise(() => { setInterval(() => {}, 1000) })\n})\n"
+  const hanging =
+    "import { writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\ntest('first', () => {})\ntest('waits forever', () => {\n  writeFileSync('started', '')\n  return new Promise(() => { setInterval(() => {}, 1000) })\n})\n"
   // Interrupt only after the hanging test writes `started`, so a slow runner never times out before `node --test` enters it.
   const runner = [
     "const { spawn } = require('node:child_process');",
@@ -717,7 +975,12 @@ test('a timed-out check is a check failure with the timeout as its cause', { tim
       return processSpawner.spawn({ ...spec, argv: ['node', '-e', runner, spec.argv[8]!] })
     },
   }
-  const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f hangs.test.mjs || node --test hangs.test.mjs\n    timeoutSeconds: 3\n', {}, { 'hangs.test.mjs': hanging }, waitForStart)
+  const result = await verdictOf(
+    'checks:\n  - name: unit\n    run: test ! -f hangs.test.mjs || node --test hangs.test.mjs\n    timeoutSeconds: 3\n',
+    {},
+    { 'hangs.test.mjs': hanging },
+    waitForStart,
+  )
   assert.equal(result.verdict, 'fail')
   assert.match(result.reason, /^failed: unit \(timed out after 3 s\)/)
   assert.deepEqual(result.failure, { kind: 'check', check: 'unit', cause: 'timeout' })
@@ -725,7 +988,10 @@ test('a timed-out check is a check failure with the timeout as its cause', { tim
 
 test('engines.node ranges: the comparators package.json uses', async () => {
   const { satisfies } = await import('../src/reasons.ts')
-  assert.deepEqual(['>=24.9.0', '^24.1.0', '24', '>=22 <24', '24.21.0'].map((range) => satisfies('v24.21.0', range)), [true, true, true, false, true])
+  assert.deepEqual(
+    ['>=24.9.0', '^24.1.0', '24', '>=22 <24', '24.21.0'].map((range) => satisfies('v24.21.0', range)),
+    [true, true, true, false, true],
+  )
   assert.equal(satisfies('22.12.0', '>=24.9.0'), false)
 })
 
@@ -735,7 +1001,8 @@ test('repo-checks-v2: no check ran because every one is limited by paths the cha
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pin = (name: string) => verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' })
-  const verify = (subject: string, criteria: string) => verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
+  const verify = (subject: string, criteria: string) =>
+    verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
   const untouched = await change(artifacts, repository, tree.commit, { 'README.md': 'x\n' })
   const v2 = await verify(untouched, await pin('repo-checks-v2'))
   assert.equal(v2.verdict, 'inconclusive', v2.reason)
@@ -754,7 +1021,8 @@ test('a check with paths runs only when the change touches one of them, and the 
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
-  const verify = (subject: string) => verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
+  const verify = (subject: string) =>
+    verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
 
   const docs = await verify(await change(artifacts, repository, tree.commit, { 'docs/note.md': 'a note\n' }))
   assert.equal(docs.verdict, 'pass', docs.reason)
@@ -765,10 +1033,18 @@ test('a check with paths runs only when the change touches one of them, and the 
   assert.match(code.reason, /run: always [\d.]+ s, packages [\d.]+ s$/)
   assert.deepEqual(code.skipped, [])
   assert.equal(code.evidence.length, 2)
-  await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo('checks:\n  - name: a\n    run: "true"\n    paths: []\n'))).task, operatorId: 't' }), /is invalid/)
+  await assert.rejects(
+    verifier.criteria({
+      capability: 'code.required-checks',
+      name: 'repo-checks-v1',
+      input: (await taskOn(artifacts, repo('checks:\n  - name: a\n    run: "true"\n    paths: []\n'))).task,
+      operatorId: 't',
+    }),
+    /is invalid/,
+  )
 })
 
-test('a reopened step\'s change is checked by the files that differ from the Task\'s base, not from the previous attempt\'s change', async () => {
+test("a reopened step's change is checked by the files that differ from the Task's base, not from the previous attempt's change", async () => {
   const artifacts = store()
   const repository = repo('checks:\n  - name: always\n    run: "true"\n  - name: packages\n    run: "true"\n    paths: ["packages/**"]\n')
   const { task, tree } = await taskOn(artifacts, repository)
@@ -793,22 +1069,59 @@ test('a check that failed earlier in the Work runs again whatever the diff selec
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
-  const bad = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: await change(artifacts, repository, tree.commit, { 'src/a.ts': 'x\n', 'ok.txt': null }), criteria })
+  const bad = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-a`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: await change(artifacts, repository, tree.commit, { 'src/a.ts': 'x\n', 'ok.txt': null }),
+    criteria,
+  })
   assert.equal(bad.verdict, 'fail')
   assert.match(bad.reason, /gate/)
   const docsOnly = await change(artifacts, repository, tree.commit, { 'docs/n.md': 'n\n', 'ok.txt': 'ok\n' })
-  const withoutEarlier = await verifier.verify({ workId: 'w', attemptId: `${RUN}-b`, stepId: 'checks', capability: 'code.required-checks', subject: docsOnly, criteria })
+  const withoutEarlier = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-b`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: docsOnly,
+    criteria,
+  })
   assert.equal(withoutEarlier.verdict, 'pass', withoutEarlier.reason)
   assert.match(withoutEarlier.reason, /run: always [\d.]+ s; skipped: gate$/)
 
-  const retryRequest = { workId: 'w', attemptId: `${RUN}-c`, stepId: 'checks', capability: 'code.required-checks', subject: docsOnly, criteria, earlier: bad.evidence }
+  const retryRequest = {
+    workId: 'w',
+    attemptId: `${RUN}-c`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: docsOnly,
+    criteria,
+    earlier: bad.evidence,
+  }
   const withEarlier = await verifier.verify(retryRequest)
   assert.equal(withEarlier.verdict, 'pass', withEarlier.reason)
   assert.match(withEarlier.reason, /run: always [\d.]+ s, gate [\d.]+ s \(failed earlier\)$/)
   assert.equal(withEarlier.evidence.length, 2)
 
-  const passingEvidence = await verifier.verify({ workId: 'w', attemptId: `${RUN}-d`, stepId: 'checks', capability: 'code.required-checks', subject: docsOnly, criteria })
-  const passEarlierRequest = { workId: 'w', attemptId: `${RUN}-e`, stepId: 'checks', capability: 'code.required-checks', subject: docsOnly, criteria, earlier: passingEvidence.evidence }
+  const passingEvidence = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-d`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: docsOnly,
+    criteria,
+  })
+  const passEarlierRequest = {
+    workId: 'w',
+    attemptId: `${RUN}-e`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: docsOnly,
+    criteria,
+    earlier: passingEvidence.evidence,
+  }
   const passEarlier = await verifier.verify(passEarlierRequest)
   assert.match(passEarlier.reason, /run: always [\d.]+ s; skipped: gate$/)
 })
@@ -831,7 +1144,7 @@ test('`paths` with `!` exclusions follow GitHub Actions: the last matching patte
   assert.equal(selected({ paths: ['!**/*.md'] }, ['a.ts']), false)
 })
 
-test('release boundary: the previous release\'s verifier (a glob match, no `!` meaning) does not exclude: a `!` entry is a glob that matches no file', async () => {
+test("release boundary: the previous release's verifier (a glob match, no `!` meaning) does not exclude: a `!` entry is a glob that matches no file", async () => {
   const { matchesGlob } = await import('node:path')
   // The old selection: any touched file matches any glob.
   const old = (paths: string[], touched: string[]) => touched.some((file) => paths.some((glob) => matchesGlob(file, glob)))
@@ -840,7 +1153,7 @@ test('release boundary: the previous release\'s verifier (a glob match, no `!` m
   assert.equal(old(['!**/*.md'], ['README.md']), false)
 })
 
-test('System\'s own checks: a change to docs alone runs only docs; code, tests or the Charter run the main checks; the web Runtime adds web', async () => {
+test("System's own checks: a change to docs alone runs only docs; code, tests or the Charter run the main checks; the web Runtime adds web", async () => {
   const { readFileSync } = await import('node:fs')
   const { parse } = await import('yaml')
   const { checksFileSchema } = await import('../../work/src/checks-file.ts')
@@ -848,7 +1161,8 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   const own = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
   // The secrets check (Item rb-5) has no `paths`: a secret can be added anywhere, so it runs for every change and is left out of the lists below.
   const secrets = own.checks.find((c) => c.name === 'secrets')!
-  for (const touched of [['docs/architecture/host.md'], ['packages/work/src/controller.ts'], ['STATUS.md']]) assert.ok(selected(secrets, touched, 'release'), touched.join())
+  for (const touched of [['docs/architecture/host.md'], ['packages/work/src/controller.ts'], ['STATUS.md']])
+    assert.ok(selected(secrets, touched, 'release'), touched.join())
   // `paths` are checked on the `release` event here, which `on:` leaves every check (ADR-0014; the per-event selection is tests/repo-checks.test.ts).
   const run = (touched: string[]) => own.checks.filter((c) => c.name !== 'secrets' && selected(c, touched, 'release')).map((c) => c.name)
   assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs'])
@@ -863,20 +1177,36 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
   // The STATUS.md check (Item cm-4) runs for STATUS.md, its tool, its parser or the checks file, and needs no install.
   assert.deepEqual(run(['STATUS.md']), ['docs', 'statusmd'])
-  assert.deepEqual(run(['packages/work/src/status-parse.ts']), all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'tools'))
-  assert.deepEqual(run(['.system/checks.yaml']), all.filter((name) => name !== 'web'))
-  assert.deepEqual(run(['packages/install/bin/service.mjs']), all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'))
-  assert.deepEqual(run(['packages/bundle/src/index.ts']), all.filter((name) => main.includes(name) || name === 'install-guide'))
-  for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh']) assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
-  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'tools'])
-  for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
+  assert.deepEqual(
+    run(['packages/work/src/status-parse.ts']),
+    all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'tools'),
+  )
+  assert.deepEqual(
+    run(['.system/checks.yaml']),
+    all.filter((name) => name !== 'web'),
+  )
+  assert.deepEqual(
+    run(['packages/install/bin/service.mjs']),
+    all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'),
+  )
+  assert.deepEqual(
+    run(['packages/bundle/src/index.ts']),
+    all.filter((name) => main.includes(name) || name === 'install-guide'),
+  )
+  for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh'])
+    assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
+  // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
+  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
+  assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
+  for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/verifiers/src/checks.ts'])
+    assert.deepEqual(run([file]), withUpgrade(main), file)
   assert.deepEqual(run(['packages/workflows/checks.yaml']), withUpgrade(main))
-  for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
+  for (const file of ['packages/testing/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
   for (const file of ['packages/web-driver/src/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
-  for (const file of ['packages/test/smoke/chatgpt-web.test.ts', 'packages/test/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
+  for (const file of ['packages/testing/smoke/chatgpt-web.test.ts', 'packages/testing/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
-  for (const file of ['packages/test/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)
+  for (const file of ['packages/testing/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)
   assert.deepEqual(run(['package.json']), withTools(main))
 })
 
@@ -910,7 +1240,9 @@ test('a release is checked as a change from the running one: the web check runs 
   const reason = async (commitId: string, parent?: string) => {
     const tree = { ...(await snapshot(repository, commitId)), ...(parent ? { parent } : {}) }
     const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
-    const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+    const task = (
+      await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+    ).id
     const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
     const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria })
     assert.equal(result.verdict, 'pass', result.reason)
@@ -935,7 +1267,9 @@ test('a release is checked against the running one: SYSTEM_CHECK_BASE is the par
   const baseSeen = async (parent?: string) => {
     const tree = { ...(await snapshot(repository, release)), ...(parent ? { parent } : {}) }
     const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
-    const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+    const task = (
+      await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+    ).id
     const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
     const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria })
     assert.equal(result.verdict, 'pass', result.reason)
@@ -955,7 +1289,16 @@ async function withCheckEnv(run: string, checkEnv: Record<string, string>) {
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
   const read = result.evidence[0] ? artifacts.get(result.evidence[0]) : undefined
-  return { result, run: (read?.state === 'stored' ? read.envelope.content : {}) as { stdoutTail: string; checkEnv?: string[]; nodeVersion?: string; nodePath?: string; pnpmVersion?: string } }
+  return {
+    result,
+    run: (read?.state === 'stored' ? read.envelope.content : {}) as {
+      stdoutTail: string
+      checkEnv?: string[]
+      nodeVersion?: string
+      nodePath?: string
+      pnpmVersion?: string
+    },
+  }
 }
 
 test('checkEnv: a check sees a configured variable; HOME is still a fresh directory', async () => {
@@ -981,7 +1324,11 @@ test('nodever-1: a check run records the Node version, the Node path and the pnp
   assert.equal(run.nodeVersion, process.version)
   assert.equal(run.nodePath, process.execPath)
   assert.ok(run.pnpmVersion === undefined || /^\d+\.\d+/.test(run.pnpmVersion), String(run.pnpmVersion))
-  assert.ok(checkRunSchema.safeParse({ name: 'x', run: 'x', commit: 'c', exitCode: 0, signal: null, timedOut: false, durationMs: 0, stdoutTail: '', stderrTail: '' }).success, 'older records still parse')
+  assert.ok(
+    checkRunSchema.safeParse({ name: 'x', run: 'x', commit: 'c', exitCode: 0, signal: null, timedOut: false, durationMs: 0, stdoutTail: '', stderrTail: '' })
+      .success,
+    'older records still parse',
+  )
 })
 
 test('nodever-1: a *_HOME or *_DIR checkEnv path that does not exist fails at once naming it, running nothing', async () => {
@@ -1004,7 +1351,7 @@ test('checkEnv: HOME, PATH, CI and malformed names are refused', () => {
   assert.equal(checkEnvSchema.safeParse({ RUSTUP_HOME: '/x', _A1: 'y' }).success, true)
 })
 
-test('a check run is gone when no process has its throwaway HOME; the limit is the verifier\'s maxConcurrentChecks', async () => {
+test("a check run is gone when no process has its throwaway HOME; the limit is the verifier's maxConcurrentChecks", async () => {
   const limited = requiredChecks({ artifacts: store(), spawner: processSpawner, maxConcurrentChecks: 2 })
   assert.equal(limited.maxConcurrentChecks, 2)
   assert.equal(requiredChecks({ artifacts: store(), spawner: processSpawner }).maxConcurrentChecks, undefined)
@@ -1012,7 +1359,8 @@ test('a check run is gone when no process has its throwaway HOME; the limit is t
 })
 
 const TESTED = {
-  'tests/a.test.mjs': "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('good thing (works)', () => assert.equal(1, 1))\ntest('bad thing', () => assert.equal(1, 2))\n",
+  'tests/a.test.mjs':
+    "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('good thing (works)', () => assert.equal(1, 1))\ntest('bad thing', () => assert.equal(1, 2))\n",
 }
 const SATISFIED_CHECKS = 'checks:\n  - name: install\n    run: echo setup > "$HOME/installed"\n  - name: unit\n    run: "false"\n'
 
@@ -1023,12 +1371,22 @@ async function verifySatisfied(lines: string) {
   const { task } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'satisfied-tests-v1', input: task, operatorId: 't' })
-  const tests = (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(lines), mediaType: 'text/plain', classification: 'local-private', producer })).id
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-s${Math.random().toString(36).slice(2)}`, stepId: 'satisfied-check', capability: 'code.required-checks', subject: task, criteria, inputs: { tests } })
+  const tests = (
+    await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(lines), mediaType: 'text/plain', classification: 'local-private', producer })
+  ).id
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-s${Math.random().toString(36).slice(2)}`,
+    stepId: 'satisfied-check',
+    capability: 'code.required-checks',
+    subject: task,
+    criteria,
+    inputs: { tests },
+  })
   return { result, task, criteria, artifacts }
 }
 
-test('satisfied-tests-v1: the named tests pass on the base; the repository\'s own checks (here a failing unit) do not run', async () => {
+test("satisfied-tests-v1: the named tests pass on the base; the repository's own checks (here a failing unit) do not run", async () => {
   const { result, task, criteria, artifacts } = await verifySatisfied('tests/a.test.mjs "good thing (works)"\n')
   assert.equal(result.verdict, 'pass', result.reason)
   assert.deepEqual([result.subject, result.criteria], [task, criteria])
@@ -1069,7 +1427,8 @@ test('v3: a prose [s9] not in sources still fails, and a citation only inside co
 })
 
 /** ct-1: `on:` names the events a check runs on (GitHub Actions' `on:`); the event comes from the request or the criteria name, never from a check's name. */
-const EVENT_CHECKS = 'checks:\n  - name: always\n    run: "true"\n  - name: pr\n    run: "true"\n    on: [pull_request]\n  - name: merge\n    run: "true"\n    on: [merge_group]\n  - name: rel\n    run: "true"\n    on: [release]\n  - name: pr-and-merge\n    run: "true"\n    on: [pull_request, merge_group]\n'
+const EVENT_CHECKS =
+  'checks:\n  - name: always\n    run: "true"\n  - name: pr\n    run: "true"\n    on: [pull_request]\n  - name: merge\n    run: "true"\n    on: [merge_group]\n  - name: rel\n    run: "true"\n    on: [release]\n  - name: pr-and-merge\n    run: "true"\n    on: [pull_request, merge_group]\n'
 
 async function eventWorld(yaml: string) {
   const artifacts = store()
@@ -1082,7 +1441,11 @@ async function eventWorld(yaml: string) {
     verifier.verify({ workId: 'w', attemptId: `${RUN}-ev${n++}`, stepId: 'checks', capability: 'code.required-checks', subject, criteria, ...extra })
   return { artifacts, repository, tree, pin, verify }
 }
-const ranOf = (reason: string) => /run: (.*?)(?:; skipped|$)/.exec(reason)![1]!.split(', ').map((x) => x.split(' ')[0])
+const ranOf = (reason: string) =>
+  /run: (.*?)(?:; skipped|$)/
+    .exec(reason)![1]!
+    .split(', ')
+    .map((x) => x.split(' ')[0])
 
 test('on: a file with and without it; a check without on runs on every event, and the default event is pull_request', async () => {
   const w = await eventWorld(EVENT_CHECKS)
@@ -1107,7 +1470,11 @@ test('on: each of the three events selects exactly its checks (request event, or
   assert.deepEqual(ranOf((await w.verify(subject, v2, { event: 'release' })).reason), ['always', 'rel'])
   const release = await w.pin('repo-checks-release-v1')
   assert.deepEqual(ranOf((await w.verify(subject, release)).reason), ['always', 'rel'])
-  assert.deepEqual(ranOf((await w.verify(subject, release, { event: 'merge_group' })).reason), ['always', 'merge', 'pr-and-merge'], 'a request event wins over the criteria')
+  assert.deepEqual(
+    ranOf((await w.verify(subject, release, { event: 'merge_group' })).reason),
+    ['always', 'merge', 'pr-and-merge'],
+    'a request event wins over the criteria',
+  )
   const skipped = await w.verify(subject, release)
   assert.match(skipped.reason, /skipped: pr, merge, pr-and-merge$/)
 })
@@ -1120,9 +1487,12 @@ test('on: combines with paths, and a check that failed earlier in the Work runs 
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   let n = 0
   const w = {
-    artifacts, repository, tree,
+    artifacts,
+    repository,
+    tree,
     pin: (name: string) => verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' }),
-    verify: (subject: string, criteria: string, extra: { event?: 'pull_request' | 'merge_group' | 'release'; earlier?: string[] } = {}) => verifier.verify({ workId: 'w', attemptId: `${RUN}-pe${n++}`, stepId: 'checks', capability: 'code.required-checks', subject, criteria, ...extra }),
+    verify: (subject: string, criteria: string, extra: { event?: 'pull_request' | 'merge_group' | 'release'; earlier?: string[] } = {}) =>
+      verifier.verify({ workId: 'w', attemptId: `${RUN}-pe${n++}`, stepId: 'checks', capability: 'code.required-checks', subject, criteria, ...extra }),
   }
   const v2 = await w.pin('repo-checks-v2')
   const bad = await w.verify(await change(w.artifacts, w.repository, w.tree.commit, { 'src/a.ts': 'x\n', 'ok.txt': null }), v2, { event: 'release' })
@@ -1154,7 +1524,8 @@ test('on: setup checks (install, build) run whenever a later chosen check needs 
 })
 
 test('on: the schema accepts the three events and refuses an unknown one, an empty list and a string', () => {
-  for (const event of ['pull_request', 'merge_group', 'release']) assert.ok(!('problem' in parseChecksFile(`checks:\n  - name: a\n    run: x\n    on: [${event}]\n`)), event)
+  for (const event of ['pull_request', 'merge_group', 'release'])
+    assert.ok(!('problem' in parseChecksFile(`checks:\n  - name: a\n    run: x\n    on: [${event}]\n`)), event)
   for (const bad of ['[push]', '[]', 'release', '[pull_request, daily]']) {
     const parsed = parseChecksFile(`checks:\n  - name: a\n    run: x\n    on: ${bad}\n`)
     assert.ok('problem' in parsed, bad)
@@ -1176,17 +1547,54 @@ test('a checks file holds up to 40 checks and refuses 41, naming the limit; afte
 })
 
 // Item chk-reuse-1: a pass is reused when the inputs of the check are byte-identical.
-const REUSE = 'checks:\n  - name: install\n    run: "true"\n  - name: unit\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n  - name: smoke\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
+const REUSE =
+  'checks:\n  - name: install\n    run: "true"\n  - name: unit\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n  - name: smoke\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
 const reuseRepo = () => repo(REUSE, { 'ok.txt': 'ok\n', 'pnpm-lock.yaml': 'lock: 1\n', 'package.json': '{"packageManager":"pnpm@1.0.0"}\n' })
 /** A failed earlier check-run of `name`, so the check runs again whatever `paths` selects (as a reopened step's retry). */
-const failedEarlier = async (artifacts: Artifacts, names: string[]): Promise<string[]> => Promise.all(names.map(async (name) => (await artifacts.put({ ...CHECK_RUN_KIND, content: { name, run: 'x', commit: 'a'.repeat(40), exitCode: 1, signal: null, timedOut: false, durationMs: 1, stdoutTail: '', stderrTail: '' }, classification: 'local-private', producer })).id))
-async function verified(artifacts: Artifacts, verifier: ReturnType<typeof requiredChecks>, criteria: string, subject: string, attempt: string, extra: { earlier?: string[]; event?: 'release' } = {}) {
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-${attempt}`, stepId: 'checks', capability: 'code.required-checks', subject, criteria, ...extra })
-  const verdictId = await putVerdict(artifacts, { subject, criteria, capability: 'code.required-checks', verifier: { ref: verifier.ref, version: verifier.version }, verdict: result.verdict, reason: result.reason, evidence: result.evidence })
+const failedEarlier = async (artifacts: Artifacts, names: string[]): Promise<string[]> =>
+  Promise.all(
+    names.map(
+      async (name) =>
+        (
+          await artifacts.put({
+            ...CHECK_RUN_KIND,
+            content: { name, run: 'x', commit: 'a'.repeat(40), exitCode: 1, signal: null, timedOut: false, durationMs: 1, stdoutTail: '', stderrTail: '' },
+            classification: 'local-private',
+            producer,
+          })
+        ).id,
+    ),
+  )
+async function verified(
+  artifacts: Artifacts,
+  verifier: ReturnType<typeof requiredChecks>,
+  criteria: string,
+  subject: string,
+  attempt: string,
+  extra: { earlier?: string[]; event?: 'release' } = {},
+) {
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-${attempt}`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject,
+    criteria,
+    ...extra,
+  })
+  const verdictId = await putVerdict(artifacts, {
+    subject,
+    criteria,
+    capability: 'code.required-checks',
+    verifier: { ref: verifier.ref, version: verifier.version },
+    verdict: result.verdict,
+    reason: result.reason,
+    evidence: result.evidence,
+  })
   return { ...result, verdictId }
 }
 
-test('a docs-only change reuses unit and smoke from its base\'s pass, naming the earlier verdict', async () => {
+test("a docs-only change reuses unit and smoke from its base's pass, naming the earlier verdict", async () => {
   const artifacts = store()
   const repository = reuseRepo()
   const { task, tree, treeId } = await taskOn(artifacts, repository)
@@ -1210,7 +1618,10 @@ test('a changed lockfile or a changed selected file does not reuse', async () =>
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   await verified(artifacts, verifier, criteria, treeId, 'l1')
-  for (const [n, files] of [['l2', { 'pnpm-lock.yaml': 'lock: 2\n' }], ['l3', { 'src/a.ts': 'x\n' }]] as const) {
+  for (const [n, files] of [
+    ['l2', { 'pnpm-lock.yaml': 'lock: 2\n' }],
+    ['l3', { 'src/a.ts': 'x\n' }],
+  ] as const) {
     const changed = await change(artifacts, repository, tree.commit, files)
     const result = await verified(artifacts, verifier, criteria, changed, n, { earlier: await failedEarlier(artifacts, ['unit', 'smoke']) })
     assert.equal(result.verdict, 'pass', result.reason)
@@ -1260,13 +1671,39 @@ function releaseWorld(yaml: string, extra: Record<string, string> = {}) {
   return { repository, running, a, b }
 }
 /** Pins the checks from `commit` and verifies it for `event`, as a change from `parent` when given (a release from the running one). */
-async function verifiedAt(artifacts: Artifacts, verifier: ReturnType<typeof requiredChecks>, repository: string, commit: string, attempt: string, event: 'merge_group' | 'release', parent?: string) {
+async function verifiedAt(
+  artifacts: Artifacts,
+  verifier: ReturnType<typeof requiredChecks>,
+  repository: string,
+  commit: string,
+  attempt: string,
+  event: 'merge_group' | 'release',
+  parent?: string,
+) {
   const tree = { ...(await snapshot(repository, commit)), ...(parent ? { parent } : {}) }
   const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
-  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+  const task = (
+    await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+  ).id
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-${attempt}`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria, event })
-  const verdictId = await putVerdict(artifacts, { subject: task, criteria, capability: 'code.required-checks', verifier: { ref: verifier.ref, version: verifier.version }, verdict: result.verdict, reason: result.reason, evidence: result.evidence })
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-${attempt}`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: task,
+    criteria,
+    event,
+  })
+  const verdictId = await putVerdict(artifacts, {
+    subject: task,
+    criteria,
+    capability: 'code.required-checks',
+    verifier: { ref: verifier.ref, version: verifier.version },
+    verdict: result.verdict,
+    reason: result.reason,
+    evidence: result.evidence,
+  })
   return { ...result, verdictId }
 }
 
@@ -1281,11 +1718,15 @@ test('a pass recorded for merge_group on one commit is reused by a release run o
   const release = await verifiedAt(artifacts, verifier, repository, b, 'i2', 'release', running)
   assert.equal(release.verdict, 'pass', release.reason)
   for (const name of ['unit', 'smoke', 'smoke-full']) assert.match(release.reason, new RegExp(`${name} pass \\(reused ${merged.verdictId}\\)`), name)
-  assert.match(release.reason, /run: install [\d.]+ s, unit pass \(reused [^)]+\), smoke pass \(reused [^)]+\), smoke-full pass \(reused [^)]+\), upgrade [\d.]+ s$/)
+  assert.match(
+    release.reason,
+    /run: install [\d.]+ s, unit pass \(reused [^)]+\), smoke pass \(reused [^)]+\), smoke-full pass \(reused [^)]+\), upgrade [\d.]+ s$/,
+  )
 })
 
 test('a check that reads SYSTEM_CHECK_BASE (in its run, or in a file its run names) is reused only for the same base and commit', async () => {
-  const yaml = 'checks:\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n  - name: affected\n    run: sh tools/affected.sh\n  - name: plain\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
+  const yaml =
+    'checks:\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n  - name: affected\n    run: sh tools/affected.sh\n  - name: plain\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/affected.sh': 'git diff --name-only "${SYSTEM_CHECK_BASE}" HEAD\n' })
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
@@ -1315,7 +1756,8 @@ test('inst-1: a check that reads the last release (origin/main, else main) is no
 })
 
 test('w1: a check named deps with `setup: true` runs first and once, and is never reused; a later check is reused', async () => {
-  const yaml = 'checks:\n  - name: deps\n    setup: true\n    run: touch "$HOME/deps.done"\n  - name: later\n    run: test -f "$HOME/deps.done"\n    paths: ["**", "!**/*.md"]\n'
+  const yaml =
+    'checks:\n  - name: deps\n    setup: true\n    run: touch "$HOME/deps.done"\n  - name: later\n    run: test -f "$HOME/deps.done"\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml)
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
@@ -1330,24 +1772,36 @@ test('w1: a check named deps with `setup: true` runs first and once, and is neve
 })
 
 test('w1: a file that declares `setup:` on one check does not read the names install and build as setup', async () => {
-  const yaml = 'parallel: 4\nchecks:\n  - name: install\n    run: "true"\n  - name: first\n    run: \'touch "$HOME/first.start"; ' + waitFor('second.start') + '\'\n  - name: second\n    run: \'touch "$HOME/second.start"; ' + waitFor('first.start') + '\'\n  - name: deps\n    setup: true\n    run: "true"\n'
+  const yaml =
+    'parallel: 4\nchecks:\n  - name: install\n    run: "true"\n  - name: first\n    run: \'touch "$HOME/first.start"; ' +
+    waitFor('second.start') +
+    '\'\n  - name: second\n    run: \'touch "$HOME/second.start"; ' +
+    waitFor('first.start') +
+    '\'\n  - name: deps\n    setup: true\n    run: "true"\n'
   const { result } = await verifyChange(yaml, {}, true)
   // `first` and `second` need each other running: they start together only because `install` (declared nothing) is not a setup check.
   assert.equal(result.verdict, 'pass', result.reason)
 })
 
 test('w1: `reads: [release]` keys on the release commit without the text being in the run, and `reads: [base]` on the base; undeclared checks do not read either', async () => {
-  const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    reads: [release]\n    paths: ["**", "!**/*.md"]\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n    reads: [base]\n  - name: unaware\n    run: echo "$SYSTEM_CHECK_BASE" origin/main\n    paths: ["**", "!**/*.md"]\n'
+  const yaml =
+    'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    reads: [release]\n    paths: ["**", "!**/*.md"]\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n    reads: [base]\n  - name: unaware\n    run: echo "$SYSTEM_CHECK_BASE" origin/main\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse HEAD\n' })
   git(repository, 'branch', '-f', 'main', running)
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'x1', 'merge_group')).verdict, 'pass')
   // Another base and commit: `impact` runs again; `rehearse` (same last release) and `unaware` (declares nothing) are reused.
-  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason, /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/)
+  assert.match(
+    (await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason,
+    /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/,
+  )
   // The last release moved: only `rehearse` runs again.
   git(repository, 'branch', '-f', 'main', a)
-  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x3', 'release', running)).reason, /run: rehearse [\d.]+ s, impact pass \(reused [^)]+\), unaware pass \(reused [^)]+\)$/)
+  assert.match(
+    (await verifiedAt(artifacts, verifier, repository, b, 'x3', 'release', running)).reason,
+    /run: rehearse [\d.]+ s, impact pass \(reused [^)]+\), unaware pass \(reused [^)]+\)$/,
+  )
 })
 
 test('w1: timeoutSeconds has no ceiling, and the named-test bound is a documented default', () => {
@@ -1396,7 +1850,10 @@ checks:
 test('parallel: checks before the first setup check run alongside each other and install; the checks after build run at once; results come in file order', async () => {
   const { result, runs } = await verifyChange(PARALLEL, { 'NOTES.md': 'x\n' })
   assert.equal(result.verdict, 'pass', result.reason)
-  assert.deepEqual(runs.map((run) => run.name), ['a', 'b', 'install', 'build', 'x', 'y', 'z'])
+  assert.deepEqual(
+    runs.map((run) => run.name),
+    ['a', 'b', 'install', 'build', 'x', 'y', 'z'],
+  )
   assert.deepEqual(ranOf(result.reason), ['a', 'b', 'install', 'build', 'x', 'y', 'z'])
 })
 
@@ -1416,14 +1873,26 @@ checks:
 })
 
 test('parallel: a failing check cancels nothing, and the base re-run keeps its order: change, base, change, base', async () => {
-  const { result, runs, commits, base } = await verifyChange('parallel: 4\nchecks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', { 'NOTES.md': 'x\n' })
+  const { result, runs, commits, base } = await verifyChange('parallel: 4\nchecks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', {
+    'NOTES.md': 'x\n',
+  })
   assert.equal(result.verdict, 'inconclusive', result.reason)
   assert.deepEqual(commits, [commits[0], commits[0], base, base, commits[0], base, base])
-  assert.deepEqual(runs.map((run) => run.name), ['ok', 'broken', 'ok', 'broken', 'broken', 'ok', 'broken'])
-  const failing = await verifyChange('parallel: 4\nchecks:\n  - name: first\n    run: "false"\n  - name: second\n    run: "exit 3"\n  - name: third\n    run: "true"\n', {}, true)
+  assert.deepEqual(
+    runs.map((run) => run.name),
+    ['ok', 'broken', 'ok', 'broken', 'broken', 'ok', 'broken'],
+  )
+  const failing = await verifyChange(
+    'parallel: 4\nchecks:\n  - name: first\n    run: "false"\n  - name: second\n    run: "exit 3"\n  - name: third\n    run: "true"\n',
+    {},
+    true,
+  )
   assert.equal(failing.result.verdict, 'fail')
   assert.match(failing.result.reason, /^failed: first \(exit 1\); second \(exit 3\)/)
-  assert.deepEqual(failing.runs.map((run) => run.name), ['first', 'second', 'third'])
+  assert.deepEqual(
+    failing.runs.map((run) => run.name),
+    ['first', 'second', 'third'],
+  )
 })
 
 test('parallel: a leftover already stopped by its check is not named again by the last sweep (it may still be exiting)', async () => {
@@ -1432,7 +1901,8 @@ test('parallel: a leftover already stopped by its check is not named again by th
   symlinkSync(execFileSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).trim(), xvfb)
   const child = spawn(xvfb, ['120'], { env: { ...process.env, HOME: home, SYSTEM_CHECK_NAME: 'leaky' }, stdio: 'ignore' })
   try {
-    while (!existsSync(`/proc/${child.pid}/comm`) || readFileSync(`/proc/${child.pid}/comm`, 'utf8').trim() !== 'Xvfb') await new Promise((done) => setImmediate(done))
+    while (!existsSync(`/proc/${child.pid}/comm`) || readFileSync(`/proc/${child.pid}/comm`, 'utf8').trim() !== 'Xvfb')
+      await new Promise((done) => setImmediate(done))
     const stopped = new Set<number>()
     // A kill that has not taken effect yet: the process is still there when the last sweep looks.
     const slowKill = () => {}
@@ -1459,7 +1929,12 @@ checks:
     assert.match(result.reason, /^failed: leaky \(left running: Xvfb pid \d+\)$/)
     leftover = Number(/Xvfb pid (\d+)/.exec(result.reason)![1])
   } finally {
-    if (leftover) try { process.kill(leftover, 'SIGKILL') } catch { /* stopped */ }
+    if (leftover)
+      try {
+        process.kill(leftover, 'SIGKILL')
+      } catch {
+        /* stopped */
+      }
   }
 })
 
@@ -1470,8 +1945,15 @@ test('parallel: an integer from 1 to 16, pinned in checks@1 only when the file s
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pinnedOf = async (yaml: string) => {
-    const read = artifacts.get(await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo(yaml))).task, operatorId: 't' }))
-    return read.state === 'stored' ? read.envelope.content as { parallel?: number } : undefined
+    const read = artifacts.get(
+      await verifier.criteria({
+        capability: 'code.required-checks',
+        name: 'repo-checks-v1',
+        input: (await taskOn(artifacts, repo(yaml))).task,
+        operatorId: 't',
+      }),
+    )
+    return read.state === 'stored' ? (read.envelope.content as { parallel?: number }) : undefined
   }
   assert.equal((await pinnedOf('parallel: 3\nchecks:\n  - name: a\n    run: x\n'))?.parallel, 3)
   assert.ok(!('parallel' in (await pinnedOf(CHECKS))!))
@@ -1495,11 +1977,17 @@ test('inDependencyOrder: width 1 starts each check after the one before; a check
       gates.get(name)!.resolve()
     }
     const settled = await Promise.all(outcomes)
-    return { events, settled: settled.map((s) => s.status === 'fulfilled' ? s.value : (s.reason as Error).message) }
+    return { events, settled: settled.map((s) => (s.status === 'fulfilled' ? s.value : (s.reason as Error).message)) }
   }
   const one = await trace(1)
-  assert.deepEqual(one.events, list.flatMap(({ name }) => [`start ${name}`, `end ${name}`]))
-  assert.deepEqual(one.settled, list.map(({ name }) => name))
+  assert.deepEqual(
+    one.events,
+    list.flatMap(({ name }) => [`start ${name}`, `end ${name}`]),
+  )
+  assert.deepEqual(
+    one.settled,
+    list.map(({ name }) => name),
+  )
   const wide = await trace(8)
   // docs and install start at once; lint waits for install, unit and smoke for build.
   assert.deepEqual(wide.events.slice(0, 2), ['start docs', 'start install'])

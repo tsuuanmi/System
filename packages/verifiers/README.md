@@ -73,7 +73,7 @@ checks:
   **One re-run first** (sc-13): before that verdict, the failing checks run once more,
   on the change and then on the base (the base again with its prerequisites), because
   load, not the change, often fails a check. The change passing now gives `pass`
-  (the reason says `re-run once ... (flaky)` and names the first failure); the base
+  (the result carries `flaky: { checks }`, the one encoding the record's readers use; the reason also names the first failure, for people); the base
   passing now while the change still fails gives `fail`; only a check still failing
   on both is `inconclusive` (`also on a re-run once`). The evidence holds every run in
   order: change, base, change, base. The bound is one re-run per verdict.
@@ -186,7 +186,7 @@ checks:
     is not one) is in `sources`, every source is cited at least once, and
     every source has a claim. Otherwise `fail`, naming the ids.
   - **Fetch:** User-Agent `System-citation-check/1.0 (+https://github.com/tsuuanmi/System)`.
-  - **Internal addresses** (Item cite-1; no new criteria version, since what passes is unchanged for public pages): `fetchText` follows redirects itself (at most 10) and, before each request, refuses a URL whose scheme is not http or https or whose host resolves (`dns.lookup`, every address) to a loopback, private, link-local, unique-local or unspecified address (IPv4, IPv6, IPv4-mapped). That citation is unreachable (`fetch failed: internal address`), not counted. The `verifiers` row's Config `citationInternalHosts` (host names or addresses, empty by default, never set in the Operator's profile) lists hosts that may be fetched anyway; `packages/test/smoke/verify.test.ts` sets it for its 127.0.0.1 site. Unit tests hand `citationCheck(artifacts, { internalHosts, resolve })` a resolver. Not covered: a host that changes its answer between the lookup and the request (DNS rebinding).
+  - **Internal addresses** (Item cite-1; no new criteria version, since what passes is unchanged for public pages): `fetchText` follows redirects itself (at most 10) and, before each request, refuses a URL whose scheme is not http or https or whose host resolves (`dns.lookup`, every address) to a loopback, private, link-local, unique-local or unspecified address (IPv4, IPv6, IPv4-mapped). That citation is unreachable (`fetch failed: internal address`), not counted. The `verifiers` row's Config `citationInternalHosts` (host names or addresses, empty by default, never set in the Operator's profile) lists hosts that may be fetched anyway; `packages/testing/smoke/verify.test.ts` sets it for its 127.0.0.1 site. Unit tests hand `citationCheck(artifacts, { internalHosts, resolve })` a resolver. Not covered: a host that changes its answer between the lookup and the request (DNS rebinding).
 - **`citations-v3`** (verifier version 5; v2 is unchanged; the Research
   Workflows use v3): v2, except that completeness ignores text inside inline
   code and fenced code blocks when it collects the report's `[id]`s (`?.[1]` in

@@ -12,7 +12,16 @@
  */
 import { createHash } from 'node:crypto'
 import { hashDomain } from '@system/artifacts/contract'
-import { WorkController, type Admission, type CancelRequest, type Command, type Approval, type RetryOptions, type SpecStore, type WorkTable } from './controller.ts'
+import {
+  WorkController,
+  type Admission,
+  type CancelRequest,
+  type Command,
+  type Approval,
+  type RetryOptions,
+  type SpecStore,
+  type WorkTable,
+} from './controller.ts'
 import { WorkError } from './errors.ts'
 import { ItemGate, type ClaimTable, type GateOptions } from './gate.ts'
 import { acquireHostLock, type HostLock } from './host-lock.ts'
@@ -81,16 +90,36 @@ export class Host {
     this.lock = lock
     const sequence = commitLane()
     // A closed Host writes nothing more, even for an attempt that was still running.
-    this.lane = (section) => sequence(async () => {
-      if (this.closed) throw new WorkError(`the Host is closed (it ran ${this.lock.home})`)
-      return section()
-    })
+    this.lane = (section) =>
+      sequence(async () => {
+        if (this.closed) throw new WorkError(`the Host is closed (it ran ${this.lock.home})`)
+        return section()
+      })
     this.slots = new Slots(options.capabilities)
     options.capabilities.slots = this.slots
-    this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes, undefined, { read: options.cpuPressure ?? readCpuPressure, ...(options.maxCpuPressure !== undefined ? { max: options.maxCpuPressure } : {}) })
+    this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes, undefined, {
+      read: options.cpuPressure ?? readCpuPressure,
+      ...(options.maxCpuPressure !== undefined ? { max: options.maxCpuPressure } : {}),
+    })
     const c = this.controller
-    this.gate = new ItemGate({ records: () => c.list(), claims: options.claims, readStatus: options.readStatus, commitOf: options.specs.commitOf?.bind(options.specs), releaseHolds: options.releaseHolds })
-    this.view = { get: c.get.bind(c), list: c.list.bind(c), live: c.live.bind(c), replay: c.replay.bind(c), onChange: c.onChange.bind(c), drain: c.drain.bind(c), holdWorkers: c.holdWorkers.bind(c), held: c.held.bind(c), claims: () => this.gate.claims() }
+    this.gate = new ItemGate({
+      records: () => c.list(),
+      claims: options.claims,
+      readStatus: options.readStatus,
+      commitOf: options.specs.commitOf?.bind(options.specs),
+      releaseHolds: options.releaseHolds,
+    })
+    this.view = {
+      get: c.get.bind(c),
+      list: c.list.bind(c),
+      live: c.live.bind(c),
+      replay: c.replay.bind(c),
+      onChange: c.onChange.bind(c),
+      drain: c.drain.bind(c),
+      holdWorkers: c.holdWorkers.bind(c),
+      held: c.held.bind(c),
+      claims: () => this.gate.claims(),
+    }
   }
 
   /** Take the lock for `options.home`, then recover, then accept operations. Refuses when another Host holds the home. */
@@ -122,7 +151,10 @@ export class Host {
       // An effect left intended, absent or unknown is reconciled by `interrupt`; the Work still waits for the operator.
       const resolved = Object.values(record.state.effects).every((e) => e.state === 'applied' || e.state === 'failed')
       const attempts = await this.lane(() => this.controller.interrupt(record.id))
-      if (!attempts.length) { if (resolved) carried.push(record.id); continue }
+      if (!attempts.length) {
+        if (resolved) carried.push(record.id)
+        continue
+      }
       this.lostAtStart.add(record.id)
       lost.set(record.id, attempts)
       const after = this.controller.get(record.id)
@@ -175,14 +207,19 @@ export class Host {
 
   /** Claim an Item for a session before it submits a Work for it. */
   claim(repository: string, item: string, caller: Caller, force?: boolean, options: Idempotent = {}, who?: string): Promise<Claim> {
-    return this.once({ commandId: options.commandId, op: 'claim', args: { repository, item, who: who ?? caller.operatorId, force: force === true } }, async () => {
-      const top = await this.gate.claimTarget(repository, item, force)
-      return this.lane(() => this.gate.claim(top, item, caller, force, who))
-    })
+    return this.once(
+      { commandId: options.commandId, op: 'claim', args: { repository, item, who: who ?? caller.operatorId, force: force === true } },
+      async () => {
+        const top = await this.gate.claimTarget(repository, item, force)
+        return this.lane(() => this.gate.claim(top, item, caller, force, who))
+      },
+    )
   }
 
   run(workId: string, options: Starting = {}): Promise<WorkRecord> {
-    return this.once({ commandId: options.commandId, op: 'run', args: { workId }, started: options.started }, (command, started) => this.controller.run(workId, command, started))
+    return this.once({ commandId: options.commandId, op: 'run', args: { workId }, started: options.started }, (command, started) =>
+      this.controller.run(workId, command, started),
+    )
   }
 
   retry(workId: string, options: Starting & RetryOptions): Promise<WorkRecord> {
@@ -197,7 +234,9 @@ export class Host {
 
   decide(workId: string, options: Starting & Approval): Promise<WorkRecord> {
     const { commandId, started, ...decision } = options
-    return this.once({ commandId, op: 'decide', args: { workId, ...decision }, started }, (command, begun) => this.controller.decide(workId, decision, command, begun))
+    return this.once({ commandId, op: 'decide', args: { workId, ...decision }, started }, (command, begun) =>
+      this.controller.decide(workId, decision, command, begun),
+    )
   }
 
   /**
@@ -205,18 +244,24 @@ export class Host {
    * arguments are refused. `started` is called when `act` says it has begun
    * driving its Work, and for a repeat when the first call had.
    */
-  private once<T>(command: { commandId?: string; op: string; args: unknown; started?: () => void }, act: (command: Command | undefined, started: () => void) => Promise<T>): Promise<T> {
+  private once<T>(
+    command: { commandId?: string; op: string; args: unknown; started?: () => void },
+    act: (command: Command | undefined, started: () => void) => Promise<T>,
+  ): Promise<T> {
     const { commandId, op, args, started } = command
     if (!commandId) return act(undefined, () => started?.())
     const hash = hashDomain('system.command/v1', { op, args })
     const seen = this.commands.get(commandId)
     if (seen) {
-      if (seen.args !== hash) return Promise.reject(new WorkError(`commandId ${commandId} was used with different arguments; use a new commandId for a different command`))
+      if (seen.args !== hash)
+        return Promise.reject(new WorkError(`commandId ${commandId} was used with different arguments; use a new commandId for a different command`))
       if (started) void seen.begun.then(started)
       return seen.result() as Promise<T>
     }
     let begin!: () => void
-    const begun = new Promise<void>((resolve) => { begin = resolve })
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve
+    })
     if (started) void begun.then(started)
     const result = act({ id: commandId, args: hash }, begin)
     this.commands.set(commandId, { args: hash, result: () => result, begun })

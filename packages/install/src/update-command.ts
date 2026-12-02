@@ -3,7 +3,19 @@
  * processes and clock. `bin.ts` of `@system/cli` parses the arguments, finds the code root and calls these.
  */
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,24 +26,64 @@ import type { InstallContext } from './init.ts'
 
 /** The deps of `update` and of `finishPending` that read and write the install's files. */
 const files = {
-  write: (path: string, text: string, mode?: number): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); if (mode !== undefined) chmodSync(path, mode) },
-  read: (path: string): string | undefined => { try { return readFileSync(path, 'utf8') } catch { return undefined } },
-  remove: (path: string): void => { rmSync(path, { force: true }) },
+  write: (path: string, text: string, mode?: number): void => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+    if (mode !== undefined) chmodSync(path, mode)
+  },
+  read: (path: string): string | undefined => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch {
+      return undefined
+    }
+  },
+  remove: (path: string): void => {
+    rmSync(path, { force: true })
+  },
   exists: existsSync,
-  switchLink: (link: string, target: string): void => { rmSync(`${link}.new`, { force: true }); symlinkSync(target, `${link}.new`); renameSync(`${link}.new`, link) },
+  switchLink: (link: string, target: string): void => {
+    rmSync(`${link}.new`, { force: true })
+    symlinkSync(target, `${link}.new`)
+    renameSync(`${link}.new`, link)
+  },
 }
 
 const installBase = (): string => process.env.SYSTEM_INSTALL || join(homedir(), '.system')
 
 /** Run a command with its output shown and kept; resolves its status and output. */
-function capture(command: string, args: string[], env: NodeJS.ProcessEnv, cwd?: string, stdin: 'inherit' | 'ignore' = 'inherit'): Promise<{ status: number; stdout: string }> {
+function capture(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  cwd?: string,
+  stdin: 'inherit' | 'ignore' = 'inherit',
+): Promise<{ status: number; stdout: string }> {
   return new Promise((done) => {
     const child = spawn(command, args, { cwd, stdio: [stdin, 'pipe', 'inherit'], env })
     let stdout = ''
-    child.stdout.on('data', (data) => { stdout += data; process.stdout.write(data) })
+    child.stdout.on('data', (data) => {
+      stdout += data
+      process.stdout.write(data)
+    })
     child.on('error', (error) => done({ status: 127, stdout: `${error.message}\n` }))
     child.on('exit', (code) => done({ status: code ?? 1, stdout }))
   })
+}
+
+/**
+ * The Host's client side of another release, loaded by path on purpose: this reads the *other* release's code, not this one's.
+ * The socket paths are in `lib/socket.js` since the Host reshape (2026-12-03); a release laid before it has them in `lib/process.js`.
+ * N-1: the `process.js` fallback serves the releases the previous release laid; remove it in the release after this one.
+ */
+export async function loadHostApi(
+  release: string,
+): Promise<{ VERSION: string; connectHello: typeof import('@system/host').connectHello; socketPath: (home: string) => string }> {
+  const lib = (file: string) => pathToFileURL(join(release, 'packages', 'host', 'lib', file)).href
+  const { VERSION, connectHello } = (await import(lib('index.js'))) as typeof import('@system/host')
+  const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
+  const { socketPath } = (await import(lib(socket))) as typeof import('@system/host/socket')
+  return { VERSION, connectHello, socketPath }
 }
 
 /** `system update [--wait <minutes>] [--to <release>]`: see update.mjs. Resolves the exit status; throws an Error whose message `bin.ts` prints for a bad argument. */
@@ -53,15 +105,20 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
     cli: entry,
     origin: await origin(),
     unit: unitPath(homedir()),
-    run: (command, commandArgs, cwd) => command === entry ? capture(process.execPath, [entry, ...commandArgs], env, cwd) : capture(command, commandArgs, env, cwd),
+    run: (command, commandArgs, cwd) =>
+      command === entry ? capture(process.execPath, [entry, ...commandArgs], env, cwd) : capture(command, commandArgs, env, cwd),
     ...files,
-    readlink: (link) => { try { return readlinkSync(link) } catch { return undefined } },
+    readlink: (link) => {
+      try {
+        return readlinkSync(link)
+      } catch {
+        return undefined
+      }
+    },
     releases: () => readdirSync(join(base, 'releases')),
     // A hello of the new code: accepted only by a Host running it; to a Host of other code, the ask to upgrade.
-    // The new release's lib is loaded by path on purpose: this reads the *other* release's code, not this one's.
     probe: async (release) => {
-      const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href) as typeof import('@system/host')
-      const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'process.js')).href) as typeof import('@system/host/process')
+      const { VERSION, connectHello, socketPath } = await loadHostApi(release)
       try {
         const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })
         client.close()
@@ -70,7 +127,10 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
         return false
       }
     },
-    sleep: (ms) => new Promise((done) => { setTimeout(done, ms) }),
+    sleep: (ms) =>
+      new Promise((done) => {
+        setTimeout(done, ms)
+      }),
     now: Date.now,
     log: (line) => process.stderr.write(`system update: ${line}\n`),
     waitMs,

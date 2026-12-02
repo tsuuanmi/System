@@ -53,7 +53,7 @@ test('--plan after a real run lists every file as unchanged; an edited file is a
   }
 })
 
-test('--plan still refuses System\'s own checkout', () => {
+test("--plan still refuses System's own checkout", () => {
   const r = spawnSync('python3', ['scripts/bootstrap_docs.py', '--out', '.', '--plan'], { encoding: 'utf8' })
   assert.notEqual(r.status, 0)
 })

@@ -65,7 +65,10 @@ function credentialValueSpan(input: string, start: number): { end: number; quote
   let end = start + quoteSize
   while (end < input.length && !LINE_END.test(input[end]!)) {
     let slashes = 0
-    while (input[end] === '\\') { slashes++; end++ }
+    while (input[end] === '\\') {
+      slashes++
+      end++
+    }
     if (input[end] === quote && (escaped ? slashes % 4 === 1 : slashes % 2 === 0)) return { end: end + 1, quoteSize, closed: true }
     if (end < input.length && !LINE_END.test(input[end]!)) end++
   }
@@ -82,7 +85,12 @@ function redactCredentialAssignments(input: string): string {
     const span = credentialValueSpan(input, start)
     const quote = input.slice(start, start + span.quoteSize)
     const preserveLabel = !BARE_CREDENTIAL_NAME.test(match[1]!)
-    parts.push(input.slice(copiedThrough, match.index), preserveLabel ? input.slice(match.index, start) + quote : '', '[redacted:labeled-kv]', preserveLabel && span.closed ? quote : '')
+    parts.push(
+      input.slice(copiedThrough, match.index),
+      preserveLabel ? input.slice(match.index, start) + quote : '',
+      '[redacted:labeled-kv]',
+      preserveLabel && span.closed ? quote : '',
+    )
     copiedThrough = span.end
     CREDENTIAL_ASSIGNMENT.lastIndex = span.end
   }
@@ -118,9 +126,11 @@ function isSecretKey(key: string): boolean {
   if (key === 'apiKeySource') return false
   const k = key.toLowerCase()
   const normalized = k.replace(/[^a-z0-9]+/g, '')
-  return ['env', 'environment', 'env_vars', 'cookie', 'set-cookie', 'bearer', 'headers.authorization'].includes(k)
-    || /\b(api[-_]?key|token|secret|password|bearer|authorization|private[-_]?key)\b/i.test(key)
-    || /(apikey|token|secret|password|authorization|bearer|privkey|privatekey)/.test(normalized)
+  return (
+    ['env', 'environment', 'env_vars', 'cookie', 'set-cookie', 'bearer', 'headers.authorization'].includes(k) ||
+    /\b(api[-_]?key|token|secret|password|bearer|authorization|private[-_]?key)\b/i.test(key) ||
+    /(apikey|token|secret|password|authorization|bearer|privkey|privatekey)/.test(normalized)
+  )
 }
 
 /** `value` with every string redacted (a string under a secret key wholly); the same object when nothing changed. */
@@ -134,7 +144,10 @@ export function redactValue<T>(value: T, secrets: readonly (string | undefined)[
     if (v && typeof v === 'object' && !(v instanceof Date)) {
       let changed = false
       const out: Record<string, unknown> = {}
-      for (const [k, e] of Object.entries(v)) { out[k] = walk(e, k); if (out[k] !== e) changed = true }
+      for (const [k, e] of Object.entries(v)) {
+        out[k] = walk(e, k)
+        if (out[k] !== e) changed = true
+      }
       return changed ? out : v
     }
     return v
@@ -160,7 +173,9 @@ function redactLogLine(line: string, secrets: readonly (string | undefined)[]): 
       const clean = redactValue(event, secrets)
       // A value of the text the parse did not change may still hold a secret across keys (a cut line is handled below).
       return clean === event ? maskValues(line, secrets, '[redacted:account-token]') : JSON.stringify(clean)
-    } catch { /* a line cut by the stream's end, or not JSON: as text */ }
+    } catch {
+      /* a line cut by the stream's end, or not JSON: as text */
+    }
   }
   return redactString(line, secrets)
 }

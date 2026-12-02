@@ -8,11 +8,11 @@ import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-// The protocol version the installed MCP SDK (the one @system/mcp-server serves with) speaks; the older revision is the fallback
+// The protocol version the installed MCP SDK (the one @system/mcp serves with) speaks; the older revision is the fallback
 // for a checkout where the SDK is not installed (the probe stays usable with no dependency).
 const protocolVersion = (() => {
   try {
-    const from = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'mcp-server', 'package.json')
+    const from = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'mcp', 'package.json')
     return createRequire(from)('@modelcontextprotocol/sdk/types.js').LATEST_PROTOCOL_VERSION
   } catch {
     return '2025-03-26'
@@ -60,7 +60,12 @@ for await (const line of createInterface({ input: child.stdout })) {
     const tools = message.result?.tools
     if (!Array.isArray(tools) || tools.length === 0) fail('tools/list answered with no tool')
     clearTimeout(timer)
-    console.log(`mcp-probe: ${tools.length} tool${tools.length === 1 ? '' : 's'} listed (${tools.slice(0, 3).map((x) => x.name).join(', ')}${tools.length > 3 ? ', ...' : ''})`)
+    console.log(
+      `mcp-probe: ${tools.length} tool${tools.length === 1 ? '' : 's'} listed (${tools
+        .slice(0, 3)
+        .map((x) => x.name)
+        .join(', ')}${tools.length > 3 ? ', ...' : ''})`,
+    )
     child.removeAllListeners('exit')
     child.kill()
     process.exit(0)

@@ -7,14 +7,22 @@ import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import * as app from '../src/row.ts'
 
-test('system host without the host-process row reports the missing service', async () => {
+test('system host without the host-server row reports the missing service', async () => {
   const root = new Context()
   const exits: number[] = []
-  const done = new Promise<void>((resolve) => { root.provide('appExit', ((code: number) => { exits.push(code); resolve() }) as never) })
+  const done = new Promise<void>((resolve) => {
+    root.provide('appExit', ((code: number) => {
+      exits.push(code)
+      resolve()
+    }) as never)
+  })
   root.provide('cmdlineArgs', { get: () => ['host'] } as never)
   const written: string[] = []
   const write = process.stderr.write.bind(process.stderr)
-  process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true }) as never
+  process.stderr.write = ((chunk: string) => {
+    written.push(String(chunk))
+    return true
+  }) as never
   try {
     await (root.plugin as (plugin: unknown, config: unknown) => PromiseLike<unknown>).call(root, app, {})
     await done

@@ -73,7 +73,14 @@ for (const stream of [process.stdout, process.stderr]) {
  * the Host's socket and its timers can keep the event loop alive after the command is done.
  */
 async function finish(code: number): Promise<never> {
-  await Promise.all([process.stdout, process.stderr].map((stream) => new Promise<void>((done) => { stream.write('', () => done()) })))
+  await Promise.all(
+    [process.stdout, process.stderr].map(
+      (stream) =>
+        new Promise<void>((done) => {
+          stream.write('', () => done())
+        }),
+    ),
+  )
   process.exit(code)
 }
 
@@ -87,13 +94,17 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<n
   return new Promise((done) => {
     const child = spawn(command, args, { stdio: 'inherit', env })
     child.on('error', (error) => fail(error.message))
-    const onTerm = (): void => { child.kill('SIGTERM') }
+    const onTerm = (): void => {
+      child.kill('SIGTERM')
+    }
     // At a terminal, Ctrl-C reaches the child itself, and a second one from here would force its exit.
-    const onInt = (): void => { if (!process.stdin.isTTY) child.kill('SIGINT') }
+    const onInt = (): void => {
+      if (!process.stdin.isTTY) child.kill('SIGINT')
+    }
     child.on('exit', (code, signal) => {
       process.off('SIGTERM', onTerm)
       process.off('SIGINT', onInt)
-      done(code ?? 128 + (signal ? constants.signals[signal] ?? 0 : 0))
+      done(code ?? 128 + (signal ? (constants.signals[signal] ?? 0) : 0))
     })
     process.on('SIGTERM', onTerm)
     process.on('SIGINT', onInt)
@@ -102,10 +113,16 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<n
 
 const nodes = join(homedir(), '.nvm', 'versions', 'node')
 const choice = nodeChoice(process.versions.node, existsSync(nodes) ? readdirSync(nodes) : [])
-if (choice.use === 'none') fail(`DSH 0.2.2-rc.5 needs Node >=${MIN_NODE}; this is ${process.version} and no Node 24 of that version is under ${nodes}: run \`nvm install 24\``)
+if (choice.use === 'none')
+  fail(`DSH 0.2.2-rc.5 needs Node >=${MIN_NODE}; this is ${process.version} and no Node 24 of that version is under ${nodes}: run \`nvm install 24\``)
 if (choice.use === 'other') await finish(await run(join(nodes, choice.version, 'bin', 'node'), [self, ...process.argv.slice(2)], process.env))
 if (!existsSync(dshBin)) fail(`DSH is not installed at ${dshBin}: run \`corepack pnpm install\` in ${repo}`)
-if (!existsSync(join(repo, 'packages', 'cli', 'lib', 'row.js')) || !existsSync(join(repo, 'packages', 'cli', 'lib', 'client.js')) || !existsSync(join(repo, 'packages', 'schedule', 'lib', 'index.js'))) fail(`the System app is not built: run \`corepack pnpm build\` in ${repo}`)
+if (
+  !existsSync(join(repo, 'packages', 'cli', 'lib', 'row.js')) ||
+  !existsSync(join(repo, 'packages', 'cli', 'lib', 'client.js')) ||
+  !existsSync(join(repo, 'packages', 'schedule', 'lib', 'index.js'))
+)
+  fail(`the System app is not built: run \`corepack pnpm build\` in ${repo}`)
 
 /** Every command but `init`, `update`, `host` and `doctor` goes to the Host; a leading flag is for DSH. */
 const thin = (args: string[]): boolean => args.length > 0 && !args[0]!.startsWith('-') && !['host', 'doctor'].includes(args[0]!)
@@ -121,7 +138,11 @@ const context = { repo, install, entry, home }
 
 /** Run a body of `@system/install`; an Error it throws is a message of `system`, not a crash. */
 async function installing(body: () => Promise<number>): Promise<number> {
-  try { return await body() } catch (error) { return fail((error as Error).message) }
+  try {
+    return await body()
+  } catch (error) {
+    return fail((error as Error).message)
+  }
 }
 
 /** `system init`: the profile, the launcher, the Host's user unit and the Schedule units (`initInstall` of @system/install). */
@@ -136,16 +157,18 @@ async function init(args: string[]): Promise<void> {
 const args = process.argv.slice(2)
 if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
   // Item mcp-2: a small front keeps the session's stdio and runs the MCP server of the release `current` points to (mcp-front.mjs).
-  const { front } = await import('@system/mcp-server/front')
+  const { front } = await import('@system/mcp/front')
   await finish(await front({ install, args: args.slice(1) }))
 } else if (args[0] === 'init') await init(args.slice(1))
-else if (args[0] === 'update' && args[1] === '--finish-pending') await finish(await installing(async () => (await import('@system/install')).finishPendingCheck(context)))
-else if (args[0] === 'update') await finish(await installing(async () => (await import('@system/install')).runUpdate(context, args.slice(1), () => remoteUrl(repo).catch(() => ''))))
+else if (args[0] === 'update' && args[1] === '--finish-pending')
+  await finish(await installing(async () => (await import('@system/install')).finishPendingCheck(context)))
+else if (args[0] === 'update')
+  await finish(await installing(async () => (await import('@system/install')).runUpdate(context, args.slice(1), () => remoteUrl(repo).catch(() => ''))))
 else if (thin(args)) {
   // The Host's thin client does not boot DSH: no profile is needed to ask a Host.
   const { main } = await import('./client.ts')
-  // The MCP server is `@system/mcp-server`'s; the client takes it only for `system mcp`, so `system --help` and every other command do not load it.
-  const runMcp = args[0] === 'mcp' ? (await import('@system/mcp-server')).runMcp : undefined
+  // The MCP server is `@system/mcp`'s; the client takes it only for `system mcp`, so `system --help` and every other command do not load it.
+  const runMcp = args[0] === 'mcp' ? (await import('@system/mcp')).runMcp : undefined
   // `system items carry` is the program's own extension over `@system/schedule`, loaded here and not by `client.ts` so that `client.ts` loads without it.
   const { itemsCommand } = await import('./items-command.ts')
   await finish(await main(args, home, runMcp, [itemsCommand]))
@@ -154,10 +177,19 @@ else if (thin(args)) {
   if (hostCommand(args) && args.includes('--supervise')) {
     // The development setup, without systemd: stay small, and run the Host again after it stopped for new code.
     let stopped = false
-    for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { stopped = true })
+    for (const signal of ['SIGTERM', 'SIGINT'] as const)
+      process.on(signal, () => {
+        stopped = true
+      })
     const inner = args.filter((arg) => arg !== '--supervise')
     // Each run starts the entry of the install afresh, so after an upgrade it runs the code `current` points to now.
-    await finish(await supervise({ run: () => run(process.execPath, [entry, ...inner], process.env), stopped: () => stopped, log: (line) => process.stderr.write(`system host: ${line}\n`) }))
+    await finish(
+      await supervise({
+        run: () => run(process.execPath, [entry, ...inner], process.env),
+        stopped: () => stopped,
+        log: (line) => process.stderr.write(`system host: ${line}\n`),
+      }),
+    )
   }
   await finish(await dsh(['--profile', PROFILE, ...args]))
 }

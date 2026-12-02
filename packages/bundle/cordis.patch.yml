@@ -108,7 +108,7 @@
     # The Host `system host` runs: the lock, the operation table on its sockets, signals, the upgrade exit. Serves the credentials
     # operations only while the credentials row is mounted.
     - id: system-host
-      name: '@system/host-process'
+      name: '@system/host-server'
 
     # The System CLI app: parses `system <command>` and exits. The row is the `./row` entry of @system/cli (its main is the thin client).
     - id: system-app

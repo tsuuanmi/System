@@ -8,8 +8,17 @@ const outsideRun = (events: readonly WorkEvent[], stepId: string): { count: numb
   events.reduce<OutsideRun | undefined>((run, event) => outsideNext(run, event, stepId), undefined) ?? { count: 0 }
 
 const kinds: [FailureFields['kind'], string | undefined][] = [
-  ['quota', 'quota'], ['signed-out', 'signed-out'], ['toolchain', 'toolchain'], ['adapter', 'adapter'], ['restart', 'restart'],
-  ['conflict', 'conflict'], ['load', 'load'], ['attach', 'attach'], ['timeout', 'slow-host'], ['check', undefined], ['no-change', undefined],
+  ['quota', 'quota'],
+  ['signed-out', 'signed-out'],
+  ['toolchain', 'toolchain'],
+  ['adapter', 'adapter'],
+  ['restart', 'restart'],
+  ['conflict', 'conflict'],
+  ['load', 'load'],
+  ['attach', 'attach'],
+  ['timeout', 'slow-host'],
+  ['check', undefined],
+  ['no-change', undefined],
 ]
 
 test('a failure kind is its Outside cause; a check or a no-change is not Outside', () => {
@@ -30,13 +39,29 @@ test('a verdict is Outside only when its Verifier says load, whatever the check 
 
 const at = '2026-11-14T00:00:00Z'
 const lost = (stepId = 'task') => ({ type: 'attempt-lost', stepId, attemptId: 'attempt:x', reason: 'the host stopped before the attempt reported' }) as never
-const limited = (stepId = 'task') => ({ type: 'observed', stepId, attemptId: 'attempt:x', status: 'failed', outputs: {}, reason: 'out of credits', usage: { state: 'unknown' }, limited: true, failure: { kind: 'quota' } }) as never
-const finished = (status: 'succeeded' | 'failed', stepId = 'task') => ({ type: 'observed', stepId, attemptId: 'attempt:x', status, outputs: {}, usage: { state: 'unknown' } }) as never
+const limited = (stepId = 'task') =>
+  ({
+    type: 'observed',
+    stepId,
+    attemptId: 'attempt:x',
+    status: 'failed',
+    outputs: {},
+    reason: 'out of credits',
+    usage: { state: 'unknown' },
+    limited: true,
+    failure: { kind: 'quota' },
+  }) as never
+const finished = (status: 'succeeded' | 'failed', stepId = 'task') =>
+  ({ type: 'observed', stepId, attemptId: 'attempt:x', status, outputs: {}, usage: { state: 'unknown' } }) as never
 const dispatchedEvent = (stepId = 'task') => ({ type: 'dispatched', stepId, attemptId: 'attempt:x' }) as never
 const seq = (events: unknown[]) => events.map((e, seq) => ({ ...(e as object), seq, at })) as never
 
 test('outsideRun counts the Outside failures in a row on a step and names the last cause', () => {
-  assert.deepEqual(outsideRun(seq([lost(), dispatchedEvent(), lost(), dispatchedEvent(), limited()]), 'task'), { count: 3, cause: 'quota', reason: 'out of credits' })
+  assert.deepEqual(outsideRun(seq([lost(), dispatchedEvent(), lost(), dispatchedEvent(), limited()]), 'task'), {
+    count: 3,
+    cause: 'quota',
+    reason: 'out of credits',
+  })
   assert.equal(outsideRun(seq([lost(), lost()]), 'task').count, 2)
   assert.equal(outsideRun(seq([lost(), lost('other'), lost()]), 'task').count, 2, 'another step does not count or reset')
 })
@@ -45,16 +70,38 @@ test('an attempt that finishes resets the count, however it ended', () => {
   for (const status of ['succeeded', 'failed'] as const) {
     assert.equal(outsideRun(seq([lost(), lost(), finished(status), lost()]), 'task').count, 1, status)
   }
-  assert.equal(outsideRun(seq([lost(), lost(), { type: 'reopened', stepId: 'task', reason: 'retry', reset: ['task'] }, lost()]), 'task').count, 1, 'a human retry starts again')
+  assert.equal(
+    outsideRun(seq([lost(), lost(), { type: 'reopened', stepId: 'task', reason: 'retry', reset: ['task'] }, lost()]), 'task').count,
+    1,
+    'a human retry starts again',
+  )
 })
 
-const attached = (reason: string, failure?: FailureFields, cause?: 'attach') => ({ type: 'observed', stepId: 'task', attemptId: 'attempt:x', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...(failure ? { failure } : {}), ...(cause ? { cause } : {}) }) as never
+const attached = (reason: string, failure?: FailureFields, cause?: 'attach') =>
+  ({
+    type: 'observed',
+    stepId: 'task',
+    attemptId: 'attempt:x',
+    status: 'failed',
+    outputs: {},
+    reason,
+    usage: { state: 'unknown' },
+    ...(failure ? { failure } : {}),
+    ...(cause ? { cause } : {}),
+  }) as never
 
 test('attach failures with the attach field count toward the hold; the words and an old `cause` do not', () => {
   const reworded = 'the site did not take the pasted input'
   const text = 'chatgpt: attach text failed: the attachment was still being added after 1500 ms (x)'
-  assert.deepEqual(outsideRun(seq([attached(reworded, { kind: 'attach' }), attached(reworded, { kind: 'attach' }), attached(reworded, { kind: 'attach' })]), 'task'), { count: 3, cause: 'attach', reason: reworded })
+  assert.deepEqual(
+    outsideRun(seq([attached(reworded, { kind: 'attach' }), attached(reworded, { kind: 'attach' }), attached(reworded, { kind: 'attach' })]), 'task'),
+    { count: 3, cause: 'attach', reason: reworded },
+  )
   assert.equal(outsideRun(seq([attached(text), attached(text)]), 'task').count, 0, 'the old words are not read')
-  assert.equal(outsideRun(seq([attached(reworded, undefined, 'attach')]), 'task').count, 0, 'an old record\'s cause is not read')
-  assert.equal(outsideRun(seq([attached(reworded, { kind: 'attach' }), attached('tests failed', { kind: 'check', check: 'unit' })]), 'task').count, 0, 'a failure of another kind resets')
+  assert.equal(outsideRun(seq([attached(reworded, undefined, 'attach')]), 'task').count, 0, "an old record's cause is not read")
+  assert.equal(
+    outsideRun(seq([attached(reworded, { kind: 'attach' }), attached('tests failed', { kind: 'check', check: 'unit' })]), 'task').count,
+    0,
+    'a failure of another kind resets',
+  )
 })

@@ -47,13 +47,19 @@ export class Slots {
 
   /** Whether the Worker's Account has a free slot. */
   hasFree(worker: WorkerPort): boolean {
-    return (this.held.get(worker.ref)?.size ?? 0) < (worker.maxConcurrentAttempts ?? 1) && (worker.slotKey === undefined || !this.held.get(shared(worker.slotKey))?.size)
+    return (
+      (this.held.get(worker.ref)?.size ?? 0) < (worker.maxConcurrentAttempts ?? 1) &&
+      (worker.slotKey === undefined || !this.held.get(shared(worker.slotKey))?.size)
+    )
   }
 
   /** Take a slot of the Worker's Account, if one is free. */
   reserve(worker: WorkerPort, attemptId: string): boolean {
     if (!this.hasFree(worker)) return false
-    if (worker.slotKey !== undefined) { this.take(shared(worker.slotKey), 1, attemptId); this.sharedBy.set(attemptId, shared(worker.slotKey)) }
+    if (worker.slotKey !== undefined) {
+      this.take(shared(worker.slotKey), 1, attemptId)
+      this.sharedBy.set(attemptId, shared(worker.slotKey))
+    }
     return this.take(worker.ref, worker.maxConcurrentAttempts ?? 1, attemptId)
   }
 
@@ -72,7 +78,9 @@ export class Slots {
     const account = checkAccount(verifier)
     const queue = this.waiters.get(account) ?? []
     if (queue.length || !this.take(account, limit, attemptId)) {
-      await new Promise<void>((go) => { this.waiters.set(account, [...queue, { limit, attemptId, go }]) })
+      await new Promise<void>((go) => {
+        this.waiters.set(account, [...queue, { limit, attemptId, go }])
+      })
     }
     try {
       return await fn()
@@ -91,7 +99,10 @@ export class Slots {
   release(account: string, attemptId: string): void {
     if (!this.held.get(account)?.delete(attemptId)) return
     const key = this.sharedBy.get(attemptId)
-    if (key !== undefined && !account.startsWith(SHARED)) { this.sharedBy.delete(attemptId); this.release(key, attemptId) }
+    if (key !== undefined && !account.startsWith(SHARED)) {
+      this.sharedBy.delete(attemptId)
+      this.release(key, attemptId)
+    }
     const queue = this.waiters.get(account) ?? []
     while (queue.length && this.take(account, queue[0]!.limit, queue[0]!.attemptId)) queue.shift()!.go()
     if (queue.length) this.waiters.set(account, queue)
@@ -103,7 +114,10 @@ export class Slots {
   hold(account: string, attempt: LostAttempt): void {
     this.held.set(account, (this.held.get(account) ?? new Set()).add(attempt.attemptId))
     const key = this.capabilities.workerFor(account)?.slotKey
-    if (key !== undefined) { this.held.set(shared(key), (this.held.get(shared(key)) ?? new Set()).add(attempt.attemptId)); this.sharedBy.set(attempt.attemptId, shared(key)) }
+    if (key !== undefined) {
+      this.held.set(shared(key), (this.held.get(shared(key)) ?? new Set()).add(attempt.attemptId))
+      this.sharedBy.set(attempt.attemptId, shared(key))
+    }
     this.lost.set(attempt.attemptId, { account, attempt })
   }
 

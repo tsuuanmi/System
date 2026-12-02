@@ -21,7 +21,6 @@ import { capableAccounts, type WorkersView } from './workflow-choice.ts'
 const isHostDown = (error: unknown): boolean =>
   error instanceof NotRunning || error instanceof NotAnswering || (error instanceof RpcError && error.code === UPGRADING)
 
-
 export interface CarryPassOptions {
   maxParallel?: number
   home?: string
@@ -208,8 +207,10 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
               await pathsOf(item)
               const failedCount = countedFailedWorks(records, nowMs()).length
               const mode = active.events.length === 1 ? 'run' : 'wait'
-              const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
-                .then((result) => ({ key: item.key, result }))
+              const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true).then((result) => ({
+                key: item.key,
+                result,
+              }))
               inFlight.set(item.key, promise)
             }
 
@@ -234,8 +235,10 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                     await pathsOf(item)
                     const failedCount = countedFailedWorks(records, nowMs()).length
                     const mode = active.events.length === 1 ? 'run' : 'wait'
-                    const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true)
-                      .then((result) => ({ key: item.key, result }))
+                    const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true).then((result) => ({
+                      key: item.key,
+                      result,
+                    }))
                     inFlight.set(item.key, promise)
                   } else {
                     settled.add(item.key)
@@ -244,7 +247,11 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 }
                 const failed = countedFailedWorks(records, nowMs())
                 if (failed.length >= 2) {
-                  skipItem(item, skipReason(item.id, failed), failed.map((r) => r.id))
+                  skipItem(
+                    item,
+                    skipReason(item.id, failed),
+                    failed.map((r) => r.id),
+                  )
                   continue
                 }
                 if (await conflictsWithRunning(item)) continue
@@ -254,7 +261,13 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 }
                 let firstWorkId: string
                 try {
-                  const submit = await prepareWork(host, item.repository, item.id, item.itemLine, failed.length ? factsOf(failed.at(-1)!).failedVerdict : undefined)
+                  const submit = await prepareWork(
+                    host,
+                    item.repository,
+                    item.id,
+                    item.itemLine,
+                    failed.length ? factsOf(failed.at(-1)!).failedVerdict : undefined,
+                  )
                   await host.call('item.claim', { repository: item.repository, item: item.id, who: me })
                   firstWorkId = await submit()
                 } catch (error) {
@@ -266,8 +279,10 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   settled.add(item.key)
                   continue
                 }
-                const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'run', failed.length, true)
-                  .then((result) => ({ key: item.key, result }))
+                const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'run', failed.length, true).then((result) => ({
+                  key: item.key,
+                  result,
+                }))
                 inFlight.set(item.key, promise)
                 canStart -= 1
               }
@@ -309,7 +324,9 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
 
     let held: HeldWork[] = []
     if (!hostDown) {
-      try { held = await heldWorks(host, repos) } catch (error) {
+      try {
+        held = await heldWorks(host, repos)
+      } catch (error) {
         const explained = explain(error, home)
         const message = `held Works cannot be listed: ${singleLine(explained instanceof Error ? explained.message : String(explained))}`
         errors.push(message)

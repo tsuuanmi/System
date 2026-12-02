@@ -33,10 +33,21 @@ export function nodeOn(path: string): { path: string; version: string } | undefi
 
 /** The pnpm a check's `pnpm` is on `path`, run as a check runs it (a throwaway HOME); undefined when it cannot be run. */
 export function pnpmOn(path: string, home: string): string | undefined {
-  const bin = path.split(':').filter(Boolean).map((dir) => join(dir, 'pnpm')).find((candidate) => existsSync(candidate))
+  const bin = path
+    .split(':')
+    .filter(Boolean)
+    .map((dir) => join(dir, 'pnpm'))
+    .find((candidate) => existsSync(candidate))
   if (!bin) return undefined
   try {
-    return execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: CLOCKS.toolProbeBackstopMs, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: path, HOME: home, CI: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).trim() || undefined
+    return (
+      execFileSync(bin, ['--version'], {
+        encoding: 'utf8',
+        timeout: CLOCKS.toolProbeBackstopMs,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: { PATH: path, HOME: home, CI: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' },
+      }).trim() || undefined
+    )
   } catch {
     return undefined
   }
@@ -58,7 +69,12 @@ const LEAKED = /^(Xvfb|chrome|chromium|chrome-headless-shell)$/
  * `stopped` holds the pids a sweep of the same verify already killed: a killed process can still be in /proc while it exits,
  * so a later sweep (the last one, with no check) does not name it again.
  */
-export function stopLeftovers(home: string, check?: string, stopped: Set<number> = new Set(), kill: (pid: number) => void = (pid) => process.kill(pid, 'SIGKILL')): string[] {
+export function stopLeftovers(
+  home: string,
+  check?: string,
+  stopped: Set<number> = new Set(),
+  kill: (pid: number) => void = (pid) => process.kill(pid, 'SIGKILL'),
+): string[] {
   const found: string[] = []
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry) || stopped.has(Number(entry))) continue
@@ -99,7 +115,11 @@ export function anyWithHome(home: string): boolean {
  * first. Width 1 is one after another in list order. A throw starts nothing more. One settled result per check, in list order,
  * whatever order the checks finish in.
  */
-export function inDependencyOrder<C extends { name: string; setup?: boolean | undefined }, T>(list: readonly C[], width: number, run: (check: C) => Promise<T>): Promise<PromiseSettledResult<T>>[] {
+export function inDependencyOrder<C extends { name: string; setup?: boolean | undefined }, T>(
+  list: readonly C[],
+  width: number,
+  run: (check: C) => Promise<T>,
+): Promise<PromiseSettledResult<T>>[] {
   const results = list.map(() => Promise.withResolvers<T>())
   const started = list.map(() => false)
   const finished = list.map(() => false)
@@ -117,18 +137,28 @@ export function inDependencyOrder<C extends { name: string; setup?: boolean | un
       if (!ready(i)) continue
       started[i] = true
       running++
-      void run(list[i]!).then((value) => results[i]!.resolve(value), (error: unknown) => {
-        thrown ??= { error }
-        results[i]!.reject(error)
-      }).finally(() => {
-        finished[i] = true
-        running--
-        pump()
-      })
+      void run(list[i]!)
+        .then(
+          (value) => results[i]!.resolve(value),
+          (error: unknown) => {
+            thrown ??= { error }
+            results[i]!.reject(error)
+          },
+        )
+        .finally(() => {
+          finished[i] = true
+          running--
+          pump()
+        })
     }
   }
   pump()
-  return results.map(({ promise }) => promise.then((value): PromiseSettledResult<T> => ({ status: 'fulfilled', value }), (reason: unknown): PromiseSettledResult<T> => ({ status: 'rejected', reason })))
+  return results.map(({ promise }) =>
+    promise.then(
+      (value): PromiseSettledResult<T> => ({ status: 'fulfilled', value }),
+      (reason: unknown): PromiseSettledResult<T> => ({ status: 'rejected', reason }),
+    ),
+  )
 }
 
 /** The last TAIL bytes of a check's output, cut on a character boundary (never inside a surrogate pair). */
@@ -160,22 +190,54 @@ export interface CheckRunDeps {
 }
 
 /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
-export async function runCheck(deps: CheckRunDeps, check: Check, cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
+export async function runCheck(
+  deps: CheckRunDeps,
+  check: Check,
+  cwd: string,
+  commit: string,
+  home: string,
+  alongside: boolean,
+): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
   const { spawner, now, sandbox, givenEnv, extra, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
   // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
   const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + CLOCKS.checkBackstopMs)
-  const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, SYSTEM_CHECK_NAME: check.name, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
+  const env = {
+    ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])),
+    ...givenEnv,
+    SYSTEM_CHECK_BASE: checkBase,
+    SYSTEM_CHECK_NAME: check.name,
+    LANG: process.env.LANG,
+    PATH: path,
+    HOME: home,
+    CI: '1',
+  }
   const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
-  const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: CLOCKS.checkGraceMs, env })
+  const spawned = spawner.spawn({
+    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv,
+    cwd,
+    signal: backstop,
+    graceMs: CLOCKS.checkGraceMs,
+    env,
+  })
   const outcome = await spawned.done
   const leftovers = stopLeftovers(home, alongside ? check.name : undefined, stopped)
   const run = {
-    name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
-    timedOut: backstop.aborted || outcome.exitCode === 124, durationMs: Math.max(0, Math.round(now() - started)),
-    ...(key ? { key } : {}), stdoutTail: outputTail(spawned.stdout()), stderrTail: outputTail(spawned.stderr()), ...(leftovers.length ? { leftovers } : {}), ...(extra.length ? { checkEnv: extra } : {}),
-    ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
+    name: check.name,
+    run: check.run,
+    commit,
+    exitCode: outcome.exitCode,
+    signal: outcome.signal,
+    timedOut: backstop.aborted || outcome.exitCode === 124,
+    durationMs: Math.max(0, Math.round(now() - started)),
+    ...(key ? { key } : {}),
+    stdoutTail: outputTail(spawned.stdout()),
+    stderrTail: outputTail(spawned.stderr()),
+    ...(leftovers.length ? { leftovers } : {}),
+    ...(extra.length ? { checkEnv: extra } : {}),
+    ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}),
+    ...(pnpmVersion ? { pnpmVersion } : {}),
   }
   let failure: string | undefined
   let fields: FailureFields | undefined
@@ -183,7 +245,13 @@ export async function runCheck(deps: CheckRunDeps, check: Check, cwd: string, co
     failure = `${check.name} (timed out after ${check.timeoutSeconds} s)`
     fields = { kind: 'check', check: check.name, cause: 'timeout' }
   } else if (run.exitCode !== 0) {
-    const line = failureLine(check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
+    const line = failureLine(
+      check.name,
+      run.exitCode,
+      run.signal,
+      { stderr: spawned.stderr(), stdout: spawned.stdout() },
+      Object.values(givenEnv).filter((v): v is string => typeof v === 'string'),
+    )
     failure = line.reason
     fields = { kind: 'check', check: check.name }
   } else if (leftovers.length) {

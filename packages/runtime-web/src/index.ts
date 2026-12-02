@@ -36,7 +36,25 @@ export interface WebAccountSettings {
   /** The Chrome to drive; default `CHROME_PATH`, a system Chrome (found on `PATH`) as new as the engine's Chromium, else the pinned Chrome for Testing, installed under $DSH_HOME/system/browsers on first use. */
   chromePath?: string
   /** Seconds per stage, all optional with generous defaults (see `TIMEOUT_DEFAULTS` in chatgpt.ts): `load`, `answer`, `mode` are how long nothing may move; `backstop`, `loadBackstop`, `launch`, `launchGrace`, `attach`, `screenshot`, `diagnostics`, `login`, `remote`; `stable` is how long the answer's text must stay unchanged. */
-  timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote' | 'sendAck', number>>
+  timeouts?: Partial<
+    Record<
+      | 'load'
+      | 'answer'
+      | 'stable'
+      | 'launch'
+      | 'launchGrace'
+      | 'mode'
+      | 'attach'
+      | 'backstop'
+      | 'loadBackstop'
+      | 'screenshot'
+      | 'diagnostics'
+      | 'login'
+      | 'remote'
+      | 'sendAck',
+      number
+    >
+  >
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
   maxOutsideChars?: number
   /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
@@ -90,7 +108,8 @@ export const Config: Schema<Config> = Schema.object({
 function accountProblem(account: Pick<AccountConfig, 'ref' | 'site'>): string | undefined {
   if (!account.site) return 'a web account names its site (site: chatgpt)'
   const [runtime, site, name, ...rest] = account.ref.split('/')
-  if (runtime !== 'web' || site !== account.site || !name || rest.length) return `the ref ${account.ref} does not match site ${account.site}: a web account is web/<site>/<name>, here web/${account.site}/<name>`
+  if (runtime !== 'web' || site !== account.site || !name || rest.length)
+    return `the ref ${account.ref} does not match site ${account.site}: a web account is web/<site>/<name>, here web/${account.site}/<name>`
   return undefined
 }
 
@@ -101,11 +120,23 @@ export function apply(ctx: Context, config: Config = {}): void {
   const attempts = systemPath(ctx, 'attempts')
   const webs = new Map<string, { web: WebConfig; health: AccountHealth }>()
   // A notice of a state change goes to the Host's log.
-  const log = (line: string) => { process.stderr.write(`system host: runtime-web: ${line}\n`) }
+  const log = (line: string) => {
+    process.stderr.write(`system host: runtime-web: ${line}\n`)
+  }
   const disposers = new Set<() => void>()
   const remotes = new Map<string, RemoteSession>()
-  ctx.effect(() => () => { for (const dispose of [...disposers]) dispose() }, 'web worker registrations')
-  ctx.effect(() => () => { for (const remote of remotes.values()) void remote.cancel() }, 'remote sign-ins')
+  ctx.effect(
+    () => () => {
+      for (const dispose of [...disposers]) dispose()
+    },
+    'web worker registrations',
+  )
+  ctx.effect(
+    () => () => {
+      for (const remote of remotes.values()) void remote.cancel()
+    },
+    'remote sign-ins',
+  )
 
   // The Account's registered state: its Chrome profile and health, or why it is not registered.
   const account = (ref: string): { web: WebConfig; health: AccountHealth } => {
@@ -115,13 +146,17 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   // A registration that failed is remembered with its reason: an operation that comes after it is refused with that.
   const failed = new Map<string, string>()
-  const login = async (ref: string, cookies: string | undefined): Promise<SignInReport> => webLogin(subprocess, account(ref).web, { cookies, display: process.env.DISPLAY })
+  const login = async (ref: string, cookies: string | undefined): Promise<SignInReport> =>
+    webLogin(subprocess, account(ref).web, { cookies, display: process.env.DISPLAY })
   const loginRemote = async (ref: string): Promise<RemoteSignIn> => {
     const { web } = account(ref)
-    if (remotes.has(ref)) throw new Error(`a remote sign-in of ${ref} is already running: finish it, or cancel it (system workers login ${ref} --remote, then Ctrl-C)`)
+    if (remotes.has(ref))
+      throw new Error(`a remote sign-in of ${ref} is already running: finish it, or cancel it (system workers login ${ref} --remote, then Ctrl-C)`)
     const session = await startRemoteLogin(subprocess, web)
     remotes.set(ref, session)
-    void session.done.then(() => { if (remotes.get(ref) === session) remotes.delete(ref) })
+    void session.done.then(() => {
+      if (remotes.get(ref) === session) remotes.delete(ref)
+    })
     return { url: session.url, port: session.port, ssh: session.ssh, expiresAt: session.expiresAt }
   }
   const recheckOf = async (ref: string): Promise<RecheckReport> => {
@@ -147,7 +182,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (mapProblem) throw new Error(`the UI map did not load: ${mapProblem}`)
     const site = entry.site!
     if (!(site in SITES)) throw new Error(`unknown site ${site}; the shipped sites are: ${Object.keys(SITES).join(', ')}`)
-    if (entry.maxConcurrentAttempts !== undefined && entry.maxConcurrentAttempts !== 1) throw new Error('a web account runs one attempt at a time (one Chrome profile); maxConcurrentAttempts must be 1')
+    if (entry.maxConcurrentAttempts !== undefined && entry.maxConcurrentAttempts !== 1)
+      throw new Error('a web account runs one attempt at a time (one Chrome profile); maxConcurrentAttempts must be 1')
     const name = entry.ref.split('/')[2] ?? 'default'
     const system = systemPath(ctx)
     if (!findXvfb()) throw new Error(XVFB_MISSING)
@@ -157,17 +193,25 @@ export function apply(ctx: Context, config: Config = {}): void {
     const profile = entry.profileDir ?? join(system, 'web', site, name)
     const defaults = webDefaults(isAbsolute(profile) ? profile : systemPath(ctx, profile), site)
     const web: WebConfig = {
-      ...defaults, ...(chromePath ? { executablePath: chromePath } : {}), managedDir: browsers, temporaryChat: entry.temporaryChat ?? defaults.temporaryChat,
-      url: entry.url ?? defaults.url, timeouts: { ...defaults.timeouts, ...entry.timeouts }, maxOutsideChars: entry.maxOutsideChars ?? defaults.maxOutsideChars,
+      ...defaults,
+      ...(chromePath ? { executablePath: chromePath } : {}),
+      managedDir: browsers,
+      temporaryChat: entry.temporaryChat ?? defaults.temporaryChat,
+      url: entry.url ?? defaults.url,
+      timeouts: { ...defaults.timeouts, ...entry.timeouts },
+      maxOutsideChars: entry.maxOutsideChars ?? defaults.maxOutsideChars,
     }
     new URL(web.url)
     for (const [stage, seconds] of Object.entries(web.timeouts)) {
       if (!(typeof seconds === 'number' && seconds > 0)) throw new Error(`timeouts.${stage} is ${seconds}; it must be a number of seconds above 0`)
     }
-    if (!(Number.isInteger(web.maxOutsideChars) && web.maxOutsideChars >= 0)) throw new Error(`maxOutsideChars is ${web.maxOutsideChars}; it must be a whole number of characters, 0 or more`)
+    if (!(Number.isInteger(web.maxOutsideChars) && web.maxOutsideChars >= 0))
+      throw new Error(`maxOutsideChars is ${web.maxOutsideChars}; it must be a whole number of characters, 0 or more`)
     const cooldownSeconds = entry.cooldownSeconds ?? HEALTH_DEFAULTS.cooldownSeconds
-    if (!(Array.isArray(cooldownSeconds) && cooldownSeconds.length > 0 && cooldownSeconds.every((n) => typeof n === 'number' && n > 0))) throw new Error(`cooldownSeconds is ${JSON.stringify(cooldownSeconds)}; it must be a list of seconds above 0`)
-    if (entry.hostLoad !== undefined && !(typeof entry.hostLoad === 'number' && entry.hostLoad > 0)) throw new Error(`hostLoad is ${entry.hostLoad}; it must be a load average above 0`)
+    if (!(Array.isArray(cooldownSeconds) && cooldownSeconds.length > 0 && cooldownSeconds.every((n) => typeof n === 'number' && n > 0)))
+      throw new Error(`cooldownSeconds is ${JSON.stringify(cooldownSeconds)}; it must be a list of seconds above 0`)
+    if (entry.hostLoad !== undefined && !(typeof entry.hostLoad === 'number' && entry.hostLoad > 0))
+      throw new Error(`hostLoad is ${entry.hostLoad}; it must be a load average above 0`)
     const attemptTimeoutMinutes = entry.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
     const healthSettings: HealthSettings = { cooldownSeconds, ...(entry.hostLoad === undefined ? {} : { hostLoad: entry.hostLoad }) }
     // The Account's state lives in its directory, beside the profile, and survives a restart.
@@ -175,9 +219,14 @@ export function apply(ctx: Context, config: Config = {}): void {
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...WEB_ABILITIES, ...offered])]
-    const worker = webWorker({ ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings }, artifacts, attempts)
+    const worker = webWorker(
+      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings },
+      artifacts,
+      attempts,
+    )
     // ADR-0018 decision 2: sign-in and recheck are the Worker's own, found by its ref.
-    worker.signIn = (request: SignInStep) => request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
+    worker.signIn = (request: SignInStep) =>
+      request.step === 'login' ? login(entry.ref, request.cookies) : request.step === 'remote' ? loginRemote(entry.ref) : loginWait(entry.ref, request.cancel)
     worker.recheck = () => recheckOf(entry.ref)
     const off = capabilities.registerWorker(worker)
     const registered = { web, health }
@@ -194,12 +243,23 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const entry of config.accounts ?? []) {
     // Listed whether or not it registers: `system workers` shows a refused Account with its reason; its Worker, once registered, supplies the same view.
     const status: WorkerStatus = {
-      runtime: 'web', capabilities: [...new Set([...WEB_ABILITIES, ...entry.capabilities])], models: {}, available: false, reason: 'registering',
+      runtime: 'web',
+      capabilities: [...new Set([...WEB_ABILITIES, ...entry.capabilities])],
+      models: {},
+      available: false,
+      reason: 'registering',
       ...(entry.label ? { label: entry.label } : {}),
     }
     let version: () => Promise<string> = async () => ''
     let unavailable: () => string | undefined = () => undefined
-    disposers.add(capabilities.registerListing({ ref: entry.ref, status: () => ({ ...status, ...(unavailable() ? { available: false, reason: unavailable()! } : {}) }), quota: async () => ({ unreadable: 'a web account has no quota reader' }), version: () => version() }))
+    disposers.add(
+      capabilities.registerListing({
+        ref: entry.ref,
+        status: () => ({ ...status, ...(unavailable() ? { available: false, reason: unavailable()! } : {}) }),
+        quota: async () => ({ unreadable: 'a web account has no quota reader' }),
+        version: () => version(),
+      }),
+    )
     try {
       const registered = register(entry)
       status.available = true

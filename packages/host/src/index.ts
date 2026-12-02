@@ -21,25 +21,50 @@ const NOT_RUN = new Set(['test'])
 /** The built `lib` of every workspace package under `root` (`packages/*` with a `package.json`), read at call time so a new package needs no edit here. */
 const libsOf = (root: string): Record<string, string> => {
   let names: string[] = []
-  try { names = readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((e) => e.isDirectory() && !NOT_RUN.has(e.name) && existsSync(join(root, 'packages', e.name, 'package.json'))).map((e) => e.name) } catch { /* no packages */ }
+  try {
+    names = readdirSync(join(root, 'packages'), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !NOT_RUN.has(e.name) && existsSync(join(root, 'packages', e.name, 'package.json')))
+      .map((e) => e.name)
+  } catch {
+    /* no packages */
+  }
   return Object.fromEntries(names.map((name) => [name, join(root, 'packages', name, 'lib')]))
 }
 
 const jsFiles = (dir: string, at = ''): string[] =>
-  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsFiles(dir, join(at, e.name)) : e.name.endsWith('.js') ? [join(at, e.name)] : []))
+  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? jsFiles(dir, join(at, e.name)) : e.name.endsWith('.js') ? [join(at, e.name)] : [],
+  )
 
 /** The unbuilt scripts of a package (every `.mjs` under its `bin`): run as they are, such as install's service.mjs through the pending install check. */
 const mjsFiles = (dir: string, at = ''): string[] =>
-  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? mjsFiles(dir, join(at, e.name)) : e.name.endsWith('.mjs') ? [join(at, e.name)] : []))
+  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? mjsFiles(dir, join(at, e.name)) : e.name.endsWith('.mjs') ? [join(at, e.name)] : [],
+  )
 
 /** Files besides the built code that change what the Host does: the bundle's Cordis patch, the Workflows read at run time and the packages' unbuilt scripts. */
 const behaviourFilesOf = (root: string): string[] => {
   let workflows: string[] = []
-  try { workflows = readdirSync(join(root, 'packages', 'workflows')).filter((f) => f.endsWith('.yaml')).sort().map((f) => join(root, 'packages', 'workflows', f)) } catch { /* none */ }
-  const scripts = Object.keys(libsOf(root)).sort().flatMap((name) => {
-    const bin = join(root, 'packages', name, 'bin')
-    try { return mjsFiles(bin).sort().map((file) => join(bin, file)) } catch { return [] }
-  })
+  try {
+    workflows = readdirSync(join(root, 'packages', 'workflows'))
+      .filter((f) => f.endsWith('.yaml'))
+      .sort()
+      .map((f) => join(root, 'packages', 'workflows', f))
+  } catch {
+    /* none */
+  }
+  const scripts = Object.keys(libsOf(root))
+    .sort()
+    .flatMap((name) => {
+      const bin = join(root, 'packages', name, 'bin')
+      try {
+        return mjsFiles(bin)
+          .sort()
+          .map((file) => join(bin, file))
+      } catch {
+        return []
+      }
+    })
   return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), ...workflows, ...scripts]
 }
 
@@ -56,29 +81,58 @@ const uiOf = (root: string): string => join(root, 'packages', 'web-driver', 'ui'
  * empty. The Host and each client compute it from their own files, so a
  * Host still running old code refuses a client built from new code.
  */
-export function codeVersion(libs: Record<string, string> = libsOf(CHECKOUT), extra: string[] = behaviourFilesOf(CHECKOUT), ui: string = uiOf(CHECKOUT)): string {
+export function codeVersion(
+  libs: Record<string, string> = libsOf(CHECKOUT),
+  extra: string[] = behaviourFilesOf(CHECKOUT),
+  ui: string = uiOf(CHECKOUT),
+): string {
   const hash = createHash('sha256')
   for (const name of Object.keys(libs).sort()) {
     let files: string[] = []
-    try { files = jsFiles(libs[name]!).sort() } catch { /* not built */ }
-    for (const file of files) hash.update(`${name}/${file}\0`).update(readFileSync(join(libs[name]!, file))).update('\0')
+    try {
+      files = jsFiles(libs[name]!).sort()
+    } catch {
+      /* not built */
+    }
+    for (const file of files)
+      hash
+        .update(`${name}/${file}\0`)
+        .update(readFileSync(join(libs[name]!, file)))
+        .update('\0')
   }
   for (const file of extra) {
     let bytes: Buffer | undefined
-    try { bytes = readFileSync(file) } catch { /* not shipped here */ }
-    if (bytes) hash.update(`${file.split('/').at(-1)}\0`).update(bytes).update('\0')
+    try {
+      bytes = readFileSync(file)
+    } catch {
+      /* not shipped here */
+    }
+    if (bytes)
+      hash
+        .update(`${file.split('/').at(-1)}\0`)
+        .update(bytes)
+        .update('\0')
   }
   let maps: string[] = []
-  try { maps = readdirSync(ui).filter((f) => f.endsWith('.yaml') || f.endsWith('.json')).sort() } catch { /* no maps */ }
-  for (const file of maps) hash.update(`ui/${file}\0`).update(readFileSync(join(ui, file))).update('\0')
+  try {
+    maps = readdirSync(ui)
+      .filter((f) => f.endsWith('.yaml') || f.endsWith('.json'))
+      .sort()
+  } catch {
+    /* no maps */
+  }
+  for (const file of maps)
+    hash
+      .update(`ui/${file}\0`)
+      .update(readFileSync(join(ui, file)))
+      .update('\0')
   return hash.digest('hex').slice(0, 12)
 }
 
 export const VERSION: string = codeVersion()
 
 /** The code a Host watches for an upgrade: `SYSTEM_CODE` (an install's `current` link, set by `system`), else this checkout. */
-export const codeRoot = (env: Record<string, string | undefined> = process.env): string =>
-  env.SYSTEM_CODE ?? CHECKOUT
+export const codeRoot = (env: Record<string, string | undefined> = process.env): string => env.SYSTEM_CODE ?? CHECKOUT
 
 /** The code version of the code under `root`, read through it at each call, so a switched link reads the other code. */
 export const codeVersionAt = (root: string): string => codeVersion(libsOf(root), behaviourFilesOf(root), uiOf(root))
@@ -135,7 +189,7 @@ export interface Link {
 
 /** Who may call an operation (GLOSSARY, Authority): `operator` (a human at a terminal, never over MCP), `caller` (an operator or caller session, exposed over MCP), or `worker` (no Host operation today). */
 export const AUTHORITIES = ['operator', 'caller', 'worker'] as const
-export type Authority = typeof AUTHORITIES[number]
+export type Authority = (typeof AUTHORITIES)[number]
 
 export interface Method {
   /** One line for the API reference: what it does and returns. */
@@ -191,10 +245,14 @@ const builtin = (version: string): Methods => ({
 })
 
 /** The MCP tool annotations of a row: the one place they are derived from the table. */
-export const annotationsOf = (row: Method): { readOnlyHint: boolean; destructiveHint: boolean } => ({ readOnlyHint: row.read === true, destructiveHint: row.read !== true && row.destructive === true })
+export const annotationsOf = (row: Method): { readOnlyHint: boolean; destructiveHint: boolean } => ({
+  readOnlyHint: row.read === true,
+  destructiveHint: row.read !== true && row.destructive === true,
+})
 
 /** A row's JSON Schema of its params, as an MCP tool and `system schema` give it. */
-export const paramsSchemaOf = (row: Method): { type: 'object'; [key: string]: unknown } => z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input' }) as { type: 'object'; [key: string]: unknown }
+export const paramsSchemaOf = (row: Method): { type: 'object'; [key: string]: unknown } =>
+  z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input' }) as { type: 'object'; [key: string]: unknown }
 
 /** One printed row of the operation table (`system schema`). */
 interface OperationSchema {
@@ -207,14 +265,15 @@ interface OperationSchema {
 }
 
 /** The operation table as data: each operation's name, summary, Authority, read or write, destructive and params. */
-export const schemaOf = (table: Methods): OperationSchema[] => Object.entries(table).map(([name, row]) => ({
-  name,
-  summary: row.summary ?? '',
-  authority: row.authority,
-  access: row.read === true ? 'read' : 'write',
-  destructive: annotationsOf(row).destructiveHint,
-  params: paramsSchemaOf(row),
-}))
+export const schemaOf = (table: Methods): OperationSchema[] =>
+  Object.entries(table).map(([name, row]) => ({
+    name,
+    summary: row.summary ?? '',
+    authority: row.authority,
+    access: row.read === true ? 'read' : 'write',
+    destructive: annotationsOf(row).destructiveHint,
+    params: paramsSchemaOf(row),
+  }))
 
 /** The whole table a Host serves: the built-in rows and `extra`. */
 export const tableOf = (extra: Methods = {}, version: string = VERSION): Methods => ({ ...builtin(version), ...extra })
@@ -233,97 +292,143 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
   const inflight = new Set<Promise<void>>()
   let stopping = false
   /** `operatorSocket`: the connection came in on the operator socket; which socket it is decides what it may call, whatever its hello says. */
-  const accept = (operatorSocket: boolean) => (socket: Socket): void => {
-    sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
-    socket.on('error', () => socket.destroy())
-    let caller: Caller | undefined
-    /** Set for a read-only connection of other code, served while this Host upgrades: the code it upgrades to. */
-    let upgradingTo: string | undefined
-    const send = (message: object) => { if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`) }
-    // A notice has no id and is no answer: it only wakes the client, which reads `work.events` from its cursor.
-    const notify = ({ workId, status, seq, type }: WorkChange) => {
-      if (type === 'stalled' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq, stalled: true } })
-      else if (type === 'terminal' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq } })
-    }
-    let stopListening: (() => void) | undefined
-    const link: Link = { works: new Set(), listen() { stopListening ??= host.view.onChange(notify) } }
-    socket.on('close', () => stopListening?.())
-    const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id, error: { code, message } })
-
-    async function handle(line: string): Promise<void> {
-      let request: any
-      try { request = JSON.parse(line) } catch { return fail(null, PARSE_ERROR, 'parse error: not JSON') }
-      const id = request?.id
-      if (!request || typeof request !== 'object' || request.jsonrpc !== '2.0' || typeof request.method !== 'string' || !(typeof id === 'number' || typeof id === 'string')) {
-        return fail(typeof id === 'number' || typeof id === 'string' ? id : null, INVALID_REQUEST, 'invalid request: expected a JSON-RPC 2.0 request with a method and an id')
+  const accept =
+    (operatorSocket: boolean) =>
+    (socket: Socket): void => {
+      sockets.add(socket)
+      socket.on('close', () => sockets.delete(socket))
+      socket.on('error', () => socket.destroy())
+      let caller: Caller | undefined
+      /** Set for a read-only connection of other code, served while this Host upgrades: the code it upgrades to. */
+      let upgradingTo: string | undefined
+      const send = (message: object) => {
+        if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`)
       }
-      try {
-        if (request.method === PING_METHOD) return send({ jsonrpc: '2.0', id, result: {} })
-        if (request.method === 'host.hello') {
-          const next = callerOf(request.params?.caller)
-          if (!next) throw new RpcError(INVALID_PARAMS, 'host.hello needs caller: { type: "human" | "agent", operatorId }')
-          if (request.params.version !== version) {
-            const to = options.upgrading?.(String(request.params.version))
-            // While it waits on attempts to upgrade, a client of any code may still read (`readOnly`), so it can tell a Host draining from one hung.
-            if (to && request.params.readOnly === true) {
-              caller = next
-              upgradingTo = to
-              return send({ jsonrpc: '2.0', id, result: { version, packageVersion: PACKAGE_VERSION, readOnly: true } })
+      // A notice has no id and is no answer: it only wakes the client, which reads `work.events` from its cursor.
+      const notify = ({ workId, status, seq, type }: WorkChange) => {
+        if (type === 'stalled' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq, stalled: true } })
+        else if (type === 'terminal' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq } })
+      }
+      let stopListening: (() => void) | undefined
+      const link: Link = {
+        works: new Set(),
+        listen() {
+          stopListening ??= host.view.onChange(notify)
+        },
+      }
+      socket.on('close', () => stopListening?.())
+      const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id, error: { code, message } })
+
+      async function handle(line: string): Promise<void> {
+        let request: any
+        try {
+          request = JSON.parse(line)
+        } catch {
+          return fail(null, PARSE_ERROR, 'parse error: not JSON')
+        }
+        const id = request?.id
+        if (
+          !request ||
+          typeof request !== 'object' ||
+          request.jsonrpc !== '2.0' ||
+          typeof request.method !== 'string' ||
+          !(typeof id === 'number' || typeof id === 'string')
+        ) {
+          return fail(
+            typeof id === 'number' || typeof id === 'string' ? id : null,
+            INVALID_REQUEST,
+            'invalid request: expected a JSON-RPC 2.0 request with a method and an id',
+          )
+        }
+        try {
+          if (request.method === PING_METHOD) return send({ jsonrpc: '2.0', id, result: {} })
+          if (request.method === 'host.hello') {
+            const next = callerOf(request.params?.caller)
+            if (!next) throw new RpcError(INVALID_PARAMS, 'host.hello needs caller: { type: "human" | "agent", operatorId }')
+            if (request.params.version !== version) {
+              const to = options.upgrading?.(String(request.params.version))
+              // While it waits on attempts to upgrade, a client of any code may still read (`readOnly`), so it can tell a Host draining from one hung.
+              if (to && request.params.readOnly === true) {
+                caller = next
+                upgradingTo = to
+                return send({ jsonrpc: '2.0', id, result: { version, packageVersion: PACKAGE_VERSION, readOnly: true } })
+              }
+              if (to)
+                throw new RpcError(
+                  UPGRADING,
+                  `the Host runs code ${version} and is upgrading to the code on disk, ${to}: it restarts when its running attempts finish; retry in a moment`,
+                )
+              const diskCode = () => {
+                try {
+                  return options.onDisk?.()
+                } catch {
+                  return undefined
+                }
+              }
+              const seen = `the Host runs code ${version} and the client ${String(request.params.version)}`
+              // The Host runs the code on disk: the client is the older side, and restarting the Host would change nothing.
+              if (diskCode() === version)
+                throw new RpcError(REFUSED, `${seen}; the client is older: restart the client (for \`system mcp\`, the session or its MCP server)`)
+              throw new RpcError(REFUSED, `${seen}; restart the Host: systemctl --user restart system (or restart \`system host\`)`)
             }
-            if (to) throw new RpcError(UPGRADING, `the Host runs code ${version} and is upgrading to the code on disk, ${to}: it restarts when its running attempts finish; retry in a moment`)
-            const diskCode = () => { try { return options.onDisk?.() } catch { return undefined } }
-            const seen = `the Host runs code ${version} and the client ${String(request.params.version)}`
-            // The Host runs the code on disk: the client is the older side, and restarting the Host would change nothing.
-            if (diskCode() === version) throw new RpcError(REFUSED, `${seen}; the client is older: restart the client (for \`system mcp\`, the session or its MCP server)`)
-            throw new RpcError(REFUSED, `${seen}; restart the Host: systemctl --user restart system (or restart \`system host\`)`)
+            caller = next
+            return send({ jsonrpc: '2.0', id, result: { version, packageVersion: PACKAGE_VERSION } })
           }
-          caller = next
-          return send({ jsonrpc: '2.0', id, result: { version, packageVersion: PACKAGE_VERSION } })
+          const method = Object.hasOwn(methods, request.method) ? methods[request.method] : undefined
+          if (!method) throw new RpcError(METHOD_NOT_FOUND, `unknown method ${request.method}`)
+          if (!caller) throw new RpcError(REFUSED, `say host.hello first: ${request.method} needs a version and a caller`)
+          if (upgradingTo && !method.read)
+            throw new RpcError(
+              UPGRADING,
+              `${request.method}: this Host is upgrading to ${upgradingTo}; retry after it has restarted (a read-only connection only reads)`,
+            )
+          if (method.authority === 'operator' && !operatorSocket)
+            throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority is served only on the operator socket`)
+          if (method.authority === 'operator' && caller.type !== 'human')
+            throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority required (not allowed for agents)`)
+          if (method.authority === 'worker') throw new RpcError(NOT_ALLOWED, `${request.method}: worker authority only`)
+          let params = request.params
+          if (method.params) {
+            const parsed = method.params.safeParse(params ?? {})
+            if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params for ${request.method}: ${describeIssues(parsed.error, 'params')}`)
+            params = parsed.data
+          }
+          send({ jsonrpc: '2.0', id, result: (await method.handler(host, params, caller, link)) ?? null })
+        } catch (error) {
+          if (error instanceof RpcError) fail(id, error.code, error.message)
+          else fail(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
         }
-        const method = Object.hasOwn(methods, request.method) ? methods[request.method] : undefined
-        if (!method) throw new RpcError(METHOD_NOT_FOUND, `unknown method ${request.method}`)
-        if (!caller) throw new RpcError(REFUSED, `say host.hello first: ${request.method} needs a version and a caller`)
-        if (upgradingTo && !method.read) throw new RpcError(UPGRADING, `${request.method}: this Host is upgrading to ${upgradingTo}; retry after it has restarted (a read-only connection only reads)`)
-        if (method.authority === 'operator' && !operatorSocket) throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority is served only on the operator socket`)
-        if (method.authority === 'operator' && caller.type !== 'human') throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority required (not allowed for agents)`)
-        if (method.authority === 'worker') throw new RpcError(NOT_ALLOWED, `${request.method}: worker authority only`)
-        let params = request.params
-        if (method.params) {
-          const parsed = method.params.safeParse(params ?? {})
-          if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params for ${request.method}: ${describeIssues(parsed.error, 'params')}`)
-          params = parsed.data
-        }
-        send({ jsonrpc: '2.0', id, result: await method.handler(host, params, caller, link) ?? null })
-      } catch (error) {
-        if (error instanceof RpcError) fail(id, error.code, error.message)
-        else fail(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
       }
-    }
 
-    let buffer = Buffer.alloc(0)
-    socket.on('data', (chunk: Buffer) => {
-      buffer = Buffer.concat([buffer, chunk])
-      for (let at = buffer.indexOf(10); at >= 0 && at <= MAX_FRAME; at = buffer.indexOf(10)) {
-        const line = buffer.subarray(0, at)
-        buffer = buffer.subarray(at + 1)
-        if (!line.length || stopping) continue
-        const call = handle(line.toString('utf8')).finally(() => inflight.delete(call))
-        inflight.add(call)
-      }
-      if (buffer.length > MAX_FRAME) {
-        fail(null, INVALID_REQUEST, `invalid request: a line is larger than ${MAX_FRAME} bytes`)
-        buffer = Buffer.alloc(0)
-        socket.end()
-      }
-    })
-  }
-  const servers = [{ path: options.path, server: createServer(accept(false)) }, ...(options.operatorPath === undefined ? [] : [{ path: options.operatorPath, server: createServer(accept(true)) }])]
+      let buffer = Buffer.alloc(0)
+      socket.on('data', (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk])
+        for (let at = buffer.indexOf(10); at >= 0 && at <= MAX_FRAME; at = buffer.indexOf(10)) {
+          const line = buffer.subarray(0, at)
+          buffer = buffer.subarray(at + 1)
+          if (!line.length || stopping) continue
+          const call = handle(line.toString('utf8')).finally(() => inflight.delete(call))
+          inflight.add(call)
+        }
+        if (buffer.length > MAX_FRAME) {
+          fail(null, INVALID_REQUEST, `invalid request: a line is larger than ${MAX_FRAME} bytes`)
+          buffer = Buffer.alloc(0)
+          socket.end()
+        }
+      })
+    }
+  const servers = [
+    { path: options.path, server: createServer(accept(false)) },
+    ...(options.operatorPath === undefined ? [] : [{ path: options.operatorPath, server: createServer(accept(true)) }]),
+  ]
   try {
     for (const { path, server } of servers) {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
-        server.listen(path, () => { server.off('error', reject); resolve() })
+        server.listen(path, () => {
+          server.off('error', reject)
+          resolve()
+        })
       })
     }
   } catch (error) {
@@ -335,7 +440,12 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
       stopping = true
       const closed = Promise.all(servers.map(({ server }) => new Promise<void>((resolve) => server.close(() => resolve()))))
       let timer: NodeJS.Timeout | undefined
-      await Promise.race([Promise.allSettled(inflight), new Promise((resolve) => { timer = setTimeout(resolve, options.grace ?? STOP_GRACE) })])
+      await Promise.race([
+        Promise.allSettled(inflight),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, options.grace ?? STOP_GRACE)
+        }),
+      ])
       clearTimeout(timer)
       for (const socket of sockets) socket.destroy()
       await closed
@@ -416,21 +526,34 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
     const pings = new Set<number>()
     let pinger: NodeJS.Timeout | undefined
     const pingMs = options.pingMs ?? Math.min(CLOCKS.pingMaxMs, Math.max(1, timeout / 4))
-    const stopPinging = () => { if (!pending.size && pinger) { clearInterval(pinger); pinger = undefined } }
+    const stopPinging = () => {
+      if (!pending.size && pinger) {
+        clearInterval(pinger)
+        pinger = undefined
+      }
+    }
     const listeners: ((method: string, params: unknown) => void)[] = []
     let next = 1
     let gone: Error | undefined
     const drop = (error: Error) => {
       gone ??= error
-      for (const call of pending.values()) { clearTimeout(call.timer); call.reject(gone) }
+      for (const call of pending.values()) {
+        clearTimeout(call.timer)
+        call.reject(gone)
+      }
       pending.clear()
       stopPinging()
     }
     // ECONNRESET at connect: the Host closed its socket (stopped, or restarting) before accepting this connection.
     socket.once('error', (error: NodeJS.ErrnoException) => {
-      reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET' ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`) : error)
+      reject(
+        error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET'
+          ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`)
+          : error,
+      )
     })
-    const closed = () => new NotRunning('the Host closed the connection (it stopped or was restarted): the Host is not running; start it: systemctl --user start system')
+    const closed = () =>
+      new NotRunning('the Host closed the connection (it stopped or was restarted): the Host is not running; start it: systemctl --user start system')
     socket.on('error', (error: NodeJS.ErrnoException) => drop(error.code === 'ECONNRESET' || error.code === 'EPIPE' ? closed() : error))
     socket.on('close', () => drop(closed()))
     let buffer = ''
@@ -441,7 +564,11 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         const line = buffer.slice(0, at)
         buffer = buffer.slice(at + 1)
         let reply: any
-        try { reply = JSON.parse(line) } catch { continue }
+        try {
+          reply = JSON.parse(line)
+        } catch {
+          continue
+        }
         if (reply && typeof reply.method === 'string' && reply.id === undefined) {
           for (const listener of listeners) listener(reply.method, reply.params)
           continue
@@ -463,28 +590,42 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         else call.resolve(reply.result)
       }
     })
-    socket.once('connect', () => resolve({
-      call(method, params, callTimeout = timeout) {
-        if (gone) return Promise.reject(gone)
-        const id = next++
-        return new Promise((res, rej) => {
-          const expire = () => {
-            pending.delete(id)
-            stopPinging()
-            rej(new NotAnswering(`the Host is not answering ${method}: no sign of life for ${callTimeout} ms`))
-          }
-          const call = { resolve: res, reject: rej, timer: setTimeout(expire, callTimeout), rearm: () => { clearTimeout(call.timer); call.timer = setTimeout(expire, callTimeout) } }
-          pending.set(id, call)
-          pinger ??= setInterval(() => {
-            const ping = next++
-            pings.add(ping)
-            if (!socket.destroyed) socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: ping, method: PING_METHOD })}\n`)
-          }, pingMs)
-          socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
-        })
-      },
-      onNotice(listener) { listeners.push(listener) },
-      close() { socket.destroy() },
-    }))
+    socket.once('connect', () =>
+      resolve({
+        call(method, params, callTimeout = timeout) {
+          if (gone) return Promise.reject(gone)
+          const id = next++
+          return new Promise((res, rej) => {
+            const expire = () => {
+              pending.delete(id)
+              stopPinging()
+              rej(new NotAnswering(`the Host is not answering ${method}: no sign of life for ${callTimeout} ms`))
+            }
+            const call = {
+              resolve: res,
+              reject: rej,
+              timer: setTimeout(expire, callTimeout),
+              rearm: () => {
+                clearTimeout(call.timer)
+                call.timer = setTimeout(expire, callTimeout)
+              },
+            }
+            pending.set(id, call)
+            pinger ??= setInterval(() => {
+              const ping = next++
+              pings.add(ping)
+              if (!socket.destroyed) socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: ping, method: PING_METHOD })}\n`)
+            }, pingMs)
+            socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+          })
+        },
+        onNotice(listener) {
+          listeners.push(listener)
+        },
+        close() {
+          socket.destroy()
+        },
+      }),
+    )
   })
 }

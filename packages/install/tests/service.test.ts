@@ -3,7 +3,28 @@ import { test } from 'node:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_NODE, binField, checkoutEntry, cliEntry, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, releaseEntry, releaseWorkflow, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
+import {
+  MIN_NODE,
+  binField,
+  checkoutEntry,
+  cliEntry,
+  UPGRADE_EXIT,
+  hostCommand,
+  installEntry,
+  installRoot,
+  nodeChoice,
+  releaseEntry,
+  releaseWorkflow,
+  scheduleServiceText,
+  scheduleTimerText,
+  scheduleUnits,
+  serviceMode,
+  supervise,
+  syncScheduleUnits,
+  unitOverlays,
+  unitPath,
+  unitText,
+} from '../bin/service.mjs'
 
 test('a Node that is new enough runs the command itself', () => {
   assert.deepEqual(nodeChoice('24.9.0', ['v24.21.0']), { use: 'current' })
@@ -76,8 +97,14 @@ test('the supervisor runs the Host again after exit 75; a Host that fails to com
     const log: string[] = []
     const waited: number[] = []
     let runs = 0
-    return supervise({ run: async () => codes[runs++]!, stopped, log: (line: string) => log.push(line), wait: async (ms: number) => { waited.push(ms) } })
-      .then((code: number) => ({ code, runs, log, waited }))
+    return supervise({
+      run: async () => codes[runs++]!,
+      stopped,
+      log: (line: string) => log.push(line),
+      wait: async (ms: number) => {
+        waited.push(ms)
+      },
+    }).then((code: number) => ({ code, runs, log, waited }))
   }
   assert.deepEqual((await run([75, 75, 0])).code, 0)
   assert.equal((await run([75, 75, 0])).runs, 3)
@@ -120,20 +147,40 @@ test('a release under <install>/releases runs as the install, through its curren
 test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own bin-field entry', () => {
   const exists = (path: string) => path === '/home/tan/.system/current'
   assert.equal(installEntry('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/bin/system')
-  assert.equal(installEntry('/home/tan/workspaces/System', exists, () => undefined), '/home/tan/workspaces/System/packages/cli/lib/bin.js', 'a checkout without a bin field')
+  assert.equal(
+    installEntry('/home/tan/workspaces/System', exists, () => undefined),
+    '/home/tan/workspaces/System/packages/cli/lib/bin.js',
+    'a checkout without a bin field',
+  )
 })
 
 test('with a profile file, the unit runs the Host with it as a patch', () => {
-  const text = unitText({ node: '/n', entry: '/home/tan/.system/current/bin/system', home: '/home/tan/.dsh', path: '/usr/bin', patch: '/home/tan/.system/profile.yml' })
+  const text = unitText({
+    node: '/n',
+    entry: '/home/tan/.system/current/bin/system',
+    home: '/home/tan/.dsh',
+    path: '/usr/bin',
+    patch: '/home/tan/.system/profile.yml',
+  })
   assert.match(text, /^ExecStart=\/n \/home\/tan\/\.system\/current\/bin\/system --patch \/home\/tan\/\.system\/profile\.yml host$/m)
 })
 
-test('a Schedule service runs the install\'s `items carry --schedule`, without ExecStartPre or a start timeout', () => {
-  const text = scheduleServiceText({ name: 'daily', node: '/opt/node/bin/node', entry: '/home/tan/.system/current/bin/system', home: '/home/tan/.dsh', path: '/usr/bin', file: '/home/tan/.system/schedules/daily.yaml' })
+test("a Schedule service runs the install's `items carry --schedule`, without ExecStartPre or a start timeout", () => {
+  const text = scheduleServiceText({
+    name: 'daily',
+    node: '/opt/node/bin/node',
+    entry: '/home/tan/.system/current/bin/system',
+    home: '/home/tan/.dsh',
+    path: '/usr/bin',
+    file: '/home/tan/.system/schedules/daily.yaml',
+  })
   assert.match(text, /^Description=.*daily/m)
   assert.match(text, /^Type=oneshot$/m)
   assert.doesNotMatch(text, /ExecStartPre/)
-  assert.match(text, /^ExecStart=\/opt\/node\/bin\/node \/home\/tan\/\.system\/current\/bin\/system items carry --schedule \/home\/tan\/\.system\/schedules\/daily\.yaml$/m)
+  assert.match(
+    text,
+    /^ExecStart=\/opt\/node\/bin\/node \/home\/tan\/\.system\/current\/bin\/system items carry --schedule \/home\/tan\/\.system\/schedules\/daily\.yaml$/m,
+  )
   assert.match(text, /^Environment=DSH_HOME=\/home\/tan\/\.dsh$/m)
   assert.match(text, /^Environment=PATH=\/usr\/bin$/m)
   assert.doesNotMatch(text, /TimeoutStartSec/)
@@ -161,10 +208,19 @@ test('syncing Schedule units writes new ones, rewrites changed ones, leaves same
     writeFileSync(join(dir, 'system-schedule-gone.timer'), 'x')
     writeFileSync(join(dir, 'system-schedule-kept.timer'), 'x')
     writeFileSync(join(dir, 'system-schedule-same.service'), 'same')
-    const wanted = new Map([['system-schedule-same.service', 'same'], ['system-schedule-new.service', 'n']])
+    const wanted = new Map([
+      ['system-schedule-same.service', 'same'],
+      ['system-schedule-new.service', 'n'],
+    ])
     const changed = syncScheduleUnits(dir, wanted, ['kept'])
     assert.deepEqual(changed, { written: ['system-schedule-new.service'], removed: ['system-schedule-gone.service', 'system-schedule-gone.timer'] })
-    assert.deepEqual(readdirSync(dir).sort(), ['system-custom.timer', 'system-schedule-kept.timer', 'system-schedule-new.service', 'system-schedule-same.service', 'system.service'])
+    assert.deepEqual(readdirSync(dir).sort(), [
+      'system-custom.timer',
+      'system-schedule-kept.timer',
+      'system-schedule-new.service',
+      'system-schedule-same.service',
+      'system.service',
+    ])
     writeFileSync(join(dir, 'system-schedule-new.service'), 'edited')
     assert.deepEqual(syncScheduleUnits(dir, wanted, []).written, ['system-schedule-new.service'])
     assert.equal(readFileSync(join(dir, 'system-schedule-new.service'), 'utf8'), 'n')
@@ -175,8 +231,21 @@ test('syncing Schedule units writes new ones, rewrites changed ones, leaves same
 
 test('sch-5: a Schedule with checkAt has a check service and timer; one without has none', () => {
   const base = { node: '/n', entry: '/e/bin/system', home: '/h', path: '/p' }
-  const units = scheduleUnits({ ...base, schedules: [{ name: 'daily', file: '/s/daily.yaml', at: ['daily'], checkAt: '*-*-* 00:30' }, { name: 'plain', file: '/s/plain.yaml', at: ['daily'] }] })
-  assert.deepEqual([...units.keys()].sort(), ['system-schedule-daily-check.service', 'system-schedule-daily-check.timer', 'system-schedule-daily.service', 'system-schedule-daily.timer', 'system-schedule-plain.service', 'system-schedule-plain.timer'])
+  const units = scheduleUnits({
+    ...base,
+    schedules: [
+      { name: 'daily', file: '/s/daily.yaml', at: ['daily'], checkAt: '*-*-* 00:30' },
+      { name: 'plain', file: '/s/plain.yaml', at: ['daily'] },
+    ],
+  })
+  assert.deepEqual([...units.keys()].sort(), [
+    'system-schedule-daily-check.service',
+    'system-schedule-daily-check.timer',
+    'system-schedule-daily.service',
+    'system-schedule-daily.timer',
+    'system-schedule-plain.service',
+    'system-schedule-plain.timer',
+  ])
   const service = units.get('system-schedule-daily-check.service')!
   assert.match(service, /^ExecStart=\/n \/e\/bin\/system items carry --schedule \/s\/daily\.yaml --check$/m)
   assert.doesNotMatch(service, /ExecStartPre/)
@@ -202,7 +271,7 @@ test('a release Workflow is packages/workflows/<name> (lay-3)', () => {
 const MANIFEST = JSON.stringify({ name: '@system/cli', bin: { system: './lib/bin.js' } })
 const manifests = (root: string) => (path: string) => (path === `${root}/packages/cli/package.json` ? MANIFEST : undefined)
 
-test('binField resolves npm\'s bin field (a string or { system }) against the package directory, and has none for anything else', () => {
+test("binField resolves npm's bin field (a string or { system }) against the package directory, and has none for anything else", () => {
   assert.equal(binField(MANIFEST, '/p/cli'), '/p/cli/lib/bin.js')
   assert.equal(binField('{"bin":"./x.js"}', '/p/cli'), '/p/cli/x.js')
   assert.equal(binField('{"name":"x"}', '/p/cli'), undefined)
@@ -211,22 +280,37 @@ test('binField resolves npm\'s bin field (a string or { system }) against the pa
 })
 
 test('the entry of a release is its bin field when the file is there', () => {
-  const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  const has =
+    (...paths: string[]) =>
+    (path: string) =>
+      paths.includes(path)
   assert.equal(releaseEntry('/r', has('/r/packages/cli/lib/bin.js'), manifests('/r')), '/r/packages/cli/lib/bin.js')
   assert.equal(cliEntry('/r', has('/r/packages/cli/lib/bin.js'), manifests('/r')), '/r/packages/cli/lib/bin.js')
 })
 
 test('a release without a bin field, or whose entry is not built, is refused with a message that names it (ADR-0024 release B)', () => {
-  const has = (...paths: string[]) => (path: string) => paths.includes(path)
-  assert.throws(() => releaseEntry('/i/releases/old', has('/i/releases/old/packages/app/bin/system', '/i/releases/old/bin/system'), () => undefined), /release \/i\/releases\/old declares no `bin`/)
+  const has =
+    (...paths: string[]) =>
+    (path: string) =>
+      paths.includes(path)
+  assert.throws(
+    () => releaseEntry('/i/releases/old', has('/i/releases/old/packages/app/bin/system', '/i/releases/old/bin/system'), () => undefined),
+    /release \/i\/releases\/old declares no `bin`/,
+  )
   assert.throws(() => releaseEntry('/i/releases/old', has('/i/releases/old/packages/app/bin/system'), manifests('/i/releases/old')), /\/i\/releases\/old/)
-  assert.equal(cliEntry('/r', has('/r/packages/app/bin/system'), () => undefined), undefined)
+  assert.equal(
+    cliEntry('/r', has('/r/packages/app/bin/system'), () => undefined),
+    undefined,
+  )
 })
 
 test('a checkout runs its own bin-field entry; a release of an install runs the launcher', () => {
   const exists = (path: string) => path === '/i/current'
   assert.equal(installEntry('/w/System', exists, manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
   assert.equal(checkoutEntry('/w/System', manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
-  assert.equal(checkoutEntry('/w/System', () => undefined), '/w/System/packages/cli/lib/bin.js')
+  assert.equal(
+    checkoutEntry('/w/System', () => undefined),
+    '/w/System/packages/cli/lib/bin.js',
+  )
   assert.equal(installEntry('/i/releases/abc', exists, manifests('/i/releases/abc')), '/i/bin/system')
 })

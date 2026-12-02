@@ -38,8 +38,32 @@ export { type RangeReport } from './measures.ts'
 export { type OutsideRun } from './outside.ts'
 export { type Failure } from './summary.ts'
 export { GIT_TREE_KIND, type GitTreeContent, TASK_KIND, type Task, VERDICT_KIND, type Verdict, gitTreeSchema, taskSchema, verdictSchema } from './kinds.ts'
-export { type AttemptSummary, type Caller, type ExecutorRecord, type FinalResult, type PortCause, TERMINAL, type UsageObserved, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
-export { Capabilities, type EffectIntent, type EffectOutcome, type Progress, type Reconciled, type Tier, type VerifierPort, type VerifyRequest, type VerifyResult, type WorkerPort, type WorkerRequest, type WorkerResult } from './registry.ts'
+export {
+  type AttemptSummary,
+  type Caller,
+  type ExecutorRecord,
+  type FinalResult,
+  type PortCause,
+  TERMINAL,
+  type UsageObserved,
+  type WorkEvent,
+  type WorkRecord,
+  type WorkState,
+} from './record.ts'
+export {
+  Capabilities,
+  type EffectIntent,
+  type EffectOutcome,
+  type Progress,
+  type Reconciled,
+  type Tier,
+  type VerifierPort,
+  type VerifyRequest,
+  type VerifyResult,
+  type WorkerPort,
+  type WorkerRequest,
+  type WorkerResult,
+} from './registry.ts'
 export { usageRecord } from './usage.ts'
 export { type VerificationStore, putVerdict } from './verification.ts'
 export { type ResolvedSpec, directTask, parseWorkflow, resolve } from './workflow.ts'
@@ -85,7 +109,12 @@ export class WorkService {
   /** The operator's records (Intents, Escaped defects, confirmations, release approvals). */
   readonly operatorRecords: OperatorRecords
 
-  constructor(capabilities: Capabilities, artifacts: Artifacts, storage: HostStorage, config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE } }) {
+  constructor(
+    capabilities: Capabilities,
+    artifacts: Artifacts,
+    storage: HostStorage,
+    config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE } },
+  ) {
     this.capabilities = capabilities
     this.artifacts = artifacts
     this.storage = storage
@@ -95,7 +124,15 @@ export class WorkService {
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */
   startHost(home: string, options: { releaseHolds?: GateOptions['releaseHolds']; cpuPressure?: PressureReader } = {}): Promise<Host> {
-    return Host.start({ home, capabilities: this.capabilities, ...this.storage, stallMinutes: this.config.stallMinutes, maxCpuPressure: this.config.admission.maxCpuPressure, ...(options.cpuPressure ? { cpuPressure: options.cpuPressure } : {}), ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}) })
+    return Host.start({
+      home,
+      capabilities: this.capabilities,
+      ...this.storage,
+      stallMinutes: this.config.stallMinutes,
+      maxCpuPressure: this.config.admission.maxCpuPressure,
+      ...(options.cpuPressure ? { cpuPressure: options.cpuPressure } : {}),
+      ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}),
+    })
   }
 
   /** The Work table's keys and records, read-only, for the operator's store walk (`system doctor --store`). */
@@ -126,7 +163,15 @@ export class WorkService {
    * Store a `task@1` input; with a repository, first snapshot `ref` there as a
    * `git-tree@1` Artifact the task starts from.
    */
-  async newTask(instructions: string, repository: string | undefined, ref: string | undefined, caller: Caller, context: string[] = [], item?: string, against?: string): Promise<{ task: string; base?: string; note?: string }> {
+  async newTask(
+    instructions: string,
+    repository: string | undefined,
+    ref: string | undefined,
+    caller: Caller,
+    context: string[] = [],
+    item?: string,
+    against?: string,
+  ): Promise<{ task: string; base?: string; note?: string }> {
     const producer = { type: 'operator' as const, ref: caller.operatorId }
     let base: string | undefined
     let intent: string | undefined
@@ -143,7 +188,8 @@ export class WorkService {
       if (line.branch !== undefined) {
         const { batchPrefix, remote } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
-        if (!batchPattern(batchPrefix).test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
+        if (!batchPattern(batchPrefix).test(line.branch))
+          throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
         branch = line.branch
         note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
@@ -151,7 +197,8 @@ export class WorkService {
       if (line.intent) {
         // The Item's Intent travels with its Task as context, so every Worker reads what was wanted.
         const found = this.artifacts.idsByPrefix(recordKind('intent').kind, line.intent)
-        if (found.length !== 1) throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
+        if (found.length !== 1)
+          throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
         intent = found[0]
       }
     }
@@ -161,15 +208,23 @@ export class WorkService {
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit
-      base = (await this.artifacts.put({
-        ...GIT_TREE_KIND, content: tree, subject: { type: 'git-commit', ref: tree.commit },
-        classification: 'local-private', producer,
-      })).id
+      base = (
+        await this.artifacts.put({
+          ...GIT_TREE_KIND,
+          content: tree,
+          subject: { type: 'git-commit', ref: tree.commit },
+          classification: 'local-private',
+          producer,
+        })
+      ).id
     }
     if (intent && !context.includes(intent)) context = [...context, intent]
     const task = await this.artifacts.put({
-      ...TASK_KIND, content: { instructions, ...(base ? { base } : {}), ...(context.length ? { context } : {}), ...(item ? { item } : {}), ...(branch ? { branch } : {}) }, inputs: [...(base ? [base] : []), ...context],
-      classification: 'local-private', producer,
+      ...TASK_KIND,
+      content: { instructions, ...(base ? { base } : {}), ...(context.length ? { context } : {}), ...(item ? { item } : {}), ...(branch ? { branch } : {}) },
+      inputs: [...(base ? [base] : []), ...context],
+      classification: 'local-private',
+      producer,
     })
     return { task: task.id, base, ...(note ? { note } : {}) }
   }
@@ -185,8 +240,11 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
   return {
     async putSpec(spec, caller) {
       const envelope = await artifacts.put({
-        kind: SPEC_KIND, schemaVersion: SPEC_SCHEMA_VERSION, content: spec,
-        classification: 'operator-shared', producer: { type: 'operator', ref: caller.operatorId },
+        kind: SPEC_KIND,
+        schemaVersion: SPEC_SCHEMA_VERSION,
+        content: spec,
+        classification: 'operator-shared',
+        producer: { type: 'operator', ref: caller.operatorId },
       })
       return envelope.id
     },
@@ -216,12 +274,24 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
     async withNote(id, note, caller) {
       const task = artifacts.requireContent<Task>(id, TASK_KIND.kind)
       const producer = { type: 'operator' as const, ref: caller.operatorId }
-      const text = await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(note), mediaType: 'text/markdown', classification: 'local-private', producer })
+      const text = await artifacts.putBytes({
+        kind: 'file',
+        schemaVersion: 1,
+        data: Buffer.from(note),
+        mediaType: 'text/markdown',
+        classification: 'local-private',
+        producer,
+      })
       const context = [...(task.context ?? []), text.id]
-      return (await artifacts.put({
-        ...TASK_KIND, content: { ...task, context }, inputs: [...(task.base ? [task.base] : []), ...context],
-        classification: 'local-private', producer,
-      })).id
+      return (
+        await artifacts.put({
+          ...TASK_KIND,
+          content: { ...task, context },
+          inputs: [...(task.base ? [task.base] : []), ...context],
+          classification: 'local-private',
+          producer,
+        })
+      ).id
     },
     putVerdict: (verdict) => putVerdict(artifacts, verdict),
   }
@@ -230,7 +300,12 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const domains = ctx.get('storageDomain') as DomainFacility
   const domain = await domains.open(workDomain)
-  ctx.effect(() => () => { void domain.close() }, 'system_work domain')
+  ctx.effect(
+    () => () => {
+      void domain.close()
+    },
+    'system_work domain',
+  )
   const artifacts = ctx.get('artifacts') as Artifacts
   const dispose = [
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema }),
@@ -243,7 +318,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const table = domain.table('work') as unknown as WorkTable
   const claims = domain.table('claims') as unknown as ClaimTable
   const specs = specStore(artifacts, dispose)
-  ctx.effect(() => () => { for (const d of dispose) d() }, 'work kinds')
+  ctx.effect(
+    () => () => {
+      for (const d of dispose) d()
+    },
+    'work kinds',
+  )
   ctx.provide('capabilities', capabilities)
   ctx.provide('work', new WorkService(capabilities, artifacts, { table, claims, specs }, config))
 }

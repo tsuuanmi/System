@@ -96,13 +96,18 @@ describe('ui-map@1.7 kinds for the Procedures', () => {
   })
 
   it('has the countAtLeast condition for a done marker per turn', () => {
-    const map = loadUiMap(full().replace('answer.finished: { visible: status.done }', 'answer.finished: { countAtLeast: { of: status.done, as: turn.assistant } }'))
+    const map = loadUiMap(
+      full().replace('answer.finished: { visible: status.done }', 'answer.finished: { countAtLeast: { of: status.done, as: turn.assistant } }'),
+    )
     assert.deepEqual(map.states['answer.finished'], { countAtLeast: { of: 'status.done', as: 'turn.assistant' } })
-    assert.throws(() => loadUiMap(full().replace('answer.finished: { visible: status.done }', 'answer.finished: { countAtLeast: { of: status.done, as: turn.nope } }')), /unknown element turn\.nope/)
+    assert.throws(
+      () => loadUiMap(full().replace('answer.finished: { visible: status.done }', 'answer.finished: { countAtLeast: { of: status.done, as: turn.nope } }')),
+      /unknown element turn\.nope/,
+    )
   })
 
   it('binds the attachment chip: its element, the one while it is added, and where its label is read', () => {
-    const attach = "attach:\n  chip: status.done\n  adding: answer.error\n  label: text\n"
+    const attach = 'attach:\n  chip: status.done\n  adding: answer.error\n  label: text\n'
     const map = loadUiMap(full(attach))
     assert.deepEqual(map.attach, { chip: 'status.done', adding: 'answer.error', label: 'text' })
     assert.equal(loadUiMap(full()).attach, undefined)
@@ -113,9 +118,23 @@ describe('ui-map@1.7 kinds for the Procedures', () => {
   })
 
   it('has the attr condition with a pattern, for a label that names a mode', () => {
-    const map = loadUiMap(full().replace('mode.work-selected: {', "mode.work-composer: { attr: { of: composer.input, name: aria-label, matches: '\\bWork\\b' } }\n  mode.work-selected: {"))
+    const map = loadUiMap(
+      full().replace(
+        'mode.work-selected: {',
+        "mode.work-composer: { attr: { of: composer.input, name: aria-label, matches: '\\bWork\\b' } }\n  mode.work-selected: {",
+      ),
+    )
     assert.deepEqual(map.states['mode.work-composer'], { attr: { of: 'composer.input', name: 'aria-label', matches: '\\bWork\\b' } })
-    assert.throws(() => loadUiMap(full().replace('mode.work-selected: {', "mode.work-composer: { attr: { of: composer.input, name: aria-label, matches: '(' } }\n  mode.work-selected: {")), /matches/)
+    assert.throws(
+      () =>
+        loadUiMap(
+          full().replace(
+            'mode.work-selected: {',
+            "mode.work-composer: { attr: { of: composer.input, name: aria-label, matches: '(' } }\n  mode.work-selected: {",
+          ),
+        ),
+      /matches/,
+    )
   })
 
   it('the shipped maps and the hostile Site bind every Procedure', () => {
@@ -135,7 +154,11 @@ describe('the shipped ChatGPT map', () => {
 describe('a shipped map is read once (WW6f)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ui-map-'))
   after(() => rmSync(dir, { recursive: true, force: true }))
-  const copy = (name: string) => { const file = join(dir, name); writeFileSync(file, read('chatgpt.ui.yaml')); return pathToFileURL(file) }
+  const copy = (name: string) => {
+    const file = join(dir, name)
+    writeFileSync(file, read('chatgpt.ui.yaml'))
+    return pathToFileURL(file)
+  }
 
   it('a map file changed on disk after it was loaded does not change what a driver gets', () => {
     const url = copy('changed.ui.yaml')
@@ -152,7 +175,10 @@ describe('a shipped map is read once (WW6f)', () => {
     assert.match(problem, /^ui-map@1\.0: data must NOT have additional properties/)
     assert.doesNotMatch(problem, /\n/)
     assert.ok(problem.length < 300, problem)
-    assert.throws(() => shippedMapOf(url), (e: Error) => e.message === problem)
+    assert.throws(
+      () => shippedMapOf(url),
+      (e: Error) => e.message === problem,
+    )
   })
 
   it('the package loads its own map when it loads, and reports it valid', () => {

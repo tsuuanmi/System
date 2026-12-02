@@ -5,13 +5,23 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { Capabilities, VERDICT_KIND, verdictSchema, type EffectIntent, type VerifierPort, type VerifyRequest, type VerifyResult } from '@system/work'
 import { mergeCheck } from '../src/index.ts'
 
 async function world(version = '1', accepts = ['file']) {
   const { artifacts } = memoryArtifacts({ ...VERDICT_KIND, content: verdictSchema })
-  const put = async (text: string) => (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(text), mediaType: 'text/plain', classification: 'local-private', producer: { type: 'system', ref: 't' } })).id
+  const put = async (text: string) =>
+    (
+      await artifacts.putBytes({
+        kind: 'file',
+        schemaVersion: 1,
+        data: Buffer.from(text),
+        mediaType: 'text/plain',
+        classification: 'local-private',
+        producer: { type: 'system', ref: 't' },
+      })
+    ).id
   const subject = await put('merge commit')
   const criteria = await put('criteria')
   const evidence = await put('log')
@@ -19,7 +29,10 @@ async function world(version = '1', accepts = ['file']) {
   const asked: VerifyRequest[] = []
   let answer: (request: VerifyRequest) => Partial<VerifyResult> = () => ({})
   const verifier: VerifierPort = {
-    ref: 'unit-runner', version, capabilities: ['unit'], accepts,
+    ref: 'unit-runner',
+    version,
+    capabilities: ['unit'],
+    accepts,
     criteria: async () => criteria,
     async verify(request) {
       asked.push(request)
@@ -28,13 +41,30 @@ async function world(version = '1', accepts = ['file']) {
   }
   capabilities.registerVerifier(verifier)
   const intent: EffectIntent = {
-    operationId: 'op:1', workId: 'work:1', stepId: 'publish', capability: 'git.publish', subject: 'sha256:' + '0'.repeat(64), params: { merge: true },
+    operationId: 'op:1',
+    workId: 'work:1',
+    stepId: 'publish',
+    capability: 'git.publish',
+    subject: 'sha256:' + '0'.repeat(64),
+    params: { merge: true },
     required: [{ capability: 'unit', criteria, verifier: { ref: 'unit-runner', version: '1' } }],
   }
-  return { artifacts, check: mergeCheck(capabilities, artifacts), subject, criteria, evidence, intent, asked, answer: (f: typeof answer) => { answer = f }, capabilities }
+  return {
+    artifacts,
+    check: mergeCheck(capabilities, artifacts),
+    subject,
+    criteria,
+    evidence,
+    intent,
+    asked,
+    answer: (f: typeof answer) => {
+      answer = f
+    },
+    capabilities,
+  }
 }
 
-test('a failing verdict\'s fields are carried by the merge check, so the publish failure is classed by them', async () => {
+test("a failing verdict's fields are carried by the merge check, so the publish failure is classed by them", async () => {
   const w = await world()
   w.answer(() => ({ verdict: 'fail', reason: 'worded as it likes', failure: { kind: 'check', check: 'unit', test: 'a.test.ts "x"' } }))
   const refused = await w.check(w.subject, w.intent)
@@ -96,19 +126,29 @@ test('a correct pass passes with the criteria pinned at admission, and its verdi
   assert.equal(done.verdicts?.length, 1)
   const read = w.artifacts.get(done.verdicts![0]!)
   assert.ok(read.state === 'stored')
-  assert.deepEqual(read.envelope.content, { subject: w.subject, criteria: w.criteria, capability: 'unit', verifier: { ref: 'unit-runner', version: '1' }, verdict: 'pass', reason: 'ok', evidence: [w.evidence] })
+  assert.deepEqual(read.envelope.content, {
+    subject: w.subject,
+    criteria: w.criteria,
+    capability: 'unit',
+    verifier: { ref: 'unit-runner', version: '1' },
+    verdict: 'pass',
+    reason: 'ok',
+    evidence: [w.evidence],
+  })
 })
 
 test('a verifier that throws gives an error verdict on the merge, never a pass, and stores no verdict', async () => {
   const w = await world()
-  w.answer(() => { throw new Error('boom') })
+  w.answer(() => {
+    throw new Error('boom')
+  })
   const done = await w.check(w.subject, w.intent)
   assert.equal(done.verdict, 'error')
   assert.match(done.reason, /the verifier threw: boom/)
   assert.deepEqual(done.verdicts, [])
 })
 
-test('a pinned verifier that does not judge the subject\'s kind gives an error and is not asked', async () => {
+test("a pinned verifier that does not judge the subject's kind gives an error and is not asked", async () => {
   const w = await world('1', ['workflow-spec'])
   const done = await w.check(w.subject, w.intent)
   assert.equal(done.verdict, 'error')

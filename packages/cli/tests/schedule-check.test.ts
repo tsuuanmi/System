@@ -10,34 +10,69 @@ import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
 import type { FailureFields } from '@system/work/contract'
-import { failedWork, heldWork } from '../../test/support/records.ts'
+import { failedWork, heldWork } from '../../testing/support/records.ts'
 
 async function system(args: string[], host: HostClient) {
   let out = ''
   let err = ''
   let run: Run | undefined
-  const io = { out: (t: string) => { out += t }, err: (t: string) => { err += t }, confirmHuman: async () => 'tan' } as any
-  const program = buildProgram(host, io, (r) => { run = r }, '/nonexistent-home', [itemsCommand])
+  const io = {
+    out: (t: string) => {
+      out += t
+    },
+    err: (t: string) => {
+      err += t
+    },
+    confirmHuman: async () => 'tan',
+  } as any
+  const program = buildProgram(
+    host,
+    io,
+    (r) => {
+      run = r
+    },
+    '/nonexistent-home',
+    [itemsCommand],
+  )
   program.exitOverride()
   await program.parseAsync(['node', 'system', ...args])
   return { code: await run!(), out, err }
 }
 
 /** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
-const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? { kind: 'quota' } : reason.includes('restart') ? { kind: 'restart' } : reason.includes('v10') ? { kind: 'toolchain' } : reason.includes('model selection') ? { kind: 'adapter' } : { kind: 'check', check: 'unit' } })
+const fieldsFor = (reason: string) => ({
+  failure: reason.includes('credits')
+    ? { kind: 'quota' }
+    : reason.includes('restart')
+      ? { kind: 'restart' }
+      : reason.includes('v10')
+        ? { kind: 'toolchain' }
+        : reason.includes('model selection')
+          ? { kind: 'adapter' }
+          : { kind: 'check', check: 'unit' },
+})
 const NOW = Date.parse('2026-11-28T00:00:00.000Z')
 const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString()
 const account = (ref: string, extra: Record<string, unknown> = {}) => ({ ref, runtime: 'claude', available: true, reason: 'ready', ...extra })
 
 /** A Host that answers `workers.list` with `view`, and fails the test on anything that would start something. */
 function hostOf(view: (p: any) => unknown, calls: string[] = []) {
-  return fakeHost({ 'workers.list': (p: any) => { calls.push('workers.list'); return view(p) }, status: () => [], 'work.list': () => [] })
+  return fakeHost({
+    'workers.list': (p: any) => {
+      calls.push('workers.list')
+      return view(p)
+    },
+    status: () => [],
+    'work.list': () => [],
+  })
 }
-const view = (over: { ready?: unknown[]; room?: Record<string, unknown>; accounts?: unknown[] } = {}) => () => ({
-  registered: ['claude/a'],
-  accounts: over.accounts ?? [account('claude/a')],
-  room: { accounts: 1, free: 1, unknown: [], ready: over.ready ?? [{ repository: '/w/A', count: 2 }], ...over.room },
-})
+const view =
+  (over: { ready?: unknown[]; room?: Record<string, unknown>; accounts?: unknown[] } = {}) =>
+  () => ({
+    registered: ['claude/a'],
+    accounts: over.accounts ?? [account('claude/a')],
+    room: { accounts: 1, free: 1, unknown: [], ready: over.ready ?? [{ repository: '/w/A', count: 2 }], ...over.room },
+  })
 
 async function check(host: HostClient, schedule = 'kind: items\nrepositories: [/w/A]\nat: daily\n') {
   const dir = mkdtempSync(join(tmpdir(), 'system-check-test-'))
@@ -49,7 +84,11 @@ async function check(host: HostClient, schedule = 'kind: items\nrepositories: [/
     writeFileSync(file, schedule)
     const result = await system(['items', 'carry', '--schedule', file, '--check'], host)
     let notified = ''
-    try { notified = (await import('node:fs')).readFileSync(marker, 'utf8') } catch { /* none sent */ }
+    try {
+      notified = (await import('node:fs')).readFileSync(marker, 'utf8')
+    } catch {
+      /* none sent */
+    }
     return { ...result, notified }
   } finally {
     if (saved === undefined) delete process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
@@ -71,7 +110,13 @@ test('sch-5: no Ready Item is not a problem', async () => {
 })
 
 test('sch-5: a Host that does not answer exits 1 and notifies', async () => {
-  const r = await check(fakeHost({ 'workers.list': async () => { throw new NotRunning('/h') } }))
+  const r = await check(
+    fakeHost({
+      'workers.list': async () => {
+        throw new NotRunning('/h')
+      },
+    }),
+  )
   assert.equal(r.code, 1)
   assert.match(r.err, /Host/i)
   assert.match(r.notified, /A: check failed: .*Host/i)
@@ -98,14 +143,25 @@ test('sch-5: a signed-out Account exits 1 when Items are Ready, and names it', a
   assert.match(r.notified, /claude\/b is not available: signed out/)
 })
 
-test('pass-5: a signed-out Account that cannot do the Ready Items\' Worker steps does not fail the check', async () => {
+test("pass-5: a signed-out Account that cannot do the Ready Items' Worker steps does not fail the check", async () => {
   const develop = ['repo.write', 'develop.implement', 'tier.standard']
-  const accounts = [account('claude/a', { capabilities: develop }), account('web/w', { runtime: 'web', available: false, reason: 'signed out', capabilities: ['research.web'] })]
+  const accounts = [
+    account('claude/a', { capabilities: develop }),
+    account('web/w', { runtime: 'web', available: false, reason: 'signed out', capabilities: ['research.web'] }),
+  ]
   const status = () => ['[ ] i-1 An Item - todo: nobody']
   const workList = () => []
   const ok = await check(fakeHost({ 'workers.list': view({ accounts }), status, 'work.list': workList }))
   assert.deepEqual({ code: ok.code, err: ok.err, notified: ok.notified }, { code: 0, err: '', notified: '' })
-  const bad = await check(fakeHost({ 'workers.list': view({ accounts: [account('claude/b', { available: false, reason: 'signed out', capabilities: develop }), account('claude/a', { capabilities: develop })] }), status, 'work.list': workList }))
+  const bad = await check(
+    fakeHost({
+      'workers.list': view({
+        accounts: [account('claude/b', { available: false, reason: 'signed out', capabilities: develop }), account('claude/a', { capabilities: develop })],
+      }),
+      status,
+      'work.list': workList,
+    }),
+  )
   assert.equal(bad.code, 1)
   assert.match(bad.err, /claude\/b is not available: signed out/)
 })
@@ -123,19 +179,26 @@ test('sch-5: --check without --schedule is refused', async () => {
 })
 
 test('pass-3: --check names a Ready Item with two recent failed Works of the change, and not one with old or Outside failures', async () => {
-  const failed = (id: string, item: string, at: string, reason: string) => failedWork(id, { at, item: { id: item, repository: '/w/A' }, reason, failure: fieldsFor(reason).failure as FailureFields }) as any
+  const failed = (id: string, item: string, at: string, reason: string) =>
+    failedWork(id, { at, item: { id: item, repository: '/w/A' }, reason, failure: fieldsFor(reason).failure as FailureFields }) as any
   const recent = new Date(Date.now() - 3_600_000).toISOString()
   const old = new Date(Date.now() - 9 * 86_400_000).toISOString()
   const works = [
-    ['work:r1', 'x-1', recent, 'checks failed'], ['work:r2', 'x-1', recent, 'checks failed'],
-    ['work:o1', 'x-2', old, 'checks failed'], ['work:o2', 'x-2', old, 'checks failed'],
-    ['work:s1', 'x-3', recent, 'host restart'], ['work:s2', 'x-3', recent, 'host restart'],
+    ['work:r1', 'x-1', recent, 'checks failed'],
+    ['work:r2', 'x-1', recent, 'checks failed'],
+    ['work:o1', 'x-2', old, 'checks failed'],
+    ['work:o2', 'x-2', old, 'checks failed'],
+    ['work:s1', 'x-3', recent, 'host restart'],
+    ['work:s2', 'x-3', recent, 'host restart'],
   ] as const
   const host = fakeHost({
     'workers.list': view(),
     status: () => ['[ ] x-1 One - todo: nobody', '[ ] x-2 Two - todo: nobody', '[ ] x-3 Three - todo: nobody'],
     'work.list': () => works.map(([id, item]) => ({ id, status: 'failed', specId: 'sha256:s', item })),
-    'work.show': ({ workId }) => { const w = works.find(([id]) => id === workId)!; return failed(w[0], w[1], w[2], w[3]) },
+    'work.show': ({ workId }) => {
+      const w = works.find(([id]) => id === workId)!
+      return failed(w[0], w[1], w[2], w[3])
+    },
   })
   const r = await check(host)
   assert.equal(r.code, 1)

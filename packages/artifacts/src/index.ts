@@ -51,7 +51,12 @@ export const Config: Schema<Config> = Schema.object({})
 export async function apply(ctx: Context, _config: Config): Promise<void> {
   const domains = ctx.get('storageDomain') as DomainFacility
   const domain = await domains.open(artifactsDomain)
-  ctx.effect(() => () => { void domain.close() }, 'system_artifacts domain')
+  ctx.effect(
+    () => () => {
+      void domain.close()
+    },
+    'system_artifacts domain',
+  )
   const records = domain.table('artifacts') as unknown as RecordTable
   ctx.provide('artifacts', new Artifacts(records, blobStore(ctx.get('attachments') as AttachmentStore)))
 }

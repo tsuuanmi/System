@@ -20,10 +20,18 @@ test('loading the thin client imports no @deepseek-ai module', () => {
   try {
     const seen = join(dir, 'seen')
     const client = new URL('../src/client.ts', import.meta.url).href
-    const ran = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(register)}`, '--input-type=module', '-e', `await import(${JSON.stringify(client)})`], { encoding: 'utf8', env: { ...process.env, SEEN_FILE: seen } })
+    const ran = spawnSync(
+      process.execPath,
+      ['--import', `data:text/javascript,${encodeURIComponent(register)}`, '--input-type=module', '-e', `await import(${JSON.stringify(client)})`],
+      { encoding: 'utf8', env: { ...process.env, SEEN_FILE: seen } },
+    )
     assert.equal(ran.status, 0, ran.stderr)
     let found = ''
-    try { found = readFileSync(seen, 'utf8') } catch { /* none seen */ }
+    try {
+      found = readFileSync(seen, 'utf8')
+    } catch {
+      /* none seen */
+    }
     assert.equal(found, '', `the client loads: ${found}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })

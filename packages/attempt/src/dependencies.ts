@@ -25,7 +25,11 @@ export interface Dependencies {
 /** No time limit: an install ends by itself (success, or a network error), and its length depends on the machine. The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
 const pnpmInstall = async (dir: string) => {
   const bin = dirname(process.execPath)
-  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], { cwd: dir, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` } })
+  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], {
+    cwd: dir,
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` },
+  })
 }
 
 /** Every `node_modules` directory of a tree, as paths relative to it (not entering one). */
@@ -54,14 +58,19 @@ async function fillCache(work: string, deps: Dependencies): Promise<string | und
     // The export: the base's tracked files, no `.git`, so nothing the cache holds is a worktree.
     const stdout = await git(work, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 })
     for (const file of stdout.split('\0').filter(Boolean)) {
-      const from = join(work, file), st = lstatSync(from)
+      const from = join(work, file),
+        st = lstatSync(from)
       mkdirSync(join(tmp, 'tree', file, '..'), { recursive: true })
       if (st.isSymbolicLink()) symlinkSync(readlinkSync(from), join(tmp, 'tree', file))
       else if (st.isFile()) copyFileSync(from, join(tmp, 'tree', file))
     }
     await (deps.install ?? pnpmInstall)(join(tmp, 'tree'))
     mkdirSync(join(tmp, 'done'))
-    try { renameSync(tmp, entry) } catch { rmSync(tmp, { recursive: true, force: true }) } // another attempt filled it first
+    try {
+      renameSync(tmp, entry)
+    } catch {
+      rmSync(tmp, { recursive: true, force: true })
+    } // another attempt filled it first
   } catch (error) {
     rmSync(tmp, { recursive: true, force: true })
     throw error
@@ -74,15 +83,18 @@ export async function linkDependencies(work: string, deps: Dependencies): Promis
   const tree = await fillCache(work, deps)
   if (!tree) return undefined
   for (const rel of nodeModulesDirs(tree)) {
-    const from = join(tree, rel), to = join(work, rel)
+    const from = join(tree, rel),
+      to = join(work, rel)
     mkdirSync(to, { recursive: true })
     const entries = (dir: string) => readdirSync(dir, { withFileTypes: true })
     const place = (src: string, dst: string, depth: number): void => {
       for (const e of entries(src)) {
-        const s = join(src, e.name), d = join(dst, e.name)
+        const s = join(src, e.name),
+          d = join(dst, e.name)
         if (lstatSync(d, { throwIfNoEntry: false })) continue
         if (e.isSymbolicLink()) {
-          const target = readlinkSync(s), abs = resolve(src, target)
+          const target = readlinkSync(s),
+            abs = resolve(src, target)
           // A link into the source is a workspace link: keep it as it is (relative), so it resolves to the worktree's own source.
           symlinkSync(isWorkspace(abs, tree) ? target : abs, d)
         } else if (e.isDirectory() && (e.name.startsWith('@') || e.name === '.bin') && depth === 0) {
@@ -98,4 +110,7 @@ export async function linkDependencies(work: string, deps: Dependencies): Promis
 }
 
 /** Whether `abs` is in the cache's source: under the tree but not inside any `node_modules`. */
-const isWorkspace = (abs: string, tree: string) => { const r = relative(tree, abs); return !r.startsWith('..') && !r.split(sep).includes('node_modules') }
+const isWorkspace = (abs: string, tree: string) => {
+  const r = relative(tree, abs)
+  return !r.startsWith('..') && !r.split(sep).includes('node_modules')
+}

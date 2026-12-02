@@ -57,7 +57,10 @@ test('preflight offers the new names only', () => {
 
 test('a step needing code-write is refused at admission: no enabled Worker provides it', () => {
   const capabilities = registry(web, claude)
-  assert.throws(() => directTask(['code-write', 'tier.standard'], false, capabilities.available()), /needs Worker capability code-write, which no enabled Worker provides/)
+  assert.throws(
+    () => directTask(['code-write', 'tier.standard'], false, capabilities.available()),
+    /needs Worker capability code-write, which no enabled Worker provides/,
+  )
   assert.doesNotThrow(() => directTask(['repo.write', 'tier.standard'], false, capabilities.available()))
   assert.equal(capabilities.rankable(['code-write']).length, 0)
 })

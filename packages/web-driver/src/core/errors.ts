@@ -3,9 +3,23 @@
 type Disposition = 'IMMEDIATE' | 'BACKOFF' | 'RECREATE_SESSION' | 'USER_ACTION' | 'CODE_FIX' | 'CONFIG_FIX' | 'NONE'
 
 export type ProviderErrorKind =
-  | 'network' | 'timeout' | 'provider_stalled' | 'session_broken' | 'conversation_lost' | 'input_dropped'
-  | 'reauth_required' | 'challenge' | 'quota_exhausted' | 'reconciliation_failed'
-  | 'ui_drift' | 'config_error' | 'aborted' | 'invalid_input' | 'internal' | 'overloaded' | 'egress_denied'
+  | 'network'
+  | 'timeout'
+  | 'provider_stalled'
+  | 'session_broken'
+  | 'conversation_lost'
+  | 'input_dropped'
+  | 'reauth_required'
+  | 'challenge'
+  | 'quota_exhausted'
+  | 'reconciliation_failed'
+  | 'ui_drift'
+  | 'config_error'
+  | 'aborted'
+  | 'invalid_input'
+  | 'internal'
+  | 'overloaded'
+  | 'egress_denied'
   | 'worker_changed'
 
 const DISPOSITIONS: Record<ProviderErrorKind, Disposition> = {

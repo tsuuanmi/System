@@ -23,14 +23,30 @@ export function completePendingInstallCheck(root: string, log: (line: string) =>
   if (basename(root) !== 'current') return false
   const install = dirname(root)
   let release: string
-  try { release = realpathSync(root) } catch { return false }
+  try {
+    release = realpathSync(root)
+  } catch {
+    return false
+  }
   if (!pendingFor(install, basename(release), log)) return false
   log(`a pending install check of this release: running \`system update --finish-pending\``)
   let entry: string
-  try { entry = releaseEntry(release, existsSync) } catch (error) { log(`could not run it: ${(error as Error).message}`); return false }
-  const child = start(process.execPath, [entry, 'update', '--finish-pending'], { env: { ...process.env, SYSTEM_INSTALL: install }, stdio: ['ignore', 'ignore', 'pipe'] })
-  child.stderr?.on('data', (data: Buffer) => { process.stderr.write(data) })
-  child.on('error', (error) => { log(`could not run it: ${error.message}`) })
+  try {
+    entry = releaseEntry(release, existsSync)
+  } catch (error) {
+    log(`could not run it: ${(error as Error).message}`)
+    return false
+  }
+  const child = start(process.execPath, [entry, 'update', '--finish-pending'], {
+    env: { ...process.env, SYSTEM_INSTALL: install },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  child.stderr?.on('data', (data: Buffer) => {
+    process.stderr.write(data)
+  })
+  child.on('error', (error) => {
+    log(`could not run it: ${error.message}`)
+  })
   child.unref()
   return true
 }

@@ -21,7 +21,9 @@ async function skippedByTheRule(host: HostClient, repository: string, now: numbe
   const listed = await host.call('work.list', {})
   const findings: string[] = []
   for (const item of items) {
-    const records = (await Promise.all(listed.filter((w) => w.item === item.id).map((w) => host.call('work.show', { workId: w.id })))).filter((r) => sameRepository(r, repository))
+    const records = (await Promise.all(listed.filter((w) => w.item === item.id).map((w) => host.call('work.show', { workId: w.id })))).filter((r) =>
+      sameRepository(r, repository),
+    )
     const failed = countedFailedWorks(records, now)
     if (failed.length >= 2) findings.push(`${repository}: ${skipReason(item.id, failed)}; a Pass skips it`)
   }
@@ -39,13 +41,13 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
   const findings: string[] = []
   let ready = 0
   try {
-    const workers = await host.call('workers.list', { repository: repos }) as unknown as WorkersView
+    const workers = (await host.call('workers.list', { repository: repos })) as unknown as WorkersView
     const room = workers.room
     for (const entry of room?.ready ?? []) {
       if (entry.error !== undefined) findings.push(`${entry.repository}: status cannot be read: ${singleLine(entry.error)}`)
       else {
         ready += entry.count ?? 0
-        if ((entry.count ?? 0) > 0) findings.push(...await skippedByTheRule(host, entry.repository, now.getTime()))
+        if ((entry.count ?? 0) > 0) findings.push(...(await skippedByTheRule(host, entry.repository, now.getTime())))
       }
     }
     if (ready > 0) {
@@ -55,7 +57,9 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
         try {
           const data = await host.call('status.items', { repository: entry.repository })
           for (const item of parseStatusItems(entry.repository, data.items)) if (item.kind === 'ready') wanted.push(item)
-        } catch { /* unreadable here: every Account counts */ }
+        } catch {
+          /* unreadable here: every Account counts */
+        }
       }
       const capable = capableAccounts(workers.accounts, wanted)
       for (const a of capable ?? workers.accounts) if (!a.available) findings.push(`${a.ref} is not available: ${singleLine(a.reason)}`)

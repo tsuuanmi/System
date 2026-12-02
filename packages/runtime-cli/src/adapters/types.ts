@@ -30,7 +30,15 @@ export type Preflight = { failed: string } | { stage(dir: string): Staged | Prom
 
 /** What an adapter reads from an account's profile entry to register it. */
 export interface RegisterInput {
-  account: { ref: string; tokenRef?: string; claudeHome?: string; codexHome?: string; agyHome?: string; quotaGroup?: string; models?: Partial<Record<Tier, string>> }
+  account: {
+    ref: string
+    tokenRef?: string
+    claudeHome?: string
+    codexHome?: string
+    agyHome?: string
+    quotaGroup?: string
+    models?: Partial<Record<Tier, string>>
+  }
   /** The Account being built; the adapter sets its credential fields and hooks. */
   resolved: Account
   command: string
@@ -39,7 +47,7 @@ export interface RegisterInput {
   credentials: CredentialProvider
   /** A path relative to $DSH_HOME/system. */
   home(relative: string): string
-  quota: { ttlMs?: number; now?: () => number; /** How long a quota reader waits for its CLI's next output (idle, not total). */ readIdleMs?: number }
+  quota: { ttlMs?: number; now?: () => number /** How long a quota reader waits for its CLI's next output (idle, not total). */; readIdleMs?: number }
   observations?: { get(ref: string): Observed | undefined; put(ref: string, observed: Observed): Promise<unknown> }
 }
 

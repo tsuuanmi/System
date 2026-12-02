@@ -1,14 +1,18 @@
 /** `.system/repository.yaml` names the integration branch, release branch, Batch prefix and remote; absent, the defaults are what System always used. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { readStatus } from '../src/gate.ts'
 import { branchRef, parseRepositoryConfig, repositoryConfig } from '../src/repository.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
 /** A bare origin whose integration branch is `branch`, and a clone of it at that branch; `file` (if any) is committed as `.system/repository.yaml`. */
 function setup(branch: string, file?: string) {
-  const seed = makeRepo({ branch, remote: true, files: { 'STATUS.md': 'Aim: x\n- [ ] a-1 First\n', ...(file !== undefined ? { '.system/repository.yaml': file } : {}) } })
+  const seed = makeRepo({
+    branch,
+    remote: true,
+    files: { 'STATUS.md': 'Aim: x\n- [ ] a-1 First\n', ...(file !== undefined ? { '.system/repository.yaml': file } : {}) },
+  })
   const local = seed.clone('local').dir
   return { local, cleanup: seed.cleanup }
 }
@@ -19,7 +23,9 @@ test('a repository without the file has the defaults', async () => {
     assert.deepEqual(await repositoryConfig(s.local), { integrationBranch: 'dev', releaseBranch: 'main', batchPrefix: 'm/', remote: 'origin' })
     assert.equal((await readStatus(s.local)).ref, 'origin/dev')
     assert.equal(await branchRef(s.local, 'dev'), 'refs/remotes/origin/dev')
-  } finally { s.cleanup() }
+  } finally {
+    s.cleanup()
+  }
 })
 
 test('integrationBranch: develop reads STATUS.md from origin/develop', async () => {
@@ -28,9 +34,14 @@ test('integrationBranch: develop reads STATUS.md from origin/develop', async () 
     assert.equal((await repositoryConfig(s.local)).releaseBranch, 'trunk')
     const status = await readStatus(s.local)
     assert.equal(status.ref, 'origin/develop')
-    assert.deepEqual(status.items.map((i) => i.id), ['a-1'])
+    assert.deepEqual(
+      status.items.map((i) => i.id),
+      ['a-1'],
+    )
     assert.deepEqual(status.problems, [])
-  } finally { s.cleanup() }
+  } finally {
+    s.cleanup()
+  }
 })
 
 test('unknown keys, a bad name and a prefix without a slash are refused, naming the file', () => {

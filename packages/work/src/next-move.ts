@@ -9,9 +9,21 @@ import { isEffectStep, isVerifyStep, isWorkerStep, type ResolvedSpec, type Step 
 type Rec = Pick<WorkRecord, 'state' | 'events'>
 type WorkerStep = Extract<Step, { capabilities: string[] }>
 
-export interface Finish { move: 'finish'; outcome: 'succeeded' | 'failed' | 'held'; reason: string; awaiting?: string; satisfied?: { result: 'satisfied'; evidence: Record<string, string> }; hold?: 'approval' | 'inconclusive'; failure?: FailureFields }
+export interface Finish {
+  move: 'finish'
+  outcome: 'succeeded' | 'failed' | 'held'
+  reason: string
+  awaiting?: string
+  satisfied?: { result: 'satisfied'; evidence: Record<string, string> }
+  hold?: 'approval' | 'inconclusive'
+  failure?: FailureFields
+}
 /** The moves: `finish` ends or holds the Work (as `terminal` records it); a `reopen`'s `verdict`, when present, is stored first and its ID becomes the event's `failure`. */
-export interface Reopen { move: 'reopen'; event: Extract<NewEvent, { type: 'reopened' }>; verdict?: Verdict }
+export interface Reopen {
+  move: 'reopen'
+  event: Extract<NewEvent, { type: 'reopened' }>
+  verdict?: Verdict
+}
 export type Move = Finish | { move: 'wait' } | { move: 'skip'; steps: { stepId: string; reason: string }[] } | { move: 'dispatch'; steps: Step[] }
 
 /** The Artifact a `$steps.<step>.<slot>` reference names, if written; a joined Sub-workflow's step ID has dots of its own. */
@@ -71,7 +83,9 @@ function effectDecisionOn(record: Rec, spec: ResolvedSpec, verifyIds: string[]):
 export function rerunOf(record: Rec, s: WorkerStep): string | undefined {
   const r = record.state.steps[s.id]!.reopening
   if (!s.retry?.rerunUnchanged || !r?.automatic || !r.failure || r.failedEffect || !r.previous) return undefined
-  return record.events.some((v) => v.type === 'verified' && v.verdictId === r.failure && v.verdict === 'fail' && s.retry?.onFail.includes(v.stepId)) ? r.failure : undefined
+  return record.events.some((v) => v.type === 'verified' && v.verdictId === r.failure && v.verdict === 'fail' && s.retry?.onFail.includes(v.stepId))
+    ? r.failure
+    : undefined
 }
 
 /** The Workflow's `retry` (Item df-7; [workflow composition](../../../docs/architecture/workflow-composition.md)), with nothing in flight: counted from events, the latest step in dependency order with budget is reopened. */
@@ -81,15 +95,28 @@ export function retryMove(record: Rec, spec: ResolvedSpec): Reopen | undefined {
   const workers = spec.steps.filter(isWorkerStep)
   const reopen = (s: WorkerStep, reason: string, failure?: string): Reopen => {
     const previous = failure ? state.steps[s.id]!.outputs[s.outputs[0]!] : undefined
-    return { move: 'reopen', event: { type: 'reopened', automatic: true, stepId: s.id, reason, ...(failure ? { failure } : {}), ...(previous ? { previous } : {}), reset: [s.id, ...dependentsOf(spec, s.id)] } }
+    return {
+      move: 'reopen',
+      event: {
+        type: 'reopened',
+        automatic: true,
+        stepId: s.id,
+        reason,
+        ...(failure ? { failure } : {}),
+        ...(previous ? { previous } : {}),
+        reset: [s.id, ...dependentsOf(spec, s.id)],
+      },
+    }
   }
-  const autoReopens = (stepId: string, source: string): number => events.filter((e) => {
-    if (e.type !== 'reopened' || !e.automatic || e.stepId !== stepId) return false
-    if (e.failedEffect) return e.failedEffect === source
-    if (source === stepId) return !e.failure
-    return events.some((v) => v.type === 'verified' && v.stepId === source && v.verdictId === e.failure)
-  }).length
-  const target = (source: string): WorkerStep | undefined => workers.findLast((s) => s.retry?.onFail.includes(source) && state.steps[s.id]!.state === 'succeeded' && autoReopens(s.id, source) < s.retry.max)
+  const autoReopens = (stepId: string, source: string): number =>
+    events.filter((e) => {
+      if (e.type !== 'reopened' || !e.automatic || e.stepId !== stepId) return false
+      if (e.failedEffect) return e.failedEffect === source
+      if (source === stepId) return !e.failure
+      return events.some((v) => v.type === 'verified' && v.stepId === source && v.verdictId === e.failure)
+    }).length
+  const target = (source: string): WorkerStep | undefined =>
+    workers.findLast((s) => s.retry?.onFail.includes(source) && state.steps[s.id]!.state === 'succeeded' && autoReopens(s.id, source) < s.retry.max)
   for (const v of spec.steps.filter(isVerifyStep)) {
     if (verdictOf(state, spec, v.id) !== 'fail') continue
     const verified = events.findLast((e) => e.type === 'verified' && e.stepId === v.id)
@@ -105,8 +132,29 @@ export function retryMove(record: Rec, spec: ResolvedSpec): Reopen | undefined {
     const t = target(e.id)
     const previous = t && state.steps[t.id]!.outputs[t.outputs[0]!]
     if (!t || !previous) continue
-    const verdict: Verdict = { subject: previous, criteria: previous, capability: 'publish', verifier: { ref: `step:${e.id}`, version: '1' }, verdict: 'fail', reason: observed.reason, evidence: [] }
-    return { move: 'reopen', verdict, event: { type: 'reopened', automatic: true, failedEffect: e.id, stepId: t.id, reason: `${e.id} failed: ${observed.reason}`, previous, ...(base ? { base } : {}), reset: [t.id, ...dependentsOf(spec, t.id)] } }
+    const verdict: Verdict = {
+      subject: previous,
+      criteria: previous,
+      capability: 'publish',
+      verifier: { ref: `step:${e.id}`, version: '1' },
+      verdict: 'fail',
+      reason: observed.reason,
+      evidence: [],
+    }
+    return {
+      move: 'reopen',
+      verdict,
+      event: {
+        type: 'reopened',
+        automatic: true,
+        failedEffect: e.id,
+        stepId: t.id,
+        reason: `${e.id} failed: ${observed.reason}`,
+        previous,
+        ...(base ? { base } : {}),
+        reset: [t.id, ...dependentsOf(spec, t.id)],
+      },
+    }
   }
   for (const s of workers) {
     if (!s.retry?.onFail.includes(s.id) || state.steps[s.id]!.state !== 'failed' || autoReopens(s.id, s.id) >= s.retry.max) continue
@@ -128,14 +176,26 @@ export function nextMove(record: Rec, spec: ResolvedSpec, busy: boolean): Move {
   if (refused) return busy ? { move: 'wait' } : { move: 'finish', outcome: 'failed', reason: `verification did not pass: ${refused[0]}=${refused[1]}` }
   const ready = spec.steps.filter((s) => state.steps[s.id]!.state === 'pending' && (s.dependsOn ?? []).every((d) => settled(state, d)))
   // A step whose condition on an optional output is not met does not run (ro-15); what comes after it goes on.
-  const skips = ready.flatMap((s) => { const reason = skipReason(state, s); return reason ? [{ stepId: s.id, reason }] : [] })
+  const skips = ready.flatMap((s) => {
+    const reason = skipReason(state, s)
+    return reason ? [{ stepId: s.id, reason }] : []
+  })
   if (skips.length) return { move: 'skip', steps: skips }
   if (!ready.length) return busy ? { move: 'wait' } : settleMove(record, spec)
   // The third Outside failure in a row on a step holds the Work instead of dispatching it again (cm-2, anti-windup).
   for (const next of ready) {
     if (!isWorkerStep(next) && !isVerifyStep(next)) continue
     const run = state.steps[next.id]!.outside
-    if (run && run.count >= OUTSIDE_HOLD) return busy ? { move: 'wait' } : { move: 'finish', outcome: 'held', reason: outsideHoldReason(next.id, run), awaiting: next.id, ...(outsideHoldFailure(run) ? { failure: outsideHoldFailure(run) } : {}) }
+    if (run && run.count >= OUTSIDE_HOLD)
+      return busy
+        ? { move: 'wait' }
+        : {
+            move: 'finish',
+            outcome: 'held',
+            reason: outsideHoldReason(next.id, run),
+            awaiting: next.id,
+            ...(outsideHoldFailure(run) ? { failure: outsideHoldFailure(run) } : {}),
+          }
   }
   return { move: 'dispatch', steps: ready }
 }
@@ -145,14 +205,26 @@ function settleMove(record: Rec, spec: ResolvedSpec): Finish {
   const verifies = spec.steps.filter(isVerifyStep).filter((s) => record.state.steps[s.id]!.state !== 'skipped')
   const verdicts = verifies.map((s) => [s.id, verdictOf(record.state, spec, s.id)] as const)
   const bad = verdicts.filter(([, verdict]) => verdict !== 'pass' && verdict !== 'inconclusive')
-  if (bad.length) return { move: 'finish', outcome: 'failed', reason: `verification did not pass: ${bad.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}` }
+  if (bad.length)
+    return { move: 'finish', outcome: 'failed', reason: `verification did not pass: ${bad.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}` }
   const unsure = verdicts.filter(([id, verdict]) => verdict === 'inconclusive' && !decisionOf(record, id))
-  if (unsure.length) return { move: 'finish', outcome: 'held', reason: `inconclusive verification needs an operator decision: ${unsure.map(([id]) => id).join(', ')}`, hold: 'inconclusive' }
+  if (unsure.length)
+    return {
+      move: 'finish',
+      outcome: 'held',
+      reason: `inconclusive verification needs an operator decision: ${unsure.map(([id]) => id).join(', ')}`,
+      hold: 'inconclusive',
+    }
   // A passing verify step with `result` says the Item already holds: the Work ends Satisfied, with its verdict as the evidence.
   const satisfying = verifies.find((s) => s.result && verdictOf(record.state, spec, s.id) === 'pass')
   if (satisfying?.result) {
     const verdict = record.events.findLast((e) => e.type === 'verified' && e.stepId === satisfying.id)
-    return { move: 'finish', outcome: 'succeeded', reason: `${satisfying.result}: ${satisfying.id} passed`, satisfied: { result: satisfying.result, evidence: { [`${satisfying.id}.verdict`]: (verdict?.type === 'verified' && verdict.verdictId) || '' } } }
+    return {
+      move: 'finish',
+      outcome: 'succeeded',
+      reason: `${satisfying.result}: ${satisfying.id} passed`,
+      satisfied: { result: satisfying.result, evidence: { [`${satisfying.id}.verdict`]: (verdict?.type === 'verified' && verdict.verdictId) || '' } },
+    }
   }
   return { move: 'finish', outcome: 'succeeded', reason: 'every step succeeded' }
 }
@@ -162,12 +234,41 @@ export function acceptMove(record: Rec, spec: ResolvedSpec, s: Extract<Step, { a
   const verdicts = s.accept.requires.map((stepId) => [stepId, verdictOf(record.state, spec, stepId)] as const)
   const notPass = verdicts.filter(([, verdict]) => verdict !== 'pass')
   // Missing evidence is never a pass; inconclusive is held for the operator, not failed (ADR-0003 decision 8).
-  if (notPass.some(([, verdict]) => verdict !== 'inconclusive')) return { move: 'finish', outcome: 'failed', reason: `required verification did not pass: ${notPass.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}` }
-  const decided = decisionOf(record, s.id) ?? (notPass.length ? effectDecisionOn(record, spec, notPass.map(([id]) => id)) : undefined)
+  if (notPass.some(([, verdict]) => verdict !== 'inconclusive'))
+    return {
+      move: 'finish',
+      outcome: 'failed',
+      reason: `required verification did not pass: ${notPass.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}`,
+    }
+  const decided =
+    decisionOf(record, s.id) ??
+    (notPass.length
+      ? effectDecisionOn(
+          record,
+          spec,
+          notPass.map(([id]) => id),
+        )
+      : undefined)
   if (notPass.length) {
-    if (!decided) return { move: 'finish', outcome: 'held', reason: `inconclusive verification needs an operator decision: ${notPass.map(([id]) => id).join(', ')}`, awaiting: s.id, hold: 'inconclusive' }
-    return { move: 'finish', outcome: 'succeeded', reason: `accepted by ${decided.caller.operatorId} despite inconclusive ${notPass.map(([id]) => id).join(', ')}: ${decided.reason}` }
+    if (!decided)
+      return {
+        move: 'finish',
+        outcome: 'held',
+        reason: `inconclusive verification needs an operator decision: ${notPass.map(([id]) => id).join(', ')}`,
+        awaiting: s.id,
+        hold: 'inconclusive',
+      }
+    return {
+      move: 'finish',
+      outcome: 'succeeded',
+      reason: `accepted by ${decided.caller.operatorId} despite inconclusive ${notPass.map(([id]) => id).join(', ')}: ${decided.reason}`,
+    }
   }
-  if (s.accept.approval === 'operator' && !decided) return { move: 'finish', outcome: 'held', reason: 'verification passed; awaiting operator approval', awaiting: s.id, hold: 'approval' }
-  return { move: 'finish', outcome: 'succeeded', reason: decided ? `accepted by ${decided.caller.operatorId}: ${decided.reason}` : `accepted on ${s.accept.requires.join(', ')}` }
+  if (s.accept.approval === 'operator' && !decided)
+    return { move: 'finish', outcome: 'held', reason: 'verification passed; awaiting operator approval', awaiting: s.id, hold: 'approval' }
+  return {
+    move: 'finish',
+    outcome: 'succeeded',
+    reason: decided ? `accepted by ${decided.caller.operatorId}: ${decided.reason}` : `accepted on ${s.accept.requires.join(', ')}`,
+  }
 }

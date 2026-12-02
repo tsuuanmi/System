@@ -7,7 +7,17 @@ import type { AttemptSummary } from '@system/work'
 const UNKNOWN = 'unknown' as const
 
 /** An attempt summary with every part unknown: a Runtime whose log does not say something reports `unknown` for it, never a guess. */
-export const unknownSummary = (runtime: AttemptSummary['runtime']): AttemptSummary => ({ runtime, toolCalls: UNKNOWN, filesRead: UNKNOWN, filesEdited: UNKNOWN, longest: [], toolSeconds: UNKNOWN, toolShare: UNKNOWN, durationMs: UNKNOWN, numTurns: UNKNOWN })
+export const unknownSummary = (runtime: AttemptSummary['runtime']): AttemptSummary => ({
+  runtime,
+  toolCalls: UNKNOWN,
+  filesRead: UNKNOWN,
+  filesEdited: UNKNOWN,
+  longest: [],
+  toolSeconds: UNKNOWN,
+  toolShare: UNKNOWN,
+  durationMs: UNKNOWN,
+  numTurns: UNKNOWN,
+})
 
 /** The JSON object lines of an output. */
 export const jsonEvents = (output: string): Array<Record<string, any>> => {
@@ -17,7 +27,9 @@ export const jsonEvents = (output: string): Array<Record<string, any>> => {
     try {
       const event = JSON.parse(text)
       if (event && typeof event === 'object') found.push(event)
-    } catch { /* a line cut by truncation, or not JSON */ }
+    } catch {
+      /* a line cut by truncation, or not JSON */
+    }
   }
   return found
 }

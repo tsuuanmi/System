@@ -3,26 +3,40 @@ import assert from 'node:assert/strict'
 import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test/support/accounts.ts'
-import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test/support/quota.ts'
+import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
+import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../testing/support/quota.ts'
 import { apply, type AccountConfig, type Config } from '../src/index.ts'
-import { realSubprocess, nodeSubprocess } from '../../test/support/process.ts'
-import { observed, viewOf } from '../../test/support/accounts-view.ts'
+import { realSubprocess, nodeSubprocess } from '../../testing/support/process.ts'
+import { observed, viewOf } from '../../testing/support/accounts-view.ts'
 import type { WorkerPort } from '../../work/src/registry.ts'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
-const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
+const injecting =
+  (services: Record<string, unknown>) =>
+  (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => {
+    callback({ get: (key) => services[key] })
+  }
 
-async function mount(dir: string, accounts: AccountConfig[], now: () => number, options: { ports?: WorkerPort[]; quotaCeilingPercent?: unknown; configured?: boolean; token?: string; refuseSpawn?: boolean } = {}) {
+async function mount(
+  dir: string,
+  accounts: AccountConfig[],
+  now: () => number,
+  options: { ports?: WorkerPort[]; quotaCeilingPercent?: unknown; configured?: boolean; token?: string; refuseSpawn?: boolean } = {},
+) {
   const stand = nodeSubprocess()
-  const capabilities = observed((worker) => { options.ports?.push(worker) })
+  const capabilities = observed((worker) => {
+    options.ports?.push(worker)
+  })
   const services: Record<string, unknown> = {
     storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts: {},
     subprocess: stand,
-    credentials: { describe: async (): Promise<{ configured: boolean }> => ({ configured: options.configured ?? true }), resolve: async (): Promise<{ value: string }> => ({ value: options.token ?? 'tok-1' }) },
+    credentials: {
+      describe: async (): Promise<{ configured: boolean }> => ({ configured: options.configured ?? true }),
+      resolve: async (): Promise<{ value: string }> => ({ value: options.token ?? 'tok-1' }),
+    },
     capabilities,
   }
   const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {} }
@@ -36,13 +50,21 @@ async function mount(dir: string, accounts: AccountConfig[], now: () => number, 
 }
 function claude(dir: string, version = '2.1.322') {
   const home = fakeClaudeHome(join(dir, 'claude-home'), { accountUuid: 'claude-account' })
-  const fake = fakeQuotaCli(join(dir, 'claude-cli'), { kind: 'claude', version, answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }) })
+  const fake = fakeQuotaCli(join(dir, 'claude-cli'), {
+    kind: 'claude',
+    version,
+    answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }),
+  })
   const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fake.command, claudeHome: home }
   return { home, fake, spec }
 }
 function codex(dir: string) {
   const home = fakeCodexHome(join(dir, 'codex-home'), 'codex-account')
-  const fake = fakeQuotaCli(join(dir, 'codex-cli'), { kind: 'codex', version: '0.166.0', answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: 1794319200 } }) })
+  const fake = fakeQuotaCli(join(dir, 'codex-cli'), {
+    kind: 'codex',
+    version: '0.166.0',
+    answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: 1794319200 } }),
+  })
   const spec: AccountConfig = { ref: 'codex/x1', runtime: 'codex', capabilities: ['research'], command: fake.command, codexHome: home }
   return { home, fake, spec }
 }
@@ -50,20 +72,32 @@ test('the agents row creates a missing claudeHome (mode 700) and the quota reads
   const dir = tempDir('quota-row-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = join(dir, 'absent', 'c1')
-  const fake = fakeQuotaCli(join(dir, 'claude-cli'), { kind: 'claude', version: '2.1.322', answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }) })
+  const fake = fakeQuotaCli(join(dir, 'claude-cli'), {
+    kind: 'claude',
+    version: '2.1.322',
+    answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }),
+  })
   const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fake.command, claudeHome: home }
   const now = Date.parse('2026-11-10T12:00:00.000Z')
   const row = await mount(dir, [spec], () => now)
   assert.ok(existsSync(home), 'registration creates claudeHome before any quota read')
   assert.ok(statSync(home).isDirectory())
   assert.equal(statSync(home).mode & 0o777, 0o700)
-  assert.deepEqual(await row.quota(spec.ref), { observedAt: new Date(now).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } }, cliVersion: '2.1.322' })
+  assert.deepEqual(await row.quota(spec.ref), {
+    observedAt: new Date(now).toISOString(),
+    windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } },
+    cliVersion: '2.1.322',
+  })
   assert.equal(fake.readLog().find((entry) => entry.home !== undefined)?.home, home)
 })
 test('a default claudeHome under $DSH_HOME/system is created too', async (t) => {
   const dir = tempDir('quota-row-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const fake = fakeQuotaCli(join(dir, 'claude-cli'), { kind: 'claude', version: '2.1.322', answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }) })
+  const fake = fakeQuotaCli(join(dir, 'claude-cli'), {
+    kind: 'claude',
+    version: '2.1.322',
+    answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }),
+  })
   const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fake.command }
   await mount(dir, [spec], () => 0)
   assert.ok(existsSync(join(dir, 'system', 'claude', 'c1')), 'registration creates the default claudeHome in the temporary DSH home')
@@ -73,7 +107,11 @@ test('the reason names the directory when claudeHome cannot be created', async (
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'blocker'), 'a file cannot contain the account home')
   const home = join(dir, 'blocker', 'c1')
-  const fake = fakeQuotaCli(join(dir, 'claude-cli'), { kind: 'claude', version: '2.1.322', answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }) })
+  const fake = fakeQuotaCli(join(dir, 'claude-cli'), {
+    kind: 'claude',
+    version: '2.1.322',
+    answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }),
+  })
   const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fake.command, claudeHome: home }
   const ports: WorkerPort[] = []
   const row = await mount(dir, [spec], () => 0, { ports })
@@ -93,14 +131,22 @@ test('the agents row caches a Claude reading for ten minutes then rereads', asyn
   const row = await mount(dir, [spec], () => now)
   assert.equal(existsSync(fake.log), false)
   const first = await row.quota(spec.ref)
-  assert.deepEqual(first, { observedAt: new Date(now).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } }, cliVersion: '2.1.322' })
+  assert.deepEqual(first, {
+    observedAt: new Date(now).toISOString(),
+    windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } },
+    cliVersion: '2.1.322',
+  })
   const firstLog = fake.readLog()
   assert.deepEqual(firstLog[0]?.argv, ['--version'])
   assert.equal(firstLog.filter((entry) => entry.stdin !== undefined).length, 1)
   assert.deepEqual(await row.quota(spec.ref), first)
   assert.deepEqual(fake.readLog(), firstLog)
   now += 600_001
-  assert.deepEqual(await row.quota(spec.ref), { observedAt: new Date(now).toISOString(), windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } }, cliVersion: '2.1.322' })
+  assert.deepEqual(await row.quota(spec.ref), {
+    observedAt: new Date(now).toISOString(),
+    windows: { five_hour: { percentUsed: 42, resetsAt: '2026-11-10T14:00:00.000Z' } },
+    cliVersion: '2.1.322',
+  })
   assert.equal(fake.readLog().filter((entry) => entry.stdin !== undefined).length, 2)
 })
 test('two accounts read independently from their own homes and logs', async (t) => {
@@ -119,7 +165,13 @@ test('two accounts read independently from their own homes and logs', async (t) 
   }
   assert.equal(x.fake.readLog().find((entry) => entry.codexHome !== undefined)?.codexHome, x.home)
   assert.equal(c.fake.readLog().filter((entry) => entry.stdin !== undefined).length, 1)
-  assert.deepEqual(x.fake.readLog().filter((entry) => entry.stdin !== undefined).map((entry) => object(entry.stdin).method), ['initialize', 'initialized', 'account/rateLimits/read'])
+  assert.deepEqual(
+    x.fake
+      .readLog()
+      .filter((entry) => entry.stdin !== undefined)
+      .map((entry) => object(entry.stdin).method),
+    ['initialize', 'initialized', 'account/rateLimits/read'],
+  )
 })
 test('listing accounts spawns no quota reader', async (t) => {
   const dir = tempDir('quota-row-')
@@ -129,8 +181,28 @@ test('listing accounts spawns no quota reader', async (t) => {
   const row = await mount(dir, [c.spec, x.spec], () => 0, { refuseSpawn: true })
   const statuses = await row.accounts()
   assert.deepEqual(statuses, [
-    { ref: c.spec.ref, runtime: 'claude-code', capabilities: ['repo.read', 'repo.write', 'web.search', 'research'], models: {}, available: true, reason: 'registered', command: c.fake.command, providerAccount: 'claude-account', version: '' },
-    { ref: x.spec.ref, runtime: 'codex', capabilities: ['repo.read', 'repo.write', 'research'], models: {}, available: true, reason: 'registered', command: x.fake.command, providerAccount: 'codex-account', version: '' },
+    {
+      ref: c.spec.ref,
+      runtime: 'claude-code',
+      capabilities: ['repo.read', 'repo.write', 'web.search', 'research'],
+      models: {},
+      available: true,
+      reason: 'registered',
+      command: c.fake.command,
+      providerAccount: 'claude-account',
+      version: '',
+    },
+    {
+      ref: x.spec.ref,
+      runtime: 'codex',
+      capabilities: ['repo.read', 'repo.write', 'research'],
+      models: {},
+      available: true,
+      reason: 'registered',
+      command: x.fake.command,
+      providerAccount: 'codex-account',
+      version: '',
+    },
   ])
   assert.equal(existsSync(c.fake.log), false)
   assert.equal(existsSync(x.fake.log), false)
@@ -146,7 +218,7 @@ test('an unknown version on the row is read by the answer shape, with the versio
   assert.doesNotMatch(JSON.stringify(report), /tok-1|not verified/)
 })
 
-test('registered CLI Worker exposes the row\'s quota reading', async (t) => {
+test("registered CLI Worker exposes the row's quota reading", async (t) => {
   const dir = tempDir('quota-routing-port-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const c = claude(dir)
@@ -165,7 +237,10 @@ for (const value of [0, 101, NaN, '80']) {
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const c = claude(dir)
     const ports: WorkerPort[] = []
-    await assert.rejects(mount(dir, [c.spec], () => 0, { ports, quotaCeilingPercent: value }), /quotaCeilingPercent/)
+    await assert.rejects(
+      mount(dir, [c.spec], () => 0, { ports, quotaCeilingPercent: value }),
+      /quotaCeilingPercent/,
+    )
     assert.deepEqual(ports, [], 'invalid row configuration registers no account')
   })
 }
@@ -212,12 +287,28 @@ test('an Account whose get_usage has no plan limits is probed with its economy m
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = fakeClaudeHome(join(dir, 'claude-home'), { accountUuid: 'claude-account' })
   const now = Date.parse('2026-11-14T12:00:00.000Z')
-  const event = { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.9, resetsAt: (now + 3_600_000) / 1000 } }
+  const event = {
+    type: 'rate_limit_event',
+    rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.9, resetsAt: (now + 3_600_000) / 1000 },
+  }
   const fake = fakeQuotaCli(join(dir, 'claude-cli'), { kind: 'claude', version: '2.1.322', answer: { rate_limits_available: false }, events: [event] })
-  const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fake.command, claudeHome: home, models: { economy: 'cheap-model' } }
+  const spec: AccountConfig = {
+    ref: 'claude-code/c1',
+    runtime: 'claude-code',
+    capabilities: ['research'],
+    command: fake.command,
+    claudeHome: home,
+    models: { economy: 'cheap-model' },
+  }
   const row = await mount(dir, [spec], () => now)
-  assert.deepEqual(await row.quota(spec.ref), { observedAt: new Date(now).toISOString(), windows: { five_hour: { percentUsed: 90, resetsAt: new Date(now + 3_600_000).toISOString() } }, source: 'rate_limit_event' })
-  const probe = fake.readLog().find((entry) => Array.isArray(entry.argv) && entry.argv[0] === '-p' && entry.home !== undefined && !entry.argv.includes('--input-format'))!
+  assert.deepEqual(await row.quota(spec.ref), {
+    observedAt: new Date(now).toISOString(),
+    windows: { five_hour: { percentUsed: 90, resetsAt: new Date(now + 3_600_000).toISOString() } },
+    source: 'rate_limit_event',
+  })
+  const probe = fake
+    .readLog()
+    .find((entry) => Array.isArray(entry.argv) && entry.argv[0] === '-p' && entry.home !== undefined && !entry.argv.includes('--input-format'))!
   assert.equal(probe.home, home)
   assert.equal((probe.argv as string[])[(probe.argv as string[]).indexOf('--model') + 1], 'cheap-model')
 })

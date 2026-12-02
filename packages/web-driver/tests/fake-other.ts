@@ -42,7 +42,18 @@ export class FakeOther {
   origin = ''
 
   constructor(options: OtherOptions = {}) {
-    this.options = { signedIn: true, answer: 'OK', thinkMs: 200, statusLagMs: 150, failAnswer: false, dropSend: false, challenge: false, attachOver: 0, plainBlocks: false, ...options }
+    this.options = {
+      signedIn: true,
+      answer: 'OK',
+      thinkMs: 200,
+      statusLagMs: 150,
+      failAnswer: false,
+      dropSend: false,
+      challenge: false,
+      attachOver: 0,
+      plainBlocks: false,
+      ...options,
+    }
   }
 
   async start(): Promise<string> {

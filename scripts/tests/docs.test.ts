@@ -5,17 +5,23 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { git } from '../../packages/test/support/repo.ts'
+import { git } from '../../packages/testing/support/repo.ts'
 
-  // Item dc-1: `scripts/docs.py impact <base>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
-  // that edits a covered path without its doc (DOC-IMP-001), passes when a commit of `<base>..HEAD` carries a `Docs-Unchanged:` trailer
-  // for it (rel-4, ADR-0019 decision 4) or with `--waivers <file>`, and ignores a change touching no covered path.
+// Item dc-1: `scripts/docs.py impact <base>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
+// that edits a covered path without its doc (DOC-IMP-001), passes when a commit of `<base>..HEAD` carries a `Docs-Unchanged:` trailer
+// for it (rel-4, ADR-0019 decision 4) or with `--waivers <file>`, and ignores a change touching no covered path.
 describe('docs.py impact', () => {
   const COVERED = 'packages/bundle/cordis.patch.yml'
   const DOC = 'docs/architecture/control-plane.md'
 
   /** scripts/, docs/ and the covered file as a one-commit repository, then `change` (committed by default); returns the impact run. */
-  function impact(change: (root: string) => void, waivers?: string, commit = true, trailer?: string, prBody?: string): { status: number | null; stderr: string } {
+  function impact(
+    change: (root: string) => void,
+    waivers?: string,
+    commit = true,
+    trailer?: string,
+    prBody?: string,
+  ): { status: number | null; stderr: string } {
     const root = mkdtempSync(join(tmpdir(), 'docs-impact-'))
     try {
       for (const path of ['scripts', 'docs']) cpSync(path, join(root, path), { recursive: true, filter: (src) => !src.includes('__pycache__') })
@@ -53,11 +59,15 @@ describe('docs.py impact', () => {
 
   test('a staged change to a covered path fails, naming the changed path', () => {
     const added = 'packages/host/src/staged-new.ts'
-    const run = impact((root) => {
-      mkdirSync(join(root, 'packages/host/src'), { recursive: true })
-      writeFileSync(join(root, added), 'export const x = 1\n')
-      git(root, 'add', added)
-    }, undefined, false)
+    const run = impact(
+      (root) => {
+        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        writeFileSync(join(root, added), 'export const x = 1\n')
+        git(root, 'add', added)
+      },
+      undefined,
+      false,
+    )
     assert.equal(run.status, 1)
     assert.match(run.stderr, new RegExp(`DOC-IMP-001 docs/architecture/host\\.md:.*${added}`))
   })
@@ -65,35 +75,47 @@ describe('docs.py impact', () => {
   test('an untracked non-ignored file matching covers fails, naming the path; gitignored files are ignored', () => {
     const untracked = 'packages/host/src/untracked.ts'
     const ignored = 'packages/host/src/ignored.log'
-    const run = impact((root) => {
-      writeFileSync(join(root, '.gitignore'), '*.log\n')
-      mkdirSync(join(root, 'packages/host/src'), { recursive: true })
-      writeFileSync(join(root, untracked), 'export const y = 2\n')
-      writeFileSync(join(root, ignored), 'log\n')
-    }, undefined, false)
+    const run = impact(
+      (root) => {
+        writeFileSync(join(root, '.gitignore'), '*.log\n')
+        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        writeFileSync(join(root, untracked), 'export const y = 2\n')
+        writeFileSync(join(root, ignored), 'log\n')
+      },
+      undefined,
+      false,
+    )
     assert.equal(run.status, 1)
     assert.match(run.stderr, new RegExp(`DOC-IMP-001 docs/architecture/host\\.md:.*${untracked}`))
     assert.doesNotMatch(run.stderr, new RegExp(ignored))
   })
 
   test('an uncommitted doc update alongside an uncommitted covered path passes', () => {
-    const run = impact((root) => {
-      appendFileSync(join(root, COVERED), '# touched\n')
-      appendFileSync(join(root, DOC), '\nUpdated.\n')
-    }, undefined, false)
+    const run = impact(
+      (root) => {
+        appendFileSync(join(root, COVERED), '# touched\n')
+        appendFileSync(join(root, DOC), '\nUpdated.\n')
+      },
+      undefined,
+      false,
+    )
     assert.equal(run.status, 0, run.stderr)
   })
 
   test('committed and uncommitted changes to multiple covered paths name every changed path', () => {
     const a = 'packages/host/src/a.ts'
     const b = 'packages/host/src/b.ts'
-    const run = impact((root) => {
-      mkdirSync(join(root, 'packages/host/src'), { recursive: true })
-      writeFileSync(join(root, a), 'export const a = 1\n')
-      git(root, 'add', a)
-      git(root, 'commit', '-qm', 'add a')
-      writeFileSync(join(root, b), 'export const b = 2\n')
-    }, undefined, false)
+    const run = impact(
+      (root) => {
+        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        writeFileSync(join(root, a), 'export const a = 1\n')
+        git(root, 'add', a)
+        git(root, 'commit', '-qm', 'add a')
+        writeFileSync(join(root, b), 'export const b = 2\n')
+      },
+      undefined,
+      false,
+    )
     assert.equal(run.status, 1)
     assert.match(run.stderr, new RegExp(`DOC-IMP-001 docs/architecture/host\\.md:.*${a}.*${b}`))
   })
@@ -119,7 +141,13 @@ describe('docs.py impact', () => {
   })
 
   test('a PR_BODY line in the trailer form `Docs-Unchanged: <path> — <reason>` waives the doc', () => {
-    const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, undefined, `Summary\n\nDocs-Unchanged: ${DOC} — still true\n`)
+    const run = impact(
+      (root) => appendFileSync(join(root, COVERED), '# touched\n'),
+      undefined,
+      true,
+      undefined,
+      `Summary\n\nDocs-Unchanged: ${DOC} — still true\n`,
+    )
     assert.equal(run.status, 0, run.stderr)
   })
 
@@ -129,7 +157,10 @@ describe('docs.py impact', () => {
   })
 
   test('changing the doc with the covered path passes', () => {
-    const run = impact((root) => { appendFileSync(join(root, COVERED), '# touched\n'); appendFileSync(join(root, DOC), '\nUpdated.\n') })
+    const run = impact((root) => {
+      appendFileSync(join(root, COVERED), '# touched\n')
+      appendFileSync(join(root, DOC), '\nUpdated.\n')
+    })
     assert.equal(run.status, 0, run.stderr)
   })
 
@@ -145,8 +176,8 @@ describe('docs.py impact', () => {
   })
 })
 
-  // tr-5: `scripts/docs.py check` fails a prose line over 120 characters in a Markdown file under docs/;
-  // table rows, fenced code, front matter, headings and a line that is only a URL or a link are excepted.
+// tr-5: `scripts/docs.py check` fails a prose line over 120 characters in a Markdown file under docs/;
+// table rows, fenced code, front matter, headings and a line that is only a URL or a link are excepted.
 describe('docs.py check: line length and walks', () => {
   const long = 'word '.repeat(30).trim()
   assert.ok(long.length > 120)
@@ -173,11 +204,17 @@ describe('docs.py check: line length and walks', () => {
   test('tables, fenced code, front matter, headings, URLs and links are excepted', () => {
     const url = `https://example.com/${'a'.repeat(130)}`
     const doc = [
-      '---', `summary: ${long}`, '---',
+      '---',
+      `summary: ${long}`,
+      '---',
       `# ${long}`,
       `| ${long} | b |`,
-      '```', long, '```',
-      '~~~', long, '~~~',
+      '```',
+      long,
+      '```',
+      '~~~',
+      long,
+      '~~~',
       url,
       `<${url}>`,
       `- [${long}](${url})`,
@@ -217,7 +254,7 @@ describe('docs.py check: line length and walks', () => {
   })
 })
 
-  // Item brief-1: `scripts/docs.py trace <source path>` lists the docs whose `covers:` includes it.
+// Item brief-1: `scripts/docs.py trace <source path>` lists the docs whose `covers:` includes it.
 describe('docs.py trace', () => {
   test('docs.py trace of a covered source path lists its covering doc; an unknown path exits 3', () => {
     const run = spawnSync('python3', ['scripts/docs.py', 'trace', 'packages/cli/src/host-program.ts'], { encoding: 'utf8' })
@@ -227,7 +264,7 @@ describe('docs.py trace', () => {
   })
 })
 
-  // `scripts/docs.py` promises Python 3.8+: `str.removeprefix`/`removesuffix` need 3.9, so `trace` failed there with AttributeError.
+// `scripts/docs.py` promises Python 3.8+: `str.removeprefix`/`removesuffix` need 3.9, so `trace` failed there with AttributeError.
 describe('docs.py on Python 3.8', () => {
   test('scripts/docs.py uses no str.removeprefix or removesuffix (Python 3.8)', () => {
     const source = readFileSync('scripts/docs.py', 'utf8')
@@ -241,8 +278,8 @@ describe('docs.py on Python 3.8', () => {
   })
 })
 
-  // `scripts/docs.py check` fails a document under docs/ that has no typed edge (implements, decided-by, covers, verified-by,
-  // supersedes, evidence, related) in its front matter. README.md routers and the retired-document ledger are excepted.
+// `scripts/docs.py check` fails a document under docs/ that has no typed edge (implements, decided-by, covers, verified-by,
+// supersedes, evidence, related) in its front matter. README.md routers and the retired-document ledger are excepted.
 describe('docs.py check: typed edges', () => {
   const skip = new Set(['node_modules', '.git', 'dist', '.building'])
 
@@ -279,8 +316,7 @@ describe('docs.py check: typed edges', () => {
 
   test('a document without a typed edge fails, naming it', () => {
     const run = check((root) => {
-      writeFileSync(join(root, 'docs/architecture/orphan-edge.md'),
-        '---\ntype: architecture\nsummary: No edge.\n---\n\n# No edge\n\nText.\n')
+      writeFileSync(join(root, 'docs/architecture/orphan-edge.md'), '---\ntype: architecture\nsummary: No edge.\n---\n\n# No edge\n\nText.\n')
       const router = join(root, 'docs/architecture/README.md')
       writeFileSync(router, `${readFileSync(router, 'utf8')}\n- [orphan](orphan-edge.md)\n`)
     })
@@ -290,8 +326,10 @@ describe('docs.py check: typed edges', () => {
 
   test('a document with a related edge passes', () => {
     const run = check((root) => {
-      writeFileSync(join(root, 'docs/architecture/orphan-edge.md'),
-        '---\ntype: architecture\nsummary: Has an edge.\nrelated: [architecture/host]\n---\n\n# Edge\n\nText.\n')
+      writeFileSync(
+        join(root, 'docs/architecture/orphan-edge.md'),
+        '---\ntype: architecture\nsummary: Has an edge.\nrelated: [architecture/host]\n---\n\n# Edge\n\nText.\n',
+      )
       const router = join(root, 'docs/architecture/README.md')
       writeFileSync(router, `${readFileSync(router, 'utf8')}\n- [orphan](orphan-edge.md)\n`)
     })

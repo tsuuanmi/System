@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertConsistent, caller, fixture } from '../../test/support/fixture.ts'
+import { assertConsistent, caller, fixture } from '../../testing/support/fixture.ts'
 import type { WorkRecord } from '../src/record.ts'
 
 /** The event sequence as `type:stepId` (the terminal as its outcome). */
-const shape = (record: WorkRecord) => record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
+const shape = (record: WorkRecord) =>
+  record.events.map((e) => (e.type === 'terminal' ? `terminal:${e.outcome}` : 'stepId' in e ? `${e.type}:${e.stepId}` : e.type))
 
 test('Brainstorm records its events in dispatch, observe order', async () => {
   const f = fixture()
   const done = await f.controller.run((await f.admit('brainstorm.yaml')).id)
   assert.deepEqual(shape(done), [
     'admitted',
-    'dispatched:idea-a', 'dispatched:idea-b',
-    'observed:idea-a', 'observed:idea-b',
-    'dispatched:synthesis', 'observed:synthesis',
+    'dispatched:idea-a',
+    'dispatched:idea-b',
+    'observed:idea-a',
+    'observed:idea-b',
+    'dispatched:synthesis',
+    'observed:synthesis',
     'terminal:succeeded',
   ])
   assertConsistent(f, done.id)
@@ -24,9 +28,13 @@ test('Software Engineering records Worker, verifier and effect events in order',
   const done = await f.controller.run((await f.admit('develop.yaml')).id)
   assert.deepEqual(shape(done), [
     'admitted',
-    'dispatched:implement', 'observed:implement', 'skipped:satisfied-check',
-    'dispatched:ship.checks', 'verified:ship.checks',
-    'effect-intended:ship.publish', 'effect-observed:ship.publish',
+    'dispatched:implement',
+    'observed:implement',
+    'skipped:satisfied-check',
+    'dispatched:ship.checks',
+    'verified:ship.checks',
+    'effect-intended:ship.publish',
+    'effect-observed:ship.publish',
     'terminal:succeeded',
   ])
   assertConsistent(f, done.id)

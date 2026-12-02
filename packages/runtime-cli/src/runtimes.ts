@@ -40,7 +40,14 @@ export interface Parsed {
   /** Models the CLI says it used, when it says. */
   servedModels?: string[]
   /** `inputTokens` is the total; fresh input is it minus the cache fields, which are absent when the CLI did not split them. */
-  usage?: { inputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; outputTokens: number; /** API-equivalent cost the CLI estimated client-side, summed over its results; absent when it did not report one. */ costUsd?: number; source: string }
+  usage?: {
+    inputTokens: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
+    outputTokens: number /** API-equivalent cost the CLI estimated client-side, summed over its results; absent when it did not report one. */
+    costUsd?: number
+    source: string
+  }
 }
 
 /** Variables kept from the host environment; credentials come only from the account. */

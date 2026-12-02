@@ -80,7 +80,10 @@ export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
   }
 }
 
-const under = (home: string, path: string) => { const r = relative(home, path); return r !== '' && !r.startsWith('..') && !isAbsolute(r) }
+const under = (home: string, path: string) => {
+  const r = relative(home, path)
+  return r !== '' && !r.startsWith('..') && !isAbsolute(r)
+}
 /** What the Sandbox hides from the attempt: the passwd home and its own `/tmp`. */
 const hidden = (home: string, path: string) => under(home, path) || under('/tmp', path)
 const within = (dir: string, path: string) => path === dir || under(dir, path)
@@ -102,11 +105,18 @@ const MAX_ENTRIES = 500
 function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
   const out = new Set<string>([real(entry)])
   if (entry !== real(entry)) out.add(entry)
-  const bin = real(entry), prefix = dirname(bin), lib = join(prefix, 'lib')
+  const bin = real(entry),
+    prefix = dirname(bin),
+    lib = join(prefix, 'lib')
   let names: string[] = []
-  try { names = readdirSync(bin).slice(0, MAX_ENTRIES) } catch { /* not a directory */ }
+  try {
+    names = readdirSync(bin).slice(0, MAX_ENTRIES)
+  } catch {
+    /* not a directory */
+  }
   for (const name of names) {
-    const path = join(bin, name), target = real(path)
+    const path = join(bin, name),
+      target = real(path)
     if (target === path && !lstatOf(path)?.isFile()) continue
     if (!within(bin, target)) out.add(within(lib, target) ? lib : dirname(target))
     const head = headOf(target)
@@ -127,13 +137,35 @@ function needsOf(entry: string, home: string, real: (path: string) => string = r
  */
 function scriptNeeds(text: string, real: (path: string) => string): string[] {
   const named = [...new Set(text.match(/(?<![\w.~$}-])\/[^\s"'`:;|&<>(){}$]+/g) ?? [])]
-  const bins = named.map(real).filter((p) => { try { const s = statSync(p); return s.isFile() && (s.mode & 0o111) !== 0 } catch { return false } }).map(dirname)
+  const bins = named
+    .map(real)
+    .filter((p) => {
+      try {
+        const s = statSync(p)
+        return s.isFile() && (s.mode & 0o111) !== 0
+      } catch {
+        return false
+      }
+    })
+    .map(dirname)
   const libs = bins.map((bin) => join(dirname(bin), 'lib')).filter((lib) => named.some((p) => within(lib, real(p))))
   return [...bins, ...libs]
 }
 
-const realpathOrSelf = (path: string) => { try { return realpathSync(path) } catch { return path } }
-const lstatOf = (path: string) => { try { return lstatSync(path) } catch { return undefined } }
+const realpathOrSelf = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+const lstatOf = (path: string) => {
+  try {
+    return lstatSync(path)
+  } catch {
+    return undefined
+  }
+}
 const headOf = (path: string): string | undefined => {
   let fd: number | undefined
   try {
@@ -141,13 +173,21 @@ const headOf = (path: string): string | undefined => {
     fd = openSync(path, 'r')
     const buf = Buffer.alloc(HEAD)
     return buf.toString('latin1', 0, readSync(fd, buf, 0, HEAD, 0))
-  } catch { return undefined } finally { if (fd !== undefined) closeSync(fd) }
+  } catch {
+    return undefined
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
 }
 
 /** The links anywhere under `dir` (not followed), at most `depth` levels down. */
 function linksUnder(dir: string, depth = 6): string[] {
   let entries: Dirent[] = []
-  try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
   return entries.flatMap((e) => (e.isSymbolicLink() ? [join(dir, e.name)] : e.isDirectory() && depth > 0 ? linksUnder(join(dir, e.name), depth - 1) : []))
 }
 
@@ -160,15 +200,30 @@ export function startCommand(command: string, home: string): string {
 }
 
 /** The policy of an attempt: the facts are read here, and nothing runs. `command` is the Runtime's binary, `env` the variables it will get. */
-export function attemptPolicy(ws: Workspace, input: { state: string; command: string; env: Record<string, string> }, host: SandboxHost = realHost()): AttemptPolicy {
+export function attemptPolicy(
+  ws: Workspace,
+  input: { state: string; command: string; env: Record<string, string> },
+  host: SandboxHost = realHost(),
+): AttemptPolicy {
   const home = host.home()
   // Under the hidden home: each PATH entry with what its own files need (`needsOf`), and the Runtime's binary by its real directory, no wider.
-  const entries = (input.env.PATH ?? '').split(delimiter).filter(isAbsolute).filter((d) => hidden(home, d) && existsSync(d))
+  const entries = (input.env.PATH ?? '')
+    .split(delimiter)
+    .filter(isAbsolute)
+    .filter((d) => hidden(home, d) && existsSync(d))
   const command = isAbsolute(input.command) && hidden(home, input.command) && existsSync(input.command) ? [realpathOrSelf(input.command)] : []
   const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname)])]
-  const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter((d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()))
+  const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
+    (d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
+  )
   // Links anywhere in the attempt home to an Account's state (Antigravity's `.gemini/antigravity-cli/...`): bound where they lie, read-write, as the login refreshes in place.
-  const readWrite = [...new Set(linksUnder(ws.home).map(realpathOrSelf).filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)))]
+  const readWrite = [
+    ...new Set(
+      linksUnder(ws.home)
+        .map(realpathOrSelf)
+        .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
+    ),
+  ]
   const dir = host.gitCommonDir(ws.work)
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
   if (dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })

@@ -68,13 +68,21 @@ errors:
   - { when: { visible: answer.limit }, kind: quota_exhausted, feature: deep-research, on: answer }
 `
 
-
-
 describe('readbackDiff: where a composer changed a paste, never what it said', () => {
   it('names the first difference by line, offset, and character class', () => {
     const inserted = 'Review the code:\n\n```ts\nconst secret = 1\n```\nThanks'
     const read = 'Review the code:\n\nts\nconst secret = 1\nThanks'
-    assert.deepEqual(readbackDiff(inserted, read), { insertedChars: inserted.length, readChars: read.length, insertedLines: 5, readLines: 4, line: 1, offset: 0, inserted: 'punctuation `', read: 'letter', truncated: false })
+    assert.deepEqual(readbackDiff(inserted, read), {
+      insertedChars: inserted.length,
+      readChars: read.length,
+      insertedLines: 5,
+      readLines: 4,
+      line: 1,
+      offset: 0,
+      inserted: 'punctuation `',
+      read: 'letter',
+      truncated: false,
+    })
     // Structure only: none of the text itself.
     assert.doesNotMatch(JSON.stringify(readbackDiff(inserted, read)), /secret|Review|Thanks/)
   })
@@ -106,7 +114,7 @@ describe('loadUiMap', () => {
     assert.throws(() => loadUiMap(MAP, 'errors:\n  - { when: { visible: nope }, kind: quota_exhausted }\n'), /unknown element nope/)
   })
 
-  it('adds an overlay\'s own elements and error rules, after the shipped ones, without a release (ADR-0034)', () => {
+  it("adds an overlay's own elements and error rules, after the shipped ones, without a release (ADR-0034)", () => {
     const overlaid = loadUiMap(MAP, LIMIT_OVERLAY)
     assert.deepEqual(overlaid.elements['answer.limit'], { candidates: [{ text: { en: '^You have reached your Deep research limit' }, source: 'overlay' }] })
     assert.deepEqual(overlaid.errors, [

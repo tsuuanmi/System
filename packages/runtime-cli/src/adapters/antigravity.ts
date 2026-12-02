@@ -6,7 +6,8 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
-import { AGY_GROUPS, createQuotaCache, readAntigravityQuota, type AgyQuotaGroup } from '../quota.ts'
+import { createQuotaCache } from '../quota.ts'
+import { AGY_GROUPS, readAntigravityQuota, type AgyQuotaGroup } from '../quota/antigravity.ts'
 import { vendorFailure } from '../vendor-text.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
@@ -40,10 +41,32 @@ const MODE = 'accept-edits'
  */
 function invocation({ command, ws, prompt, model, env, sandbox }: InvocationInput): Invocation {
   return {
-    argv: [command, '-p', prompt, '--output-format', 'stream-json', ...(model ? ['--model', model] : []), '--mode', MODE, ...(sandbox ? [] : ['--sandbox']), '--add-dir', ws.inputs, '--add-dir', ws.outputs, '--json-schema', FINAL_RESULT_SCHEMA],
+    argv: [
+      command,
+      '-p',
+      prompt,
+      '--output-format',
+      'stream-json',
+      ...(model ? ['--model', model] : []),
+      '--mode',
+      MODE,
+      ...(sandbox ? [] : ['--sandbox']),
+      '--add-dir',
+      ws.inputs,
+      '--add-dir',
+      ws.outputs,
+      '--json-schema',
+      FINAL_RESULT_SCHEMA,
+    ],
     env: { ...baseEnv(ws), ...env },
     // The settings bytes `stage` writes into the attempt's home are `attemptSettings(resolve(ws.root))`.
-    scope: { permissionMode: MODE, sandbox: sandbox ? 'bubblewrap' : true, settingsSha256: createHash('sha256').update(attemptSettings(resolve(ws.root))).digest('hex') },
+    scope: {
+      permissionMode: MODE,
+      sandbox: sandbox ? 'bubblewrap' : true,
+      settingsSha256: createHash('sha256')
+        .update(attemptSettings(resolve(ws.root)))
+        .digest('hex'),
+    },
   }
 }
 
@@ -63,21 +86,34 @@ function failureOf(result: { status?: unknown; error?: unknown; response?: unkno
 function parse(stdout: string, options?: ParseOptions): Parsed {
   const result = jsonEvents(stdout).findLast((event) => event.event === 'result')?.result
   if (!result) return { ok: false, message: `unreadable Antigravity output: ${stdout.slice(0, 200)}`, usageGap: 'antigravity printed no result event' }
-  if (result.status !== 'SUCCESS') return { ok: false, message: String(result.error ?? result.response ?? result.status), ...(failureOf(result) ? { failure: failureOf(result) } : {}), usageGap: `the antigravity run ended ${String(result.status)} without usage counts` }
+  if (result.status !== 'SUCCESS')
+    return {
+      ok: false,
+      message: String(result.error ?? result.response ?? result.status),
+      ...(failureOf(result) ? { failure: failureOf(result) } : {}),
+      usageGap: `the antigravity run ended ${String(result.status)} without usage counts`,
+    }
   const denied: string[] = Array.isArray(result.denied_actions) ? result.denied_actions.map((d: any) => String(d?.action ?? d?.display_name ?? 'unknown')) : []
   if (denied.length > 0 && !String(result.response ?? '').trim()) {
-    return { ok: false, message: `agy denied ${[...new Set(denied)].join(', ')} (headless mode cannot prompt) and ended with no response`, failure: { kind: 'adapter', cause: 'denied-action' } }
+    return {
+      ok: false,
+      message: `agy denied ${[...new Set(denied)].join(', ')} (headless mode cannot prompt) and ended with no response`,
+      failure: { kind: 'adapter', cause: 'denied-action' },
+    }
   }
   const u = result.usage ?? {}
   const input = count(u.input_tokens)
   const output = count(u.output_tokens)
   const cached = count(u.cache_read_tokens)
-  const usage = input === undefined || output === undefined ? undefined : {
-    inputTokens: input + (cached ?? 0),
-    ...(cached === undefined ? {} : { cacheReadTokens: cached }),
-    outputTokens: output,
-    source: 'antigravity result usage over the run (input_tokens is fresh; inputTokens adds cache_read_tokens)',
-  }
+  const usage =
+    input === undefined || output === undefined
+      ? undefined
+      : {
+          inputTokens: input + (cached ?? 0),
+          ...(cached === undefined ? {} : { cacheReadTokens: cached }),
+          outputTokens: output,
+          source: 'antigravity result usage over the run (input_tokens is fresh; inputTokens adds cache_read_tokens)',
+        }
   const response = String(result.response ?? '').trimEnd()
   const base: Parsed = { ok: true, message: response, usage, ...(usage ? {} : { usageGap: 'the antigravity result carried no input and output token counts' }) }
   if (options?.structured === false) return base
@@ -87,7 +123,14 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
   return applyFinalResult(base, structured.trim() ? structured : undefined)
 }
 
-const isJson = (text: string) => { try { JSON.parse(text); return true } catch { return false } }
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** The accumulated `text_delta` of the last `agent_response` step (all events with its `step_index`), or undefined when there is none. */
 function lastAgentResponse(stdout: string): string | undefined {
@@ -95,7 +138,10 @@ function lastAgentResponse(stdout: string): string | undefined {
   let text = ''
   for (const { step_update: step } of jsonEvents(stdout)) {
     if (step?.step_type !== 'agent_response') continue
-    if (step.step_index !== index) { index = step.step_index; text = '' }
+    if (step.step_index !== index) {
+      index = step.step_index
+      text = ''
+    }
     if (typeof step.text_delta === 'string') text += step.text_delta
   }
   return index === undefined ? undefined : text.trim()
@@ -113,7 +159,11 @@ function progress(): (stdout: string) => Progress {
     const end = stdout.lastIndexOf('\n') + 1
     for (const line of stdout.slice(consumed, Math.max(consumed, end)).split('\n')) {
       let step: any
-      try { step = JSON.parse(line)?.step_update } catch { continue }
+      try {
+        step = JSON.parse(line)?.step_update
+      } catch {
+        continue
+      }
       if (step?.step_type === 'agent_response' && step.state === 'DONE' && step.usage) {
         turns += 1
         tokens += n(step.usage.input_tokens) + n(step.usage.output_tokens)
@@ -130,7 +180,8 @@ function progress(): (stdout: string) => Progress {
 function summarize(output: string): AttemptSummary {
   const toolCalls: Record<string, number> = {}
   for (const { step_update: step } of jsonEvents(output)) {
-    if (step?.step_type === 'tool' && step.state !== 'ACTIVE' && typeof step.tool_name === 'string') toolCalls[step.tool_name] = (toolCalls[step.tool_name] ?? 0) + 1
+    if (step?.step_type === 'tool' && step.state !== 'ACTIVE' && typeof step.tool_name === 'string')
+      toolCalls[step.tool_name] = (toolCalls[step.tool_name] ?? 0) + 1
   }
   return { ...unknownSummary('antigravity'), toolCalls }
 }
@@ -180,6 +231,11 @@ export const antigravity: CliAdapter = {
     const agyHome = (resolved.agyHome = isAbsolute(dir) ? dir : home(dir))
     resolved.quotaGroup = group
     if (!existsSync(join(agyHome, ...CONFIG, TOKEN))) throw new Error(`no login in ${agyHome} (HOME=${agyHome} agy, then sign in)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs }) }) }
+    return {
+      quota: createQuotaCache({
+        ...quota,
+        read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs }),
+      }),
+    }
   },
 }

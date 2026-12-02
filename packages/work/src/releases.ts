@@ -42,10 +42,18 @@ export function releaseViolationPaths(entries: readonly string[], byCaller: bool
 }
 
 /** A caller's release that touched what is not delegated: the merge commit, the paths, the merge time. */
-interface ReleaseViolation { merge: string; paths: string[]; at: string }
+interface ReleaseViolation {
+  merge: string
+  paths: string[]
+  at: string
+}
 
 /** Release times split by who made them (`violations`: filled by `releasesBy` from git). */
-interface ReleasesBy { operator: string[]; caller: string[]; violations: ReleaseViolation[] }
+interface ReleasesBy {
+  operator: string[]
+  caller: string[]
+  violations: ReleaseViolation[]
+}
 
 /** The release times in the output of `git log --merges --first-parent --format='%cI%x1f%P%x1f%B%x1e'`, split by `isCallerRelease`. */
 export function releasesByMaker(log: string, devFirstParent: ReadonlySet<string>): Omit<ReleasesBy, 'violations'> {
@@ -59,7 +67,8 @@ function releaseMerges(log: string, devFirstParent: ReadonlySet<string>): { at: 
   for (const entry of log.split('\x1e')) {
     const [time, parents, message, merge] = entry.trim().split('\x1f')
     const [first, second] = parents?.split(/\s+/) ?? []
-    if (time && first && second && devFirstParent.has(second)) out.push({ at: new Date(time).toISOString(), caller: isCallerRelease(message ?? ''), first, second, merge: merge?.trim() ?? '' })
+    if (time && first && second && devFirstParent.has(second))
+      out.push({ at: new Date(time).toISOString(), caller: isCallerRelease(message ?? ''), first, second, merge: merge?.trim() ?? '' })
   }
   return out
 }
@@ -79,17 +88,30 @@ export async function releasesOf(repository: string): Promise<string[]> {
  */
 export async function releasesBy(repository: string, approved: readonly string[] = []): Promise<ReleasesBy> {
   try {
-    const { top, config: { releaseBranch, integrationBranch, remote } } = await repoRef(repository)
+    const {
+      top,
+      config: { releaseBranch, integrationBranch, remote },
+    } = await repoRef(repository)
     const main = await branchRef(top, releaseBranch, remote)
     const dev = await branchRef(top, integrationBranch, remote)
     if (!main || !dev) return { operator: [], caller: [], violations: [] }
-    const devCommits = new Set((await git(repository, ['rev-list', '--first-parent', dev])).split('\n').map((l) => l.trim()).filter(Boolean))
+    const devCommits = new Set(
+      (await git(repository, ['rev-list', '--first-parent', dev]))
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+    )
     const releases = releaseMerges(await git(repository, ['log', '--merges', '--first-parent', '--format=%cI%x1f%P%x1f%B%x1f%H%x1e', main]), devCommits)
     const violations: ReleaseViolation[] = []
     for (const r of releases.filter((x) => x.caller && !approved.some((a) => a.length >= 7 && x.second.startsWith(a)))) {
-      const paths = releaseViolationPaths((await git(repository, ['diff', '--name-status', '--find-renames=100%', r.first, r.merge])).split('\n').filter(Boolean), true)
+      const paths = releaseViolationPaths(
+        (await git(repository, ['diff', '--name-status', '--find-renames=100%', r.first, r.merge])).split('\n').filter(Boolean),
+        true,
+      )
       if (paths.length) violations.push({ merge: r.merge, paths, at: r.at })
     }
     return { operator: releases.filter((r) => !r.caller).map((r) => r.at), caller: releases.filter((r) => r.caller).map((r) => r.at), violations }
-  } catch { return { operator: [], caller: [], violations: [] } }
+  } catch {
+    return { operator: [], caller: [], violations: [] }
+  }
 }

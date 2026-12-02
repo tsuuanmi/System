@@ -33,42 +33,72 @@ import type { VerifierPort } from '@system/work/contract'
 import { z } from 'zod'
 
 export const CITATION_CRITERIA_KIND = { kind: 'citation-criteria', schemaVersion: 1 } as const
-export const citationCriteriaSchema = z.object({
-  name: z.string(),
-  minSources: z.number().int().positive(),
-  minQuoteChars: z.number().int().positive(),
-  fetchTimeoutMs: z.number().int().positive(),
-  maxBytes: z.number().int().positive(),
-  minConfirmedRatio: z.number().min(0).max(1).optional(),
-  /** `citations-v2`: the share of a quote's words that must appear in order near each other; a criteria without it is refused with an `error` verdict. */
-  minWordMatch: z.number().min(0).max(1).optional(),
-}).strict()
+export const citationCriteriaSchema = z
+  .object({
+    name: z.string(),
+    minSources: z.number().int().positive(),
+    minQuoteChars: z.number().int().positive(),
+    fetchTimeoutMs: z.number().int().positive(),
+    maxBytes: z.number().int().positive(),
+    minConfirmedRatio: z.number().min(0).max(1).optional(),
+    /** `citations-v2`: the share of a quote's words that must appear in order near each other; a criteria without it is refused with an `error` verdict. */
+    minWordMatch: z.number().min(0).max(1).optional(),
+  })
+  .strict()
 type CitationCriteria = z.infer<typeof citationCriteriaSchema>
 
-const V2_CRITERIA: Omit<CitationCriteria, 'name'> = { minWordMatch: 0.8, minSources: 1, minQuoteChars: 8, fetchTimeoutMs: 20_000, maxBytes: 2 * 1024 * 1024, minConfirmedRatio: 0.5 }
+const V2_CRITERIA: Omit<CitationCriteria, 'name'> = {
+  minWordMatch: 0.8,
+  minSources: 1,
+  minQuoteChars: 8,
+  fetchTimeoutMs: 20_000,
+  maxBytes: 2 * 1024 * 1024,
+  minConfirmedRatio: 0.5,
+}
 
-const sourcesSchema = z.object({
-  sources: z.array(z.object({
-    id: z.string().min(1),
-    url: z.string().url().refine((u) => /^https?:\/\//.test(u), 'http or https'),
-    quote: z.string(),
-    claims: z.array(z.string().min(1)).min(1),
-  }).strict()),
-}).strict()
+const sourcesSchema = z
+  .object({
+    sources: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          url: z
+            .string()
+            .url()
+            .refine((u) => /^https?:\/\//.test(u), 'http or https'),
+          quote: z.string(),
+          claims: z.array(z.string().min(1)).min(1),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
 
 export const CITATION_CHECK_KIND = { kind: 'citation-check', schemaVersion: 1 } as const
-export const citationCheckSchema = z.object({
-  problems: z.array(z.string()),
-  minConfirmedRatio: z.number().optional(),
-  minWordMatch: z.number().optional(),
-  confirmedRatio: z.number().optional(),
-  results: z.array(z.object({
-    id: z.string(), url: z.string(), status: z.number().int().nullable(), found: z.boolean(),
-    contentHash: z.string().optional(), error: z.string().optional(),
-    /** v2 only: whether the page could be read; the share of the quote's words found (0 to 1); the nearest passage, at most 300 characters. */
-    readable: z.boolean().optional(), wordRatio: z.number().optional(), passage: z.string().optional(),
-  }).strict()),
-}).strict()
+export const citationCheckSchema = z
+  .object({
+    problems: z.array(z.string()),
+    minConfirmedRatio: z.number().optional(),
+    minWordMatch: z.number().optional(),
+    confirmedRatio: z.number().optional(),
+    results: z.array(
+      z
+        .object({
+          id: z.string(),
+          url: z.string(),
+          status: z.number().int().nullable(),
+          found: z.boolean(),
+          contentHash: z.string().optional(),
+          error: z.string().optional(),
+          /** v2 only: whether the page could be read; the share of the quote's words found (0 to 1); the nearest passage, at most 300 characters. */
+          readable: z.boolean().optional(),
+          wordRatio: z.number().optional(),
+          passage: z.string().optional(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
 type CheckResult = z.infer<typeof citationCheckSchema>['results'][number]
 
 const INLINE_TAG = /<\/?(?:a|abbr|b|bdi|bdo|cite|code|data|dfn|em|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)(?:\s[^>]*)?>/gi
@@ -81,10 +111,19 @@ export function normalize(text: string): string {
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
     .replace(INLINE_TAG, '')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;|&#34;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-')
-    .replace(/[\s|]+/g, ' ').replace(/ ([,.;:!?)])/g, '$1').trim().toLowerCase()
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;|&#34;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/[\s|]+/g, ' ')
+    .replace(/ ([,.;:!?)])/g, '$1')
+    .trim()
+    .toLowerCase()
 }
 
 const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3']
@@ -130,9 +169,7 @@ function looseMatch(page: string, quote: string, minWordMatch: number): { ratio:
 
 /** `report` without fenced code blocks (``` or ~~~, closed or running to the end) and inline code spans (a backtick run closed by a run of the same length). */
 function stripCode(report: string): string {
-  return report
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ')
-    .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, ' ')
+  return report.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ').replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, ' ')
 }
 
 /** The `[id]`s a report cites: bracketed ids that are not the text of a Markdown link; with `ignoreCode` (`citations-v3`) not those inside code. */
@@ -185,8 +222,12 @@ function ipv6Bytes(address: string): number[] | undefined {
 function isInternalAddress(address: string): boolean {
   const kind = isIP(address)
   if (kind === 0) return true
-  const v4 = (a: number, b: number) => a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
-  if (kind === 4) { const [a, b] = address.split('.').map(Number); return v4(a!, b!) }
+  const v4 = (a: number, b: number) =>
+    a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  if (kind === 4) {
+    const [a, b] = address.split('.').map(Number)
+    return v4(a!, b!)
+  }
   const bytes = ipv6Bytes(address)
   if (!bytes) return true
   if (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 255 && bytes[11] === 255) return v4(bytes[12]!, bytes[13]!)
@@ -247,10 +288,18 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
     async verify(request): Promise<VerifyResult> {
       const criteriaRead = artifacts.get(request.criteria)
       const criteria = criteriaRead.state === 'stored' ? citationCriteriaSchema.parse(criteriaRead.envelope.content) : undefined
-      if (!criteria) return { verdict: 'error', reason: 'the pinned criteria are not stored', subject: request.subject, criteria: request.criteria, evidence: [] }
+      if (!criteria)
+        return { verdict: 'error', reason: 'the pinned criteria are not stored', subject: request.subject, criteria: request.criteria, evidence: [] }
       const loose = criteria.minWordMatch
       // A version this verifier no longer knows (citations-v1 was removed) is never judged by another version's rule.
-      if (!KNOWN_CRITERIA.includes(criteria.name) || loose === undefined) return { verdict: 'error', reason: `unknown criteria ${criteria.name} for research.citation-check; known: ${KNOWN_CRITERIA.join(', ')}`, subject: request.subject, criteria: request.criteria, evidence: [] }
+      if (!KNOWN_CRITERIA.includes(criteria.name) || loose === undefined)
+        return {
+          verdict: 'error',
+          reason: `unknown criteria ${criteria.name} for research.citation-check; known: ${KNOWN_CRITERIA.join(', ')}`,
+          subject: request.subject,
+          criteria: request.criteria,
+          evidence: [],
+        }
       const problems: string[] = []
       const results: CheckResult[] = []
       let parsed: z.infer<typeof sourcesSchema> | undefined
@@ -263,11 +312,19 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
       }
       if (parsed) {
         if (parsed.sources.length < criteria.minSources) problems.push(`${parsed.sources.length} source(s); at least ${criteria.minSources} required`)
-        for (const source of parsed.sources) if (normalize(source.quote).length < criteria.minQuoteChars) problems.push(`source ${source.id}: the quote is shorter than ${criteria.minQuoteChars} characters`)
+        for (const source of parsed.sources)
+          if (normalize(source.quote).length < criteria.minQuoteChars)
+            problems.push(`source ${source.id}: the quote is shorter than ${criteria.minQuoteChars} characters`)
       }
       const reportId = request.inputs?.report
       if (parsed && reportId) {
-        const read = await artifacts.readBytes(reportId).then((b) => Buffer.from(b).toString('utf8'), (error: Error) => { problems.push(`the report cannot be read: ${error.message}`); return undefined })
+        const read = await artifacts.readBytes(reportId).then(
+          (b) => Buffer.from(b).toString('utf8'),
+          (error: Error) => {
+            problems.push(`the report cannot be read: ${error.message}`)
+            return undefined
+          },
+        )
         if (read !== undefined) problems.push(...completeness(read, parsed.sources, criteria.name === 'citations-v3'))
       }
       if (parsed && !problems.length) {
@@ -276,7 +333,15 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
             const page = await fetchText(source.url, criteria, options)
             const readable = page.status < 400
             const near = readable ? looseMatch(normalize(page.text), normalize(source.quote), loose) : { ratio: 0, passage: '' }
-            results.push({ id: source.id, url: source.url, status: page.status, found: readable && near.ratio >= loose, contentHash: page.contentHash, readable, ...(readable ? { wordRatio: near.ratio, passage: near.passage } : {}) })
+            results.push({
+              id: source.id,
+              url: source.url,
+              status: page.status,
+              found: readable && near.ratio >= loose,
+              contentHash: page.contentHash,
+              readable,
+              ...(readable ? { wordRatio: near.ratio, passage: near.passage } : {}),
+            })
           } catch (error) {
             results.push({ id: source.id, url: source.url, status: null, found: false, error: `fetch failed: ${(error as Error).message}`, readable: false })
           }
@@ -287,16 +352,29 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
       const counted = results.filter((r) => r.readable)
       const confirmed = counted.filter((r) => r.found).length
       const confirmedRatio = counted.length ? confirmed / counted.length : undefined
-      const evidence = (await artifacts.put({
-        ...CITATION_CHECK_KIND, content: { problems, minConfirmedRatio, minWordMatch: loose, confirmedRatio, results }, inputs: [request.subject, request.criteria, ...Object.values(request.inputs ?? {})],
-        classification: 'local-private', producer,
-      })).id
-      const result = (verdict: VerifyResult['verdict'], reason: string): VerifyResult => ({ verdict, reason, subject: request.subject, criteria: request.criteria, evidence: [evidence] })
+      const evidence = (
+        await artifacts.put({
+          ...CITATION_CHECK_KIND,
+          content: { problems, minConfirmedRatio, minWordMatch: loose, confirmedRatio, results },
+          inputs: [request.subject, request.criteria, ...Object.values(request.inputs ?? {})],
+          classification: 'local-private',
+          producer,
+        })
+      ).id
+      const result = (verdict: VerifyResult['verdict'], reason: string): VerifyResult => ({
+        verdict,
+        reason,
+        subject: request.subject,
+        criteria: request.criteria,
+        evidence: [evidence],
+      })
       if (problems.length) return result('fail', `the sources file is not acceptable: ${problems.join('; ')}`)
       const percent = (r: CheckResult) => `${Math.round((r.wordRatio ?? 0) * 100)}%`
       const unreadable = results.filter((r) => !r.readable).map((r) => `${r.id} (${r.error ?? `HTTP ${r.status}`})`)
       const wrong = counted.filter((r) => !r.found).map((r) => `${r.id} (HTTP ${r.status}, ${percent(r)} of the quote's words, needs ${loose * 100}%)`)
-      const note = [wrong.length ? `not confirmed: ${wrong.join(', ')}` : '', unreadable.length ? `unreadable, not counted: ${unreadable.join(', ')}` : ''].filter(Boolean).join('; ')
+      const note = [wrong.length ? `not confirmed: ${wrong.join(', ')}` : '', unreadable.length ? `unreadable, not counted: ${unreadable.join(', ')}` : '']
+        .filter(Boolean)
+        .join('; ')
       const tally = `${confirmed} of ${counted.length} readable confirmed (needs ${minConfirmedRatio})`
       if (confirmedRatio === undefined) return result('inconclusive', `no source could be read: ${unreadable.join(', ')}`)
       if (confirmedRatio < minConfirmedRatio) return result('inconclusive', `${tally}; ${note}`)

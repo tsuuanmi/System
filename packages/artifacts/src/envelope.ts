@@ -21,39 +21,47 @@ export function stricter(a: Classification, b: Classification): Classification {
 
 export const contentIdSchema = z.string().regex(CONTENT_ID_RE)
 
-const blobRefSchema = z.object({
-  attachmentId: contentIdSchema,
-  bytes: z.number().int().nonnegative(),
-  mediaType: z.string().min(1),
-}).strict()
+const blobRefSchema = z
+  .object({
+    attachmentId: contentIdSchema,
+    bytes: z.number().int().nonnegative(),
+    mediaType: z.string().min(1),
+  })
+  .strict()
 
 const subjectSchema = z.object({ type: z.string().min(1), ref: z.string().min(1) }).strict()
 
-const envelopeSchema = z.object({
-  id: contentIdSchema,
-  kind: z.string().min(1),
-  schemaVersion: z.number().int().positive(),
-  content: z.unknown().optional(),
-  blob: blobRefSchema.optional(),
-  inputs: z.array(contentIdSchema),
-  subject: subjectSchema.optional(),
-  lineage: z.object({ supersedes: z.array(contentIdSchema).optional() }).strict(),
-  classification: z.enum(CLASSIFICATIONS),
-  createdAt: z.string(),
-}).strict()
+const envelopeSchema = z
+  .object({
+    id: contentIdSchema,
+    kind: z.string().min(1),
+    schemaVersion: z.number().int().positive(),
+    content: z.unknown().optional(),
+    blob: blobRefSchema.optional(),
+    inputs: z.array(contentIdSchema),
+    subject: subjectSchema.optional(),
+    lineage: z.object({ supersedes: z.array(contentIdSchema).optional() }).strict(),
+    classification: z.enum(CLASSIFICATIONS),
+    createdAt: z.string(),
+  })
+  .strict()
 
-const occurrenceSchema = z.object({
-  producer: z.object({ type: z.enum(['operator', 'worker', 'verifier', 'system']), ref: z.string().min(1) }).strict(),
-  workId: z.string().optional(),
-  attemptId: z.string().optional(),
-  at: z.string(),
-}).strict()
+const occurrenceSchema = z
+  .object({
+    producer: z.object({ type: z.enum(['operator', 'worker', 'verifier', 'system']), ref: z.string().min(1) }).strict(),
+    workId: z.string().optional(),
+    attemptId: z.string().optional(),
+    at: z.string(),
+  })
+  .strict()
 
 /** The stored record: one key per Artifact ID. */
-export const recordSchema = z.object({
-  envelope: envelopeSchema,
-  occurrences: z.array(occurrenceSchema).min(1),
-}).strict()
+export const recordSchema = z
+  .object({
+    envelope: envelopeSchema,
+    occurrences: z.array(occurrenceSchema).min(1),
+  })
+  .strict()
 export type ArtifactRecord = z.infer<typeof recordSchema>
 /** Bytes kept in the DSH attachment store. */
 export type BlobRef = z.infer<typeof blobRefSchema>

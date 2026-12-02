@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkRecord } from '../src/record.ts'
-import { mergedWork } from '../../test/support/records.ts'
+import { mergedWork } from '../../testing/support/records.ts'
 import { projectStatus } from '../src/project-status.ts'
 import { parseStatus, cyclic } from '../src/status-parse.ts'
 
@@ -16,7 +16,14 @@ test('a read with many blocked Items computes cyclic once', async () => {
   const lines = ['# Status', '', 'Aim: x', '', '- [ ] a-0 First']
   for (let i = 0; i < 30; i++) lines.push(`- [ ] b-${i} Blocked ${i} (after: a-0)`)
   let calls = 0
-  const result = await projectStatus(REPO, { records: [], read: status(lines.join('\n') + '\n'), cyclic: (items) => { calls += 1; return cyclic(items) } })
+  const result = await projectStatus(REPO, {
+    records: [],
+    read: status(lines.join('\n') + '\n'),
+    cyclic: (items) => {
+      calls += 1
+      return cyclic(items)
+    },
+  })
   assert.equal(result.items.filter((i) => i.blocked).length, 30)
   assert.equal(calls, 1)
   assert.equal(result.readyCount, 1)
@@ -28,13 +35,19 @@ test('release holds are asked only for the released: dependencies of this reposi
   const text = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', '- [ ] a-3 Third', '- [ ] a-4 Fourth', ''].join('\n')
   const records = [merged('work:1', 'a-1', REPO, '1'.repeat(40)), merged('work:2', 'a-3', REPO, '3'.repeat(40)), merged('work:3', 'a-1', OTHER, '4'.repeat(40))]
   const asked: string[] = []
-  const releaseHolds = async (repository: string, commit: string) => { asked.push(`${repository}:${commit[0]}`); return true }
+  const releaseHolds = async (repository: string, commit: string) => {
+    asked.push(`${repository}:${commit[0]}`)
+    return true
+  }
   const first = await projectStatus(REPO, { records, read: status(text), releaseHolds })
   assert.deepEqual(asked, [`${REPO}:1`], 'not a-3, not the other repository, not a Work no Item waits for')
   assert.equal(first.items.find((i) => i.id === 'a-2')!.blocked, undefined)
   await projectStatus(REPO, { records, read: status(text), releaseHolds })
   assert.equal(asked.length, 1, 'a true answer is remembered by the process')
-  const unknown = async (repository: string, commit: string) => { asked.push(`u:${repository}:${commit[0]}`); return undefined }
+  const unknown = async (repository: string, commit: string) => {
+    asked.push(`u:${repository}:${commit[0]}`)
+    return undefined
+  }
   await projectStatus(REPO, { records, read: status(text), releaseHolds: unknown })
   await projectStatus(REPO, { records, read: status(text), releaseHolds: unknown })
   assert.equal(asked.filter((a) => a.startsWith('u:')).length, 2, 'an unknown answer is never remembered')

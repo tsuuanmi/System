@@ -62,9 +62,7 @@ export async function runDoctor(host: DoctorHost): Promise<DoctorReport> {
     if (row.required && !row.mounted) problems.push(`required row ${row.id} (${row.name}) is not mounted`)
   }
   const storageMounted = REQUIRED_ROWS.filter((id) => id.startsWith('storage')).every((id) => rows.some((row) => row.id === id && row.mounted))
-  const storage = storageMounted
-    ? await host.probeStorage()
-    : { ok: false, backend: REQUIRED_BACKEND, detail: 'not probed: storage rows are not mounted' }
+  const storage = storageMounted ? await host.probeStorage() : { ok: false, backend: REQUIRED_BACKEND, detail: 'not probed: storage rows are not mounted' }
   if (storageMounted && !storage.ok) problems.push(`storage probe failed: ${storage.detail}`)
   return {
     ok: problems.length === 0,

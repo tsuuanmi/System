@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { factsOf } from '../src/facts.ts'
-import { mergedWork, workRecord } from '../../test/support/records.ts'
+import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
 const verdictId = `sha256:${'c'.repeat(64)}`
 
@@ -47,11 +47,15 @@ test('a Work with no Item and no dispatch has neither; a Satisfied Work says so'
 })
 
 test('the Account is the last Worker dispatch; a verifier dispatch is not an Account', () => {
-  const facts = factsOf(workRecord()
-    .dispatch('implement', { account: 'claude/a' }).observe('implement')
-    .dispatch('review', { account: 'verifier/x', executor: 'verifier' })
-    .dispatch('fix', { account: 'codex/b' })
-    .dispatch('fix2', { account: 'claude/a' }).build())
+  const facts = factsOf(
+    workRecord()
+      .dispatch('implement', { account: 'claude/a' })
+      .observe('implement')
+      .dispatch('review', { account: 'verifier/x', executor: 'verifier' })
+      .dispatch('fix', { account: 'codex/b' })
+      .dispatch('fix2', { account: 'claude/a' })
+      .build(),
+  )
   assert.equal(facts.account, 'claude/a')
   assert.deepEqual(facts.accounts, ['claude/a', 'codex/b'])
 })
@@ -60,22 +64,41 @@ test('the failed verdict is the last one that did not pass and has an Artifact',
   const none = factsOf(workRecord().verify('checks', { verdict: 'pass', verdictId }).build())
   assert.equal(none.failedVerdict, undefined)
   const later = `sha256:${'d'.repeat(64)}`
-  const facts = factsOf(workRecord()
-    .verify('checks', { verdict: 'fail', verdictId })
-    .verify('checks', { verdict: 'inconclusive', verdictId: later })
-    .verify('checks', { verdict: 'pass', verdictId: `sha256:${'e'.repeat(64)}` })
-    .verify('checks', { verdict: 'error' }).build())
+  const facts = factsOf(
+    workRecord()
+      .verify('checks', { verdict: 'fail', verdictId })
+      .verify('checks', { verdict: 'inconclusive', verdictId: later })
+      .verify('checks', { verdict: 'pass', verdictId: `sha256:${'e'.repeat(64)}` })
+      .verify('checks', { verdict: 'error' })
+      .build(),
+  )
   assert.equal(facts.failedVerdict, later)
 })
 
 test('usage sums observed attempts; an attempt without usage or cost is counted apart and makes the cost not known', () => {
-  const facts = factsOf(workRecord()
-    .dispatch('a').observe('a', { usage: { input: 100, output: 7, cacheRead: 60, cacheWrite: 10, costUsd: 0.5 } })
-    .dispatch('b').observe('b', { usage: { input: 40, output: 3, costUsd: 0.25 } })
-    .dispatch('c').observe('c', { status: 'cancelled', usage: 'unknown' }).build())
+  const facts = factsOf(
+    workRecord()
+      .dispatch('a')
+      .observe('a', { usage: { input: 100, output: 7, cacheRead: 60, cacheWrite: 10, costUsd: 0.5 } })
+      .dispatch('b')
+      .observe('b', { usage: { input: 40, output: 3, costUsd: 0.25 } })
+      .dispatch('c')
+      .observe('c', { status: 'cancelled', usage: 'unknown' })
+      .build(),
+  )
   assert.deepEqual(facts.usage, {
-    inputTokens: 140, cacheReadTokens: 60, cacheWriteTokens: 10, freshInputTokens: 30, outputTokens: 10,
-    splitInputTokens: 100, cacheReadShare: 0.6, observedAttempts: 2, unsplitAttempts: 1, unknownAttempts: 1, costUsd: 0.75, costKnown: false,
+    inputTokens: 140,
+    cacheReadTokens: 60,
+    cacheWriteTokens: 10,
+    freshInputTokens: 30,
+    outputTokens: 10,
+    splitInputTokens: 100,
+    cacheReadShare: 0.6,
+    observedAttempts: 2,
+    unsplitAttempts: 1,
+    unknownAttempts: 1,
+    costUsd: 0.75,
+    costKnown: false,
   })
 })
 
@@ -84,7 +107,12 @@ test('usage of a Work with no attempt is empty and its cost is known; a cost-les
   assert.equal(none.cacheReadShare, 'unknown')
   assert.equal(none.costUsd, undefined)
   assert.equal(none.costKnown, true)
-  const unpriced = factsOf(workRecord().dispatch('a').observe('a', { usage: { input: 1 } }).build()).usage
+  const unpriced = factsOf(
+    workRecord()
+      .dispatch('a')
+      .observe('a', { usage: { input: 1 } })
+      .build(),
+  ).usage
   assert.equal(unpriced.costUsd, undefined)
   assert.equal(unpriced.costKnown, false)
 })

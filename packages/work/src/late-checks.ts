@@ -19,7 +19,9 @@ export async function lateChecks(repositories: readonly string[]): Promise<Set<s
         if ('problem' in doc) continue
         for (const c of doc.checks) if (c.on && !c.on.includes('pull_request')) names.add(c.name)
         break
-      } catch { /* unreadable: try the next ref */ }
+      } catch {
+        /* unreadable: try the next ref */
+      }
     }
   }
   return names

@@ -5,14 +5,20 @@ import { operations, type Services } from '../src/operations.ts'
 import { NotAnswering, NotRunning, RpcError, UPGRADING, tableOf, type Client } from '../src/index.ts'
 import { hostClient } from '../src/client.ts'
 
-const client = (call: (method: string, params?: unknown) => Promise<unknown>): Client => ({ call: (method, params) => call(method, params), onNotice: () => {}, close: () => {} })
+const client = (call: (method: string, params?: unknown) => Promise<unknown>): Client => ({
+  call: (method, params) => call(method, params),
+  onNotice: () => {},
+  close: () => {},
+})
 
 test('following a Work reconnects once when the Host closes the connection for an upgrade', { timeout: 120_000 }, async () => {
   let opened = 0
   const open = async (): Promise<Client> => {
     opened++
     return opened === 1
-      ? client(async () => { throw new NotRunning('the Host closed the connection (it stopped or was restarted)') })
+      ? client(async () => {
+          throw new NotRunning('the Host closed the connection (it stopped or was restarted)')
+        })
       : client(async (method) => (method === 'work.events' ? { events: [{ seq: 3 }], status: 'succeeded' } : { id: 'work:x', state: { status: 'succeeded' } }))
   }
   const followed = await hostClient({ open, err: () => {} }).wait('work:x')
@@ -21,16 +27,25 @@ test('following a Work reconnects once when the Host closes the connection for a
 })
 
 test('a Host that is still away after RECONNECT_MS is the error', { timeout: 120_000 }, async () => {
-  const open = async (): Promise<Client> => client(async () => { throw new NotRunning('the Host is not running') })
+  const open = async (): Promise<Client> =>
+    client(async () => {
+      throw new NotRunning('the Host is not running')
+    })
   await assert.rejects(hostClient({ open, err: () => {}, reconnectMs: 1500 }).wait('work:x'), /not running/)
 })
 
-test('a read during a Host\'s upgrade wait goes over a read-only connection; a change still says to retry', async () => {
+test("a read during a Host's upgrade wait goes over a read-only connection; a change still says to retry", async () => {
   const opened: (boolean | undefined)[] = []
   const open = async (_caller: unknown, options?: { readOnly?: boolean }): Promise<Client> => {
     opened.push(options?.readOnly)
     if (!options?.readOnly) throw new RpcError(UPGRADING, 'the Host runs code a and is upgrading to the code on disk, b: retry in a moment')
-    return client(async (method) => (method === 'work.list' ? [{ id: 'work:x', status: 'running', specId: 's' }] : (() => { throw new RpcError(UPGRADING, `${method}: this Host is upgrading to b; retry after`) })()))
+    return client(async (method) =>
+      method === 'work.list'
+        ? [{ id: 'work:x', status: 'running', specId: 's' }]
+        : (() => {
+            throw new RpcError(UPGRADING, `${method}: this Host is upgrading to b; retry after`)
+          })(),
+    )
   }
   const host = hostClient({ open, err: () => {} })
   assert.deepEqual(await host.call('work.list', {}), [{ id: 'work:x', status: 'running', specId: 's' }])
@@ -38,13 +53,16 @@ test('a read during a Host\'s upgrade wait goes over a read-only connection; a c
   await assert.rejects(host.call('work.cancel', { workId: 'work:x', reason: 'r' }), /upgrading/)
 })
 
-test('a write during a Host\'s upgrade wait is not sent over a read-only connection, and carries a commandId', async () => {
+test("a write during a Host's upgrade wait is not sent over a read-only connection, and carries a commandId", async () => {
   const opened: (boolean | undefined)[] = []
   const sent: { method: string; params: any }[] = []
   const open = async (_caller: unknown, options?: { readOnly?: boolean }): Promise<Client> => {
     opened.push(options?.readOnly)
     if (!options?.readOnly) throw new RpcError(UPGRADING, 'the Host runs code a and is upgrading to the code on disk, b: retry in a moment')
-    return client(async (method, params) => { sent.push({ method, params }); return { intent: 'sha256:i' } })
+    return client(async (method, params) => {
+      sent.push({ method, params })
+      return { intent: 'sha256:i' }
+    })
   }
   await assert.rejects(hostClient({ open, err: () => {} }).call('intent.new', { title: 'T', body: 'B' }), /upgrading/)
   assert.ok(!opened.includes(true), 'a write was offered a read-only session')
@@ -54,11 +72,12 @@ test('a write during a Host\'s upgrade wait is not sent over a read-only connect
 test('a write carries a fresh commandId, and a repeat after NotAnswering carries the same one', async () => {
   const ids: string[] = []
   let calls = 0
-  const open = async (): Promise<Client> => client(async (method, params) => {
-    ids.push((params as { commandId?: string }).commandId ?? '')
-    if (calls++ === 0) throw new NotAnswering(`the Host is not answering ${method}`)
-    return { intent: 'sha256:i' }
-  })
+  const open = async (): Promise<Client> =>
+    client(async (method, params) => {
+      ids.push((params as { commandId?: string }).commandId ?? '')
+      if (calls++ === 0) throw new NotAnswering(`the Host is not answering ${method}`)
+      return { intent: 'sha256:i' }
+    })
   await hostClient({ open, err: () => {} }).call('intent.new', { title: 'T', body: 'B' })
   assert.equal(ids.length, 2)
   assert.ok(ids[0])
@@ -66,7 +85,9 @@ test('a write carries a fresh commandId, and a repeat after NotAnswering carries
 })
 
 // A Host that, like the real one (ADR-0016), serves an `operator` operation only on the operator socket.
-const operatorMethods = Object.entries(tableOf(operations({} as Services))).filter(([, row]) => row.authority === 'operator').map(([name]) => name)
+const operatorMethods = Object.entries(tableOf(operations({} as Services)))
+  .filter(([, row]) => row.authority === 'operator')
+  .map(([name]) => name)
 
 function strictHost(answers: Record<string, (params: any) => unknown>) {
   const sent: { method: string; operator: boolean; params: any }[] = []
@@ -83,23 +104,33 @@ function strictHost(answers: Record<string, (params: any) => unknown>) {
 
 test('login --remote waits and cancels over the operator socket, which is the only one that serves workers.loginWait', async () => {
   let release!: (report: unknown) => void
-  const waiting = new Promise((resolve) => { release = resolve })
+  const waiting = new Promise((resolve) => {
+    release = resolve
+  })
   const host = strictHost({
     'workers.loginRemote': () => ({ url: 'http://127.0.0.1:1/t/', port: 1, ssh: 'ssh -L 1:127.0.0.1:1 u@h', expiresAt: 0 }),
     'workers.loginWait': (params) => {
-      if (params.cancel) { release({ signedIn: false, detail: 'cancelled' }); return { signedIn: false, detail: 'cancelled' } }
+      if (params.cancel) {
+        release({ signedIn: false, detail: 'cancelled' })
+        return { signedIn: false, detail: 'cancelled' }
+      }
       return waiting
     },
   })
   let shown = 0
-  const done = hostClient({ open: host.open, err: () => {} }).loginRemote('web/chatgpt/default', () => { shown++ })
+  const done = hostClient({ open: host.open, err: () => {} }).loginRemote('web/chatgpt/default', () => {
+    shown++
+  })
   for (let i = 0; i < 100 && !host.sent.some((s) => s.method === 'workers.loginWait'); i++) await new Promise((r) => setTimeout(r, 10))
   process.emit('SIGINT')
   assert.deepEqual(await done, { signedIn: false, detail: 'cancelled' })
   assert.equal(shown, 1)
   const waits = host.sent.filter((s) => s.method === 'workers.loginWait')
   assert.equal(waits.length, 2)
-  assert.ok(waits.every((s) => s.operator), 'workers.loginWait was sent on the ordinary socket')
+  assert.ok(
+    waits.every((s) => s.operator),
+    'workers.loginWait was sent on the ordinary socket',
+  )
   assert.equal(waits.filter((s) => s.params.cancel).length, 1)
 })
 
@@ -120,7 +151,8 @@ test('every operator operation the client sends goes over the operator socket', 
 
 test('client.ts names no operator operation on a client of the ordinary connection', () => {
   const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-  for (const method of operatorMethods) assert.doesNotMatch(source, new RegExp(`client\\.call\\(\\s*'${method.replace('.', '\\.')}'`), `${method} is called on a client; use onOperatorSocket`)
+  for (const method of operatorMethods)
+    assert.doesNotMatch(source, new RegExp(`client\\.call\\(\\s*'${method.replace('.', '\\.')}'`), `${method} is called on a client; use onOperatorSocket`)
 })
 
 test('a failed open does not poison later calls: once the Host comes up, the next call connects', async () => {

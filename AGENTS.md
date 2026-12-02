@@ -1,7 +1,7 @@
 # Agent instructions
 
 System is a DSH-hosted **durable work control plane**, not a new agent runtime.
-The source is in [packages](packages/README.md); [test support](packages/test/support/README.md)
+The source is in [packages](packages/README.md); [test support](packages/testing/support/README.md)
 holds the shared test stand-ins. Finished milestones and open work are in
 [PLAN.md](PLAN.md) and [STATUS.md](STATUS.md); [GLOSSARY.md](GLOSSARY.md) is the
 vocabulary. Changes to this repository are checked by
@@ -113,4 +113,6 @@ System implementation truth.
 Run `python3 scripts/docs.py check` and
 `python3 scripts/docs.py sync --check`. On a PR with covered paths run
 `python3 scripts/docs.py impact <base-ref>`. Also run `corepack pnpm check` and the checks of
-[`.system/checks.yaml`](.system/checks.yaml). Report what was not verified.
+[`.system/checks.yaml`](.system/checks.yaml), among them `format` (`corepack pnpm format:check`).
+Run `corepack pnpm format` to write the formatting before you commit; a commit that only reformats
+goes in `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile .git-blame-ignore-revs`). Report what was not verified.

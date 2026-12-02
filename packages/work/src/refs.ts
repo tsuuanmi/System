@@ -26,7 +26,8 @@ export async function repoRef(path: string): Promise<RepoRef> {
   const top = await toplevel(path)
   const config = await repositoryConfig(top)
   return {
-    top, config,
+    top,
+    config,
     integrationRef: () => remoteRef(config, config.integrationBranch),
     releaseRef: () => remoteRef(config, config.releaseBranch),
     batchRef: (name) => remoteRef(config, `${config.batchPrefix}${name}`),

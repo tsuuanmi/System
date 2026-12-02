@@ -3,18 +3,31 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fakeCodexHome, tempDir } from '../../test/support/accounts.ts'
+import { fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
 import { adapterFor } from '../src/adapters/index.ts'
 import type { Account } from '../src/agent.ts'
 import { RUNTIME_ABILITIES } from '../src/runtimes.ts'
 
 const src = join(import.meta.dirname, '..', 'src')
-const account = (runtime: Account['runtime'], extra: Partial<Account> = {}): Account => ({ ref: `${runtime}/a`, runtime, capabilities: [], command: 'cli', version: async () => 'v', ...extra })
+const account = (runtime: Account['runtime'], extra: Partial<Account> = {}): Account => ({
+  ref: `${runtime}/a`,
+  runtime,
+  capabilities: [],
+  command: 'cli',
+  version: async () => 'v',
+  ...extra,
+})
 
 test('no `runtime ===` branch exists outside the adapters and the web seam (web.ts)', () => {
   const branch = /\bruntime\s*[!=]==?\s*['"`]|['"`](?:claude-code|codex|web)['"`]\s*[!=]==?\s*\S*runtime\b|\bcase\s+['"`](?:claude-code|codex)['"`]/
-  const offenders = readdirSync(src).filter((f) => f.endsWith('.ts') && f !== 'web.ts')
-    .flatMap((f) => readFileSync(join(src, f), 'utf8').split('\n').map((text, i) => ({ at: `${f}:${i + 1}`, text })).filter(({ text }) => branch.test(text.replace(/\/\/.*$/, ''))))
+  const offenders = readdirSync(src)
+    .filter((f) => f.endsWith('.ts') && f !== 'web.ts')
+    .flatMap((f) =>
+      readFileSync(join(src, f), 'utf8')
+        .split('\n')
+        .map((text, i) => ({ at: `${f}:${i + 1}`, text }))
+        .filter(({ text }) => branch.test(text.replace(/\/\/.*$/, ''))),
+    )
   assert.deepEqual(offenders, [])
 })
 
@@ -28,7 +41,9 @@ test('every adapter is registered under its own Runtime name and declares abilit
 
 test('Claude Code preflight refuses without a token; with one it stages the token as the only variable', async () => {
   const adapter = adapterFor('claude-code')!
-  assert.deepEqual(await adapter.preflight(account('claude-code', { token: async () => undefined })), { failed: 'claude-code/a: its token is not configured (system credentials set)' })
+  assert.deepEqual(await adapter.preflight(account('claude-code', { token: async () => undefined })), {
+    failed: 'claude-code/a: its token is not configured (system credentials set)',
+  })
   const pre = await adapter.preflight(account('claude-code', { token: async () => 'tok' }))
   assert.ok('stage' in pre)
   assert.deepEqual((await pre.stage(tempDir())).env, { CLAUDE_CODE_OAUTH_TOKEN: 'tok' })

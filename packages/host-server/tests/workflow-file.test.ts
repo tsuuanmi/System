@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
+import { workflowFile } from '../src/index.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'system-wf-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+test("a used Workflow file is read at the input Task's base commit, else beside the Host's code", async () => {
+  const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
+  const repo = makeRepo({ tmp: root, files: { 'workflows/checks.yaml': 'at the base commit\n' } }).dir
+  const producer = { type: 'operator' as const, ref: 't' }
+  const base = (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repo), classification: 'local-private', producer })).id
+  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base }, inputs: [base], classification: 'local-private', producer })).id
+  // Edited after the commit: the Work reads the file of the commit it changes.
+  writeFileSync(join(repo, 'workflows', 'checks.yaml'), 'edited since\n')
+  assert.equal(workflowFile(artifacts, 'checks.yaml', task), 'at the base commit\n')
+  const bundled = readFileSync(new URL('../../workflows/checks.yaml', import.meta.url), 'utf8')
+  assert.equal(workflowFile(artifacts, 'checks.yaml', undefined), bundled)
+  assert.equal(
+    workflowFile(artifacts, 'research.yaml', task),
+    readFileSync(new URL('../../workflows/research.yaml', import.meta.url), 'utf8'),
+    "not in that commit: the Host's own",
+  )
+  assert.equal(workflowFile(artifacts, 'nope.yaml', task), undefined)
+})

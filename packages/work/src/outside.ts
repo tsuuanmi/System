@@ -11,7 +11,15 @@ export type OutsideCause = 'quota' | 'restart' | 'conflict' | 'load' | 'slow-hos
 
 /** The Outside cause a failure kind stands for; `check` and `no-change` are failures of the change (or the Process), not Outside. */
 const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
-  quota: 'quota', 'signed-out': 'signed-out', adapter: 'adapter', toolchain: 'toolchain', restart: 'restart', conflict: 'conflict', load: 'load', attach: 'attach', timeout: 'slow-host',
+  quota: 'quota',
+  'signed-out': 'signed-out',
+  adapter: 'adapter',
+  toolchain: 'toolchain',
+  restart: 'restart',
+  conflict: 'conflict',
+  load: 'load',
+  attach: 'attach',
+  timeout: 'slow-host',
 }
 
 /** Whether `cause` is a Worker start-up/adapter Outside failure that tries again on another Account and is not counted by a Pass's two-failed-Works rule (agyf-1). */
@@ -29,7 +37,12 @@ export const outsideHoldReason = (stepId: string, run: OutsideRun): string =>
 export function outsideNext(run: OutsideRun | undefined, event: WorkEvent, stepId: string): OutsideRun | undefined {
   const more = (cause: OutsideCause, reason: string): OutsideRun => ({ count: (run?.count ?? 0) + 1, cause, reason })
   if (event.type === 'attempt-lost' && event.stepId === stepId) return more('restart', event.reason)
-  if (event.type === 'observed' && event.stepId === stepId) return event.limited ? more('quota', event.reason ?? '') : event.status === 'failed' && outsideCause(event.failure) === 'attach' ? more('attach', event.reason ?? '') : undefined
+  if (event.type === 'observed' && event.stepId === stepId)
+    return event.limited
+      ? more('quota', event.reason ?? '')
+      : event.status === 'failed' && outsideCause(event.failure) === 'attach'
+        ? more('attach', event.reason ?? '')
+        : undefined
   if ((event.type === 'verified' || event.type === 'skipped' || event.type === 'decided') && event.stepId === stepId) return undefined
   if (event.type === 'reopened' && (event.stepId === stepId || event.reset?.includes(stepId))) return undefined
   return run
@@ -49,4 +62,5 @@ export function outsideCause(failure: FailureFields | undefined, from?: 'verdict
 export const attemptCause = (failure: FailureFields | undefined): OutsideCause | 'unknown' => outsideCause(failure) ?? 'unknown'
 
 /** The failure of a hold by that count: its cause as the kind (`quota`, `restart` or `attach`). */
-export const outsideHoldFailure = (run: OutsideRun): FailureFields | undefined => (run.cause === 'quota' || run.cause === 'restart' || run.cause === 'attach' ? { kind: run.cause } : undefined)
+export const outsideHoldFailure = (run: OutsideRun): FailureFields | undefined =>
+  run.cause === 'quota' || run.cause === 'restart' || run.cause === 'attach' ? { kind: run.cause } : undefined
