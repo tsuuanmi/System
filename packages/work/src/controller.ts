@@ -13,7 +13,7 @@ import { noLane, type Lane } from './lane.ts'
 import { acceptMove, decisionOf, dependentsOf, nextMove, rerunOf, resolveRef, retryMove, settled, verdictOf, type Finish } from './next-move.ts'
 import { AccountAdmission, QUOTA_RETRY_MS } from './admission.ts'
 import { cpuWaitReason, type PressureReader } from './pressure.ts'
-import { isQuotaLimited, quotaResetFrom } from './limits.ts'
+import type { FailureFields } from './failure.ts'
 import { isAccountRetryableOutside, outsideCause } from './outside.ts'
 import { DEFAULT_STALL_MINUTES, LiveAttempts, type LiveAttempt } from './live.ts'
 import type { Task, Verdict } from './kinds.ts'
@@ -699,9 +699,10 @@ export class WorkController {
     if (applied.held) {
       // Nothing was published: the merge commit awaits an operator's Approval, and the Work is held on this step.
       const absent = await this.append(record, { type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: 'absent', reason: applied.reason, detail: applied.detail, held: applied.held })
-      return this.finish(absent, 'held', `${intent.stepId}: merge commit ${applied.held} awaits operator approval: ${applied.reason}`, { awaiting: intent.stepId })
+      return this.finish(absent, 'held', `${intent.stepId}: merge commit ${applied.held} awaits operator approval: ${applied.reason}`, { awaiting: intent.stepId, hold: 'approval' })
     }
-    return this.append(record, { type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: applied.state, reason: applied.reason, detail: applied.detail, ...(applied.rejected ? { rejected: applied.rejected } : {}), ...(applied.cause ? { cause: applied.cause } : {}) })
+    const failure: FailureFields | undefined = applied.failure ?? (applied.cause ? { kind: applied.cause } : applied.rejected === 'conflict' ? { kind: 'conflict' } : undefined)
+    return this.append(record, { type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: applied.state, reason: applied.reason, detail: applied.detail, ...(applied.rejected ? { rejected: applied.rejected } : {}), ...(failure ? { failure } : {}) })
   }
 
   /** In the lane: dispatch every ready step that can start now, in Workflow file order. */
@@ -903,10 +904,13 @@ export class WorkController {
     }
     const partial = Object.fromEntries(Object.entries(result.partial ?? {}).filter(([, id]) => this.specs.exists(id)))
     // A cancel request is recorded by the drive, once every attempt of the Work has reported.
-    const limited = status === 'failed' && !aborted && isQuotaLimited(reason)
+    // The attempt's failure as fields: the Runtime's own, else the web Runtime's `cause` marker, else the controller's `no-change`.
+    const failure: FailureFields | undefined = status !== 'failed' ? undefined : result.failure ?? (result.cause ? { kind: result.cause } : noChange ? { kind: 'no-change' } : undefined)
+    const limited = status === 'failed' && !aborted && failure?.kind === 'quota'
     if (limited) {
-      // Out until the reset the error gives, else 5 hours: no reader failing can put it back in routing sooner.
-      this.accounts.limit(attempt.worker.ref, quotaResetFrom(reason, Date.now()))
+      // Out until the reset the Runtime reported, else 5 hours: no reader failing can put it back in routing sooner.
+      const resetsAt = failure?.resetsAt === undefined ? NaN : Date.parse(failure.resetsAt)
+      this.accounts.limit(attempt.worker.ref, Number.isFinite(resetsAt) ? resetsAt : undefined)
       // Drop the cached reading and read it again now; an unreadable Account is never a failure.
       try { await attempt.worker.quota?.(true) } catch { /* routing reads it again */ }
     }
@@ -921,7 +925,7 @@ export class WorkController {
       ...(result.executor ? { worker: result.executor } : {}),
       ...(limited ? { limited: true as const } : {}),
       ...(unchangedAfter ? { unchangedAfter } : {}),
-      ...(status === 'failed' && result.cause ? { cause: result.cause } : {}),
+      ...(failure ? { failure } : {}),
       ...(noChange ? { noChange: true as const } : {}),
       ...(changedTests?.length ? { changedTests } : {}),
       // An Account that no longer offers the step's capabilities left routing because of this failure: another may take it (ro-12).
@@ -997,11 +1001,12 @@ export class WorkController {
     // The second run of a check on the same change (`retry.rerunUnchanged`) settles against the first.
     const first = firstRunOf(record.events, s.id)
     const { verdictId, bound } = await settleVerdict(this.specs, { verifier, capability: s.verify.capability, subject, criteria, result, first })
+    const failure: FailureFields | undefined = bound.failure ?? (result.cause ? { kind: result.cause } : undefined)
     return this.append(record, {
       type: 'verified', stepId: s.id, attemptId, subject, criteria,
       verdict: bound.verdict, reason: bound.reason, verdictId, evidence: bound.evidence,
       ...(first ? { rerunOf: first.verdictId } : {}),
-      ...(result.cause ? { cause: result.cause } : {}),
+      ...(failure ? { failure } : {}),
       ...(result.skipped ? { skipped: result.skipped } : {}),
       verifier: { ref: verifier.ref, version: verifier.version },
     })
@@ -1045,7 +1050,7 @@ export class WorkController {
       ...(changedTests ? { changedTests } : {}),
     }
     const why = provider.approval(intent)
-    if (why && !decided) return { record: await this.finish(record, 'held', `${s.id} awaits operator approval: ${why}`, { awaiting: s.id }) }
+    if (why && !decided) return { record: await this.finish(record, 'held', `${s.id} awaits operator approval: ${why}`, { awaiting: s.id, hold: 'approval' }) }
     record = await this.append(record, {
       type: 'effect-intended', stepId: s.id, operationId: intent.operationId, capability: intent.capability, subject,
       params: intent.params, provider: { ref: provider.ref, version: provider.version },
@@ -1075,13 +1080,13 @@ export class WorkController {
     }
   }
 
-  private finish(record: WorkRecord, outcome: Finish['outcome'], reason: string, { awaiting, satisfied, hold }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold'> = {}): Promise<WorkRecord> {
+  private finish(record: WorkRecord, outcome: Finish['outcome'], reason: string, { awaiting, satisfied, hold, failure }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure'> = {}): Promise<WorkRecord> {
     const results: Record<string, string> = {}
     for (const [stepId, s] of Object.entries(record.state.steps)) {
       for (const [slot, id] of Object.entries(s.outputs)) results[`${stepId}.${slot}`] = id
     }
     for (const [name, id] of Object.entries(satisfied?.evidence ?? {})) if (id) results[name] = id
-    return this.append(record, { type: 'terminal', outcome, reason, results, ...(satisfied ? { result: satisfied.result } : {}), ...(awaiting ? { awaiting } : {}), ...(hold ? { hold } : {}) })
+    return this.append(record, { type: 'terminal', outcome, reason, results, ...(satisfied ? { result: satisfied.result } : {}), ...(awaiting ? { awaiting } : {}), ...(hold ? { hold } : {}), ...(failure ? { failure } : {}) })
   }
 }
 
@@ -1122,7 +1127,7 @@ function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<string> 
       accountByAttempt.clear()
     } else if (event.type === 'dispatched' && event.stepId === stepId && event.executor === 'worker') {
       accountByAttempt.set(event.attemptId, event.selected)
-    } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.reason ?? '', undefined, event.cause))) {
+    } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.failure))) {
       const ref = accountByAttempt.get(event.attemptId)
       if (ref) excluded.add(ref)
     }

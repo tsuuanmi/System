@@ -16,6 +16,7 @@ import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, type 
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { runAttempt } from './lifecycle.ts'
+import { vendorFailure } from './vendor-text.ts'
 import { prompt } from './workspace.ts'
 
 const GRACE_MS = 30_000
@@ -214,14 +215,14 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       let argv = invocation.argv
       if (account.sandbox) {
         const confiner = sandbox()
-        if (!confiner) return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`, cause: 'load' }
+        if (!confiner) return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`, fields: { kind: 'load', cause: 'sandbox-layer' } }
         try {
           const confined = await confiner.confine(invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)), attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host), ctx.signal)
-          if (confined.enforcement !== 'full') return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`, cause: 'load' }
+          if (confined.enforcement !== 'full') return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`, fields: { kind: 'load', cause: 'sandbox-layer' } }
           argv = confined.argv
           executor.scope = { ...invocation.scope, sandbox: basename(argv[0]!) }
         } catch (error) {
-          return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, cause: 'load' }
+          return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, fields: { kind: 'load', cause: 'sandbox-layer' } }
         }
       }
       // Remove every host variable the agent was not given (SSH agent, tokens, ...).
@@ -264,7 +265,9 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       const finalResult = parsed.finalResult ? { finalResult: parsed.finalResult } : {}
       if (done.exitCode !== 0 || !parsed.ok) {
         const why = done.signal ? `signal ${done.signal}` : `exit ${done.exitCode}`
-        return { failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`, ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
+        // The adapter's fields come from the CLI's machine-readable output; only when it gave none is stderr read, at the vendor-text boundary.
+        const fields = parsed.failure ?? vendorFailure(spawned.stderr())
+        return { failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`, ...(fields ? { fields } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
       }
       return { ...(parsed.message ? { message: parsed.message } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
     },

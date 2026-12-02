@@ -260,7 +260,7 @@ test('merge needs no approval; ready still does', async () => {
 })
 
 /** A publisher whose merge queue checks a merge commit with `verdicts` in turn (pass when used up); what it checked is in `checked`. */
-function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hold'; reason: string; verdicts?: string[] }[] = [], during?: () => void) {
+function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hold'; reason: string; verdicts?: string[]; failure?: { kind: 'check'; check: string; test?: string } }[] = [], during?: () => void) {
   const checked: { commit: string; parent?: string }[] = []
   const publisher = githubPublisher(artifacts, {
     token: async () => undefined,
@@ -338,7 +338,7 @@ test('merge: a conflict with the tip fails naming the files; a failed check on t
   run('add', '.')
   run('commit', '--quiet', '-m', 'third')
   const third = await subjectOf(artifacts, work)
-  const { publisher } = queue(artifacts, [{ verdict: 'fail', reason: 'failed: unit: a.test.ts "x": 1 !== 2' }])
+  const { publisher } = queue(artifacts, [{ verdict: 'fail', reason: 'failed: unit: a.test.ts "x": 1 !== 2', failure: { kind: 'check', check: 'unit', test: 'a.test.ts "x"' } }])
   const merged = await publisher.apply(intent(first, merging, 'work:1111-aaaa'))
   const tip = remoteRef('main')
   const conflict: EffectOutcome & { rejected?: string } = await publisher.apply(intent(conflicting, merging, 'work:2222-bbbb'))
@@ -348,6 +348,7 @@ test('merge: a conflict with the tip fails naming the files; a failed check on t
   const failed: EffectOutcome & { rejected?: string } = await publisher.apply(intent(third, merging, 'work:3333-cccc'))
   assert.equal(failed.state, 'failed')
   assert.equal(failed.cause, undefined, 'a failed merge check is not Outside')
+  assert.deepEqual(failed.failure, { kind: 'check', check: 'unit', test: 'a.test.ts "x"' }, 'the verdict\'s fields ride on the outcome')
   assert.match(failed.reason, /checks on the merge with main at [0-9a-f]{12}: fail: failed: unit: a\.test\.ts "x": 1 !== 2/)
   assert.equal(remoteRef('main'), tip)
   assert.equal(merged.detail.mergeCommit, tip)

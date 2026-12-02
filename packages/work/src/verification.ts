@@ -11,7 +11,7 @@ import type { WorkEvent } from './record.ts'
 import type { VerifierPort, VerifyRequest, VerifyResult } from './registry.ts'
 
 /** A verdict counts only for the exact subject and criteria asked about, with stored evidence; anything else is `error`. */
-export function bindVerdict(result: VerifyResult, subject: string, criteria: string, exists: (id: string) => boolean): Pick<VerifyResult, 'verdict' | 'reason' | 'evidence'> {
+export function bindVerdict(result: VerifyResult, subject: string, criteria: string, exists: (id: string) => boolean): Pick<VerifyResult, 'verdict' | 'reason' | 'evidence' | 'failure'> {
   const evidence = [...new Set(result.evidence ?? [])]
   const problems: string[] = []
   if (result.subject !== subject) problems.push(`it judged ${result.subject}, not the subject ${subject}`)
@@ -20,7 +20,7 @@ export function bindVerdict(result: VerifyResult, subject: string, criteria: str
   if (missing.length) problems.push(`its evidence ${missing.join(', ')} is not stored`)
   if (result.verdict === 'pass' && !evidence.length) problems.push('a pass needs evidence')
   if (problems.length) return { verdict: 'error', reason: `verdict refused: ${problems.join('; ')} (verifier said ${result.verdict}: ${result.reason})`, evidence: evidence.filter(exists) }
-  return { verdict: result.verdict, reason: result.reason, evidence }
+  return { verdict: result.verdict, reason: result.reason, evidence, ...(result.failure ? { failure: result.failure } : {}) }
 }
 
 /** What Verification reads and writes of the Artifact store. */
@@ -79,19 +79,19 @@ interface FirstRun {
 }
 
 /** Bind a verdict to its subject, criteria and evidence, settle it against an earlier failed run, and store it. */
-export async function settleVerdict(store: VerificationStore, input: { verifier: VerifierPin; capability: string; subject: string; criteria: string; result: VerifyResult; first?: FirstRun }): Promise<{ verdictId: string; bound: Pick<VerifyResult, 'verdict' | 'reason' | 'evidence'> }> {
+export async function settleVerdict(store: VerificationStore, input: { verifier: VerifierPin; capability: string; subject: string; criteria: string; result: VerifyResult; first?: FirstRun }): Promise<{ verdictId: string; bound: Pick<VerifyResult, 'verdict' | 'reason' | 'evidence' | 'failure'> }> {
   const { verifier, capability, subject, criteria, result, first } = input
   const bound = rerunVerdict(bindVerdict(result, subject, criteria, (id) => store.exists(id)), first)
-  const verdictId = await store.putVerdict({ subject, criteria, capability, verifier: { ref: verifier.ref, version: verifier.version }, verdict: bound.verdict, reason: bound.reason, evidence: bound.evidence ?? [] })
+  const verdictId = await store.putVerdict({ subject, criteria, capability, verifier: { ref: verifier.ref, version: verifier.version }, verdict: bound.verdict, reason: bound.reason, evidence: bound.evidence ?? [], ...(bound.failure ? { failure: bound.failure } : {}) })
   return { verdictId, bound }
 }
 
 // ---- Flaky: the one definition ----
 
 /** The second run of a check on the same change: a pass is flaky, a second fail is held for the operator as inconclusive. */
-export function rerunVerdict<B extends Pick<VerifyResult, 'verdict' | 'reason' | 'evidence'>>(bound: B, first?: FirstRun): B | Pick<VerifyResult, 'verdict' | 'reason' | 'evidence'> {
+export function rerunVerdict<B extends Pick<VerifyResult, 'verdict' | 'reason' | 'evidence' | 'failure'>>(bound: B, first?: FirstRun): B | Pick<VerifyResult, 'verdict' | 'reason' | 'evidence' | 'failure'> {
   if (first && bound.verdict === 'pass') return { ...bound, reason: `flaky: failed (${first.verdictId}) then passed on the same change; ${bound.reason}` }
-  if (first && bound.verdict === 'fail') return { verdict: 'inconclusive', reason: `failed twice on the same change, held for an operator decision (verifier said fail: ${bound.reason}); first run ${first.verdictId}`, evidence: [...(first.evidence ?? []), ...(bound.evidence ?? [])] }
+  if (first && bound.verdict === 'fail') return { verdict: 'inconclusive', reason: `failed twice on the same change, held for an operator decision (verifier said fail: ${bound.reason}); first run ${first.verdictId}`, ...(bound.failure ? { failure: bound.failure } : {}), evidence: [...(first.evidence ?? []), ...(bound.evidence ?? [])] }
   return bound
 }
 

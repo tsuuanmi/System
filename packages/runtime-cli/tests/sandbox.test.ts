@@ -117,7 +117,7 @@ test('with no runner the attempt fails as an Outside failure and the agent never
     const result = await s.worker.run(s.request)
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, new RegExp(SANDBOX_LAYER_UNAVAILABLE))
-    assert.equal(result.cause, 'load')
+    assert.equal(result.failure?.kind, 'load')
     assert.equal(result.usage, undefined, 'the agent printed nothing')
   } finally { s.close() }
 })
@@ -129,7 +129,7 @@ test('a runner that reports anything but full enforcement fails the attempt as a
     const result = await s.worker.run(s.request)
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, /partial/)
-    assert.equal(result.cause, 'load')
+    assert.equal(result.failure?.kind, 'load')
     assert.equal(result.usage, undefined, 'the agent printed nothing')
   } finally { s.close() }
 })
@@ -139,7 +139,7 @@ test('an Account with the option and no sandbox service fails as an Outside fail
   try {
     const result = await s.worker.run(s.request)
     assert.equal(result.status, 'failed')
-    assert.equal(result.cause, 'load')
+    assert.equal(result.failure?.kind, 'load')
     assert.match(result.reason!, new RegExp(SANDBOX_LAYER_UNAVAILABLE))
   } finally { s.close() }
 })

@@ -9,7 +9,7 @@
  * then a declared output that is missing or empty.
  */
 import type { Artifacts } from '@system/artifacts/contract'
-import type { PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
+import type { FailureFields, PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
 import type { Dependencies } from './dependencies.ts'
 import { redactLog, redactString, redactValue } from './redact.ts'
 import { capture, cleanup, prepare, type Workspace } from './workspace.ts'
@@ -33,6 +33,8 @@ export interface TurnContext {
 interface TurnOutcome {
   /** The turn's own failure: the attempt fails with this reason. */
   failure?: string
+  /** Why `failure` happened, as fields (WorkerResult.failure). */
+  fields?: FailureFields
   /** The marker of an Outside failure for `failure` (WorkerResult.cause). */
   cause?: PortCause
   message?: string
@@ -121,11 +123,11 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     let result: Omit<WorkerResult, 'executor' | 'log' | 'prompt'>
     if (request.signal.aborted) result = stopped(o.cancelReason, 'cancelled')
     else if (stoppedFor) result = stopped(stoppedFor, 'failed')
-    else if (stalled) result = stopped(`attempt stalled: no output for ${o.stallMinutes} minutes`, 'failed')
-    else if (timedOut) result = stopped(`attempt exceeded its time limit of ${limit} minutes`, 'failed')
+    else if (stalled) result = { ...stopped(`attempt stalled: no output for ${o.stallMinutes} minutes`, 'failed'), failure: { kind: 'timeout' } }
+    else if (timedOut) result = { ...stopped(`attempt exceeded its time limit of ${limit} minutes`, 'failed'), failure: { kind: 'timeout' } }
     else {
       const common = { ...(outcome.summary ? { summary: outcome.summary } : {}), ...(outcome.finalResult ? { finalResult: outcome.finalResult } : {}), ...(outcome.usage ? { usage: outcome.usage } : outcome.usageGap ? { usageGap: outcome.usageGap } : {}) }
-      if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }
+      if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.fields ? { failure: outcome.fields } : {}), ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }
       else if (captured?.missing.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}`, retryable: true, ...common }
       else if (captured?.empty?.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote an empty output ${noun}: ${captured.empty.map((slot) => `output ${slot} is empty`).join(', ')}`, retryable: true, ...common }
       else result = { status: 'succeeded', outputs: captured?.outputs ?? {}, ...(outcome.partial ? { partial: outcome.partial } : {}), ...(outcome.message ? { message: outcome.message } : {}), ...common }

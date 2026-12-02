@@ -5,7 +5,7 @@
  */
 import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from './usage.ts'
 import type { WorkRecord } from './record.ts'
-import { failureClass, parseCheckFailure } from './failure-class.ts'
+import { failureClass } from './failure-class.ts'
 import { laterPasses } from './later-pass.ts'
 import { assistingActs, summarize } from './summary.ts'
 import { mergeCommitOf, wasMerged } from './status.ts'
@@ -161,7 +161,7 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     let workCostUsd = 0
     for (const event of record.events) {
       if (event.type === 'verified' && event.verdict === 'fail' && event.criteria === 'repo-checks-release-v1') {
-        const check = parseCheckFailure(event.reason)?.check
+        const check = event.failure?.check
         if (check !== undefined && lateChecks?.has(check)) late.push(check)
       }
       if (event.type !== 'observed') continue

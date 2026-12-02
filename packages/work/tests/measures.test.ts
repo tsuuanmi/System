@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureClass, parseCheckFailure } from '../src/failure-class.ts'
+import { failureClass } from '../src/failure-class.ts'
 import { rangeReport } from '../src/measures.ts'
 import { isCallerRelease, releasesByMaker } from '../src/releases.ts'
 import type { EscapedDefect } from '../src/defect.ts'
@@ -21,13 +21,13 @@ const observed = (at: string, n: number, usage: { costUsd?: number } | 'unknown'
   usage: usage === 'unknown' ? { state: 'unknown' } : { state: 'observed', inputTokens: 1, outputTokens: 1, source: 's', ...usage }, ...extra,
 }) as Unnumbered
 const terminal = (at: string, outcome: 'succeeded' | 'failed' | 'held' | 'cancelled', reason = 'r'): Unnumbered => ({ type: 'terminal', at, outcome, reason, results: {} })
-const verdictFail = (at: string, reason: string): Unnumbered => ({ type: 'verified', at, stepId: 'checks', verdict: 'fail', reason } as unknown as Unnumbered)
+const verdictFail = (at: string, reason: string, failure?: object): Unnumbered => ({ type: 'verified', at, stepId: 'checks', verdict: 'fail', reason, ...(failure ? { failure } : {}) } as unknown as Unnumbered)
 const merged = (r: WorkRecord): WorkRecord => ({ ...r, state: { ...r.state, effects: { e: { state: 'applied', detail: { merged: 'true' } } } as never } })
 const summary = (toolShare: number | 'unknown') => ({ runtime: 'claude-code', toolCalls: {}, filesRead: [], filesEdited: [], longest: [], toolSeconds: 1, toolShare, durationMs: 10, numTurns: 1 })
 
 const A = merged(record('a', 'succeeded', [admitted(T('15', '00:00:00'), 'x-1'), dispatch(T('15', '00:00:01'), 1), observed(T('15', '00:00:02'), 1, { costUsd: 1.5 }, { summary: summary(0.2) }), terminal(T('15', '01:00:00'), 'succeeded')]))
-const B = record('b', 'failed', [admitted(T('16'), 'x-2'), dispatch(T('16', '00:00:01'), 1), observed(T('16', '00:00:02'), 1, 'unknown'), verdictFail(T('16', '00:00:03'), 'unit failed'), verdictFail(T('16', '00:00:04'), 'quota exceeded'), terminal(T('16', '00:10:00'), 'failed')])
-const C = merged(record('c', 'succeeded', [admitted(T('17'), 'x-2'), dispatch(T('17', '00:00:01'), 1), observed(T('17', '00:00:02'), 1, { costUsd: 0.5 }, { summary: summary(0.4) }), verdictFail(T('17', '00:00:03'), 'unit failed'), terminal(T('17', '03:00:00'), 'succeeded')]))
+const B = record('b', 'failed', [admitted(T('16'), 'x-2'), dispatch(T('16', '00:00:01'), 1), observed(T('16', '00:00:02'), 1, 'unknown'), verdictFail(T('16', '00:00:03'), 'unit failed', { kind: 'check', check: 'unit' }), verdictFail(T('16', '00:00:04'), 'quota exceeded', { kind: 'check' }), terminal(T('16', '00:10:00'), 'failed')])
+const C = merged(record('c', 'succeeded', [admitted(T('17'), 'x-2'), dispatch(T('17', '00:00:01'), 1), observed(T('17', '00:00:02'), 1, { costUsd: 0.5 }, { summary: summary(0.4) }), verdictFail(T('17', '00:00:03'), 'unit failed', { kind: 'check', check: 'unit' }), terminal(T('17', '03:00:00'), 'succeeded')]))
 const D = record('d', 'running', [admitted(T('17', '01:00:00'))])
 const OLD = record('old', 'succeeded', [admitted(T('10')), terminal(T('10', '00:01:00'), 'succeeded')])
 
@@ -81,22 +81,42 @@ test('cost per verified Work is over the Works whose cost is fully known, and sa
 })
 
 const unit = (test: string) => `failed: unit: a.test.ts "${test}": boom`
-const attempt = (at: string, n: number, reason: string): Unnumbered => ({ type: 'observed', at, stepId: 'task', attemptId: `attempt:${n}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } }) as Unnumbered
+/** The failure fields the checks Verifier writes for `unit(test)`: classification reads these, never the reason. */
+const unitF = (test: string) => ({ kind: 'check' as const, check: 'unit', test: `a.test.ts "${test}"` })
+const attempt = (at: string, n: number, reason: string, failure?: object): Unnumbered => ({ type: 'observed', at, stepId: 'task', attemptId: `attempt:${n}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...(failure ? { failure } : {}) }) as Unnumbered
 
-test('a failure of the change is keyed by its check and first failing test', () => {
-  assert.deepEqual(parseCheckFailure(unit('x y')), { check: 'unit', test: 'a.test.ts "x y"' })
-  assert.deepEqual(parseCheckFailure('failed: smoke: timed out after 600 s while running s.test.ts "w", t.test.ts "v"'), { check: 'smoke', test: 's.test.ts "w"' })
-  assert.deepEqual(parseCheckFailure('failed: build (exit 1)'), { check: 'build' })
-  assert.equal(parseCheckFailure('unit failed'), undefined)
-  assert.equal(failureClass({ kind: 'verdict', reason: unit('x'), outside: 'quota' }), 'quota')
-  assert.equal(failureClass({ kind: 'attempt', reason: 'x', unknown: true }), 'unknown')
+test('a failure of the change is keyed by its check and first failing test, from its fields', () => {
+  assert.equal(failureClass({ kind: 'verdict', failure: unitF('x y') }), 'change:unit:a.test.ts "x y"')
+  assert.equal(failureClass({ kind: 'verdict', failure: { kind: 'check', check: 'build' } }), 'change:build:')
+  assert.equal(failureClass({ kind: 'verdict', failure: { kind: 'check', check: 'smoke', cause: 'timeout' } }), 'change:smoke:')
+  assert.equal(failureClass({ kind: 'verdict' }), 'change-verdict', 'no fields and no unknown mark: the kind alone')
+  assert.equal(failureClass({ kind: 'verdict', failure: unitF('x'), outside: 'quota' }), 'quota')
+  assert.equal(failureClass({ kind: 'attempt', unknown: true }), 'unknown')
+})
+
+test('a reworded reason does not change the class of a failure', () => {
+  assert.equal(failureClass({ kind: 'verdict', failure: unitF('t') }), failureClass({ kind: 'verdict', failure: unitF('t') }))
+  const r = rangeReport([
+    record('p', 'failed', [admitted(T('15')), verdictFail(T('15', '00:00:01'), 'boom', unitF('t1')), terminal(T('15', '01:00:00'), 'failed')]),
+    record('q', 'failed', [admitted(T('16')), verdictFail(T('16', '00:00:01'), 'something else entirely', unitF('t1')), terminal(T('16', '01:00:00'), 'failed')]),
+  ], { since: '2026-11-15' })
+  assert.deepEqual(r.recurringFailureRate, { rate: 1 / 2, recurring: 1, failures: 2 })
+})
+
+test('a record without failure fields is one unknown class, though its reason reads like a check failure', () => {
+  const r = rangeReport([
+    record('p', 'failed', [admitted(T('15')), verdictFail(T('15', '00:00:01'), unit('t1')), terminal(T('15', '01:00:00'), 'failed')]),
+    record('q', 'failed', [admitted(T('16')), verdictFail(T('16', '00:00:01'), unit('t1')), terminal(T('16', '01:00:00'), 'failed')]),
+  ], { since: '2026-11-15' })
+  assert.equal(r.unknownFailures, 2)
+  assert.deepEqual(r.recurringClasses, [{ class: 'unknown', count: 2, example: 'work:q' }])
 })
 
 test('the same check on the same test recurs; two tests of one check do not; unknown is counted apart', () => {
   const work = (name: string, day: string, reasons: Unnumbered[]) => record(name, 'failed', [admitted(T(day)), ...reasons, terminal(T(day, '01:00:00'), 'failed')])
-  const same = rangeReport([work('p', '15', [verdictFail(T('15', '00:00:01'), unit('t1'))]), work('q', '16', [verdictFail(T('16', '00:00:01'), unit('t1'))])], { since: '2026-11-15' })
+  const same = rangeReport([work('p', '15', [verdictFail(T('15', '00:00:01'), unit('t1'), unitF('t1'))]), work('q', '16', [verdictFail(T('16', '00:00:01'), unit('t1'), unitF('t1'))])], { since: '2026-11-15' })
   assert.deepEqual(same.recurringFailureRate, { rate: 1 / 2, recurring: 1, failures: 2 })
-  const differ = rangeReport([work('p', '15', [verdictFail(T('15', '00:00:01'), unit('t1'))]), work('q', '16', [verdictFail(T('16', '00:00:01'), unit('t2'))])], { since: '2026-11-15' })
+  const differ = rangeReport([work('p', '15', [verdictFail(T('15', '00:00:01'), unit('t1'), unitF('t1'))]), work('q', '16', [verdictFail(T('16', '00:00:01'), unit('t2'), unitF('t2'))])], { since: '2026-11-15' })
   assert.deepEqual(differ.recurringFailureRate, { rate: 0, recurring: 0, failures: 2 })
   const unknown = rangeReport([work('p', '15', [attempt(T('15', '00:00:01'), 1, 'strange')]), work('q', '16', [attempt(T('16', '00:00:01'), 1, 'strange')])], { since: '2026-11-15' })
   assert.equal(unknown.unknownFailures, 2)
@@ -105,18 +125,18 @@ test('the same check on the same test recurs; two tests of one check do not; unk
 
 test('recurringClasses: classes seen 2+ times, by count, latest example, top 10, unknown as one class', () => {
   const work = (name: string, day: string, reasons: Unnumbered[]) => record(name, 'failed', [admitted(T(day)), ...reasons, terminal(T(day, '01:00:00'), 'failed')])
-  const fail = (day: string, t: string) => verdictFail(T(day, '00:00:01'), unit(t))
+  const fail = (day: string, t: string) => verdictFail(T(day, '00:00:01'), unit(t), unitF(t))
   const strange = (day: string) => attempt(T(day, '00:00:02'), 1, 'strange')
   const r = rangeReport([work('p', '15', [fail('15', 't1'), fail('15', 't2'), strange('15')]), work('q', '16', [fail('16', 't1'), strange('16')]), work('r', '17', [fail('17', 't1'), fail('17', 't3')])], { since: '2026-11-15' })
   assert.deepEqual(r.recurringClasses, [
-    { class: failureClass({ kind: 'verdict', reason: unit('t1') }), count: 3, example: 'work:r' },
+    { class: failureClass({ kind: 'verdict', failure: unitF('t1') }), count: 3, example: 'work:r' },
     { class: 'unknown', count: 2, example: 'work:q' },
   ])
   const agy = rangeReport([
-    work('t1', '15', [attempt(T('15', '00:00:01'), 1, 'only /usr/bin/node v10.19.0 is present')]),
-    work('t2', '16', [attempt(T('16', '00:00:01'), 1, 'The sandbox has only Node 10.19')]),
-    work('a1', '15', [attempt(T('15', '00:00:02'), 1, 'agy denied read_file (headless mode cannot prompt) and ended with no response')]),
-    work('a2', '16', [attempt(T('16', '00:00:02'), 1, 'invalid model selection')]),
+    work('t1', '15', [attempt(T('15', '00:00:01'), 1, 'only /usr/bin/node v10.19.0 is present', { kind: 'toolchain' })]),
+    work('t2', '16', [attempt(T('16', '00:00:01'), 1, 'The sandbox has only Node 10.19', { kind: 'toolchain' })]),
+    work('a1', '15', [attempt(T('15', '00:00:02'), 1, 'agy denied read_file (headless mode cannot prompt) and ended with no response', { kind: 'adapter' })]),
+    work('a2', '16', [attempt(T('16', '00:00:02'), 1, 'invalid model selection', { kind: 'adapter' })]),
   ], { since: '2026-11-15' })
   assert.deepEqual(agy.recurringClasses, [
     { class: 'toolchain', count: 2, example: 'work:t2' },
@@ -202,30 +222,30 @@ test('--escaped stays an override that the report labels', () => {
 
 test('ir-6: a flaky failure is keyed by its check and test; two Works failing the same flaky test are one class', () => {
   const fv = (n: string, v: 'fail' | 'pass', reason: string, extra: object = {}): Unnumbered => ({ type: 'verified', at: T('15', '00:00:01'), stepId: 'checks', attemptId: 'a', subject: id('c'), criteria: 'c', verdict: v, reason, verdictId: id(n), ...extra }) as unknown as Unnumbered
-  const work = (name: string, day: string, reasons: string[]) => {
+  const work = (name: string, day: string, tests: string[]) => {
     const events: Unnumbered[] = [admitted(T(day))]
-    reasons.forEach((reason, i) => events.push(fv(`${name}${i}`, 'fail', reason), fv(`${name}${i}r`, 'pass', 'passed', { rerunOf: id(`${name}${i}`) })))
+    tests.forEach((test, i) => events.push(fv(`${name}${i}`, 'fail', 'boom', { failure: { kind: 'check', check: 'unit', test } }), fv(`${name}${i}r`, 'pass', 'passed', { rerunOf: id(`${name}${i}`) })))
     return record(name, 'succeeded', [...events, terminal(T(day, '01:00:00'), 'succeeded')])
   }
-  const x = 'failed: unit: x.test.ts "name": boom'
+  const x = 'x.test.ts "name"'
   const same = rangeReport([work('1', '15', [x]), work('2', '16', [x])], { since: '2026-11-15' })
   assert.deepEqual(same.recurringClasses, [{ class: 'flaky:unit:x.test.ts "name"', count: 2, example: 'work:2' }])
-  const different = rangeReport([work('3', '15', [x]), work('4', '16', ['failed: unit: y.test.ts "other": boom'])], { since: '2026-11-15' })
+  const different = rangeReport([work('3', '15', [x]), work('4', '16', ['y.test.ts "other"'])], { since: '2026-11-15' })
   assert.deepEqual(different.recurringClasses, [])
-  assert.equal(failureClass({ kind: 'verdict', reason: 'failed: unit: x.test.ts "a": b', outside: 'flaky' }), 'flaky:unit:x.test.ts "a"')
-  assert.equal(failureClass({ kind: 'verdict', reason: 'failed: unit: it broke', outside: 'flaky' }), 'flaky:unit:')
-  assert.equal(failureClass({ kind: 'verdict', reason: 'inconclusive: x', outside: 'flaky' }), 'flaky')
+  assert.equal(failureClass({ kind: 'verdict', failure: { kind: 'check', check: 'unit', test: 'x.test.ts "a"' }, outside: 'flaky' }), 'flaky:unit:x.test.ts "a"')
+  assert.equal(failureClass({ kind: 'verdict', failure: { kind: 'check', check: 'unit' }, outside: 'flaky' }), 'flaky:unit:')
+  assert.equal(failureClass({ kind: 'verdict', outside: 'flaky' }), 'flaky')
 })
 
 test('ct-2: a failed release verdict on a check the Works skip is a late-caught defect', () => {
-  const rel = (name: string, reason: string, criteria = 'repo-checks-release-v1') => record(name, 'failed', [admitted(T('18')), { ...verdictFail(T('18', '00:00:03'), reason), criteria } as Unnumbered, terminal(T('18', '00:10:00'), 'failed')])
+  const rel = (name: string, check: string, criteria = 'repo-checks-release-v1') => record(name, 'failed', [admitted(T('18')), { ...verdictFail(T('18', '00:00:03'), `failed: ${check} (exit 1)`, { kind: 'check', check }), criteria } as Unnumbered, terminal(T('18', '00:10:00'), 'failed')])
   const lateChecks = new Set(['upgrade', 'install-guide'])
   const count = (...rs: WorkRecord[]) => rangeReport(rs, { since: '2026-11-15', lateChecks }).lateCaughtDefects
-  assert.deepEqual(count(rel('u', 'failed: upgrade (exit 1)')), { count: 1, checks: ['upgrade'] })
-  assert.deepEqual(count(rel('n', 'failed: unit (exit 1)')), { count: 0, checks: [] })
-  assert.deepEqual(count(rel('p', 'failed: upgrade (exit 1)', 'repo-checks-v2')), { count: 0, checks: [] })
-  assert.deepEqual(count(rel('a', 'failed: upgrade (exit 1)'), rel('b', 'failed: install-guide (exit 1)'), rel('c', 'failed: upgrade (exit 1)')), { count: 3, checks: ['install-guide', 'upgrade'] })
-  assert.deepEqual(rangeReport([rel('x', 'failed: upgrade (exit 1)')], { since: '2026-11-15' }).lateCaughtDefects, { count: 0, checks: [] })
+  assert.deepEqual(count(rel('u', 'upgrade')), { count: 1, checks: ['upgrade'] })
+  assert.deepEqual(count(rel('n', 'unit')), { count: 0, checks: [] })
+  assert.deepEqual(count(rel('p', 'upgrade', 'repo-checks-v2')), { count: 0, checks: [] })
+  assert.deepEqual(count(rel('a', 'upgrade'), rel('b', 'install-guide'), rel('c', 'upgrade')), { count: 3, checks: ['install-guide', 'upgrade'] })
+  assert.deepEqual(rangeReport([rel('x', 'upgrade')], { since: '2026-11-15' }).lateCaughtDefects, { count: 0, checks: [] })
 })
 
 test('costCoverage: attempts with a known, partial and unavailable cost are counted per Runtime, so unknown cost is not read as zero (usage-1)', () => {
@@ -271,7 +291,7 @@ test('rangeReport carries usage totals of the Works in the range; the Work witho
 })
 
 test('fclass-1: approval holds are counted apart and leave recurring failures alone', () => {
-  const hold = (name: string, day: string) => record(name, 'held', [admitted(T(day)), { type: 'terminal', at: T(day, '01:00:00'), outcome: 'held', reason: 'publish awaits operator approval: gate path', results: {}, awaiting: 'publish' } as Unnumbered])
+  const hold = (name: string, day: string) => record(name, 'held', [admitted(T(day)), { type: 'terminal', at: T(day, '01:00:00'), outcome: 'held', reason: 'publish awaits operator approval: gate path', results: {}, awaiting: 'publish', hold: 'approval' } as Unnumbered])
   const r = rangeReport([hold('a', '15'), hold('b', '16')], { since: '2026-11-15' })
   assert.equal(r.approvalHolds, 2)
   assert.deepEqual(r.recurringClasses, [])

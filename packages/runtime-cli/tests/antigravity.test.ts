@@ -12,7 +12,6 @@ import { adapterFor } from '../src/adapters/index.ts'
 import { nodeSubprocess, processSpawner } from '../../test-support/process.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
 import { readAntigravityQuota } from '../src/quota.ts'
-import { isQuotaLimited, quotaResetFrom } from '../../work/src/limits.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
@@ -113,17 +112,22 @@ test('parse: denied actions with a structured done response are only noted, the 
   assert.deepEqual(parsed.finalResult, { status: 'done', reason: 'done' })
 })
 
-test('parse: an ERROR result fails with its text; a quota or 429 error is one the controller records as limited, with its reset', () => {
-  const result = (error: string) => JSON.stringify({ event: 'result', result: { status: 'ERROR', error } })
-  assert.deepEqual([adapter.parse(result('boom')).ok, adapter.parse(result('boom')).message], [false, 'boom'])
-  const reset = '2026-11-27T03:00:00Z'
+test('parse: an ERROR result fails with its text and fields: a quota status or error is quota with its reset, other errors have none', () => {
+  const result = (error: string, status = 'ERROR') => JSON.stringify({ event: 'result', result: { status, error } })
+  assert.deepEqual([adapter.parse(result('boom')).ok, adapter.parse(result('boom')).message, adapter.parse(result('boom')).failure], [false, 'boom', undefined])
+  // The result's own status code is a field; no vendor text is read for it.
+  assert.deepEqual(adapter.parse(result('anything', 'RESOURCE_EXHAUSTED')).failure, { kind: 'quota', cause: 'RESOURCE_EXHAUSTED' })
+  assert.deepEqual(adapter.parse(result('anything', 'UNAUTHENTICATED')).failure, { kind: 'signed-out', cause: 'UNAUTHENTICATED' })
+  // Only where the status says nothing is the message read, at the vendor-text boundary.
+  const reset = new Date(Date.now() + 3 * 3_600_000).toISOString()
   for (const error of [`RESOURCE_EXHAUSTED: quota will reset after ${reset}`, 'HTTP 429 Too Many Requests', 'You have exhausted your capacity on this model.']) {
     const parsed = adapter.parse(result(error))
     assert.equal(parsed.ok, false)
-    assert.ok(isQuotaLimited(parsed.message), parsed.message)
+    assert.equal(parsed.failure?.kind, 'quota', parsed.message)
   }
-  assert.equal(quotaResetFrom(adapter.parse(result(`RESOURCE_EXHAUSTED: resets ${reset}`)).message, Date.parse('2026-11-26T00:00:00Z')), Date.parse(reset))
-  assert.equal(isQuotaLimited(adapter.parse(result('Eligibility check failed')).message), false)
+  assert.equal(adapter.parse(result(`RESOURCE_EXHAUSTED: resets ${reset}`)).failure?.resetsAt, reset)
+  assert.equal(adapter.parse(result('Eligibility check failed')).failure, undefined)
+  assert.equal(adapter.parse(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', denied_actions: [{ action: 'read_file' }], response: '' } })).failure?.kind, 'adapter')
   assert.equal(adapter.parse('not json').ok, false)
 })
 

@@ -223,7 +223,7 @@ test('a done Item reports the Outside failures recorded by its merged Work', () 
     id: 'work:merged',
     events: [
       { type: 'admitted', seq: 0, at, caller, specId: id('spec'), source: { kind: 'direct-task' }, item: { id: 'df-3', repository: dir } },
-      { type: 'observed', seq: 1, at, stepId: 'task', attemptId: 'attempt:earlier', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'Your workspace is out of credits' },
+      { type: 'observed', seq: 1, at, stepId: 'task', attemptId: 'attempt:earlier', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'Your workspace is out of credits', failure: { kind: 'quota' } },
       { type: 'terminal', seq: 2, at, outcome: 'succeeded', reason: 'ok', results: {} },
     ],
     state: {
@@ -677,7 +677,7 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
     const events: WorkEvent[] = [
       ...w.events.map((e, i) => (i === 0 ? { ...e, at } : e)),
       { type: 'dispatched', seq: 1, at, stepId: 'task', attemptId: `a:${reason}`, executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...(reason.includes('credits') ? { failure: { kind: 'quota' } } : reason.includes('timed out') ? { failure: { kind: 'timeout' } } : { failure: { kind: 'check', check: 'unit' } }) },
       { type: 'terminal', seq: 3, at, outcome: 'failed', reason: 'step task failed', results: {} },
     ] as WorkEvent[]
     const record = { ...w, events, state: fold(['task'], events) }

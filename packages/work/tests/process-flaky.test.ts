@@ -16,7 +16,7 @@ const observed = (reason: string, extra: object = {}): Unnumbered => ({ type: 'o
 const NO_CHANGE = 'no change: the working tree is the same as the base commit abc1234'
 
 test('a "no change" after a reopen whose previous change later passed unchanged is a process failure', () => {
-  const r = build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE), verified('pass', id('2'), id('c'))])
+  const r = build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE, { failure: { kind: 'no-change' } }), verified('pass', id('2'), id('c'))])
   const s = summarize(r)
   const f = s.failures.find((x) => x.kind === 'attempt')!
   assert.equal(f.outside, 'process')
@@ -24,11 +24,11 @@ test('a "no change" after a reopen whose previous change later passed unchanged 
 })
 
 test('a "no change" whose previous change never passed, or with no reopen, stays as before', () => {
-  const never = summarize(build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE)]))
+  const never = summarize(build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE, { failure: { kind: 'no-change' } })]))
   assert.equal(never.failures.find((x) => x.kind === 'attempt')!.unknown, true)
-  const other = summarize(build([admitted, observed(NO_CHANGE), verified('pass', id('2'), id('c'))]))
+  const other = summarize(build([admitted, observed(NO_CHANGE, { failure: { kind: 'no-change' } }), verified('pass', id('2'), id('c'))]))
   assert.equal(other.failures[0]!.unknown, true)
-  const different = summarize(build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE), verified('pass', id('2'), id('d'))]))
+  const different = summarize(build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE, { failure: { kind: 'no-change' } }), verified('pass', id('2'), id('d'))]))
   assert.equal(different.failures.find((x) => x.kind === 'attempt')!.unknown, true)
 })
 
@@ -68,7 +68,7 @@ test('cls-5: a tree that never passes, passes another check, or passed only befo
 })
 
 test('cls-5: a "no change" after a reopen whose previous change passed in a later Work is a process failure', () => {
-  const r = build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE)])
+  const r = build([admitted, verified('fail', id('1'), id('c')), reopened, observed(NO_CHANGE, { failure: { kind: 'no-change' } })])
   const passed = other('work:2', [admitted, verified('pass', id('2'), id('c'))], '2026-11-17T01:00:00.000Z')
   const attempt = (s: ReturnType<typeof summarize>) => s.failures.find((x) => x.kind === 'attempt')!
   assert.equal(attempt(summarize(r, laterPasses([r, passed]))).outside, 'process')

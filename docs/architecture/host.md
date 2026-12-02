@@ -3,7 +3,7 @@ type: architecture
 status: active
 reviewed: 2026-11-07
 decided-by: [ADR-0007, ADR-0012]
-covers: [packages/host/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/slots.ts, packages/work/src/limits.ts, packages/work/src/outside.ts]
+covers: [packages/host/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/slots.ts, packages/work/src/limits.ts, packages/work/src/outside.ts, packages/work/src/failure.ts]
 ---
 
 # The Host
@@ -174,14 +174,15 @@ step waits when every capable Account is full, or over the quota ceiling
 reading used. `dispatched` then
 carries `waitedMs`, the time the step waited (for an Account slot or a check
 slot), and `observed` carries `limited` when the attempt failed because its Account
-is out of quota or credits (the reasons are listed in
-[limits.ts](../../packages/work/src/limits.ts)). That is not a step failure:
+is out of quota or credits (the attempt's `failure` field says `quota`, with `resetsAt` when the
+Runtime reported one; the vendor wordings read only at the adapter boundary are listed in
+[the adapters' README](../../packages/runtime-cli/src/adapters/README.md)). That is not a step failure:
 the Account's quota reading is read again at once, the step goes back to
 pending and is dispatched again by routing on another Account, without
 spending an attempt or retry, or waits (`waiting: quota`) when none is left.
 An Account whose quota read fails with an authentication error is `unavailable` with the
-reason `signed out`: routing skips it until a later read succeeds, and a step failing with
-that text is an Outside failure with cause `signed-out`.
+reason `signed out`: routing skips it until a later read succeeds, and a step whose failure field
+says `signed-out` is an Outside failure with that cause.
 A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
 (headless tool denial, non-JSON structured final result, or invalid model selection) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
@@ -189,9 +190,9 @@ Old records carry `rateLimited` on a failed step, which stays failed.
 `system work report` sums the waits and limits as `waitedForSlotMs` and
 `rateLimitedAttempts`. The wait is measured in the Host's memory, so a Host
 restart starts it again. The report also classes each failure as an Outside
-failure or a failure of the change, from the recorded reason
-([GLOSSARY](../../GLOSSARY.md); patterns in
-`packages/work/src/outside.ts`). For each `research.citation-check` verdict, the
+failure or a failure of the change, from the recorded failure fields
+([GLOSSARY](../../GLOSSARY.md); `packages/work/src/failure.ts` and `outside.ts`;
+a record written before the fields is `unknown`). For each `research.citation-check` verdict, the
 report (`citations`) and `system work trace` give the sources confirmed, not
 confirmed and unreadable and the confirmed ratio against the criteria's
 minimum, read from the stored `citation-check` Artifact.

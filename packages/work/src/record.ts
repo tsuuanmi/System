@@ -6,6 +6,7 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
+import { failureSchema } from './failure.ts'
 import { isAccountRetryableOutside, outsideCause, outsideNext, type OutsideRun } from './outside.ts'
 
 const at = z.string()
@@ -128,8 +129,10 @@ export const eventSchema = z.discriminatedUnion('type', [
     limited: z.literal(true).optional(),
     /** The Worker says this failure may be tried afresh (`retry.onFail` names the step itself). */
     retryable: z.literal(true).optional(),
-    /** The Worker's own marker of an Outside failure (the web attach). */
+    /** Old records only: the Worker's marker of an Outside failure; never read (a record without `failure` classes `unknown`). */
     cause: portCause,
+    /** Why the attempt failed, as fields (failure.ts); absent on a success and in records written before it. */
+    failure: failureSchema.optional(),
     /** The controller's own failure: the step changed nothing. */
     noChange: z.literal(true).optional(),
     /** Old records only: never written (a later step's final message objected to an earlier step's output). */
@@ -148,10 +151,12 @@ export const eventSchema = z.discriminatedUnion('type', [
     verifier: z.object({ ref: z.string(), version: z.string() }).strict().optional(),
     /** The second run of the check on the same change; the id is the first run's verdict. */
     rerunOf: contentIdSchema.optional(),
-    /** The Verifier's marker of an Outside verdict (the base re-run: `load`). */
+    /** Old records only: the Verifier's marker of an Outside verdict; never read. */
     cause: portCause,
     /** The checks a `code.required-checks` verdict left out (their `paths` do not match the change), as `[]` when none; absent for other verifiers and for records of older releases. */
     skipped: z.array(z.string()).optional(),
+    /** Why the verdict is not a pass, as fields: the failed check and first failing test, or `load` when the base fails it too (failure.ts). */
+    failure: failureSchema.optional(),
   }).strict(),
   z.object({
     /** A step whose `when`/`unless` condition on an optional output was not met: it does not run, and counts as done for the steps after it. */
@@ -206,8 +211,10 @@ export const eventSchema = z.discriminatedUnion('type', [
     rejected: z.enum(['conflict', 'merge-check', 'build-output']).optional(),
     /** The merge commit the provider held for an operator's Approval (`EffectOutcome.held`); recorded with state `absent`: nothing was published. */
     held: contentIdSchema.optional(),
-    /** The provider's marker of an Outside failure (a conflict at publish). */
+    /** Old records only: the provider's marker of an Outside failure; never read. */
     cause: portCause,
+    /** Why the publish failed, as fields: a conflict, or the check failed on the merge (failure.ts). */
+    failure: failureSchema.optional(),
   }).strict(),
   z.object({
     type: z.literal('decided'), seq: z.number().int(), at, caller: storedCallerSchema,
@@ -223,6 +230,8 @@ export const eventSchema = z.discriminatedUnion('type', [
     awaiting: z.string().optional(),
     /** For `held`, why the controller held: `approval` (awaiting the operator's Approval) or `inconclusive` (a verdict needs a decision). */
     hold: z.enum(['approval', 'inconclusive']).optional(),
+    /** For a `held` by repeated Outside failures: the cause as a field (failure.ts). */
+    failure: failureSchema.optional(),
   }).strict(),
 ])
 
@@ -327,7 +336,7 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
       case 'observed': {
         const s = steps[event.stepId]!
         if (event.limited) { s.state = 'pending'; break }
-        if (event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.reason ?? '', undefined, event.cause))) { s.state = 'pending'; break }
+        if (event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.failure))) { s.state = 'pending'; break }
         s.state = event.status
         if (event.status === 'succeeded') s.outputs = { ...event.outputs }
         for (const subject of event.status === 'succeeded' ? Object.values(event.outputs) : []) if (event.changedTests || !changedTests[subject]) changedTests[subject] = event.changedTests ?? []

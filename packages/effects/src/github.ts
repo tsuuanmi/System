@@ -43,7 +43,7 @@ import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit, GitError } from '@system/git'
 import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, repositoryConfig, type EffectPort } from '@system/work/contract'
-import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
+import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
 export interface MergeCheck {
@@ -51,6 +51,8 @@ export interface MergeCheck {
   reason: string
   evidence: string[]
   verdicts?: string[]
+  /** Why the check failed, as fields (the failed check and first failing test); the publish's failure carries it. */
+  failure?: FailureFields
 }
 
 export interface PublishConfig {
@@ -286,14 +288,14 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const change = t.tree.commit
     const failed = (reason: string): EffectOutcome => ({ state: 'failed', reason, detail: { repository: t.slug, branch: t.branch, commit: change } })
     /** A refusal a new change on the newer base can fix: `detail.base` is the Artifact of the tip, handed to the Worker as its starting point (sc-7). */
-    const rejected = async (kind: 'conflict' | 'merge-check', tip: string, reason: string): Promise<EffectOutcome> => {
+    const rejected = async (kind: 'conflict' | 'merge-check', tip: string, reason: string, failure?: FailureFields): Promise<EffectOutcome> => {
       const tree = (await git(t.tree.repository, ['rev-parse', `${tip}^{tree}`])).trim()
       await pin(t.tree.repository, tip)
       const base = (await artifacts.put({
         ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit: tip, tree, parent: tip }, subject: { type: 'git-commit', ref: tip },
         classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
       })).id
-      return { state: 'failed', rejected: kind, ...(kind === 'conflict' ? { cause: 'conflict' as const } : {}), reason, detail: { repository: t.slug, branch: t.branch, commit: change, baseCommit: tip, base } }
+      return { state: 'failed', rejected: kind, ...(kind === 'conflict' ? { cause: 'conflict' as const } : {}), ...(failure ? { failure } : {}), reason, detail: { repository: t.slug, branch: t.branch, commit: change, baseCommit: tip, base } }
     }
     /** The commit of the approved merge Artifact, if it was made on `tip`. */
     const approvedOn = (subject: string, tip: string): string | undefined => {
@@ -370,7 +372,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
             const why = `checks on the merge with ${t.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
             if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
             if (checked.verdict !== 'pass') {
-              const refused = await rejected('merge-check', tip, why)
+              const refused = await rejected('merge-check', tip, why, checked.failure)
               return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
             }
             checkedOn = tip

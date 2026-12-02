@@ -7,6 +7,7 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
+import { failureSchema } from './failure.ts'
 import { ITEM_ID } from './status-parse.ts'
 import { BRANCH_NAME } from './repository.ts'
 
@@ -47,5 +48,7 @@ export const verdictSchema = z.object({
   verdict: z.enum(['pass', 'fail', 'inconclusive', 'error']),
   reason: z.string(),
   evidence: z.array(contentIdSchema),
+  /** Why the verdict is not a pass, as fields (failure.ts); an additive field, so verdicts stored before it load unchanged and class `unknown`. */
+  failure: failureSchema.optional(),
 }).strict()
 export type Verdict = z.infer<typeof verdictSchema>

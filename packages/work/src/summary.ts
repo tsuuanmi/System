@@ -5,14 +5,14 @@
  * is. Usage an attempt did not report, or did not split into cache and fresh input, is counted apart, never as zero.
  */
 import type { LaterPass } from './later-pass.ts'
-import { parseCheckFailure } from './failure-class.ts'
+import type { FailureFields } from './failure.ts'
 import { attemptCause, outsideCause, type OutsideCause } from './outside.ts'
 import type { WorkRecord } from './record.ts'
 import { cacheReadShare } from './usage.ts'
 import { flakyFirstRuns } from './verification.ts'
 
 /** One failed attempt, failed or inconclusive verdict, hold, failed publish or operator touch, read from `event` (`<type>#<index>`); `outside` when its reason is an Outside failure, `unknown` when its cause cannot be placed, absent for a failure of the change. */
-export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; /** A hold's own reason names no check: the reason of the verdict it holds on, which does. */ checkReason?: string; outside?: OutsideCause; unknown?: true }
+export interface Failure { event: string; kind: 'attempt' | 'attempt-lost' | 'verdict' | 'hold' | 'publish' | 'touch'; reason: string; /** The failure's fields (failure.ts), which classification reads; a hold on an inconclusive verdict has the verdict's. Absent in records written before them, which class `unknown`. */ failure?: FailureFields; outside?: OutsideCause; unknown?: true }
 
 
 /**
@@ -76,9 +76,11 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
   let rateLimitedAttempts = 0
   const failures: Failure[] = []
   let approvalHolds = 0
-  const add = (index: number, kind: Failure['kind'], reason: string, cause: OutsideCause | 'unknown' | undefined = kind === 'verdict' ? undefined : outsideCause(reason), checkReason?: string) => {
-    failures.push({ event: `${record.events[index]!.type}#${index}`, kind, reason, ...(checkReason ? { checkReason } : {}), ...(cause === 'unknown' ? { unknown: true as const } : cause ? { outside: cause } : {}) })
+  const add = (index: number, kind: Failure['kind'], reason: string, cause: OutsideCause | 'unknown' | undefined, failure?: FailureFields) => {
+    failures.push({ event: `${record.events[index]!.type}#${index}`, kind, reason, ...(failure ? { failure } : {}), ...(cause === 'unknown' ? { unknown: true as const } : cause ? { outside: cause } : {}) })
   }
+  /** A failure of the change (or a verdict, publish or hold) needs its fields to be placed: without them it is `unknown`, never read back from the reason. */
+  const ofChange = (failure: FailureFields | undefined) => (failure ? undefined : 'unknown' as const)
   // cls-3: a check that failed and then passed on the re-run of the same change (`rerunOf`) is flaky.
   const flakyVerdicts = flakyFirstRuns(record.events)
   // cls-3: a "no change" on a step reopened with a previous change that a later verdict passed unchanged is System's (a Process failure).
@@ -90,17 +92,17 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
   const lastCause = () => failures.at(-1)?.unknown ? 'unknown' as const : failures.at(-1)?.outside
   const lastVerdict = () => failures.findLast((f) => f.kind === 'verdict')
   for (const [index, event] of record.events.entries()) {
-    if (event.type === 'observed' && event.status === 'failed') add(index, 'attempt', event.reason ?? '', event.rateLimited ? 'quota' : (event.noChange ?? /^no change\b/.test(event.reason ?? '')) && processAfterCorrectChange(index, event.stepId) ? 'process' : attemptCause(event.reason ?? '', event.cause))
-    if (event.type === 'attempt-lost') add(index, 'attempt-lost', event.reason, 'restart')
-    if (event.type === 'verified' && (event.verdict === 'fail' || event.verdict === 'inconclusive')) add(index, 'verdict', event.reason, (event.verdictId && flakyVerdicts.has(event.verdictId)) || (event.verdict === 'fail' && later?.(event.subject, event.stepId, record, index)) ? 'flaky' : event.verdict === 'fail' ? (event.cause === 'load' ? 'load' : undefined) : outsideCause(event.reason, 'verdict', event.cause))
-    if (event.type === 'effect-observed' && event.state === 'failed') add(index, 'publish', event.reason, event.rejected === 'conflict' ? 'conflict' : event.cause)
+    if (event.type === 'observed' && event.status === 'failed') add(index, 'attempt', event.reason ?? '', (event.noChange || event.failure?.kind === 'no-change') && processAfterCorrectChange(index, event.stepId) ? 'process' : attemptCause(event.failure), event.failure)
+    if (event.type === 'attempt-lost') add(index, 'attempt-lost', event.reason, 'restart', { kind: 'restart' })
+    if (event.type === 'verified' && (event.verdict === 'fail' || event.verdict === 'inconclusive')) add(index, 'verdict', event.reason, (event.verdictId && flakyVerdicts.has(event.verdictId)) || (event.verdict === 'fail' && later?.(event.subject, event.stepId, record, index)) ? 'flaky' : outsideCause(event.failure, 'verdict') ?? ofChange(event.failure), event.failure)
+    if (event.type === 'effect-observed' && event.state === 'failed') add(index, 'publish', event.reason, event.rejected === 'conflict' ? 'conflict' : outsideCause(event.failure) ?? ofChange(event.failure), event.failure)
     if (event.type === 'terminal' && event.outcome === 'held') {
-      // A hold that waits for the Operator's Approval (marked, or by its text in old records, including a Gate path change's) is a correct stop, not a failure round.
-      if ((event.hold ?? (/ awaits operator approval\b|^verification passed; awaiting operator approval$/.test(event.reason) ? 'approval' : undefined)) === 'approval') approvalHolds += 1
-      else {
-        const inconclusive = (event.hold ?? (/^inconclusive verification/.test(event.reason) ? 'inconclusive' : undefined)) === 'inconclusive'
-        add(index, 'hold', event.reason, inconclusive ? (lastVerdict()?.unknown ? 'unknown' : lastVerdict()?.outside) : undefined, (inconclusive && parseCheckFailure(lastVerdict()?.reason ?? '')) ? lastVerdict()!.reason : undefined)
-      }
+      // A hold that waits for the Operator's Approval (marked `approval`, a Gate path change's included) is a correct stop, not a failure round.
+      if (event.hold === 'approval') approvalHolds += 1
+      else if (event.hold === 'inconclusive') {
+        const held = lastVerdict()
+        add(index, 'hold', event.reason, held?.unknown ? 'unknown' : held?.outside, held?.failure)
+      } else add(index, 'hold', event.reason, outsideCause(event.failure) ?? ofChange(event.failure), event.failure)
     }
     if (event.type === 'dispatched') {
       if (event.executor === 'worker') attempts += 1
@@ -126,7 +128,7 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
         usage.unknownAttempts += 1
       }
     }
-    if (event.type === 'terminal' && event.outcome === 'cancelled' && event.caller?.type === 'human') { touches.push('cancel'); add(index, 'touch', event.reason) }
+    if (event.type === 'terminal' && event.outcome === 'cancelled' && event.caller?.type === 'human') { touches.push('cancel'); add(index, 'touch', event.reason, undefined) }
     if (event.type === 'reopened' && event.caller?.type === 'human') { touches.push(`retry ${event.stepId}`); add(index, 'touch', event.reason, lastCause()) }
     if (event.type === 'decided') { touches.push(`${event.decision} ${event.stepId}`); add(index, 'touch', event.reason, lastCause()) }
   }

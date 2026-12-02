@@ -63,7 +63,7 @@ export function mergeCheck(capabilities: Capabilities, artifacts: Artifacts): (s
       evidence.push(...bound.evidence ?? [])
       verdicts.push(verdictId)
       if (bound.verdict === 'inconclusive') hold ??= `inconclusive: ${bound.reason}`
-      else if (bound.verdict !== 'pass') return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts }
+      else if (bound.verdict !== 'pass') return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts, ...(bound.failure ? { failure: bound.failure } : {}) }
     }
     if (!intent.required?.length) return { verdict: 'error', reason: 'the effect requires no checks to run on the merge', evidence, verdicts }
     if (hold) return { verdict: 'hold', reason: hold, evidence, verdicts }

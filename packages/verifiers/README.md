@@ -207,3 +207,7 @@ Sources: [src/checks.ts](src/checks.ts), [src/citations.ts](src/citations.ts),
 [src/index.ts](src/index.ts); tests: [tests](tests/README.md).
 
 `gates:` (Item gate-1): top-level globs of `.system/checks.yaml` naming paths whose change the merge queue holds for the Operator's Approval ([effects README](../effects/README.md)). The verifier ignores it. This repository's own list is `.system/checks.yaml` and `.github/workflows/**` (Item gate-2).
+
+## Failure fields
+
+A failed or inconclusive Verdict carries `failure` (`@system/work` `failure.ts`): `{ kind: 'check', check, cause? }` (`cause` is `timeout` or `leftovers`), or `{ kind: 'load', check }` when the base fails the check too. The named tests of `satisfied-tests-v1` run with `--test-reporter=tap` and are named by their check (`<file> "<test>"`). A check's free-form output is quoted as its tail (the last lines, unfiltered, secrets masked): no reporter glyph or package-manager noise is parsed or filtered, and no reporter is injected into the check's environment (a NODE_OPTIONS reporter would reach every node child of the check, such as nested `node --test` runs and the Hosts the smoke tests start). So a check failure has no `test`, and its class is `change:<check>:`.

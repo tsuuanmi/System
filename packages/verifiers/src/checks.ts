@@ -23,10 +23,10 @@ import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
 import { branchRef, checkSelected, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
-import type { GitTreeContent, Task, VerifyResult } from '@system/work'
+import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
-import { failureLine, interrupted, nodeBin } from './reasons.ts'
+import { failureLine, nodeBin } from './reasons.ts'
 import { z } from 'zod'
 
 export const CHECKS_FILE = '.system/checks.yaml'
@@ -443,7 +443,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
   }
 
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
-      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause']): VerifyResult => ({ ...(cause ? { cause } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
+      /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
+      const fieldsByCheck = new Map<string, FailureFields>()
+      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
       const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
@@ -464,6 +466,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       const evidence: string[] = []
       const failed: string[] = []
+      /** The checks that failed on the change, in file order: the verdict's failure fields are the first one's. */
+      const failedNames: string[] = []
       const ran: string[] = []
       const skipped: string[] = []
       /** Leftovers no check could be named for (a process of a check run alongside others that dropped `SYSTEM_CHECK_NAME`): they fail the verdict. */
@@ -503,7 +507,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         /** How many checks run at once (Item chk-par-2): the pinned `parallel`, else one after another. */
         const width = checks.parallel ?? 1
         /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
-        const execCheck = async (check: Check, cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string }> => {
+        const execCheck = async (check: Check, cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string; fields?: FailureFields }> => {
           const started = now()
           const key = isSetup(check) ? undefined : await reuse.keyOf(check, commit, checkBase)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
@@ -521,15 +525,19 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
           }
           let failure: string | undefined
+          let fields: FailureFields | undefined
           if (run.timedOut) {
-            const running = interrupted(output)
-            failure = running.length ? `${check.name}: timed out after ${check.timeoutSeconds} s while running ${running.join(', ')}` : `${check.name} (timed out after ${check.timeoutSeconds} s)`
+            failure = `${check.name} (timed out after ${check.timeoutSeconds} s)`
+            fields = { kind: 'check', check: check.name, cause: 'timeout' }
           } else if (run.exitCode !== 0) {
-            failure = failureLine(output, check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
+            const line = failureLine(check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
+            failure = line.reason
+            fields = { kind: 'check', check: check.name }
           } else if (leftovers.length) {
             failure = `${check.name} (left running: ${leftovers.join(', ')})`
+            fields = { kind: 'check', check: check.name, cause: 'leftovers' }
           }
-          return { run, ...(failure ? { failed: failure } : {}) }
+          return { run, ...(failure ? { failed: failure, fields } : {}) }
         }
         /**
          * The checks of `list` on one commit's worktree, `width` at a time once the setup checks before each have finished (`inDependencyOrder`);
@@ -546,7 +554,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
               await Promise.all(outcomes)
               throw outcome.reason
             }
-            const { run, failed } = outcome.value
+            const { run, failed, fields } = outcome.value
+            // Only the change's runs name its failure; the base's re-run says whether the base fails it too.
+            if (commit === tree.commit) { if (fields) fieldsByCheck.set(run.name, fields); else fieldsByCheck.delete(run.name) }
             const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
             results.push({ id, ...(failed ? { failed } : {}), ms: run.durationMs })
           }
@@ -572,18 +582,18 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
               return { name: `${file} "${name}"`, timeoutSeconds: namedTestTimeoutSeconds, run: `out="$HOME/test-${n}.out"; node --test-reporter=tap --test-name-pattern=${quote(pattern)} ${quote(file)} > "$out" 2>&1; s=$?; cat "$out"; [ "$s" -eq 0 ] && grep -Eq '^# pass [1-9]' "$out" && ! grep -Eq '^# fail [1-9]' "$out"` }
             }),
           ]
+          const failedChecks: string[] = []
           for (const check of plan) {
             const result = await runCheck(check, worktree, tree.commit)
             evidence.push(result.id)
             ran.push(check.name)
-            if (result.failed) failed.push(result.failed)
+            if (result.failed) { failed.push(result.failed); failedChecks.push(check.name) }
             if (result.failed && isSetup(check)) break
           }
           return failed.length
-            ? verdict('fail', `the named tests did not all pass on ${tree.commit}: ${failed.join('; ')}`, evidence)
+            ? verdict('fail', `the named tests did not all pass on ${tree.commit}: ${failed.join('; ')}`, evidence, undefined, failedChecks[0])
             : verdict('pass', `the ${listed.length} named test(s) passed on ${tree.commit}: ${listed.map(({ file, name }) => `${file} "${name}"`).join(', ')}`, evidence)
         }
-        const failedNames: string[] = []
         // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
         const event = request.event ?? eventOfCriteria(checks.name)
         const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : selected(check, touched, event)
@@ -671,9 +681,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             } else {
               const baseAgain = await failingOnBase(still)
               if (!baseAgain || still.every((name) => baseAgain.has(name))) {
-                return verdict('inconclusive', `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`, evidence, 'load')
+                return verdict('inconclusive', `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`, evidence, 'load', still[0])
               }
-              return verdict('fail', `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, evidence)
+              return verdict('fail', `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, evidence, undefined, still[0])
             }
           }
         }
@@ -688,7 +698,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
       return {
         ...(failed.length
-          ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
+          ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence, undefined, failedNames[0])
           : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)),
         skipped,
       }

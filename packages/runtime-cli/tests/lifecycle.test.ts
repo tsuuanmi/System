@@ -33,6 +33,7 @@ test('the time limit stops the turn through its signal and fails with the limit 
   }, { timeoutMinutes: 0.0005 })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'attempt exceeded its time limit of 0.0005 minutes')
+  assert.deepEqual(result.failure, { kind: 'timeout' }, 'the limit is a field, not only words')
   assert.deepEqual(result.outputs, {})
   assert.ok(result.partial?.report)
 })
@@ -56,6 +57,7 @@ test('a stall limit stops a turn that reports no activity for that long, and nam
   }, { timeoutMinutes: undefined, stallMinutes: 0.0005 })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'attempt stalled: no output for 0.0005 minutes')
+  assert.deepEqual(result.failure, { kind: 'timeout' })
 })
 
 test('activity restarts the stall clock, so a turn that keeps reporting is never cut', async () => {

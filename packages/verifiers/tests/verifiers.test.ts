@@ -15,7 +15,6 @@ import { memoryArtifacts } from '../../test-support/memory.ts'
 import { processSpawner } from '../../test-support/process.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
-import { parseCheckFailure } from '../../work/src/failure-class.ts'
 import { failureLine } from '../src/reasons.ts'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
@@ -271,17 +270,17 @@ test('a failing check that is not a test run puts the last lines of its stderr (
   assert.equal(result.verdict, 'fail')
   assert.ok(result.reason.includes(`docs: noise | ${doc}`), result.reason)
   assert.ok(result.reason.includes('lint: only stdout says it'), result.reason)
-  assert.deepEqual(parseCheckFailure(`failed: docs: ${doc}`), { check: 'docs' })
+  assert.deepEqual(result.failure, { kind: 'check', check: 'docs' }, 'a check names itself and no test')
 })
 
-test('a test failure keeps its reason format, and a long stderr is bounded', () => {
+test('a failed check\'s reason is the tail of its output, unfiltered, bounded and masked; no test is read from reporter glyphs', () => {
   const spec = '✖ failing tests:\n\ntest at file:///a/b.test.ts:3:1\n✖ does x (1.2ms)\n  AssertionError: boom\n'
-  assert.equal(failureLine(spec, 'unit', 1, null, spec), 'unit: b.test.ts "does x": boom')
-  assert.deepEqual(parseCheckFailure(`failed: ${failureLine(spec, 'unit', 1, null, spec)}`), { check: 'unit', test: 'b.test.ts "does x"' })
-  const long = failureLine('', 'docs', 1, null, `${'x'.repeat(1000)}\n`)
+  assert.equal(failureLine('unit', 1, null, spec).reason, 'unit: test at file:///a/b.test.ts:3:1 | ✖ does x (1.2ms) | AssertionError: boom')
+  assert.equal(failureLine('unit', 1, null, 'plain stderr').reason, 'unit: plain stderr')
+  const long = failureLine('docs', 1, null, `${'x'.repeat(1000)}\n`).reason
   assert.ok(long.length <= 'docs: '.length + 300 + 1, String(long.length))
-  assert.equal(failureLine('', 'docs', 1, null, ''), 'docs (exit 1)')
-  assert.equal(failureLine('', 'docs', 1, null, 'token=abc123\n', ['abc123']), 'docs: token=[redacted]')
+  assert.equal(failureLine('docs', 1, null, '').reason, 'docs (exit 1)')
+  assert.equal(failureLine('docs', 1, null, 'token=abc123\n', ['abc123']).reason, 'docs: token=[redacted]')
 })
 
 test('when only some failed checks fail on the base too, the verdict is fail', async () => {
@@ -677,18 +676,19 @@ test('the checks run on the Node the repository asks for, whatever Node is first
   }
 })
 
-test('a failed check says in one line which check, which test and its first error line', async () => {
+test('a failed check says in one line which check and the tail of its output', async () => {
   const failing = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds', () => { assert.equal(1 + 1, 3) })\ntest('fine', () => {})\n"
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f adds.test.mjs || node --test adds.test.mjs\n', {}, { 'adds.test.mjs': failing })
   assert.equal(result.verdict, 'fail')
-  assert.equal(result.reason, 'failed: unit: adds.test.mjs "adds": Expected values to be strictly equal: 2 !== 3 (unit: the change broke it, the base passes)')
+  assert.match(result.reason, /^failed: unit: .*Expected values to be strictly equal/)
+  assert.deepEqual(result.failure, { kind: 'check', check: 'unit' }, 'the Verdict carries the failed check as fields')
 })
 
 test('a failing verdict says per check whether the base fails it too or the change broke it (reopen-1)', async () => {
   const { result } = await verifyChange('checks:\n  - name: broken\n    run: "false"\n  - name: value\n    run: test ! -f bad.txt\n', { 'bad.txt': 'x\n' })
   assert.equal(result.verdict, 'fail', result.reason)
   assert.match(result.reason, /\(broken: the base fails it too; value: the change broke it, the base passes\)$/)
-  assert.deepEqual(parseCheckFailure(result.reason), { check: 'broken' })
+  assert.deepEqual(result.failure, { kind: 'check', check: 'broken' })
 })
 
 test('a change whose own helper breaks a check is failed, not held, though the base passes it (vf-1)', async () => {
@@ -699,13 +699,12 @@ test('a change whose own helper breaks a check is failed, not held, though the b
   assert.match(result.reason, /smoke: the change broke it, the base passes/)
 })
 
-test('a check that is not a test run skips install noise in its reason line (reopen-1)', () => {
-  const noisy = 'Progress: resolved 120, reused 120, downloaded 0, added 0\nLockfile is up to date, resolution step is skipped\nsrc/a.ts:3 lint: no-unused-vars\nDone in 2.1s\n'
-  assert.equal(failureLine('', 'lint', 1, null, noisy), 'lint: src/a.ts:3 lint: no-unused-vars')
-  assert.equal(failureLine('', 'install', 1, null, 'Progress: resolved 1\n'), 'install: Progress: resolved 1')
+test('a check that is not a test run quotes the tail of its output, unfiltered (no package-manager noise list)', () => {
+  const noisy = 'Progress: resolved 120, reused 120, downloaded 0, added 0\nsrc/a.ts:3 lint: no-unused-vars\nDone in 2.1s\n'
+  assert.equal(failureLine('lint', 1, null, noisy).reason, 'lint: Progress: resolved 120, reused 120, downloaded 0, added 0 | src/a.ts:3 lint: no-unused-vars | Done in 2.1s')
 })
 
-test('a timed-out check names the test that was running', { timeout: 180_000 }, async () => {
+test('a timed-out check is a check failure with the timeout as its cause', { timeout: 180_000 }, async () => {
   const hanging = "import { writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\ntest('first', () => {})\ntest('waits forever', () => {\n  writeFileSync('started', '')\n  return new Promise(() => { setInterval(() => {}, 1000) })\n})\n"
   // Interrupt only after the hanging test writes `started`, so a slow runner never times out before `node --test` enters it.
   const runner = [
@@ -731,7 +730,8 @@ test('a timed-out check names the test that was running', { timeout: 180_000 }, 
   }
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f hangs.test.mjs || node --test hangs.test.mjs\n    timeoutSeconds: 3\n', {}, { 'hangs.test.mjs': hanging }, waitForStart)
   assert.equal(result.verdict, 'fail')
-  assert.match(result.reason, /^failed: unit: timed out after 3 s while running hangs\.test\.mjs/)
+  assert.match(result.reason, /^failed: unit \(timed out after 3 s\)/)
+  assert.deepEqual(result.failure, { kind: 'check', check: 'unit', cause: 'timeout' })
 })
 
 test('engines.node ranges: the comparators package.json uses', async () => {
