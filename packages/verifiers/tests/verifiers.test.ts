@@ -1314,6 +1314,20 @@ test('a check that reads SYSTEM_CHECK_BASE (in its run, or in a file its run nam
   assert.match(again.reason, /run: impact pass \(reused [^)]+\), affected pass \(reused [^)]+\), plain pass \(reused [^)]+\)$/)
 })
 
+test('inst-1: a check that reads the last release (origin/main, else main) is not reused once that release moved', async () => {
+  const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse --verify -q origin/main || git rev-parse main\n' })
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'r1', 'merge_group')).verdict, 'pass')
+  // The same last release: the pass is reused by the release run.
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r2', 'release', running)).reason, /rehearse pass \(reused [^)]+\)$/)
+  // main moved: the rehearsal runs again.
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r3', 'release', running)).reason, /run: rehearse [\d.]+ s$/)
+})
+
 // Item chk-par-2: `parallel: <n>` runs independent checks at the same time (make -j n). Each stub check shows the overlap itself:
 // it touches its own start marker in the shared HOME and waits (bounded, 20 s) for its siblings' markers, so it passes only when they run at once.
 const waitFor = (file: string) => `i=0; until [ -f "$HOME/${file}" ]; do i=$((i+1)); [ $i -gt 400 ] && { echo "no ${file}" >&2; exit 1; }; sleep 0.05; done`

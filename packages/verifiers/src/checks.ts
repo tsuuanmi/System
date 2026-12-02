@@ -280,7 +280,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
    * files its `paths` select (every file without `paths`), plus the package manifests and the lockfile when the checks install dependencies. `find` returns the
    * earlier passing run with that key and a `pass` verdict that holds it as evidence (the controller stores verdicts, so a run no verdict names is not reused).
    * Item inst-1: never the commit ID or the event (`on` selects whether a check runs, not what it computes), so a release reuses the integration Work's passes;
-   * except for a check that reads the base (`readsBase`), whose result depends on the history between `SYSTEM_CHECK_BASE` and the commit: its key also holds both commit IDs.
+   * except for a check that reads the base, whose result depends on the history between `SYSTEM_CHECK_BASE` and the commit: its key also holds both commit IDs;
+   * and a check that reads `origin/main` (the upgrade rehearsal's last release): its key also holds that commit.
    */
   const reuser = (repository: string, checks: Checks, extraNames: string[], path: string) => {
     const lists = new Map<string, Promise<{ file: string; entry: string }[]>>()
@@ -299,23 +300,28 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       return toolchains.get(commit)!
     }
-    /** Whether a check reads `SYSTEM_CHECK_BASE`: its `run` names it, or names a file of the commit whose text does (`sh tools/secrets-check.sh`, `node tools/unit-affected.ts`). */
-    const readsBase = async (check: Checks['checks'][number], commit: string): Promise<boolean> => {
-      if (check.run.includes(BASE_VARIABLE)) return true
+    /** Whether a check reads `text`: its `run` names it, or names a file of the commit whose text does (`sh tools/secrets-check.sh`, `node tools/unit-affected.ts`). */
+    const reads = async (check: Checks['checks'][number], commit: string, text: string): Promise<boolean> => {
+      if (check.run.includes(text)) return true
       const files = new Map((await listOf(commit)).map(({ file, entry }) => [file, entry]))
       for (const word of new Set(check.run.split(/[\s;&|()<>"'`=]+/))) {
         const entry = files.get(word.replace(/^\.\//, ''))
         if (!entry?.includes(' blob ')) continue
-        if ((await git(repository, ['cat-file', 'blob', entry.split(' ')[2]!.split('\t')[0]!])).includes(BASE_VARIABLE)) return true
+        if ((await git(repository, ['cat-file', 'blob', entry.split(' ')[2]!.split('\t')[0]!])).includes(text)) return true
       }
       return false
     }
+    /** The last release a check that reads `origin/main` (the upgrade rehearsal) starts from: `origin/main`, else `main`, as this repository has it now. */
+    const lastRelease = () => git(repository, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main^{commit}'])
+      .catch(() => git(repository, ['rev-parse', '--verify', '-q', 'refs/heads/main^{commit}'])).then((out) => out.trim(), () => '')
     const installs = checks.checks.some((check) => SETUP_CHECKS.includes(check.name))
     const keyOf = async (check: Checks['checks'][number], commit: string, base: string): Promise<string> => {
       const files = (await listOf(commit)).filter(({ file }) => (check.paths ? pathIncluded(check.paths, file) : true) || (installs && isManifest(file))).map(({ entry }) => entry).sort()
       const { name, run, timeoutSeconds, paths } = check
-      const history = await readsBase(check, commit) ? { base, commit } : {}
-      return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history })).digest('hex')
+      const history = await reads(check, commit, BASE_VARIABLE) ? { base, commit } : {}
+      // A check that reads the last release (origin/main) depends on that commit too: its pass is not reused once the release moved.
+      const release = await reads(check, commit, 'origin/main') ? { release: await lastRelease() } : {}
+      return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history, ...release })).digest('hex')
     }
     let passes: Map<string, string> | undefined
     const find = async (check: Checks['checks'][number], commit: string, base: string): Promise<{ run: string; verdict: string } | undefined> => {
