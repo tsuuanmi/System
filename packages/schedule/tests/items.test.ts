@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { NotAnswering, NotRunning } from '@system/host'
 import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { itemsCommand } from '../src/command.ts'
 import type { HostClient } from '../../cli/src/remote.ts'
 import { fakeHost } from './status-fixture.ts'
+import { git, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -489,13 +490,12 @@ test('pass-8: Ready Items whose lines name the same tracked path run one after t
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
   try {
-    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' })
-    git('init', '-q')
+    git(repo, 'init', '-q')
     mkdirSync(join(repo, 'packages/host/src'), { recursive: true })
     mkdirSync(join(repo, 'packages/app/src'), { recursive: true })
     writeFileSync(join(repo, 'packages/host/src/operations.ts'), '')
     writeFileSync(join(repo, 'packages/app/src/items.ts'), '')
-    git('add', '.')
+    git(repo, 'add', '.')
     async function peakFor(lines: Record<string, string>) {
       const done = new Set<string>()
       let running = 0
@@ -1332,17 +1332,13 @@ test('pass-3: a Pass does not spend its retry when the first Work failed for an 
   }
 })
 
+const gitRoots: string[] = []
+after(() => { for (const root of gitRoots) rmSync(root, { recursive: true, force: true }) })
+
 function gitRepoWith(files: Record<string, string>) {
-  const dir = makeRepo()
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(join(dir, path, '..'), { recursive: true })
-    writeFileSync(join(dir, path), content)
-  }
-  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
-  git('init', '-q')
-  git('add', '-A')
-  git('commit', '-qm', 'base')
-  return dir
+  const repo = makeGitRepo({ files })
+  gitRoots.push(repo.root)
+  return repo.dir
 }
 
 async function taskInstructions(repo: string, line: string): Promise<string> {
