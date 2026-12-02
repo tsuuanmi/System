@@ -75,7 +75,7 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
     }
   })
 
-  // N-1: a repository that has not moved its scripts yet (DNA) still has tools/docs.py. Remove the fallback with the change that moves DNA's tools/ to scripts/.
+  // N-1: DNA still keeps its docs checker at tools/docs.py (the layout before a4b63077 moved System's own to scripts/). Remove this fallback in the first System release made after DNA's tools/ has moved to scripts/ (DNA has no Item for that move yet; look for it in DNA's STATUS.md before each release).
   let script: string | undefined
   for (const file of ref ? ['scripts/docs.py', 'tools/docs.py'] : []) {
     if ((await readAt(top, ref!, file)) !== undefined) { script = file; break }

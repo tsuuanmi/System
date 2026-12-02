@@ -14,7 +14,7 @@ const DOCS_UNKNOWN = 3
  * adds nothing for that path only; a failing tool adds nothing for it and is said on stderr.
  */
 export async function docsToKeepInStep(repository: string, itemLine: string): Promise<string[]> {
-  // N-1: a repository that has not moved its scripts yet (DNA) still has tools/docs.py. Remove this fallback with the change that moves DNA's tools/ to scripts/.
+  // N-1: DNA still keeps its docs checker at tools/docs.py (the layout before a4b63077 moved System's own to scripts/). Remove this fallback in the first System release made after DNA's tools/ has moved to scripts/ (DNA has no Item for that move yet; look for it in DNA's STATUS.md before each release).
   const script = ['scripts', 'tools'].map((dir) => `${dir}/docs.py`).find((file) => existsSync(join(repository, file)))
   if (!script) return []
   const lines: string[] = []
