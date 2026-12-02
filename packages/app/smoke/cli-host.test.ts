@@ -235,6 +235,8 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   const line = system('status', '--repo', project, '--item', 'p-2').stdout.split('\n').find((l) => !l.startsWith('note:'))!
   assert.match(line, new RegExp(`^\\[ \\] p-2 Second - doing: ${workId} step task on fake-worker since \\S+Z`))
   assert.equal(system('status', '--repo', project, '--state', 'doing').stdout.split('\n')[0], line)
+  const data = JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { id: string; state: string; workId?: string; line: string }[] }
+  assert.deepEqual(data.items.map((i) => [i.id, i.state, i.workId, i.line]), [['p-2', 'doing', workId, line]])
   const refused = system('work', 'submit', '--capability', 'repo.write', '--input', task, '--no-run')
   assert.equal(refused.status, 1)
   assert.match(refused.stderr, new RegExp(`^system: Item p-2 already has Work ${workId} \\(running, fake-worker\\)`))
@@ -256,6 +258,10 @@ test('claim from the CLI is accepted by the Host and status shows it', () => {
   assert.equal(claimed.status, 0, claimed.stderr)
   assert.match(claimed.stdout, /^p-2 claimed by tester since \S+\n$/)
   assert.match(system('status', '--repo', project, '--item', 'p-2').stdout, /doing: claimed by tester since/)
+  const claimedItem = (JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { state: string; claimedBy?: string }[] }).items[0]!
+  assert.deepEqual([claimedItem.state, claimedItem.claimedBy], ['doing', 'tester'])
+  const workersJson = JSON.parse(system('workers', '--json').stdout) as { registered: string[]; accounts: unknown[] }
+  assert.ok(Array.isArray(workersJson.registered) && Array.isArray(workersJson.accounts))
 })
 
 test('work wait survives a Host restart', { timeout: 120_000 }, async () => {
