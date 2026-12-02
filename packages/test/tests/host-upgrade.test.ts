@@ -4,10 +4,10 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { supervise } from '../../install/bin/service.mjs'
-import { fixture, type Fixture } from '../../test/support/fixture.ts'
-import { REFUSED, UPGRADING, connect, connectHello, type Client } from '../src/index.ts'
-import type { Services } from '../src/operations.ts'
-import { UPGRADE_EXIT, serveHost, socketPath, type ServingHost } from '../src/process.ts'
+import { fixture, type Fixture } from '../support/fixture.ts'
+import { REFUSED, UPGRADING, connect, connectHello, type Client } from '../../host/src/index.ts'
+import type { Services } from '../../host/src/operations.ts'
+import { UPGRADE_EXIT, serveHost, socketPath, type ServingHost } from '../../host/src/process.ts'
 
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
 const base = mkdtempSync('/tmp/sh-')

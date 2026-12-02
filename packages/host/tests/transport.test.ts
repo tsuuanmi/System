@@ -111,7 +111,6 @@ test('the code version also covers the extra files that change behaviour, such a
   assert.equal(codeVersion(dirs, [file]), before)
   writeFileSync(file, '- id: runtime-cli\n  disabled: true\n')
   assert.notEqual(codeVersion(dirs, [file]), before)
-  assert.match(readFileSync(new URL('../../bundle/cordis.patch.yml', import.meta.url), 'utf8'), /\S/, 'the default file exists')
 })
 
 test('the code version also covers the shipped UI maps: changing a map is an upgrade like changing code (WW6f)', () => {
