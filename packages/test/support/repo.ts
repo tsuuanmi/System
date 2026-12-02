@@ -66,6 +66,8 @@ export interface MakeRepoOptions {
   files?: Record<string, string>
   /** The initial branch (default `main`). */
   branch?: string
+  /** Where the temporary directory is made (default `os.tmpdir()`); a test that removes its own scratch directory at the end passes it. */
+  tmp?: string
   /** A bare repository, no work tree. */
   bare?: boolean
   /** A bare origin at `root/origin.git`, added as a remote (`origin`, or the name given); with `files` the branch is pushed to it. */
@@ -73,7 +75,7 @@ export interface MakeRepoOptions {
 }
 
 export function makeRepo(options: MakeRepoOptions = {}): Repo {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'system-repo-')))
+  const root = realpathSync(mkdtempSync(join(options.tmp ?? tmpdir(), 'system-repo-')))
   const branch = options.branch ?? 'main'
   try {
     const dir = join(root, options.bare ? 'repo.git' : 'repo')

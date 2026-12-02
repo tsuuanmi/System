@@ -13,6 +13,7 @@ import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { memoryArtifacts } from '../../test/support/memory.ts'
 import { processSpawner } from '../../test/support/process.ts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
@@ -64,21 +65,7 @@ const store = () => memoryArtifacts(
 const producer = { type: 'operator' as const, ref: 'tester' }
 
 function repo(checksYaml?: string, extra: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  writeFileSync(join(dir, 'value.txt'), 'good\n')
-  if (checksYaml) {
-    mkdirSync(join(dir, '.system'))
-    writeFileSync(join(dir, '.system', 'checks.yaml'), checksYaml)
-  }
-  for (const [path, text] of Object.entries(extra)) {
-    mkdirSync(join(dir, path, '..'), { recursive: true })
-    writeFileSync(join(dir, path), text)
-  }
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
-  return dir
+  return makeRepo({ tmp: root, branch: 'work', files: { 'value.txt': 'good\n', ...(checksYaml ? { '.system/checks.yaml': checksYaml } : {}), ...extra } }).dir
 }
 
 async function taskOn(artifacts: Artifacts, repository: string): Promise<{ task: string; tree: GitTreeContent; treeId: string }> {
@@ -92,7 +79,7 @@ async function taskOn(artifacts: Artifacts, repository: string): Promise<{ task:
 async function change(artifacts: Artifacts, repository: string, baseCommit: string, files: Record<string, string | null>): Promise<string> {
   const work = mkdtempSync(join(root, 'wt-'))
   rmSync(work, { recursive: true })
-  execFileSync('git', ['-C', repository, 'worktree', 'add', '--detach', '--quiet', work, baseCommit])
+  git(repository, 'worktree', 'add', '--detach', '--quiet', work, baseCommit)
   for (const [path, text] of Object.entries(files)) {
     if (text === null) {
       rmSync(join(work, path), { force: true })
@@ -102,7 +89,7 @@ async function change(artifacts: Artifacts, repository: string, baseCommit: stri
     writeFileSync(join(work, path), text)
   }
   const captured = await captureTree(repository, work, baseCommit, 'change')
-  execFileSync('git', ['-C', repository, 'worktree', 'remove', '--force', work])
+  git(repository, 'worktree', 'remove', '--force', work)
   return (await artifacts.put({ ...GIT_TREE_KIND, content: captured, classification: 'local-private', producer })).id
 }
 
@@ -154,7 +141,7 @@ test('checks run on the exact subject commit: a good change passes with one evid
   assert.deepEqual([result.subject, result.criteria, result.evidence.length], [subject, criteria, 2])
   const run = artifacts.get(result.evidence[1]!)
   assert.equal(run.state === 'stored' && (run.envelope.content as { stdoutTail: string }).stdoutTail, 'checked\n')
-  assert.equal(execFileSync('git', ['-C', repository, 'worktree', 'list'], { encoding: 'utf8' }).trim().split('\n').length, 1, 'the check worktree is removed')
+  assert.equal(git(repository, 'worktree', 'list').trim().split('\n').length, 1, 'the check worktree is removed')
 })
 
 test('a change that breaks a check fails; a Worker editing checks.yaml cannot weaken the pinned criteria', async () => {
@@ -205,7 +192,7 @@ test('an inconclusive verdict follows the change when it passes on re-run', asyn
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], base, commits[0]])
   assert.deepEqual(runs.map((run) => run.exitCode), [1, 1, 0])
-  assert.equal(execFileSync('git', ['-C', repository, 'worktree', 'list'], { encoding: 'utf8' }).trim().split('\n').length, 1, 'all worktrees are removed')
+  assert.equal(git(repository, 'worktree', 'list').trim().split('\n').length, 1, 'all worktrees are removed')
 })
 
 test("a base that passes on re-run makes the change's failure count", async () => {
@@ -256,7 +243,7 @@ test('a check the base fails too is inconclusive, with the evidence of both runs
   assert.equal(result.evidence.length, 7)
   assert.notEqual(commits[0], base)
   assert.deepEqual(commits, [commits[0], commits[0], base, base, commits[0], base, base])
-  assert.equal(execFileSync('git', ['-C', repository, 'worktree', 'list'], { encoding: 'utf8' }).trim().split('\n').length, 1, 'both worktrees are removed')
+  assert.equal(git(repository, 'worktree', 'list').trim().split('\n').length, 1, 'both worktrees are removed')
 })
 
 test('a check that passes on the base keeps the fail verdict, and the base was run', async () => {
@@ -655,8 +642,8 @@ async function verdictOf(checks: string, files: Record<string, string>, added: R
   const artifacts = store()
   const repository = repo(checks)
   for (const [path, text] of Object.entries(files)) writeFileSync(join(repository, path), text)
-  execFileSync('git', ['-C', repository, 'add', '.'])
-  if (Object.keys(files).length) execFileSync('git', ['-C', repository, 'commit', '--quiet', '-m', 'files'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+  git(repository, 'add', '.')
+  if (Object.keys(files).length) git(repository, 'commit', '--quiet', '-m', 'files')
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
@@ -801,8 +788,8 @@ test('a check that failed earlier in the Work runs again whatever the diff selec
   const artifacts = store()
   const repository = repo('checks:\n  - name: always\n    run: "true"\n  - name: gate\n    run: test -f ok.txt\n    paths: ["src/**"]\n')
   writeFileSync(join(repository, 'ok.txt'), 'ok\n')
-  execFileSync('git', ['-C', repository, 'add', 'ok.txt'])
-  execFileSync('git', ['-C', repository, 'commit', '--quiet', '-m', 'add gate fixture'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+  git(repository, 'add', 'ok.txt')
+  git(repository, 'commit', '--quiet', '-m', 'add gate fixture')
   const { task, tree } = await taskOn(artifacts, repository)
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
@@ -908,15 +895,14 @@ test('a release is checked as a change from the running one: the web check runs 
   const checks = 'checks:\n  - name: always\n    run: "true"\n  - name: web\n    run: "true"\n    paths: ["packages/runtime-web/**"]\n'
   const artifacts = store()
   const repository = repo(checks)
-  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env, encoding: 'utf8' }).trim()
-  const running = git('rev-parse', 'HEAD')
+  const sh = (...args: string[]) => git(repository, ...args)
+  const running = sh('rev-parse', 'HEAD')
   const commit = (path: string) => {
     mkdirSync(join(repository, path, '..'), { recursive: true })
     writeFileSync(join(repository, path), `${path}\n`)
-    git('add', '.')
-    git('commit', '--quiet', '-m', path)
-    return git('rev-parse', 'HEAD')
+    sh('add', '.')
+    sh('commit', '--quiet', '-m', path)
+    return sh('rev-parse', 'HEAD')
   }
   const docs = commit('docs/note.md')
   const worker = commit('packages/runtime-web/a.ts')
@@ -939,13 +925,12 @@ test('a release is checked as a change from the running one: the web check runs 
 test('a release is checked against the running one: SYSTEM_CHECK_BASE is the parent, so unit-affected sees the release diff (2026-11-30: it saw none)', async () => {
   const artifacts = store()
   const repository = repo('checks:\n  - name: base\n    run: echo "base=$SYSTEM_CHECK_BASE"\n')
-  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env, encoding: 'utf8' }).trim()
-  const running = git('rev-parse', 'HEAD')
+  const sh = (...args: string[]) => git(repository, ...args)
+  const running = sh('rev-parse', 'HEAD')
   writeFileSync(join(repository, 'a.ts'), 'a\n')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'a')
-  const release = git('rev-parse', 'HEAD')
+  sh('add', '.')
+  sh('commit', '--quiet', '-m', 'a')
+  const release = sh('rev-parse', 'HEAD')
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const baseSeen = async (parent?: string) => {
     const tree = { ...(await snapshot(repository, release)), ...(parent ? { parent } : {}) }
@@ -1261,15 +1246,14 @@ test('a failed verdict is not reused; a pass is, on the release event too', asyn
 /** A repository whose first commit is the running release, then `a` (the candidate merge) and `b`, which adds only Markdown. */
 function releaseWorld(yaml: string, extra: Record<string, string> = {}) {
   const repository = repo(yaml, { 'ok.txt': 'ok\n', 'package.json': '{"packageManager":"pnpm@1.0.0"}\n', ...extra })
-  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env, encoding: 'utf8' }).trim()
-  const running = git('rev-parse', 'HEAD')
+  const sh = (...args: string[]) => git(repository, ...args)
+  const running = sh('rev-parse', 'HEAD')
   const commit = (path: string) => {
     mkdirSync(join(repository, path, '..'), { recursive: true })
     writeFileSync(join(repository, path), `${path}\n`)
-    git('add', '.')
-    git('commit', '--quiet', '-m', path)
-    return git('rev-parse', 'HEAD')
+    sh('add', '.')
+    sh('commit', '--quiet', '-m', path)
+    return sh('rev-parse', 'HEAD')
   }
   const a = commit('src/a.ts')
   const b = commit('NOTES.md')
@@ -1319,14 +1303,14 @@ test('a check that reads SYSTEM_CHECK_BASE (in its run, or in a file its run nam
 test('inst-1: a check that reads the last release (origin/main, else main) is not reused once that release moved', async () => {
   const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse --verify -q origin/main || git rev-parse main\n' })
-  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  git(repository, 'branch', '-f', 'main', running)
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'r1', 'merge_group')).verdict, 'pass')
   // The same last release: the pass is reused by the release run.
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r2', 'release', running)).reason, /rehearse pass \(reused [^)]+\)$/)
   // main moved: the rehearsal runs again.
-  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  git(repository, 'branch', '-f', 'main', a)
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r3', 'release', running)).reason, /run: rehearse [\d.]+ s$/)
 })
 
@@ -1355,14 +1339,14 @@ test('w1: a file that declares `setup:` on one check does not read the names ins
 test('w1: `reads: [release]` keys on the release commit without the text being in the run, and `reads: [base]` on the base; undeclared checks do not read either', async () => {
   const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    reads: [release]\n    paths: ["**", "!**/*.md"]\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n    reads: [base]\n  - name: unaware\n    run: echo "$SYSTEM_CHECK_BASE" origin/main\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse HEAD\n' })
-  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  git(repository, 'branch', '-f', 'main', running)
   const artifacts = store()
   const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'x1', 'merge_group')).verdict, 'pass')
   // Another base and commit: `impact` runs again; `rehearse` (same last release) and `unaware` (declares nothing) are reused.
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason, /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/)
   // The last release moved: only `rehearse` runs again.
-  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  git(repository, 'branch', '-f', 'main', a)
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x3', 'release', running)).reason, /run: rehearse [\d.]+ s, impact pass \(reused [^)]+\), unaware pass \(reused [^)]+\)$/)
 })
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { git } from '../../test/support/repo.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -40,18 +40,17 @@ export function unknownPins(pins: Record<string, string[]>, known: Set<string>):
 /** `git` that gives '' when it fails (a path the release does not have). */
 const gitIfPresent = (...args: string[]): string => {
   try {
-    return git(...args)
+    return git(repo, ...args)
   } catch {
     return ''
   }
 }
-const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
 
 /** The last release: `origin/main` when it exists (a local `main` can be stale), else `main`; undefined in a clone without either. */
 function releaseRef(): string | undefined {
   for (const ref of ['origin/main', 'main']) {
     try {
-      git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`)
+      git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)
       return ref
     } catch {}
   }
@@ -77,8 +76,8 @@ test('Workflows pin only criteria versions the last release knows (Q0 rule)', (t
   for (const file of files) pins[file] = pinnedCriteria(parse(readFileSync(join(repo, file), 'utf8')))
   const known = new Set<string>()
   // The criteria names are in verifiers' sources, and in work's checks-file.ts from the release that moved the checks format there.
-  for (const file of [...git('ls-tree', '--name-only', ref, 'packages/verifiers/src/').split('\n').filter((f) => f.endsWith('.ts')), ...gitIfPresent('ls-tree', '--name-only', ref, 'packages/work/src/checks-file.ts').split('\n').filter(Boolean)]) {
-    for (const name of knownCriteria(git('show', `${ref}:${file}`))) known.add(name)
+  for (const file of [...git(repo, 'ls-tree', '--name-only', ref, 'packages/verifiers/src/').split('\n').filter((f) => f.endsWith('.ts')), ...gitIfPresent('ls-tree', '--name-only', ref, 'packages/work/src/checks-file.ts').split('\n').filter(Boolean)]) {
+    for (const name of knownCriteria(git(repo, 'show', `${ref}:${file}`))) known.add(name)
   }
   assert.deepEqual(unknownPins(pins, known), [], `criteria unknown to ${ref}`)
 })
@@ -144,7 +143,7 @@ test('this repository\'s .system/checks.yaml uses only keys the last release kno
   if (ref === undefined) return t.skip('no main branch in this clone (shallow clone?): cannot read the last release')
   // The keys are in work's checks-file.ts from the release that moved the format there, before that in verifiers' checks.ts.
   const moved = gitIfPresent('show', `${ref}:packages/work/src/checks-file.ts`)
-  const known = knownKeys(moved || git('show', `${ref}:packages/verifiers/src/checks.ts`))
+  const known = knownKeys(moved || git(repo, 'show', `${ref}:packages/verifiers/src/checks.ts`))
   assert.deepEqual(unknownKeys('.system/checks.yaml', parse(readFileSync(join(repo, '.system/checks.yaml'), 'utf8')), known), [], `keys unknown to ${ref}`)
 })
 

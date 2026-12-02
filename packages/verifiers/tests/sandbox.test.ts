@@ -3,7 +3,6 @@
  * writable, the passwd home and `$DSH_HOME/system` are hidden, the network is kept. Real bubblewrap, a real git repository, a real process.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -13,6 +12,7 @@ import { memoryArtifacts } from '../../test/support/memory.ts'
 import { localSandbox } from '../../test/support/local-sandbox.ts'
 import { layerSkip } from '../../test/support/layer-gate.ts'
 import { processSpawner } from '../../test/support/process.ts'
+import { makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
@@ -39,14 +39,7 @@ after(() => {
 const store = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CHECKS_KIND, content: checksSchema }, { ...CHECK_RUN_KIND, content: checkRunSchema }).artifacts
 
 function repo(yaml: string): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  mkdirSync(join(dir, '.system'))
-  writeFileSync(join(dir, '.system', 'checks.yaml'), yaml)
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
-  return dir
+  return makeRepo({ tmp: root, files: { '.system/checks.yaml': yaml } }).dir
 }
 
 async function taskOn(artifacts: ReturnType<typeof store>, repository: string) {
