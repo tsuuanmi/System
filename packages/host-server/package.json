@@ -1,5 +1,5 @@
 {
-  "name": "@system/host-process",
+  "name": "@system/host-server",
   "version": "0.0.0",
   "private": true,
   "description": "The system-host row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, upgrade exit)",
@@ -17,6 +17,7 @@
     "dsh": "0.2.2-rc.5"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
     "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",

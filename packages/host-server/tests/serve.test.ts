@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { fixture } from '../../test/support/fixture.ts'
-import type { Services } from '../src/operations.ts'
-import { operatorSocketPath, serveHost, socketPath } from '../src/process.ts'
+import { fixture } from '../../testing/support/fixture.ts'
+import type { Services } from '@system/host/operations'
+import { operatorSocketPath, socketPath } from '@system/host/socket'
+import { serveHost } from '../src/serve.ts'
 
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
 const base = mkdtempSync('/tmp/sh-')
@@ -43,7 +44,7 @@ test('a home whose socket path is too long for a Unix socket is refused with the
 })
 
 test('a Host whose process outlives its stop is made to exit with its status, naming what kept it alive', async () => {
-  const { exitWithin } = await import('../src/process.ts')
+  const { exitWithin } = await import('../src/serve.ts')
   // Something left open after the stop, as a timer of a row or an idle connection may be.
   const lingering = setInterval(() => {}, 1000)
   const lines: string[] = []

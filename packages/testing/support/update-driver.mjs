@@ -1,4 +1,4 @@
-// Driver of packages/test/smoke/pending-install-check.test.ts: the real `update()` of install/bin/update.mjs with the real client, Host, probe and link switch,
+// Driver of packages/testing/smoke/pending-install-check.test.ts: the real `update()` of install/bin/update.mjs with the real client, Host, probe and link switch,
 // except the steps that need the network or a build: fetch, worktree add, `pnpm install/build` and the release check Work (checks.yaml)
 // are answered here. Args: <install> <repo> <new commit> <old release's entry, run as node <entry>> <wait ms>.
 import { spawn } from 'node:child_process'
@@ -39,7 +39,9 @@ process.exitCode = await update({
   releases: () => readdirSync(join(install, 'releases')),
   probe: async (release) => {
     const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href)
-    const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'process.js')).href)
+    // N-1: a release laid before the Host reshape names the socket in process.js; remove that fallback in the release after this one.
+    const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
+    const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', socket)).href)
     try {
       (await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })).close()
       return true

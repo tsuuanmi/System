@@ -34,6 +34,19 @@ function capture(command: string, args: string[], env: NodeJS.ProcessEnv, cwd?: 
   })
 }
 
+/**
+ * The Host's client side of another release, loaded by path on purpose: this reads the *other* release's code, not this one's.
+ * The socket paths are in `lib/socket.js` since the Host reshape (2026-12-03); a release laid before it has them in `lib/process.js`.
+ * N-1: the `process.js` fallback serves the releases the previous release laid; remove it in the release after this one.
+ */
+export async function loadHostApi(release: string): Promise<{ VERSION: string; connectHello: typeof import('@system/host').connectHello; socketPath: (home: string) => string }> {
+  const lib = (file: string) => pathToFileURL(join(release, 'packages', 'host', 'lib', file)).href
+  const { VERSION, connectHello } = await import(lib('index.js')) as typeof import('@system/host')
+  const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
+  const { socketPath } = await import(lib(socket)) as typeof import('@system/host/socket')
+  return { VERSION, connectHello, socketPath }
+}
+
 /** `system update [--wait <minutes>] [--to <release>]`: see update.mjs. Resolves the exit status; throws an Error whose message `bin.ts` prints for a bad argument. */
 export async function runUpdate(context: InstallContext, args: string[], origin: () => Promise<string>): Promise<number> {
   const { entry, home } = context
@@ -58,10 +71,8 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
     readlink: (link) => { try { return readlinkSync(link) } catch { return undefined } },
     releases: () => readdirSync(join(base, 'releases')),
     // A hello of the new code: accepted only by a Host running it; to a Host of other code, the ask to upgrade.
-    // The new release's lib is loaded by path on purpose: this reads the *other* release's code, not this one's.
     probe: async (release) => {
-      const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href) as typeof import('@system/host')
-      const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'process.js')).href) as typeof import('@system/host/process')
+      const { VERSION, connectHello, socketPath } = await loadHostApi(release)
       try {
         const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })
         client.close()

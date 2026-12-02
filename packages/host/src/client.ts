@@ -17,7 +17,7 @@ import { CLOCKS, TERMINAL, type z } from '@system/work/contract'
 import type { Caller, WorkRecord, WorkState } from '@system/work'
 import { NotAnswering, NotRunning, REFUSED, RpcError, UPGRADING, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from './index.ts'
 import { operations, type Services } from './operations.ts'
-import { socketPath } from './process.ts'
+import { socketPath } from './socket.ts'
 
 /** The operator a CLI call acts for (ADR-0004 decision 1). */
 export function operatorId(): string {
