@@ -46,6 +46,8 @@ type CheckEvent = (typeof CHECK_EVENTS)[number]
  */
 const SATISFIED_TESTS = 'satisfied-tests-v1'
 const SETUP_CHECKS = ['install', 'build']
+/** The variable that gives each check its base (the commit its change is compared with). */
+const BASE_VARIABLE = 'SYSTEM_CHECK_BASE'
 const CRITERIA_NAMES = [REPO_CHECKS, REPO_CHECKS_V2, REPO_CHECKS_RELEASE, SATISFIED_TESTS] as const
 /** The event a verify step's criteria name stands for when its request names none: `release` for the release criteria, otherwise `pull_request`. */
 const eventOfCriteria = (name: string): CheckEvent => name === REPO_CHECKS_RELEASE ? 'release' : 'pull_request'
@@ -277,6 +279,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
    * Item chk-reuse-1: the key of a check on a commit is the hash of its definition, the toolchain (the Node on PATH, the pnpm of `packageManager`) and the tree of the
    * files its `paths` select (every file without `paths`), plus the package manifests and the lockfile when the checks install dependencies. `find` returns the
    * earlier passing run with that key and a `pass` verdict that holds it as evidence (the controller stores verdicts, so a run no verdict names is not reused).
+   * Item inst-1: never the commit ID or the event (`on` selects whether a check runs, not what it computes), so a release reuses the integration Work's passes;
+   * except for a check that reads the base (`readsBase`), whose result depends on the history between `SYSTEM_CHECK_BASE` and the commit: its key also holds both commit IDs.
    */
   const reuser = (repository: string, checks: Checks, extraNames: string[], path: string) => {
     const lists = new Map<string, Promise<{ file: string; entry: string }[]>>()
@@ -286,28 +290,36 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       return lists.get(commit)!
     }
-    let toolchain: string | undefined
-    const toolchainOf = async (commit: string): Promise<string> => {
-      if (toolchain !== undefined) return toolchain
-      const node = nodeOn(path)?.version ?? ''
-      let pnpm = ''
-      try {
-        pnpm = String((JSON.parse(await git(repository, ['show', `${commit}:package.json`])) as { packageManager?: string }).packageManager ?? '')
-      } catch {
+    const node = nodeOn(path)?.version ?? ''
+    const toolchains = new Map<string, Promise<string>>()
+    const toolchainOf = (commit: string): Promise<string> => {
+      if (!toolchains.has(commit)) {
         // No readable package.json: no pnpm version to record.
+        toolchains.set(commit, git(repository, ['show', `${commit}:package.json`]).then((text) => String((JSON.parse(text) as { packageManager?: string }).packageManager ?? '')).catch(() => '').then((pnpm) => `${node} ${pnpm}`))
       }
-      toolchain = `${node} ${pnpm}`
-      return toolchain
+      return toolchains.get(commit)!
+    }
+    /** Whether a check reads `SYSTEM_CHECK_BASE`: its `run` names it, or names a file of the commit whose text does (`sh tools/secrets-check.sh`, `node tools/unit-affected.ts`). */
+    const readsBase = async (check: Checks['checks'][number], commit: string): Promise<boolean> => {
+      if (check.run.includes(BASE_VARIABLE)) return true
+      const files = new Map((await listOf(commit)).map(({ file, entry }) => [file, entry]))
+      for (const word of new Set(check.run.split(/[\s;&|()<>"'`=]+/))) {
+        const entry = files.get(word.replace(/^\.\//, ''))
+        if (!entry?.includes(' blob ')) continue
+        if ((await git(repository, ['cat-file', 'blob', entry.split(' ')[2]!.split('\t')[0]!])).includes(BASE_VARIABLE)) return true
+      }
+      return false
     }
     const installs = checks.checks.some((check) => SETUP_CHECKS.includes(check.name))
-    const keyOf = async (check: Checks['checks'][number], commit: string): Promise<string> => {
+    const keyOf = async (check: Checks['checks'][number], commit: string, base: string): Promise<string> => {
       const files = (await listOf(commit)).filter(({ file }) => (check.paths ? pathIncluded(check.paths, file) : true) || (installs && isManifest(file))).map(({ entry }) => entry).sort()
-      const { name, run, timeoutSeconds, paths, on } = check
-      return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths, on }, env: extraNames, toolchain: await toolchainOf(commit), files })).digest('hex')
+      const { name, run, timeoutSeconds, paths } = check
+      const history = await readsBase(check, commit) ? { base, commit } : {}
+      return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history })).digest('hex')
     }
     let passes: Map<string, string> | undefined
-    const find = async (check: Checks['checks'][number], commit: string): Promise<{ run: string; verdict: string } | undefined> => {
-      const key = await keyOf(check, commit)
+    const find = async (check: Checks['checks'][number], commit: string, base: string): Promise<{ run: string; verdict: string } | undefined> => {
+      const key = await keyOf(check, commit, base)
       if (!passes) {
         // Evidence ID to the pass verdict that holds it (a verdict that ran it, over one that itself reused it).
         passes = new Map()
@@ -449,7 +461,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
         const execCheck = async (check: Checks['checks'][number], cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string }> => {
           const started = now()
-          const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit)
+          const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit, checkBase)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
           const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
           const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, SYSTEM_CHECK_NAME: check.name, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
@@ -534,14 +546,12 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         // The setup checks (install, build) still run when a later check chosen needs them, whatever `on` and `paths` say of them.
         const needsSetup = checks.checks.some((check) => !SETUP_CHECKS.includes(check.name) && (picked(check) || failedBefore.has(check.name)))
         const wanted = checks.checks.filter((check) => picked(check) || failedBefore.has(check.name) || (needsSetup && SETUP_CHECKS.includes(check.name)))
-        // Item chk-reuse-1: a check whose inputs are byte-identical to an earlier pass is not run again (never on the release event); the setup checks are never reused (they make node_modules and dist for the later checks), and run only when a later check still runs.
+        // Item chk-reuse-1: a check whose inputs are byte-identical to an earlier pass is not run again, on every event (Item inst-1); the setup checks are never reused (they make node_modules and dist for the later checks), and run only when a later check still runs.
         const reused = new Map<string, { run: string; verdict: string }>()
-        if (event !== 'release') {
-          for (const check of wanted) {
-            if (SETUP_CHECKS.includes(check.name)) continue
-            const found = await reuse.find(check, tree.commit)
-            if (found) reused.set(check.name, found)
-          }
+        for (const check of wanted) {
+          if (SETUP_CHECKS.includes(check.name)) continue
+          const found = await reuse.find(check, tree.commit, checkBase)
+          if (found) reused.set(check.name, found)
         }
         const stillNeedsSetup = wanted.some((check) => !SETUP_CHECKS.includes(check.name) && !reused.has(check.name))
         const chosen = wanted.filter((check) => !reused.has(check.name) && (!SETUP_CHECKS.includes(check.name) || stillNeedsSetup))
