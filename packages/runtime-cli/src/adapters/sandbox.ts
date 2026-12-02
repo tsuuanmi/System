@@ -55,7 +55,7 @@ export function parseSandbox(value: unknown): SandboxOption | undefined {
 }
 
 /** What the host says about an attempt, as the policy needs it. */
-export interface PolicyFacts {
+interface PolicyFacts {
   /** The passwd home. */
   home: string
   /** `$DSH_HOME/system`. */
@@ -109,7 +109,7 @@ const MAX_ENTRIES = 500
  *  - a `#!` script needs the real directory of each executable it names, and the `lib` beside it when it names a path in that `lib` (`scriptNeeds`).
  * Only paths under `home` are returned: the rest of the machine is visible already.
  */
-export function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
+function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
   const out = new Set<string>([real(entry)])
   if (entry !== real(entry)) out.add(entry)
   const bin = real(entry), prefix = dirname(bin), lib = join(prefix, 'lib')

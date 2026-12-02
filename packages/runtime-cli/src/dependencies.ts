@@ -40,7 +40,7 @@ function nodeModulesDirs(root: string, rel = ''): string[] {
 }
 
 /** Make the cache entry of the worktree's lockfile (once), returning its directory, or undefined when the base has no lockfile. */
-export async function fillCache(work: string, deps: Dependencies): Promise<string | undefined> {
+async function fillCache(work: string, deps: Dependencies): Promise<string | undefined> {
   const lock = join(work, 'pnpm-lock.yaml')
   if (!existsSync(lock)) return undefined
   const key = createHash('sha256').update(readFileSync(lock)).digest('hex').slice(0, 32)

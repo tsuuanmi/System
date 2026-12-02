@@ -156,7 +156,7 @@ const LEAKED = /^(Xvfb|chrome|chromium|chrome-headless-shell)$/
  * throwaway HOME (children keep it, and a leaked process is reparented, so its ancestry is no help). Each is killed.
  * With `check`, only those whose environment also names that check (`SYSTEM_CHECK_NAME`): checks that run at once share the HOME.
  */
-export function stopLeftovers(home: string, check?: string): string[] {
+function stopLeftovers(home: string, check?: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry)) continue

@@ -133,14 +133,14 @@ human: print the exact command for the operator to run in a terminal, such as
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */
-export const RESULT_BOUND = 32 * 1024
+const RESULT_BOUND = 32 * 1024
 /** `artifact.cat`'s part through MCP when the caller gave no `maxBytes`: its base64 and the reply's other fields fit the bound. */
 const CAT_PART = 24_000
 
 const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? 'null')
 
 /** A `work.show` result over the bound without its oldest events, saying how many were left out and which call returns them. */
-export function boundShow(record: unknown): unknown {
+function boundShow(record: unknown): unknown {
   const shown = record as { events?: unknown[] } | null
   if (sizeOf(record) <= RESULT_BOUND || !shown || !Array.isArray(shown.events)) return record
   const events = shown.events
@@ -156,7 +156,7 @@ export function boundShow(record: unknown): unknown {
 }
 
 /** The text of a tool result: itself when within the bound, else its first bytes and a marker line with the full size and the call that returns the rest. */
-export function boundText(text: string, tool: string): string {
+function boundText(text: string, tool: string): string {
   const size = Buffer.byteLength(text)
   if (size <= RESULT_BOUND) return text
   const kept = Buffer.from(text).subarray(0, RESULT_BOUND).toString('utf8').replace(/\uFFFD+$/, '')

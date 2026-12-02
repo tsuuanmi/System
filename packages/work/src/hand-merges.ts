@@ -6,7 +6,7 @@
 import { git } from '@system/git'
 import { ITEM_ID } from './status-parse.ts'
 
-export interface HandMerge { item: string; commit: string; at: string }
+interface HandMerge { item: string; commit: string; at: string }
 
 const SUBJECT_ITEM = /^([a-z][a-z0-9-]*-[0-9]+):/
 

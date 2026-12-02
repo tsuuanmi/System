@@ -421,7 +421,7 @@ const SITE_ERROR_ANSWER = 'site error: the answer did not load (retryable)'
  * The ChatGPT map on the clocks of this account, for the Procedures, as the
  * map's `settings` (the mode switch, the attachment, the answer's text holding still and its deadline).
  */
-export function procedureMap(web: WebConfig, map: UiMap): UiMap {
+function procedureMap(web: WebConfig, map: UiMap): UiMap {
   return {
     ...map,
     settings: {

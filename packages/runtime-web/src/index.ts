@@ -97,7 +97,7 @@ export const Config: Schema<Config> = Schema.object({
 }) as Schema<Config>
 
 /** Why a web Account's `runtime`, Site and ref do not fit, if they do not: its ref is `web/<site>/<name>`. */
-export function accountProblem(account: Pick<AccountConfig, 'ref' | 'runtime' | 'site'>): string | undefined {
+function accountProblem(account: Pick<AccountConfig, 'ref' | 'runtime' | 'site'>): string | undefined {
   if (account.runtime !== undefined && account.runtime !== 'web') return `runtime is ${account.runtime}; an Account of this row is a web Account (or leave runtime out)`
   if (!account.site) return 'a web account names its site (site: chatgpt)'
   const [runtime, site, name, ...rest] = account.ref.split('/')

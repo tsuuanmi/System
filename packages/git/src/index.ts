@@ -28,7 +28,7 @@ const STALL_ENV = { GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: '
 const STALL_SSH = 'ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4'
 
 /** What a capture returns; `@system/work`'s `GitTreeContent` has this shape. */
-export interface CapturedTree { repository: string; commit: string; tree: string; parent?: string }
+interface CapturedTree { repository: string; commit: string; tree: string; parent?: string }
 
 /** What a call may ask beyond its arguments. */
 export interface GitOptions {

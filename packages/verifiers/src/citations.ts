@@ -104,7 +104,7 @@ const WORD = /[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu
  * can skip no more leading words than that), and the page is capped at
  * `maxBytes`. `passage` is the best window's text, cut to 300 characters.
  */
-export function looseMatch(page: string, quote: string, minWordMatch: number): { ratio: number; passage: string } {
+function looseMatch(page: string, quote: string, minWordMatch: number): { ratio: number; passage: string } {
   const q = [...quote.matchAll(WORD)].map((m) => m[0])
   const words = [...page.matchAll(WORD)].map((m) => ({ word: m[0], start: m.index!, end: m.index! + m[0].length }))
   if (!q.length) return { ratio: 0, passage: '' }
@@ -141,7 +141,7 @@ function citedIds(report: string, ignoreCode: boolean): Set<string> {
 }
 
 /** What is wrong between a report and its sources, naming the ids; the sources' claims count too. */
-export function completeness(report: string, sources: z.infer<typeof sourcesSchema>['sources'], ignoreCode = false): string[] {
+function completeness(report: string, sources: z.infer<typeof sourcesSchema>['sources'], ignoreCode = false): string[] {
   const cited = citedIds(report, ignoreCode)
   const known = new Set(sources.map((x) => x.id))
   const problems: string[] = []
@@ -182,7 +182,7 @@ function ipv6Bytes(address: string): number[] | undefined {
 }
 
 /** Whether `address` is loopback, private, link-local, unique-local or unspecified (IPv4, IPv6 or IPv4-mapped); an address that cannot be read counts as internal. */
-export function isInternalAddress(address: string): boolean {
+function isInternalAddress(address: string): boolean {
   const kind = isIP(address)
   if (kind === 0) return true
   const v4 = (a: number, b: number) => a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)

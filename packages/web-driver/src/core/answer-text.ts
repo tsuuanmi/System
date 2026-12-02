@@ -101,7 +101,7 @@ export function splitAfterLastFence(markdown: string): [fenced: string, rest: st
  * the rendered words, how many prose words were found in order, its links and their words, and
  * how many extra rendered words are allowed. A refused Copy is recorded with them.
  */
-export interface WordsComparison {
+interface WordsComparison {
   same: boolean
   prose: number
   shown: number

@@ -51,7 +51,7 @@ const KEEP = ['PATH', 'LANG', 'LC_ALL', 'TZ']
  * and is refused, because OpenSSH finds ~/.ssh from the passwd entry, not from $HOME. An agent that unsets the variable gets past it; what keeps
  * a Worker from a credential that can push is the sandbox layer hiding `~/.ssh` (ADR-0016). Needs no file outside the attempt.
  */
-export const GIT_SSH_REFUSAL = `sh -c 'echo "System gives a Worker no push access." >&2; exit 1' --`
+const GIT_SSH_REFUSAL = `sh -c 'echo "System gives a Worker no push access." >&2; exit 1' --`
 
 export function baseEnv(ws: Workspace): Record<string, string> {
   const env: Record<string, string> = { HOME: ws.home, TMPDIR: ws.home, GIT_SSH_COMMAND: GIT_SSH_REFUSAL }

@@ -71,7 +71,7 @@ export { CLASSIFICATIONS, contentIdSchema } from '@system/artifacts/contract'
 export const name = 'system-work'
 export const inject = ['storageDomain', 'artifacts']
 
-export const workDomain = defineDomain({
+const workDomain = defineDomain({
   name: 'system_work',
   version: 1,
   tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema) },
@@ -93,7 +93,7 @@ export const Config: Schema<Config> = Schema.object({
 })
 
 /** What the Host core is built over: the row's own table and specs. */
-export interface HostStorage {
+interface HostStorage {
   table: WorkTable
   claims: ClaimTable
   specs: SpecStore

@@ -40,7 +40,7 @@ export const inject = ['capabilities', 'artifacts', 'subprocess', 'credentials',
 
 const windowSchema = z.object({ percentUsed: z.number(), resetsAt: z.string().optional() })
 /** The last quota reading an attempt's `rate_limit_event`s gave, by account ref: read back after a Host restart (ro-7). */
-export const agentsDomain = defineDomain({
+const agentsDomain = defineDomain({
   name: 'system_agents',
   version: 1,
   tables: { quota: domainTable(z.object({ observedAt: z.number(), windows: z.object({ five_hour: windowSchema.optional(), seven_day: windowSchema.optional() }) })) },

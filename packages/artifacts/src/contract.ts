@@ -16,7 +16,7 @@ export type { Artifacts, ReadResult } from './artifacts.ts'
  * The service's public surface. A class with private members is nominal, and the repository's one typecheck sees both this
  * package's source and its built `lib`; two declarations of `Context.artifacts` must have the same type, so this one is structural.
  */
-export type ArtifactsService = Pick<Artifacts, keyof Artifacts>
+type ArtifactsService = Pick<Artifacts, keyof Artifacts>
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

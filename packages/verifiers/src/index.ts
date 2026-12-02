@@ -21,7 +21,7 @@ export * from './install-check.ts'
 export const name = 'system-verifiers'
 export const inject = ['capabilities', 'artifacts', 'subprocess']
 
-export const DEFAULT_MAX_CONCURRENT_CHECKS = 2
+const DEFAULT_MAX_CONCURRENT_CHECKS = 2
 
 export interface Config {
   /** Variables (names `[A-Z_][A-Z0-9_]*`, not HOME, PATH or CI) given to every `code.required-checks` check, e.g. RUSTUP_HOME. */

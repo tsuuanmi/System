@@ -17,7 +17,7 @@ export * from './envelope.ts'
 export const name = 'system-artifacts'
 export const inject = ['storageDomain', 'attachments']
 
-export const artifactsDomain = defineDomain({
+const artifactsDomain = defineDomain({
   name: 'system_artifacts',
   version: 1,
   tables: { artifacts: domainTable(recordSchema) },

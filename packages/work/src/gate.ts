@@ -84,7 +84,7 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
 }
 
 /** The `who` a Pass claims as: `scheduled/<schedule name>`. */
-export const SCHEDULED_WHO = /^scheduled\/[A-Za-z0-9._-]+$/
+const SCHEDULED_WHO = /^scheduled\/[A-Za-z0-9._-]+$/
 
 const claimKey = (repository: string, item: string): string => `${repository}\n${item}`
 

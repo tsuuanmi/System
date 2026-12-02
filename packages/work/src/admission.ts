@@ -14,7 +14,7 @@ const systemClock: Clock = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn,
 /** A step over the quota Ceiling is routed again at its reset, or at least this often. */
 export const QUOTA_RETRY_MS = 5 * 60_000
 /** A step held back by CPU pressure is looked at again this often. */
-export const CPU_RETRY_MS = 30_000
+const CPU_RETRY_MS = 30_000
 const DAY_MS = 86_400_000
 
 interface QuotaWait { workId: string; stepId: string; worker: string; since: number; until?: string; /** Set when the wait is CPU pressure (percent), not quota. */ cpu?: number }

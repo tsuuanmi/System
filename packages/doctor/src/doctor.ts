@@ -31,7 +31,7 @@ export interface HostStatus {
   detail: string
 }
 
-export interface DoctorReport {
+interface DoctorReport {
   ok: boolean
   versions: { node: string; dsh: string }
   rows: RowStatus[]

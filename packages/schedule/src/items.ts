@@ -402,7 +402,7 @@ function parseStatusItems(repository: string, lines: string[]): ParsedStatusItem
 
 const NOTIFY_TIMEOUT_MS = 15_000
 /** How long a scheduled pass waits for the Host to answer before giving up (ADR-0020 decision 5). */
-export const SCHEDULE_HOST_WAIT_MS = 5 * 60_000
+const SCHEDULE_HOST_WAIT_MS = 5 * 60_000
 const SCHEDULE_HOST_WAIT_INTERVAL_MS = 10_000
 
 function positiveEnvMs(name: string): number | undefined {
@@ -870,7 +870,7 @@ async function skippedByTheRule(host: HostClient, repository: string, now: numbe
  * repository's status reads, how many Items are Ready, which Accounts can take them) and is silent when all is well.
  * Otherwise it says each finding on stderr, sends one line to the notifier and returns 1.
  */
-export async function carryCheck(host: HostClient, repoPaths: string[], options: { now?: () => Date; home?: string }, io: ItemsIo): Promise<number> {
+async function carryCheck(host: HostClient, repoPaths: string[], options: { now?: () => Date; home?: string }, io: ItemsIo): Promise<number> {
   const repos = repoPaths.map((path) => resolve(path))
   const now = (options.now ?? (() => new Date()))()
   const findings: string[] = []

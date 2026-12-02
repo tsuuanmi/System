@@ -92,7 +92,7 @@ export function quotaLine(quota: QuotaReport, now: number): string {
   return `quota: ${parts.join(', ')}${quota.source === 'rate_limit_event' ? ' (from the last attempt)' : ''}`
 }
 
-export interface BusyAttempt {
+interface BusyAttempt {
   account: string
   work: string
   repository?: string
@@ -659,7 +659,7 @@ function formatUsage(usage: Extract<WorkTrace['timeline'][number], { kind: 'atte
 }
 
 /** Format a `WorkTrace` as human-readable lines in chronological order. */
-export function formatTrace(trace: WorkTrace): string {
+function formatTrace(trace: WorkTrace): string {
   const lines: string[] = [
     `work ${trace.id}  status: ${trace.status}  spec: ${trace.specId}${trace.item ? `  item: ${trace.item.id}` : ''}`,
   ]
