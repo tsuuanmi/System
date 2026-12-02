@@ -3,7 +3,7 @@ type: architecture
 status: active
 reviewed: 2026-11-07
 decided-by: [ADR-0007, ADR-0012]
-covers: [packages/host/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/slots.ts, packages/work/src/limits.ts, packages/work/src/outside.ts, packages/work/src/failure.ts]
+covers: [packages/host/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/slots.ts, packages/work/src/outside.ts, packages/work/src/failure.ts]
 ---
 
 # The Host
