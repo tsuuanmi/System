@@ -363,4 +363,5 @@ names the `merge_group` event, and its publish merges into the configured base.
 
 For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` checks whether each named Item's merge
 commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
-`work.submit` without `force` while it is not; `status` and `workers.list` (`ready`) use the same check.
+`work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
+Satisfied); `status` and `workers.list` (`ready`) use the same check.
