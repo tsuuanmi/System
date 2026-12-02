@@ -469,6 +469,9 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
+      '@system/install':
+        specifier: workspace:*
+        version: link:../install
       '@system/work':
         specifier: workspace:*
         version: link:../work

@@ -20,6 +20,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@system/host": "workspace:*",
+    "@system/install": "workspace:*",
     "@system/work": "workspace:*",
     "@system/workflows": "workspace:*"
   }
