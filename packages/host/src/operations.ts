@@ -6,8 +6,11 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { roomOf, activeCoreLines, handMerges, lateChecks, directTask, projectStatus, itemOf, mergeCommitOf, parseWorkflow, rangeReport, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
+import { directTask, projectStatus, parseWorkflow, resolve, traceWork, workStatus, CLASSIFICATIONS, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
+import { known } from './lookup.ts'
+import { workReport } from './work-report.ts'
+import { workersView } from './workers-view.ts'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
 /** What the operations need besides the Host: the DSH-backed parts, which tests replace. */
@@ -46,12 +49,6 @@ const usedFile = (files: Record<string, string>, found: (name: string) => string
   const text = Object.hasOwn(files, name) ? files[name] : found(name)
   if (text === undefined) throw new WorkflowError([`no Workflow file ${name}: not sent with the Workflow (uses), not in workflows/ of the input's base commit, nor of the Host`])
   return text
-}
-
-const known = (host: Host, id: string): WorkRecord => {
-  const record = host.view.get(id)
-  if (!record) throw new WorkError(`no Work ${id}`)
-  return record
 }
 
 /**
@@ -190,24 +187,7 @@ export function operations(services: Services) {
       authority: 'caller',
       summary: 'With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria\'s minimum. With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts\' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow\'s `retry` had reopened).',
       params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional() }).strict(),
-      async handler(host, p) {
-        if ((p.workId === undefined) === (p.since === undefined)) throw new Error('give `workId`, or `since` for a range')
-        if (p.workId !== undefined) {
-          if (p.until !== undefined || p.escaped !== undefined) throw new Error('`until` and `escaped` go with `since`')
-          const record = known(host, p.workId)
-          const citations = citationSupport(record, { artifact: (id) => services.artifact(id) as ReturnType<TraceStore['artifact']>, readBytes: (id) => services.readBytes(id) })
-          return { ...summarize(record), ...(citations.length ? { citations } : {}) }
-        }
-        const records = host.view.list()
-        // Releases are merges of `dev` into `main` seen in each repository the Host knows Items for.
-        const repositories = new Set(records.flatMap((r) => { const first = r.events[0]!; return first.type === 'admitted' && first.item?.repository ? [first.item.repository] : [] }))
-        const releasesByMaker = await Promise.all([...repositories].map((repository) => releasesBy(repository, services.operatorRecords.all('approval').map((a) => a.commit))))
-        const releases = releasesByMaker.flatMap((r) => r.operator)
-        const callerReleases = releasesByMaker.flatMap((r) => r.caller)
-        const violations = releasesByMaker.flatMap((r) => r.violations)
-        const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-        return rangeReport(records, { intents: services.operatorRecords.all('intent'), confirmations: services.operatorRecords.all('confirmation'), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') })
-      },
+      handler: (host, p) => workReport(host, services, p),
     },
     'work.events': {
       read: true,
@@ -358,49 +338,7 @@ export function operations(services: Services) {
       authority: 'caller',
       summary: 'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its STATUS.md (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
       params: z.object({ repository: z.union([z.string().min(1), z.array(z.string().min(1))]).optional() }).strict(),
-      async handler(host, p) {
-        const view = await services.workers()
-        const accounts = view.accounts.flatMap((a) => {
-          const worker = services.capabilities.workerFor(a.ref)
-          return worker ? [{ ref: a.ref, slot: host.slots.hasFree(worker), reading: a.quota, ceiling: worker.quotaCeilingPercent ?? DEFAULT_QUOTA_CEILING_PERCENT }] : []
-        })
-        const records = host.view.list()
-        const registered = new Set(services.capabilities.workerRefs())
-        const entry = (account: string, record: WorkRecord, step: string, since: string, uncertain?: true) => {
-          const item = itemOf(record)
-          return {
-            account,
-            work: record.id,
-            ...(item?.repository ? { repository: item.repository } : {}),
-            ...(item?.id ? { item: item.id } : {}),
-            step,
-            since,
-            ...(uncertain ? { uncertain } : {}),
-          }
-        }
-        const busy = records.flatMap((record) => host.view.live(record.id)
-          .filter((a) => !a.waiting && registered.has(a.worker))
-          .map((a) => entry(a.worker, record, a.stepId, a.startedAt)))
-        const byId = new Map(records.map((r) => [r.id, r]))
-        for (const lost of host.slots.uncertain()) {
-          const record = byId.get(lost.workId)
-          if (!record) continue
-          const dispatched = record.events.findLast((e) => e.type === 'dispatched' && e.attemptId === lost.attemptId)
-          const account = dispatched?.type === 'dispatched' ? dispatched.selected : whoHas(record).account
-          if (!account || !registered.has(account)) continue
-          busy.push(entry(account, record, lost.stepId, dispatched?.type === 'dispatched' ? dispatched.at : record.events[0]!.at, true))
-        }
-        const ready = await Promise.all(([p.repository ?? []].flat(2) as string[]).map(async (path: string) => {
-          try {
-            const status = await projectStatus(path, { records, claims: host.view.claims(), releaseHolds, filter: { state: 'todo' } })
-            if (status.problems.length) return { repository: status.repository, error: status.problems.join('; ') }
-            return { repository: status.repository, count: status.readyCount }
-          } catch (error) {
-            return { repository: path, error: (error as Error).message }
-          }
-        }))
-        return { ...view, busy, room: { ...roomOf(accounts), ready } }
-      },
+      handler: (host, p) => workersView(host, services, releaseHolds, p),
     },
     'workers.login': {
       authority: 'operator',
