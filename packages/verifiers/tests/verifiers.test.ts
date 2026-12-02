@@ -680,7 +680,7 @@ test('a failed check says in one line which check and the tail of its output', a
   const failing = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds', () => { assert.equal(1 + 1, 3) })\ntest('fine', () => {})\n"
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f adds.test.mjs || node --test adds.test.mjs\n', {}, { 'adds.test.mjs': failing })
   assert.equal(result.verdict, 'fail')
-  assert.match(result.reason, /^failed: unit: .*Expected values to be strictly equal/)
+  assert.match(result.reason, /^failed: unit: .*diff: 'simple'/, 'the reason is the tail of the output, unparsed')
   assert.deepEqual(result.failure, { kind: 'check', check: 'unit' }, 'the Verdict carries the failed check as fields')
 })
 
