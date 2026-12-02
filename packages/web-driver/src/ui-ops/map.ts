@@ -321,24 +321,6 @@ function stripSources(elements: Record<string, ElementSpec>): Record<string, unk
   return Object.fromEntries(Object.entries(elements).map(([id, e]) => [id, { ...e, candidates: e.candidates.map(plain) }]))
 }
 
-/**
- * Append a verified healed candidate to a local overlay file (owner-only, durable). A
- * candidate already present is not added twice. The shipped map is never modified; the
- * comment names the decision so the change can be reviewed and promoted.
- */
-export function appendOverlay(path: string, element: string, candidate: Candidate, note: string): boolean {
-  ensurePrivateDir(dirname(path))
-  const doc = parseDocument(existsSync(path) ? readFileSync(path, 'utf8') : 'elements: {}\n')
-  const list = (doc.getIn(['elements', element, 'candidates']) as { toJSON(): unknown } | undefined)?.toJSON() as Candidate[] | undefined
-  if (list?.some((c) => JSON.stringify(c) === JSON.stringify(candidate))) return false
-  if (!list) doc.setIn(['elements', element, 'candidates'], doc.createNode([]))
-  const node = doc.createNode(candidate)
-  node.commentBefore = ` ${note}`
-  doc.addIn(['elements', element, 'candidates'], node)
-  writeFileDurable(path, doc.toString(), 0o600)
-  return true
-}
-
 /** The elements and the label source an attachment chip is read by: the map's `attach`, else the ChatGPT-shaped defaults. */
 export function attachBinding(map: Pick<UiMap, 'attach'>): { chip: string; adding: string; label: 'aria-label' | 'text' } {
   return { chip: map.attach?.chip ?? 'composer.attachment', adding: map.attach?.adding ?? 'composer.attachment-adding', label: map.attach?.label ?? 'aria-label' }

@@ -64,13 +64,3 @@ export class ProviderError extends Error {
     if (options?.attach === true) this.attach = true
   }
 }
-
-/**
- * The abort reason as an Error. A caller's own Error reason is kept; a bare `abort()`
- * (DOMException AbortError) or a non-Error reason becomes a typed `aborted` failure.
- */
-export function abortReason(signal: AbortSignal | undefined, what = 'provider turn aborted'): Error {
-  const reason: unknown = signal?.reason
-  if (reason instanceof Error && reason.name !== 'AbortError') return reason
-  return new ProviderError('aborted', what, { cause: reason })
-}
