@@ -868,7 +868,9 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['packages/install/bin/service.mjs']), all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'))
   assert.deepEqual(run(['packages/bundle/src/index.ts']), all.filter((name) => main.includes(name) || name === 'install-guide'))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh']) assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
-  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'tools'])
+  // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
+  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
+  assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
   for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
   assert.deepEqual(run(['packages/workflows/checks.yaml']), withUpgrade(main))
   for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)

@@ -73,6 +73,14 @@ checks:
     reads: [base]
     timeoutSeconds: 900
     paths: *code
+  - name: format
+    on: [pull_request, release]
+    # Operator, 2026-12-03: code formatting is Biome's (biome.json, formatter only; ESLint keeps its two type-aware rules). `biome ci` reads the
+    # whole tree (about 0.6 s for 440 files, so no affected-file selection) and fails naming each file that `corepack pnpm format` would change.
+    # `paths` is the `lint` list plus the scripts, the root JavaScript and biome.json, which biome.json's `files.includes` also formats.
+    run: corepack pnpm format:check
+    timeoutSeconds: 300
+    paths: [packages/**, patches/**, .system/**, scripts/**/*.ts, scripts/**/*.mjs, '*.js', biome.json, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, '!**/*.md', docs/requirements/purpose.md]
   # Item ckt-11 (ADR-0021 decision 1): one `unit` check; scripts/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
   # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/test/support file, the packages whose tests reach it:
   # scripts/affected.ts, which the `lint` check shares), prints them and runs their tests in one `node --test` with the

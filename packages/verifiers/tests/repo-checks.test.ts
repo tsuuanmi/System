@@ -32,6 +32,15 @@ test('lint runs after install, on TypeScript files and the config', () => {
   assert.ok(lint.paths?.includes('eslint.config.js'))
 })
 
+test('format runs after install on pull_request and release, on the code, the scripts and biome.json', () => {
+  const format = checks.find((check) => check.name === 'format')
+  assert.ok(format)
+  assert.equal(format.run, 'corepack pnpm format:check')
+  assert.deepEqual(format.on, ['pull_request', 'release'])
+  assert.ok(checks.map((check) => check.name).indexOf('install') < checks.indexOf(format))
+  for (const path of ['biome.json', 'packages/**', 'scripts/**/*.ts']) assert.ok(format.paths?.includes(path), path)
+})
+
 // ct-2, ADR-0014 decision 2: which checks each event runs.
 const runsOn = (event: 'pull_request' | 'merge_group' | 'release') => checks.filter((check) => !check.on || check.on.includes(event)).map((check) => check.name)
 

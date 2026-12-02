@@ -109,6 +109,13 @@ describe('the hook runs the checks', () => {
     assert.match(r.stderr, /refusing the push to dev: 'lint-affected' failed/)
   })
 
+  test('a failing format check (biome.json) refuses the push, naming it', () => {
+    const r = pushUnits('format:check')
+    assert.notEqual(r.status, 0)
+    assert.match(r.stderr, /refusing the push to dev: 'corepack pnpm format:check' failed/)
+    assert.match(r.stderr, /--no-verify/)
+  })
+
   test('a push to another ref runs no unit test', () => {
     rmSync(join(root, 'units.log'), { force: true })
     assert.equal(push('topic').status, 0)
