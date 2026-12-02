@@ -10,32 +10,55 @@ import { update } from '../../install/bin/update.mjs'
 
 const [install, repo, commit, cli, wait] = process.argv.slice(2)
 const home = process.env.DSH_HOME
-const capture = (command, args, cwd) => new Promise((done) => {
-  const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], env: process.env })
-  let stdout = ''
-  child.stdout.on('data', (data) => { stdout += data })
-  child.on('exit', (code) => done({ status: code ?? 1, stdout }))
-})
+const capture = (command, args, cwd) =>
+  new Promise((done) => {
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], env: process.env })
+    let stdout = ''
+    child.stdout.on('data', (data) => {
+      stdout += data
+    })
+    child.on('exit', (code) => done({ status: code ?? 1, stdout }))
+  })
 const answer = { status: 0, stdout: '' }
 process.exitCode = await update({
-  install, cli, origin: repo, waitMs: Number(wait),
+  install,
+  cli,
+  origin: repo,
+  waitMs: Number(wait),
   run: async (command, args, cwd) => {
     if (command === 'git' && args.includes('fetch')) return answer
     if (command === 'git' && args.includes('rev-parse')) return { status: 0, stdout: `${commit}\n` }
     if (command === 'git' && args.includes('worktree')) return answer
     if (/corepack$/.test(command)) return answer
     if (args[0] === 'work' && args.some((a) => a.endsWith('checks.yaml'))) return { status: 0, stdout: 'work:release-check\n' }
-    if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:release-check') return { status: 0, stdout: JSON.stringify({ state: { status: 'succeeded' } }) }
+    if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:release-check')
+      return { status: 0, stdout: JSON.stringify({ state: { status: 'succeeded' } }) }
     // The entry of a release is a file for node (the bin field), not an executable.
     if (command === cli) return capture(process.execPath, [cli, ...args], cwd)
     return capture(command, args, cwd)
   },
   write: (path, text) => writeFileSync(path, text),
-  read: (path) => { try { return readFileSync(path, 'utf8') } catch { return undefined } },
+  read: (path) => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch {
+      return undefined
+    }
+  },
   remove: (path) => rmSync(path, { force: true }),
   exists: existsSync,
-  readlink: (link) => { try { return readlinkSync(link) } catch { return undefined } },
-  switchLink: (link, target) => { rmSync(`${link}.new`, { force: true }); symlinkSync(target, `${link}.new`); renameSync(`${link}.new`, link) },
+  readlink: (link) => {
+    try {
+      return readlinkSync(link)
+    } catch {
+      return undefined
+    }
+  },
+  switchLink: (link, target) => {
+    rmSync(`${link}.new`, { force: true })
+    symlinkSync(target, `${link}.new`)
+    renameSync(`${link}.new`, link)
+  },
   releases: () => readdirSync(join(install, 'releases')),
   probe: async (release) => {
     const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href)
@@ -43,9 +66,11 @@ process.exitCode = await update({
     const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
     const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', socket)).href)
     try {
-      (await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })).close()
+      ;(await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })).close()
       return true
-    } catch { return false }
+    } catch {
+      return false
+    }
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: Date.now,

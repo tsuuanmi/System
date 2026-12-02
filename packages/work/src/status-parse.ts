@@ -24,7 +24,6 @@ export interface Item {
   branch?: string
 }
 
-
 export interface ParsedStatus {
   aim: string[]
   items: Item[]
@@ -50,7 +49,10 @@ function cycles(items: Item[]): string[][] {
   const seen = new Set<string>()
   const walk = (id: string, path: string[]): void => {
     const at = path.indexOf(id)
-    if (at >= 0) { found.push([...path.slice(at), id]); return }
+    if (at >= 0) {
+      found.push([...path.slice(at), id])
+      return
+    }
     if (seen.has(id)) return
     seen.add(id)
     for (const next of deps(by.get(id))) if (by.has(next)) walk(next, [...path, id])
@@ -68,8 +70,14 @@ export function cyclic(items: Item[]): Set<string> {
     const stack = deps(item)
     while (stack.length) {
       const id = stack.pop()!
-      if (id === item.id) { result.add(id); break }
-      if (!seen.has(id)) { seen.add(id); stack.push(...deps(by.get(id))) }
+      if (id === item.id) {
+        result.add(id)
+        break
+      }
+      if (!seen.has(id)) {
+        seen.add(id)
+        stack.push(...deps(by.get(id)))
+      }
     }
   }
   return result
@@ -101,10 +109,7 @@ export function blockedBy(
 /** The text a Blocked Item's state carries: `blocked: cycle`, `blocked by cm-1, cm-3`, or `blocked until released: cm-1`. */
 export function blockedText(why: BlockedReason): string {
   if (why === 'cycle') return 'blocked: cycle'
-  const parts = [
-    ...(why.after?.length ? [`by ${why.after.join(', ')}`] : []),
-    ...(why.released?.length ? [`until released: ${why.released.join(', ')}`] : []),
-  ]
+  const parts = [...(why.after?.length ? [`by ${why.after.join(', ')}`] : []), ...(why.released?.length ? [`until released: ${why.released.join(', ')}`] : [])]
   return `blocked ${parts.join('; ')}`
 }
 
@@ -112,7 +117,10 @@ export function blockedText(why: BlockedReason): string {
  * Read a `STATUS.md` leniently: what is well-formed is used, and each line that is not gets a reason. With `strict`, any
  * problem (a bad line, a duplicate ID, an unknown ID after `after:`, a cycle) throws, naming all of them.
  */
-export function parseStatus(text: string, options: { strict?: boolean; /** The repository's Batch branch prefix (`.system/repository.yaml`); default `m/`. */ batchPrefix?: string } = {}): ParsedStatus {
+export function parseStatus(
+  text: string,
+  options: { strict?: boolean /** The repository's Batch branch prefix (`.system/repository.yaml`); default `m/`. */; batchPrefix?: string } = {},
+): ParsedStatus {
   const batch = batchPattern(options.batchPrefix ?? DEFAULTS.batchPrefix)
   const lines = text.split('\n')
   if (lines.at(-1) === '') lines.pop()
@@ -138,7 +146,9 @@ export function parseStatus(text: string, options: { strict?: boolean; /** The r
     if (!/^[-*]\s/.test(line)) continue
     const item = /^[-*] \[([ xX])\] (\S+)(?:\s+(.*))?$/.exec(line)
     if (!item) {
-      problems.push(/^[-*] \[/.test(line) ? `${here}: not an Item line: the box is [ ] or [x], then an ID and a title` : `${here}: not an Item line (- [ ] <id> <title>)`)
+      problems.push(
+        /^[-*] \[/.test(line) ? `${here}: not an Item line: the box is [ ] or [x], then an ID and a title` : `${here}: not an Item line (- [ ] <id> <title>)`,
+      )
     } else if (!ITEM_ID.test(item[2]!)) {
       problems.push(`${here}: ${item[2]} is not an Item ID (lower case, ending in -<number>, such as df-3)`)
     } else if (items.some((i) => i.id === item[2])) {
@@ -152,18 +162,52 @@ export function parseStatus(text: string, options: { strict?: boolean; /** The r
         else seen.set(marker[2]!, marker[3]!)
       }
       const list = seen.get('after')
-      const after = list === undefined ? [] : [...new Set(list.split(',').map((id) => id.trim()).filter(Boolean))]
+      const after =
+        list === undefined
+          ? []
+          : [
+              ...new Set(
+                list
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter(Boolean),
+              ),
+            ]
       const releasedList = seen.get('released')
-      const released = releasedList === undefined ? [] : [...new Set(releasedList.split(',').map((id) => id.trim()).filter(Boolean))]
+      const released =
+        releasedList === undefined
+          ? []
+          : [
+              ...new Set(
+                releasedList
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter(Boolean),
+              ),
+            ]
       const intent = seen.get('intent')?.trim()
       const workflow = seen.get('workflow')?.trim()
       const branch = seen.get('branch')?.trim()
       if (list !== undefined && !after.length) problems.push(`${here}: Item ${item[2]} has an empty (after: ) list`)
       if (releasedList !== undefined && !released.length) problems.push(`${here}: Item ${item[2]} has an empty (released: ) list`)
-      if (intent !== undefined && !INTENT_PREFIX.test(intent)) problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
-      if (workflow !== undefined && !WORKFLOW_NAME.test(workflow)) problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
-      if (branch !== undefined && !batch.test(branch)) problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected ${options.batchPrefix ?? DEFAULTS.batchPrefix}<name> (lower case letters, digits and -)`)
-      items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(released.length ? { released } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}), ...(branch ? { branch } : {}) })
+      if (intent !== undefined && !INTENT_PREFIX.test(intent))
+        problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
+      if (workflow !== undefined && !WORKFLOW_NAME.test(workflow))
+        problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
+      if (branch !== undefined && !batch.test(branch))
+        problems.push(
+          `${here}: Item ${item[2]} has (branch: ${branch}): expected ${options.batchPrefix ?? DEFAULTS.batchPrefix}<name> (lower case letters, digits and -)`,
+        )
+      items.push({
+        id: item[2]!,
+        title,
+        done: item[1] !== ' ',
+        ...(after.length ? { after } : {}),
+        ...(released.length ? { released } : {}),
+        ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}),
+        ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}),
+        ...(branch ? { branch } : {}),
+      })
       at.set(item[2]!, n + 1)
       if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
     }
@@ -180,6 +224,7 @@ export function parseStatus(text: string, options: { strict?: boolean; /** The r
   if (!aim.length) problems.push('no Aim: line')
   if (aim.length > MAX_AIM) problems.push(`the aim has ${aim.length} lines; keep it to ${MAX_AIM}`)
   if (lines.length > MAX_LINES) problems.push(`STATUS.md has ${lines.length} lines; keep it to about ${MAX_LINES} and link the details`)
-  if (options.strict && problems.length) throw new Error(`STATUS.md has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
+  if (options.strict && problems.length)
+    throw new Error(`STATUS.md has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
   return { aim, items, problems }
 }

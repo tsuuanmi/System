@@ -9,7 +9,11 @@ import { assertConsistent, fixture, unfinished } from '../../testing/support/fix
 const dir = mkdtempSync(join(tmpdir(), 'system-upgrade-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 let homes = 0
-const newHome = () => { const path = join(dir, `home-${homes++}`); mkdirSync(path); return path }
+const newHome = () => {
+  const path = join(dir, `home-${homes++}`)
+  mkdirSync(path)
+  return path
+}
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 30))
 
 test('a draining Host starts no new attempt, lets the running one finish, and names the Works it held', { timeout: 120_000 }, async () => {
@@ -27,7 +31,9 @@ test('a draining Host starts no new attempt, lets the running one finish, and na
   await quiet()
   assert.deepEqual(f.attempts, ['idea-a', 'idea-b'])
   let drained = false
-  void draining.then(() => { drained = true })
+  void draining.then(() => {
+    drained = true
+  })
   await quiet()
   assert.equal(drained, false, 'an attempt is still running')
 
@@ -78,7 +84,9 @@ test('a Work already driven when the Host starts is not run twice, and a held Wo
   await next.close()
 })
 
-test('inst-2: a Host holding Worker attempts for an update runs a verify-only Work (the release check), starts no Worker step, and starts it once the hold is lifted', { timeout: 120_000 }, async () => {
+test('inst-2: a Host holding Worker attempts for an update runs a verify-only Work (the release check), starts no Worker step, and starts it once the hold is lifted', {
+  timeout: 120_000,
+}, async () => {
   const f = fixture()
   const host = await f.startHost(newHome())
   after(() => host.close())
@@ -95,7 +103,7 @@ test('inst-2: a Host holding Worker attempts for an update runs a verify-only Wo
   assert.ok(f.attempts.includes('synthesis'))
 })
 
-const cutEvents =(record: WorkRecord) => record.events.flatMap((e) => (e.type === 'dispatched' ? [e.attemptId] : []))
+const cutEvents = (record: WorkRecord) => record.events.flatMap((e) => (e.type === 'dispatched' ? [e.attemptId] : []))
 
 async function until(condition: () => boolean): Promise<void> {
   for (let tries = 0; tries < 12_000 && !condition(); tries++) await new Promise((resolve) => setTimeout(resolve, 10))

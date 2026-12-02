@@ -19,7 +19,7 @@ const boundary = {
     {
       regex: '^(\\.\\./){2,}[^/]+/(lib|src)(/|$)',
       allowTypeImports: true,
-      message: "Do not import a value from another package by a relative path; use its package name (ADR-0017).",
+      message: 'Do not import a value from another package by a relative path; use its package name (ADR-0017).',
     },
   ],
 }
@@ -44,7 +44,9 @@ export default [
         'error',
         {
           // node:test registers a test, a suite or a hook and tracks its promise itself.
-          allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'describe', 'it', 'suite', 'before', 'after', 'beforeEach', 'afterEach'] }],
+          allowForKnownSafeCalls: [
+            { from: 'package', package: 'node:test', name: ['test', 'describe', 'it', 'suite', 'before', 'after', 'beforeEach', 'afterEach'] },
+          ],
         },
       ],
       '@typescript-eslint/return-await': ['error', 'in-try-catch'],

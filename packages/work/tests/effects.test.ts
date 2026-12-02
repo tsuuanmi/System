@@ -45,17 +45,31 @@ function world(rows = new Map<string, WorkRecord>(), remote: Remote = { publishe
   const specs = new Map<string, ResolvedSpec>()
   const calls: Array<{ stepId: string; inputs: Record<string, string> }> = []
   const contents = new Map<string, string>()
-  const store = (text: string, kind: string) => { const artifactId = id(text); stored.add(artifactId); kinds.set(artifactId, kind); contents.set(artifactId, text); return artifactId }
+  const store = (text: string, kind: string) => {
+    const artifactId = id(text)
+    stored.add(artifactId)
+    kinds.set(artifactId, kind)
+    contents.set(artifactId, text)
+    return artifactId
+  }
   const table = memoryWorkTable(rows)
   const specStore: SpecStore = {
-    async putSpec(spec) { const specId = store(JSON.stringify(spec), 'workflow-spec'); specs.set(specId, spec); return specId },
+    async putSpec(spec) {
+      const specId = store(JSON.stringify(spec), 'workflow-spec')
+      specs.set(specId, spec)
+      return specId
+    },
     getSpec: (specId) => structuredClone(specs.get(specId)),
     exists: (artifactId) => stored.has(artifactId),
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item in this test') },
+    withNote: async () => {
+      throw new Error('no Item in this test')
+    },
     unchangedBase: () => undefined,
     kindOf: (artifactId) => kinds.get(artifactId),
-    async putVerdict(verdict: Verdict) { return store(JSON.stringify(verdict), 'verdict') },
+    async putVerdict(verdict: Verdict) {
+      return store(JSON.stringify(verdict), 'verdict')
+    },
   }
   return { rows, remote, table, specStore, store, kinds, calls, contents }
 }
@@ -63,27 +77,56 @@ function world(rows = new Map<string, WorkRecord>(), remote: Remote = { publishe
 function controller(w: ReturnType<typeof world>, options: Options = {}) {
   const capabilities = new Capabilities()
   capabilities.registerWorker({
-    ref: 'coder', capabilities: ['repo.write', 'develop.implement', 'tier.standard'],
-    async run(request) { w.calls.push({ stepId: request.stepId, inputs: { ...request.inputs } }); return { status: 'succeeded', outputs: { change: w.store(`change/${request.attemptId}`, 'git-tree') } } },
+    ref: 'coder',
+    capabilities: ['repo.write', 'develop.implement', 'tier.standard'],
+    async run(request) {
+      w.calls.push({ stepId: request.stepId, inputs: { ...request.inputs } })
+      return { status: 'succeeded', outputs: { change: w.store(`change/${request.attemptId}`, 'git-tree') } }
+    },
   })
   capabilities.registerVerifier({
-    ref: 'checks', version: '1', capabilities: ['code.required-checks'], accepts: ['git-tree'],
-    async criteria() { return w.store('criteria', 'checks') },
-    async verify(r) { return { ...(options.verdictCause ? { cause: options.verdictCause } : {}), verdict: options.verdict ?? 'pass', reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [w.store(`evidence/${r.attemptId}`, 'check-run')] } },
+    ref: 'checks',
+    version: '1',
+    capabilities: ['code.required-checks'],
+    accepts: ['git-tree'],
+    async criteria() {
+      return w.store('criteria', 'checks')
+    },
+    async verify(r) {
+      return {
+        ...(options.verdictCause ? { cause: options.verdictCause } : {}),
+        verdict: options.verdict ?? 'pass',
+        reason: 'scripted',
+        subject: r.subject,
+        criteria: r.criteria,
+        evidence: [w.store(`evidence/${r.attemptId}`, 'check-run')],
+      }
+    },
   })
   capabilities.registerEffect({
-    ref: 'publisher', version: '1', capabilities: ['git.publish'], accepts: ['git-tree'],
+    ref: 'publisher',
+    version: '1',
+    capabilities: ['git.publish'],
+    accepts: ['git-tree'],
     validate: options.validate ?? (() => undefined),
     approval: options.approval ?? (() => undefined),
-    apply: (intent) => (options.apply ?? (async (i, remote) => {
-      remote.applies += 1
-      remote.published.set(i.operationId, { branch: `system/${i.workId}`, commit: i.subject })
-      return { state: 'applied', reason: 'pushed and opened a draft PR', detail: remote.published.get(i.operationId)! }
-    }))(intent, w.remote),
-    reconcile: (intent) => (options.reconcile ?? (async (i, remote) => {
-      const found = remote.published.get(i.operationId)
-      return found ? { state: 'applied', reason: 'found on the remote', detail: found } : { state: 'absent', reason: 'not on the remote' }
-    }))(intent, w.remote),
+    apply: (intent) =>
+      (
+        options.apply ??
+        (async (i, remote) => {
+          remote.applies += 1
+          remote.published.set(i.operationId, { branch: `system/${i.workId}`, commit: i.subject })
+          return { state: 'applied', reason: 'pushed and opened a draft PR', detail: remote.published.get(i.operationId)! }
+        })
+      )(intent, w.remote),
+    reconcile: (intent) =>
+      (
+        options.reconcile ??
+        (async (i, remote) => {
+          const found = remote.published.get(i.operationId)
+          return found ? { state: 'applied', reason: 'found on the remote', detail: found } : { state: 'absent', reason: 'not on the remote' }
+        })
+      )(intent, w.remote),
   })
   return new WorkController(w.table, w.specStore, capabilities)
 }
@@ -92,7 +135,9 @@ const SHIP = readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf
 
 async function admit(c: WorkController, w: ReturnType<typeof world>, yaml = SE, ship = SHIP) {
   const capabilities = (c as unknown as { capabilities: Capabilities }).capabilities
-  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) => name === 'ship.yaml' ? ship : readFileSync(join(repo, 'packages', 'workflows', name), 'utf8'))
+  const spec = resolve(parseWorkflow(yaml), capabilities.available(), (name) =>
+    name === 'ship.yaml' ? ship : readFileSync(join(repo, 'packages', 'workflows', name), 'utf8'),
+  )
   return c.admit({ spec, input: w.store('task', 'task'), caller: human, source: { kind: 'workflow-file' } })
 }
 
@@ -149,7 +194,13 @@ test('work.retry of the implement step of a Work held for an inconclusive verdic
 test('an inconclusive verdict held before publish: approve publishes once and accepts with no second hold; deny fails; an agent is refused', async () => {
   const w = world()
   const seen: EffectIntent[] = []
-  const c = controller(w, { verdict: 'inconclusive', approval: (intent) => { seen.push(intent); return undefined } })
+  const c = controller(w, {
+    verdict: 'inconclusive',
+    approval: (intent) => {
+      seen.push(intent)
+      return undefined
+    },
+  })
   const held = await c.run((await admit(c, w)).id)
   assert.equal(held.state.status, 'held')
   await assert.rejects(() => c.decide(held.id, { decision: 'approved', caller: agent, reason: 'x' }), /only a human operator approves/)
@@ -178,7 +229,10 @@ test('a held merge check holds the Work for an Approval of that merge commit; an
       round += 1
       // The first two merge commits are held; an intent that carries the approval of the commit it names merges.
       const commit = w.store(`merge/${round}`, 'git-tree')
-      if (intent.approvedMerge) { w.remote.applies += 1; return { state: 'applied', reason: `merged ${intent.approvedMerge}`, detail: { mergeCommit: intent.approvedMerge } as Record<string, string> } }
+      if (intent.approvedMerge) {
+        w.remote.applies += 1
+        return { state: 'applied', reason: `merged ${intent.approvedMerge}`, detail: { mergeCommit: intent.approvedMerge } as Record<string, string> }
+      }
       return { state: 'failed', reason: `checks on the merge: inconclusive: flaky`, held: commit, detail: { verdicts: id('verdict') } }
     },
   })
@@ -232,16 +286,24 @@ test('a host lost after the intent and before the effect: reconcile finds nothin
   assert.equal(done.state.status, 'succeeded')
   assert.equal(w.remote.applies, 1)
   const observed = done.events.filter((e) => e.type === 'effect-observed')
-  assert.deepEqual(observed.map((e) => e.type === 'effect-observed' && [e.state, e.reason]), [['absent', 'not on the remote'], ['applied', 'pushed and opened a draft PR']])
+  assert.deepEqual(
+    observed.map((e) => e.type === 'effect-observed' && [e.state, e.reason]),
+    [
+      ['absent', 'not on the remote'],
+      ['applied', 'pushed and opened a draft PR'],
+    ],
+  )
 })
 
 test('a host lost after the remote applied the effect but before it was recorded: reconcile records it, nothing is applied again', async () => {
   const w = world()
-  const first = controller(w, { apply: async (intent, remote) => {
-    remote.applies += 1
-    remote.published.set(intent.operationId, { branch: 'system/x', commit: intent.subject })
-    return new Promise(() => {})
-  } })
+  const first = controller(w, {
+    apply: async (intent, remote) => {
+      remote.applies += 1
+      remote.published.set(intent.operationId, { branch: 'system/x', commit: intent.subject })
+      return new Promise(() => {})
+    },
+  })
   const admitted = await admit(first, w)
   void first.run(admitted.id)
   await until(() => w.remote.applies > 0, 'the remote effect')
@@ -249,7 +311,10 @@ test('a host lost after the remote applied the effect but before it was recorded
   assert.equal(done.state.status, 'succeeded')
   assert.equal(w.remote.applies, 1, 'no duplicate effect')
   const observed = done.events.filter((e) => e.type === 'effect-observed')
-  assert.deepEqual(observed.map((e) => e.type === 'effect-observed' && e.state), ['applied'])
+  assert.deepEqual(
+    observed.map((e) => e.type === 'effect-observed' && e.state),
+    ['applied'],
+  )
 })
 
 test('an outcome reconciliation cannot establish holds the Work and applies nothing', async () => {
@@ -266,11 +331,13 @@ test('an outcome reconciliation cannot establish holds the Work and applies noth
 
 test('Work held on an unknown outcome resumes when a later run can read the remote', async () => {
   const w = world()
-  const first = controller(w, { apply: async (intent, remote) => {
-    remote.applies += 1
-    remote.published.set(intent.operationId, { branch: 'system/x', commit: intent.subject })
-    return new Promise(() => {})
-  } })
+  const first = controller(w, {
+    apply: async (intent, remote) => {
+      remote.applies += 1
+      remote.published.set(intent.operationId, { branch: 'system/x', commit: intent.subject })
+      return new Promise(() => {})
+    },
+  })
   const admitted = await admit(first, w)
   void first.run(admitted.id)
   await until(() => w.remote.applies > 0, 'the remote effect')
@@ -279,12 +346,19 @@ test('Work held on an unknown outcome resumes when a later run can read the remo
   const resumed = await controller(w).run(admitted.id)
   assert.equal(resumed.state.status, 'succeeded', resumed.state.reason)
   assert.equal(w.remote.applies, 1, 'no second apply')
-  assert.deepEqual(resumed.events.filter((e) => e.type === 'effect-observed').map((e) => e.type === 'effect-observed' && e.state), ['unknown', 'applied'])
+  assert.deepEqual(
+    resumed.events.filter((e) => e.type === 'effect-observed').map((e) => e.type === 'effect-observed' && e.state),
+    ['unknown', 'applied'],
+  )
 })
 
 test('an apply that throws is reconciled, never retried blindly', async () => {
   const w = world()
-  const c = controller(w, { apply: async () => { throw new Error('connection reset') } })
+  const c = controller(w, {
+    apply: async () => {
+      throw new Error('connection reset')
+    },
+  })
   const done = await c.run((await admit(c, w)).id)
   assert.equal(done.state.status, 'failed')
   assert.match(done.state.reason!, /publish failed: connection reset; the remote shows nothing published/)
@@ -317,7 +391,9 @@ test('an effect needing approval holds the Work; only a human approves; a denial
 })
 
 test('an inconclusive verdict is accepted only by a human decision', async () => {
-  const yaml = SE.replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks')
+  const yaml = SE.replace('uses: ship.yaml', 'uses: checks.yaml')
+    .replace('    with: { event: pull_request }\n', '')
+    .replace('ship.checks, ship.publish', 'ship.checks')
   const w = world()
   const c = controller(w, { verdict: 'inconclusive' })
   const held = await c.run((await admit(c, w, yaml)).id)
@@ -331,15 +407,26 @@ test('an inconclusive verdict is accepted only by a human decision', async () =>
 
 test('parameters the provider refuses refuse admission; no Work is created', async () => {
   const w = world()
-  const c = controller(w, { validate: (_, params) => { if ('base' in params) throw new Error('base is not configurable here') } })
-  await assert.rejects(() => admit(c, w, SE, SHIP.replace('params: { merge: true }', 'params: { base: dev }')), /ship.publish: publisher refuses its params: base is not configurable here/)
+  const c = controller(w, {
+    validate: (_, params) => {
+      if ('base' in params) throw new Error('base is not configurable here')
+    },
+  })
+  await assert.rejects(
+    () => admit(c, w, SE, SHIP.replace('params: { merge: true }', 'params: { base: dev }')),
+    /ship.publish: publisher refuses its params: base is not configurable here/,
+  )
   assert.equal(w.rows.size, 0)
 })
 
 test('after failed checks, retry --step implement publishes the new subject, never the rejected one', async () => {
   const w = world()
   let verdict: VerifyResult['verdict'] = 'fail'
-  const c = controller(w, { get verdict() { return verdict } } as Options)
+  const c = controller(w, {
+    get verdict() {
+      return verdict
+    },
+  } as Options)
   const failed = await c.run((await admit(c, w)).id)
   assert.equal(failed.state.status, 'failed')
   const rejected = failed.state.steps.implement!.outputs.change
@@ -356,12 +443,14 @@ test('after failed checks, retry --step implement publishes the new subject, nev
 test('retry --step publish redoes only the effect: the Worker and the checks are not run again', async () => {
   const w = world()
   let failing = true
-  const c = controller(w, { apply: async (intent, remote) => {
-    if (failing) throw new Error('GitHub answered 502')
-    remote.applies += 1
-    remote.published.set(intent.operationId, { commit: intent.subject })
-    return { state: 'applied', reason: 'published', detail: { commit: intent.subject } }
-  } })
+  const c = controller(w, {
+    apply: async (intent, remote) => {
+      if (failing) throw new Error('GitHub answered 502')
+      remote.applies += 1
+      remote.published.set(intent.operationId, { commit: intent.subject })
+      return { state: 'applied', reason: 'published', detail: { commit: intent.subject } }
+    },
+  })
   const failed = await c.run((await admit(c, w)).id)
   assert.equal(failed.state.status, 'failed')
   failing = false
@@ -370,7 +459,11 @@ test('retry --step publish redoes only the effect: the Worker and the checks are
   assert.equal(done.events.filter((e) => e.type === 'dispatched').length, 2, 'implement and checks ran once each')
   const intents = done.events.filter((e) => e.type === 'effect-intended')
   assert.equal(intents.length, 2)
-  assert.equal(intents[0]?.type === 'effect-intended' && intents[0].operationId, intents[1]?.type === 'effect-intended' && intents[1].operationId, 'the same subject is the same operation')
+  assert.equal(
+    intents[0]?.type === 'effect-intended' && intents[0].operationId,
+    intents[1]?.type === 'effect-intended' && intents[1].operationId,
+    'the same subject is the same operation',
+  )
   assert.equal(w.remote.applies, 1)
   assert.equal(c.replay(failed.id).matches, true)
 })
@@ -378,7 +471,12 @@ test('retry --step publish redoes only the effect: the Worker and the checks are
 test('an effect is told the checks it requires, with their pinned criteria, also when rebuilt after a lost host', async () => {
   const w = world()
   const told: EffectIntent[] = []
-  const first = controller(w, { apply: (intent) => { told.push(intent); return new Promise(() => {}) } })
+  const first = controller(w, {
+    apply: (intent) => {
+      told.push(intent)
+      return new Promise(() => {})
+    },
+  })
   const admitted = await admit(first, w)
   void first.run(admitted.id)
   await until(() => told.length === 1, 'the first apply')
@@ -388,7 +486,14 @@ test('an effect is told the checks it requires, with their pinned criteria, also
   const required = [{ capability: 'code.required-checks', criteria: criteria['ship.checks']!, verifier: { ref: 'checks', version: '1' } }]
   assert.ok(criteria['ship.checks'] && criteria['satisfied-check'])
   assert.deepEqual(told[0]!.required, required)
-  const done = await controller(w, { apply: async (intent, remote) => { told.push(intent); remote.applies++; remote.published.set(intent.operationId, { branch: 'b', commit: intent.subject }); return { state: 'applied', reason: 'done', detail: {} } } }).run(admitted.id)
+  const done = await controller(w, {
+    apply: async (intent, remote) => {
+      told.push(intent)
+      remote.applies++
+      remote.published.set(intent.operationId, { branch: 'b', commit: intent.subject })
+      return { state: 'applied', reason: 'done', detail: {} }
+    },
+  }).run(admitted.id)
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   assert.deepEqual(told.at(-1)!.required, required, 'rebuilt from the record after the host was lost')
 })
@@ -401,12 +506,14 @@ for (const [rejected, reason] of [
   test(`a publish ${rejected} reopens implement on the new base tip and succeeds`, async () => {
     const w = world()
     const base = w.store('tip-1', 'git-tree')
-    const c = controller(w, { apply: async (intent, remote): Promise<ScriptedOutcome> => {
-      remote.applies++
-      if (remote.applies === 1) return { state: 'failed', rejected, reason, detail: { base } }
-      remote.published.set(intent.operationId, { commit: intent.subject })
-      return { state: 'applied', reason: 'merged', detail: { commit: intent.subject } }
-    } })
+    const c = controller(w, {
+      apply: async (intent, remote): Promise<ScriptedOutcome> => {
+        remote.applies++
+        if (remote.applies === 1) return { state: 'failed', rejected, reason, detail: { base } }
+        remote.published.set(intent.operationId, { commit: intent.subject })
+        return { state: 'applied', reason: 'merged', detail: { commit: intent.subject } }
+      },
+    })
     const done = await c.run((await admit(c, w)).id)
     assert.equal(done.state.status, 'succeeded', done.state.reason)
     const reopenings = done.events.filter((e) => e.type === 'reopened')
@@ -446,12 +553,14 @@ for (const [rejected, reason] of [
 test('a publish build-output refusal reopens implement with the reason, without a base, and succeeds', async () => {
   const w = world()
   const reason = 'the change adds build or cache output, which is never published; remove scripts/__pycache__/docs.cpython-38.pyc from it'
-  const c = controller(w, { apply: async (intent, remote): Promise<ScriptedOutcome> => {
-    remote.applies++
-    if (remote.applies === 1) return { state: 'failed', rejected: 'build-output', reason, detail: {} }
-    remote.published.set(intent.operationId, { commit: intent.subject })
-    return { state: 'applied', reason: 'merged', detail: { commit: intent.subject } }
-  } })
+  const c = controller(w, {
+    apply: async (intent, remote): Promise<ScriptedOutcome> => {
+      remote.applies++
+      if (remote.applies === 1) return { state: 'failed', rejected: 'build-output', reason, detail: {} }
+      remote.published.set(intent.operationId, { commit: intent.subject })
+      return { state: 'applied', reason: 'merged', detail: { commit: intent.subject } }
+    },
+  })
   const done = await c.run((await admit(c, w)).id)
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   const reopenings = done.events.filter((e) => e.type === 'reopened')
@@ -479,7 +588,10 @@ for (const state of ['unknown', 'absent'] as const) {
   test(`a thrown publish reconciled as ${state} never reopens implement`, async () => {
     const w = world()
     const c = controller(w, {
-      apply: async (_intent, remote) => { remote.applies++; throw new Error('connection reset') },
+      apply: async (_intent, remote) => {
+        remote.applies++
+        throw new Error('connection reset')
+      },
       reconcile: async () => ({ state, reason: 'read-only reconciliation' }),
     })
     const done = await c.run((await admit(c, w)).id)
@@ -494,10 +606,16 @@ for (const state of ['unknown', 'absent'] as const) {
 test('publish retry is bounded: a second conflict fails the Work', async () => {
   const w = world()
   const base = w.store('tip-1', 'git-tree')
-  const c = controller(w, { apply: async () => ({ state: 'failed', rejected: 'conflict', cause: 'conflict', reason: 'the merge was refused', detail: { base } }) })
+  const c = controller(w, {
+    apply: async () => ({ state: 'failed', rejected: 'conflict', cause: 'conflict', reason: 'the merge was refused', detail: { base } }),
+  })
   const done = await c.run((await admit(c, w)).id)
   assert.equal(done.state.status, 'failed')
-  assert.deepEqual(done.events.filter((e) => e.type === 'effect-observed').map((e) => e.failure?.kind), ['conflict', 'conflict'], 'the provider\'s cause is recorded as the failure kind')
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'effect-observed').map((e) => e.failure?.kind),
+    ['conflict', 'conflict'],
+    "the provider's cause is recorded as the failure kind",
+  )
   assert.equal(done.events.filter((e) => e.type === 'reopened').length, 1)
   assert.equal(w.calls.length, 2)
   assert.equal(done.events.filter((e) => e.type === 'effect-intended').length, 2)
@@ -506,17 +624,25 @@ test('publish retry is bounded: a second conflict fails the Work', async () => {
 test('restart after an observed publish conflict reuses the recorded base deterministically', async () => {
   const w = world()
   const base = w.store('tip-before-restart', 'git-tree')
-  const first = controller(w, { apply: async () => ({ state: 'failed', rejected: 'conflict', reason: 'merge conflict with dev at abc123def456: README.md', detail: { base } }) })
+  const first = controller(w, {
+    apply: async () => ({ state: 'failed', rejected: 'conflict', reason: 'merge conflict with dev at abc123def456: README.md', detail: { base } }),
+  })
   // Restore the durable snapshot at the crash boundary, before the next scheduler turn.
   const crash: { snapshot?: WorkRecord } = {}
-  first.onChange((change) => { if (change.type === 'effect-observed' && !crash.snapshot) crash.snapshot = structuredClone(w.rows.get(change.workId)!) })
+  first.onChange((change) => {
+    if (change.type === 'effect-observed' && !crash.snapshot) crash.snapshot = structuredClone(w.rows.get(change.workId)!)
+  })
   await first.run((await admit(first, w)).id)
   assert.ok(crash.snapshot, 'the failed effect was observed')
   const paused = crash.snapshot
   w.rows.set(paused.id, paused)
   w.calls.splice(1)
   assert.equal(paused.events.filter((e) => e.type === 'reopened').length, 0)
-  const recovered = controller(w, { reconcile: async () => { assert.fail('a recorded refusal must not read the remote again') } })
+  const recovered = controller(w, {
+    reconcile: async () => {
+      assert.fail('a recorded refusal must not read the remote again')
+    },
+  })
   assert.equal(recovered.replay(paused.id).matches, true)
   const done = await recovered.run(paused.id)
   assert.equal(done.state.status, 'succeeded', done.state.reason)
@@ -526,7 +652,7 @@ test('restart after an observed publish conflict reuses the recorded base determ
   assert.equal(recovered.replay(done.id).matches, true)
 })
 
-test('a Verifier\'s cause and a Worker\'s cause are recorded with their events (cause-1)', async () => {
+test("a Verifier's cause and a Worker's cause are recorded with their events (cause-1)", async () => {
   const w = world()
   const c = controller(w, { verdict: 'inconclusive', verdictCause: 'load' })
   const done = await c.run((await admit(c, w)).id)

@@ -11,7 +11,11 @@ import { makeRepo } from '../../testing/support/repo.ts'
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'check-status.ts')
 const dir = mkdtempSync(join(tmpdir(), 'check-status-'))
 const sha = (hex: string) => `sha256:${hex.padEnd(64, '0')}`
-const file = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p }
+const file = (name: string, text: string) => {
+  const p = join(dir, name)
+  writeFileSync(p, text)
+  return p
+}
 const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8' })
 const STATUS = (...lines: string[]) => file('STATUS.md', ['Aim: x', ...lines, ''].join('\n'))
 
@@ -26,7 +30,11 @@ test('statusmd: an intent prefix that is not exactly one stored intent@1 Artifac
   assert.equal(unknown.status, 1)
   assert.match(unknown.stderr, /line 2: Item a-1 names intent 000000000000, which is not a stored intent@1 Artifact/)
 
-  const ambiguous = run(STATUS('- [ ] a-1 One (intent: abc123def456)'), '--intents', file('amb.txt', [sha('abc123def456'), sha('abc123def456'.slice(0, 11) + '6' + 'f')].join('\n')))
+  const ambiguous = run(
+    STATUS('- [ ] a-1 One (intent: abc123def456)'),
+    '--intents',
+    file('amb.txt', [sha('abc123def456'), sha('abc123def456'.slice(0, 11) + '6' + 'f')].join('\n')),
+  )
   assert.equal(ambiguous.status, 1)
   assert.match(ambiguous.stderr, /intent abc123def456, which matches 2 stored Artifacts/)
 })
@@ -85,12 +93,15 @@ test('itemlint-1: warns on stderr for open Items missing a tracked path or red f
 test('itemlint-1: uses git ls-files of the STATUS file repository when checking another repo', () => {
   const repo = makeRepo({ files: { 'src/app.ts': 'export const x = 1\n' } }).dir
   const statusFile = join(repo, 'STATUS.md')
-  writeFileSync(statusFile, [
-    'Aim: other repo',
-    '- [ ] other-1 Change src/app.ts; red first: fails on base',
-    '- [ ] foreign-1 Change packages/work/bin/check-status.ts; red first: fails on base',
-    '',
-  ].join('\n'))
+  writeFileSync(
+    statusFile,
+    [
+      'Aim: other repo',
+      '- [ ] other-1 Change src/app.ts; red first: fails on base',
+      '- [ ] foreign-1 Change packages/work/bin/check-status.ts; red first: fails on base',
+      '',
+    ].join('\n'),
+  )
 
   const res = run(statusFile)
   assert.equal(res.status, 0, res.stderr)

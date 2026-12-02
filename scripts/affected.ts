@@ -28,7 +28,10 @@ const SUPPORT = 'packages/testing/support'
 const isSupport = (file: string) => file.startsWith(`${SUPPORT}/`)
 
 export function packages(): Manifest[] {
-  const found = readdirSync('packages', { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(`packages/${e.name}/package.json`)).map((e) => e.name).sort()
+  const found = readdirSync('packages', { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(`packages/${e.name}/package.json`))
+    .map((e) => e.name)
+    .sort()
   return found.map((dir) => {
     const json = JSON.parse(readFileSync(`packages/${dir}/package.json`, 'utf8')) as { name: string; dependencies?: object; devDependencies?: object }
     return { name: json.name, dir, deps: Object.keys({ ...json.dependencies, ...json.devDependencies }).filter((d) => d.startsWith('@system/')) }
@@ -36,20 +39,26 @@ export function packages(): Manifest[] {
 }
 
 /** The `paths` rule of the checks step: read in order, `!` excludes, the last pattern matching a file decides. */
-const included = (paths: string[], file: string) => paths.reduce((in_, glob) => glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : (matchesGlob(file, glob) ? true : in_), false)
+const included = (paths: string[], file: string) =>
+  paths.reduce((in_, glob) => (glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : matchesGlob(file, glob) ? true : in_), false)
 
 /** The files changed between `base` and `head`, Markdown left out; `undefined` when the base is unset or git does not know it. */
 export function changedFiles(base: string | undefined, head = 'HEAD'): string[] | undefined {
   if (!base) return undefined
   try {
-    return gitSync('.', ['diff', '--name-only', base, head]).split('\n').filter((f) => f && !matchesGlob(f, '**/*.md'))
+    return gitSync('.', ['diff', '--name-only', base, head])
+      .split('\n')
+      .filter((f) => f && !matchesGlob(f, '**/*.md'))
   } catch {
     return undefined // an unknown base
   }
 }
 
 /** `--name value` from the command line. */
-export const flag = (name: string) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
+export const flag = (name: string) => {
+  const i = process.argv.indexOf(name)
+  return i < 0 ? undefined : process.argv[i + 1]
+}
 
 /** The package directory a path is in (`packages/<dir>/...`), `undefined` outside packages/. */
 const owner = (file: string) => /^packages\/([^/]+)\//.exec(file)?.[1]
@@ -59,11 +68,13 @@ const kind = (file: string) => /^packages\/[^/]+\/(tests|smoke)\//.exec(file)?.[
 const SOURCE = /\.(ts|mts|mjs|js)$/
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return []
-  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((e) => {
-    const path = `${dir}/${e.name}`
-    if (e.isDirectory()) return ['node_modules', 'lib', 'dist', 'fixtures'].includes(e.name) ? [] : walk(path)
-    return SOURCE.test(e.name) ? [path] : []
-  })
+  return readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => {
+      const path = `${dir}/${e.name}`
+      if (e.isDirectory()) return ['node_modules', 'lib', 'dist', 'fixtures'].includes(e.name) ? [] : walk(path)
+      return SOURCE.test(e.name) ? [path] : []
+    })
 }
 
 const IMPORT = /(?:^|[;\s])(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?(['"])([^'"\n]+)\1/gm
@@ -72,7 +83,14 @@ const STRING = /(['"`])([^'"`\n]*)\1/g
 const SYSTEM = /['"`]@system\/([\w.-]+)/g
 
 /** Per scanned file, the files and the packages (names) it reaches directly; the files that cannot tell; the imports that do not resolve. */
-type Scan = { files: string[]; text: Map<string, string>; reaches: Map<string, Set<string>>; packages: Map<string, Set<string>>; wild: Set<string>; unresolved: string[] }
+type Scan = {
+  files: string[]
+  text: Map<string, string>
+  reaches: Map<string, Set<string>>
+  packages: Map<string, Set<string>>
+  wild: Set<string>
+  unresolved: string[]
+}
 
 function scan(all: Manifest[]): Scan {
   const files = [...walk(SUPPORT), ...all.flatMap((p) => [...walk(`packages/${p.dir}/tests`), ...walk(`packages/${p.dir}/smoke`)]), ...walk('scripts')]
@@ -84,7 +102,10 @@ function scan(all: Manifest[]): Scan {
     const names = new Set<string>()
     const add = (target: string) => {
       const to = [target, target.replace(/\.js$/, '.ts')].find((t) => existsSync(t) && statSync(t).isFile())
-      if (!to) { s.unresolved.push(`${file}: ${target}`); return }
+      if (!to) {
+        s.unresolved.push(`${file}: ${target}`)
+        return
+      }
       reach.add(to)
       const dir = owner(to)
       if (dir && !isSupport(to) && byDir.has(dir)) names.add(byDir.get(dir)!)
@@ -96,7 +117,9 @@ function scan(all: Manifest[]): Scan {
     for (const m of text.matchAll(IMPORT)) specifier(m[2]!)
     for (const m of text.matchAll(DYNAMIC)) {
       const strings = [...m[1]!.matchAll(STRING)].map((x) => x[2]!).filter((x) => !x.includes('${'))
-      if (strings.length) { for (const x of strings) specifier(x) } else if (!m[1]!.includes('${') && text.includes('testing/support')) s.wild.add(file)
+      if (strings.length) {
+        for (const x of strings) specifier(x)
+      } else if (!m[1]!.includes('${') && text.includes('testing/support')) s.wild.add(file)
     }
     for (const m of text.matchAll(SYSTEM)) names.add(`@system/${m[1]}`)
     s.text.set(file, text)
@@ -119,9 +142,13 @@ function names(s: Scan, file: string, target: string): boolean {
 function users(s: Scan, target: string): Set<string> {
   const seen = new Set(s.files.filter((f) => f !== target && (s.reaches.get(f)!.has(target) || names(s, f, target))))
   if (seen.size && isSupport(target)) for (const f of s.wild) seen.add(f)
-  for (let grew = true; grew;) {
+  for (let grew = true; grew; ) {
     grew = false
-    for (const f of s.files) if (!seen.has(f) && f !== target && [...s.reaches.get(f)!].some((t) => seen.has(t))) { seen.add(f); grew = true }
+    for (const f of s.files)
+      if (!seen.has(f) && f !== target && [...s.reaches.get(f)!].some((t) => seen.has(t))) {
+        seen.add(f)
+        grew = true
+      }
   }
   return seen
 }
@@ -130,7 +157,7 @@ function users(s: Scan, target: string): Set<string> {
 function reachedPackages(s: Scan, file: string, own: boolean): Set<string> {
   const out = new Set<string>()
   const seen = new Set<string>()
-  for (const stack = [file]; stack.length;) {
+  for (const stack = [file]; stack.length; ) {
     const f = stack.pop()!
     if (seen.has(f)) continue
     seen.add(f)
@@ -156,10 +183,20 @@ export function affected(all: Manifest[], touched: string[] | undefined, roots: 
   const scripts = Object.values((JSON.parse(readFileSync('package.json', 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}).join('\n')
   const name = (dir: string) => all.find((p) => p.dir === dir)?.name
   // 1. The packages a changed file is in, and those that depend on them by package.json (transitively): their code changed.
-  const seen = new Set(touched.filter((file) => !isSupport(file)).map(owner).map((dir) => name(dir ?? '')).filter((n) => n !== undefined))
-  for (let grew = true; grew;) {
+  const seen = new Set(
+    touched
+      .filter((file) => !isSupport(file))
+      .map(owner)
+      .map((dir) => name(dir ?? ''))
+      .filter((n) => n !== undefined),
+  )
+  for (let grew = true; grew; ) {
     grew = false
-    for (const p of all) if (!seen.has(p.name) && p.deps.some((d) => seen.has(d))) { seen.add(p.name); grew = true }
+    for (const p of all)
+      if (!seen.has(p.name) && p.deps.some((d) => seen.has(d))) {
+        seen.add(p.name)
+        grew = true
+      }
   }
   // 2. Only their tests changed: the packages whose tests (`kinds`) reach a changed test file, or a package of step 1 through packages/testing/support.
   // Their code did not change, so they select no dependents.
@@ -183,7 +220,8 @@ export function affected(all: Manifest[], touched: string[] | undefined, roots: 
   }
   for (const file of s.files) {
     const dir = owner(file)
-    if (dir && !isSupport(file) && name(dir) && kinds.includes(kind(file) ?? '') && [...reachedPackages(s, file, false)].some((n) => seen.has(n))) tested.add(name(dir)!)
+    if (dir && !isSupport(file) && name(dir) && kinds.includes(kind(file) ?? '') && [...reachedPackages(s, file, false)].some((n) => seen.has(n)))
+      tested.add(name(dir)!)
     if (!dir && [...reachedPackages(s, file, true)].some((n) => seen.has(n))) outside.add(file)
   }
   for (const n of tested) seen.add(n)

@@ -10,27 +10,47 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
-const flag = (name) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined
+const flag = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
 const killFile = flag('--kill-host-on-create')
 const bare = flag('--bare')
 let killed = false
 const killHost = (pidFile) => {
-  try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL') } catch { /* gone */ }
+  try {
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+  } catch {
+    /* gone */
+  }
 }
 const headSha = (branch) => {
-  try { return execFileSync('git', ['-C', bare, 'rev-parse', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
+  try {
+    return execFileSync('git', ['-C', bare, 'rev-parse', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
 }
 const pulls = []
 const calls = []
 
 const server = createServer((req, res) => {
   let body = ''
-  req.on('data', (d) => { body += d })
+  req.on('data', (d) => {
+    body += d
+  })
   req.on('end', () => {
     calls.push(`${req.method} ${req.url}`)
     const url = new URL(req.url, 'http://x')
-    const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
-    const view = (p) => ({ ...p, html_url: `https://github.example/pull/${p.number}`, base: { ref: p.base }, head: { ref: p.head, sha: bare ? headSha(p.head) : '' }, merged_at: p.merged ? '2026-11-06T00:00:00Z' : null, merge_commit_sha: p.mergeCommit ?? null })
+    const send = (status, value) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(value))
+    }
+    const view = (p) => ({
+      ...p,
+      html_url: `https://github.example/pull/${p.number}`,
+      base: { ref: p.base },
+      head: { ref: p.head, sha: bare ? headSha(p.head) : '' },
+      merged_at: p.merged ? '2026-11-06T00:00:00Z' : null,
+      merge_commit_sha: p.mergeCommit ?? null,
+    })
     if (url.pathname === '/_state') return send(200, { pulls, calls })
     const match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(url.pathname)
     if (req.method === 'GET' && match) {

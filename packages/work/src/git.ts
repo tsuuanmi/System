@@ -16,16 +16,23 @@ const SHA = /^[0-9a-f]{40}$/
  * and wrote a diverged `origin/dev` that the install's unforced `git fetch origin dev:refs/remotes/origin/dev` refused (b684f18).
  */
 const REMOTE_ENV = ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT', 'SSH_AUTH_SOCK']
-const remoteEnv = (): Record<string, string> => Object.fromEntries(REMOTE_ENV.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]])))
+const remoteEnv = (): Record<string, string> =>
+  Object.fromEntries(REMOTE_ENV.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]])))
 
 /**
  * Fetch `<remote> <branch>` (the remote of `.system/repository.yaml`, `origin` by default) into `refs/remotes/<remote>/<branch>` (explicitly, so a repository whose origin refspec
  * names other branches is updated too). `skipped` when the repository has no `origin`; never throws.
  */
-export async function fetchOrigin(repository: RepoRef | string, branch: string): Promise<{ state: 'fetched' | 'skipped' } | { state: 'failed'; error: string }> {
+export async function fetchOrigin(
+  repository: RepoRef | string,
+  branch: string,
+): Promise<{ state: 'fetched' | 'skipped' } | { state: 'failed'; error: string }> {
   const repo = typeof repository === 'string' ? await repoRef(repository) : repository
   const { remote } = repo.config
-  const hasOrigin = await git(repo.top, ['remote', 'get-url', remote]).then(() => true, () => false)
+  const hasOrigin = await git(repo.top, ['remote', 'get-url', remote]).then(
+    () => true,
+    () => false,
+  )
   if (!hasOrigin) return { state: 'skipped' }
   try {
     await git(repo.top, ['fetch', '--quiet', remote, `+${localRef(branch)}:${remoteRef(repo.config, branch)}`], remoteEnv())
@@ -50,7 +57,10 @@ export async function ensureOriginBranch(repo: RepoRef, branch: string): Promise
   let fetched = await fetchOrigin(repo, branch)
   if (fetched.state === 'fetched' && (await have())) return undefined
   let listError: Error | undefined
-  const remote = await git(repository, ['ls-remote', '--heads', origin, localRef(branch)], remoteEnv()).catch((error: Error) => { listError = error; return '' })
+  const remote = await git(repository, ['ls-remote', '--heads', origin, localRef(branch)], remoteEnv()).catch((error: Error) => {
+    listError = error
+    return ''
+  })
   if (listError) {
     const error = listError.message.replace(/\s+/g, ' ').slice(0, 300)
     if (await have()) return lastFetched(error)
@@ -61,13 +71,16 @@ export async function ensureOriginBranch(repo: RepoRef, branch: string): Promise
       await git(repository, ['push', '--quiet', origin, `${repo.integrationRef()}:${localRef(branch)}`], remoteEnv())
     } catch (error) {
       if (!(await git(repository, ['ls-remote', '--heads', origin, localRef(branch)], remoteEnv()).catch(() => '')).trim()) {
-        throw new WorkError(`cannot create ${branch} from ${origin}/${integrationBranch} on ${origin}: ${(error as Error).message.replace(/\s+/g, ' ').slice(0, 300)}`)
+        throw new WorkError(
+          `cannot create ${branch} from ${origin}/${integrationBranch} on ${origin}: ${(error as Error).message.replace(/\s+/g, ' ').slice(0, 300)}`,
+        )
       }
     }
   }
   fetched = await fetchOrigin(repo, branch)
   if (fetched.state === 'failed' && (await have())) return lastFetched(fetched.error)
-  if (fetched.state === 'failed' || !(await have())) throw new WorkError(`cannot fetch ${branch} from ${origin}${fetched.state === 'failed' ? `: ${fetched.error}` : ''}`)
+  if (fetched.state === 'failed' || !(await have()))
+    throw new WorkError(`cannot fetch ${branch} from ${origin}${fetched.state === 'failed' ? `: ${fetched.error}` : ''}`)
   return undefined
 }
 
@@ -80,7 +93,8 @@ export async function milestoneItems(repo: RepoRef, branch: string): Promise<str
   const { remote, integrationBranch } = repo.config
   await fetchOrigin(repo, integrationBranch)
   const fetched = await fetchOrigin(repo, branch)
-  if (!(await exists(repo, remoteRef(repo.config, branch)))) throw new WorkError(`${branch} does not exist on ${remote}${fetched.state === 'failed' ? ` (fetch failed: ${fetched.error})` : ''}`)
+  if (!(await exists(repo, remoteRef(repo.config, branch))))
+    throw new WorkError(`${branch} does not exist on ${remote}${fetched.state === 'failed' ? ` (fetch failed: ${fetched.error})` : ''}`)
   const log = await git(repo.top, ['log', '--reverse', '--format=%B%x00', `${repo.integrationRef()}..${remoteRef(repo.config, branch)}`])
   const items = [...log.matchAll(/^Item: (\S+)\s*$/gm)].map((m) => m[1]!)
   return [...new Set(items)]
@@ -108,7 +122,9 @@ export async function freshBranch(repo: RepoRef, ref: string | undefined): Promi
   const local = await resolve(localRef(ref))
   const remote = await resolve(remoteRef(repo.config, ref))
   if (local && remote && local !== remote && !(await isAncestor(top, remote, local))) {
-    throw new WorkError(`${ref} (${local.slice(0, 12)}) lacks commits of ${origin}/${ref} (${remote.slice(0, 12)})${fetched.state === 'failed' ? ' as last fetched' : ''}; use ${origin}/${ref} as the ref, or update ${ref}`)
+    throw new WorkError(
+      `${ref} (${local.slice(0, 12)}) lacks commits of ${origin}/${ref} (${remote.slice(0, 12)})${fetched.state === 'failed' ? ' as last fetched' : ''}; use ${origin}/${ref} as the ref, or update ${ref}`,
+    )
   }
   return fetched.state === 'failed' ? `fetch of ${origin} ${ref} failed (${fetched.error}); ${ref} was taken as the local branch has it` : undefined
 }
@@ -117,7 +133,7 @@ export async function freshBranch(repo: RepoRef, ref: string | undefined): Promi
 export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTreeContent> {
   const repository = await toplevel(path)
   const commit = await resolveRev(repository, ref)
-  const tree = commit && await resolveRev(repository, commit, 'tree')
+  const tree = commit && (await resolveRev(repository, commit, 'tree'))
   if (!commit || !tree || !SHA.test(commit) || !SHA.test(tree)) throw new Error(`could not resolve ${ref} in ${repository}`)
   return { repository, commit, tree }
 }

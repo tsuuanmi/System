@@ -14,7 +14,9 @@ const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => spawnSync(
 /** A fake MCP server: answers initialize, and tools/list with `tools`; `hang` never answers tools/list. */
 const fake = (name: string, tools: unknown[], hang = false): string[] => {
   const file = join(dir, `${name}.mjs`)
-  writeFileSync(file, `
+  writeFileSync(
+    file,
+    `
 import { createInterface } from 'node:readline'
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line)
@@ -22,7 +24,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (m.method === 'tools/list' && ${hang}) await new Promise(() => {})
   else if (m.method === 'tools/list') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: ${JSON.stringify(tools)} } }))
 }
-`)
+`,
+  )
   return [process.execPath, file]
 }
 

@@ -10,7 +10,11 @@ const loader = (missing: string[]) => ({ entries: () => ids.map((id) => entry(id
 
 const okStorage: StorageStatus = { ok: true, backend: 'sqlite', detail: 'durable write and read back' }
 
-function host(missing: string[] = [], storage: StorageStatus = okStorage, answering: HostStatus = { answering: true, detail: 'version 0.0.0, pid 42' }): DoctorHost & { probes: number } {
+function host(
+  missing: string[] = [],
+  storage: StorageStatus = okStorage,
+  answering: HostStatus = { answering: true, detail: 'version 0.0.0, pid 42' },
+): DoctorHost & { probes: number } {
   const fake = {
     probes: 0,
     rows: () => rowsOf(loader(missing)),
@@ -70,7 +74,9 @@ test('the report says whether a Host answers; none answering does not fail it', 
   const up = await runDoctor(host())
   assert.deepEqual(up.host, { answering: true, detail: 'version 0.0.0, pid 42' })
   assert.match(formatReport(up), /host\s+answering: version 0.0.0, pid 42/)
-  const down = await runDoctor(host([], okStorage, { answering: false, detail: 'the System Host is not running for /h: systemctl --user start system (or run: system host)' }))
+  const down = await runDoctor(
+    host([], okStorage, { answering: false, detail: 'the System Host is not running for /h: systemctl --user start system (or run: system host)' }),
+  )
   assert.equal(down.ok, true)
   assert.match(formatReport(down), /host\s+not answering: the System Host is not running for \/h/)
   const busy = await runDoctor(host([], okStorage, { answering: false, busy: true, detail: 'no sign of life' }))
@@ -78,13 +84,23 @@ test('the report says whether a Host answers; none answering does not fail it', 
 })
 
 test('rows come from the Loader: an added row is reported, a group and an include are not, a required row the Loader lacks is missing', () => {
-  const rows = rowsOf({ entries: () => [entry('extra-row'), { ...entry('g'), options: { id: 'g', name: 'group', group: true } }, { ...entry('inc'), subtree: {} }, entry('storage')] })
+  const rows = rowsOf({
+    entries: () => [
+      entry('extra-row'),
+      { ...entry('g'), options: { id: 'g', name: 'group', group: true } },
+      { ...entry('inc'), subtree: {} },
+      entry('storage'),
+    ],
+  })
   assert.deepEqual(rows.slice(0, 2), [
     { id: 'extra-row', name: '@system/extra-row', mounted: true, required: false },
     { id: 'storage', name: '@system/storage', mounted: true, required: true },
   ])
   assert.equal(rows.find((row) => row.id === 'work')?.mounted, false)
-  assert.equal(rows.some((row) => row.id === 'g' || row.id === 'inc'), false)
+  assert.equal(
+    rows.some((row) => row.id === 'g' || row.id === 'inc'),
+    false,
+  )
 })
 
 test('a row whose plugin is not active is not mounted', () => {

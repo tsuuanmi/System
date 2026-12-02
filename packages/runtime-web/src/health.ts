@@ -101,7 +101,9 @@ export class AccountHealth {
   private read(): HealthRecord | undefined {
     try {
       const found = JSON.parse(readFileSync(this.file, 'utf8')) as HealthRecord
-      return found?.schema === SCHEMA && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive) ? found : undefined
+      return found?.schema === SCHEMA && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive)
+        ? found
+        : undefined
     } catch {
       return undefined
     }

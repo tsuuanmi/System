@@ -49,17 +49,24 @@ export const CHROME = process.env.SYSTEM_SKIP_HEADED ? '' : await sharedChrome()
 
 function reason(): string | false {
   if (process.env.SYSTEM_SKIP_HEADED) return 'SYSTEM_SKIP_HEADED is set'
-  if (!findXvfb()) throw new Error('Xvfb is not installed (apt install xvfb), so the headed-browser tests cannot run; SYSTEM_SKIP_HEADED=1 skips them on a host that has none')
+  if (!findXvfb())
+    throw new Error('Xvfb is not installed (apt install xvfb), so the headed-browser tests cannot run; SYSTEM_SKIP_HEADED=1 skips them on a host that has none')
   // The message goes to a file: a crashed Chrome's helpers may hold a pipe open while they dump core.
   const dir = mkdtempSync(join(tmpdir(), 'system-headed-'))
   const log = join(dir, 'stderr')
   const fd = openSync(log, 'w')
-  const probed = spawnSync(process.execPath, [join(import.meta.dirname, 'headed-probe.ts')], { stdio: ['ignore', 'ignore', fd], timeout: 60_000, env: { ...process.env, CHROME_FOR_PROBE: CHROME } })
+  const probed = spawnSync(process.execPath, [join(import.meta.dirname, 'headed-probe.ts')], {
+    stdio: ['ignore', 'ignore', fd],
+    timeout: 60_000,
+    env: { ...process.env, CHROME_FOR_PROBE: CHROME },
+  })
   closeSync(fd)
   const message = readFileSync(log, 'utf8').trim().split('\n')[0] ?? ''
   rmSync(dir, { recursive: true, force: true })
   if (probed.status === 0) return false
-  throw new Error(`a headed Chrome does not start on a private Xvfb here (${CHROME}: ${message || `exit ${probed.status}`}); SYSTEM_SKIP_HEADED=1 skips the headed-browser tests`)
+  throw new Error(
+    `a headed Chrome does not start on a private Xvfb here (${CHROME}: ${message || `exit ${probed.status}`}); SYSTEM_SKIP_HEADED=1 skips the headed-browser tests`,
+  )
 }
 
 export const skipHeaded = reason()

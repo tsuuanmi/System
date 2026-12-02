@@ -6,6 +6,9 @@ import { apply } from '../src/index.ts'
 
 test('ct-4: a config that still sets mergeBatchSize, whatever the value, is refused at start and says it was removed', () => {
   for (const size of [3, 1, 0, 'x']) {
-    assert.throws(() => apply({} as Context, { mergeBatchSize: size } as never), (error: Error) => /mergeBatchSize/.test(error.message) && /removed/.test(error.message))
+    assert.throws(
+      () => apply({} as Context, { mergeBatchSize: size } as never),
+      (error: Error) => /mergeBatchSize/.test(error.message) && /removed/.test(error.message),
+    )
   }
 })

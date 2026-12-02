@@ -15,7 +15,9 @@ const system = (args: string[]) => cli.runAsync(args).done
 
 before(async () => {
   assert.equal((await system(['init'])).status, 0)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -26,7 +28,8 @@ before(async () => {
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
         models: { standard: sonnet, economy: haiku }
         maxConcurrentAttempts: 4
-`)
+`,
+  )
   await cli.start()
   const set = cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake\n', terminal: true })
   assert.equal(set.status, 0, set.stderr)

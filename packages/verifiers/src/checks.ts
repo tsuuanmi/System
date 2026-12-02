@@ -21,7 +21,21 @@ import { join } from 'node:path'
 import type { Spawner } from '@system/attempt'
 import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, readAt, removeWorktree, resolve } from '@system/git'
-import { CHECKS_FILE, CLOCKS, REPO_CHECKS, REPO_CHECKS_RELEASE, REPO_CHECKS_V2, checksFileSchema, isSetup, parseChecksFile, withSetup, TASK_KIND, GIT_TREE_KIND, type CheckEvent, type VerifierPort } from '@system/work/contract'
+import {
+  CHECKS_FILE,
+  CLOCKS,
+  REPO_CHECKS,
+  REPO_CHECKS_RELEASE,
+  REPO_CHECKS_V2,
+  checksFileSchema,
+  isSetup,
+  parseChecksFile,
+  withSetup,
+  TASK_KIND,
+  GIT_TREE_KIND,
+  type CheckEvent,
+  type VerifierPort,
+} from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
@@ -41,44 +55,49 @@ const resolveSetup = (checks: Checks): Checks => ({ ...checks, checks: withSetup
 export const DEFAULT_NAMED_TEST_TIMEOUT_SECONDS = CLOCKS.namedTestBackstopMs / 1000
 const CRITERIA_NAMES = [REPO_CHECKS, REPO_CHECKS_V2, REPO_CHECKS_RELEASE, SATISFIED_TESTS] as const
 /** The event a verify step's criteria name stands for when its request names none: `release` for the release criteria, otherwise `pull_request`. */
-const eventOfCriteria = (name: string): CheckEvent => name === REPO_CHECKS_RELEASE ? 'release' : 'pull_request'
+const eventOfCriteria = (name: string): CheckEvent => (name === REPO_CHECKS_RELEASE ? 'release' : 'pull_request')
 
 export const CHECKS_KIND = { kind: 'checks', schemaVersion: 1 } as const
-export const checksSchema = z.object({
-  name: z.string(),
-  source: z.object({ repository: z.string(), commit: z.string(), path: z.literal(CHECKS_FILE) }).strict(),
-  checks: checksFileSchema.shape.checks,
-  parallel: checksFileSchema.shape.parallel,
-}).strict()
+export const checksSchema = z
+  .object({
+    name: z.string(),
+    source: z.object({ repository: z.string(), commit: z.string(), path: z.literal(CHECKS_FILE) }).strict(),
+    checks: checksFileSchema.shape.checks,
+    parallel: checksFileSchema.shape.parallel,
+  })
+  .strict()
 export type Checks = z.infer<typeof checksSchema>
 export type Check = Checks['checks'][number]
 
 export const CHECK_RUN_KIND = { kind: 'check-run', schemaVersion: 1 } as const
-export const checkRunSchema = z.object({
-  name: z.string(),
-  run: z.string(),
-  commit: z.string(),
-  exitCode: z.number().int().nullable(),
-  signal: z.string().nullable(),
-  timedOut: z.boolean(),
-  /** Xvfb and Chrome processes the check started and left running (stopped by the verifier), as `name pid N`. */
-  leftovers: z.array(z.string()).optional(),
-  /** The names (never the values) of the machine-level `checkEnv` variables the check was given. */
-  checkEnv: z.array(z.string()).optional(),
-  /** Item nodever-1: the Node and pnpm the check ran with, and the Node's path (absent in older records, and pnpm when it could not be run). */
-  nodeVersion: z.string().optional(),
-  nodePath: z.string().optional(),
-  pnpmVersion: z.string().optional(),
-  /** Item chk-reuse-1: the hash of this check's inputs (its definition, the files its `paths` select, the toolchain); a pass with a key can be reused by a later run with the same key. */
-  key: z.string().optional(),
-  durationMs: z.number().int().nonnegative(),
-  stdoutTail: z.string(),
-  stderrTail: z.string(),
-}).strict()
+export const checkRunSchema = z
+  .object({
+    name: z.string(),
+    run: z.string(),
+    commit: z.string(),
+    exitCode: z.number().int().nullable(),
+    signal: z.string().nullable(),
+    timedOut: z.boolean(),
+    /** Xvfb and Chrome processes the check started and left running (stopped by the verifier), as `name pid N`. */
+    leftovers: z.array(z.string()).optional(),
+    /** The names (never the values) of the machine-level `checkEnv` variables the check was given. */
+    checkEnv: z.array(z.string()).optional(),
+    /** Item nodever-1: the Node and pnpm the check ran with, and the Node's path (absent in older records, and pnpm when it could not be run). */
+    nodeVersion: z.string().optional(),
+    nodePath: z.string().optional(),
+    pnpmVersion: z.string().optional(),
+    /** Item chk-reuse-1: the hash of this check's inputs (its definition, the files its `paths` select, the toolchain); a pass with a key can be reused by a later run with the same key. */
+    key: z.string().optional(),
+    durationMs: z.number().int().nonnegative(),
+    stdoutTail: z.string(),
+    stderrTail: z.string(),
+  })
+  .strict()
 export type CheckRun = z.infer<typeof checkRunSchema>
 
 /** The verifiers row's `checkEnv`: variables every check is given on top of its minimal environment (Item df-2). */
-export const checkEnvSchema = z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string())
+export const checkEnvSchema = z
+  .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string())
   .refine((env) => !['HOME', 'PATH', 'CI'].some((k) => k in env), { message: 'HOME, PATH and CI cannot be set' })
 
 export interface RequiredChecksDeps {
@@ -94,7 +113,15 @@ export interface RequiredChecksDeps {
   namedTestTimeoutSeconds?: number | undefined
 }
 
-export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = {}, maxConcurrentChecks, sandbox, namedTestTimeoutSeconds = DEFAULT_NAMED_TEST_TIMEOUT_SECONDS }: RequiredChecksDeps): VerifierPort {
+export function requiredChecks({
+  artifacts,
+  spawner,
+  now = Date.now,
+  checkEnv = {},
+  maxConcurrentChecks,
+  sandbox,
+  namedTestTimeoutSeconds = DEFAULT_NAMED_TEST_TIMEOUT_SECONDS,
+}: RequiredChecksDeps): VerifierPort {
   const given = checkEnvSchema.safeParse(checkEnv)
   if (!given.success) throw new Error(`checkEnv is invalid: ${describeIssues(given.error)}`)
   const givenEnv: Record<string, string> = given.data
@@ -109,12 +136,15 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
     capabilities: ['code.required-checks'],
     ...(maxConcurrentChecks === undefined ? {} : { maxConcurrentChecks }),
     // A check of a Host that died is gone when no process has its throwaway HOME any more.
-    async gone(attemptId) { return !anyWithHome(scratchOf(attemptId)) },
+    async gone(attemptId) {
+      return !anyWithHome(scratchOf(attemptId))
+    },
     // A task on its own (code-checks.yaml alone) has its base commit checked as it is.
     accepts: ['git-tree', 'task'],
     async criteria({ name, input }) {
       // A typo must not silently mean "every check passes".
-      if (!(CRITERIA_NAMES as readonly string[]).includes(name)) throw new Error(`unknown criteria ${name} for code.required-checks; known: ${CRITERIA_NAMES.join(', ')}`)
+      if (!(CRITERIA_NAMES as readonly string[]).includes(name))
+        throw new Error(`unknown criteria ${name} for code.required-checks; known: ${CRITERIA_NAMES.join(', ')}`)
       if (!input) throw new Error('the Work has no input task naming a repository')
       return pinChecks(artifacts, input, { name, pick: 'checks' })
     },
@@ -132,8 +162,21 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
     /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
     const fieldsByCheck = new Map<string, FailureFields>()
-    const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason, subject: request.subject, criteria: request.criteria, evidence })
-    const treeId = artifacts.content<Task>(request.subject, TASK_KIND.kind) ? artifacts.requireContent<Task>(request.subject, TASK_KIND.kind).base ?? '' : request.subject
+    const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({
+      ...(cause === 'load'
+        ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } }
+        : failedCheck && (v === 'fail' || v === 'inconclusive')
+          ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } }
+          : {}),
+      verdict: v,
+      reason,
+      subject: request.subject,
+      criteria: request.criteria,
+      evidence,
+    })
+    const treeId = artifacts.content<Task>(request.subject, TASK_KIND.kind)
+      ? (artifacts.requireContent<Task>(request.subject, TASK_KIND.kind).base ?? '')
+      : request.subject
     const tree = artifacts.requireContent<GitTreeContent>(treeId, GIT_TREE_KIND.kind)
     const checks = resolveSetup(artifacts.requireContent<Checks>(request.criteria, CHECKS_KIND.kind))
     // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
@@ -169,7 +212,20 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
       // pinned from itself), when it is the parent the tree names (the running release); else unit-affected and the impact check saw no change (2026-11-30).
       const checkBase = tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
       const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '' })
-      const runDeps: CheckRunDeps = { spawner, now, sandbox, givenEnv, extra, checkBase, path, scratch, node, pnpmVersion: pnpmOn(path, scratch), stopped, keyOf: (check, commit) => reuse.keyOf(check, commit, checkBase) }
+      const runDeps: CheckRunDeps = {
+        spawner,
+        now,
+        sandbox,
+        givenEnv,
+        extra,
+        checkBase,
+        path,
+        scratch,
+        node,
+        pnpmVersion: pnpmOn(path, scratch),
+        stopped,
+        keyOf: (check, commit) => reuse.keyOf(check, commit, checkBase),
+      }
       /** How many checks run at once (Item chk-par-2): the pinned `parallel`, else one after another. */
       const width = checks.parallel ?? 1
       /**
@@ -177,7 +233,13 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
        * each `check-run@1` is stored, and returned, in list order, whatever order they finished in (one after another, each as soon as it ends).
        * A check that throws (a refused Sandbox) is rethrown once every check still running has ended, so none outlives its worktree.
        */
-      const runChecks = async (list: Checks['checks'], cwd: string, commit: string, home = scratch, at = width): Promise<{ id: string; failed?: string; ms: number }[]> => {
+      const runChecks = async (
+        list: Checks['checks'],
+        cwd: string,
+        commit: string,
+        home = scratch,
+        at = width,
+      ): Promise<{ id: string; failed?: string; ms: number }[]> => {
         const alongside = at > 1 && list.length > 1
         const outcomes = inDependencyOrder(list, at, (check) => runCheck(runDeps, check, cwd, commit, home, alongside))
         const results: { id: string; failed?: string; ms: number }[] = []
@@ -189,8 +251,13 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
           }
           const { run, failed, fields } = outcome.value
           // Only the change's runs name its failure; the base's re-run says whether the base fails it too.
-          if (commit === tree.commit) { if (fields) fieldsByCheck.set(run.name, fields); else fieldsByCheck.delete(run.name) }
-          const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
+          if (commit === tree.commit) {
+            if (fields) fieldsByCheck.set(run.name, fields)
+            else fieldsByCheck.delete(run.name)
+          }
+          const id = (
+            await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })
+          ).id
           results.push({ id, ...(failed ? { failed } : {}), ms: run.durationMs })
         }
         if (alongside) strays.push(...stopLeftovers(home, undefined, stopped))
@@ -198,7 +265,13 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
       }
       if (checks.name === SATISFIED_TESTS) {
         return await satisfiedTests({
-          artifacts, tests: request.inputs?.tests, checks, worktree, commit: tree.commit, timeoutSeconds: namedTestTimeoutSeconds, verdict,
+          artifacts,
+          tests: request.inputs?.tests,
+          checks,
+          worktree,
+          commit: tree.commit,
+          timeoutSeconds: namedTestTimeoutSeconds,
+          verdict,
           runOne: async (check) => (await runChecks([check], worktree, tree.commit, scratch, 1))[0]!,
         })
       }
@@ -207,7 +280,9 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
       // It is also a change from the Task's base, so a reopened step's second attempt is selected by everything changed since the base, not only since the previous attempt.
       const from = tree.parent ?? checks.source.commit
       const asItIs = tree.commit === from && tree.commit === checks.source.commit
-      const touched = asItIs ? [] : [...new Set([...await diffNames(tree.repository, from, tree.commit), ...await diffNames(tree.repository, checks.source.commit, tree.commit)])]
+      const touched = asItIs
+        ? []
+        : [...new Set([...(await diffNames(tree.repository, from, tree.commit)), ...(await diffNames(tree.repository, checks.source.commit, tree.commit))])]
       // A check that failed in an earlier verdict of this verify step in the Work runs again, whatever the diff selects.
       const failedBefore = new Set<string>()
       for (const id of request.earlier ?? []) {
@@ -284,7 +359,12 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
         return again
       }
       if (failedNames.length && !asItIs && base !== tree.commit) {
-        const decision = await decide({ failedOnChange: failedNames.map((name, i) => ({ name, failure: failed[i]! })), base, runBase: failingOnBase, rerunChange: rerunOnChange })
+        const decision = await decide({
+          failedOnChange: failedNames.map((name, i) => ({ name, failure: failed[i]! })),
+          base,
+          runBase: failingOnBase,
+          rerunChange: rerunOnChange,
+        })
         if (decision.kind === 'settled') return verdict(decision.verdict, decision.reason, evidence, decision.cause, decision.check)
         failed.splice(0, failed.length, ...decision.failed)
         baseNote = decision.baseNote
@@ -300,8 +380,17 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
     const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
     return {
       ...(failed.length
-        ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence, undefined, failedNames[0])
-        : { ...verdict('pass', `${flaky?.note ?? ''}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence), ...(flaky ? { flaky: { checks: flaky.checks } } : {}) }),
+        ? verdict(
+            'fail',
+            `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`,
+            evidence,
+            undefined,
+            failedNames[0],
+          )
+        : {
+            ...verdict('pass', `${flaky?.note ?? ''}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence),
+            ...(flaky ? { flaky: { checks: flaky.checks } } : {}),
+          }),
       skipped,
     }
   }
@@ -323,9 +412,12 @@ export async function pinChecks(artifacts: Artifacts, input: string, { name, pic
     const tree = await resolve(change.repository, change.parent, 'tree')
     if (!tree) throw new Error(`the parent commit ${change.parent} of ${input} is not in ${change.repository}`)
     base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
-    baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
+    baseId = (
+      await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })
+    ).id
   } else {
-    if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
+    if (read.envelope.kind !== TASK_KIND.kind)
+      throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
     const task = artifacts.requireContent<Task>(input, TASK_KIND.kind)
     if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
     baseId = task.base
@@ -337,8 +429,9 @@ export async function pinChecks(artifacts: Artifacts, input: string, { name, pic
   if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
   if (pick === 'afterInstall' && !parsed.afterInstall) throw new Error(`no afterInstall checks in ${CHECKS_FILE} at ${base.commit}`)
   const source = { repository: base.repository, commit: base.commit, path: CHECKS_FILE as typeof CHECKS_FILE }
-  const content: Checks = pick === 'checks'
-    ? { name, source, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
-    : { name, source, checks: parsed.afterInstall! }
+  const content: Checks =
+    pick === 'checks'
+      ? { name, source, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
+      : { name, source, checks: parsed.afterInstall! }
   return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
 }

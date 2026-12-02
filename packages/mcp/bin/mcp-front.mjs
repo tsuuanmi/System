@@ -12,15 +12,37 @@ import { createInterface } from 'node:readline'
 import { releaseEntry } from '@system/install/service'
 
 /** Newline-delimited JSON messages: the line, and its parsed form when it is a JSON object. */
-const parse = (line) => { try { const value = JSON.parse(line); return value && typeof value === 'object' ? value : undefined } catch { return undefined } }
+const parse = (line) => {
+  try {
+    const value = JSON.parse(line)
+    return value && typeof value === 'object' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Serve one session: `install` is the `current` link (or a checkout), `pollMs` how often an idle session looks at the link.
  * Resolves the exit code once the client closes stdin and the child has ended.
  */
-export function front({ install, args = [], env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, pollMs = 30_000, node = process.execPath }) {
+export function front({
+  install,
+  args = [],
+  env = process.env,
+  stdin = process.stdin,
+  stdout = process.stdout,
+  stderr = process.stderr,
+  pollMs = 30_000,
+  node = process.execPath,
+}) {
   return new Promise((done) => {
-    const target = () => { try { return realpathSync(install) } catch { return undefined } }
+    const target = () => {
+      try {
+        return realpathSync(install)
+      } catch {
+        return undefined
+      }
+    }
     let child
     let release
     let swapping = false
@@ -33,15 +55,31 @@ export function front({ install, args = [], env = process.env, stdin = process.s
     const pending = new Map()
     const hidden = new Set()
 
-    const send = (line) => { if (child?.stdin.writable) child.stdin.write(`${line}\n`) }
+    const send = (line) => {
+      if (child?.stdin.writable) child.stdin.write(`${line}\n`)
+    }
 
     const start = () => {
       release = target()
-      if (release === undefined) { stderr.write('system mcp: the install has no current release\n'); finish(1); return }
+      if (release === undefined) {
+        stderr.write('system mcp: the install has no current release\n')
+        finish(1)
+        return
+      }
       starts = [...starts.filter((at) => Date.now() - at < 10_000), Date.now()]
-      if (starts.length > 5) { stderr.write('system mcp: the server keeps exiting; giving up\n'); finish(1); return }
+      if (starts.length > 5) {
+        stderr.write('system mcp: the server keeps exiting; giving up\n')
+        finish(1)
+        return
+      }
       let entry
-      try { entry = releaseEntry(release, existsSync) } catch (error) { stderr.write(`system mcp: ${error.message}\n`); finish(1); return }
+      try {
+        entry = releaseEntry(release, existsSync)
+      } catch (error) {
+        stderr.write(`system mcp: ${error.message}\n`)
+        finish(1)
+        return
+      }
       const spawned = spawn(node, [entry, 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
       child = spawned
       spawned.stdin.on('error', () => {})
@@ -54,11 +92,16 @@ export function front({ install, args = [], env = process.env, stdin = process.s
         }
         stdout.write(`${line}\n`)
       })
-      spawned.on('error', (error) => { stderr.write(`system mcp: ${error.message}\n`) })
+      spawned.on('error', (error) => {
+        stderr.write(`system mcp: ${error.message}\n`)
+      })
       spawned.on('exit', (code) => {
         if (child !== spawned) return
         // A clean exit, or the usage error (2) of a bad argument, is the session's end; any other exit is a crash.
-        if (ended || code === 0 || code === 2) { finish(code ?? 0); return }
+        if (ended || code === 0 || code === 2) {
+          finish(code ?? 0)
+          return
+        }
         // The child went away by itself: run the server of `current` again.
         launch()
       })
@@ -68,7 +111,10 @@ export function front({ install, args = [], env = process.env, stdin = process.s
     const launch = () => {
       swaps++
       start()
-      if (!child || initialize === undefined) { for (const line of pending.values()) send(line); return }
+      if (!child || initialize === undefined) {
+        for (const line of pending.values()) send(line)
+        return
+      }
       const id = `mcp-front-${swaps}`
       hidden.add(id)
       send(JSON.stringify({ ...initialize, id }))
@@ -106,10 +152,17 @@ export function front({ install, args = [], env = process.env, stdin = process.s
     })
     stdin.on('end', () => {
       ended = true
-      if (child === undefined) { finish(0); return }
+      if (child === undefined) {
+        finish(0)
+        return
+      }
       child.stdin.end()
     })
-    for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { ended = true; child?.kill(signal) })
+    for (const signal of ['SIGTERM', 'SIGINT'])
+      process.on(signal, () => {
+        ended = true
+        child?.kill(signal)
+      })
     const timer = setInterval(swap, pollMs)
     timer.unref()
     launch()

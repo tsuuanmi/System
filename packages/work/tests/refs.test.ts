@@ -27,5 +27,7 @@ test('the roles of a repository are remote-tracking refs from its configuration;
     assert.equal(await tip(resolved, { batch: 'x' }), commit)
     assert.equal(await tip(resolved, 'release'), undefined)
     assert.equal(await exists(resolved, resolved.integrationRef()), true)
-  } finally { r.cleanup() }
+  } finally {
+    r.cleanup()
+  }
 })

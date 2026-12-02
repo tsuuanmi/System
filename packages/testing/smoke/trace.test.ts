@@ -32,10 +32,16 @@ const SE = join(home, 'software-engineering-checks.yaml')
 
 before(async () => {
   assert.equal((await system(['init'])).status, 0)
-  writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-    .replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '')
-    .replace('ship.checks, ship.publish', 'ship.checks'))
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    SE,
+    readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
+      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('    with: { event: pull_request }\n', '')
+      .replace('ship.checks, ship.publish', 'ship.checks'),
+  )
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -46,7 +52,8 @@ before(async () => {
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
         models: { standard: sonnet }
         maxConcurrentAttempts: 4
-`)
+`,
+  )
   await cli.start()
   const set = cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake\n', terminal: true })
   assert.equal(set.status, 0, set.stderr)
@@ -76,10 +83,25 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
 
   const jsonRes = await system(['work', 'trace', workId, '--json'])
   assert.equal(jsonRes.status, 0, jsonRes.stderr)
-  const data = JSON.parse(jsonRes.stdout) as { id: string; status: string; timeline: Array<{ kind: string; stepId?: string; account?: string; verdict?: string; failedChecks?: Array<{ name: string; stderrTail: string }>; previous?: string; failure?: string }> }
+  const data = JSON.parse(jsonRes.stdout) as {
+    id: string
+    status: string
+    timeline: Array<{
+      kind: string
+      stepId?: string
+      account?: string
+      verdict?: string
+      failedChecks?: Array<{ name: string; stderrTail: string }>
+      previous?: string
+      failure?: string
+    }>
+  }
   assert.equal(data.id, workId)
   assert.equal(data.status, 'succeeded')
-  assert.deepEqual(data.timeline.map((e) => e.kind), ['attempt', 'skipped', 'verdict', 'reopened', 'attempt', 'skipped', 'verdict', 'terminal'])
+  assert.deepEqual(
+    data.timeline.map((e) => e.kind),
+    ['attempt', 'skipped', 'verdict', 'reopened', 'attempt', 'skipped', 'verdict', 'terminal'],
+  )
   assert.equal(data.timeline[0]!.account, 'claude-code/default')
   assert.equal(data.timeline[2]!.verdict, 'fail')
   assert.equal(data.timeline[2]!.failedChecks![0]!.name, 'two-edits')
@@ -93,7 +115,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
   const transport = new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: { ...process.env, DSH_HOME: home } })
   await client.connect(transport)
   try {
-    const res = await client.callTool({ name: 'work.trace', arguments: { workId } }) as { isError?: boolean; content: { text: string }[] }
+    const res = (await client.callTool({ name: 'work.trace', arguments: { workId } })) as { isError?: boolean; content: { text: string }[] }
     assert.notEqual(res.isError, true, res.content[0]!.text)
     assert.deepEqual(JSON.parse(res.content[0]!.text), data)
   } finally {

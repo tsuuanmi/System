@@ -59,7 +59,14 @@ test('doctor --store counts a healthy store, then names each damaged blob', { ti
   assert.match(ok.stdout, /works\s+1\b/)
   assert.match(ok.stdout, /blobs\s+[3-9]\b/)
   assert.match(ok.stdout, /bytes read\s+[1-9]\d*/)
-  const json = JSON.parse(system('doctor', '--store', '--json').stdout) as { ok: boolean; works: number; artifacts: number; blobs: number; bytes: number; problems: string[] }
+  const json = JSON.parse(system('doctor', '--store', '--json').stdout) as {
+    ok: boolean
+    works: number
+    artifacts: number
+    blobs: number
+    bytes: number
+    problems: string[]
+  }
   assert.deepEqual([json.ok, json.works, json.problems], [true, 1, []])
   assert.ok(json.artifacts > json.blobs && json.bytes > 0)
 

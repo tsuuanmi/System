@@ -39,17 +39,36 @@ function account(fake: FakeChatGpt, extra: Partial<WebConfig> = {}) {
   const web: WebConfig = { ...webDefaults(dir), url: `${fake.origin}/`, executablePath: CHROME, timeouts: { load: 10, answer: 20, stable: 0.5 }, ...extra }
   const notices: string[] = []
   const health = new AccountHealth(dir, 'web/chatgpt/second', { log: (line) => notices.push(line) })
-  const acc: WebAccount = { ref: 'web/chatgpt/second', capabilities: ['research'], command: CHROME, version: async () => 'fake', web, health, subprocess: realSubprocess() }
+  const acc: WebAccount = {
+    ref: 'web/chatgpt/second',
+    capabilities: ['research'],
+    command: CHROME,
+    version: async () => 'fake',
+    web,
+    health,
+    subprocess: realSubprocess(),
+  }
   return { web, health, notices, acc, dir }
 }
 const attempt = async (acc: WebAccount, launcher?: Parameters<typeof webWorker>[3]) => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
   const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'Explain.' }, classification: 'local-private', producer })).id
-  const request: WorkerRequest = { workId: 'work:test', attemptId: `attempt:${count++}`, stepId: 'research', capabilities: ['research'], inputs: { task }, outputs: ['report'], signal: new AbortController().signal }
+  const request: WorkerRequest = {
+    workId: 'work:test',
+    attemptId: `attempt:${count++}`,
+    stepId: 'research',
+    capabilities: ['research'],
+    inputs: { task },
+    outputs: ['report'],
+    signal: new AbortController().signal,
+  }
   return webWorker(acc, artifacts, join(root, 'attempts'), launcher).run(request)
 }
-const saved = async (dir: string, health: AccountHealth) => { await health.settled(); return JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) }
+const saved = async (dir: string, health: AccountHealth) => {
+  await health.settled()
+  return JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))
+}
 
 test('a sign-in wall quarantines the Account: needs-sign-in on disk, one notice, and the Worker offers nothing', { skip, timeout: 60_000 }, async () => {
   const { acc, health, notices, dir } = account(await site({ signedIn: false }))
@@ -89,9 +108,11 @@ test("the site's own error answer cools the Account down, and a success afterwar
   assert.ok(fresh.health.record.lastSuccess)
 })
 
-test('a launch that fails is the Host\'s: the Account keeps its state', { skip, timeout: 60_000 }, async () => {
+test("a launch that fails is the Host's: the Account keeps its state", { skip, timeout: 60_000 }, async () => {
   const { acc, health, notices } = account(await site())
-  const result = await attempt(acc, async () => { throw new Error('Timeout 30000ms exceeded: launchPersistentContext') })
+  const result = await attempt(acc, async () => {
+    throw new Error('Timeout 30000ms exceeded: launchPersistentContext')
+  })
   assert.equal(result.status, 'failed')
   assert.equal(health.record.state, 'ready')
   assert.deepEqual(notices, [])
@@ -111,7 +132,10 @@ test('recheck passes on a signed-in site, sends nothing and returns a quarantine
 })
 
 test('recheck fails on a sign-in wall or a challenge, and the Account stays in quarantine', { skip, timeout: 90_000 }, async () => {
-  for (const [options, state] of [[{ signedIn: false }, 'needs-sign-in'], [{ captcha: true }, 'challenged']] as const) {
+  for (const [options, state] of [
+    [{ signedIn: false }, 'needs-sign-in'],
+    [{ captcha: true }, 'challenged'],
+  ] as const) {
     const fake = await site(options)
     const { health, web } = account(fake)
     health.failure({ failedStage: 'auth', kind: state === 'challenged' ? 'challenge' : 'reauth_required', reachedSite: true })
@@ -127,7 +151,11 @@ test('recheck of a profile a running Chrome holds is refused and leaves the stat
   const { health, web } = account(await site())
   health.failure({ failedStage: 'auth', kind: 'reauth_required', reachedSite: true })
   const before = { ...health.record }
-  const report = await recheck(realSubprocess(), web, health, { launcher: async () => { throw new Error('the profile is held by a running Chrome (pid 1); not launching on it') } })
+  const report = await recheck(realSubprocess(), web, health, {
+    launcher: async () => {
+      throw new Error('the profile is held by a running Chrome (pid 1); not launching on it')
+    },
+  })
   assert.equal(report.ready, false)
   assert.match(report.detail, /held by a running Chrome/)
   assert.deepEqual(health.record, before)

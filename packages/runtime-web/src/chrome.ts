@@ -102,7 +102,12 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const install = options.install ?? ((o) => puppeteerInstall({ ...o, unpack: true }))
     run = install({ browser: Browser.CHROME, buildId: lock.buildId, cacheDir: dir })
-      .then((installed) => installed.executablePath, (error: Error) => { throw new Error(`could not install Chrome for Testing ${lock.buildId} under ${dir}: ${error.message.split('\n')[0]}`, { cause: error }) })
+      .then(
+        (installed) => installed.executablePath,
+        (error: Error) => {
+          throw new Error(`could not install Chrome for Testing ${lock.buildId} under ${dir}: ${error.message.split('\n')[0]}`, { cause: error })
+        },
+      )
       .finally(() => installing.delete(key))
     installing.set(key, run)
   }

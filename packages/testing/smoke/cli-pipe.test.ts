@@ -54,13 +54,23 @@ function slowReader(args: string[], delayMs: number): Promise<{ bytes: Buffer; c
     // This process's copy of the write end must close, or the reader never sees the end of the output.
     reader.stdin.destroy()
     let stderr = ''
-    child.stderr.on('data', (d) => { stderr += d })
+    child.stderr.on('data', (d) => {
+      stderr += d
+    })
     child.on('error', reject)
     let code: number | null | undefined
     let readerDone = false
-    const settle = () => { if (code !== undefined && readerDone) resolve({ bytes: Buffer.concat(chunks), code, stderr }) }
-    child.on('close', (status) => { code = status; settle() })
-    reader.on('close', () => { readerDone = true; settle() })
+    const settle = () => {
+      if (code !== undefined && readerDone) resolve({ bytes: Buffer.concat(chunks), code, stderr })
+    }
+    child.on('close', (status) => {
+      code = status
+      settle()
+    })
+    reader.on('close', () => {
+      readerDone = true
+      settle()
+    })
   })
 }
 
@@ -129,11 +139,19 @@ test('a reader that closes the pipe early ends the command quietly, with 141, th
   const got = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
     const child = spawn(process.execPath, [entry, 'work', 'list'], { env: cli.env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stderr = ''
-    child.stderr.on('data', (d) => { stderr += d })
+    child.stderr.on('data', (d) => {
+      stderr += d
+    })
     child.stdout.once('data', () => child.stdout.destroy())
     child.on('error', reject)
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('the command hangs after its reader closed')) }, 30_000)
-    child.on('close', (code, signal) => { clearTimeout(timer); resolve({ code, signal, stderr }) })
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error('the command hangs after its reader closed'))
+    }, 30_000)
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      resolve({ code, signal, stderr })
+    })
   })
   assert.equal(got.stderr, '')
   assert.equal(got.code, 141)

@@ -65,21 +65,47 @@ export interface DisplayClocks {
 const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } }
 
 /** Spawn `argv` through `subprocess`; a shell writes its pid to `pidFile` and `exec`s it, so the pid is the program's. */
-export function startProc(subprocess: SubprocessRuntime, argv: readonly string[], options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean }): Proc {
+export function startProc(
+  subprocess: SubprocessRuntime,
+  argv: readonly string[],
+  options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean },
+): Proc {
   const graceMs = options.graceMs ?? CLOCKS.displayGraceMs
   const handle = subprocess.spawn({
     // `inetd`: the program's stdin and stdout are the one socket of the control channel (fd 7), as `inetd` gives them; a pair of pipes is not a socket.
-    argv: ['/bin/sh', '-c', `echo "$$" > "$1.tmp" && mv "$1.tmp" "$1" && shift && exec "$@"${options.inetd ? ' <&7 >&7 7>&-' : ''}`, 'sh', options.pidFile, ...argv],
-    cwd: options.cwd, env: options.env, graceMs, stdio: options.stdio ?? QUIET,
+    argv: [
+      '/bin/sh',
+      '-c',
+      `echo "$$" > "$1.tmp" && mv "$1.tmp" "$1" && shift && exec "$@"${options.inetd ? ' <&7 >&7 7>&-' : ''}`,
+      'sh',
+      options.pidFile,
+      ...argv,
+    ],
+    cwd: options.cwd,
+    env: options.env,
+    graceMs,
+    stdio: options.stdio ?? QUIET,
   })
   let over = false
-  const exited = handle.done.then(() => undefined, () => undefined).then(() => { over = true })
+  const exited = handle.done
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      over = true
+    })
   let pid: number | undefined
   return {
-    handle, exited,
+    handle,
+    exited,
     pid() {
       if (pid === undefined) {
-        try { pid = Number(readFileSync(options.pidFile, 'utf8')) || undefined } catch { /* not written yet */ }
+        try {
+          pid = Number(readFileSync(options.pidFile, 'utf8')) || undefined
+        } catch {
+          /* not written yet */
+        }
       }
       return pid
     },
@@ -107,7 +133,8 @@ const field = (data: Buffer) => Buffer.concat([be16(data.length), data])
 
 /** An `.Xauthority` file with one MIT-MAGIC-COOKIE-1 entry for the display, for this host and as a wildcard. */
 function xauthority(number: string, cookie: Buffer): Buffer {
-  const entry = (family: number, address: string) => Buffer.concat([be16(family), field(Buffer.from(address)), field(Buffer.from(number)), field(Buffer.from('MIT-MAGIC-COOKIE-1')), field(cookie)])
+  const entry = (family: number, address: string) =>
+    Buffer.concat([be16(family), field(Buffer.from(address)), field(Buffer.from(number)), field(Buffer.from('MIT-MAGIC-COOKIE-1')), field(cookie)])
   return Buffer.concat([entry(256, hostname()), entry(0xffff, '')])
 }
 
@@ -148,12 +175,21 @@ export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayCl
       const number = first + i
       if (existsSync(socketOf(number)) || existsSync(`/tmp/.X${number}-lock`)) continue
       writeFileSync(auth, xauthority(String(number), cookie), { mode: 0o600 })
-      const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], { cwd: dir, pidFile: join(dir, `xvfb-${number}.pid`), ...(clocks.graceMs === undefined ? {} : { graceMs: clocks.graceMs }) })
-      const ours = () => { const pid = child.pid(); return pid !== undefined && owns(number, pid) }
+      const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], {
+        cwd: dir,
+        pidFile: join(dir, `xvfb-${number}.pid`),
+        ...(clocks.graceMs === undefined ? {} : { graceMs: clocks.graceMs }),
+      })
+      const ours = () => {
+        const pid = child.pid()
+        return pid !== undefined && owns(number, pid)
+      }
       for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? CLOCKS.displayStartMs); waited += 25) await sleep(25)
       if (child.running() && ours()) {
         return {
-          display: `:${number}`, pid: child.pid()!, env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
+          display: `:${number}`,
+          pid: child.pid()!,
+          env: { DISPLAY: `:${number}`, XAUTHORITY: auth },
           async stop() {
             await child.stop()
             sweep(number, child.pid()!)

@@ -6,14 +6,34 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { fixture } from '../../testing/support/fixture.ts'
-import { MAX_FRAME, NotAnswering, NotRunning, PACKAGE_VERSION, VERSION, codeRoot, codeVersion, codeVersionAt, connect, serve, type Methods, type Served } from '../src/index.ts'
+import {
+  MAX_FRAME,
+  NotAnswering,
+  NotRunning,
+  PACKAGE_VERSION,
+  VERSION,
+  codeRoot,
+  codeVersion,
+  codeVersionAt,
+  connect,
+  serve,
+  type Methods,
+  type Served,
+} from '../src/index.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-host-api-'))
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
 const sockets = mkdtempSync('/tmp/sh-')
-after(() => { rmSync(dir, { recursive: true, force: true }); rmSync(sockets, { recursive: true, force: true }) })
+after(() => {
+  rmSync(dir, { recursive: true, force: true })
+  rmSync(sockets, { recursive: true, force: true })
+})
 let count = 0
-const fresh = () => { const path = join(dir, `n${count++}`); mkdirSync(path); return path }
+const fresh = () => {
+  const path = join(dir, `n${count++}`)
+  mkdirSync(path)
+  return path
+}
 const human = { type: 'human', operatorId: 'tan' }
 
 async function served(methods?: Methods, version?: string, grace?: number): Promise<{ path: string; server: Served }> {
@@ -21,7 +41,10 @@ async function served(methods?: Methods, version?: string, grace?: number): Prom
   const host = await fixture().startHost(home)
   const path = join(sockets, `${count++}.sock`)
   const server = await serve(host, { path, methods, version, grace })
-  after(async () => { await server.close(); await host.close() })
+  after(async () => {
+    await server.close()
+    await host.close()
+  })
   return { path, server }
 }
 
@@ -35,7 +58,10 @@ function raw(path: string): { socket: Socket; lines: () => Promise<Record<string
   socket.on('data', (chunk: string) => {
     buffer += chunk
     let at: number
-    while ((at = buffer.indexOf('\n')) >= 0) { queue.push(buffer.slice(0, at)); buffer = buffer.slice(at + 1) }
+    while ((at = buffer.indexOf('\n')) >= 0) {
+      queue.push(buffer.slice(0, at))
+      buffer = buffer.slice(at + 1)
+    }
     wake?.()
   })
   const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()))
@@ -45,7 +71,10 @@ function raw(path: string): { socket: Socket; lines: () => Promise<Record<string
     socket,
     closed,
     async lines() {
-      while (!queue.length) await new Promise<void>((resolve) => { wake = resolve })
+      while (!queue.length)
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
       return JSON.parse(queue.shift()!)
     },
   }
@@ -79,7 +108,11 @@ test('a Host of another version refuses the hello and names the fix', async () =
 function build(): Record<string, string> {
   const copy = fresh()
   const dirs = { a: join(copy, 'a'), b: join(copy, 'b') }
-  for (const dir of Object.values(dirs)) { mkdirSync(join(dir, 'sub'), { recursive: true }); writeFileSync(join(dir, 'index.js'), `export const ${dir.slice(-1)} = 1\n`); writeFileSync(join(dir, 'sub', 'x.js'), 'export const x = 1\n') }
+  for (const dir of Object.values(dirs)) {
+    mkdirSync(join(dir, 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'index.js'), `export const ${dir.slice(-1)} = 1\n`)
+    writeFileSync(join(dir, 'sub', 'x.js'), 'export const x = 1\n')
+  }
   return dirs
 }
 
@@ -102,7 +135,7 @@ test('the code version is a short hash of the built files: equal for equal build
   assert.match(VERSION, /^[0-9a-f]{12}$/)
 })
 
-test('the code version also covers the extra files that change behaviour, such as the bundle\'s Cordis patch', () => {
+test("the code version also covers the extra files that change behaviour, such as the bundle's Cordis patch", () => {
   const dirs = build()
   const file = join(fresh(), 'cordis.patch.yml')
   writeFileSync(file, '- id: runtime-cli\n')
@@ -132,10 +165,7 @@ test('a Host started, then a built file changed, refuses a client built from the
   const { path } = await served(undefined, codeVersion(dirs))
   writeFileSync(join(dirs.a!, 'index.js'), 'export const a = 2\n')
   const client = await connect(path)
-  await assert.rejects(
-    client.call('host.hello', { version: codeVersion(dirs), caller: human }),
-    /systemctl --user restart system.*restart `system host`/,
-  )
+  await assert.rejects(client.call('host.hello', { version: codeVersion(dirs), caller: human }), /systemctl --user restart system.*restart `system host`/)
   client.close()
 })
 
@@ -177,16 +207,34 @@ test('an unknown method gets -32601', async () => {
 
 test('two calls are answered out of order and matched by id', async () => {
   let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const { path } = await served({
-    slow: { authority: 'caller', handler: async () => { await gate; return 'slow' } },
-    fast: { authority: 'caller', handler: async () => { release(); return 'fast' } },
+    slow: {
+      authority: 'caller',
+      handler: async () => {
+        await gate
+        return 'slow'
+      },
+    },
+    fast: {
+      authority: 'caller',
+      handler: async () => {
+        release()
+        return 'fast'
+      },
+    },
   })
   const client = await connect(path)
   await client.call('host.hello', { version: VERSION, caller: human })
   const order: string[] = []
-  const slow = client.call('slow').then((r) => { order.push(r as string) })
-  const fast = client.call('fast').then((r) => { order.push(r as string) })
+  const slow = client.call('slow').then((r) => {
+    order.push(r as string)
+  })
+  const fast = client.call('fast').then((r) => {
+    order.push(r as string)
+  })
   await Promise.all([slow, fast])
   assert.deepEqual(order, ['fast', 'slow'])
   client.close()
@@ -220,7 +268,9 @@ test('a call times out against a server that never answers', async () => {
   const path = join(sockets, 'silent.sock')
   const silent = createServer(() => {})
   await new Promise<void>((resolve) => silent.listen(path, resolve))
-  after(() => { silent.close() })
+  after(() => {
+    silent.close()
+  })
   const client = await connect(path, { timeout: 50 })
   await assert.rejects(client.call('host.status'), (error) => error instanceof NotAnswering && /not answering/.test(error.message))
   client.close()
@@ -228,7 +278,9 @@ test('a call times out against a server that never answers', async () => {
 
 test('a call whose Host answers after 11 s gets its answer', async (t) => {
   let entered!: () => void
-  const inHandler = new Promise<void>((resolve) => { entered = resolve })
+  const inHandler = new Promise<void>((resolve) => {
+    entered = resolve
+  })
   const { path } = await served({
     'workers.list': {
       authority: 'caller',
@@ -268,12 +320,17 @@ test('a pinged Host that stops answering pings is cut after the call timeout, an
     socket.on('data', (chunk) => {
       for (const line of chunk.toString().split('\n').filter(Boolean)) {
         const message = JSON.parse(line)
-        if (message.method === 'host.alive' && first) { first = false; socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} })}\n`) }
+        if (message.method === 'host.alive' && first) {
+          first = false
+          socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} })}\n`)
+        }
       }
     })
   })
   await new Promise<void>((resolve) => server.listen(path, resolve))
-  after(() => { server.close() })
+  after(() => {
+    server.close()
+  })
   const client = await connect(path, { timeout: 200, pingMs: 50 })
   const started = Date.now()
   await assert.rejects(client.call('host.status'), (error) => error instanceof NotAnswering && /no sign of life/.test(error.message))
@@ -288,10 +345,23 @@ test('a pinged Host that stops answering pings is cut after the call timeout, an
 
 test('close lets an admitted call finish, then drops an idle client without waiting for it', async () => {
   let release!: () => void
-  const slow = new Promise<void>((resolve) => { release = resolve })
+  const slow = new Promise<void>((resolve) => {
+    release = resolve
+  })
   let admitted!: () => void
-  const running = new Promise<void>((resolve) => { admitted = resolve })
-  const { path, server } = await served({ 'test.slow': { authority: 'caller', handler: async () => { admitted(); await slow; return 'done' } } })
+  const running = new Promise<void>((resolve) => {
+    admitted = resolve
+  })
+  const { path, server } = await served({
+    'test.slow': {
+      authority: 'caller',
+      handler: async () => {
+        admitted()
+        await slow
+        return 'done'
+      },
+    },
+  })
   const busy = await connect(path)
   const idle = await connect(path)
   await busy.call('host.hello', { version: VERSION, caller: human })
@@ -323,7 +393,11 @@ test('close stops waiting for a call that outlasts the grace, and its client see
 /** An install's code root as `codeVersionAt` reads it: two packages' built files and the bundle's patch. */
 function root(text: string): string {
   const dir = fresh()
-  for (const name of ['work', 'host']) { mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true }); writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n'); writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), `export const v = '${text}'\n`) }
+  for (const name of ['work', 'host']) {
+    mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true })
+    writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n')
+    writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), `export const v = '${text}'\n`)
+  }
   mkdirSync(join(dir, 'packages', 'bundle'), { recursive: true })
   writeFileSync(join(dir, 'packages', 'bundle', 'cordis.patch.yml'), '[]\n')
   return dir
@@ -344,7 +418,11 @@ test('the code at a root is this build for its own root, and follows a link that
 
 test('the code version covers every workspace package, the Workflows and the bundle, but not the test stand-ins', () => {
   const dir = root('a')
-  const add = (name: string) => { mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true }); writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n'); writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), 'x\n') }
+  const add = (name: string) => {
+    mkdirSync(join(dir, 'packages', name, 'lib'), { recursive: true })
+    writeFileSync(join(dir, 'packages', name, 'package.json'), '{}\n')
+    writeFileSync(join(dir, 'packages', name, 'lib', 'index.js'), 'x\n')
+  }
   const before = codeVersionAt(dir)
   for (const name of ['install', 'git']) {
     add(name)
@@ -370,7 +448,7 @@ test('the code version covers every workspace package, the Workflows and the bun
   assert.notEqual(codeVersionAt(dir), scripts, 'a change in an unbuilt bin script is an upgrade')
 })
 
-test('the code root is SYSTEM_CODE when set (an install\'s current link), else this checkout', () => {
+test("the code root is SYSTEM_CODE when set (an install's current link), else this checkout", () => {
   assert.equal(codeRoot({ SYSTEM_CODE: '/home/tan/.system/current' }), '/home/tan/.system/current')
   assert.equal(codeRoot({}), fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, ''))
 })

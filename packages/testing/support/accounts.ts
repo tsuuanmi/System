@@ -19,6 +19,9 @@ export function fakeClaudeHome(dir: string | undefined, oauthAccount: { accountU
 export function fakeCodexHome(dir: string | undefined, accountId?: string): string {
   const home = dir ?? tempDir('codex-')
   mkdirSync(home, { recursive: true })
-  writeFileSync(join(home, 'auth.json'), JSON.stringify({ tokens: { ...(accountId ? { account_id: accountId } : {}), access_token: 'SECRET-ACCESS', refresh_token: 'SECRET-REFRESH' } }))
+  writeFileSync(
+    join(home, 'auth.json'),
+    JSON.stringify({ tokens: { ...(accountId ? { account_id: accountId } : {}), access_token: 'SECRET-ACCESS', refresh_token: 'SECRET-REFRESH' } }),
+  )
   return home
 }

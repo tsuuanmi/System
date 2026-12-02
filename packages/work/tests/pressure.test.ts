@@ -9,7 +9,13 @@ test('the "some avg60" of /proc/pressure/cpu is read, in percent', () => {
 })
 
 test('the doctor line and the wait reason', () => {
-  assert.equal(describeCpuPressure(() => undefined), 'cpu pressure: not available')
-  assert.equal(describeCpuPressure(() => 4.5), 'cpu pressure: 4.5%')
+  assert.equal(
+    describeCpuPressure(() => undefined),
+    'cpu pressure: not available',
+  )
+  assert.equal(
+    describeCpuPressure(() => 4.5),
+    'cpu pressure: 4.5%',
+  )
   assert.equal(cpuWaitReason(44.6), 'cpu pressure 45%')
 })

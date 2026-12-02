@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, after, before, test } from 'node:test'
 
-  // Items ckt-4, ckt-11: the hook runs scripts/unit-affected.ts against origin/dev (the selection itself is tests/unit-affected.test.ts). Item rb-2: scripts/hooks/pre-push refuses a push to dev while a fast check fails, and ignores other refs.
+// Items ckt-4, ckt-11: the hook runs scripts/unit-affected.ts against origin/dev (the selection itself is tests/unit-affected.test.ts). Item rb-2: scripts/hooks/pre-push refuses a push to dev while a fast check fails, and ignores other refs.
 describe('the hook runs the checks', () => {
   const hook = resolve('scripts/hooks/pre-push')
   let root: string
@@ -33,12 +33,28 @@ describe('the hook runs the checks', () => {
     const home = join(root, 'home')
     const nodeDir = join(home, '.nvm', 'versions', 'node', 'v99.0.0', 'bin')
     // The unit and lint selectors: record their arguments (Item ckt-11); FAIL=unit-affected or FAIL=lint-affected fails that one.
-    stub(nodeDir, 'node', `case "$1" in *unit-affected.ts|*lint-affected.ts) echo "$*" >> "$UNITLOG"; case "$1" in *"/$FAIL.ts") [ -n "$FAIL" ] && exit 1;; esac; exit 0;; esac\n${check}`)
+    stub(
+      nodeDir,
+      'node',
+      `case "$1" in *unit-affected.ts|*lint-affected.ts) echo "$*" >> "$UNITLOG"; case "$1" in *"/$FAIL.ts") [ -n "$FAIL" ] && exit 1;; esac; exit 0;; esac\n${check}`,
+    )
     stub(nodeDir, 'corepack', check) // corepack is run beside the chosen Node, not from PATH (Item ns-2)
     const remote = join(root, 'remote.git')
     // `origin` must not be a local path (the hook skips those, Escaped defect 01d80c6a): an ssh URL, reached through a stand-in that runs the command on the bare repository.
-    writeFileSync(join(root, 'ssh.mjs'), `import { spawnSync } from 'node:child_process'\nconst command = process.argv.at(-1).replace(/'[^']*'/, () => "'${remote}'")\nprocess.exit(spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' }).status ?? 1)\n`)
-    env = { ...process.env, HOME: home, NVM_DIR: join(home, '.nvm'), PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_SSH_COMMAND: `${process.execPath} ${join(root, 'ssh.mjs')}`, GIT_SSH_VARIANT: 'simple' }
+    writeFileSync(
+      join(root, 'ssh.mjs'),
+      `import { spawnSync } from 'node:child_process'\nconst command = process.argv.at(-1).replace(/'[^']*'/, () => "'${remote}'")\nprocess.exit(spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' }).status ?? 1)\n`,
+    )
+    env = {
+      ...process.env,
+      HOME: home,
+      NVM_DIR: join(home, '.nvm'),
+      PATH: `${bin}:${process.env.PATH}`,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_SSH_COMMAND: `${process.execPath} ${join(root, 'ssh.mjs')}`,
+      GIT_SSH_VARIANT: 'simple',
+    }
     repo = join(root, 'repo')
     mkdirSync(repo)
     sh(root, 'git', ['init', '--quiet', '--bare', remote])
@@ -86,10 +102,20 @@ describe('the hook runs the checks', () => {
   })
 
   // Item ckt-11: the hook runs `unit-affected.ts --base origin/dev --head <pushed commit>` once, and a failure refuses the push naming it.
-  const unitLog = () => { try { return readFileSync(join(root, 'units.log'), 'utf8').split('\n').filter(Boolean) } catch { return [] } }
+  const unitLog = () => {
+    try {
+      return readFileSync(join(root, 'units.log'), 'utf8').split('\n').filter(Boolean)
+    } catch {
+      return []
+    }
+  }
   const pushUnits = (fail = '') => {
     rmSync(join(root, 'units.log'), { force: true })
-    sh(repo, 'git', ['commit', '--quiet', '--allow-empty', '-m', 'u'].flatMap((a, i) => (i === 0 ? ['-c', 'user.name=t', '-c', 'user.email=t@t', a] : [a])))
+    sh(
+      repo,
+      'git',
+      ['commit', '--quiet', '--allow-empty', '-m', 'u'].flatMap((a, i) => (i === 0 ? ['-c', 'user.name=t', '-c', 'user.email=t@t', a] : [a])),
+    )
     return sh(repo, 'git', ['push', '--force', 'origin', 'HEAD:refs/heads/dev'], { ...env, UNITLOG: join(root, 'units.log'), FAIL: fail })
   }
 
@@ -129,7 +155,7 @@ describe('the hook runs the checks', () => {
   })
 })
 
-  // Escaped defect 01d80c6a (against rb-2): the pre-push hook must never change the operator's repository.
+// Escaped defect 01d80c6a (against rb-2): the pre-push hook must never change the operator's repository.
 describe('the hook never changes the operator repository', () => {
   let root: string
   let main: string
@@ -137,7 +163,8 @@ describe('the hook never changes the operator repository', () => {
   let remote: string
   let env: NodeJS.ProcessEnv
 
-  const run = (cwd: string, cmd: string, args: string[], e: NodeJS.ProcessEnv = env, input?: string) => spawnSync(cmd, args, { cwd, env: e, input, encoding: 'utf8' })
+  const run = (cwd: string, cmd: string, args: string[], e: NodeJS.ProcessEnv = env, input?: string) =>
+    spawnSync(cmd, args, { cwd, env: e, input, encoding: 'utf8' })
   const git = (cwd: string, ...args: string[]) => run(cwd, 'git', args)
   const stub = (dir: string, name: string, body: string) => {
     mkdirSync(dir, { recursive: true })
@@ -160,9 +187,20 @@ describe('the hook never changes the operator repository', () => {
     const home = join(root, 'home')
     const nodeDir = join(home, '.nvm', 'versions', 'node', 'v99.0.0', 'bin')
     // `unit-affected.ts` is the test command here: it runs `git init --bare` in a scratch directory with the inherited environment, as a test did.
-    stub(nodeDir, 'node', `case "$1" in *unit-affected.ts) echo ran >> "${join(root, 'test-ran')}"; mkdir -p "${join(root, 'scratch.git')}"; (cd "${join(root, 'scratch.git')}" && git init --quiet --bare);; esac\nexit 0`)
+    stub(
+      nodeDir,
+      'node',
+      `case "$1" in *unit-affected.ts) echo ran >> "${join(root, 'test-ran')}"; mkdir -p "${join(root, 'scratch.git')}"; (cd "${join(root, 'scratch.git')}" && git init --quiet --bare);; esac\nexit 0`,
+    )
     stub(nodeDir, 'corepack', 'exit 0')
-    env = { ...process.env, HOME: home, NVM_DIR: join(home, '.nvm'), PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
+    env = {
+      ...process.env,
+      HOME: home,
+      NVM_DIR: join(home, '.nvm'),
+      PATH: `${bin}:${process.env.PATH}`,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+    }
     for (const key of Object.keys(env)) if (key.startsWith('GIT_') && !key.startsWith('GIT_CONFIG_')) delete env[key]
     remote = join(root, 'remote.git')
     main = join(root, 'main')
@@ -180,8 +218,17 @@ describe('the hook never changes the operator repository', () => {
   })
   after(() => rmSync(root, { recursive: true, force: true }))
 
-  const ran = () => { try { return readFileSync(join(root, 'test-ran'), 'utf8').length > 0 } catch { return false } }
-  const reset = () => { rmSync(join(root, 'test-ran'), { force: true }); rmSync(join(root, 'scratch.git'), { recursive: true, force: true }) }
+  const ran = () => {
+    try {
+      return readFileSync(join(root, 'test-ran'), 'utf8').length > 0
+    } catch {
+      return false
+    }
+  }
+  const reset = () => {
+    rmSync(join(root, 'test-ran'), { force: true })
+    rmSync(join(root, 'scratch.git'), { recursive: true, force: true })
+  }
 
   test('a push of dev from a linked worktree to a local bare repository leaves the main repository non-bare', () => {
     reset()
@@ -194,7 +241,13 @@ describe('the hook never changes the operator repository', () => {
   test('the hook scrubs inherited GIT_* variables before a check runs (a real origin)', () => {
     reset()
     const gitDir = git(tree, 'rev-parse', '--absolute-git-dir').stdout.trim()
-    const r = run(tree, join(root, 'scripts', 'hooks', 'pre-push'), ['origin', 'git@github.com:o/r.git'], { ...env, GIT_DIR: gitDir, GIT_WORK_TREE: tree, GIT_INDEX_FILE: join(gitDir, 'index'), GIT_PREFIX: '' }, 'refs/heads/dev abc refs/heads/dev def\n')
+    const r = run(
+      tree,
+      join(root, 'scripts', 'hooks', 'pre-push'),
+      ['origin', 'git@github.com:o/r.git'],
+      { ...env, GIT_DIR: gitDir, GIT_WORK_TREE: tree, GIT_INDEX_FILE: join(gitDir, 'index'), GIT_PREFIX: '' },
+      'refs/heads/dev abc refs/heads/dev def\n',
+    )
     assert.equal(r.status, 0, r.stderr)
     assert.equal(ran(), true, 'the checks run for the real origin')
     assert.notEqual(bare(main), 'true')
@@ -204,7 +257,12 @@ describe('the hook never changes the operator repository', () => {
   test('the hook does nothing for another remote name or a path or file URL', () => {
     const line = 'refs/heads/dev abc refs/heads/dev def\n'
     const hook = join(root, 'scripts', 'hooks', 'pre-push')
-    for (const args of [['upstream', 'git@github.com:o/r.git'], ['origin', remote], ['origin', `file://${remote}`], ['origin', '../remote.git']]) {
+    for (const args of [
+      ['upstream', 'git@github.com:o/r.git'],
+      ['origin', remote],
+      ['origin', `file://${remote}`],
+      ['origin', '../remote.git'],
+    ]) {
       reset()
       const r = run(tree, hook, args, env, line)
       assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`)

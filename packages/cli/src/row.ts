@@ -57,14 +57,22 @@ export async function probeHost(home: string): Promise<HostStatus> {
     const client = await connect(socketPath(home), { timeout: PROBE_QUIET_MS })
     try {
       await client.call('host.hello', { version: VERSION, caller: caller() })
-      const status = await client.call('host.status') as { version: string; pid: number }
+      const status = (await client.call('host.status')) as { version: string; pid: number }
       const operator = await operatorAnswers(home)
-      return { answering: true, detail: `version ${status.version}, pid ${status.pid}; operator socket ${operator === 'yes' ? 'answering' : operator === 'unknown' ? 'busy (no answer yet)' : 'not answering (restart the Host: it makes it at start)'}` }
+      return {
+        answering: true,
+        detail: `version ${status.version}, pid ${status.pid}; operator socket ${operator === 'yes' ? 'answering' : operator === 'unknown' ? 'busy (no answer yet)' : 'not answering (restart the Host: it makes it at start)'}`,
+      }
     } finally {
       client.close()
     }
   } catch (error) {
-    if (error instanceof NotAnswering) return { answering: false, busy: true, detail: `the Host accepted the connection but gave no sign of life for ${PROBE_QUIET_MS} ms: it is running and busy (or hung); try again before restarting it, see docs/operations/recovery.md, "The Host is not answering"` }
+    if (error instanceof NotAnswering)
+      return {
+        answering: false,
+        busy: true,
+        detail: `the Host accepted the connection but gave no sign of life for ${PROBE_QUIET_MS} ms: it is running and busy (or hung); try again before restarting it, see docs/operations/recovery.md, "The Host is not answering"`,
+      }
     return { answering: false, detail: (explain(error, home) as Error).message }
   }
 }
@@ -75,7 +83,7 @@ export async function probeHost(home: string): Promise<HostStatus> {
  * `ctx.get` for the names in `OPTIONAL`.
  */
 const OPTIONAL = ['appReady', 'doctor', 'hostProcess'] as const
-type Optional = typeof OPTIONAL[number]
+type Optional = (typeof OPTIONAL)[number]
 /** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
 interface Provided {
   appReady: NonNullable<Context['appReady']>
@@ -93,7 +101,12 @@ function track(ctx: Context): Mounted {
   for (const name of OPTIONAL) {
     ctx.inject([name], (inner) => {
       live.set(name, (inner as Context).get(name))
-      inner.effect(() => () => { live.delete(name) }, `${name} service`)
+      inner.effect(
+        () => () => {
+          live.delete(name)
+        },
+        `${name} service`,
+      )
     })
   }
   return {
@@ -124,8 +137,14 @@ export function apply(ctx: Context, _config: Config): void {
     profileProblem: () => mounted.get('doctor')?.profileProblem(),
   }
   let selected: Run | undefined
-  const io = { out: (text: string) => { process.stdout.write(text) } }
-  const program = buildHostProgram(host, io, (run) => { selected = run })
+  const io = {
+    out: (text: string) => {
+      process.stdout.write(text)
+    },
+  }
+  const program = buildHostProgram(host, io, (run) => {
+    selected = run
+  })
   parseCmdline(ctx, program)
   const run = selected
   if (run === undefined) return

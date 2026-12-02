@@ -28,7 +28,6 @@ export interface ItemCarryResult {
 export const skipReason = (id: string, failed: WorkRecord[]): string =>
   `Item ${id} already has ${failed.length} failed Works (${failed.map((r) => r.id).join(', ')})`
 
-
 function summaryOf(records: WorkRecord[]): { account: string | null; tokens: number; cacheReadShare: number | null; cost: number | null } {
   let account: string | null = null
   let tokens = 0
@@ -64,13 +63,7 @@ export async function prepareWork(
   return async () => (await host.call('work.submit', { ...workflow, input: created.task, run: false })).id
 }
 
-async function submitWork(
-  host: HostClient,
-  repository: string,
-  id: string,
-  itemLine: string,
-  priorVerdict: string | undefined,
-): Promise<string> {
+async function submitWork(host: HostClient, repository: string, id: string, itemLine: string, priorVerdict: string | undefined): Promise<string> {
   return (await prepareWork(host, repository, id, itemLine, priorVerdict))()
 }
 

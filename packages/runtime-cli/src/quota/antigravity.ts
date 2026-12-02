@@ -3,17 +3,45 @@ import { existsSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { CLOCKS } from '@system/work/contract'
 import { exclusiveHome } from '../exclusive-home.ts'
-import { ISO, compileSchema, env, exchange, failed, retryAfterOf, report, schemaError, windowOf, type QuotaReport, type QuotaWindow, type QuotaWindowName, type ReadOptions } from '../quota.ts'
+import {
+  ISO,
+  compileSchema,
+  env,
+  exchange,
+  failed,
+  retryAfterOf,
+  report,
+  schemaError,
+  windowOf,
+  type QuotaReport,
+  type QuotaWindow,
+  type QuotaWindowName,
+  type ReadOptions,
+} from '../quota.ts'
 
 /** Antigravity's `/usage` answer: groups of buckets, each a window's remaining share and reset (1.5.18). A malformed bucket anywhere refuses the answer. */
 const AGY_USAGE_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',
   required: ['command'],
-  properties: { command: { type: 'object', required: ['data'], properties: { data: { type: 'object', required: ['groups'], properties: { groups: { type: 'array', items: { $ref: '#/$defs/group' } } } } } } },
+  properties: {
+    command: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { type: 'object', required: ['groups'], properties: { groups: { type: 'array', items: { $ref: '#/$defs/group' } } } } },
+    },
+  },
   $defs: {
-    group: { type: 'object', required: ['name', 'buckets'], properties: { name: { type: 'string' }, buckets: { type: 'array', items: { $ref: '#/$defs/bucket' } } } },
-    bucket: { type: 'object', required: ['window', 'remaining_fraction', 'reset_time'], properties: { window: { type: 'string' }, remaining_fraction: { type: 'number', minimum: 0, maximum: 1 }, reset_time: { type: 'string' } } },
+    group: {
+      type: 'object',
+      required: ['name', 'buckets'],
+      properties: { name: { type: 'string' }, buckets: { type: 'array', items: { $ref: '#/$defs/bucket' } } },
+    },
+    bucket: {
+      type: 'object',
+      required: ['window', 'remaining_fraction', 'reset_time'],
+      properties: { window: { type: 'string' }, remaining_fraction: { type: 'number', minimum: 0, maximum: 1 }, reset_time: { type: 'string' } },
+    },
   },
 } as const
 const agyUsageValid = compileSchema(AGY_USAGE_SCHEMA)
@@ -28,7 +56,9 @@ const EPOCH_RESET = 0
 function quotaFromAgyUsage(answer: unknown, group: AgyQuotaGroup, observedAt: number): QuotaReport {
   const refused = schemaError(agyUsageValid, answer, 'usage')
   if (refused) return { unreadable: refused }
-  const groups = (answer as { command: { data: { groups: Array<{ name: string; buckets: Array<{ window: string; remaining_fraction: number; reset_time: string }> }> } } }).command.data.groups
+  const groups = (
+    answer as { command: { data: { groups: Array<{ name: string; buckets: Array<{ window: string; remaining_fraction: number; reset_time: string }> }> } } }
+  ).command.data.groups
   const found = groups.filter((g) => g.name === AGY_GROUPS[group])
   if (found.length !== 1) return { unreadable: `its usage answer has ${found.length} groups named "${AGY_GROUPS[group]}", not one` }
   const windows: Partial<Record<QuotaWindowName, QuotaWindow>> = {}
@@ -36,7 +66,8 @@ function quotaFromAgyUsage(answer: unknown, group: AgyQuotaGroup, observedAt: nu
     const name: QuotaWindowName | undefined = bucket.window === '5h' ? 'five_hour' : bucket.window === 'weekly' ? 'seven_day' : undefined
     if (!name) continue
     if (windows[name]) return { unreadable: `two ${bucket.window} buckets in "${AGY_GROUPS[group]}"` }
-    if (!ISO.test(bucket.reset_time) || !Number.isFinite(Date.parse(bucket.reset_time))) return { unreadable: `its ${bucket.window} reset_time is not an ISO 8601 time` }
+    if (!ISO.test(bucket.reset_time) || !Number.isFinite(Date.parse(bucket.reset_time)))
+      return { unreadable: `its ${bucket.window} reset_time is not an ISO 8601 time` }
     const reset = Date.parse(bucket.reset_time)
     windows[name] = windowOf((1 - bucket.remaining_fraction) * 100, reset === EPOCH_RESET ? undefined : reset, observedAt)
   }

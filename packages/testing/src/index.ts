@@ -28,27 +28,51 @@ export function apply(ctx: Context, config: Config = {}): void {
   const artifacts = ctx.get('artifacts') as Artifacts
   const dispose = [
     artifacts.registerKind({
-      kind: 'fake-output', schemaVersion: 1,
-      content: z.object({ stepId: z.string(), slot: z.string(), inputs: z.record(z.string(), z.string()), attemptId: z.string(), state: z.enum(['complete', 'partial']) }).strict(),
+      kind: 'fake-output',
+      schemaVersion: 1,
+      content: z
+        .object({
+          stepId: z.string(),
+          slot: z.string(),
+          inputs: z.record(z.string(), z.string()),
+          attemptId: z.string(),
+          state: z.enum(['complete', 'partial']),
+        })
+        .strict(),
     }),
     artifacts.registerKind({ kind: 'fake-criteria', schemaVersion: 1, content: z.object({ capability: z.string(), name: z.string() }).strict() }),
   ]
   /** A `fake-criteria@1` Artifact: the fake verifier's criteria and evidence. */
-  const note = async (capability: string, name: string) => (await artifacts.put({
-    kind: 'fake-criteria', schemaVersion: 1, content: { capability, name },
-    classification: 'public', producer: { type: 'verifier', ref: 'fake-verifier' },
-  })).id
-  const put = async (request: WorkerRequest, slot: string, state: 'complete' | 'partial') => (await artifacts.put({
-    kind: 'fake-output', schemaVersion: 1,
-    content: { stepId: request.stepId, slot, inputs: request.inputs, attemptId: request.attemptId, state },
-    inputs: Object.values(request.inputs), classification: 'public',
-    producer: { type: 'worker', ref: 'fake-worker' }, workId: request.workId, attemptId: request.attemptId,
-  })).id
+  const note = async (capability: string, name: string) =>
+    (
+      await artifacts.put({
+        kind: 'fake-criteria',
+        schemaVersion: 1,
+        content: { capability, name },
+        classification: 'public',
+        producer: { type: 'verifier', ref: 'fake-verifier' },
+      })
+    ).id
+  const put = async (request: WorkerRequest, slot: string, state: 'complete' | 'partial') =>
+    (
+      await artifacts.put({
+        kind: 'fake-output',
+        schemaVersion: 1,
+        content: { stepId: request.stepId, slot, inputs: request.inputs, attemptId: request.attemptId, state },
+        inputs: Object.values(request.inputs),
+        classification: 'public',
+        producer: { type: 'worker', ref: 'fake-worker' },
+        workId: request.workId,
+        attemptId: request.attemptId,
+      })
+    ).id
   dispose.push(
     capabilities.registerWorker({
       ref: 'fake-worker',
       // It runs no process: a lost attempt of it is gone at once.
-      async gone() { return true },
+      async gone() {
+        return true
+      },
       capabilities: config.workers ?? [],
       async run(request) {
         if (process.env.SYSTEM_FAKE_LOG) appendFileSync(process.env.SYSTEM_FAKE_LOG, `${request.workId} ${request.stepId} ${request.attemptId}\n`)
@@ -69,10 +93,21 @@ export function apply(ctx: Context, config: Config = {}): void {
         const outputs: Record<string, string> = {}
         for (const slot of request.outputs) outputs[slot] = await put(request, slot, 'complete')
         const logBytes = Number(process.env.SYSTEM_FAKE_LOG_BYTES ?? 0)
-        const log = logBytes > 0 ? (await artifacts.putBytes({
-          kind: 'file', schemaVersion: 1, data: Uint8Array.from({ length: logBytes }, (_, i) => i % 251), mediaType: 'application/octet-stream',
-          classification: 'public', producer: { type: 'worker', ref: 'fake-worker' }, workId: request.workId, attemptId: request.attemptId,
-        })).id : undefined
+        const log =
+          logBytes > 0
+            ? (
+                await artifacts.putBytes({
+                  kind: 'file',
+                  schemaVersion: 1,
+                  data: Uint8Array.from({ length: logBytes }, (_, i) => i % 251),
+                  mediaType: 'application/octet-stream',
+                  classification: 'public',
+                  producer: { type: 'worker', ref: 'fake-worker' },
+                  workId: request.workId,
+                  attemptId: request.attemptId,
+                })
+              ).id
+            : undefined
         return { status: 'succeeded', outputs, executor: { ref: 'fake-worker' }, ...(log ? { log } : {}) }
       },
     }),
@@ -85,26 +120,38 @@ export function apply(ctx: Context, config: Config = {}): void {
         return note(request.capability, request.name)
       },
       async verify(request): Promise<VerifyResult> {
-        const verdict = (VERDICTS as readonly string[]).includes(process.env.SYSTEM_FAKE_VERDICT ?? '') ? process.env.SYSTEM_FAKE_VERDICT as VerifyResult['verdict'] : 'pass'
+        const verdict = (VERDICTS as readonly string[]).includes(process.env.SYSTEM_FAKE_VERDICT ?? '')
+          ? (process.env.SYSTEM_FAKE_VERDICT as VerifyResult['verdict'])
+          : 'pass'
         const evidence = await note(request.capability, `evidence for ${request.subject}`)
         return { verdict, reason: `scripted ${verdict}`, subject: request.subject, criteria: request.criteria, evidence: [evidence] }
       },
     }),
   )
   const published = systemPath(ctx, 'fake-effects.json')
-  const read = (): Record<string, string> => (existsSync(published) ? JSON.parse(readFileSync(published, 'utf8')) as Record<string, string> : {})
-  dispose.push(capabilities.registerEffect({
-    ref: 'fake-publisher', version: '1', capabilities: config.effects ?? [], accepts: ['fake-output'],
-    validate: () => undefined,
-    approval: () => undefined,
-    async apply(intent) {
-      writeFileSync(published, JSON.stringify({ ...read(), [intent.operationId]: intent.subject }))
-      return { state: 'applied', reason: 'published (fake)', detail: { subject: intent.subject } }
+  const read = (): Record<string, string> => (existsSync(published) ? (JSON.parse(readFileSync(published, 'utf8')) as Record<string, string>) : {})
+  dispose.push(
+    capabilities.registerEffect({
+      ref: 'fake-publisher',
+      version: '1',
+      capabilities: config.effects ?? [],
+      accepts: ['fake-output'],
+      validate: () => undefined,
+      approval: () => undefined,
+      async apply(intent) {
+        writeFileSync(published, JSON.stringify({ ...read(), [intent.operationId]: intent.subject }))
+        return { state: 'applied', reason: 'published (fake)', detail: { subject: intent.subject } }
+      },
+      async reconcile(intent) {
+        const subject = read()[intent.operationId]
+        return subject ? { state: 'applied', reason: 'found (fake)', detail: { subject } } : { state: 'absent', reason: 'not published (fake)' }
+      },
+    }),
+  )
+  ctx.effect(
+    () => () => {
+      for (const d of dispose) d()
     },
-    async reconcile(intent) {
-      const subject = read()[intent.operationId]
-      return subject ? { state: 'applied', reason: 'found (fake)', detail: { subject } } : { state: 'absent', reason: 'not published (fake)' }
-    },
-  }))
-  ctx.effect(() => () => { for (const d of dispose) d() }, 'fake registrations')
+    'fake registrations',
+  )
 }

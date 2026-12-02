@@ -21,11 +21,22 @@ function testMs(name: string): number | undefined {
 
 /** Run one command against the Host of `home`; resolves the exit code. */
 export async function main(args: string[], home: string, runMcp?: RunMcp, extensions: Extension[] = []): Promise<number> {
-  const out = (text: string) => { process.stdout.write(text) }
-  const err = (text: string) => { process.stderr.write(text) }
+  const out = (text: string) => {
+    process.stdout.write(text)
+  }
+  const err = (text: string) => {
+    process.stderr.write(text)
+  }
   const retry = testMs('SYSTEM_CONNECT_RETRY_MS') ?? CONNECT_RETRY
   const timeout = testMs('SYSTEM_CALL_TIMEOUT_MS')
-  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> => connectHello(operator ? operatorSocketPath(home) : socketPath(home), { version: VERSION, caller: who, retry, ...(timeout === undefined ? {} : { timeout }), ...options })
+  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> =>
+    connectHello(operator ? operatorSocketPath(home) : socketPath(home), {
+      version: VERSION,
+      caller: who,
+      retry,
+      ...(timeout === undefined ? {} : { timeout }),
+      ...options,
+    })
   if (args[0] === 'bootstrap') {
     try {
       // Loaded only here: the check reaches the verifiers, and through them modules of DSH that every other command does not need.
@@ -43,8 +54,24 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     return runMcp(args.slice(1), home, (who, onCode) => openCurrent(home, who, { onCode }))
   }
   let selected: Run | undefined
-  const io = { out, err, write: (data: Uint8Array) => { process.stdout.write(data) }, readSecret, confirmHuman }
-  buildProgram(hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS') }), io, (run) => { selected = run }, home, extensions).parse(args, { from: 'user' })
+  const io = {
+    out,
+    err,
+    write: (data: Uint8Array) => {
+      process.stdout.write(data)
+    },
+    readSecret,
+    confirmHuman,
+  }
+  buildProgram(
+    hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS') }),
+    io,
+    (run) => {
+      selected = run
+    },
+    home,
+    extensions,
+  ).parse(args, { from: 'user' })
   if (selected === undefined) return 0
   try {
     return await selected()

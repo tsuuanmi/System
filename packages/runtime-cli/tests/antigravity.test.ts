@@ -25,7 +25,14 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const adapter = adapterFor('antigravity')!
 const SETTINGS = { permissions: { allow: ['command(*)'], deny: ['command(git push)', 'command(gh)'] } }
 const ws = { root: '/ws', home: '/ws/home', inputs: '/ws/in', outputs: '/ws/out', work: '/ws/work' } as never
-const account = (extra: Partial<Account> = {}): Account => ({ ref: 'antigravity/a1', runtime: 'antigravity', capabilities: ['repo.write'], command: fake, version: async () => 'fake', ...extra })
+const account = (extra: Partial<Account> = {}): Account => ({
+  ref: 'antigravity/a1',
+  runtime: 'antigravity',
+  capabilities: ['repo.write'],
+  command: fake,
+  version: async () => 'fake',
+  ...extra,
+})
 
 const EXPECTED_SCHEMA = {
   type: 'object',
@@ -77,7 +84,8 @@ test('parse: structured text streamed in several deltas of the last agent_respon
   const step = (state: string, text: string) => JSON.stringify({ step_update: { step_index: 3, state, step_type: 'agent_response', text_delta: text } })
   const stream = [
     JSON.stringify({ step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'prose first' } }),
-    step('ACTIVE', '{"reason":"no ac'), step('DONE', 'cess","status":"blocked"}'),
+    step('ACTIVE', '{"reason":"no ac'),
+    step('DONE', 'cess","status":"blocked"}'),
     JSON.stringify({ step_update: { step_index: 4, state: 'DONE', step_type: 'finish' } }),
     JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'a prose summary' } }),
   ].join('\n')
@@ -105,7 +113,10 @@ test('parse: a run that ended with denied actions and no response fails naming t
 })
 
 test('parse: denied actions with a structured done response are only noted, the run stays ok', () => {
-  const line = JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: JSON.stringify({ status: 'done', reason: 'done' }), denied_actions: [{ action: 'read_file' }] } })
+  const line = JSON.stringify({
+    event: 'result',
+    result: { status: 'SUCCESS', response: JSON.stringify({ status: 'done', reason: 'done' }), denied_actions: [{ action: 'read_file' }] },
+  })
   const parsed = adapter.parse(line)
   assert.equal(parsed.ok, true)
   assert.equal(parsed.message, 'done')
@@ -120,14 +131,21 @@ test('parse: an ERROR result fails with its text and fields: a quota status or e
   assert.deepEqual(adapter.parse(result('anything', 'UNAUTHENTICATED')).failure, { kind: 'signed-out', cause: 'UNAUTHENTICATED' })
   // Only where the status says nothing is the message read, at the vendor-text boundary.
   const reset = new Date(Date.now() + 3 * 3_600_000).toISOString()
-  for (const error of [`RESOURCE_EXHAUSTED: quota will reset after ${reset}`, 'HTTP 429 Too Many Requests', 'You have exhausted your capacity on this model.']) {
+  for (const error of [
+    `RESOURCE_EXHAUSTED: quota will reset after ${reset}`,
+    'HTTP 429 Too Many Requests',
+    'You have exhausted your capacity on this model.',
+  ]) {
     const parsed = adapter.parse(result(error))
     assert.equal(parsed.ok, false)
     assert.equal(parsed.failure?.kind, 'quota', parsed.message)
   }
   assert.equal(adapter.parse(result(`RESOURCE_EXHAUSTED: resets ${reset}`)).failure?.resetsAt, undefined, 'a reset in the text is not read')
   assert.equal(adapter.parse(result('Eligibility check failed')).failure, undefined)
-  assert.equal(adapter.parse(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', denied_actions: [{ action: 'read_file' }], response: '' } })).failure?.kind, 'adapter')
+  assert.equal(
+    adapter.parse(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', denied_actions: [{ action: 'read_file' }], response: '' } })).failure?.kind,
+    'adapter',
+  )
   assert.equal(adapter.parse('not json').ok, false)
 })
 
@@ -136,7 +154,22 @@ test('the argv is accept-edits in the sandbox, adds the inputs and outputs direc
   const schemaIndex = argv.indexOf('--json-schema')
   assert.ok(schemaIndex >= 0, 'passes --json-schema')
   assert.deepEqual(JSON.parse(argv[schemaIndex + 1]!), EXPECTED_SCHEMA)
-  assert.deepEqual(argv.slice(0, schemaIndex), ['agy', '-p', 'do it', '--output-format', 'stream-json', '--model', 'gemini-3.8-flash-low', '--mode', 'accept-edits', '--sandbox', '--add-dir', '/ws/in', '--add-dir', '/ws/out'])
+  assert.deepEqual(argv.slice(0, schemaIndex), [
+    'agy',
+    '-p',
+    'do it',
+    '--output-format',
+    'stream-json',
+    '--model',
+    'gemini-3.8-flash-low',
+    '--mode',
+    'accept-edits',
+    '--sandbox',
+    '--add-dir',
+    '/ws/in',
+    '--add-dir',
+    '/ws/out',
+  ])
   assert.equal(argv.includes('--dangerously-skip-permissions'), false)
   assert.equal(argv.includes('auto'), false)
   assert.equal(env.HOME, '/ws/home')
@@ -147,9 +180,15 @@ test('under the bubblewrap layer agy own --sandbox is left out (it hides the too
   const off = adapter.invocation({ command: 'agy', ws, prompt: 'do it', model: 'gemini-3.8-flash-low', codeWrite: true, env: {} })
   const on = adapter.invocation({ command: 'agy', ws, prompt: 'do it', model: 'gemini-3.8-flash-low', codeWrite: true, env: {}, sandbox: true })
   assert.equal(on.argv.includes('--sandbox'), false)
-  assert.deepEqual(on.argv, off.argv.filter((a) => a !== '--sandbox'))
+  assert.deepEqual(
+    on.argv,
+    off.argv.filter((a) => a !== '--sandbox'),
+  )
   for (const flag of ['--mode', '--json-schema']) assert.ok(on.argv.includes(flag))
-  assert.deepEqual(on.argv.filter((a, i) => on.argv[i - 1] === '--add-dir'), ['/ws/in', '/ws/out'])
+  assert.deepEqual(
+    on.argv.filter((a, i) => on.argv[i - 1] === '--add-dir'),
+    ['/ws/in', '/ws/out'],
+  )
   assert.equal(on.argv[on.argv.indexOf('--mode') + 1], 'accept-edits')
   assert.equal(on.argv.includes('--dangerously-skip-permissions'), false)
   assert.deepEqual(on.env, off.env)
@@ -182,7 +221,11 @@ test('the recorded scope is the mode and sandbox of the argv and the sha256 of t
   assert.ok('stage' in pre)
   await pre.stage(attemptDir)
   const bytes = readFileSync(join(attemptDir, 'home', '.gemini', 'antigravity-cli', 'settings.json'))
-  assert.deepEqual(scope, { permissionMode: argv[argv.indexOf('--mode') + 1], sandbox: argv.includes('--sandbox'), settingsSha256: createHash('sha256').update(bytes).digest('hex') })
+  assert.deepEqual(scope, {
+    permissionMode: argv[argv.indexOf('--mode') + 1],
+    sandbox: argv.includes('--sandbox'),
+    settingsSha256: createHash('sha256').update(bytes).digest('hex'),
+  })
 })
 
 test('preflight needs an agyHome; staging writes the settings file and links it and the token into a real .gemini/antigravity-cli of the attempt home, idempotently', async () => {
@@ -200,7 +243,11 @@ test('preflight needs an agyHome; staging writes the settings file and links it 
     assert.ok(lstatSync(join(linked, 'antigravity-cli', 'settings.json')).isFile(), 'the attempt rules name its root, so they are its own file')
     assert.ok(lstatSync(join(linked, 'antigravity-cli', 'antigravity-oauth-token')).isSymbolicLink())
     assert.equal(readFileSync(file, 'utf8'), fixture('settings.json'))
-    assert.deepEqual(JSON.parse(readFileSync(join(linked, 'antigravity-cli', 'settings.json'), 'utf8')).permissions.allow, [...SETTINGS.permissions.allow, `read_file(${attemptDir})`, `write_file(${attemptDir})`])
+    assert.deepEqual(JSON.parse(readFileSync(join(linked, 'antigravity-cli', 'settings.json'), 'utf8')).permissions.allow, [
+      ...SETTINGS.permissions.allow,
+      `read_file(${attemptDir})`,
+      `write_file(${attemptDir})`,
+    ])
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), SETTINGS)
   }
   assert.deepEqual(JSON.parse(fixture('settings.json')), SETTINGS)
@@ -209,7 +256,10 @@ test('preflight needs an agyHome; staging writes the settings file and links it 
 test('the usage reading: Gemini and Claude-and-GPT groups from one answer; a reset of 1970 is unknown, not past', async () => {
   const run = async (answerFile: string, quotaGroup: 'gemini' | '3p') => {
     const bin = join(root, `agy-usage-${Math.random().toString(16).slice(2)}`)
-    writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$*" > "$0.argv"\nprintf 'HOME=%s DBUS=%s\\n' "$HOME" "\${DBUS_SESSION_BUS_ADDRESS-unset}" > "$0.env"\ncat ${JSON.stringify(join(dir, 'fixtures', 'antigravity', answerFile))} | tr -d '\\n'; echo\n`)
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nprintf '%s\\n' "$*" > "$0.argv"\nprintf 'HOME=%s DBUS=%s\\n' "$HOME" "\${DBUS_SESSION_BUS_ADDRESS-unset}" > "$0.env"\ncat ${JSON.stringify(join(dir, 'fixtures', 'antigravity', answerFile))} | tr -d '\\n'; echo\n`,
+    )
     chmodSync(bin, 0o700)
     const home = join(root, 'usage-home')
     mkdirSync(home, { recursive: true })
@@ -219,7 +269,10 @@ test('the usage reading: Gemini and Claude-and-GPT groups from one answer; a res
   const a1 = await run('usage-a1.json', 'gemini')
   assert.equal(a1.argv, '-p /usage --output-format json --print-timeout 30s')
   assert.equal(a1.env, `HOME=${a1.home} DBUS=unset`)
-  assert.deepEqual(a1.report, { observedAt: '2026-11-26T10:00:00.000Z', windows: { five_hour: { percentUsed: 0, resetsAt: '2026-11-26T14:53:18.000Z' }, seven_day: { percentUsed: 0, resetsAt: '2026-12-03T09:53:18.000Z' } } })
+  assert.deepEqual(a1.report, {
+    observedAt: '2026-11-26T10:00:00.000Z',
+    windows: { five_hour: { percentUsed: 0, resetsAt: '2026-11-26T14:53:18.000Z' }, seven_day: { percentUsed: 0, resetsAt: '2026-12-03T09:53:18.000Z' } },
+  })
   assert.deepEqual((await run('usage-a1.json', '3p')).report, a1.report)
   const a2 = await run('usage-a2-3p-1970.json', '3p')
   assert.deepEqual(a2.report, { observedAt: '2026-11-26T10:00:00.000Z', windows: { five_hour: { percentUsed: 0 }, seven_day: { percentUsed: 0 } } })
@@ -238,14 +291,18 @@ test('the usage reading shows used share, refuses a malformed answer and a missi
   }
   const home = join(root, 'usage-home')
   mkdirSync(home, { recursive: true })
-  const read = (body: unknown, group: 'gemini' | '3p' = 'gemini') => readAntigravityQuota({ subprocess, command: cli(body), home, group, now: () => Date.parse('2026-11-26T10:00:00Z') })
+  const read = (body: unknown, group: 'gemini' | '3p' = 'gemini') =>
+    readAntigravityQuota({ subprocess, command: cli(body), home, group, now: () => Date.parse('2026-11-26T10:00:00Z') })
   answer.command.data.groups[0]!.buckets[0]!.remaining_fraction = 0.25
   const used = await read(answer)
   assert.ok('windows' in used, JSON.stringify(used))
   assert.equal(used.windows.seven_day?.percentUsed, 75)
   answer.command.data.groups[0]!.buckets[0]!.remaining_fraction = 1.5
-  assert.match(String((await read(answer) as { unreadable: string }).unreadable), /does not match the checked schema/)
-  assert.match(String((await read({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } }) as { unreadable: string }).unreadable), /Gemini Models/)
+  assert.match(String(((await read(answer)) as { unreadable: string }).unreadable), /does not match the checked schema/)
+  assert.match(
+    String(((await read({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } })) as { unreadable: string }).unreadable),
+    /Gemini Models/,
+  )
   const failed = await read({ status: 'ERROR', error: 'Eligibility check failed: not eligible' })
   assert.match(String((failed as { unreadable: string }).unreadable), /Eligibility check failed/)
 })
@@ -255,8 +312,25 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
   const tree = (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer })).id
-  const makeTask = async (marker: string) => (await artifacts.put({ ...TASK_KIND, content: { instructions: `FAKE:edit FAKE:env FAKE:brain FAKE:home=${marker} FAKE:delay=300`, base: tree }, inputs: [tree], classification: 'local-private', producer })).id
-  const request = (task: string): WorkerRequest => ({ workId: 'work:test', attemptId: `attempt:${Math.random().toString(16).slice(2)}`, stepId: 'implement', capabilities: ['repo.write'], inputs: { task }, outputs: ['change'], signal: new AbortController().signal })
+  const makeTask = async (marker: string) =>
+    (
+      await artifacts.put({
+        ...TASK_KIND,
+        content: { instructions: `FAKE:edit FAKE:env FAKE:brain FAKE:home=${marker} FAKE:delay=300`, base: tree },
+        inputs: [tree],
+        classification: 'local-private',
+        producer,
+      })
+    ).id
+  const request = (task: string): WorkerRequest => ({
+    workId: 'work:test',
+    attemptId: `attempt:${Math.random().toString(16).slice(2)}`,
+    stepId: 'implement',
+    capabilities: ['repo.write'],
+    inputs: { task },
+    outputs: ['change'],
+    signal: new AbortController().signal,
+  })
   const home = join(root, 'shared-agy-home')
   mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true, mode: 0o700 })
   writeFileSync(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'tok\n')
@@ -264,7 +338,14 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
   process.env.DBUS_SESSION_BUS_ADDRESS = 'unix:path=/run/user/1000/bus'
   try {
     const names = ['a1', 'a2'] as const
-    const workers = names.map((n) => agentWorker(account({ ref: `antigravity/${n}`, agyHome: home, models: { standard: 'gemini-3.8-flash-low' } }), artifacts, processSpawner, join(root, `attempts-${n}`)))
+    const workers = names.map((n) =>
+      agentWorker(
+        account({ ref: `antigravity/${n}`, agyHome: home, models: { standard: 'gemini-3.8-flash-low' } }),
+        artifacts,
+        processSpawner,
+        join(root, `attempts-${n}`),
+      ),
+    )
     const tasks = await Promise.all(names.map((n) => makeTask(`from-${n}.txt`)))
     const results = await Promise.all(workers.map((w, i) => w.run(request(tasks[i]!))))
     const seenHomes: string[] = []
@@ -273,7 +354,14 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
       assert.deepEqual(result.finalResult, { status: 'done', reason: 'done' })
       assert.deepEqual(result.usage, { inputTokens: 140, cacheReadTokens: 40, outputTokens: 7, source: result.usage!.source })
       const commit = (artifacts.get(result.outputs.change!) as { envelope: { content: { commit: string } } }).envelope.content.commit
-      const seen = JSON.parse(gitRaw(repository, 'show', `${commit}:ENV.json`)) as { home: string; dbus?: string; keys: string[]; model: string; homeFilesBefore: string[]; brain: { before: string[]; realHome: string; real: string; content: string; token: string } }
+      const seen = JSON.parse(gitRaw(repository, 'show', `${commit}:ENV.json`)) as {
+        home: string
+        dbus?: string
+        keys: string[]
+        model: string
+        homeFilesBefore: string[]
+        brain: { before: string[]; realHome: string; real: string; content: string; token: string }
+      }
       assert.notEqual(seen.home, home)
       assert.deepEqual(seen.homeFilesBefore, ['.gemini'])
       assert.equal(seen.dbus, undefined)
@@ -306,8 +394,18 @@ test('the argv of a real attempt: env has throwaway HOME with only .gemini linke
 test('antigravity blocked result fails the attempt with the Worker own reason (never no-change or missing output) and keeps finalResult', async () => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
   const producer = { type: 'operator' as const, ref: 'tester' }
-  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'FAKE:blocked=missing context artifact ID' }, classification: 'local-private', producer })).id
-  const request: WorkerRequest = { workId: 'work:test', attemptId: 'attempt:agy-blocked', stepId: 'implement', capabilities: [], inputs: { task }, outputs: ['report'], signal: new AbortController().signal }
+  const task = (
+    await artifacts.put({ ...TASK_KIND, content: { instructions: 'FAKE:blocked=missing context artifact ID' }, classification: 'local-private', producer })
+  ).id
+  const request: WorkerRequest = {
+    workId: 'work:test',
+    attemptId: 'attempt:agy-blocked',
+    stepId: 'implement',
+    capabilities: [],
+    inputs: { task },
+    outputs: ['report'],
+    signal: new AbortController().signal,
+  }
   const home = join(root, 'blocked-agy-home')
   const result = await agentWorker(account({ agyHome: home }), artifacts, processSpawner, join(root, 'attempts-blocked')).run(request)
   assert.equal(result.status, 'failed')
@@ -319,11 +417,21 @@ test('antigravity blocked result fails the attempt with the Worker own reason (n
 test('two Accounts of one agyHome never run attempts at once; two of different homes do (agyconc-1)', async () => {
   const { exclusiveHome } = await import('../src/exclusive-home.ts')
   const active = { now: 0, max: 0 }
-  const job = () => exclusiveHome('/h/one', async () => { active.max = Math.max(active.max, ++active.now); await new Promise((r) => setTimeout(r, 30)); active.now-- })
+  const job = () =>
+    exclusiveHome('/h/one', async () => {
+      active.max = Math.max(active.max, ++active.now)
+      await new Promise((r) => setTimeout(r, 30))
+      active.now--
+    })
   await Promise.all([job(), job(), job()])
   assert.equal(active.max, 1)
   const other = { now: 0, max: 0 }
-  const homes = (h: string) => exclusiveHome(h, async () => { other.max = Math.max(other.max, ++other.now); await new Promise((r) => setTimeout(r, 30)); other.now-- })
+  const homes = (h: string) =>
+    exclusiveHome(h, async () => {
+      other.max = Math.max(other.max, ++other.now)
+      await new Promise((r) => setTimeout(r, 30))
+      other.now--
+    })
   await Promise.all([homes('/h/a'), homes('/h/b')])
   assert.equal(other.max, 2)
   assert.equal(adapter.slotKey!(account({ agyHome: '/h/one' })), '/h/one')
@@ -335,12 +443,19 @@ test('a quota read waits while an attempt of the same agyHome runs, not for anot
   const { exclusiveHome } = await import('../src/exclusive-home.ts')
   const home = join(root, 'quota-home')
   const other = join(root, 'quota-other')
-  mkdirSync(home); mkdirSync(other)
+  mkdirSync(home)
+  mkdirSync(other)
   const marker = join(root, 'quota-ran')
   const cli = join(root, 'quota-cli.sh')
   writeFileSync(cli, `#!/bin/sh\necho "$HOME" >> ${marker}\n`, { mode: 0o755 })
   let release!: () => void
-  const attempt = exclusiveHome(home, () => new Promise<void>((r) => { release = r }))
+  const attempt = exclusiveHome(
+    home,
+    () =>
+      new Promise<void>((r) => {
+        release = r
+      }),
+  )
   const waiting = readAntigravityQuota({ subprocess, command: cli, home, group: 'gemini' })
   await readAntigravityQuota({ subprocess, command: cli, home: other, group: 'gemini' })
   assert.equal(readFileSync(marker, 'utf8').trim(), other, 'the other home read at once')

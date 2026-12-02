@@ -1,7 +1,16 @@
 /** Verification through its interface: pin, `accepts`, a missing subject, a throw, binding, storage, and the one flaky rule. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askVerifier, bindVerdict, firstRunOf, rerunVerdict, settleVerdict, verifierRerunReason, type AskInput, type VerificationStore } from '../src/verification.ts'
+import {
+  askVerifier,
+  bindVerdict,
+  firstRunOf,
+  rerunVerdict,
+  settleVerdict,
+  verifierRerunReason,
+  type AskInput,
+  type VerificationStore,
+} from '../src/verification.ts'
 import type { VerifierPort, VerifyRequest, VerifyResult } from '../src/registry.ts'
 import type { WorkEvent } from '../src/record.ts'
 
@@ -9,7 +18,13 @@ import type { WorkEvent } from '../src/record.ts'
 async function verifyUnderPin(store: VerificationStore, input: AskInput & { capability: string; criteria: string }) {
   const asked = await askVerifier(store, input)
   if ('refusal' in asked) return asked
-  return settleVerdict(store, { verifier: input.verifier, capability: input.capability, subject: input.request.subject, criteria: input.criteria, result: asked.result })
+  return settleVerdict(store, {
+    verifier: input.verifier,
+    capability: input.capability,
+    subject: input.request.subject,
+    criteria: input.criteria,
+    result: asked.result,
+  })
 }
 
 const S = 'sha256:' + 's'.repeat(64)
@@ -22,16 +37,31 @@ function world(opts: { kinds?: Record<string, string>; answer?: (r: VerifyReques
   const store: VerificationStore = {
     kindOf: (id) => (opts.kinds ?? { [S]: 'file' })[id],
     exists: (id) => id === E,
-    putVerdict: async (v) => { stored.push(v); return `sha256:${'v'.repeat(63)}${stored.length}` },
+    putVerdict: async (v) => {
+      stored.push(v)
+      return `sha256:${'v'.repeat(63)}${stored.length}`
+    },
   }
   const verifier: VerifierPort = {
-    ref: 'unit', version: opts.version ?? '1', capabilities: ['unit'], accepts: ['file'], criteria: async () => C,
+    ref: 'unit',
+    version: opts.version ?? '1',
+    capabilities: ['unit'],
+    accepts: ['file'],
+    criteria: async () => C,
     async verify(request) {
       asked.push(request)
       return opts.answer ? opts.answer(request) : { verdict: 'pass', reason: 'ok', subject: request.subject, criteria: request.criteria, evidence: [E] }
     },
   }
-  const input = (over: Partial<Parameters<typeof verifyUnderPin>[1]> = {}) => ({ verifier, pin: { ref: 'unit', version: '1' }, onPinMismatch: 'error' as const, capability: 'unit', criteria: C, request: { workId: 'w', attemptId: 'a', stepId: 's', capability: 'unit', subject: S, criteria: C }, ...over })
+  const input = (over: Partial<Parameters<typeof verifyUnderPin>[1]> = {}) => ({
+    verifier,
+    pin: { ref: 'unit', version: '1' },
+    onPinMismatch: 'error' as const,
+    capability: 'unit',
+    criteria: C,
+    request: { workId: 'w', attemptId: 'a', stepId: 's', capability: 'unit', subject: S, criteria: C },
+    ...over,
+  })
   return { store, verifier, stored, asked, input }
 }
 
@@ -55,7 +85,11 @@ test('a verifier that does not accept the subject kind, or a missing subject, is
 })
 
 test('a throw is an error refusal, and nothing is stored', async () => {
-  const w = world({ answer: () => { throw new Error('boom') } })
+  const w = world({
+    answer: () => {
+      throw new Error('boom')
+    },
+  })
   assert.deepEqual(await verifyUnderPin(w.store, w.input()), { refusal: { kind: 'threw', verdict: 'error', reason: 'the verifier threw: boom' } })
   assert.equal(w.stored.length, 0)
 })
@@ -65,7 +99,9 @@ test('a verdict is bound to the exact subject, criteria and stored evidence, the
   const out = await verifyUnderPin(w.store, w.input())
   assert.ok('verdictId' in out)
   assert.deepEqual(out.bound, { verdict: 'pass', reason: 'ok', evidence: [E] })
-  assert.deepEqual(w.stored, [{ subject: S, criteria: C, capability: 'unit', verifier: { ref: 'unit', version: '1' }, verdict: 'pass', reason: 'ok', evidence: [E] }])
+  assert.deepEqual(w.stored, [
+    { subject: S, criteria: C, capability: 'unit', verifier: { ref: 'unit', version: '1' }, verdict: 'pass', reason: 'ok', evidence: [E] },
+  ])
   const other = world({ answer: (r) => ({ verdict: 'pass', reason: 'ok', subject: 'sha256:' + 'x'.repeat(64), criteria: r.criteria, evidence: [] }) })
   const refused = await verifyUnderPin(other.store, other.input())
   assert.ok('bound' in refused)
@@ -95,7 +131,6 @@ test('flaky: one definition for the controller re-run, the verifier re-run and t
   assert.equal(fail.verdict, 'inconclusive')
   assert.deepEqual(fail.evidence, [...first.evidence, E])
   assert.deepEqual(rerunVerdict({ verdict: 'fail', reason: 'x', evidence: [] }), { verdict: 'fail', reason: 'x', evidence: [] })
-
 
   const events = [
     { type: 'verified', seq: 1, stepId: 's', verdict: 'fail', verdictId: first.verdictId, evidence: first.evidence },
@@ -131,7 +166,14 @@ test('ckt-11: a check before `install` and `build` (needs neither) is left out o
   assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), ['docs', 'unit-web-driver'])
   // a check after them still overlaps; without `install` or `build` in the list nothing is left out
   assert.equal(disjointChecks([...checks, { name: 'lint' }], ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
-  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'install' && c.name !== 'build'), ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
+  assert.equal(
+    disjointChecks(
+      checks.filter((c) => c.name !== 'install' && c.name !== 'build'),
+      ['packages/web-driver/a.ts'],
+      ['packages/verifiers/b.ts'],
+    ),
+    undefined,
+  )
 })
 
 test('ckt-11: the first setup check is the one the check declares (`setup: true`), whatever its name; a file that declares none keeps `install` and `build`', async () => {
@@ -145,5 +187,12 @@ test('ckt-11: the first setup check is the one the check declares (`setup: true`
   ]
   assert.deepEqual(disjointChecks(checks, ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), ['docs', 'unit-web-driver'])
   // `install` declared not a setup check is not one: without `deps` nothing is left out
-  assert.equal(disjointChecks(checks.filter((c) => c.name !== 'deps'), ['packages/web-driver/a.ts'], ['packages/verifiers/b.ts']), undefined)
+  assert.equal(
+    disjointChecks(
+      checks.filter((c) => c.name !== 'deps'),
+      ['packages/web-driver/a.ts'],
+      ['packages/verifiers/b.ts'],
+    ),
+    undefined,
+  )
 })

@@ -10,13 +10,35 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { ProviderError } from '@system/web-driver'
-import { CHROME_ARGS, failureOf, IGNORED_DEFAULT_ARGS, chromeTmpdir, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, webDefaults, webPrompt } from '../src/chatgpt.ts'
+import {
+  CHROME_ARGS,
+  failureOf,
+  IGNORED_DEFAULT_ARGS,
+  chromeTmpdir,
+  launchTimeoutMs,
+  parseBlocks,
+  prepareProfile,
+  stripLanguageLabel,
+  stripLeaked,
+  unblocked,
+  profileLockPid,
+  webDefaults,
+  webPrompt,
+} from '../src/chatgpt.ts'
 import { parseCookies } from '../src/chatgpt-login.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-chatgpt-logic-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
-const request = (inputs: Record<string, string>, outputs: string[]): WorkerRequest => ({ workId: 'work:test', attemptId: 'attempt:0', stepId: 'research', capabilities: ['research'], inputs, outputs, signal: new AbortController().signal })
+const request = (inputs: Record<string, string>, outputs: string[]): WorkerRequest => ({
+  workId: 'work:test',
+  attemptId: 'attempt:0',
+  stepId: 'research',
+  capabilities: ['research'],
+  inputs,
+  outputs,
+  signal: new AbortController().signal,
+})
 
 const NOTE = `Notes of the review:\n${Array.from({ length: 200 }, (_, i) => `note ${i}: the quick brown fox jumps over the lazy dog`).join('\n')}`
 
@@ -102,7 +124,12 @@ test('parseCookies reads a browser-extension JSON export and a Netscape file, fo
     ],
     skipped: 1,
   })
-  const netscape = ['# Netscape HTTP Cookie File', '.chatgpt.com\tTRUE\t/\tTRUE\t1900000000\ts\tv1', '#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t0\th\tv2', '.example.org\tTRUE\t/\tFALSE\t0\tx\tv3'].join('\n')
+  const netscape = [
+    '# Netscape HTTP Cookie File',
+    '.chatgpt.com\tTRUE\t/\tTRUE\t1900000000\ts\tv1',
+    '#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t0\th\tv2',
+    '.example.org\tTRUE\t/\tFALSE\t0\tx\tv3',
+  ].join('\n')
   assert.deepEqual(parseCookies(netscape), {
     cookies: [
       { name: 's', value: 'v1', domain: '.chatgpt.com', path: '/', secure: true, httpOnly: false, expires: 1900000000 },
@@ -139,7 +166,16 @@ test('webPrompt splits a prompt into its header and its fenced body, and keeps a
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'context-1')
   writeFileSync(file, NOTE)
-  const ws = { root: dir, home: dir, inputs: dir, outputs: dir, work: dir, instructions: 'Review it.', listed: [], context: [{ name: 'context-1', where: file, artifact: `sha256:${'a'.repeat(64)}`, kind: 'file@1' }] }
+  const ws = {
+    root: dir,
+    home: dir,
+    inputs: dir,
+    outputs: dir,
+    work: dir,
+    instructions: 'Review it.',
+    listed: [],
+    context: [{ name: 'context-1', where: file, artifact: `sha256:${'a'.repeat(64)}`, kind: 'file@1' }],
+  }
   const req = request({}, ['report'])
   const split = webPrompt(ws, req, 4000)
   assert.ok(split.body)
@@ -164,7 +200,16 @@ test('webPrompt names the Artifact ID and kind of each context Artifact', () => 
   const file = join(dir, 'context-1')
   writeFileSync(file, NOTE)
   const artifact = `sha256:${'b'.repeat(64)}`
-  const ws = { root: dir, home: dir, inputs: dir, outputs: dir, work: dir, instructions: 'Cite it.', listed: [], context: [{ name: 'context-1', where: file, artifact, kind: 'file@1' }] }
+  const ws = {
+    root: dir,
+    home: dir,
+    inputs: dir,
+    outputs: dir,
+    work: dir,
+    instructions: 'Cite it.',
+    listed: [],
+    context: [{ name: 'context-1', where: file, artifact, kind: 'file@1' }],
+  }
   for (const min of [0, 1_000_000]) {
     const { text } = webPrompt(ws, request({}, ['report']), min)
     assert.ok(text.includes(`context-1 (artifact ${artifact}, file@1):`), `min ${min}`)
@@ -183,20 +228,41 @@ test('Chrome gets a launch clock of its own, 120 s unless configured, whatever t
 
 test('before launch the profile is told to open a new tab and its last exit is marked clean; sessions go, the signed-in state stays', async () => {
   const dir = join(root, 'prepare')
-  const keep = { Cookies: 'cookies', 'Login Data': 'logins', 'Local Storage/leveldb/000003.log': 'ls', 'IndexedDB/https_x/1.ldb': 'idb', 'Session Storage/000003.log': 'ss' }
+  const keep = {
+    Cookies: 'cookies',
+    'Login Data': 'logins',
+    'Local Storage/leveldb/000003.log': 'ls',
+    'IndexedDB/https_x/1.ldb': 'idb',
+    'Session Storage/000003.log': 'ss',
+  }
   for (const [name, data] of Object.entries(keep)) {
     mkdirSync(join(dir, 'Default', name, '..'), { recursive: true })
     writeFileSync(join(dir, 'Default', name), data)
   }
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
   writeFileSync(join(dir, 'Default', 'Sessions', 'Session_13'), 'tabs')
-  writeFileSync(join(dir, 'Default', 'Preferences'), JSON.stringify({ session: { restore_on_startup: 1, startup_urls: ['https://a.test/'] }, profile: { exit_type: 'Crashed', exited_cleanly: false, name: 'kept' }, other: { x: 1 } }))
+  writeFileSync(
+    join(dir, 'Default', 'Preferences'),
+    JSON.stringify({
+      session: { restore_on_startup: 1, startup_urls: ['https://a.test/'] },
+      profile: { exit_type: 'Crashed', exited_cleanly: false, name: 'kept' },
+      other: { x: 1 },
+    }),
+  )
   await prepareProfile(dir)
   const prefs = JSON.parse(readFileSync(join(dir, 'Default', 'Preferences'), 'utf8'))
-  assert.deepEqual(prefs, { session: { restore_on_startup: 5, startup_urls: ['https://a.test/'] }, profile: { exit_type: 'Normal', exited_cleanly: true, name: 'kept' }, other: { x: 1 } })
+  assert.deepEqual(prefs, {
+    session: { restore_on_startup: 5, startup_urls: ['https://a.test/'] },
+    profile: { exit_type: 'Normal', exited_cleanly: true, name: 'kept' },
+    other: { x: 1 },
+  })
   assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
   for (const [name, data] of Object.entries(keep)) assert.equal(readFileSync(join(dir, 'Default', name), 'utf8'), data, name)
-  assert.deepEqual(readdirSync(join(dir, 'Default')).filter((name) => /tmp/i.test(name)), [], 'the atomic write leaves nothing behind')
+  assert.deepEqual(
+    readdirSync(join(dir, 'Default')).filter((name) => /tmp/i.test(name)),
+    [],
+    'the atomic write leaves nothing behind',
+  )
   await prepareProfile(join(root, 'fresh-profile'))
   assert.ok(!existsSync(join(root, 'fresh-profile', 'Default', 'Preferences')), 'a profile with no Preferences yet is left for Chrome to create')
 })

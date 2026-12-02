@@ -27,7 +27,10 @@ const name = z.string().regex(BRANCH_NAME, 'a git branch name (letters, digits, 
 export const repositorySchema = z.strictObject({
   integrationBranch: name.default(DEFAULTS.integrationBranch),
   releaseBranch: name.default(DEFAULTS.releaseBranch),
-  batchPrefix: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*\/$/, 'ends in "/", like m/').default(DEFAULTS.batchPrefix),
+  batchPrefix: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*\/$/, 'ends in "/", like m/')
+    .default(DEFAULTS.batchPrefix),
   remote: name.default(DEFAULTS.remote),
 })
 export type RepositoryConfig = z.infer<typeof repositorySchema>

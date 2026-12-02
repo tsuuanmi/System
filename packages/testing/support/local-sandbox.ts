@@ -7,8 +7,10 @@ import { pathToFileURL } from 'node:url'
 
 const fromRoot = createRequire(new URL('../../../package.json', import.meta.url))
 const fromDsh = createRequire(fromRoot.resolve('@deepseek-ai/dsh/package.json'))
-const { Context } = await import(pathToFileURL(fromDsh.resolve('@deepseek-ai/cordis')).href) as { Context: new () => unknown }
-const { LocalSandboxProvider } = await import(pathToFileURL(fromDsh.resolve('@deepseek-ai/dsh-sandbox-local')).href) as { LocalSandboxProvider: new (ctx: unknown, config: unknown) => LocalSandbox }
+const { Context } = (await import(pathToFileURL(fromDsh.resolve('@deepseek-ai/cordis')).href)) as { Context: new () => unknown }
+const { LocalSandboxProvider } = (await import(pathToFileURL(fromDsh.resolve('@deepseek-ai/dsh-sandbox-local')).href)) as {
+  LocalSandboxProvider: new (ctx: unknown, config: unknown) => LocalSandbox
+}
 
 export interface LocalSandbox {
   internals: Record<string, unknown>

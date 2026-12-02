@@ -52,7 +52,9 @@ test('the milestone Task has the tip of origin/dev as its base and names the Ite
     const text = task.state === 'stored' ? (task.envelope.content as { instructions: string }).instructions : ''
     assert.match(text, /Merge `origin\/m\/demo` into this tree/)
     assert.match(text, /Items merged into m\/demo since it was cut: a-1, a-2/)
-  } finally { s.cleanup() }
+  } finally {
+    s.cleanup()
+  }
 })
 
 test('a branch that is not m/<name> or is not on the origin is refused', async () => {
@@ -61,5 +63,7 @@ test('a branch that is not m/<name> or is not on the origin is refused', async (
     const { work } = service()
     await assert.rejects(work.milestoneTask(s.local, 'main', caller), /m\/<name>/)
     await assert.rejects(work.milestoneTask(s.local, 'm/absent', caller), /m\/absent does not exist on origin/)
-  } finally { s.cleanup() }
+  } finally {
+    s.cleanup()
+  }
 })

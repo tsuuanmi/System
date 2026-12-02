@@ -24,7 +24,10 @@ test('the exact checked commit is pushed to system/<work> and one draft pull req
   const published = record.events.find((e) => e.type === 'effect-observed')!
   assert.equal(published.state, 'applied')
   assert.equal(p.branchOf(workId), commitOf(verified.subject!))
-  assert.deepEqual((await gh.state()).pulls.map((pr) => [pr.head, pr.draft]), [[`system/${workId.replace('work:', '')}`, true]])
+  assert.deepEqual(
+    (await gh.state()).pulls.map((pr) => [pr.head, pr.draft]),
+    [[`system/${workId.replace('work:', '')}`, true]],
+  )
   assert.equal(published.detail!.pullRequest, '1')
   const events = record.events.length
   assert.equal(system(['work', 'run', workId]).status, 0)
@@ -50,8 +53,11 @@ test('a Work with merge: true moves main to exactly the checked commit through t
   assert.equal(mainOf(p.bare), commit, 'main is the checked commit: it already held the tip, so nothing new to check')
   assert.deepEqual([published.detail!.merged, published.detail!.mergeCommit], ['true', commit])
   const { pulls, calls } = await gh.state()
-  assert.deepEqual(pulls.map((pr) => [pr.head, pr.draft]), [[`system/${workId.replace('work:', '')}`, false]])
-  assert.equal(calls.filter((c) => c.startsWith('PUT ')).length, 0, 'GitHub\'s merge endpoint is not used')
+  assert.deepEqual(
+    pulls.map((pr) => [pr.head, pr.draft]),
+    [[`system/${workId.replace('work:', '')}`, false]],
+  )
+  assert.equal(calls.filter((c) => c.startsWith('PUT ')).length, 0, "GitHub's merge endpoint is not used")
   const events = record.events.length
   assert.equal(system(['work', 'run', workId]).status, 0)
   assert.equal(show(workId).events.length, events)
@@ -68,4 +74,3 @@ test('a profile whose base is not in mergeInto refuses a Workflow that merges, a
   assert.match(refused.stdout + refused.stderr, /base main is not in mergeInto \[\]/)
   assert.equal((await gh.state()).pulls.length, 0)
 })
-

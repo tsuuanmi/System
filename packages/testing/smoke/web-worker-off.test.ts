@@ -17,12 +17,20 @@ const { home } = cli
 const system = (args: string[], input?: string) => cli.run(args, { input })
 
 const yaml = createRequire(join(repo, 'packages', 'work', 'package.json'))('yaml') as { parse(text: string, options: { logLevel: 'error' }): unknown }
-const bundle = yaml.parse(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), { logLevel: 'error' }) as { insert: { id: string; disabled?: boolean; config?: { accounts?: object[] } }[] }[]
+const bundle = yaml.parse(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), { logLevel: 'error' }) as {
+  insert: { id: string; disabled?: boolean; config?: { accounts?: object[] } }[]
+}[]
 const row = (id: string) => bundle[0]!.insert.find((r) => r.id === id)!
 
 /** The Software Engineering file without its publish step (packages/testing/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
-writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
+writeFileSync(
+  SE,
+  readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
+    .replace('uses: ship.yaml', 'uses: checks.yaml')
+    .replace('    with: { event: pull_request }\n', '')
+    .replace('ship.checks, ship.publish', 'ship.checks'),
+)
 writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml')))
 
 before(async () => {
@@ -51,20 +59,34 @@ test('system workers lists no web account while the row is off; the CLI accounts
   assert.equal(out.status, 0, out.stderr)
   assert.match(out.stdout, /registered: claude-code\/default, codex\/default\n/)
   assert.doesNotMatch(out.stdout, /web\//)
-  assert.match(out.stdout, /claude-code\/default\s+available.*\(claude-code\)\n/, 'the runtime ends each account line: packages/runtime-web/bin/web-canary reads it')
+  assert.match(
+    out.stdout,
+    /claude-code\/default\s+available.*\(claude-code\)\n/,
+    'the runtime ends each account line: packages/runtime-web/bin/web-canary reads it',
+  )
 })
 
-test('system workers shows each account\'s capabilities and the model of each tier (df-23), and no secret', () => {
+test("system workers shows each account's capabilities and the model of each tier (df-23), and no secret", () => {
   const out = system(['workers'])
   assert.equal(out.status, 0, out.stderr)
-  assert.match(out.stdout, /claude-code\/default[^\n]*\(claude-code\)\n\s+capabilities: repo\.read, repo\.write, web\.search, develop\.implement, research,[^\n]*tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=haiku, standard=sonnet, frontier=opus\n/)
-  assert.match(out.stdout, /codex\/default[^\n]*\(codex\)\n\s+capabilities: repo\.read, repo\.write, brainstorm\.idea-b, tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=gpt-6-luna, standard=gpt-6\.1-sol, frontier=gpt-6-astra\n/)
+  assert.match(
+    out.stdout,
+    /claude-code\/default[^\n]*\(claude-code\)\n\s+capabilities: repo\.read, repo\.write, web\.search, develop\.implement, research,[^\n]*tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=haiku, standard=sonnet, frontier=opus\n/,
+  )
+  assert.match(
+    out.stdout,
+    /codex\/default[^\n]*\(codex\)\n\s+capabilities: repo\.read, repo\.write, brainstorm\.idea-b, tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=gpt-6-luna, standard=gpt-6\.1-sol, frontier=gpt-6-astra\n/,
+  )
   assert.doesNotMatch(out.stdout, /CLAUDE_CODE_OAUTH_TOKEN|auth\.json/)
 })
 
 test('login, the remote viewer and recheck of a web ref are refused: no such Account', () => {
   writeFileSync(join(home, 'cookies.json'), '[]')
-  for (const args of [['workers', 'login', 'web/chatgpt/default', '--cookies', join(home, 'cookies.json')], ['workers', 'login', 'web/chatgpt/default', '--remote'], ['workers', 'recheck', 'web/chatgpt/default']]) {
+  for (const args of [
+    ['workers', 'login', 'web/chatgpt/default', '--cookies', join(home, 'cookies.json')],
+    ['workers', 'login', 'web/chatgpt/default', '--remote'],
+    ['workers', 'recheck', 'web/chatgpt/default'],
+  ]) {
     // A human's commands: a pseudo-terminal, which merges stderr into stdout (ADR-0011).
     const ran = cli.run(args, { terminal: true })
     assert.equal(ran.status, 1)
@@ -92,7 +114,14 @@ test('a Software Engineering Work runs on the fake Runtime', { timeout: 120_000 
 test('a Brainstorm runs on the fake Runtimes', { timeout: 120_000 }, () => {
   const brief = system(['task', 'new', '--text', 'How should System schedule Work? FAKE:outputs FAKE:sign'])
   assert.equal(brief.status, 0, brief.stderr)
-  const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'brainstorm.yaml'), '--input', brief.stdout.trim().split('\n').at(-1)!])
+  const ran = system([
+    'work',
+    'submit',
+    '--workflow',
+    join(repo, 'packages', 'workflows', 'brainstorm.yaml'),
+    '--input',
+    brief.stdout.trim().split('\n').at(-1)!,
+  ])
   assert.equal(ran.status, 0, ran.stderr)
   const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as { state: { status: string } }
   assert.equal(record.state.status, 'succeeded')

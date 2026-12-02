@@ -46,7 +46,10 @@ function reasonFor(path: string, message: string): string | undefined {
     let from = line.indexOf(path)
     while (from >= 0) {
       const rest = line.slice(from + path.length).match(/^[`*\s]*[:—–-]+\s*(.*)$/)
-      const reason = rest?.[1]?.replace(/[`*\s]+$/, '').replace(/\s+/g, ' ').trim()
+      const reason = rest?.[1]
+        ?.replace(/[`*\s]+$/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
       if (reason) return reason.length > MAX_REASON ? `${reason.slice(0, MAX_REASON)}…` : reason
       from = line.indexOf(path, from + 1)
     }

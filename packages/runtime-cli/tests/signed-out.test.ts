@@ -15,7 +15,11 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 const subprocess = nodeSubprocess() as unknown as SubprocessRuntime
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
-const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
+const injecting =
+  (services: Record<string, unknown>) =>
+  (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => {
+    callback({ get: (key) => services[key] })
+  }
 
 async function mount(dir: string, accounts: AccountConfig[], now: () => number) {
   const stand = nodeSubprocess()
@@ -25,7 +29,10 @@ async function mount(dir: string, accounts: AccountConfig[], now: () => number) 
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts: memoryArtifacts(),
     subprocess: stand,
-    credentials: { describe: async (): Promise<{ configured: boolean }> => ({ configured: true }), resolve: async (): Promise<{ value: string }> => ({ value: 'tok' }) },
+    credentials: {
+      describe: async (): Promise<{ configured: boolean }> => ({ configured: true }),
+      resolve: async (): Promise<{ value: string }> => ({ value: 'tok' }),
+    },
     capabilities,
   }
   const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {} }
@@ -46,9 +53,32 @@ for (const runtime of ['claude-code', 'codex'] as const) {
       t.after(() => rmSync(dir, { recursive: true, force: true }))
       const errorFile = join(dir, 'error.txt')
       writeFileSync(errorFile, text)
-      const spec: AccountConfig = runtime === 'codex'
-        ? { ref: 'codex/x1', runtime, capabilities: ['research'], command: fakeQuotaCli(join(dir, 'cli'), { kind: 'codex', version: '0.166.0', errorFile, answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: 1794319200 } }) }).command, codexHome: fakeCodexHome(join(dir, 'home'), 'codex-account') }
-        : { ref: 'claude-code/c1', runtime, capabilities: ['research'], command: fakeQuotaCli(join(dir, 'cli'), { kind: 'claude', version: '2.1.322', errorFile, answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }) }).command, claudeHome: fakeClaudeHome(join(dir, 'home'), { accountUuid: 'claude-account' }) }
+      const spec: AccountConfig =
+        runtime === 'codex'
+          ? {
+              ref: 'codex/x1',
+              runtime,
+              capabilities: ['research'],
+              command: fakeQuotaCli(join(dir, 'cli'), {
+                kind: 'codex',
+                version: '0.166.0',
+                errorFile,
+                answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: 1794319200 } }),
+              }).command,
+              codexHome: fakeCodexHome(join(dir, 'home'), 'codex-account'),
+            }
+          : {
+              ref: 'claude-code/c1',
+              runtime,
+              capabilities: ['research'],
+              command: fakeQuotaCli(join(dir, 'cli'), {
+                kind: 'claude',
+                version: '2.1.322',
+                errorFile,
+                answer: claudeUsage({ five_hour: { utilization: 42, resets_at: '2026-11-10T14:00:00.000Z' } }),
+              }).command,
+              claudeHome: fakeClaudeHome(join(dir, 'home'), { accountUuid: 'claude-account' }),
+            }
       let now = Date.parse('2026-11-10T12:00:00.000Z')
       const row = await mount(dir, [spec], () => now)
       assert.equal((await row.accounts())[0]!.available, true, 'nothing is read at registration')
@@ -59,7 +89,7 @@ for (const runtime of ['claude-code', 'codex'] as const) {
       assert.equal(signedOut!.reason, 'signed out')
       rmSync(errorFile)
       now += 600_001
-      assert.ok('windows' in await row.quota(spec.ref))
+      assert.ok('windows' in (await row.quota(spec.ref)))
       assert.equal((await row.accounts())[0]!.available, true)
     })
   }
@@ -70,7 +100,13 @@ test('an unreadable quota that is not an authentication error leaves the Account
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const errorFile = join(dir, 'error.txt')
   writeFileSync(errorFile, 'scripted failure')
-  const spec: AccountConfig = { ref: 'claude-code/c1', runtime: 'claude-code', capabilities: ['research'], command: fakeQuotaCli(join(dir, 'cli'), { kind: 'claude', version: '2.1.322', errorFile, answer: {} }).command, claudeHome: fakeClaudeHome(join(dir, 'home'), { accountUuid: 'claude-account' }) }
+  const spec: AccountConfig = {
+    ref: 'claude-code/c1',
+    runtime: 'claude-code',
+    capabilities: ['research'],
+    command: fakeQuotaCli(join(dir, 'cli'), { kind: 'claude', version: '2.1.322', errorFile, answer: {} }).command,
+    claudeHome: fakeClaudeHome(join(dir, 'home'), { accountUuid: 'claude-account' }),
+  }
   const row = await mount(dir, [spec], () => Date.parse('2026-11-10T12:00:00.000Z'))
   const report = await row.quota(spec.ref)
   assert.ok('unreadable' in report && !report.signedOut)

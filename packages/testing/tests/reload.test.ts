@@ -20,14 +20,16 @@ test('reloading the verifiers plugin while artifacts stays up succeeds without d
   root.provide('capabilities', capabilities)
   root.provide('subprocess', {} as never)
   await root.plugin(Loader, { baseUrl: import.meta.url })
-  const loader = (root as unknown as {
-    loader: {
-      create(options: object): Promise<string>
-      update(id: string, options: object): Promise<void>
-      await(): Promise<void>
-      resolve(id: string): { fiber: { await(): Promise<unknown> } }
+  const loader = (
+    root as unknown as {
+      loader: {
+        create(options: object): Promise<string>
+        update(id: string, options: object): Promise<void>
+        await(): Promise<void>
+        resolve(id: string): { fiber: { await(): Promise<unknown> } }
+      }
     }
-  }).loader
+  ).loader
   const url = pathToFileURL(new URL('../../verifiers/src/index.ts', import.meta.url).pathname).href
   try {
     await loader.create({ id: 'verifiers', name: url, config: {} })

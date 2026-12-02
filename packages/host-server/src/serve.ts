@@ -48,14 +48,17 @@ export interface ServingHost {
 /** The table of the services this Host has: a service whose row is not mounted leaves out its operations, which answer as unknown methods. */
 function servedOperations(services: Services) {
   const table: Record<string, unknown> = operations(services)
-  return Object.fromEntries(Object.entries(table).filter(([name]) => services.credentials !== undefined || !name.startsWith('credentials.'))) as ReturnType<typeof operations>
+  return Object.fromEntries(Object.entries(table).filter(([name]) => services.credentials !== undefined || !name.startsWith('credentials.'))) as ReturnType<
+    typeof operations
+  >
 }
 
 export async function serveHost(options: ServeHostOptions): Promise<ServingHost> {
   const path = socketPath(options.home)
   const operatorPath = operatorSocketPath(options.home)
   // sockaddr_un holds 108 bytes, with the terminating NUL.
-  for (const each of [path, operatorPath]) if (Buffer.byteLength(each) > 100) throw new WorkError(`${each} is too long for a Unix socket (about 100 bytes at most); use a shorter DSH_HOME`)
+  for (const each of [path, operatorPath])
+    if (Buffer.byteLength(each) > 100) throw new WorkError(`${each} is too long for a Unix socket (about 100 bytes at most); use a shorter DSH_HOME`)
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   // The Host makes the directory itself, so an install that updates from a release without it keeps working; chmod in case it exists with another mode.
   mkdirSync(dirname(operatorPath), { recursive: true, mode: 0o700 })
@@ -70,13 +73,16 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
   /** The code this Host is upgrading to, once it is. */
   let target: string | undefined
   let finish!: (status: number) => void
-  const exited = new Promise<number>((resolve) => { finish = resolve })
-  const stop = () => stopping ??= (async () => {
-    await served.close()
-    await options.host.close()
-    options.log('stopped')
-    finish(0)
-  })()
+  const exited = new Promise<number>((resolve) => {
+    finish = resolve
+  })
+  const stop = () =>
+    (stopping ??= (async () => {
+      await served.close()
+      await options.host.close()
+      options.log('stopped')
+      finish(0)
+    })())
 
   /**
    * The disk's code differs from this Host's: stop dispatching, let the running attempts finish, then leave
@@ -86,7 +92,9 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
   const upgrade = async (now: string): Promise<void> => {
     upgrading = true
     target = now
-    options.log(`upgrading: this Host runs ${version}, the code on disk is ${now}; no new attempt starts, running ones finish, then this Host exits ${UPGRADE_EXIT}`)
+    options.log(
+      `upgrading: this Host runs ${version}, the code on disk is ${now}; no new attempt starts, running ones finish, then this Host exits ${UPGRADE_EXIT}`,
+    )
     await options.host.view.drain()
     if (stopping) return
     stopping = (async () => {
@@ -119,10 +127,14 @@ export async function serveHost(options: ServeHostOptions): Promise<ServingHost>
   const timer = setInterval(() => {
     if (upgrading || stopping) return
     // A build in progress starts the count again: its code counts once it is seen twice after the build.
-    if (building()) { candidate = undefined; return }
+    if (building()) {
+      candidate = undefined
+      return
+    }
     const now = onDisk()
     if (now === version) candidate = undefined
-    else if (now === candidate) void upgrade(now).catch((error: unknown) => options.log(`upgrade failed: ${error instanceof Error ? error.message : String(error)}`))
+    else if (now === candidate)
+      void upgrade(now).catch((error: unknown) => options.log(`upgrade failed: ${error instanceof Error ? error.message : String(error)}`))
     else candidate = now
   }, options.upgradePoll ?? UPGRADE_POLL)
   timer.unref()
@@ -162,5 +174,7 @@ function continueHeld(options: ServeHostOptions): void {
     rmSync(file, { force: true })
   }
   const started = options.host.resume(works)
-  options.log(`continuing ${started.length} Works held for the upgrade${started.length < works.length ? ` (${works.length - started.length} not continued: finished, interrupted or already running)` : ''}`)
+  options.log(
+    `continuing ${started.length} Works held for the upgrade${started.length < works.length ? ` (${works.length - started.length} not continued: finished, interrupted or already running)` : ''}`,
+  )
 }

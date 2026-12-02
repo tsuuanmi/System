@@ -15,7 +15,8 @@ import { git, makeRepo } from '../../testing/support/repo.ts'
 const script = new URL('../../../scripts/secrets-check.sh', import.meta.url).pathname
 // Built from two parts so that this file is not itself a finding of the check it tests.
 const FAKE_KEY = 'AKIA' + 'Z3MSJV4WWPLQ7XRT'
-const gitleaks = process.env.GITLEAKS_BIN || [join(userInfo().homedir, '.local/bin/gitleaks'), '/usr/local/bin/gitleaks', '/usr/bin/gitleaks'].find((p) => existsSync(p))
+const gitleaks =
+  process.env.GITLEAKS_BIN || [join(userInfo().homedir, '.local/bin/gitleaks'), '/usr/local/bin/gitleaks', '/usr/bin/gitleaks'].find((p) => existsSync(p))
 
 /** A repository with a base commit and one change on it. */
 function repo(files: Record<string, string>): { dir: string; base: string } {
@@ -43,7 +44,9 @@ test('a missing binary fails closed with the install message', () => {
       assert.notEqual(r.status, 0)
       assert.match(r.stderr, /install gitleaks: .*install-and-update\.md/)
     }
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a change adding an AWS-style key fails naming the file and rule, without the value', { skip: !gitleaks }, () => {
@@ -55,7 +58,9 @@ test('a change adding an AWS-style key fails naming the file and rule, without t
     assert.match(out, /config\/aws\.env/)
     assert.match(out, /aws-access-token/)
     assert.doesNotMatch(out, new RegExp(FAKE_KEY))
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a change without secrets passes, and a secret already in the base is not the change', { skip: !gitleaks }, () => {
@@ -66,6 +71,10 @@ test('a change without secrets passes, and a secret already in the base is not t
     try {
       const head = git(withKey.dir, 'rev-parse', 'HEAD')
       assert.equal(run(withKey.dir, { SYSTEM_CHECK_BASE: head, GITLEAKS_BIN: gitleaks! }).status, 0)
-    } finally { rmSync(withKey.dir, { recursive: true, force: true }) }
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+    } finally {
+      rmSync(withKey.dir, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

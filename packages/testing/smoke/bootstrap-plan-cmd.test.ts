@@ -9,12 +9,18 @@ import { git } from '../support/repo.ts'
 
 const cli = systemCli('system-bootstrap-plan')
 const dir = mkdtempSync(join(tmpdir(), 'bootstrap-plan-smoke-'))
-after(() => { rmSync(cli.home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) })
+after(() => {
+  rmSync(cli.home, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true })
+})
 
 test('bootstrap plan prints files, checks, draft and commands, and writes nothing', () => {
   git(dir, 'init', '-q', '-b', 'main')
   mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
-  writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'name: CI\non: [push]\njobs:\n  t:\n    runs-on: x\n    steps:\n      - name: Unit\n        run: npm test\n')
+  writeFileSync(
+    join(dir, '.github', 'workflows', 'ci.yml'),
+    'name: CI\non: [push]\njobs:\n  t:\n    runs-on: x\n    steps:\n      - name: Unit\n        run: npm test\n',
+  )
   const before = readdirSync(dir, { recursive: true }).join()
   const ran = cli.run(['bootstrap', 'plan', '--repo', dir])
   assert.equal(ran.status, 0, ran.stdout + ran.stderr)

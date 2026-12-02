@@ -30,7 +30,8 @@ export interface Plan {
 }
 
 /** Whether `check` is selected for `event` by the files the change touches. */
-const picked = ({ event, touched, asItIs }: Pick<PlanInput, 'event' | 'touched' | 'asItIs'>, check: Check): boolean => asItIs ? !check.on || check.on.includes(event) : checkSelected(check, touched, event)
+const picked = ({ event, touched, asItIs }: Pick<PlanInput, 'event' | 'touched' | 'asItIs'>, check: Check): boolean =>
+  asItIs ? !check.on || check.on.includes(event) : checkSelected(check, touched, event)
 
 /**
  * The checks a verify accounts for, before it looks for earlier passes to reuse. The setup checks (install, build) are wanted when a later
@@ -52,7 +53,12 @@ export function planChecks(input: PlanInput): Plan {
   const ranLabels = new Map<string, (ms: number) => string>()
   for (const check of wanted) {
     const verdict = reusedNames.get(check.name)
-    ranLabels.set(check.name, verdict !== undefined ? () => `${check.name} pass (reused ${verdict})` : (ms) => `${check.name} ${(ms / 1000).toFixed(1)} s${!picked(input, check) ? ' (failed earlier)' : ''}`)
+    ranLabels.set(
+      check.name,
+      verdict !== undefined
+        ? () => `${check.name} pass (reused ${verdict})`
+        : (ms) => `${check.name} ${(ms / 1000).toFixed(1)} s${!picked(input, check) ? ' (failed earlier)' : ''}`,
+    )
   }
   return { wanted, chosen, skipped, ranLabels }
 }
@@ -86,7 +92,7 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
   let flaky: { checks: string[]; note: string } | undefined
   const baseFailed = await runBase(failedNames)
   if (baseFailed && !failedNames.every((name) => baseFailed.has(name))) {
-    baseNote = ` (${failedNames.map((name) => baseFailed.has(name) ? `${name}: the base fails it too` : `${name}: the change broke it, the base passes`).join('; ')})`
+    baseNote = ` (${failedNames.map((name) => (baseFailed.has(name) ? `${name}: the base fails it too` : `${name}: the change broke it, the base passes`)).join('; ')})`
   }
   if (baseFailed && failedNames.every((name) => baseFailed.has(name))) {
     // Inconclusive: run the failing checks once more, on the change and then on the base, before the verdict holds the Work (sc-13).
@@ -99,9 +105,20 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
     } else {
       const baseAgain = await runBase(still)
       if (!baseAgain || still.every((name) => baseAgain.has(name))) {
-        return { kind: 'settled', verdict: 'inconclusive', reason: `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`, cause: 'load', check: still[0]! }
+        return {
+          kind: 'settled',
+          verdict: 'inconclusive',
+          reason: `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`,
+          cause: 'load',
+          check: still[0]!,
+        }
       }
-      return { kind: 'settled', verdict: 'fail', reason: `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, check: still[0]! }
+      return {
+        kind: 'settled',
+        verdict: 'fail',
+        reason: `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`,
+        check: still[0]!,
+      }
     }
   }
   return { kind: 'go-on', failed, baseNote, ...(flaky ? { flaky } : {}) }

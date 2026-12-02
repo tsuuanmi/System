@@ -39,7 +39,8 @@ test('status and work.submit succeed at the first call after a Host restart, and
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
-  git('add', '.'); git('commit', '-qm', 'status')
+  git('add', '.')
+  git('commit', '-qm', 'status')
 
   await tool('status', { repository: project, state: 'todo' })
   const { task } = await tool('task.new', { instructions: 'Carry out Item n-1', repository: project, ref: 'dev', item: 'n-1' })

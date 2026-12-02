@@ -15,13 +15,23 @@ import { repo } from '../../testing/support/cli.ts'
 const cache = mkdtempSync(join(tmpdir(), 'upg-cache-'))
 after(() => rmSync(cache, { recursive: true, force: true }))
 
-const rehearse = (...args: string[]) => new Promise<{ status: number | null; output: string }>((done) => {
-  const child = spawn(process.execPath, [join(repo, 'packages', 'install', 'bin', 'upgrade-rehearsal.mjs'), '--release-cache', cache, ...args], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] })
-  let output = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data })
-  const timer = setTimeout(() => child.kill('SIGKILL'), 800_000)
-  child.on('exit', (status) => { clearTimeout(timer); done({ status, output }) })
-})
+const rehearse = (...args: string[]) =>
+  new Promise<{ status: number | null; output: string }>((done) => {
+    const child = spawn(process.execPath, [join(repo, 'packages', 'install', 'bin', 'upgrade-rehearsal.mjs'), '--release-cache', cache, ...args], {
+      cwd: repo,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (data) => {
+        output += data
+      })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 800_000)
+    child.on('exit', (status) => {
+      clearTimeout(timer)
+      done({ status, output })
+    })
+  })
 const good = rehearse()
 const bad = rehearse('--add-check-key', 'keyThatMainDoesNotKnow')
 

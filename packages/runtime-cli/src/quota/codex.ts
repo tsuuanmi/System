@@ -2,17 +2,59 @@
 import { resolve as resolvePath } from 'node:path'
 import { CLOCKS } from '@system/work/contract'
 import { exclusiveHome } from '../exclusive-home.ts'
-import { SECONDS_LIMIT, cliVersionOf, compileSchema, env, exchange, failed, isRecord, isShare, retryAfterOf, report, schemaError, windowOf, withVersion, type QuotaReport, type QuotaWindow, type QuotaWindowName, type ReadOptions } from '../quota.ts'
+import {
+  SECONDS_LIMIT,
+  cliVersionOf,
+  compileSchema,
+  env,
+  exchange,
+  failed,
+  isRecord,
+  isShare,
+  retryAfterOf,
+  report,
+  schemaError,
+  windowOf,
+  withVersion,
+  type QuotaReport,
+  type QuotaWindow,
+  type QuotaWindowName,
+  type ReadOptions,
+} from '../quota.ts'
 
 /** The JSON Schema (Draft 2020-12) of `account/rateLimits/read`. */
 const CODEX_RATE_LIMITS_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',
   required: ['rateLimits'],
-  properties: { rateLimits: { type: 'object', properties: { primary: { $ref: '#/$defs/window' }, secondary: { $ref: '#/$defs/window' } }, anyOf: [{ required: ['primary'], properties: { primary: { $ref: '#/$defs/usedWindow' } } }, { required: ['secondary'], properties: { secondary: { $ref: '#/$defs/usedWindow' } } }] } },
+  properties: {
+    rateLimits: {
+      type: 'object',
+      properties: { primary: { $ref: '#/$defs/window' }, secondary: { $ref: '#/$defs/window' } },
+      anyOf: [
+        { required: ['primary'], properties: { primary: { $ref: '#/$defs/usedWindow' } } },
+        { required: ['secondary'], properties: { secondary: { $ref: '#/$defs/usedWindow' } } },
+      ],
+    },
+  },
   $defs: {
-    window: { type: ['object', 'null'], properties: { usedPercent: { type: 'number', minimum: 0, maximum: 100 }, windowDurationMins: { type: ['integer', 'null'], minimum: 1 }, resetsAt: { type: ['number', 'null'] } } },
-    usedWindow: { type: 'object', required: ['usedPercent', 'windowDurationMins', 'resetsAt'], properties: { usedPercent: { type: 'number', minimum: 0, maximum: 100 }, windowDurationMins: { type: 'integer', enum: [300, 10080] }, resetsAt: { type: 'number' } } },
+    window: {
+      type: ['object', 'null'],
+      properties: {
+        usedPercent: { type: 'number', minimum: 0, maximum: 100 },
+        windowDurationMins: { type: ['integer', 'null'], minimum: 1 },
+        resetsAt: { type: ['number', 'null'] },
+      },
+    },
+    usedWindow: {
+      type: 'object',
+      required: ['usedPercent', 'windowDurationMins', 'resetsAt'],
+      properties: {
+        usedPercent: { type: 'number', minimum: 0, maximum: 100 },
+        windowDurationMins: { type: 'integer', enum: [300, 10080] },
+        resetsAt: { type: 'number' },
+      },
+    },
   },
 } as const
 const codexRateLimitsValid = compileSchema(CODEX_RATE_LIMITS_SCHEMA)
@@ -29,8 +71,10 @@ export function quotaFromRateLimits(result: unknown, observedAt: number): QuotaR
     if (!isRecord(entry)) return { unreadable: `its ${slot} window is not an object` }
     const { usedPercent, windowDurationMins: minutes, resetsAt } = entry
     if (!isShare(usedPercent)) return { unreadable: `its ${slot} usedPercent is not a percentage from 0 to 100` }
-    if (minutes !== null && !(typeof minutes === 'number' && Number.isInteger(minutes) && minutes > 0)) return { unreadable: `its ${slot} windowDurationMins is not a positive whole number or null` }
-    if (resetsAt !== null && !(typeof resetsAt === 'number' && Number.isFinite(resetsAt) && Math.abs(resetsAt) <= SECONDS_LIMIT)) return { unreadable: `its ${slot} resetsAt is not Unix seconds or null` }
+    if (minutes !== null && !(typeof minutes === 'number' && Number.isInteger(minutes) && minutes > 0))
+      return { unreadable: `its ${slot} windowDurationMins is not a positive whole number or null` }
+    if (resetsAt !== null && !(typeof resetsAt === 'number' && Number.isFinite(resetsAt) && Math.abs(resetsAt) <= SECONDS_LIMIT))
+      return { unreadable: `its ${slot} resetsAt is not Unix seconds or null` }
     const name: QuotaWindowName | undefined = minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : undefined
     if (!name) continue
     if (windows[name]) return { unreadable: `two windows are ${minutes} minutes long` }
@@ -53,7 +97,13 @@ export function readCodexQuota(options: CodexQuotaOptions): Promise<QuotaReport>
 
 async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaReport> {
   try {
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.codexHome, options.timeoutMs ?? CLOCKS.quotaReadIdleMs, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(
+      options.subprocess,
+      options.command,
+      options.codexHome,
+      options.timeoutMs ?? CLOCKS.quotaReadIdleMs,
+      options.signal,
+    )
     if (notRun) return { unreadable: notRun }
     const now = options.now ?? Date.now
     const outcome = await exchange({
@@ -70,7 +120,10 @@ async function readCodexQuotaNow(options: CodexQuotaOptions): Promise<QuotaRepor
         if (message.id === undefined || message.method !== undefined) return undefined
         if (message.error !== undefined) {
           const said = isRecord(message.error) && typeof message.error.message === 'string' ? message.error.message : JSON.stringify(message.error)
-          return { fail: `the app server refused ${message.id === 1 ? 'initialize' : 'account/rateLimits/read'}: ${said.slice(0, 200)}`, retryAfterMs: retryAfterOf(message.error) }
+          return {
+            fail: `the app server refused ${message.id === 1 ? 'initialize' : 'account/rateLimits/read'}: ${said.slice(0, 200)}`,
+            retryAfterMs: retryAfterOf(message.error),
+          }
         }
         if (message.id === 1) {
           send({ method: 'initialized' })

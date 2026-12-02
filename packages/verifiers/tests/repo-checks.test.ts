@@ -62,5 +62,8 @@ test('inst-4: merge_group runs the update-path checks, upgrade and install-guide
 })
 
 test('release runs every check', () => {
-  assert.deepEqual(runsOn('release'), checks.map((check) => check.name))
+  assert.deepEqual(
+    runsOn('release'),
+    checks.map((check) => check.name),
+  )
 })

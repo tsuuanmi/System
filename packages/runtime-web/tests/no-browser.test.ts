@@ -35,7 +35,10 @@ before(() => {
 })
 after(() => {
   process.env.PATH = saved.PATH
-  for (const [key, value] of [['SYSTEM_NO_BROWSER', saved.NO_BROWSER], ['DISPLAY', saved.DISPLAY]] as const) {
+  for (const [key, value] of [
+    ['SYSTEM_NO_BROWSER', saved.NO_BROWSER],
+    ['DISPLAY', saved.DISPLAY],
+  ] as const) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
   }

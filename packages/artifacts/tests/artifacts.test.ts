@@ -23,7 +23,12 @@ function store() {
 
 const worker = { type: 'worker', ref: 'claude-code' } as const
 const note = (text: string, extra: Partial<PutContent> = {}): PutContent => ({
-  kind: 'note', schemaVersion: 1, content: { text }, classification: 'public', producer: worker, ...extra,
+  kind: 'note',
+  schemaVersion: 1,
+  content: { text },
+  classification: 'public',
+  producer: worker,
+  ...extra,
 })
 
 async function refusedWith(code: ArtifactError['code'], run: () => Promise<unknown>) {
@@ -64,7 +69,13 @@ test('producer occurrences stay distinct for equal content', async () => {
   const read = artifacts.get(first.id)
   assert.equal(read.state, 'stored')
   if (read.state !== 'stored') return
-  assert.deepEqual(read.occurrences.map((o) => [o.producer.ref, o.workId, o.attemptId]), [['claude-code', 'work:1', 'attempt:1'], ['codex', 'work:2', 'attempt:2']])
+  assert.deepEqual(
+    read.occurrences.map((o) => [o.producer.ref, o.workId, o.attemptId]),
+    [
+      ['claude-code', 'work:1', 'attempt:1'],
+      ['codex', 'work:2', 'attempt:2'],
+    ],
+  )
   assert.notEqual(read.occurrences[0]!.at, read.occurrences[1]!.at)
 })
 
@@ -97,7 +108,17 @@ test('an unknown input or superseded ID is refused, with no orphan blob', async 
   await refusedWith('unknown-input', () => artifacts.put(note('x', { inputs: [ghost] })))
   await refusedWith('unknown-input', () => artifacts.put(note('x', { supersedes: [ghost] })))
   await refusedWith('unknown-input', () => artifacts.put(note('x', { inputs: ['not-an-id'] })))
-  await refusedWith('unknown-input', () => artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: new Uint8Array([1]), mediaType: 'text/plain', inputs: [ghost], classification: 'public', producer: worker }))
+  await refusedWith('unknown-input', () =>
+    artifacts.putBytes({
+      kind: 'file',
+      schemaVersion: 1,
+      data: new Uint8Array([1]),
+      mediaType: 'text/plain',
+      inputs: [ghost],
+      classification: 'public',
+      producer: worker,
+    }),
+  )
   assert.equal(records.rows.size, 0)
   assert.equal(blobs.objects.size, 0)
 })
@@ -135,7 +156,14 @@ test('stored Artifacts are immutable through what readers get back', async () =>
 
 test('bytes are stored before their record; a crash between them is repaired by the next put', async () => {
   const { artifacts, records, blobs } = store()
-  const file = { kind: 'file', schemaVersion: 1, data: new TextEncoder().encode('patch'), mediaType: 'text/x-diff', classification: 'public', producer: worker } as const
+  const file = {
+    kind: 'file',
+    schemaVersion: 1,
+    data: new TextEncoder().encode('patch'),
+    mediaType: 'text/x-diff',
+    classification: 'public',
+    producer: worker,
+  } as const
   records.failNextPut = true
   await assert.rejects(() => artifacts.putBytes(file), /simulated crash/)
   assert.equal(records.rows.size, 0, 'no record without committed bytes')
@@ -148,7 +176,14 @@ test('bytes are stored before their record; a crash between them is repaired by 
 
 test('a record whose bytes are gone reads as unavailable, never as content', async () => {
   const { artifacts, blobs } = store()
-  const stored = await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: new Uint8Array([7]), mediaType: 'application/octet-stream', classification: 'public', producer: worker })
+  const stored = await artifacts.putBytes({
+    kind: 'file',
+    schemaVersion: 1,
+    data: new Uint8Array([7]),
+    mediaType: 'application/octet-stream',
+    classification: 'public',
+    producer: worker,
+  })
   blobs.objects.clear()
   assert.equal(artifacts.get(stored.id).state, 'stored')
   await refusedWith('unavailable', () => artifacts.readBytes(stored.id))

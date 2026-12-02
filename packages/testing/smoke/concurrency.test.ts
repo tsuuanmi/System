@@ -54,7 +54,9 @@ test('parallel commands that write the store all succeed', { timeout: 240_000 },
 
 test('parallel commands that all find the store missing create it together without failing', { timeout: 240_000 }, async () => {
   const store = join(cli.home, 'system', 'state.sqlite')
-  const fresh = () => { for (const suffix of ['', '-wal', '-shm']) rmSync(store + suffix, { force: true }) }
+  const fresh = () => {
+    for (const suffix of ['', '-wal', '-shm']) rmSync(store + suffix, { force: true })
+  }
   assert.deepEqual(await rounds(12, 0, 6, fresh), [])
 })
 
@@ -66,7 +68,13 @@ test('a boot waits for a writer that holds the store longer than a loaded machin
   assert.equal((await runAsync(['doctor'])).status, 0, 'the store exists')
   const db = new DatabaseSync(join(cli.home, 'system', 'state.sqlite'))
   db.exec('BEGIN IMMEDIATE')
-  const release = new Promise<void>((resolve) => setTimeout(() => { db.exec('COMMIT'); db.close(); resolve() }, stalled))
+  const release = new Promise<void>((resolve) =>
+    setTimeout(() => {
+      db.exec('COMMIT')
+      db.close()
+      resolve()
+    }, stalled),
+  )
   const [ran] = await Promise.all([runAsync(['doctor']), release])
   assert.deepEqual([ran.status, ran.stderr.trim()], [0, ''])
 })

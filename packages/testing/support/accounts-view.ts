@@ -5,7 +5,10 @@ import { Capabilities, type WorkerPort } from '../../work/src/registry.ts'
 export function observed(onWorker?: (worker: WorkerPort) => void): Capabilities {
   const capabilities = new Capabilities()
   const register = capabilities.registerWorker.bind(capabilities)
-  capabilities.registerWorker = (worker) => { onWorker?.(worker); return register(worker) }
+  capabilities.registerWorker = (worker) => {
+    onWorker?.(worker)
+    return register(worker)
+  }
   return capabilities
 }
 

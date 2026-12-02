@@ -7,8 +7,10 @@ import type { Runtime } from '../src/runtimes.ts'
 const summarizeAttempt = (runtime: Runtime, output: string) => ADAPTERS[runtime].summarize(output)
 
 const line = (event: unknown) => JSON.stringify(event)
-const use = (id: string, name: string, input: Record<string, unknown>) => line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })
-const beat = (id: string, seconds: number, parent: string | null = null) => line({ type: 'tool_progress', tool_use_id: id, parent_tool_use_id: parent, tool_name: 'x', elapsed_time_seconds: seconds })
+const use = (id: string, name: string, input: Record<string, unknown>) =>
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })
+const beat = (id: string, seconds: number, parent: string | null = null) =>
+  line({ type: 'tool_progress', tool_use_id: id, parent_tool_use_id: parent, tool_name: 'x', elapsed_time_seconds: seconds })
 
 const log = [
   line({ type: 'system', subtype: 'init' }),
@@ -18,9 +20,12 @@ const log = [
   use('t4', 'Edit', { file_path: '/w/a.ts', old_string: 'x', new_string: 'y' }),
   use('t5', 'Write', { file_path: '/w/c.ts', content: '' }),
   use('t6', 'Bash', { command: `pnpm test ${'x'.repeat(200)}` }),
-  beat('t6', 10), beat('t6', 20), beat('t6', 30),
+  beat('t6', 10),
+  beat('t6', 20),
+  beat('t6', 30),
   use('t7', 'Bash', { command: 'git status' }),
-  beat('t7', 5), beat('t7', 6),
+  beat('t7', 5),
+  beat('t7', 6),
   'not json',
   line({ type: 'result', is_error: false, duration_ms: 100_000, num_turns: 7, result: 'ok' }),
 ].join('\n')
@@ -69,7 +74,12 @@ test('a web run has nothing to read', () => {
 })
 
 test('overlapping tool calls sum their seconds: the ratio is tool-seconds per second and can pass 1', () => {
-  const s = summarizeAttempt('claude-code', [use('a', 'Bash', { command: 'x' }), use('b', 'Bash', { command: 'y' }), beat('a', 10), beat('b', 10), line({ type: 'result', duration_ms: 15_000 })].join('\n'))
+  const s = summarizeAttempt(
+    'claude-code',
+    [use('a', 'Bash', { command: 'x' }), use('b', 'Bash', { command: 'y' }), beat('a', 10), beat('b', 10), line({ type: 'result', duration_ms: 15_000 })].join(
+      '\n',
+    ),
+  )
   assert.equal(s.toolSeconds, 20)
   assert.equal(s.toolShare, 1.33)
 })

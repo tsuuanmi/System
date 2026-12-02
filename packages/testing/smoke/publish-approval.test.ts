@@ -25,13 +25,18 @@ function onTerminal(args: string[], input: string) {
   return spawnSync('script', ['-qec', command, '/dev/null'], { env: { ...env, SYSTEM_CALLER: '' }, input, encoding: 'utf8', timeout: 180_000 })
 }
 
-test('marking the pull request ready waits for a human at a terminal; an agent or a pipe cannot approve', { skip: !hasScript && 'needs script(1) for a pseudo-terminal' }, async () => {
+test('marking the pull request ready waits for a human at a terminal; an agent or a pipe cannot approve', {
+  skip: !hasScript && 'needs script(1) for a pseudo-terminal',
+}, async () => {
   const gh = await github()
   profile(gh.url)
   await restart()
   const p = project()
   const ready = join(home, 'ready.yaml')
-  writeFileSync(join(home, 'ship-ready.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'))
+  writeFileSync(
+    join(home, 'ship-ready.yaml'),
+    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+  )
   writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const held = system(['work', 'submit', '--workflow', ready, '--input', p.task])
   assert.equal(held.status, 3, held.stderr)
@@ -64,7 +69,10 @@ test('marking the pull request ready waits for a human at a terminal; an agent o
   const approved = onTerminal(['approve', workId, '--reason', 'reviewed'], `approved\n${workId.slice(5, 13)}\n`)
   assert.equal(approved.status, 0, approved.stdout)
   assert.equal(show(workId).state.status, 'succeeded')
-  assert.deepEqual((await gh.state()).pulls.map((pr) => pr.draft), [false])
+  assert.deepEqual(
+    (await gh.state()).pulls.map((pr) => pr.draft),
+    [false],
+  )
   const decided = show(workId).events.find((e) => e.type === 'decided') as Event & { caller: { type: string; operatorId: string } }
   assert.deepEqual([decided.caller.type, decided.caller.operatorId], ['human', 'tester'])
 })
@@ -75,7 +83,10 @@ test('a human can deny instead; the Work fails and nothing is published', { skip
   await restart()
   const p = project()
   const ready = join(home, 'ready-deny.yaml')
-  writeFileSync(join(home, 'ship-ready.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'))
+  writeFileSync(
+    join(home, 'ship-ready.yaml'),
+    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+  )
   writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const workId = system(['work', 'submit', '--workflow', ready, '--input', p.task]).stdout.trim()
   const denied = onTerminal(['deny', workId, '--reason', 'not now'], `${workId.slice(5, 13)}\n`)

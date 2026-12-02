@@ -15,7 +15,9 @@ const fakeAgent = join(dirname(fileURLToPath(import.meta.url)), 'fake-agent.mjs'
 function runAgent(prompt: string) {
   const child = spawn(process.execPath, [fakeAgent, '-p', prompt], { stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
-  child.stdout.on('data', (d) => { stdout += d })
+  child.stdout.on('data', (d) => {
+    stdout += d
+  })
   const done = new Promise<{ code: number | null; stdout: string }>((resolve) => child.on('exit', (code) => resolve({ code, stdout })))
   return { child, done }
 }

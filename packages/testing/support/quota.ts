@@ -34,8 +34,27 @@ export function fakeQuotaCli(dir: string, options: FakeQuotaOptions) {
   writeFileSync(answer, JSON.stringify(options.answer))
   const events = join(dir, 'events.json')
   if (options.events) writeFileSync(events, JSON.stringify(options.events))
-  const args = [process.execPath, fileURLToPath(new URL('./fake-quota-cli.mjs', import.meta.url)), `--fake-kind=${options.kind}`, `--fake-version=${options.version}`, `--fake-answer=${answer}`, ...(options.events ? [`--fake-events=${events}`] : []), `--fake-log=${log}`, `--fake-mode=${options.mode ?? ''}`, ...(options.errorFile ? [`--fake-error-file=${options.errorFile}`] : [])]
+  const args = [
+    process.execPath,
+    fileURLToPath(new URL('./fake-quota-cli.mjs', import.meta.url)),
+    `--fake-kind=${options.kind}`,
+    `--fake-version=${options.version}`,
+    `--fake-answer=${answer}`,
+    ...(options.events ? [`--fake-events=${events}`] : []),
+    `--fake-log=${log}`,
+    `--fake-mode=${options.mode ?? ''}`,
+    ...(options.errorFile ? [`--fake-error-file=${options.errorFile}`] : []),
+  ]
   writeFileSync(command, `#!/bin/sh\nunset PWD SHLVL _\nexec ${args.map(quote).join(' ')} "$@"\n`)
   chmodSync(command, 0o700)
-  return { command, log, readLog: (): LogEntry[] => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => object(JSON.parse(line) as unknown)) }
+  return {
+    command,
+    log,
+    readLog: (): LogEntry[] =>
+      readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => object(JSON.parse(line) as unknown)),
+  }
 }

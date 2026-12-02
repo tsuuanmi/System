@@ -24,7 +24,14 @@ export interface SpawnSpec {
  */
 export function recordingPid(spec: SpawnSpec): string[] {
   return spec.pidFile
-    ? ['/bin/sh', '-c', 'echo "$$ $(sed \'s/^.*) //\' /proc/$$/stat 2>/dev/null)" > "$1.tmp" && mv "$1.tmp" "$1" && shift && unset PWD && exec "$@"', 'sh', spec.pidFile, ...spec.argv]
+    ? [
+        '/bin/sh',
+        '-c',
+        'echo "$$ $(sed \'s/^.*) //\' /proc/$$/stat 2>/dev/null)" > "$1.tmp" && mv "$1.tmp" "$1" && shift && unset PWD && exec "$@"',
+        'sh',
+        spec.pidFile,
+        ...spec.argv,
+      ]
     : spec.argv
 }
 

@@ -17,7 +17,15 @@ const root = mkdtempSync(join(tmpdir(), 'system-deps-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function repo(lock: string): string {
-  return makeRepo({ tmp: root, files: { 'pnpm-lock.yaml': lock, '.gitignore': 'node_modules/\n', 'packages/a/package.json': '{"name":"@s/a"}', 'packages/b/package.json': '{"name":"@s/b"}' } }).dir
+  return makeRepo({
+    tmp: root,
+    files: {
+      'pnpm-lock.yaml': lock,
+      '.gitignore': 'node_modules/\n',
+      'packages/a/package.json': '{"name":"@s/a"}',
+      'packages/b/package.json': '{"name":"@s/b"}',
+    },
+  }).dir
 }
 
 let installs = 0
@@ -39,7 +47,15 @@ async function attempt(repository: string, name: string, cache: string) {
   const producer = { type: 'operator' as const, ref: 'tester' }
   const base = (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer })).id
   const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base }, inputs: [base], classification: 'local-private', producer })).id
-  const req: WorkerRequest = { workId: 'work:t', attemptId: `attempt:${name}`, stepId: 'implement', capabilities: ['repo.write'], inputs: { task }, outputs: ['change'], signal: new AbortController().signal }
+  const req: WorkerRequest = {
+    workId: 'work:t',
+    attemptId: `attempt:${name}`,
+    stepId: 'implement',
+    capabilities: ['repo.write'],
+    inputs: { task },
+    outputs: ['change'],
+    signal: new AbortController().signal,
+  }
   return prepare(artifacts, req, join(root, name), { cache, install })
 }
 
@@ -63,11 +79,19 @@ test('two Attempts on one base install no package the second time; their worktre
     // A change of the lockfile is a new cache entry.
     await attempt(repo('lock: 2\n'), 'three', cache)
     assert.equal(installs, 2)
-  } finally { await cleanup(first); await cleanup(second) }
+  } finally {
+    await cleanup(first)
+    await cleanup(second)
+  }
 })
 
 test('the Sandbox policy mounts the cache read-only', () => {
-  const ws = { root: '/h/.dsh/system/attempts/a', work: '/h/.dsh/system/attempts/a/work', home: '/nonexistent-home-of-attempt', dependencies: '/h/.dsh/system/node-modules-cache/k/tree' } as never
+  const ws = {
+    root: '/h/.dsh/system/attempts/a',
+    work: '/h/.dsh/system/attempts/a/work',
+    home: '/nonexistent-home-of-attempt',
+    dependencies: '/h/.dsh/system/node-modules-cache/k/tree',
+  } as never
   const policy = attemptPolicy(ws, { state: '/h/.dsh/system', command: '/bin/true', env: { PATH: '' } }, { home: () => '/h', gitCommonDir: () => undefined })
   assert.ok(policy.readOnlyRoots.includes('/h/.dsh/system/node-modules-cache/k'))
   assert.equal(typeof sandboxPolicy, 'function')

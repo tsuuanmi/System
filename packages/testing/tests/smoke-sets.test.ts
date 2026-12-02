@@ -10,8 +10,7 @@ const checks = readFileSync('.system/checks.yaml', 'utf8')
 
 const filesOf = (text: string) => [...text.matchAll(/packages\/testing\/smoke\/([\w-]+\.test\.ts)/g)].map((m) => m[1] as string)
 const smokeOf = (names: string[]) => names.filter((f) => f.startsWith(SMOKE)).map((f) => f.slice(SMOKE.length))
-const installGuide = filesOf(checks.slice(checks.indexOf('name: install-guide'), checks.indexOf('name: web')))
-  .filter((f, i, a) => a.indexOf(f) === i)
+const installGuide = filesOf(checks.slice(checks.indexOf('name: install-guide'), checks.indexOf('name: web'))).filter((f, i, a) => a.indexOf(f) === i)
 
 test('the core smoke set is 5 to 10 files covering init, work, verify, MCP and authority', () => {
   const core = smokeOf(set('smoke'))
@@ -54,7 +53,12 @@ test('the check script runs smoke, smoke:full, test and test:tools (the GitHub C
 })
 
 test('the scripts take their file sets from scripts/test-sets.ts: no hand-written list of test files, no per-test cap, no fixed concurrency', () => {
-  for (const [script, name] of [['test', 'unit'], ['smoke', 'smoke'], ['smoke:full', 'smoke-full'], ['test:web', 'web']] as const) {
+  for (const [script, name] of [
+    ['test', 'unit'],
+    ['smoke', 'smoke'],
+    ['smoke:full', 'smoke-full'],
+    ['test:web', 'web'],
+  ] as const) {
     const text = scripts[script] ?? ''
     assert.ok(text.includes(`$(node scripts/test-sets.ts ${name})`), `${script} reads its files from test-sets.ts ${name}`)
     assert.ok(!/\.test\.ts/.test(text), `${script} names no test file`)
@@ -62,7 +66,7 @@ test('the scripts take their file sets from scripts/test-sets.ts: no hand-writte
   }
 })
 
-test('the tags name only files that exist, the web set is the unit set\'s whole exclusion, and install-guide is the check\'s file', () => {
+test("the tags name only files that exist, the web set is the unit set's whole exclusion, and install-guide is the check's file", () => {
   const t = tags()
   for (const f of Object.values(t).flat()) assert.ok(readdirSync(f.slice(0, f.lastIndexOf('/'))).includes(f.slice(f.lastIndexOf('/') + 1)), `${f} exists`)
   assert.deepEqual(smokeOf(t['install-guide']), installGuide)

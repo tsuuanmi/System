@@ -17,7 +17,11 @@ const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true })
   writeFileSync(join(dir, path), text)
 }
-const pkg = (name: string, deps: string[]) => write(`packages/${name}/package.json`, JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }))
+const pkg = (name: string, deps: string[]) =>
+  write(
+    `packages/${name}/package.json`,
+    JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }),
+  )
 /**
  * The packages the tool lists for a base: c depends on b, b on a, d on nothing; bundle on testing, testing on a. b's tests import testing/support/helper.ts,
  * which imports deep.ts; c's tests import fakes.ts, which names `@system/testing` in a profile row; d's tests start runner.mjs by its name.
@@ -36,7 +40,12 @@ const change = (files: Record<string, string>) => {
 const EVERY = ['a', 'b', 'bundle', 'c', 'd', 'testing']
 
 before(() => {
-  for (const [name, deps] of [['a', []], ['b', ['a']], ['c', ['b']], ['d', []]] as const) {
+  for (const [name, deps] of [
+    ['a', []],
+    ['b', ['a']],
+    ['c', ['b']],
+    ['d', []],
+  ] as const) {
     pkg(name, [...deps])
     write(`packages/${name}/tests/x.test.ts`, "import { test } from 'node:test'\ntest('x', () => {})\n")
   }
@@ -50,9 +59,15 @@ before(() => {
   write('packages/testing/support/helper.ts', "import { deep } from './deep.ts'\nexport const helper = deep\n")
   write('packages/testing/support/fakes.ts', "export const row = { name: '@system/testing' }\n")
   write('packages/testing/support/runner.mjs', '')
-  write('packages/b/tests/helper.test.ts', "import { test } from 'node:test'\nimport { helper } from '../../testing/support/helper.ts'\ntest('h', () => void helper)\n")
+  write(
+    'packages/b/tests/helper.test.ts',
+    "import { test } from 'node:test'\nimport { helper } from '../../testing/support/helper.ts'\ntest('h', () => void helper)\n",
+  )
   write('packages/c/tests/fakes.test.ts', "import { test } from 'node:test'\nimport { row } from '../../testing/support/fakes.ts'\ntest('f', () => void row)\n")
-  write('packages/d/tests/runner.test.ts', "import { join } from 'node:path'\nexport const runner = join(import.meta.dirname, '..', '..', 'testing', 'support', 'runner.mjs')\n")
+  write(
+    'packages/d/tests/runner.test.ts',
+    "import { join } from 'node:path'\nexport const runner = join(import.meta.dirname, '..', '..', 'testing', 'support', 'runner.mjs')\n",
+  )
   git('add', '-A')
   git('commit', '--quiet', '-m', 'base')
   git('tag', 'base')
@@ -93,7 +108,10 @@ test('a packages/testing/support file selects only the packages whose tests reac
 test('a packages/testing/support file the scan cannot place selects every package', () => {
   change({ 'packages/testing/support/unused.ts': 'export const x = 1\n' })
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'base' }), EVERY, 'nothing reaches it')
-  change({ 'packages/testing/support/helper.ts': 'export const helper = 2\n', 'packages/d/tests/broken.test.ts': "import { gone } from '../../testing/support/gone.ts'\n" })
+  change({
+    'packages/testing/support/helper.ts': 'export const helper = 2\n',
+    'packages/d/tests/broken.test.ts': "import { gone } from '../../testing/support/gone.ts'\n",
+  })
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'base' }), EVERY, 'an import that does not resolve')
   change({ 'packages/testing/support/env.mjs': '// the --import of every run\n' })
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'base' }), EVERY, 'named by the test script')

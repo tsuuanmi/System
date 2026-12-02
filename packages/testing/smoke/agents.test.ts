@@ -17,26 +17,31 @@ import { git, gitRaw } from '../support/repo.ts'
 const cli = systemCli('system-agents')
 const { home } = cli
 
-
 const system = (args: string[], input?: string) => cli.run(args, { input })
 
-type Record = { events: { type: string; selected?: string; inputs?: { previous?: string }; worker?: { ref: string; version?: string }; status?: string }[]; state: { status: string; reason?: string; steps: { task: { outputs: { result?: string }; partial?: { result?: string } } } } }
+type Record = {
+  events: { type: string; selected?: string; inputs?: { previous?: string }; worker?: { ref: string; version?: string }; status?: string }[]
+  state: { status: string; reason?: string; steps: { task: { outputs: { result?: string }; partial?: { result?: string } } } }
+}
 const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as Record
 async function showRpc(workId: string): Promise<Record> {
   const client = await connectHello(cli.socket, { version: VERSION, caller: { type: 'human', operatorId: 'tester' }, retry: 5_000 })
   try {
-    return await client.call('work.show', { workId }) as Record
+    return (await client.call('work.show', { workId })) as Record
   } finally {
     client.close()
   }
 }
-const tree = (id: string) => (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
+const tree = (id: string) =>
+  (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
 
 let gitRepo = ''
 
 before(async () => {
   assert.equal(system(['init']).status, 0)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -51,7 +56,8 @@ before(async () => {
         capabilities: [repo.write]
         command: ${fakeAgent}
         codexHome: codex/default
-`)
+`,
+  )
   mkdirSync(join(home, 'system', 'codex', 'default'), { recursive: true })
   writeFileSync(join(home, 'system', 'codex', 'default', 'auth.json'), '{}')
   // The Host reads its credentials when it starts: store the token, then start it again.
@@ -83,7 +89,11 @@ test('both configured accounts are registered, with the CLI version', () => {
 })
 
 test('sign-in and recheck of an Account whose Runtime has none are refused by name, through the real Host (ADR-0018 decision 2)', () => {
-  for (const args of [['login', 'claude-code/default'], ['login', 'claude-code/default', '--remote'], ['recheck', 'claude-code/default']]) {
+  for (const args of [
+    ['login', 'claude-code/default'],
+    ['login', 'claude-code/default', '--remote'],
+    ['recheck', 'claude-code/default'],
+  ]) {
     const ran = cli.run(['workers', ...args], { terminal: true })
     assert.equal(ran.status, 1, args.join(' '))
     assert.match(ran.stdout + ran.stderr, /not supported by runtime claude-code/, args.join(' '))
@@ -107,9 +117,17 @@ test('a direct Task runs Claude Code in its own worktree and records the exact r
   const record = show(ran.stdout.trim())
   const observed = record.events.find((e) => e.type === 'observed')!
   assert.deepEqual(observed.worker, {
-    ref: 'claude-code/default', account: 'default', command: fakeAgent, version: '0.0.0-fake (Claude Code)',
+    ref: 'claude-code/default',
+    account: 'default',
+    command: fakeAgent,
+    version: '0.0.0-fake (Claude Code)',
     servedModels: ['served-default', 'served-subagent'],
-    scope: { permissionMode: 'acceptEdits', allowedTools: ['Bash', 'WebSearch', 'WebFetch'], disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'], sandbox: false },
+    scope: {
+      permissionMode: 'acceptEdits',
+      allowedTools: ['Bash', 'WebSearch', 'WebFetch'],
+      disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'],
+      sandbox: false,
+    },
   })
   const result = tree(record.state.steps.task.outputs.result!)
   assert.equal(gitRaw(gitRepo, 'show', `${result.commit}:NOTE.md`), 'edited by claude\n')
@@ -153,7 +171,10 @@ test('cancel from another process stops the attempt, keeps its partial tree, and
   assert.equal(retried.status, 0, retried.stderr)
   const done = show(workId)
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(done.events.filter((e) => e.type === 'dispatched').map((e) => e.selected), ['claude-code/default', 'codex/default'])
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'dispatched').map((e) => e.selected),
+    ['claude-code/default', 'codex/default'],
+  )
   assert.equal(done.events.filter((e) => e.type === 'dispatched')[1]!.inputs!.previous, partialId)
   const final = tree(done.state.steps.task.outputs.result!)
   assert.equal(final.parent, partial.commit, 'Codex started from the partial commit, not a transcript')
@@ -173,7 +194,10 @@ test('a retry naming an unknown Worker is refused', () => {
 test('system workers shows free when idle and busy while a Work is running', { timeout: 120_000 }, async () => {
   const idle = system(['workers'])
   assert.equal(idle.status, 0, idle.stderr)
-  const idleBlocks = idle.stdout.trimEnd().split(/\n(?=\S)/).slice(1, -1)
+  const idleBlocks = idle.stdout
+    .trimEnd()
+    .split(/\n(?=\S)/)
+    .slice(1, -1)
   assert.equal(idleBlocks.length, 2)
   for (const block of idleBlocks) assert.match(block, /^  free$/m)
 
@@ -192,7 +216,10 @@ test('system workers shows free when idle and busy while a Work is running', { t
   try {
     const busy = system(['workers'])
     assert.equal(busy.status, 0, busy.stderr)
-    const blocks = busy.stdout.trimEnd().split(/\n(?=\S)/).slice(1, -1)
+    const blocks = busy.stdout
+      .trimEnd()
+      .split(/\n(?=\S)/)
+      .slice(1, -1)
     const claude = blocks.find((b) => b.startsWith('claude-code/default'))!
     const codex = blocks.find((b) => b.startsWith('codex/default'))!
     assert.match(claude, new RegExp(`^  busy: ${workId} - \\(-\\) step task since `, 'm'))
@@ -216,7 +243,10 @@ test('workers shows each account quota or why it is unreadable, never for its CL
   const out = system(['workers'])
   assert.equal(out.status, 0, out.stderr)
   assert.doesNotMatch(out.stdout, /fake-token/)
-  const blocks = out.stdout.trimEnd().split(/\n(?=\S)/).slice(1)
+  const blocks = out.stdout
+    .trimEnd()
+    .split(/\n(?=\S)/)
+    .slice(1)
   for (const ref of ['claude-code/default', 'codex/default']) {
     const block = blocks.find((line) => line.startsWith(ref))
     assert.ok(block, `${ref} is listed`)
@@ -235,7 +265,10 @@ test('duplicate provider account IDs refuse the later account, while unreadable 
   writeAccount('identity-a', 'same-provider-account')
   writeAccount('identity-b', 'same-provider-account')
   writeAccount('identity-unknown')
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli\n  config:\n    $patch: replace\n    accounts:\n      - {ref: codex/x1, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-a}\n      - {ref: codex/x2, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-b}\n      - {ref: codex/x3, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-unknown}\n`)
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli\n  config:\n    $patch: replace\n    accounts:\n      - {ref: codex/x1, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-a}\n      - {ref: codex/x2, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-b}\n      - {ref: codex/x3, runtime: codex, capabilities: [repo.write], command: ${fakeAgent}, codexHome: codex/identity-unknown}\n`,
+  )
   await cli.start()
   const out = system(['workers'])
   assert.match(out.stdout, /codex\/x2[^\n]*codex\/x1[^\n]*provider account/i)
@@ -244,8 +277,14 @@ test('duplicate provider account IDs refuse the later account, while unreadable 
 
 async function readableQuotaAccount() {
   const codexHome = fakeCodexHome(join(home, 'quota-home'), 'quota-provider')
-  const fake = fakeQuotaCli(join(home, 'quota-cli'), { kind: 'codex', version: '0.166.0', answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } }) })
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  const fake = fakeQuotaCli(join(home, 'quota-cli'), {
+    kind: 'codex',
+    version: '0.166.0',
+    answer: codexRateLimits({ primary: { usedPercent: 17, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } }),
+  })
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -255,7 +294,8 @@ async function readableQuotaAccount() {
   config:
     accounts:
       - {ref: web/chatgpt/quota, site: chatgpt, capabilities: [research]}
-`)
+`,
+  )
   await cli.start()
   return fake
 }
@@ -266,7 +306,10 @@ test('workers shows a readable quota from the real Host and one quota line per a
   assert.equal(out.status, 0, out.stderr)
   assert.doesNotMatch(out.stdout, /fake-token|SECRET-ACCESS|SECRET-REFRESH/)
   assert.match(out.stdout, /quota: 5h 17% \(resets [^)]*\), read /)
-  const blocks = out.stdout.trimEnd().split(/\n(?=\S)/).slice(1, -1)
+  const blocks = out.stdout
+    .trimEnd()
+    .split(/\n(?=\S)/)
+    .slice(1, -1)
   assert.equal(blocks.length, 2)
   assert.match(out.stdout.trimEnd().split('\n').at(-1)!, /^room: /)
   for (const block of blocks) assert.equal(block.match(/^  quota:/gm)?.length ?? 0, 1)
@@ -277,21 +320,27 @@ test('quota readings survive a Host restart', async () => {
   const fake = fakeQuotaCli(join(home, 'restart-quota-cli'), { kind: 'claude', version: '2.1.322', answer: { rate_limits_available: false, rate_limits: {} } })
   const command = join(home, 'restart-claude')
   // Usage reads use the line-protocol peer; attempts use the existing fake agent.
-  writeFileSync(command, `#!/bin/sh
+  writeFileSync(
+    command,
+    `#!/bin/sh
 for arg in "$@"; do
   if [ "$arg" = "--input-format" ] || [ "$arg" = "--version" ]; then
     exec '${fake.command}' "$@"
   fi
 done
 exec '${fakeAgent}' "$@"
-`)
+`,
+  )
   chmodSync(command, 0o700)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
       - {ref: claude-code/restart, runtime: claude-code, capabilities: [research], command: ${JSON.stringify(command)}, tokenRef: CLAUDE_CODE_OAUTH_TOKEN}
-`)
+`,
+  )
   await cli.start()
   const ran = system(['work', 'submit', '--capability', 'research', '--input', newTask('FAKE:outputs FAKE:ratelimit=seven_day:0.77')])
   assert.equal(ran.status, 0, ran.stderr)

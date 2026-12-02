@@ -21,8 +21,15 @@ const caller = { type: 'human', operatorId: 'tan' } as const
 const id = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`
 
 const STATUS = [
-  '# Status', '', 'Aim: A durable work control plane.', 'It runs Works.', '',
-  '- [x] df-1 Drop Goals', '- [ ] df-3 The status of a project', '- [ ] df-4 The MCP instructions', '',
+  '# Status',
+  '',
+  'Aim: A durable work control plane.',
+  'It runs Works.',
+  '',
+  '- [x] df-1 Drop Goals',
+  '- [ ] df-3 The status of a project',
+  '- [ ] df-4 The MCP instructions',
+  '',
 ].join('\n')
 const TICKED = STATUS.replace('- [ ] df-3', '- [x] df-3')
 
@@ -36,8 +43,24 @@ test('STATUS.md is parsed leniently: the aim, the Items, and a one-line reason p
   ])
   assert.deepEqual(parsed.problems, [])
 
-  const bad = parseStatus(['# S', 'Aim: x', '- [ ] Df-3 upper case', '- [ ] df-3 ok', '- [ ] df-3 twice', '- [?] df-5 odd box', '- just a bullet', '- [x] nonumber title', '- [ ] df-9', 'prose is fine'].join('\n'))
-  assert.deepEqual(bad.items.map((i) => i.id), ['df-3', 'df-9'])
+  const bad = parseStatus(
+    [
+      '# S',
+      'Aim: x',
+      '- [ ] Df-3 upper case',
+      '- [ ] df-3 ok',
+      '- [ ] df-3 twice',
+      '- [?] df-5 odd box',
+      '- just a bullet',
+      '- [x] nonumber title',
+      '- [ ] df-9',
+      'prose is fine',
+    ].join('\n'),
+  )
+  assert.deepEqual(
+    bad.items.map((i) => i.id),
+    ['df-3', 'df-9'],
+  )
   assert.equal(bad.problems.length, 6)
   assert.ok(bad.problems.every((p) => !p.includes('\n')))
   assert.match(bad.problems[0]!, /^line 3: .*Df-3/)
@@ -80,7 +103,10 @@ test('STATUS.md is read from origin/dev when it exists, though the local dev lac
   const read = await readStatus(dir)
   assert.equal(read.ref, 'origin/dev')
   assert.equal(read.commit, remote)
-  assert.deepEqual(read.items.map((i) => i.id), ['df-1', 'df-3', 'df-4'])
+  assert.deepEqual(
+    read.items.map((i) => i.id),
+    ['df-1', 'df-3', 'df-4'],
+  )
   assert.match(read.note, /^read origin\/dev \(.*not fetched/)
 
   git(dir, 'update-ref', '-d', 'refs/remotes/origin/dev')
@@ -92,7 +118,11 @@ test('STATUS.md is read from origin/dev when it exists, though the local dev lac
 
 const CHANGE = id('a change')
 const COMMIT = 'c'.repeat(40)
-interface Stored { task: Task; repository?: string; note?: string }
+interface Stored {
+  task: Task
+  repository?: string
+  note?: string
+}
 
 function memory(): SpecStore & { stored: Set<string>; tasks: Map<string, Stored> } {
   const specs = new Map<string, ResolvedSpec>()
@@ -104,8 +134,17 @@ function memory(): SpecStore & { stored: Set<string>; tasks: Map<string, Stored>
     unchangedBase: () => undefined,
     commitOf: (artifactId) => (artifactId === CHANGE ? COMMIT : undefined),
     kindOf: (artifactId) => (tasks.has(artifactId) ? 'task' : specs.has(artifactId) ? 'workflow-spec' : stored.has(artifactId) ? 'output' : undefined),
-    async putVerdict(verdict) { const v = id(JSON.stringify(verdict)); stored.add(v); return v },
-    async putSpec(spec) { const s = id(JSON.stringify(spec)); specs.set(s, structuredClone(spec)); stored.add(s); return s },
+    async putVerdict(verdict) {
+      const v = id(JSON.stringify(verdict))
+      stored.add(v)
+      return v
+    },
+    async putSpec(spec) {
+      const s = id(JSON.stringify(spec))
+      specs.set(s, structuredClone(spec))
+      stored.add(s)
+      return s
+    },
     getSpec: (specId) => structuredClone(specs.get(specId)),
     exists: (artifactId) => stored.has(artifactId),
     taskOf: (taskId) => tasks.get(taskId),
@@ -128,12 +167,19 @@ function setup() {
   const requests: WorkerRequest[] = []
   let gate: Promise<void> | undefined
   capabilities.registerWorker({
-    ref: 'fake/claude', capabilities: ['code-write'],
+    ref: 'fake/claude',
+    capabilities: ['code-write'],
     async run(request) {
       requests.push(request)
       request.progress?.({ turns: 3, lastTool: 'Edit', tokens: 1200 })
       await gate
-      const outputs = Object.fromEntries(request.outputs.map((slot) => { const out = id(`${request.attemptId}/${slot}`); specs.stored.add(out); return [slot, out] }))
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
       return { status: 'succeeded', outputs }
     },
   })
@@ -150,13 +196,24 @@ function setup() {
   }
   // As Host.submit does: the gate reads STATUS.md first, then the controller admits with its decision.
   const admit = async (input: string, force?: boolean) => {
-    const admission = { spec: directTask(['code-write'], true, capabilities.available()), input, caller, source: { kind: 'direct-task' as const }, ...(force ? { force } : {}) }
+    const admission = {
+      spec: directTask(['code-write'], true, capabilities.available()),
+      input,
+      caller,
+      source: { kind: 'direct-task' as const },
+      ...(force ? { force } : {}),
+    }
     return controller.admit(admission, { decide: await itemGate.deciding(controller.itemOf(admission), force) })
   }
   const hold = () => {
     let open!: () => void
-    gate = new Promise<void>((resolve) => { open = resolve })
-    return () => { gate = undefined; open() }
+    gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return () => {
+      gate = undefined
+      open()
+    }
   }
   return { controller, table, specs, requests, task, admit, hold, itemGate }
 }
@@ -171,21 +228,24 @@ test('each state: done from dev, doing from a running Work with its live progres
   const dir = repository(STATUS)
   const { controller, task, admit, hold } = setup()
   const status = await readStatus(dir)
-  const lines = (filter?: { state?: 'todo' | 'doing' | 'done'; item?: string }) => itemLines(status, dir, controller.list(), (workId) => controller.live(workId), filter)
-  assert.deepEqual(lines(), [
-    '[x] df-1 Drop Goals - done',
-    '[ ] df-3 The status of a project - todo: nobody',
-    '[ ] df-4 The MCP instructions - todo: nobody',
-  ])
+  const lines = (filter?: { state?: 'todo' | 'doing' | 'done'; item?: string }) =>
+    itemLines(status, dir, controller.list(), (workId) => controller.live(workId), filter)
+  assert.deepEqual(lines(), ['[x] df-1 Drop Goals - done', '[ ] df-3 The status of a project - todo: nobody', '[ ] df-4 The MCP instructions - todo: nobody'])
 
   const release = hold()
   const work = await admit(task(dir, 'df-3'))
   // Admitted and never run: still doing (it blocks the Item), but said not to be running.
-  assert.equal(lines()[1], `[ ] df-3 The status of a project - doing: ${work.id} admitted, not running since ${work.events[0]!.at}; idle since ${work.events.at(-1)!.at}`)
+  assert.equal(
+    lines()[1],
+    `[ ] df-3 The status of a project - doing: ${work.id} admitted, not running since ${work.events[0]!.at}; idle since ${work.events.at(-1)!.at}`,
+  )
   assert.equal(workStatus(controller.get(work.id)!), 'admitted, not running')
   const running = controller.run(work.id)
   await settle(() => controller.live(work.id))
-  assert.equal(lines()[1], `[ ] df-3 The status of a project - doing: ${work.id} step task on fake/claude since ${work.events[0]!.at}; turns 3, last tool Edit, 1200 tokens`)
+  assert.equal(
+    lines()[1],
+    `[ ] df-3 The status of a project - doing: ${work.id} step task on fake/claude since ${work.events[0]!.at}; turns 3, last tool Edit, 1200 tokens`,
+  )
   assert.equal(lines().join('\n'), lines().join('\n'), 'the same records give the same text')
   assert.equal(lines({ state: 'doing' }).length, 1)
   assert.deepEqual(lines({ state: 'done' }), ['[x] df-1 Drop Goals - done'])
@@ -198,25 +258,61 @@ test('each state: done from dev, doing from a running Work with its live progres
 
   // Finished and merged: dev's STATUS.md ticks the Item; the last Work and its Artifact are named.
   const merged = await readStatus(repository(TICKED))
-  const mergedRecord = { ...done, state: { ...done.state, effects: { publish: { stepId: 'publish', state: 'applied' as const, detail: { merged: 'true', mergeCommit: 'd'.repeat(40) } } } } }
+  const mergedRecord = {
+    ...done,
+    state: { ...done.state, effects: { publish: { stepId: 'publish', state: 'applied' as const, detail: { merged: 'true', mergeCommit: 'd'.repeat(40) } } } },
+  }
   assert.equal(
     itemLines(merged, dir, controller.list(), () => [], { item: 'df-3' })[0],
     `[x] df-3 The status of a project - done; last ${work.id}, ${Object.values(done.state.results).join(', ')}`,
   )
   assert.equal(
-    itemLines(merged, dir, [mergedRecord], () => [], { item: 'df-3' }, [], () => false)[0],
+    itemLines(
+      merged,
+      dir,
+      [mergedRecord],
+      () => [],
+      { item: 'df-3' },
+      [],
+      () => false,
+    )[0],
     `[x] df-3 The status of a project - done, not yet released; last ${work.id}, ${Object.values(done.state.results).join(', ')}`,
   )
-  assert.equal(itemLines(merged, dir, [mergedRecord], () => [], { item: 'df-3' }, [], () => true)[0], `[x] df-3 The status of a project - done; last ${work.id}, ${Object.values(done.state.results).join(', ')}`)
-  assert.equal(itemLines(merged, dir, [mergedRecord], () => [], { item: 'df-3' }, [], () => undefined)[0], `[x] df-3 The status of a project - done; last ${work.id}, ${Object.values(done.state.results).join(', ')}`)
+  assert.equal(
+    itemLines(
+      merged,
+      dir,
+      [mergedRecord],
+      () => [],
+      { item: 'df-3' },
+      [],
+      () => true,
+    )[0],
+    `[x] df-3 The status of a project - done; last ${work.id}, ${Object.values(done.state.results).join(', ')}`,
+  )
+  assert.equal(
+    itemLines(
+      merged,
+      dir,
+      [mergedRecord],
+      () => [],
+      { item: 'df-3' },
+      [],
+      () => undefined,
+    )[0],
+    `[x] df-3 The status of a project - done; last ${work.id}, ${Object.values(done.state.results).join(', ')}`,
+  )
 })
 
 test('a done Item reports the Outside failures recorded by its merged Work', () => {
   const dir = '/project'
   const at = '2026-11-11T00:00:00.000Z'
   const mergedRecord = workRecord('work:merged', { at, item: { id: 'df-3', repository: dir } })
-    .dispatch('task').observe('task', { status: 'failed', usage: 'unknown', reason: 'Your workspace is out of credits', extra: { failure: { kind: 'quota' } } })
-    .publish('publish', { mergeCommit: 'd'.repeat(40) }).finish('succeeded', { reason: 'ok' }).build()
+    .dispatch('task')
+    .observe('task', { status: 'failed', usage: 'unknown', reason: 'Your workspace is out of credits', extra: { failure: { kind: 'quota' } } })
+    .publish('publish', { mergeCommit: 'd'.repeat(40) })
+    .finish('succeeded', { reason: 'ok' })
+    .build()
   const lines = itemLines(parseStatus(TICKED), dir, [mergedRecord], () => [], { state: 'done' })
   assert.match(lines.find((line) => line.startsWith('[x] df-3 '))!, /; outside failures: 1/)
   assert.equal(lines[0], '[x] df-1 Drop Goals - done')
@@ -228,14 +324,39 @@ test('a held Work is doing, with why it is held, and its Account', async () => {
   const work = await admit(task(dir, 'df-3'))
   const events: WorkEvent[] = [
     ...work.events,
-    { type: 'dispatched', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'task', attemptId: 'attempt:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-    { type: 'terminal', seq: 2, at: '2026-11-09T01:05:00.000Z', outcome: 'held', reason: 'step publish awaits an operator decision', results: {}, awaiting: 'publish' },
+    {
+      type: 'dispatched',
+      seq: 1,
+      at: '2026-11-09T01:00:00.000Z',
+      stepId: 'task',
+      attemptId: 'attempt:1',
+      executor: 'worker',
+      capability: 'code-write',
+      selected: 'fake/claude',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'terminal',
+      seq: 2,
+      at: '2026-11-09T01:05:00.000Z',
+      outcome: 'held',
+      reason: 'step publish awaits an operator decision',
+      results: {},
+      awaiting: 'publish',
+    },
   ]
   const held: WorkRecord = { ...work, events, state: fold(['task'], events) }
   await table.put(work.id, held)
   const status = await readStatus(dir)
-  assert.equal(itemLines(status, dir, controller.list(), () => [], { item: 'df-3' })[0], `[ ] df-3 The status of a project - doing: ${work.id} step task on fake/claude since ${work.events[0]!.at}; held: step publish awaits an operator decision`)
-  await assert.rejects(admit(task(dir, 'df-3', 'again')), (error: Error) => error.message.includes(work.id) && error.message.includes('held') && error.message.includes('fake/claude'))
+  assert.equal(
+    itemLines(status, dir, controller.list(), () => [], { item: 'df-3' })[0],
+    `[ ] df-3 The status of a project - doing: ${work.id} step task on fake/claude since ${work.events[0]!.at}; held: step publish awaits an operator decision`,
+  )
+  await assert.rejects(
+    admit(task(dir, 'df-3', 'again')),
+    (error: Error) => error.message.includes(work.id) && error.message.includes('held') && error.message.includes('fake/claude'),
+  )
 })
 
 test('a second Work for an Item with a running Work is refused, naming it and its Account; force allows it', async () => {
@@ -245,7 +366,11 @@ test('a second Work for an Item with a running Work is refused, naming it and it
   const first = await admit(task(dir, 'df-3'))
   const running = controller.run(first.id)
   await settle(() => controller.live(first.id))
-  await assert.rejects(admit(task(dir, 'df-3', 'again')), (error: Error) => error.message.includes(first.id) && error.message.includes('fake/claude') && error.message.includes('force') && !error.message.includes('\n'))
+  await assert.rejects(
+    admit(task(dir, 'df-3', 'again')),
+    (error: Error) =>
+      error.message.includes(first.id) && error.message.includes('fake/claude') && error.message.includes('force') && !error.message.includes('\n'),
+  )
   // Another Item, another repository, and a Task that names no Item are not affected.
   await admit(task(dir, 'df-4'))
   await admit(task(dir))
@@ -259,7 +384,7 @@ test('a second Work for an Item with a running Work is refused, naming it and it
   assert.equal((await admit(task(dir, 'df-3', 'third'))).state.status, 'running')
 })
 
-test('the Worker of a step that reads the Task also gets the Item\'s line and the earlier Works of the Item', async () => {
+test("the Worker of a step that reads the Task also gets the Item's line and the earlier Works of the Item", async () => {
   const dir = repository(STATUS)
   const { controller, specs, requests, task, admit } = setup()
   const first = await controller.run((await admit(task(dir, 'df-3'))).id)
@@ -282,14 +407,17 @@ test('a failed earlier Work is named with its reason', async () => {
   const dir = repository(STATUS)
   const { controller, table, specs, task, admit } = setup()
   const first = await admit(task(dir, 'df-3'))
-  const events: WorkEvent[] = [...first.events, { type: 'terminal', seq: 1, at: '2026-11-09T01:05:00.000Z', outcome: 'failed', reason: 'step task failed', results: {} }]
+  const events: WorkEvent[] = [
+    ...first.events,
+    { type: 'terminal', seq: 1, at: '2026-11-09T01:05:00.000Z', outcome: 'failed', reason: 'step task failed', results: {} },
+  ]
   await table.put(first.id, { ...first, events, state: fold(['task'], events) })
   const second = await admit(task(dir, 'df-3', 'again'))
   assert.match(specs.tasks.get(second.state.input!)!.note!, new RegExp(`${first.id} failed: step task failed`))
   void controller
 })
 
-test('an earlier failed Work gives its Task, change and commit, and the failing check\'s reason and evidence', async () => {
+test("an earlier failed Work gives its Task, change and commit, and the failing check's reason and evidence", async () => {
   const dir = repository(STATUS)
   const { table, specs, task, admit } = setup()
   const first = await admit(task(dir, 'df-3', 'make it'))
@@ -297,9 +425,40 @@ test('an earlier failed Work gives its Task, change and commit, and the failing 
   const reason = 'publish needs a passing verdict on its subject: ship.checks=fail (unit: 2 tests failed: a, b)'
   const events: WorkEvent[] = [
     ...first.events,
-    { type: 'dispatched', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-    { type: 'observed', seq: 2, at: '2026-11-09T01:01:00.000Z', stepId: 'task', attemptId: 'a:1', status: 'succeeded', outputs: { change: CHANGE }, usage: { state: 'unknown' } },
-    { type: 'verified', seq: 3, at: '2026-11-09T01:02:00.000Z', stepId: 'checks', attemptId: 'a:2', subject: CHANGE, criteria: 'c', verdict: 'fail', reason: 'unit: 2 tests failed: a, b', evidence: [evidence] },
+    {
+      type: 'dispatched',
+      seq: 1,
+      at: '2026-11-09T01:00:00.000Z',
+      stepId: 'task',
+      attemptId: 'a:1',
+      executor: 'worker',
+      capability: 'code-write',
+      selected: 'fake/claude',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      seq: 2,
+      at: '2026-11-09T01:01:00.000Z',
+      stepId: 'task',
+      attemptId: 'a:1',
+      status: 'succeeded',
+      outputs: { change: CHANGE },
+      usage: { state: 'unknown' },
+    },
+    {
+      type: 'verified',
+      seq: 3,
+      at: '2026-11-09T01:02:00.000Z',
+      stepId: 'checks',
+      attemptId: 'a:2',
+      subject: CHANGE,
+      criteria: 'c',
+      verdict: 'fail',
+      reason: 'unit: 2 tests failed: a, b',
+      evidence: [evidence],
+    },
     { type: 'terminal', seq: 4, at: '2026-11-09T01:05:00.000Z', outcome: 'failed', reason, results: {} },
   ]
   await table.put(first.id, { ...first, events, state: fold(['task', 'checks'], events) })
@@ -329,22 +488,51 @@ test('a Task from before Items, and one naming an Item without a readable STATUS
 const merged = (work: WorkRecord, merge: boolean, state: 'applied' | 'failed' = 'applied'): WorkRecord => {
   const events: WorkEvent[] = [
     ...work.events,
-    { type: 'effect-intended', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'publish', operationId: 'op:1', capability: 'git.publish', subject: CHANGE, params: { merge }, provider: { ref: 'github', version: '1' } },
-    { type: 'effect-observed', seq: 2, at: '2026-11-09T01:01:00.000Z', stepId: 'publish', operationId: 'op:1', state, reason: 'r', detail: merge ? { merged: 'true', mergeCommit: COMMIT } : { merged: 'false' } },
+    {
+      type: 'effect-intended',
+      seq: 1,
+      at: '2026-11-09T01:00:00.000Z',
+      stepId: 'publish',
+      operationId: 'op:1',
+      capability: 'git.publish',
+      subject: CHANGE,
+      params: { merge },
+      provider: { ref: 'github', version: '1' },
+    },
+    {
+      type: 'effect-observed',
+      seq: 2,
+      at: '2026-11-09T01:01:00.000Z',
+      stepId: 'publish',
+      operationId: 'op:1',
+      state,
+      reason: 'r',
+      detail: merge ? { merged: 'true', mergeCommit: COMMIT } : { merged: 'false' },
+    },
     { type: 'terminal', seq: 3, at: '2026-11-09T01:02:00.000Z', outcome: 'succeeded', reason: 'ok', results: { change: CHANGE } },
   ]
   return { ...work, events, state: fold(['task', 'publish'], events) }
 }
 
-test('a done Item names only the Work\'s final Artifact, the merged change', () => {
+test("a done Item names only the Work's final Artifact, the merged change", () => {
   const dir = '/project'
-  const admitted: WorkEvent[] = [{ type: 'admitted', seq: 0, at: '2026-11-09T00:00:00.000Z', caller, specId: id('spec'), source: { kind: 'workflow-file' }, item: { id: 'df-3', repository: dir } }]
+  const admitted: WorkEvent[] = [
+    {
+      type: 'admitted',
+      seq: 0,
+      at: '2026-11-09T00:00:00.000Z',
+      caller,
+      specId: id('spec'),
+      source: { kind: 'workflow-file' },
+      item: { id: 'df-3', repository: dir },
+    },
+  ]
   const work: WorkRecord = { id: 'work:merged', events: admitted, state: fold(['task', 'publish'], admitted) }
   const A = id('implementation change')
   const V1 = id('checks verdict')
-  const events: WorkEvent[] = merged(work, true).events.map((event) => event.type === 'terminal'
-    ? { ...event, results: { 'implement.change': A, 'docs.change': CHANGE, 'ship.checks': V1, 'plan.plan': A } }
-    : event)
+  const events: WorkEvent[] = merged(work, true).events.map((event) =>
+    event.type === 'terminal' ? { ...event, results: { 'implement.change': A, 'docs.change': CHANGE, 'ship.checks': V1, 'plan.plan': A } } : event,
+  )
   const record: WorkRecord = { ...work, events, state: fold(['task', 'publish'], events) }
 
   assert.equal(
@@ -361,9 +549,40 @@ test('a done Item with a report names the report', () => {
   const at = '2026-11-09T01:00:00.000Z'
   const events: WorkEvent[] = [
     { type: 'admitted', seq: 0, at, caller, specId: id('research spec'), source: { kind: 'workflow-file' }, item: { id: 'df-3', repository: dir } },
-    { type: 'dispatched', seq: 1, at, stepId: 'investigate', attemptId: 'a:1', executor: 'worker', capability: 'research', selected: 'fake/research', candidates: [], inputs: {} },
-    { type: 'observed', seq: 2, at, stepId: 'investigate', attemptId: 'a:1', status: 'succeeded', outputs: { report: R, sources: S }, usage: { state: 'unknown' } },
-    { type: 'dispatched', seq: 3, at, stepId: 'citations', attemptId: 'a:2', executor: 'verifier', capability: 'citations', selected: 'fake/citations', candidates: [], inputs: { subject: S } },
+    {
+      type: 'dispatched',
+      seq: 1,
+      at,
+      stepId: 'investigate',
+      attemptId: 'a:1',
+      executor: 'worker',
+      capability: 'research',
+      selected: 'fake/research',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      seq: 2,
+      at,
+      stepId: 'investigate',
+      attemptId: 'a:1',
+      status: 'succeeded',
+      outputs: { report: R, sources: S },
+      usage: { state: 'unknown' },
+    },
+    {
+      type: 'dispatched',
+      seq: 3,
+      at,
+      stepId: 'citations',
+      attemptId: 'a:2',
+      executor: 'verifier',
+      capability: 'citations',
+      selected: 'fake/citations',
+      candidates: [],
+      inputs: { subject: S },
+    },
     { type: 'verified', seq: 4, at, stepId: 'citations', attemptId: 'a:2', subject: S, criteria: 'citations', verdict: 'pass', reason: 'sources checked' },
     { type: 'terminal', seq: 5, at, outcome: 'succeeded', reason: 'accepted', results: { 'investigate.report': R, 'investigate.sources': S } },
   ]
@@ -376,20 +595,28 @@ test('a done Item with a report names the report', () => {
 
 test('a done Item falls back to the last result when the merge has no intended event', () => {
   const dir = '/project'
-  const admitted: WorkEvent[] = [{ type: 'admitted', seq: 0, at: '2026-11-09T00:00:00.000Z', caller, specId: id('spec'), source: { kind: 'workflow-file' }, item: { id: 'df-3', repository: dir } }]
+  const admitted: WorkEvent[] = [
+    {
+      type: 'admitted',
+      seq: 0,
+      at: '2026-11-09T00:00:00.000Z',
+      caller,
+      specId: id('spec'),
+      source: { kind: 'workflow-file' },
+      item: { id: 'df-3', repository: dir },
+    },
+  ]
   const work: WorkRecord = { id: 'work:merged', events: admitted, state: fold(['task', 'publish'], admitted) }
   const A = id('earlier result')
   const B = id('last result')
   const published = merged(work, true)
   // Older records can retain the applied effect without its intended event.
-  const events: WorkEvent[] = published.events.filter((event) => event.type !== 'effect-intended')
-    .map((event) => event.type === 'terminal' ? { ...event, results: { 'x.change': A, 'y.change': B } } : event)
+  const events: WorkEvent[] = published.events
+    .filter((event) => event.type !== 'effect-intended')
+    .map((event) => (event.type === 'terminal' ? { ...event, results: { 'x.change': A, 'y.change': B } } : event))
   const record: WorkRecord = { ...published, events, state: { ...published.state, results: { 'x.change': A, 'y.change': B } } }
 
-  assert.equal(
-    itemLines(parseStatus(STATUS), dir, [record], () => [], { item: 'df-3' })[0],
-    `[x] df-3 The status of a project - done; last ${work.id}, ${B}`,
-  )
+  assert.equal(itemLines(parseStatus(STATUS), dir, [record], () => [], { item: 'df-3' })[0], `[x] df-3 The status of a project - done; last ${work.id}, ${B}`)
 })
 
 test('an Item is done when a Work naming it was merged into dev, though STATUS.md still says [ ]; an unmerged or failed publish does not', async () => {
@@ -404,25 +631,50 @@ test('an Item is done when a Work naming it was merged into dev, though STATUS.m
   assert.match(line()!, /^\[ \] df-3 /)
   await table.put(work.id, merged(work, true))
   assert.equal(line(), `[x] df-3 The status of a project - done; last ${work.id}, ${CHANGE}`)
-  assert.deepEqual(itemLines(status, dir, controller.list(), () => [], { state: 'done' }).map((l) => l.slice(0, 8)), ['[x] df-1', '[x] df-3'])
+  assert.deepEqual(
+    itemLines(status, dir, controller.list(), () => [], { state: 'done' }).map((l) => l.slice(0, 8)),
+    ['[x] df-1', '[x] df-3'],
+  )
   // Merged for another Item or repository: not done.
   assert.match(itemLines(status, dir, controller.list(), () => [], { item: 'df-4' })[0]!, /todo: nobody/)
 })
 
-test('the takeover context opens with the Item\'s line and marks an earlier Work that changed nothing', async () => {
+test("the takeover context opens with the Item's line and marks an earlier Work that changed nothing", async () => {
   const dir = repository(STATUS)
   const { table, specs, task, admit } = setup()
   const first = await admit(task(dir, 'df-3', 'make it'))
   const events: WorkEvent[] = [
     ...first.events,
-    { type: 'dispatched', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-    { type: 'observed', seq: 2, at: '2026-11-09T01:01:00.000Z', stepId: 'task', attemptId: 'a:1', status: 'failed', outputs: {}, reason: 'the working tree is the same as the base commit abcdef0', usage: { state: 'unknown' }, failure: { kind: 'no-change' } },
+    {
+      type: 'dispatched',
+      seq: 1,
+      at: '2026-11-09T01:00:00.000Z',
+      stepId: 'task',
+      attemptId: 'a:1',
+      executor: 'worker',
+      capability: 'code-write',
+      selected: 'fake/claude',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      seq: 2,
+      at: '2026-11-09T01:01:00.000Z',
+      stepId: 'task',
+      attemptId: 'a:1',
+      status: 'failed',
+      outputs: {},
+      reason: 'the working tree is the same as the base commit abcdef0',
+      usage: { state: 'unknown' },
+      failure: { kind: 'no-change' },
+    },
     { type: 'terminal', seq: 3, at: '2026-11-09T01:05:00.000Z', outcome: 'failed', reason: 'step task failed', results: {} },
   ]
   await table.put(first.id, { ...first, events, state: fold(['task'], events) })
   const second = await admit(task(dir, 'df-3', 'again'))
   const note = specs.tasks.get(second.state.input!)!.note!
-  assert.match(note, /^\[ \] df-3 The status of a project - todo: nobody\n/, 'opens with the Item\'s line')
+  assert.match(note, /^\[ \] df-3 The status of a project - todo: nobody\n/, "opens with the Item's line")
   assert.match(note, new RegExp(`- ${first.id} failed[^\\n]*\\n(  Task[^\\n]*\\n)?  changed nothing`))
 })
 
@@ -439,13 +691,19 @@ test('a session can claim an Item before it submits a Work: status shows who and
 
   // The same session claims again; another one is refused, naming the first, unless it forces.
   await itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-a' })
-  await assert.rejects(itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-b' }), (error: Error) => error.message.includes('session-a') && error.message.includes('force'))
+  await assert.rejects(
+    itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-b' }),
+    (error: Error) => error.message.includes('session-a') && error.message.includes('force'),
+  )
   assert.equal((await itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-b' }, true)).who, 'session-b')
 
   // A Work submitted for the Item takes the claim over: the line shows the Work, not the claim.
   const work = await admit(task(dir, 'df-3'))
   assert.deepEqual(itemGate.claims(), [])
-  assert.equal(line(), `[ ] df-3 The status of a project - doing: ${work.id} admitted, not running since ${work.events[0]!.at}; idle since ${work.events.at(-1)!.at}`)
+  assert.equal(
+    line(),
+    `[ ] df-3 The status of a project - doing: ${work.id} admitted, not running since ${work.events[0]!.at}; idle since ${work.events.at(-1)!.at}`,
+  )
   // An Item with a running Work cannot be claimed.
   await assert.rejects(itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-a' }), (error: Error) => error.message.includes(work.id))
 })
@@ -457,11 +715,51 @@ test('an Item whose Work ended Satisfied is done, says "satisfied" and names the
   const T = id('the tests')
   const events: WorkEvent[] = [
     { type: 'admitted', seq: 0, at, caller, specId: id('develop spec'), source: { kind: 'workflow-file' }, item: { id: 'df-3', repository: dir } },
-    { type: 'dispatched', seq: 1, at, stepId: 'implement', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-    { type: 'observed', seq: 2, at, stepId: 'implement', attemptId: 'a:1', status: 'succeeded', outputs: { change: CHANGE, satisfied: T }, usage: { state: 'unknown' } },
+    {
+      type: 'dispatched',
+      seq: 1,
+      at,
+      stepId: 'implement',
+      attemptId: 'a:1',
+      executor: 'worker',
+      capability: 'code-write',
+      selected: 'fake/claude',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      seq: 2,
+      at,
+      stepId: 'implement',
+      attemptId: 'a:1',
+      status: 'succeeded',
+      outputs: { change: CHANGE, satisfied: T },
+      usage: { state: 'unknown' },
+    },
     { type: 'skipped', seq: 3, at, stepId: 'publish', reason: 'implement wrote satisfied' },
-    { type: 'verified', seq: 4, at, stepId: 'satisfied-check', attemptId: 'a:2', subject: id('task'), criteria: 'satisfied-tests-v1', verdict: 'pass', reason: 'the tests passed', verdictId: V, evidence: [id('run')] },
-    { type: 'terminal', seq: 5, at, outcome: 'succeeded', reason: 'satisfied', result: 'satisfied', results: { 'implement.change': CHANGE, 'implement.satisfied': T, 'satisfied-check.verdict': V } },
+    {
+      type: 'verified',
+      seq: 4,
+      at,
+      stepId: 'satisfied-check',
+      attemptId: 'a:2',
+      subject: id('task'),
+      criteria: 'satisfied-tests-v1',
+      verdict: 'pass',
+      reason: 'the tests passed',
+      verdictId: V,
+      evidence: [id('run')],
+    },
+    {
+      type: 'terminal',
+      seq: 5,
+      at,
+      outcome: 'succeeded',
+      reason: 'satisfied',
+      result: 'satisfied',
+      results: { 'implement.change': CHANGE, 'implement.satisfied': T, 'satisfied-check.verdict': V },
+    },
   ]
   const record: WorkRecord = { id: 'work:satisfied', events, state: fold(['implement', 'satisfied-check', 'publish'], events) }
   assert.equal(record.state.result, 'satisfied')
@@ -477,10 +775,15 @@ test('an Item whose Work ended Satisfied is done, says "satisfied" and names the
 const AFTER = (...lines: string[]) => ['Aim: x', ...lines, ''].join('\n')
 
 test('(after: id, id) at the end of an Item line is parsed and stripped from the title; prose without the colon stays title', () => {
-  const parsed = parseStatus(AFTER(
-    '- [ ] cm-1 First', '- [ ] cm-2 Second (after: cm-1)', '- [ ] cm-3 Third, with (after: cm-1) inside and more (after:cm-1,cm-2)',
-    '- [ ] cm-4 Prose (after cm-1)', '- [x] cm-5 Early (after: cm-1) text after',
-  ))
+  const parsed = parseStatus(
+    AFTER(
+      '- [ ] cm-1 First',
+      '- [ ] cm-2 Second (after: cm-1)',
+      '- [ ] cm-3 Third, with (after: cm-1) inside and more (after:cm-1,cm-2)',
+      '- [ ] cm-4 Prose (after cm-1)',
+      '- [x] cm-5 Early (after: cm-1) text after',
+    ),
+  )
   assert.deepEqual(parsed.items, [
     { id: 'cm-1', title: 'First', done: false },
     { id: 'cm-2', title: 'Second', done: false, after: ['cm-1'] },
@@ -510,10 +813,18 @@ test('an unknown id, a deleted id, a self-dependency and a cycle are problems na
 })
 
 test('a Blocked Item is shown as todo (blocked by ...), derived from what is done; a cycle shows blocked: cycle', () => {
-  const lines = (text: string, records: WorkRecord[] = [], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}) => itemLines(parseStatus(text), '/p', records, () => [], filter)
+  const lines = (text: string, records: WorkRecord[] = [], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}) =>
+    itemLines(parseStatus(text), '/p', records, () => [], filter)
   const text = AFTER(
-    '- [x] cm-1 Done', '- [ ] cm-2 Open', '- [ ] cm-3 Ready (after: cm-1)', '- [ ] cm-4 Blocked (after: cm-1, cm-2)', '- [ ] cm-5 Two (after: cm-2, cm-4)',
-    '- [ ] cm-6 Unknown (after: cm-99)', '- [ ] cm-7 Loop a (after: cm-8)', '- [ ] cm-8 Loop b (after: cm-7)', '- [ ] cm-9 Behind (after: cm-7)',
+    '- [x] cm-1 Done',
+    '- [ ] cm-2 Open',
+    '- [ ] cm-3 Ready (after: cm-1)',
+    '- [ ] cm-4 Blocked (after: cm-1, cm-2)',
+    '- [ ] cm-5 Two (after: cm-2, cm-4)',
+    '- [ ] cm-6 Unknown (after: cm-99)',
+    '- [ ] cm-7 Loop a (after: cm-8)',
+    '- [ ] cm-8 Loop b (after: cm-7)',
+    '- [ ] cm-9 Behind (after: cm-7)',
   )
   assert.deepEqual(lines(text), [
     '[x] cm-1 Done - done',
@@ -540,9 +851,20 @@ test('a Blocked Item is shown as todo (blocked by ...), derived from what is don
 })
 
 test('admitting a Work for a Blocked Item is refused naming what blocks it, unless force; a Ready Item is not affected', async () => {
-  const dir = repository(AFTER('- [ ] cm-1 First', '- [ ] cm-2 Second (after: cm-1)', '- [ ] cm-3 Loop (after: cm-4)', '- [ ] cm-4 Loop (after: cm-3)', '- [ ] cm-5 Third (after: cm-6)'))
+  const dir = repository(
+    AFTER(
+      '- [ ] cm-1 First',
+      '- [ ] cm-2 Second (after: cm-1)',
+      '- [ ] cm-3 Loop (after: cm-4)',
+      '- [ ] cm-4 Loop (after: cm-3)',
+      '- [ ] cm-5 Third (after: cm-6)',
+    ),
+  )
   const { task, admit } = setup()
-  await assert.rejects(admit(task(dir, 'cm-2')), (error: Error) => /blocked by cm-1/.test(error.message) && error.message.includes('force') && !error.message.includes('\n'))
+  await assert.rejects(
+    admit(task(dir, 'cm-2')),
+    (error: Error) => /blocked by cm-1/.test(error.message) && error.message.includes('force') && !error.message.includes('\n'),
+  )
   await assert.rejects(admit(task(dir, 'cm-3')), /blocked: cycle/)
   await assert.rejects(admit(task(dir, 'cm-5')), /blocked by cm-6/)
   assert.equal((await admit(task(dir, 'cm-2'), true)).state.status, 'running')
@@ -551,7 +873,14 @@ test('admitting a Work for a Blocked Item is refused naming what blocks it, unle
 
 test('in-2: an Item line may end with (intent: <12 hex>) beside (after: ...), in either order, once each', () => {
   const hex = 'abc123def456'
-  const parsed = parseStatus(AFTER('- [ ] a-1 One', `- [ ] a-2 Two (intent: ${hex})`, `- [ ] a-3 Three (after: a-1) (intent: ${hex})`, `- [ ] a-4 Four (intent: ${hex}) (after: a-1, a-2)`))
+  const parsed = parseStatus(
+    AFTER(
+      '- [ ] a-1 One',
+      `- [ ] a-2 Two (intent: ${hex})`,
+      `- [ ] a-3 Three (after: a-1) (intent: ${hex})`,
+      `- [ ] a-4 Four (intent: ${hex}) (after: a-1, a-2)`,
+    ),
+  )
   assert.deepEqual(parsed.problems, [])
   assert.deepEqual(parsed.items, [
     { id: 'a-1', title: 'One', done: false },
@@ -560,7 +889,10 @@ test('in-2: an Item line may end with (intent: <12 hex>) beside (after: ...), in
     { id: 'a-4', title: 'Four', done: false, after: ['a-1', 'a-2'], intent: hex },
   ])
   for (const bad of ['ABC123DEF456', 'abc123', 'abc123def4567', 'sha256:abc123def456', '']) {
-    assert.ok(parseStatus(AFTER(`- [ ] a-1 One (intent: ${bad})`)).problems.some((p) => /^line 2: .*intent/.test(p)), bad)
+    assert.ok(
+      parseStatus(AFTER(`- [ ] a-1 One (intent: ${bad})`)).problems.some((p) => /^line 2: .*intent/.test(p)),
+      bad,
+    )
   }
   assert.ok(parseStatus(AFTER(`- [ ] a-1 One (intent: ${hex}) (intent: ${hex})`)).problems.some((p) => /intent/.test(p)))
   assert.ok(parseStatus(AFTER('- [ ] a-1 One', '- [ ] a-2 Two (after: a-1) (after: a-1)', '')).problems.some((p) => /after/.test(p)))
@@ -577,9 +909,15 @@ test('admitting a Work whose Task names an Item needs a readable STATUS.md with 
   const dir = repository(STATUS)
   const { task, admit } = setup()
   const gone = realpathSync(mkdtempSync(join(tmpdir(), 'system-nogit-')))
-  await assert.rejects(admit(task(gone, 'df-3')), (error: Error) => error.message.includes(`STATUS.md of ${gone} could not be read`) && error.message.includes('force') && !error.message.includes('\n'))
+  await assert.rejects(
+    admit(task(gone, 'df-3')),
+    (error: Error) => error.message.includes(`STATUS.md of ${gone} could not be read`) && error.message.includes('force') && !error.message.includes('\n'),
+  )
   assert.equal((await admit(task(gone, 'df-3'), true)).state.status, 'running')
-  await assert.rejects(admit(task(dir, 'df-9')), (error: Error) => /df-9 has no line in STATUS\.md on dev/.test(error.message) && error.message.includes('force'))
+  await assert.rejects(
+    admit(task(dir, 'df-9')),
+    (error: Error) => /df-9 has no line in STATUS\.md on dev/.test(error.message) && error.message.includes('force'),
+  )
   assert.equal((await admit(task(dir, 'df-9'), true)).state.status, 'running')
   assert.equal((await admit(task(gone))).state.status, 'running')
   assert.equal((await admit(task(dir, 'df-4'))).state.status, 'running')
@@ -592,7 +930,10 @@ test('a Work waiting on quota shows the wait and its reset from the record alone
   const work = await admit(task(dir, 'df-3'))
   const waiting = (resetsAt?: string) => {
     const record = controller.get(work.id)!
-    const events = [...record.events, { type: 'waiting', seq: 1, at: '2026-11-10T00:00:05.000Z', stepId: 'task', cause: 'quota', ...(resetsAt ? { resetsAt } : {}) } as WorkEvent]
+    const events = [
+      ...record.events,
+      { type: 'waiting', seq: 1, at: '2026-11-10T00:00:05.000Z', stepId: 'task', cause: 'quota', ...(resetsAt ? { resetsAt } : {}) } as WorkEvent,
+    ]
     return [{ ...record, events, state: fold(Object.keys(record.state.steps), events) }]
   }
   const line = (records: WorkRecord[]) => itemLines(status, dir, records, () => [], { item: 'df-3' })[0]
@@ -601,7 +942,10 @@ test('a Work waiting on quota shows the wait and its reset from the record alone
   assert.doesNotMatch(line(waiting())!, /idle/, 'a quota wait is a wait')
   const cpu = () => {
     const record = controller.get(work.id)!
-    const events = [...record.events, { type: 'waiting', seq: 1, at: '2026-11-10T00:00:05.000Z', stepId: 'task', cause: 'cpu', reason: 'cpu pressure 45%' } as WorkEvent]
+    const events = [
+      ...record.events,
+      { type: 'waiting', seq: 1, at: '2026-11-10T00:00:05.000Z', stepId: 'task', cause: 'cpu', reason: 'cpu pressure 45%' } as WorkEvent,
+    ]
     return [{ ...record, events, state: fold(Object.keys(record.state.steps), events) }]
   }
   assert.match(line(cpu())!, /; cpu pressure 45%$/)
@@ -614,17 +958,46 @@ test('idle: a claimed Item with no Work, or a Work that neither runs nor waits, 
   const status = await readStatus(dir)
   const line = (live: (id: string) => LiveAttempt[]) => itemLines(status, dir, controller.list(), live, { item: 'df-3' }, itemGate.claims())[0]!
   const claimed = await itemGate.claim(dir, 'df-3', { type: 'agent', operatorId: 'session-a' })
-  assert.match(line(() => []), new RegExp(`claimed by session-a since ${claimed.at}; idle since ${claimed.at}$`))
+  assert.match(
+    line(() => []),
+    new RegExp(`claimed by session-a since ${claimed.at}; idle since ${claimed.at}$`),
+  )
   assert.equal(itemGate.claims().length, 1, 'report only: the Claim is kept')
 
   const release = hold()
   const work = await admit(task(dir, 'df-3'))
-  const attempt = (extra: Partial<LiveAttempt>): LiveAttempt => ({ stepId: 'task', attemptId: 'a1', worker: 'fake/claude', startedAt: work.events[0]!.at, lastActivityAt: work.events[0]!.at, elapsedSeconds: 0, quietSeconds: 0, stalled: false, ...extra })
-  assert.match(line(() => []), /idle since /)
-  assert.doesNotMatch(line(() => [attempt({})]), /idle/)
-  assert.doesNotMatch(line(() => [attempt({ attemptId: '', waiting: 'quota' })]), /idle/)
-  assert.doesNotMatch(line(() => [attempt({ attemptId: '', waiting: 'a check slot' })]), /idle/)
-  assert.doesNotMatch(itemLines(status, dir, controller.list(), undefined, { item: 'df-3' }, itemGate.claims())[0]!, /idle/, 'without live data nothing is known')
+  const attempt = (extra: Partial<LiveAttempt>): LiveAttempt => ({
+    stepId: 'task',
+    attemptId: 'a1',
+    worker: 'fake/claude',
+    startedAt: work.events[0]!.at,
+    lastActivityAt: work.events[0]!.at,
+    elapsedSeconds: 0,
+    quietSeconds: 0,
+    stalled: false,
+    ...extra,
+  })
+  assert.match(
+    line(() => []),
+    /idle since /,
+  )
+  assert.doesNotMatch(
+    line(() => [attempt({})]),
+    /idle/,
+  )
+  assert.doesNotMatch(
+    line(() => [attempt({ attemptId: '', waiting: 'quota' })]),
+    /idle/,
+  )
+  assert.doesNotMatch(
+    line(() => [attempt({ attemptId: '', waiting: 'a check slot' })]),
+    /idle/,
+  )
+  assert.doesNotMatch(
+    itemLines(status, dir, controller.list(), undefined, { item: 'df-3' }, itemGate.claims())[0]!,
+    /idle/,
+    'without live data nothing is known',
+  )
   release()
   await controller.run(work.id)
 })
@@ -642,7 +1015,9 @@ test('idle: a held Work awaits a human and is not reported idle', async () => {
 })
 
 test('readyCount counts todo Items that are not Blocked, not done and not doing', () => {
-  const status = parseStatus('# S\n\n## Items\n\n- [ ] a-1 Ready one\n- [ ] a-2 Ready two\n- [ ] a-3 Blocked (after: a-1)\n- [x] a-4 Done\n- [ ] a-5 Cycle x (after: a-6)\n- [ ] a-6 Cycle y (after: a-5)\n')
+  const status = parseStatus(
+    '# S\n\n## Items\n\n- [ ] a-1 Ready one\n- [ ] a-2 Ready two\n- [ ] a-3 Blocked (after: a-1)\n- [x] a-4 Done\n- [ ] a-5 Cycle x (after: a-6)\n- [ ] a-6 Cycle y (after: a-5)\n',
+  )
   assert.equal(readyCount(status, '/r', []), 2)
 })
 
@@ -651,7 +1026,7 @@ test('readyCount does not count an Item a session has claimed', () => {
   assert.equal(readyCount(status, '/r', [], [{ repository: '/r', item: 'a-1', who: 'tan', at: '2026-01-01T00:00:00.000Z' }]), 1)
 })
 
-test('pass-7: readyCount leaves out an Item with two recent failed Works of its own, but not old or Outside failures, and counts a Scheduled session\'s claim', async () => {
+test("pass-7: readyCount leaves out an Item with two recent failed Works of its own, but not old or Outside failures, and counts a Scheduled session's claim", async () => {
   const dir = repository(STATUS)
   const { table, task, admit } = setup()
   const status = await readStatus(dir)
@@ -659,8 +1034,34 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
     const w = await admit(task(dir, 'df-3', reason))
     const events: WorkEvent[] = [
       ...w.events.map((e, i) => (i === 0 ? { ...e, at } : e)),
-      { type: 'dispatched', seq: 1, at, stepId: 'task', attemptId: `a:${reason}`, executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...(reason.includes('credits') ? { failure: { kind: 'quota' } } : reason.includes('timed out') ? { failure: { kind: 'timeout' } } : { failure: { kind: 'check', check: 'unit' } }) },
+      {
+        type: 'dispatched',
+        seq: 1,
+        at,
+        stepId: 'task',
+        attemptId: `a:${reason}`,
+        executor: 'worker',
+        capability: 'code-write',
+        selected: 'fake/claude',
+        candidates: [],
+        inputs: {},
+      },
+      {
+        type: 'observed',
+        seq: 2,
+        at,
+        stepId: 'task',
+        attemptId: `a:${reason}`,
+        status: 'failed',
+        outputs: {},
+        reason,
+        usage: { state: 'unknown' },
+        ...(reason.includes('credits')
+          ? { failure: { kind: 'quota' } }
+          : reason.includes('timed out')
+            ? { failure: { kind: 'timeout' } }
+            : { failure: { kind: 'check', check: 'unit' } }),
+      },
       { type: 'terminal', seq: 3, at, outcome: 'failed', reason: 'step task failed', results: {} },
     ] as WorkEvent[]
     const record = { ...w, events, state: fold(['task'], events) }
@@ -672,14 +1073,28 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
   const recent = [await fail('the change is wrong', now), await fail('still wrong', now)]
   assert.equal(readyCount(status, dir, recent), 1, 'df-4 only: df-3 has two recent failures')
   assert.equal(readyCount(status, dir, [await fail('wrong before', old), await fail('wrong earlier', old)]), 2, 'old failures do not count')
-  assert.equal(readyCount(status, dir, [await fail('Your workspace is out of credits', now), await fail('timed out after 600s', now)]), 2, 'Outside failures do not count')
-  assert.equal(readyCount(status, dir, recent, [{ repository: dir, item: 'df-4', who: 'scheduled/daily', at: now }]), 1, 'a Scheduled claim is Ready (df-4 counted), df-3 stays skipped')
+  assert.equal(
+    readyCount(status, dir, [await fail('Your workspace is out of credits', now), await fail('timed out after 600s', now)]),
+    2,
+    'Outside failures do not count',
+  )
+  assert.equal(
+    readyCount(status, dir, recent, [{ repository: dir, item: 'df-4', who: 'scheduled/daily', at: now }]),
+    1,
+    'a Scheduled claim is Ready (df-4 counted), df-3 stays skipped',
+  )
   assert.equal(readyCount(status, dir, [], [{ repository: dir, item: 'df-4', who: 'tan', at: now }]), 1)
 })
 
 test('sch-1: an Item line may end with (workflow: <name>) beside (after: ...) and (intent: ...), once each, and status shows it', () => {
   const hex = 'abc123def456'
-  const parsed = parseStatus(AFTER('- [ ] a-1 One (workflow: research)', `- [ ] a-2 Two (after: a-1) (workflow: maintain) (intent: ${hex})`, `- [ ] a-3 Three (intent: ${hex}) (workflow: plan)`))
+  const parsed = parseStatus(
+    AFTER(
+      '- [ ] a-1 One (workflow: research)',
+      `- [ ] a-2 Two (after: a-1) (workflow: maintain) (intent: ${hex})`,
+      `- [ ] a-3 Three (intent: ${hex}) (workflow: plan)`,
+    ),
+  )
   assert.deepEqual(parsed.problems, [])
   assert.deepEqual(parsed.items, [
     { id: 'a-1', title: 'One', done: false, workflow: 'research' },
@@ -687,7 +1102,10 @@ test('sch-1: an Item line may end with (workflow: <name>) beside (after: ...) an
     { id: 'a-3', title: 'Three', done: false, intent: hex, workflow: 'plan' },
   ])
   for (const bad of ['', 'bad/name', 'develop.yaml', 'has space']) {
-    assert.ok(parseStatus(AFTER(`- [ ] a-1 One (workflow: ${bad})`)).problems.some((p) => /^line 2: .*workflow/.test(p)), bad)
+    assert.ok(
+      parseStatus(AFTER(`- [ ] a-1 One (workflow: ${bad})`)).problems.some((p) => /^line 2: .*workflow/.test(p)),
+      bad,
+    )
   }
   assert.ok(parseStatus(AFTER('- [ ] a-1 One (workflow: research) (workflow: maintain)')).problems.some((p) => /workflow/.test(p)))
   assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), [`[ ] a-2 Two (intent: ${hex}) (workflow: maintain) - todo (blocked by a-1)`])
@@ -701,7 +1119,10 @@ test('ckt-7: an Item line may end with (branch: m/<name>); any other branch name
     { id: 'a-2', title: 'Two', done: false, after: ['a-1'], workflow: 'maintain', branch: 'm/v-2' },
   ])
   for (const bad of ['', 'dev', 'main', 'm/', 'm/a/b', 'x/demo', 'm/Has Space', 'm/-x']) {
-    assert.ok(parseStatus(AFTER(`- [ ] a-1 One (branch: ${bad})`)).problems.some((p) => /^line 2: .*branch/.test(p)), bad)
+    assert.ok(
+      parseStatus(AFTER(`- [ ] a-1 One (branch: ${bad})`)).problems.some((p) => /^line 2: .*branch/.test(p)),
+      bad,
+    )
   }
   assert.ok(parseStatus(AFTER('- [ ] a-1 One (branch: m/a) (branch: m/b)')).problems.some((p) => /branch/.test(p)))
   assert.deepEqual(itemLines(parsed, undefined, [], undefined, { item: 'a-2' }), ['[ ] a-2 Two (workflow: maintain) (branch: m/v-2) - todo (blocked by a-1)'])
@@ -710,11 +1131,7 @@ test('ckt-7: an Item line may end with (branch: m/<name>); any other branch name
 test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown ids and cycles, and blocks until done and in the running release', () => {
   const dir = '/project'
   const hex = 'abc123def456'
-  const parsed = parseStatus(AFTER(
-    '- [ ] a-1 First',
-    `- [ ] a-2 Second (released: a-1) (intent: ${hex})`,
-    '- [ ] a-3 Third (after: a-1) (released: a-2)',
-  ))
+  const parsed = parseStatus(AFTER('- [ ] a-1 First', `- [ ] a-2 Second (released: a-1) (intent: ${hex})`, '- [ ] a-3 Third (after: a-1) (released: a-2)'))
   assert.deepEqual(parsed.problems, [])
   assert.deepEqual(parsed.items, [
     { id: 'a-1', title: 'First', done: false },
@@ -744,13 +1161,19 @@ test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown 
     itemLines(parsed, dir, [mergedA1], undefined, { item: 'a-2' }, [], (c) => c !== mergeCommit),
     [`[ ] a-2 Second (intent: ${hex}) - todo (blocked until released: a-1)`],
   )
-  assert.equal(readyCount(parsed, dir, [mergedA1], [], (c) => c !== mergeCommit), 0)
+  assert.equal(
+    readyCount(parsed, dir, [mergedA1], [], (c) => c !== mergeCommit),
+    0,
+  )
   // Once the running release holds a-1's merge commit: a-2 is Ready and readyCount is 1
   assert.deepEqual(
     itemLines(parsed, dir, [mergedA1], undefined, { item: 'a-2' }, [], (c) => c === mergeCommit),
     [`[ ] a-2 Second (intent: ${hex}) - todo: nobody`],
   )
-  assert.equal(readyCount(parsed, dir, [mergedA1], [], (c) => c === mergeCommit), 1)
+  assert.equal(
+    readyCount(parsed, dir, [mergedA1], [], (c) => c === mergeCommit),
+    1,
+  )
 })
 
 test('relmark-1: an Item ticked by hand with no merged Work is not taken as released (wf-4 ran on 2026-12-02 while wf-1 was only on m/plugins)', () => {
@@ -761,20 +1184,29 @@ test('relmark-1: an Item ticked by hand with no merged Work is not taken as rele
     itemLines(parsed, dir, [], undefined, { item: 'a-2' }, [], () => true),
     ['[ ] a-2 Second - todo (blocked until released: a-1)'],
   )
-  assert.equal(readyCount(parsed, dir, [], [], () => true), 0)
+  assert.equal(
+    readyCount(parsed, dir, [], [], () => true),
+    0,
+  )
 })
 
 test('itemStates gives each Item as data: state, blocked reason, claim, and the same line as itemLines', () => {
   const parsed = parseStatus('# Status\n\nAim: x\n\n- [x] a-1 One\n- [ ] a-2 Two (after: a-3)\n- [ ] a-3 Three\n- [ ] a-4 Four\n')
   const claims = [{ repository: '/r', item: 'a-4', who: 'scheduled/pass', at: '2026-12-02T00:00:00.000Z' }]
   const states = itemStates(parsed, '/r', [], undefined, {}, claims)
-  assert.deepEqual(states.map((s) => ({ id: s.id, state: s.state, blocked: s.blocked, claimedBy: s.claimedBy, since: s.since, listed: s.listed })), [
-    { id: 'a-1', state: 'done', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
-    { id: 'a-2', state: 'todo', blocked: 'blocked by a-3', claimedBy: undefined, since: undefined, listed: true },
-    { id: 'a-3', state: 'todo', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
-    { id: 'a-4', state: 'doing', blocked: undefined, claimedBy: 'scheduled/pass', since: '2026-12-02T00:00:00.000Z', listed: true },
-  ])
-  assert.deepEqual(states.map((s) => s.line), itemLines(parsed, '/r', [], undefined, {}, claims))
+  assert.deepEqual(
+    states.map((s) => ({ id: s.id, state: s.state, blocked: s.blocked, claimedBy: s.claimedBy, since: s.since, listed: s.listed })),
+    [
+      { id: 'a-1', state: 'done', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+      { id: 'a-2', state: 'todo', blocked: 'blocked by a-3', claimedBy: undefined, since: undefined, listed: true },
+      { id: 'a-3', state: 'todo', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+      { id: 'a-4', state: 'doing', blocked: undefined, claimedBy: 'scheduled/pass', since: '2026-12-02T00:00:00.000Z', listed: true },
+    ],
+  )
+  assert.deepEqual(
+    states.map((s) => s.line),
+    itemLines(parsed, '/r', [], undefined, {}, claims),
+  )
   assert.equal(readyCount(parsed, '/r', []), 2)
 })
 
@@ -787,14 +1219,28 @@ test('the two-failed-Works rule is one rule: a Work with a failure of the change
     const w = await admit(task(dir, 'df-3', label))
     const events = [
       ...w.events.map((e, i) => (i === 0 ? { ...e, at: now } : e)),
-      ...failures.map((failure, i) => ({ type: 'observed', seq: i + 1, at: now, stepId: 'task', attemptId: `a:${label}:${i}`, status: 'failed', outputs: {}, reason: label, usage: { state: 'unknown' }, failure })),
+      ...failures.map((failure, i) => ({
+        type: 'observed',
+        seq: i + 1,
+        at: now,
+        stepId: 'task',
+        attemptId: `a:${label}:${i}`,
+        status: 'failed',
+        outputs: {},
+        reason: label,
+        usage: { state: 'unknown' },
+        failure,
+      })),
       { type: 'terminal', seq: failures.length + 1, at: now, outcome: 'failed', reason: 'step task failed', results: {} },
     ] as WorkEvent[]
     const record = { ...w, events, state: fold(['task'], events) }
     await table.put(w.id, record)
     return record
   }
-  const mixed = [await fail('one', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }]), await fail('two', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }])]
+  const mixed = [
+    await fail('one', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }]),
+    await fail('two', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }]),
+  ]
   assert.equal(isChangeFailure(mixed[0]!), true)
   assert.equal(countedFailedWorks(mixed, Date.now()).length, 2)
   assert.equal(readyCount(status, dir, mixed), 1, 'df-4 only: both Works failed for the change at least once')

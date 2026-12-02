@@ -11,7 +11,7 @@ import { workflowFile } from '../src/index.ts'
 const root = mkdtempSync(join(tmpdir(), 'system-wf-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
-test('a used Workflow file is read at the input Task\'s base commit, else beside the Host\'s code', async () => {
+test("a used Workflow file is read at the input Task's base commit, else beside the Host's code", async () => {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
   const repo = makeRepo({ tmp: root, files: { 'workflows/checks.yaml': 'at the base commit\n' } }).dir
   const producer = { type: 'operator' as const, ref: 't' }
@@ -22,6 +22,10 @@ test('a used Workflow file is read at the input Task\'s base commit, else beside
   assert.equal(workflowFile(artifacts, 'checks.yaml', task), 'at the base commit\n')
   const bundled = readFileSync(new URL('../../workflows/checks.yaml', import.meta.url), 'utf8')
   assert.equal(workflowFile(artifacts, 'checks.yaml', undefined), bundled)
-  assert.equal(workflowFile(artifacts, 'research.yaml', task), readFileSync(new URL('../../workflows/research.yaml', import.meta.url), 'utf8'), 'not in that commit: the Host\'s own')
+  assert.equal(
+    workflowFile(artifacts, 'research.yaml', task),
+    readFileSync(new URL('../../workflows/research.yaml', import.meta.url), 'utf8'),
+    "not in that commit: the Host's own",
+  )
   assert.equal(workflowFile(artifacts, 'nope.yaml', task), undefined)
 })

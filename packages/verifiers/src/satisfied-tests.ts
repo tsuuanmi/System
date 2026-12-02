@@ -17,13 +17,17 @@ const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** The tests a `satisfied-tests-v1` run names: `<test file> "<test name>"` per line, files relative to the repository and inside it. */
 export function parseTests(text: string): { file: string; name: string }[] {
-  const tests = text.split('\n').map((line) => line.trimEnd()).filter(Boolean).map((line) => {
-    const match = /^(\S+) "(.+)"$/.exec(line)
-    if (!match) throw new Error(`not a test line (<test file> "<test name>"): ${line}`)
-    const file = normalize(match[1]!)
-    if (isAbsolute(file) || file.split(sep).includes('..')) throw new Error(`the test file ${match[1]} is not inside the repository`)
-    return { file, name: match[2]! }
-  })
+  const tests = text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .map((line) => {
+      const match = /^(\S+) "(.+)"$/.exec(line)
+      if (!match) throw new Error(`not a test line (<test file> "<test name>"): ${line}`)
+      const file = normalize(match[1]!)
+      if (isAbsolute(file) || file.split(sep).includes('..')) throw new Error(`the test file ${match[1]} is not inside the repository`)
+      return { file, name: match[2]! }
+    })
   if (!tests.length) throw new Error('no test named')
   if (tests.length > 50) throw new Error(`${tests.length} tests named; at most 50`)
   return tests
@@ -43,14 +47,24 @@ export interface SatisfiedTestsDeps {
   verdict: (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string) => VerifyResult
 }
 
-export async function satisfiedTests({ artifacts, tests, checks, worktree, commit, timeoutSeconds, runOne, verdict }: SatisfiedTestsDeps): Promise<VerifyResult> {
+export async function satisfiedTests({
+  artifacts,
+  tests,
+  checks,
+  worktree,
+  commit,
+  timeoutSeconds,
+  runOne,
+  verdict,
+}: SatisfiedTestsDeps): Promise<VerifyResult> {
   const evidence: string[] = []
   const failed: string[] = []
   let listed: ReturnType<typeof parseTests>
   try {
     if (!tests) throw new Error('no input `tests` naming them')
     listed = parseTests(Buffer.from(await artifacts.readBytes(tests)).toString('utf8'))
-    for (const { file } of listed) if (!statSync(join(worktree, file), { throwIfNoEntry: false })?.isFile()) throw new Error(`no test file ${file} at ${commit}`)
+    for (const { file } of listed)
+      if (!statSync(join(worktree, file), { throwIfNoEntry: false })?.isFile()) throw new Error(`no test file ${file} at ${commit}`)
   } catch (error) {
     return verdict('error', `cannot run the named tests: ${(error as Error).message}`, [])
   }
@@ -59,14 +73,21 @@ export async function satisfiedTests({ artifacts, tests, checks, worktree, commi
     ...checks.checks.filter(isSetup),
     ...listed.map(({ file, name }, n) => {
       const pattern = `/(^| )${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$/`
-      return { name: `${file} "${name}"`, timeoutSeconds, run: `out="$HOME/test-${n}.out"; node --test-reporter=tap --test-name-pattern=${quote(pattern)} ${quote(file)} > "$out" 2>&1; s=$?; cat "$out"; [ "$s" -eq 0 ] && grep -Eq '^# pass [1-9]' "$out" && ! grep -Eq '^# fail [1-9]' "$out"` }
+      return {
+        name: `${file} "${name}"`,
+        timeoutSeconds,
+        run: `out="$HOME/test-${n}.out"; node --test-reporter=tap --test-name-pattern=${quote(pattern)} ${quote(file)} > "$out" 2>&1; s=$?; cat "$out"; [ "$s" -eq 0 ] && grep -Eq '^# pass [1-9]' "$out" && ! grep -Eq '^# fail [1-9]' "$out"`,
+      }
     }),
   ]
   const failedChecks: string[] = []
   for (const check of plan) {
     const result = await runOne(check)
     evidence.push(result.id)
-    if (result.failed) { failed.push(result.failed); failedChecks.push(check.name) }
+    if (result.failed) {
+      failed.push(result.failed)
+      failedChecks.push(check.name)
+    }
     if (result.failed && isSetup(check)) break
   }
   return failed.length

@@ -14,11 +14,14 @@ import { fakeAgent, repo, systemCli } from '../support/cli.ts'
 const canary = join(repo, 'packages', 'runtime-web', 'bin', 'web-canary')
 const cli = systemCli('system-canary')
 const { home } = cli
-const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [canary, ...args], { env: { ...process.env, ...cli.env, ...env }, encoding: 'utf8', timeout: 60_000 })
+const run = (args: string[], env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [canary, ...args], { env: { ...process.env, ...cli.env, ...env }, encoding: 'utf8', timeout: 60_000 })
 
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     accounts:
       - ref: claude-code/default
@@ -26,7 +29,8 @@ before(async () => {
         capabilities: [research]
         command: ${fakeAgent}
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
-`)
+`,
+  )
   await cli.start()
   assert.equal(cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake-token\n', terminal: true }).status, 0)
   await cli.start()
@@ -54,4 +58,3 @@ test('work submit --worker is refused for a Worker that is not registered', { ti
   assert.match(refused.stderr, /no enabled Worker web\/chatgpt\/nobody/)
   assert.equal(cli.run(['work', 'list']).stdout.trim(), '', 'nothing was admitted')
 })
-

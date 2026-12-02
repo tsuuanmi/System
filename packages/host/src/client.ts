@@ -38,8 +38,12 @@ export function errorLine(error: unknown): string {
 
 /** The operator-facing error for what the transport reports, or the error itself. */
 export function explain(error: unknown, home: string): unknown {
-  if (error instanceof NotRunning) return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
-  if (error instanceof NotAnswering) return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, { cause: error })
+  if (error instanceof NotRunning)
+    return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
+  if (error instanceof NotAnswering)
+    return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, {
+      cause: error,
+    })
   return error
 }
 
@@ -118,7 +122,16 @@ export interface Row {
 
 /** The rows of a table, by method; for its shapes only (no handler runs). */
 export function rowsOf(table: Methods): Map<string, Row> {
-  return new Map(Object.entries(table).map(([name, row]) => [name, { read: row.read === true, takesId: 'commandId' in ((row.params as unknown as { shape?: object } | undefined)?.shape ?? {}), operator: row.authority === 'operator' }]))
+  return new Map(
+    Object.entries(table).map(([name, row]) => [
+      name,
+      {
+        read: row.read === true,
+        takesId: 'commandId' in ((row.params as unknown as { shape?: object } | undefined)?.shape ?? {}),
+        operator: row.authority === 'operator',
+      },
+    ]),
+  )
 }
 
 /** The rows of the code this client runs with. */
@@ -131,14 +144,14 @@ export function withCommandId<P extends object>(row: Row | undefined, params: P,
 }
 
 /** Whether sending `params` again is harmless: a read, or a write with a `commandId` (the Host answers a repeat from its receipt). */
-export const repeatable = (row: Row | undefined, params: object): boolean => row?.read === true || typeof (params as { commandId?: unknown }).commandId === 'string'
+export const repeatable = (row: Row | undefined, params: object): boolean =>
+  row?.read === true || typeof (params as { commandId?: unknown }).commandId === 'string'
 
 /** How often `work.events` is asked while following a Work (PROP-0004 C13). */
 const POLL_MS = CLOCKS.workPollMs
 
 /** The cap of the backoff between the retries of a patient read. */
 const BACKOFF_CAP_MS = CLOCKS.clientBackoffCapMs
-
 
 export interface Remote {
   /** A connection that has said `host.hello` as `caller`; with `readOnly`, one a Host upgrading to other code still serves its reads on; with `operator`, one on the operator socket (ADR-0016), the only one that serves an `operator` operation. */
@@ -164,9 +177,17 @@ async function mutate(client: Client, method: string, params: object, timeout?: 
 
 export function hostClient(remote: Remote): HostClient {
   let session: Promise<Client> | undefined
-  const link = (): Promise<Client> => (session ??= remote.open(caller()).catch((error) => { session = undefined; throw error }))
+  const link = (): Promise<Client> =>
+    (session ??= remote.open(caller()).catch((error) => {
+      session = undefined
+      throw error
+    }))
   let reading: Promise<Client> | undefined
-  const readOnly = (): Promise<Client> => (reading ??= remote.open(caller(), { readOnly: true }).catch((error) => { reading = undefined; throw error }))
+  const readOnly = (): Promise<Client> =>
+    (reading ??= remote.open(caller(), { readOnly: true }).catch((error) => {
+      reading = undefined
+      throw error
+    }))
   /** A read goes over the session; while the Host waits on attempts to upgrade to other code, over a read-only one. */
   const read = async (method: string, params?: object, timeout?: number): Promise<any> => {
     let client: Client
@@ -214,7 +235,14 @@ export function hostClient(remote: Remote): HostClient {
         if (patient) {
           await new Promise<void>((done) => {
             const timer = setTimeout(done, delay)
-            signal?.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
+            signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timer)
+                done()
+              },
+              { once: true },
+            )
           })
           if (signal?.aborted) throw error
           delay = Math.min(delay * 2, Math.max(BACKOFF_CAP_MS, remote.retryMs ?? 0))
@@ -242,7 +270,9 @@ export function hostClient(remote: Remote): HostClient {
     let after = -1
     let cancelling: Promise<unknown> | undefined
     let interrupt!: () => void
-    const interrupted = new Promise<'interrupted'>((resolve) => { interrupt = () => resolve('interrupted') })
+    const interrupted = new Promise<'interrupted'>((resolve) => {
+      interrupt = () => resolve('interrupted')
+    })
     // `signal` ends the following quietly: the caller has what it came for.
     const stopped = new Promise<'stopped'>((resolve) => {
       if (options.signal?.aborted) resolve('stopped')
@@ -264,7 +294,14 @@ export function hostClient(remote: Remote): HostClient {
     }
     try {
       for (;;) {
-        const polled = await Promise.race([reread('work.events', { workId, after }, options.patient, options.signal, options.outage) as Promise<{ events: { seq: number; type: string; stepId?: string }[]; status: WorkState['status'] }>, interrupted, stopped])
+        const polled = await Promise.race([
+          reread('work.events', { workId, after }, options.patient, options.signal, options.outage) as Promise<{
+            events: { seq: number; type: string; stepId?: string }[]
+            status: WorkState['status']
+          }>,
+          interrupted,
+          stopped,
+        ])
         if (polled === 'stopped') return 'stopped'
         if (polled === 'interrupted') return detach()
         for (const event of polled.events) options.onEvent?.(event)
@@ -304,8 +341,16 @@ export function hostClient(remote: Remote): HostClient {
       let timedOut = false
       let down = false
       let decided: string | undefined
-      const outage = (now: boolean) => { down = now }
-      const timer = timeoutMs === undefined ? undefined : setTimeout(() => { timedOut = true; stop.abort() }, timeoutMs)
+      const outage = (now: boolean) => {
+        down = now
+      }
+      const timer =
+        timeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              timedOut = true
+              stop.abort()
+            }, timeoutMs)
       // Each Work is followed as `work run` follows one; a Work that ended (held and awaiting approval included) decides.
       const ended = workIds.map(async (workId) => {
         const followed = await follow(workId, { signal: stop.signal, patient: true, outage })
@@ -342,10 +387,12 @@ export function hostClient(remote: Remote): HostClient {
       // `workers.loginWait` is an operator operation: it goes over the operator socket, each call on its own connection
       // (`onOperatorSocket` opens one per call), so the Ctrl-C cancel is not queued behind the pending wait.
       // Ctrl-C ends the session in the Host; the wait below then returns its report.
-      const onInterrupt = () => { void onOperatorSocket('workers.loginWait', { ref, cancel: true }).catch(() => {}) }
+      const onInterrupt = () => {
+        void onOperatorSocket('workers.loginWait', { ref, cancel: true }).catch(() => {})
+      }
       process.once('SIGINT', onInterrupt)
       try {
-        return await onOperatorSocket('workers.loginWait', { ref }) as any
+        return (await onOperatorSocket('workers.loginWait', { ref })) as any
       } finally {
         process.off('SIGINT', onInterrupt)
       }
@@ -354,7 +401,10 @@ export function hostClient(remote: Remote): HostClient {
 }
 
 /** The operation table builder of another release's code, for a session that outlives an update (`system mcp`). */
-export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
+export interface Code {
+  operations: (services: Services) => Methods
+  tableOf: typeof tableOf
+}
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
 export const CONNECT_RETRY = CLOCKS.connectRetryMs
@@ -366,7 +416,11 @@ export const CONNECT_RETRY = CLOCKS.connectRetryMs
  * a re-exec could not hand over the SDK's stdio transport, and the Host's wire protocol is what the new code's client
  * speaks. `onCode` is given the new code's operation table builder then, so `system mcp` can list that code's tools.
  */
-export async function openCurrent(home: string, who: Caller, { onCode, ...options }: { readOnly?: boolean; onCode?: (code: Code) => void } = {}): Promise<Client> {
+export async function openCurrent(
+  home: string,
+  who: Caller,
+  { onCode, ...options }: { readOnly?: boolean; onCode?: (code: Code) => void } = {},
+): Promise<Client> {
   const hello = { caller: who, retry: CONNECT_RETRY, ...options }
   try {
     return await connectHello(socketPath(home), { version: VERSION, ...hello })
@@ -385,7 +439,7 @@ export async function openCurrent(home: string, who: Caller, { onCode, ...option
     if (current.VERSION === VERSION) throw error
     const client = await current.connectHello(socketPath(home), { version: current.VERSION, ...hello })
     try {
-      const { operations } = await import(pathToFileURL(join(lib, 'operations.js')).href) as typeof import('@system/host/operations')
+      const { operations } = (await import(pathToFileURL(join(lib, 'operations.js')).href)) as typeof import('@system/host/operations')
       onCode?.({ operations, tableOf: current.tableOf })
     } catch {
       // The list stays as it is; the session works.

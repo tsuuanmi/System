@@ -15,10 +15,21 @@ async function activate(id: string, config: unknown): Promise<unknown> {
   const root = new Context()
   for (const service of SERVICES) root.provide(service as never, {} as never)
   await root.plugin(Loader, { baseUrl: import.meta.url })
-  const loader = (root as unknown as { loader: { create(options: object): Promise<string>; await(): Promise<void>; resolve(id: string): { fiber: { await(): Promise<unknown> } } } }).loader
+  const loader = (
+    root as unknown as {
+      loader: { create(options: object): Promise<string>; await(): Promise<void>; resolve(id: string): { fiber: { await(): Promise<unknown> } } }
+    }
+  ).loader
   await loader.create({ id, name: pathToFileURL(new URL(`../../${id}/src/index.ts`, import.meta.url).pathname).href, config })
   await loader.await()
-  try { await loader.resolve(id).fiber.await(); return undefined } catch (error) { return error } finally { await root.fiber.dispose() }
+  try {
+    await loader.resolve(id).fiber.await()
+    return undefined
+  } catch (error) {
+    return error
+  } finally {
+    await root.fiber.dispose()
+  }
 }
 
 const wrong: { id: string; config: unknown; message: RegExp }[] = [
@@ -49,7 +60,14 @@ test('the defaults of today are the schema defaults', () => {
     const effects = await import('../../effects/src/index.ts')
     const verifiers = await import('../../verifiers/src/index.ts')
     assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, admission: { maxCpuPressure: 30 } })
-    assert.deepEqual(parse(effects.Config, undefined), { remote: 'origin', base: 'dev', mergeInto: [], apiUrl: 'https://api.github.com', apiBackstopMs: 300_000, tokenRef: 'GITHUB_TOKEN' })
+    assert.deepEqual(parse(effects.Config, undefined), {
+      remote: 'origin',
+      base: 'dev',
+      mergeInto: [],
+      apiUrl: 'https://api.github.com',
+      apiBackstopMs: 300_000,
+      tokenRef: 'GITHUB_TOKEN',
+    })
     assert.equal((parse(verifiers.Config, undefined) as { maxConcurrentChecks: number }).maxConcurrentChecks, 2)
   })
 })

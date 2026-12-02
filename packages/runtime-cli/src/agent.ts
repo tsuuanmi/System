@@ -12,7 +12,21 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
 import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
 import { adapterFor } from './adapters/index.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, minutesToMs, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
+import {
+  SANDBOX_LAYER_UNAVAILABLE,
+  attemptPolicy,
+  exited,
+  minutesToMs,
+  prompt,
+  readIdentity,
+  realHost,
+  runAttempt,
+  startCommand,
+  startOf,
+  type Confiner,
+  type SandboxHost,
+  type Spawner,
+} from '@system/attempt'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { vendorFailure } from './vendor-text.ts'
@@ -103,21 +117,42 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
         for (const stop = Date.now() + ms; Date.now() < stop; await new Promise((resolve) => setTimeout(resolve, 20))) if (exited(id.pid, id.start)) return true
         return false
       }
-      for (const [signal, wait] of [['SIGTERM', 3000], ['SIGKILL', 5000]] as const) {
-        try { process.kill(target, signal) } catch { /* already gone */ }
-        if (await stopped(wait)) { rmSync(file, { force: true }); return true }
+      for (const [signal, wait] of [
+        ['SIGTERM', 3000],
+        ['SIGKILL', 5000],
+      ] as const) {
+        try {
+          process.kill(target, signal)
+        } catch {
+          /* already gone */
+        }
+        if (await stopped(wait)) {
+          rmSync(file, { force: true })
+          return true
+        }
       }
       return false
     },
   }
 }
 
-async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, request: WorkerRequest, { graceMs = CLOCKS.attemptGraceMs, drainMs = CLOCKS.drainMs, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions): Promise<WorkerResult> {
+async function attempt(
+  account: Account,
+  artifacts: Artifacts,
+  spawner: Spawner,
+  attemptsDir: string,
+  request: WorkerRequest,
+  { graceMs = CLOCKS.attemptGraceMs, drainMs = CLOCKS.drainMs, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions,
+): Promise<WorkerResult> {
   const tier = requestedTier(request.capabilities)
   const model = tier ? account.models?.[tier] : account.models?.standard
   const executor: NonNullable<WorkerResult['executor']> = {
-    ref: account.ref, account: account.ref.split('/').slice(1).join('/') || account.ref, command: account.command, version: await account.version(),
-    ...(tier ? { tier } : {}), ...(model ? { model } : {}),
+    ref: account.ref,
+    account: account.ref.split('/').slice(1).join('/') || account.ref,
+    command: account.command,
+    version: await account.version(),
+    ...(tier ? { tier } : {}),
+    ...(model ? { model } : {}),
   }
   const adapter = adapterFor(account.runtime)!
   const pre = await adapter.preflight(account)
@@ -125,80 +160,127 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
   let stdout = () => ''
   let promptText: string | undefined
   const secrets = [await account.token?.()]
-  const run = () => runAttempt({
-    secrets,
-    ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
-    artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
-    timeoutMs: minutesToMs(account.attemptTimeoutMinutes), stallMs: minutesToMs(account.attemptStallMinutes), cancelReason: 'cancelled; the agent was stopped',
-    log: () => stdout(),
-    prompt: () => promptText,
-    turn: async (ctx) => {
-      const { ws } = ctx
-      const text = prompt(ws, request)
-      promptText = text
-      const staged = await pre.stage(ws.root)
-      const invocation = adapter.invocation({ command: account.command, ws, prompt: text, model, codeWrite: writesRepository(request.capabilities), env: staged.env, ...(account.sandbox ? { sandbox: account.sandbox } : {}) })
-      executor.scope = invocation.scope
-      // The layer is part of the spawn: when it cannot start, or enforces less than all, the attempt fails Outside and the Runtime never runs unwrapped (ADR-0016 decision 3).
-      let argv = invocation.argv
-      if (account.sandbox) {
-        const confiner = sandbox()
-        if (!confiner) return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`, fields: { kind: 'load', cause: 'sandbox-layer' } }
-        try {
-          const confined = await confiner.confine(invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)), attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host), ctx.signal)
-          if (confined.enforcement !== 'full') return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`, fields: { kind: 'load', cause: 'sandbox-layer' } }
-          argv = confined.argv
-          executor.scope = { ...invocation.scope, sandbox: basename(argv[0]!) }
-        } catch (error) {
-          return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, fields: { kind: 'load', cause: 'sandbox-layer' } }
+  const run = () =>
+    runAttempt({
+      secrets,
+      ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
+      artifacts,
+      ref: account.ref,
+      executor,
+      request,
+      dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
+      timeoutMs: minutesToMs(account.attemptTimeoutMinutes),
+      stallMs: minutesToMs(account.attemptStallMinutes),
+      cancelReason: 'cancelled; the agent was stopped',
+      log: () => stdout(),
+      prompt: () => promptText,
+      turn: async (ctx) => {
+        const { ws } = ctx
+        const text = prompt(ws, request)
+        promptText = text
+        const staged = await pre.stage(ws.root)
+        const invocation = adapter.invocation({
+          command: account.command,
+          ws,
+          prompt: text,
+          model,
+          codeWrite: writesRepository(request.capabilities),
+          env: staged.env,
+          ...(account.sandbox ? { sandbox: account.sandbox } : {}),
+        })
+        executor.scope = invocation.scope
+        // The layer is part of the spawn: when it cannot start, or enforces less than all, the attempt fails Outside and the Runtime never runs unwrapped (ADR-0016 decision 3).
+        let argv = invocation.argv
+        if (account.sandbox) {
+          const confiner = sandbox()
+          if (!confiner)
+            return {
+              failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`,
+              fields: { kind: 'load', cause: 'sandbox-layer' },
+            }
+          try {
+            const confined = await confiner.confine(
+              invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)),
+              attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host),
+              ctx.signal,
+            )
+            if (confined.enforcement !== 'full')
+              return {
+                failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`,
+                fields: { kind: 'load', cause: 'sandbox-layer' },
+              }
+            argv = confined.argv
+            executor.scope = { ...invocation.scope, sandbox: basename(argv[0]!) }
+          } catch (error) {
+            return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, fields: { kind: 'load', cause: 'sandbox-layer' } }
+          }
         }
-      }
-      // Remove every host variable the agent was not given (SSH agent, tokens, ...).
-      const env: Record<string, string | undefined> = Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined]))
-      Object.assign(env, invocation.env)
-      // pnpm puts its store on the project's device, and the hidden home is another one: keep it inside the attempt, the one place that is writable.
-      if (account.sandbox) env.npm_config_store_dir = join(ws.root, '.pnpm-store')
-      // Over budget is stopped through the lifecycle's abort, and fails with what was spent.
-      const budget = account.attemptBudget
-      const budgetTimer = budget?.minutes === undefined ? undefined : setTimeout(() => ctx.stop(`over budget: ${budget.minutes} minutes`), budget.minutes * 60_000)
-      const spawned = spawner.spawn({ argv, cwd: ws.work, env, signal: ctx.signal, graceMs, drainMs, pidFile: pidFile(attemptsDir, request.attemptId) })
-      stdout = spawned.stdout
-      // Output that grew is activity: what it says so far is the attempt's progress.
-      const read = adapter.progress()
-      let seen = 0
-      ctx.activity()
-      const watch = setInterval(() => {
-        const out = spawned.stdout()
-        if (out.length === seen) return
-        seen = out.length
+        // Remove every host variable the agent was not given (SSH agent, tokens, ...).
+        const env: Record<string, string | undefined> = Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined]))
+        Object.assign(env, invocation.env)
+        // pnpm puts its store on the project's device, and the hidden home is another one: keep it inside the attempt, the one place that is writable.
+        if (account.sandbox) env.npm_config_store_dir = join(ws.root, '.pnpm-store')
+        // Over budget is stopped through the lifecycle's abort, and fails with what was spent.
+        const budget = account.attemptBudget
+        const budgetTimer =
+          budget?.minutes === undefined ? undefined : setTimeout(() => ctx.stop(`over budget: ${budget.minutes} minutes`), budget.minutes * 60_000)
+        const spawned = spawner.spawn({ argv, cwd: ws.work, env, signal: ctx.signal, graceMs, drainMs, pidFile: pidFile(attemptsDir, request.attemptId) })
+        stdout = spawned.stdout
+        // Output that grew is activity: what it says so far is the attempt's progress.
+        const read = adapter.progress()
+        let seen = 0
         ctx.activity()
-        const progress = read(out)
-        request.progress?.(progress)
-        if (budget?.inputTokens !== undefined && (progress.inputTokens ?? 0) > budget.inputTokens) ctx.stop(`over budget: input tokens (${progress.inputTokens} of ${budget.inputTokens})`)
-      }, CLOCKS.attemptProgressMs)
-      watch.unref()
-      const done = await spawned.done.finally(() => {
-        clearInterval(watch)
-        clearTimeout(budgetTimer)
-        rmSync(pidFile(attemptsDir, request.attemptId), { force: true })
-      })
-      const out = spawned.stdout()
-      // Even a rejected or stopped attempt tells the truth about quota.
-      const events = adapter.rateLimitEvents?.(out)
-      if (events?.length && account.onRateLimit) try { account.onRateLimit(events) } catch { /* a bad hook cannot fail the attempt */ }
-      const parsed = adapter.parse(out, { ws })
-      await staged.finish()
-      if (parsed.servedModels?.length) executor.servedModels = parsed.servedModels
-      const summary = adapter.summarize(out)
-      const finalResult = parsed.finalResult ? { finalResult: parsed.finalResult } : {}
-      if (done.exitCode !== 0 || !parsed.ok) {
-        const why = done.signal ? `signal ${done.signal}` : `exit ${done.exitCode}`
-        // The adapter's fields come from the CLI's machine-readable output; only when it gave none is stderr read, at the vendor-text boundary.
-        const fields = parsed.failure ?? vendorFailure(spawned.stderr())
-        return { failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`, ...(fields ? { fields } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
-      }
-      return { ...(parsed.message ? { message: parsed.message } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
-    },
-  })
+        const watch = setInterval(() => {
+          const out = spawned.stdout()
+          if (out.length === seen) return
+          seen = out.length
+          ctx.activity()
+          const progress = read(out)
+          request.progress?.(progress)
+          if (budget?.inputTokens !== undefined && (progress.inputTokens ?? 0) > budget.inputTokens)
+            ctx.stop(`over budget: input tokens (${progress.inputTokens} of ${budget.inputTokens})`)
+        }, CLOCKS.attemptProgressMs)
+        watch.unref()
+        const done = await spawned.done.finally(() => {
+          clearInterval(watch)
+          clearTimeout(budgetTimer)
+          rmSync(pidFile(attemptsDir, request.attemptId), { force: true })
+        })
+        const out = spawned.stdout()
+        // Even a rejected or stopped attempt tells the truth about quota.
+        const events = adapter.rateLimitEvents?.(out)
+        if (events?.length && account.onRateLimit)
+          try {
+            account.onRateLimit(events)
+          } catch {
+            /* a bad hook cannot fail the attempt */
+          }
+        const parsed = adapter.parse(out, { ws })
+        await staged.finish()
+        if (parsed.servedModels?.length) executor.servedModels = parsed.servedModels
+        const summary = adapter.summarize(out)
+        const finalResult = parsed.finalResult ? { finalResult: parsed.finalResult } : {}
+        if (done.exitCode !== 0 || !parsed.ok) {
+          const why = done.signal ? `signal ${done.signal}` : `exit ${done.exitCode}`
+          // The adapter's fields come from the CLI's machine-readable output; only when it gave none is stderr read, at the vendor-text boundary.
+          const fields = parsed.failure ?? vendorFailure(spawned.stderr())
+          return {
+            failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`,
+            ...(fields ? { fields } : {}),
+            ...finalResult,
+            summary,
+            usage: parsed.usage,
+            ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}),
+          }
+        }
+        return {
+          ...(parsed.message ? { message: parsed.message } : {}),
+          ...finalResult,
+          summary,
+          usage: parsed.usage,
+          ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}),
+        }
+      },
+    })
   return adapter.exclusive ? adapter.exclusive(account, run) : run()
 }

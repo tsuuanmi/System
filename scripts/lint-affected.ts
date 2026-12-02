@@ -18,11 +18,15 @@ const LINTED = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const touched = changedFiles(flag('--base') ?? process.env.SYSTEM_CHECK_BASE, flag('--head'))
 const selection = affected(packages(), touched, ROOT, ['tests', 'smoke'])
-const paths = selection.all ? ['.'] : [...new Set([
-  ...selection.dirs.map((dir) => `packages/${dir}`),
-  ...(touched ?? []).filter((file) => !file.startsWith('packages/') && LINTED.test(file) && existsSync(file)),
-  ...selection.files,
-])].sort()
+const paths = selection.all
+  ? ['.']
+  : [
+      ...new Set([
+        ...selection.dirs.map((dir) => `packages/${dir}`),
+        ...(touched ?? []).filter((file) => !file.startsWith('packages/') && LINTED.test(file) && existsSync(file)),
+        ...selection.files,
+      ]),
+    ].sort()
 if (process.argv.includes('--list')) {
   for (const path of paths) console.log(path)
   process.exit(0)

@@ -99,29 +99,65 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   request.signal.addEventListener('abort', forward, { once: true })
   let timedOut = false
   let stoppedFor: string | undefined
-  const timer = limit === undefined ? undefined : setTimeout(() => { timedOut = true; forward() }, limit)
+  const timer =
+    limit === undefined
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true
+          forward()
+        }, limit)
   let stalled = false
   let stallTimer: NodeJS.Timeout | undefined
   const activity = () => {
     if (o.stallMs === undefined || stalled || stopper.signal.aborted) return
     clearTimeout(stallTimer)
-    stallTimer = setTimeout(() => { stalled = true; forward() }, o.stallMs)
+    stallTimer = setTimeout(() => {
+      stalled = true
+      forward()
+    }, o.stallMs)
   }
   const producer = { type: 'worker' as const, ref: o.ref }
-  const put = async (data: Uint8Array, mediaType: string) => (await o.artifacts.putBytes({
-    kind: 'file', schemaVersion: 1, ...(o.inputs ? { inputs: o.inputs } : {}), data, mediaType,
-    classification: 'local-private', producer, workId: request.workId, attemptId: request.attemptId,
-  })).id
+  const put = async (data: Uint8Array, mediaType: string) =>
+    (
+      await o.artifacts.putBytes({
+        kind: 'file',
+        schemaVersion: 1,
+        ...(o.inputs ? { inputs: o.inputs } : {}),
+        data,
+        mediaType,
+        classification: 'local-private',
+        producer,
+        workId: request.workId,
+        attemptId: request.attemptId,
+      })
+    ).id
   let ws: Workspace | undefined
   try {
     ws = await prepare(o.artifacts, request, o.dir, o.dependencies)
-    const ctx: TurnContext = { ws, signal: stopper.signal, stop: (reason) => { stoppedFor ??= reason; forward() }, activity, timedOut: () => timedOut, put }
+    const ctx: TurnContext = {
+      ws,
+      signal: stopper.signal,
+      stop: (reason) => {
+        stoppedFor ??= reason
+        forward()
+      },
+      activity,
+      timedOut: () => timedOut,
+      put,
+    }
     const outcome = await o.turn(ctx)
     const captured = outcome.captured ?? (o.files === false ? undefined : await capture(o.artifacts, ws, request, o.ref))
     const partial = { ...captured?.outputs, ...outcome.partial }
     const kept = captured || Object.keys(partial).length ? { partial } : {}
     // A stopped turn's output is incomplete, so its usage is unknown rather than a partial count.
-    const stopped = (reason: string, status: WorkerResult['status']): Omit<WorkerResult, 'executor' | 'log' | 'prompt'> => ({ status, outputs: {}, ...kept, reason, usageGap: 'the attempt was stopped before the Runtime reported usage', ...(outcome.summary ? { summary: outcome.summary } : {}) })
+    const stopped = (reason: string, status: WorkerResult['status']): Omit<WorkerResult, 'executor' | 'log' | 'prompt'> => ({
+      status,
+      outputs: {},
+      ...kept,
+      reason,
+      usageGap: 'the attempt was stopped before the Runtime reported usage',
+      ...(outcome.summary ? { summary: outcome.summary } : {}),
+    })
     const noun = o.outputNoun ?? 'file'
     let result: Omit<WorkerResult, 'executor' | 'log' | 'prompt'>
     if (request.signal.aborted) result = stopped(o.cancelReason, 'cancelled')
@@ -129,11 +165,47 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     else if (stalled) result = { ...stopped(`attempt stalled: no output for ${o.stallMs! / 60_000} minutes`, 'failed'), failure: { kind: 'timeout' } }
     else if (timedOut) result = { ...stopped(`attempt exceeded its time limit of ${limit! / 60_000} minutes`, 'failed'), failure: { kind: 'timeout' } }
     else {
-      const common = { ...(outcome.summary ? { summary: outcome.summary } : {}), ...(outcome.finalResult ? { finalResult: outcome.finalResult } : {}), ...(outcome.usage ? { usage: outcome.usage } : outcome.usageGap ? { usageGap: outcome.usageGap } : {}) }
-      if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.fields ? { failure: outcome.fields } : {}), ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }
-      else if (captured?.missing.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}`, retryable: true, ...common }
-      else if (captured?.empty?.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote an empty output ${noun}: ${captured.empty.map((slot) => `output ${slot} is empty`).join(', ')}`, retryable: true, ...common }
-      else result = { status: 'succeeded', outputs: captured?.outputs ?? {}, ...(outcome.partial ? { partial: outcome.partial } : {}), ...(outcome.message ? { message: outcome.message } : {}), ...common }
+      const common = {
+        ...(outcome.summary ? { summary: outcome.summary } : {}),
+        ...(outcome.finalResult ? { finalResult: outcome.finalResult } : {}),
+        ...(outcome.usage ? { usage: outcome.usage } : outcome.usageGap ? { usageGap: outcome.usageGap } : {}),
+      }
+      if (outcome.failure !== undefined)
+        result = {
+          status: 'failed',
+          outputs: {},
+          ...kept,
+          reason: outcome.failure,
+          ...(outcome.fields ? { failure: outcome.fields } : {}),
+          ...(outcome.cause ? { cause: outcome.cause } : {}),
+          ...common,
+        }
+      else if (captured?.missing.length)
+        result = {
+          status: 'failed',
+          outputs: {},
+          ...kept,
+          reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}`,
+          retryable: true,
+          ...common,
+        }
+      else if (captured?.empty?.length)
+        result = {
+          status: 'failed',
+          outputs: {},
+          ...kept,
+          reason: `${o.ref} wrote an empty output ${noun}: ${captured.empty.map((slot) => `output ${slot} is empty`).join(', ')}`,
+          retryable: true,
+          ...common,
+        }
+      else
+        result = {
+          status: 'succeeded',
+          outputs: captured?.outputs ?? {},
+          ...(outcome.partial ? { partial: outcome.partial } : {}),
+          ...(outcome.message ? { message: outcome.message } : {}),
+          ...common,
+        }
     }
     // Item redact-1: what is stored or recorded of the attempt carries no secret.
     if (result.reason !== undefined) result.reason = redactString(result.reason, o.secrets)

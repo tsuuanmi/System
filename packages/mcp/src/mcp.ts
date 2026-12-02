@@ -15,7 +15,14 @@
 import { parseArgs } from 'node:util'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema, SubscribeRequestSchema, UnsubscribeRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import {
+  CallToolRequestSchema,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+  SubscribeRequestSchema,
+  UnsubscribeRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js'
 import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
@@ -26,12 +33,15 @@ import { isWorkflowName } from '@system/workflows'
 export type { Code }
 
 /** The MCP tools of a code's table, for its shapes only (no handler runs here): one per row with `authority: 'caller'`. */
-export const toolsOf = ({ operations, tableOf }: Code) => Object.entries(tableOf(operations({} as Services))).filter(([, row]) => row.authority === 'caller').map(([name, row]) => ({
-  name,
-  description: row.summary,
-  inputSchema: paramsSchemaOf(row),
-  annotations: annotationsOf(row),
-}))
+export const toolsOf = ({ operations, tableOf }: Code) =>
+  Object.entries(tableOf(operations({} as Services)))
+    .filter(([, row]) => row.authority === 'caller')
+    .map(([name, row]) => ({
+      name,
+      description: row.summary,
+      inputSchema: paramsSchemaOf(row),
+      annotations: annotationsOf(row),
+    }))
 
 export const tools = toolsOf({ operations, tableOf })
 
@@ -46,14 +56,17 @@ const rowsOfCode = ({ operations, tableOf }: Code): Map<string, Row> => rowsOf(t
 function withWorkflowFile(method: string, args: Record<string, unknown>): Record<string, unknown> {
   // ckt-8: `milestone.merge` without a `workflow` runs the bundled integration Workflow.
   const path = typeof args.workflow === 'string' ? args.workflow.trim() : method === 'milestone.merge' && args.workflow === undefined ? 'merge' : ''
-  if ((method !== 'work.submit' && method !== 'milestone.merge') || !path || /[\r\n]/.test(path) || !(/\.ya?ml$/i.test(path) || isWorkflowName(path))) return args
+  if ((method !== 'work.submit' && method !== 'milestone.merge') || !path || /[\r\n]/.test(path) || !(/\.ya?ml$/i.test(path) || isWorkflowName(path)))
+    return args
   try {
     const { workflow, uses } = readWorkflowFile(path)
     const sent = args.uses && typeof args.uses === 'object' ? args.uses : {}
     return { ...args, workflow, uses: { ...uses, ...sent } }
   } catch (error) {
     if (isWorkflowName(path)) throw error
-    throw new Error(`workflow ${path}: not a readable file (${(error as NodeJS.ErrnoException).code ?? (error as Error).message}); give the path of a Workflow .yaml file on this machine, or the Workflow's contents`)
+    throw new Error(
+      `workflow ${path}: not a readable file (${(error as NodeJS.ErrnoException).code ?? (error as Error).message}); give the path of a Workflow .yaml file on this machine, or the Workflow's contents`,
+    )
   }
 }
 
@@ -146,7 +159,12 @@ function boundShow(record: unknown): unknown {
   const shown = record as { events?: unknown[] } | null
   if (sizeOf(record) <= RESULT_BOUND || !shown || !Array.isArray(shown.events)) return record
   const events = shown.events
-  const trimmed = (dropped: number) => ({ ...shown, events: events.slice(dropped), omittedEvents: dropped, omittedNote: `the ${dropped} oldest events are left out; \`work.events\` returns them` })
+  const trimmed = (dropped: number) => ({
+    ...shown,
+    events: events.slice(dropped),
+    omittedEvents: dropped,
+    omittedNote: `the ${dropped} oldest events are left out; \`work.events\` returns them`,
+  })
   let low = 0
   let high = events.length
   while (low < high) {
@@ -161,12 +179,20 @@ function boundShow(record: unknown): unknown {
 function boundText(text: string, tool: string): string {
   const size = Buffer.byteLength(text)
   if (size <= RESULT_BOUND) return text
-  const kept = Buffer.from(text).subarray(0, RESULT_BOUND).toString('utf8').replace(/\uFFFD+$/, '')
-  const rest = tool === 'artifact.cat' ? 'call `artifact.cat` with `offset` and a smaller `maxBytes` to read the rest'
-    : tool === 'work.show' ? 'call `work.events` for the events'
-      : tool === 'work.events' ? 'call `work.events` again with `after` set to the last `seq` you read'
-        : tool === 'work.trace' ? 'call `artifact.cat` on the log or check-run IDs, or run `system work trace` in the CLI'
-          : `call \`${tool}\` again with narrower arguments for the rest`
+  const kept = Buffer.from(text)
+    .subarray(0, RESULT_BOUND)
+    .toString('utf8')
+    .replace(/\uFFFD+$/, '')
+  const rest =
+    tool === 'artifact.cat'
+      ? 'call `artifact.cat` with `offset` and a smaller `maxBytes` to read the rest'
+      : tool === 'work.show'
+        ? 'call `work.events` for the events'
+        : tool === 'work.events'
+          ? 'call `work.events` again with `after` set to the last `seq` you read'
+          : tool === 'work.trace'
+            ? 'call `artifact.cat` on the log or check-run IDs, or run `system work trace` in the CLI'
+            : `call \`${tool}\` again with narrower arguments for the rest`
   return `${kept}\n[cut: the result is ${size} bytes, the first ${Buffer.byteLength(kept)} are shown; ${rest}]`
 }
 
@@ -189,7 +215,10 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
   }
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
-  const server = new Server({ name: 'system', version: '0.0.0' }, { capabilities: { tools: { listChanged: true }, resources: { subscribe: true } }, instructions: INSTRUCTIONS })
+  const server = new Server(
+    { name: 'system', version: '0.0.0' },
+    { capabilities: { tools: { listChanged: true }, resources: { subscribe: true } }, instructions: INSTRUCTIONS },
+  )
   /** The Works the client subscribed to; each connection to the Host watches them again when it is opened. */
   const subscribed = new Set<string>()
   const heard = (method: string, params: unknown) => {
@@ -217,7 +246,11 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
     return client
   }
   let session: Promise<Client> | undefined
-  const link = () => (session ??= connectHost().catch((error) => { session = undefined; throw error }))
+  const link = () =>
+    (session ??= connectHost().catch((error) => {
+      session = undefined
+      throw error
+    }))
   /** A failure as the message the client reads; a lost connection is opened again by the next call. */
   const failed = (error: unknown): Error => {
     if (!(error instanceof RpcError)) session = undefined
@@ -265,16 +298,29 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
       let args = withWorkflowFile(params.name, params.arguments ?? {})
       if (params.name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
       const result = await forwarded(params.name, args)
-      return { content: [{ type: 'text' as const, text: boundText(JSON.stringify(params.name === 'work.show' ? boundShow(result) : result) ?? 'null', params.name) }] }
+      return {
+        content: [{ type: 'text' as const, text: boundText(JSON.stringify(params.name === 'work.show' ? boundShow(result) : result) ?? 'null', params.name) }],
+      }
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
     }
   })
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-    resources: ((await forwarded('work.list', {})) as { id: string; status: string }[]).map((work) => ({ uri: `system://work/${work.id}`, name: work.id, description: `Work ${work.id}: ${work.status}`, mimeType: 'application/json' })),
+    resources: ((await forwarded('work.list', {})) as { id: string; status: string }[]).map((work) => ({
+      uri: `system://work/${work.id}`,
+      name: work.id,
+      description: `Work ${work.id}: ${work.status}`,
+      mimeType: 'application/json',
+    })),
   }))
   server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => ({
-    contents: [{ uri: params.uri, mimeType: 'application/json', text: boundText(JSON.stringify(boundShow(await forwarded('work.show', { workId: workOf(params.uri) }))), 'work.show') }],
+    contents: [
+      {
+        uri: params.uri,
+        mimeType: 'application/json',
+        text: boundText(JSON.stringify(boundShow(await forwarded('work.show', { workId: workOf(params.uri) }))), 'work.show'),
+      },
+    ],
   }))
   server.setRequestHandler(SubscribeRequestSchema, async ({ params }) => {
     const workId = workOf(params.uri)

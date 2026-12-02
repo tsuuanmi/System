@@ -20,14 +20,25 @@ export async function docsToKeepInStep(repository: string, itemLine: string): Pr
   const lines: string[] = []
   try {
     const tracked = new Set((await listTree(repository, 'HEAD')).map((entry) => entry.path))
-    const paths = [...new Set(itemLine.split(/\s+/).map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, '')).filter((word) => tracked.has(word)))]
+    const paths = [
+      ...new Set(
+        itemLine
+          .split(/\s+/)
+          .map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, ''))
+          .filter((word) => tracked.has(word)),
+      ),
+    ]
     const outputs = await Promise.all(
       paths.map(async (path) => {
         // docs.py exits DOCS_UNKNOWN (3) for a path no document knows: nothing to add for it, and nothing to say.
         const traced = await new Promise<{ code: unknown; stdout: string; stderr: string }>((done) =>
-          execFile('python3', [script, 'trace', path], { cwd: repository, maxBuffer: 8 << 20 }, (error, stdout, stderr) => done({ code: error ? (error as { code?: unknown }).code ?? 1 : 0, stdout, stderr })))
+          execFile('python3', [script, 'trace', path], { cwd: repository, maxBuffer: 8 << 20 }, (error, stdout, stderr) =>
+            done({ code: error ? ((error as { code?: unknown }).code ?? 1) : 0, stdout, stderr }),
+          ),
+        )
         if (traced.code === 0) return traced.stdout
-        if (traced.code !== DOCS_UNKNOWN) process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${traced.stderr.trim() || `exit ${String(traced.code)}`}\n`)
+        if (traced.code !== DOCS_UNKNOWN)
+          process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${traced.stderr.trim() || `exit ${String(traced.code)}`}\n`)
         return ''
       }),
     )
@@ -35,7 +46,10 @@ export async function docsToKeepInStep(repository: string, itemLine: string): Pr
     for (let i = 0; i < paths.length; i += 1) {
       const path = paths[i]!
       const out = outputs[i]!
-      for (const doc of out.split('\n').map((line) => line.trim().split(/\s+/)[0]!).filter(Boolean)) {
+      for (const doc of out
+        .split('\n')
+        .map((line) => line.trim().split(/\s+/)[0]!)
+        .filter(Boolean)) {
         if (seen.has(doc)) continue
         seen.add(doc)
         lines.push(`Keep ${doc} in step: it covers ${path}`)

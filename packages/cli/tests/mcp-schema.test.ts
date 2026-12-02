@@ -15,7 +15,18 @@ const table = tableOf(operations({} as Services))
 async function printed(): Promise<any[]> {
   let out = ''
   let run: Run | undefined
-  const program = buildProgram(fakeHost(), { out: (t: string) => { out += t }, err() {} } as any, (r) => { run = r })
+  const program = buildProgram(
+    fakeHost(),
+    {
+      out: (t: string) => {
+        out += t
+      },
+      err() {},
+    } as any,
+    (r) => {
+      run = r
+    },
+  )
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'schema'])
   assert.equal(await run!(), 0)

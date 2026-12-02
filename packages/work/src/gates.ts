@@ -14,7 +14,7 @@ import { parseChecksFile } from './checks-file.ts'
 export function gatesOf(text: string): string[] | undefined {
   try {
     const parsed = parseChecksFile(text)
-    return 'problem' in parsed ? undefined : parsed.gates ?? []
+    return 'problem' in parsed ? undefined : (parsed.gates ?? [])
   } catch {
     return undefined
   }
@@ -22,5 +22,7 @@ export function gatesOf(text: string): string[] | undefined {
 
 /** Of `files` (relative to the repository), those a gate glob selects. */
 export function gatedFiles(files: readonly string[], gates: readonly string[]): string[] {
-  return files.filter((file) => gates.reduce((in_, glob) => glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : (matchesGlob(file, glob) ? true : in_), false))
+  return files.filter((file) =>
+    gates.reduce((in_, glob) => (glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : matchesGlob(file, glob) ? true : in_), false),
+  )
 }

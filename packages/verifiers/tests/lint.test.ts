@@ -8,8 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 
 const root = new URL('../../../', import.meta.url).pathname
-const eslint = (...args: string[]) =>
-  spawnSync(process.execPath, ['node_modules/eslint/bin/eslint.js', ...args], { cwd: root, encoding: 'utf8' })
+const eslint = (...args: string[]) => spawnSync(process.execPath, ['node_modules/eslint/bin/eslint.js', ...args], { cwd: root, encoding: 'utf8' })
 
 test('lint fails on a promise dropped inside try/finally', () => {
   const result = eslint('--no-ignore', 'packages/verifiers/tests/fixtures/floating-promise.ts')

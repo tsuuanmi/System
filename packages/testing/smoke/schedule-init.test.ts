@@ -18,11 +18,17 @@ for (const name of ['systemctl', 'loginctl', 'systemd-analyze']) {
   chmodSync(join(stubs, name), 0o755)
 }
 const cli = systemCli('sched-init', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human', HOME: root, PATH: `${stubs}:${process.env.PATH}` }, home)
-after(() => { rmSync(root, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }) })
+after(() => {
+  rmSync(root, { recursive: true, force: true })
+  rmSync(home, { recursive: true, force: true })
+})
 
 const units = join(root, '.config', 'systemd', 'user')
 const schedules = join(root, '.system', 'schedules')
-const names = () => readdirSync(units).filter((n) => n.startsWith('system-schedule-')).sort()
+const names = () =>
+  readdirSync(units)
+    .filter((n) => n.startsWith('system-schedule-'))
+    .sort()
 
 test('init writes the units of each Schedule file, enables none, rewrites a changed file and removes a gone one', { timeout: 300_000 }, () => {
   mkdirSync(schedules, { recursive: true })
@@ -66,7 +72,12 @@ test('sch-5: init writes the check units from checkAt and removes them when chec
   mkdirSync(schedules, { recursive: true })
   writeFileSync(join(schedules, 'daily.yaml'), 'kind: items\nrepositories: [/w/System]\nat: "*-*-* 03:00"\ncheckAt: "*-*-* 02:30"\n')
   assert.equal(cli.run(['init']).status, 0)
-  assert.deepEqual(names(), ['system-schedule-daily-check.service', 'system-schedule-daily-check.timer', 'system-schedule-daily.service', 'system-schedule-daily.timer'])
+  assert.deepEqual(names(), [
+    'system-schedule-daily-check.service',
+    'system-schedule-daily-check.timer',
+    'system-schedule-daily.service',
+    'system-schedule-daily.timer',
+  ])
   assert.match(readFileSync(join(units, 'system-schedule-daily-check.service'), 'utf8'), /items carry --schedule .*daily\.yaml --check$/m)
   assert.match(readFileSync(join(units, 'system-schedule-daily-check.timer'), 'utf8'), /^OnCalendar=\*-\*-\* 02:30$/m)
   writeFileSync(join(schedules, 'daily.yaml'), 'kind: items\nrepositories: [/w/System]\nat: "*-*-* 03:00"\n')

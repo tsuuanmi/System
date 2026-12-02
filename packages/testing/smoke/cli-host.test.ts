@@ -28,13 +28,17 @@ const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = 12
 async function admitted(run: Running): Promise<string> {
   // A refused submit (no Worker for the capability) exits without an ID: fail with its error, not after `until`'s bound.
   let exited: string | undefined
-  void run.done.then((ran) => { exited = `work submit exited ${ran.status ?? ran.signal} before printing a Work ID: ${ran.stderr}` })
+  void run.done.then((ran) => {
+    exited = `work submit exited ${ran.status ?? ran.signal} before printing a Work ID: ${ran.stderr}`
+  })
   await until('the Work ID', () => {
     if (exited !== undefined && !run.stdout().includes('\n')) assert.fail(exited)
     return run.stdout().includes('\n')
   })
   const workId = run.stdout().split('\n')[0]!
-  await until('the Worker to hold', () => (JSON.parse(system('work', 'show', workId).stdout) as { events: { type: string }[] }).events.some((e) => e.type === 'dispatched'))
+  await until('the Worker to hold', () =>
+    (JSON.parse(system('work', 'show', workId).stdout) as { events: { type: string }[] }).events.some((e) => e.type === 'dispatched'),
+  )
   return workId
 }
 
@@ -138,7 +142,10 @@ test('a timeout retries once with the same commandId: one Work', { timeout: 120_
         if (request.method === 'work.submit') {
           seen.push(request.params!.commandId!)
           // The first submit reaches the Host, but its answer never comes back.
-          if (!dropped) { dropped = true; lost = request.id }
+          if (!dropped) {
+            dropped = true
+            lost = request.id
+          }
         }
         host.write(`${JSON.stringify(request)}\n`)
       }
@@ -159,7 +166,9 @@ test('a timeout retries once with the same commandId: one Work', { timeout: 120_
   try {
     const before = system('work', 'list').stdout.split('\n').filter(Boolean).length
     // Asynchronously: the proxy lives in this process.
-    const ran = await cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--no-run'], { env: { DSH_HOME: proxyHome, SYSTEM_CALL_TIMEOUT_MS: '500' } }).done
+    const ran = await cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--no-run'], {
+      env: { DSH_HOME: proxyHome, SYSTEM_CALL_TIMEOUT_MS: '500' },
+    }).done
     assert.equal(ran.status, 0, ran.stderr)
     assert.match(ran.stdout, /^work:[0-9a-f-]+\n$/)
     assert.equal(seen.length, 2)
@@ -174,7 +183,9 @@ test('a Host that does not answer is named, with the runbook', { timeout: 120_00
   const silentHome = join(home, 'silent')
   mkdirSync(join(silentHome, 'system'), { recursive: true })
   const sockets: Socket[] = []
-  const silent = createServer((socket) => { sockets.push(socket) })
+  const silent = createServer((socket) => {
+    sockets.push(socket)
+  })
   await new Promise<void>((resolve) => silent.listen(join(silentHome, 'system', 'host.sock'), resolve))
   try {
     const ran = cli.run(['work', 'list'], { env: { DSH_HOME: silentHome, SYSTEM_CALL_TIMEOUT_MS: '500' } })
@@ -190,7 +201,9 @@ test('work wait on a silent Host exits 6 after the bound', { timeout: 120_000 },
   const silentHome = join(home, 'silent-wait')
   mkdirSync(join(silentHome, 'system'), { recursive: true })
   const sockets: Socket[] = []
-  const silent = createServer((socket) => { sockets.push(socket) })
+  const silent = createServer((socket) => {
+    sockets.push(socket)
+  })
   await new Promise<void>((resolve) => silent.listen(join(silentHome, 'system', 'host.sock'), resolve))
   const waiting = cli.runAsync(['work', 'wait', 'work:x'], {
     // Test-only outage and call-timeout bounds so the silent-Host path runs in under a second.
@@ -234,11 +247,18 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   rmSync(hold, { force: true })
   const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--input', task])
   const workId = await admitted(run)
-  const line = system('status', '--repo', project, '--item', 'p-2').stdout.split('\n').find((l) => !l.startsWith('note:'))!
+  const line = system('status', '--repo', project, '--item', 'p-2')
+    .stdout.split('\n')
+    .find((l) => !l.startsWith('note:'))!
   assert.match(line, new RegExp(`^\\[ \\] p-2 Second - doing: ${workId} step task on fake-worker since \\S+Z`))
   assert.equal(system('status', '--repo', project, '--state', 'doing').stdout.split('\n')[0], line)
-  const data = JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { id: string; state: string; workId?: string; line: string }[] }
-  assert.deepEqual(data.items.map((i) => [i.id, i.state, i.workId, i.line]), [['p-2', 'doing', workId, line]])
+  const data = JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as {
+    items: { id: string; state: string; workId?: string; line: string }[]
+  }
+  assert.deepEqual(
+    data.items.map((i) => [i.id, i.state, i.workId, i.line]),
+    [['p-2', 'doing', workId, line]],
+  )
   const refused = system('work', 'submit', '--capability', 'repo.write', '--input', task, '--no-run')
   assert.equal(refused.status, 1)
   assert.match(refused.stderr, new RegExp(`^system: Item p-2 already has Work ${workId} \\(running, fake-worker\\)`))
@@ -255,12 +275,14 @@ test('claim from the CLI is accepted by the Host and status shows it', () => {
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second\n')
-  git('add', '.'); git('commit', '-qm', 'status')
+  git('add', '.')
+  git('commit', '-qm', 'status')
   const claimed = system('claim', 'p-2', '--repo', project)
   assert.equal(claimed.status, 0, claimed.stderr)
   assert.match(claimed.stdout, /^p-2 claimed by tester since \S+\n$/)
   assert.match(system('status', '--repo', project, '--item', 'p-2').stdout, /doing: claimed by tester since/)
-  const claimedItem = (JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { state: string; claimedBy?: string }[] }).items[0]!
+  const claimedItem = (JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { state: string; claimedBy?: string }[] })
+    .items[0]!
   assert.deepEqual([claimedItem.state, claimedItem.claimedBy], ['doing', 'tester'])
   const workersJson = JSON.parse(system('workers', '--json').stdout) as { registered: string[]; accounts: unknown[] }
   assert.ok(Array.isArray(workersJson.registered) && Array.isArray(workersJson.accounts))
@@ -286,7 +308,10 @@ test('work wait survives a Host restart', { timeout: 120_000 }, async () => {
   rmSync(cli.socket, { force: true })
   // Hold the socket path with a server that drops connections until `work wait` has retried at least twice across the outage.
   let reconnects = 0
-  const drop = createServer((socket) => { reconnects++; socket.destroy() })
+  const drop = createServer((socket) => {
+    reconnects++
+    socket.destroy()
+  })
   await new Promise<void>((resolve) => drop.listen(cli.socket, resolve))
   try {
     await until('work wait to retry across the outage', () => reconnects >= 2)
@@ -321,7 +346,10 @@ test('work wait --json through a real Host exits with distinct codes and prints 
 
   const waitedTimeout = system('work', 'wait', doneId, runId, '--timeout', '0.01', '--json')
   assert.equal(waitedTimeout.status, 4, waitedTimeout.stderr)
-  const timeoutRows = waitedTimeout.stdout.trim().split('\n').map((l) => JSON.parse(l))
+  const timeoutRows = waitedTimeout.stdout
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
   assert.deepEqual(timeoutRows, [
     { id: doneId, status: 'succeeded', outcome: 'succeeded', exitCode: 0, reason: 'every step succeeded' },
     { id: runId, status: 'running', outcome: 'timeout', exitCode: 4 },

@@ -6,7 +6,11 @@ import { factsOf } from '@system/work/contract'
 
 export function canonicalRepo(path: string): string {
   const abs = resolve(path)
-  try { return realpathSync(abs) } catch { return abs }
+  try {
+    return realpathSync(abs)
+  } catch {
+    return abs
+  }
 }
 
 export function sameRepository(record: WorkRecord, repository: string): boolean {

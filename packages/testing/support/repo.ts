@@ -21,10 +21,14 @@ export const GIT_ENV: Readonly<Record<string, string>> = {
   GIT_COMMITTER_NAME: AUTHOR.name,
   GIT_COMMITTER_EMAIL: AUTHOR.email,
   GIT_CONFIG_COUNT: '4',
-  GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false',
-  GIT_CONFIG_KEY_1: 'tag.gpgsign', GIT_CONFIG_VALUE_1: 'false',
-  GIT_CONFIG_KEY_2: 'init.defaultBranch', GIT_CONFIG_VALUE_2: 'main',
-  GIT_CONFIG_KEY_3: 'protocol.file.allow', GIT_CONFIG_VALUE_3: 'always',
+  GIT_CONFIG_KEY_0: 'commit.gpgsign',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'tag.gpgsign',
+  GIT_CONFIG_VALUE_1: 'false',
+  GIT_CONFIG_KEY_2: 'init.defaultBranch',
+  GIT_CONFIG_VALUE_2: 'main',
+  GIT_CONFIG_KEY_3: 'protocol.file.allow',
+  GIT_CONFIG_VALUE_3: 'always',
 }
 
 /** `git -C dir ...args` under {@link GIT_ENV} (plus `env`), stdout as git wrote it; a failure throws with git's stderr in the message. */

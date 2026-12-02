@@ -45,7 +45,8 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
   const ref = await branchRef(top, integrationBranch, remote)
   await item('dev', async () => (ref ? undefined : `no ${integrationBranch} branch and no ${remote}/${integrationBranch}`))
   const show = async (file: string): Promise<string | undefined> => (ref ? readAt(top, ref, file) : undefined)
-  const missing = (file: string): string => (ref ? `no ${file} on ${ref.replace(/^refs\/(heads|remotes)\//, '')}` : `no ${integrationBranch} branch to read it from`)
+  const missing = (file: string): string =>
+    ref ? `no ${file} on ${ref.replace(/^refs\/(heads|remotes)\//, '')}` : `no ${integrationBranch} branch to read it from`
 
   let checks: { name: string; paths?: string[] }[] | undefined
   await item('checks', async () => {
@@ -78,7 +79,10 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
   // N-1: DNA still keeps its docs checker at tools/docs.py (the layout before a4b63077 moved System's own to scripts/). Remove this fallback in the first System release made after DNA's tools/ has moved to scripts/ (DNA has no Item for that move yet; look for it in DNA's STATUS.md before each release).
   let script: string | undefined
   for (const file of ref ? ['scripts/docs.py', 'tools/docs.py'] : []) {
-    if ((await readAt(top, ref!, file)) !== undefined) { script = file; break }
+    if ((await readAt(top, ref!, file)) !== undefined) {
+      script = file
+      break
+    }
   }
   await item('docs', async () => (script ? docsCheck(top, ref!, script, options.docsBackstopMs ?? CLOCKS.docsCheckBackstopMs) : undefined))
   return results
@@ -93,7 +97,10 @@ async function docsCheck(top: string, ref: string, script: string, backstopMs: n
     if (!commit) throw new Error(`${ref} names no commit`)
     await addWorktree(top, worktree, commit)
     await promisify(execFile)('python3', [script, 'check'], {
-      cwd: worktree, timeout: backstopMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
+      cwd: worktree,
+      timeout: backstopMs,
+      killSignal: 'SIGKILL',
+      maxBuffer: 16 * 1024 * 1024,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/' },
     })
     return undefined
@@ -119,8 +126,11 @@ export async function bootstrapMain(args: string[], out: (text: string) => void)
   let run: (() => Promise<number>) | undefined
   const program = new Command('system').exitOverride()
   const bootstrap = program.command('bootstrap').description('check that a repository is ready for System')
-  bootstrap.command('check')
-    .description('read-only: origin on github.com, dev branch, checks file, false-green guard, STATUS.md, docs check; one line per item, non-zero exit if any fails')
+  bootstrap
+    .command('check')
+    .description(
+      'read-only: origin on github.com, dev branch, checks file, false-green guard, STATUS.md, docs check; one line per item, non-zero exit if any fails',
+    )
     .option('--repo <path>', 'a git repository', '.')
     .action((options: { repo: string }) => {
       run = async () => {
@@ -129,8 +139,11 @@ export async function bootstrapMain(args: string[], out: (text: string) => void)
         return results.every((r) => r.problem === undefined) ? 0 : 1
       }
     })
-  bootstrap.command('plan')
-    .description('read-only: print the file plan, the check results, a draft .system/checks.yaml from the repository\'s workflows and the commands to run; writes nothing')
+  bootstrap
+    .command('plan')
+    .description(
+      "read-only: print the file plan, the check results, a draft .system/checks.yaml from the repository's workflows and the commands to run; writes nothing",
+    )
     .option('--repo <path>', 'a git repository', '.')
     .action((options: { repo: string }) => {
       run = async () => {

@@ -20,31 +20,38 @@ export const CHECK_EVENTS = ['pull_request', 'merge_group', 'release'] as const
 /** The top-level keys of a checks file and the keys of one check: the one place that lists them. The schemas below must have exactly these keys (`satisfies`), and criteria-pins.test.ts reads them from `main` (Escaped defect 7: a file uses only keys the last release knows). */
 export const CHECKS_FILE_KEYS = ['checks', 'afterInstall', 'gates', 'parallel'] as const
 export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red', 'setup', 'reads'] as const
-export const checkSchema = z.object({
-  name: z.string().regex(/^[a-z][a-z0-9-]*$/),
-  run: z.string().min(1),
-  /** A hung check's backstop, not a budget: no ceiling, default 600. */
-  timeoutSeconds: z.number().int().positive().default(600),
-  /** Globs (GitHub Actions' `paths`, with `!` exclusions: the last pattern matching a file decides): the check runs only when the change touches an included file or it failed earlier in the Work; without it, always. */
-  paths: z.array(z.string().min(1)).min(1).optional(),
-  /** The events the check runs on (GitHub Actions' `on:`); without it, on every event. */
-  on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
-  /** Accepted only so DNA's `.system/checks.yaml` (and `checks@1` pinned from it) still parses; read by nothing. Remove with DNA's Item that drops `red:` from its file. */
-  red: z.enum(['pass', 'fail']).optional(),
-  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see work's `withSetup`). */
-  setup: z.boolean().optional(),
-  /** What the check's result depends on besides its files: `base` (the base and commit IDs: it compares them, `SYSTEM_CHECK_BASE`), `release` (the last release commit); both go into the reuse key. A file with no `reads` key at all keeps the text scan of `run` and the files it names (compatibility, see the verifiers' reuse index). */
-  reads: z.array(z.enum(['base', 'release'])).min(1).optional(),
-} satisfies Record<(typeof CHECK_KEYS)[number], z.ZodTypeAny>).strict()
-export const checksFileSchema = z.object({
-  checks: z.array(checkSchema).min(1).max(40),
-  /** Item fl-5: checks `system update` runs on the installed release (`release.install-check`); same schema as `checks`. */
-  afterInstall: z.array(checkSchema).min(1).max(20).optional(),
-  /** Item gate-1: globs of paths whose change is held for the Operator's Approval after its checks pass (read from the base commit by the merge queue, packages/effects). */
-  gates: z.array(z.string().min(1)).optional(),
-  /** Item chk-par-2: how many checks run at once (make's `-j`); without it, 1: one after another in file order, as before. */
-  parallel: z.number().int().min(1).max(16).optional(),
-} satisfies Record<(typeof CHECKS_FILE_KEYS)[number], z.ZodTypeAny>).strict()
+export const checkSchema = z
+  .object({
+    name: z.string().regex(/^[a-z][a-z0-9-]*$/),
+    run: z.string().min(1),
+    /** A hung check's backstop, not a budget: no ceiling, default 600. */
+    timeoutSeconds: z.number().int().positive().default(600),
+    /** Globs (GitHub Actions' `paths`, with `!` exclusions: the last pattern matching a file decides): the check runs only when the change touches an included file or it failed earlier in the Work; without it, always. */
+    paths: z.array(z.string().min(1)).min(1).optional(),
+    /** The events the check runs on (GitHub Actions' `on:`); without it, on every event. */
+    on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
+    /** Accepted only so DNA's `.system/checks.yaml` (and `checks@1` pinned from it) still parses; read by nothing. Remove with DNA's Item that drops `red:` from its file. */
+    red: z.enum(['pass', 'fail']).optional(),
+    /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see work's `withSetup`). */
+    setup: z.boolean().optional(),
+    /** What the check's result depends on besides its files: `base` (the base and commit IDs: it compares them, `SYSTEM_CHECK_BASE`), `release` (the last release commit); both go into the reuse key. A file with no `reads` key at all keeps the text scan of `run` and the files it names (compatibility, see the verifiers' reuse index). */
+    reads: z
+      .array(z.enum(['base', 'release']))
+      .min(1)
+      .optional(),
+  } satisfies Record<(typeof CHECK_KEYS)[number], z.ZodTypeAny>)
+  .strict()
+export const checksFileSchema = z
+  .object({
+    checks: z.array(checkSchema).min(1).max(40),
+    /** Item fl-5: checks `system update` runs on the installed release (`release.install-check`); same schema as `checks`. */
+    afterInstall: z.array(checkSchema).min(1).max(20).optional(),
+    /** Item gate-1: globs of paths whose change is held for the Operator's Approval after its checks pass (read from the base commit by the merge queue, packages/effects). */
+    gates: z.array(z.string().min(1)).optional(),
+    /** Item chk-par-2: how many checks run at once (make's `-j`); without it, 1: one after another in file order, as before. */
+    parallel: z.number().int().min(1).max(16).optional(),
+  } satisfies Record<(typeof CHECKS_FILE_KEYS)[number], z.ZodTypeAny>)
+  .strict()
 
 /** One check of a checks file, as the schema reads it (`timeoutSeconds` defaulted). */
 export type CheckSpec = z.infer<typeof checkSchema>

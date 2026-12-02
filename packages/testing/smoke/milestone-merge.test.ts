@@ -13,8 +13,6 @@ import { gitIn, makeRepo } from '../support/repo.ts'
 
 const { system, restart, github, home, show } = publishHarness('system-milestone-merge')
 
-
-
 test('a milestone branch whose change passes lands on dev; one whose checks fail leaves dev unchanged and names its Items', async () => {
   const bare = makeRepo({ tmp: home, bare: true, branch: 'dev' }).dir
   const made = makeRepo({ tmp: home, branch: 'dev', files: { '.system/checks.yaml': 'checks:\n  - name: no-bad\n    run: test ! -f BAD.md\n' } })
@@ -37,7 +35,9 @@ test('a milestone branch whose change passes lands on dev; one whose checks fail
   milestone('m/ok', 'NOTE.md', ['a-1'])
 
   const gh = await github('--bare', bare)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -54,7 +54,8 @@ test('a milestone branch whose change passes lands on dev; one whose checks fail
     apiUrl: ${gh.url}
     repository: tester/scratch
     tokenRef: GITHUB_TOKEN
-`)
+`,
+  )
   await restart()
   const dev = ref('dev')
 
@@ -77,8 +78,8 @@ test('a milestone branch whose change passes lands on dev; one whose checks fail
   assert.equal(published.state, 'applied', published.reason)
   assert.equal(published.detail!.merged, 'true')
   assert.notEqual(ref('dev'), dev)
-  assert.ok(tracked('dev').includes('NOTE.md'), 'dev has the milestone\'s change')
-  assert.ok(!tracked('dev').includes('BAD.md'), 'and not the other milestone\'s')
+  assert.ok(tracked('dev').includes('NOTE.md'), "dev has the milestone's change")
+  assert.ok(!tracked('dev').includes('BAD.md'), "and not the other milestone's")
 
   // Not a milestone branch, or not on the origin: refused, nothing admitted.
   const wrong = system(['milestone', 'merge', 'main', '--repo', work])

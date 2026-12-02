@@ -295,7 +295,9 @@ export interface Route<P> {
 
 const add = <P>(list: P[], port: P): (() => void) => {
   list.push(port)
-  return () => { list.splice(list.indexOf(port), 1) }
+  return () => {
+    list.splice(list.indexOf(port), 1)
+  }
 }
 
 export class Capabilities {
@@ -317,13 +319,17 @@ export class Capabilities {
 
   /** Every Account, in listing order and then registration order, with its status and version, and no quota read: the Worker's own `status()` and `version()` over those of a listing of the same ref. */
   async statuses(): Promise<Omit<AccountView, 'quota'>[]> {
-    return Promise.all(this.refs().map(async (ref) => {
-      const { listing, worker } = this.sources(ref)
-      const base = listing ? await listing.status() : undefined
-      const own = worker ? await (worker.status?.() ?? { runtime: 'unknown', available: true, reason: 'registered', capabilities: [...worker.capabilities] }) : undefined
-      const version = await (worker?.version ? worker.version() : listing?.version?.())
-      return { ...base, ...own, ref, ...(version !== undefined ? { version } : {}) } as Omit<AccountView, 'quota'>
-    }))
+    return Promise.all(
+      this.refs().map(async (ref) => {
+        const { listing, worker } = this.sources(ref)
+        const base = listing ? await listing.status() : undefined
+        const own = worker
+          ? await (worker.status?.() ?? { runtime: 'unknown', available: true, reason: 'registered', capabilities: [...worker.capabilities] })
+          : undefined
+        const version = await (worker?.version ? worker.version() : listing?.version?.())
+        return { ...base, ...own, ref, ...(version !== undefined ? { version } : {}) } as Omit<AccountView, 'quota'>
+      }),
+    )
   }
 
   /**
@@ -375,10 +381,27 @@ export class Capabilities {
    * `limited`: Accounts that just failed an attempt on quota or credits are passed over (reason `limited: ...`), and the step waits when no other is left.
    * Capable Workers but none free: `selected` is absent and `full` is set. All free ones over the ceiling: `selected` is absent and `quotaWait` is set.
    */
-  routeWorker(needs: readonly string[], only?: string, free?: (worker: WorkerPort) => boolean, readings: ReadonlyMap<string, QuotaReading> = new Map(), limited: ReadonlySet<string> = new Set(), attempts: ReadonlyMap<string, number> = new Map(), prefer?: string, excluded: ReadonlySet<string> = new Set()): Route<WorkerPort> {
+  routeWorker(
+    needs: readonly string[],
+    only?: string,
+    free?: (worker: WorkerPort) => boolean,
+    readings: ReadonlyMap<string, QuotaReading> = new Map(),
+    limited: ReadonlySet<string> = new Set(),
+    attempts: ReadonlyMap<string, number> = new Map(),
+    prefer?: string,
+    excluded: ReadonlySet<string> = new Set(),
+  ): Route<WorkerPort> {
     const rankable = this.rankable(needs, only, free)
     const passedOver = rankable.filter((w) => limited.has(w.ref))
-    const rank = (ws: WorkerPort[]) => rankByHeadroom(ws.map((w) => ({ ref: w.ref, attempts: attempts.get(w.ref) ?? 0, reading: readings.get(w.ref), ceiling: w.quotaCeilingPercent ?? DEFAULT_QUOTA_CEILING_PERCENT })))
+    const rank = (ws: WorkerPort[]) =>
+      rankByHeadroom(
+        ws.map((w) => ({
+          ref: w.ref,
+          attempts: attempts.get(w.ref) ?? 0,
+          reading: readings.get(w.ref),
+          ceiling: w.quotaCeilingPercent ?? DEFAULT_QUOTA_CEILING_PERCENT,
+        })),
+      )
     const pool = rankable.filter((w) => !limited.has(w.ref) && !excluded.has(w.ref))
     // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
     const preferred = prefer ? pool.filter((w) => w.capabilities.includes(prefer)) : []
@@ -389,14 +412,27 @@ export class Capabilities {
       const missing = needs.filter((c) => !w.capabilities.includes(c))
       if (only !== undefined && w.ref !== only) return { ref: w.ref, selected: false, reason: `only ${only} is allowed` }
       if (missing.length) return { ref: w.ref, selected: false, reason: `lacks ${missing.join(', ')}` }
-      if (!rankable.includes(w)) { full = true; return { ref: w.ref, selected: false, reason: 'capable; no free slot' } }
+      if (!rankable.includes(w)) {
+        full = true
+        return { ref: w.ref, selected: false, reason: 'capable; no free slot' }
+      }
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
       const reason = ranking.reasons[w.ref] ?? `capable; ${prefer} Account preferred`
       return { ref: w.ref, selected: ranking.selected === w.ref, reason }
     })
     const selected = rankable.find((w) => w.ref === ranking.selected)
-    return { selected, candidates, ...(!selected && ranking.waitUntil ? { quotaWait: ranking.waitUntil } : !selected && passedOver.length ? { quotaWait: {} } : !selected && full ? { full } : {}) }
+    return {
+      selected,
+      candidates,
+      ...(!selected && ranking.waitUntil
+        ? { quotaWait: ranking.waitUntil }
+        : !selected && passedOver.length
+          ? { quotaWait: {} }
+          : !selected && full
+            ? { full }
+            : {}),
+    }
   }
 
   /** The Workers `routeWorker` ranks: capable, allowed, and with a free slot when `free` is given. */

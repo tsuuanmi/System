@@ -23,7 +23,16 @@ test('inst-2: the Host of an install holds Worker attempts while a live update i
   const held: boolean[] = []
   const log: string[] = []
   let clock = Date.parse('2026-12-02T10:00:00Z')
-  const step = upgradeHoldFollower(join(base, 'current'), { hold: (on) => { held.push(on) }, log: (line) => { log.push(line) }, alive: () => true, now: () => clock })
+  const step = upgradeHoldFollower(join(base, 'current'), {
+    hold: (on) => {
+      held.push(on)
+    },
+    log: (line) => {
+      log.push(line)
+    },
+    alive: () => true,
+    now: () => clock,
+  })
   step()
   assert.deepEqual(held, [], 'no file: nothing to change')
   writeFileSync(join(base, UPGRADE_HOLD), JSON.stringify({ commit: NEW, pid: 4242, since: '2026-12-02T09:59:00.000Z' }))
@@ -42,14 +51,35 @@ test('inst-2: a hold whose update is gone, or one for the commit this Host alrea
   const gone = install('gone')
   writeFileSync(join(gone, UPGRADE_HOLD), JSON.stringify({ commit: NEW, pid: 4242, since: '2026-12-02T09:59:00.000Z' }))
   const held: boolean[] = []
-  upgradeHoldFollower(join(gone, 'current'), { hold: (on) => { held.push(on) }, log: () => {}, alive: () => false, now: Date.now })()
+  upgradeHoldFollower(join(gone, 'current'), {
+    hold: (on) => {
+      held.push(on)
+    },
+    log: () => {},
+    alive: () => false,
+    now: Date.now,
+  })()
   assert.equal(held.length, 0)
   const same = install('same')
   writeFileSync(join(same, UPGRADE_HOLD), JSON.stringify({ commit: OLD, pid: 4242, since: '2026-12-02T09:59:00.000Z' }))
-  upgradeHoldFollower(join(same, 'current'), { hold: (on) => { held.push(on) }, log: () => {}, alive: () => true, now: Date.now })()
+  upgradeHoldFollower(join(same, 'current'), {
+    hold: (on) => {
+      held.push(on)
+    },
+    log: () => {},
+    alive: () => true,
+    now: Date.now,
+  })()
   assert.equal(held.length, 0)
   // A Host not run from an install's `current` (a checkout) never reads a hold.
-  upgradeHoldFollower(join(gone, 'releases', OLD), { hold: (on) => { held.push(on) }, log: () => {}, alive: () => true, now: Date.now })()
+  upgradeHoldFollower(join(gone, 'releases', OLD), {
+    hold: (on) => {
+      held.push(on)
+    },
+    log: () => {},
+    alive: () => true,
+    now: Date.now,
+  })()
   assert.equal(held.length, 0)
 })
 
@@ -57,7 +87,16 @@ test('an unreadable hold is logged once, not taken for an absent one, and holds 
   const base = install('broken')
   const held: boolean[] = []
   const log: string[] = []
-  const step = upgradeHoldFollower(join(base, 'current'), { hold: (on) => { held.push(on) }, log: (line) => { log.push(line) }, alive: () => true, now: Date.now })
+  const step = upgradeHoldFollower(join(base, 'current'), {
+    hold: (on) => {
+      held.push(on)
+    },
+    log: (line) => {
+      log.push(line)
+    },
+    alive: () => true,
+    now: Date.now,
+  })
   writeFileSync(join(base, UPGRADE_HOLD), '{"commit": 7}')
   step()
   step()

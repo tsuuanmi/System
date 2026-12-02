@@ -9,7 +9,20 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Artifacts } from '@system/artifacts/contract'
-import { Host, type HostOptions, TERMINAL, WorkController, Capabilities, parseWorkflow, resolve, type Admission, type SpecStore, type Verdict, type WorkRecord, type ResolvedSpec } from '@system/work'
+import {
+  Host,
+  type HostOptions,
+  TERMINAL,
+  WorkController,
+  Capabilities,
+  parseWorkflow,
+  resolve,
+  type Admission,
+  type SpecStore,
+  type Verdict,
+  type WorkRecord,
+  type ResolvedSpec,
+} from '@system/work'
 import { memoryWorkTable } from './memory.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -70,7 +83,10 @@ export interface Fixture {
   /** A Workflow file of workflows/ by name, as the CLI sends the files a Workflow uses. */
   files(name: string): string
   /** Start a Host over this fixture's table, Artifacts and Workers, locked to `home`; `stallMinutes` as the Host takes it; the machine's own CPU pressure is not read unless `cpuPressure` is given (a loaded machine must not hold the tests). */
-  startHost(home: string, options?: { stallMinutes?: number; readStatus?: HostOptions['readStatus']; cpuPressure?: HostOptions['cpuPressure']; maxCpuPressure?: number }): Promise<Host>
+  startHost(
+    home: string,
+    options?: { stallMinutes?: number; readStatus?: HostOptions['readStatus']; cpuPressure?: HostOptions['cpuPressure']; maxCpuPressure?: number },
+  ): Promise<Host>
 }
 
 /** The two Accounts of the fake Workers: Brainstorm's proposals use different ones, as the bundle's do. */
@@ -91,12 +107,24 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
   const specStore: SpecStore = {
     unchangedBase: () => undefined,
     kindOf: (artifactId) => (verdicts.has(artifactId) ? 'verdict' : specs.has(artifactId) ? 'workflow-spec' : stored.has(artifactId) ? 'output' : undefined),
-    async putVerdict(verdict) { const v = id(JSON.stringify(verdict)); verdicts.set(v, verdict); stored.add(v); return v },
-    async putSpec(spec) { const s = id(JSON.stringify(spec)); specs.set(s, structuredClone(spec)); stored.add(s); return s },
+    async putVerdict(verdict) {
+      const v = id(JSON.stringify(verdict))
+      verdicts.set(v, verdict)
+      stored.add(v)
+      return v
+    },
+    async putSpec(spec) {
+      const s = id(JSON.stringify(spec))
+      specs.set(s, structuredClone(spec))
+      stored.add(s)
+      return s
+    },
     getSpec: (specId) => structuredClone(specs.get(specId)),
     exists: (artifactId) => stored.has(artifactId),
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item in this test') },
+    withNote: async () => {
+      throw new Error('no Item in this test')
+    },
   }
   const held = new Set<string>()
   const waiting = new Map<string, (() => void)[]>()
@@ -111,54 +139,70 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
   const checkAttempts: string[] = []
   let checking = 0
   let checkPeak = 0
-  const delay = async () => { for (let n = Math.floor((random?.() ?? 0) * 9); n > 0; n--) await turn() }
+  const delay = async () => {
+    for (let n = Math.floor((random?.() ?? 0) * 9); n > 0; n--) await turn()
+  }
 
   const remote: Fixture['remote'] = { state: 'absent' }
   const next: Verdict['verdict'][] = []
   const capabilities = new Capabilities()
-  const worker = (ref: string, offered: string[]) => capabilities.registerWorker({
-    ref,
-    capabilities: offered,
-    maxConcurrentAttempts: options.slots,
-    async gone(attemptId) { return goneAttempts.has(attemptId) },
-    async end(attemptId) {
-      if (!orphans.delete(attemptId)) return false
-      ended.push(attemptId)
-      goneAttempts.add(attemptId)
-      return true
-    },
-    async run(request) {
-      attempts.push(request.stepId)
-      active[ref] = (active[ref] ?? 0) + 1
-      peak[ref] = Math.max(peak[ref] ?? 0, active[ref]!)
-      try {
-        await delay()
-        if (held.has(request.stepId)) {
-          arrived.set(request.stepId, (arrived.get(request.stepId) ?? 0) + 1)
-          for (const waiter of arrivals.get(request.stepId) ?? []) if (arrived.get(request.stepId)! >= waiter.count) waiter.go()
-          await new Promise<void>((go) => waiting.set(request.stepId, [...(waiting.get(request.stepId) ?? []), go]))
+  const worker = (ref: string, offered: string[]) =>
+    capabilities.registerWorker({
+      ref,
+      capabilities: offered,
+      maxConcurrentAttempts: options.slots,
+      async gone(attemptId) {
+        return goneAttempts.has(attemptId)
+      },
+      async end(attemptId) {
+        if (!orphans.delete(attemptId)) return false
+        ended.push(attemptId)
+        goneAttempts.add(attemptId)
+        return true
+      },
+      async run(request) {
+        attempts.push(request.stepId)
+        active[ref] = (active[ref] ?? 0) + 1
+        peak[ref] = Math.max(peak[ref] ?? 0, active[ref]!)
+        try {
+          await delay()
+          if (held.has(request.stepId)) {
+            arrived.set(request.stepId, (arrived.get(request.stepId) ?? 0) + 1)
+            for (const waiter of arrivals.get(request.stepId) ?? []) if (arrived.get(request.stepId)! >= waiter.count) waiter.go()
+            await new Promise<void>((go) => waiting.set(request.stepId, [...(waiting.get(request.stepId) ?? []), go]))
+          }
+          await delay()
+          const outputs = Object.fromEntries(
+            request.outputs.map((slot) => {
+              const out = id(`${request.attemptId}/${slot}`)
+              stored.add(out)
+              return [slot, out]
+            }),
+          )
+          return { status: 'succeeded', outputs }
+        } finally {
+          active[ref]!--
         }
-        await delay()
-        const outputs = Object.fromEntries(request.outputs.map((slot) => {
-          const out = id(`${request.attemptId}/${slot}`)
-          stored.add(out)
-          return [slot, out]
-        }))
-        return { status: 'succeeded', outputs }
-      } finally {
-        active[ref]!--
-      }
-    },
-  })
+      },
+    })
   worker(CLAUDE, ['repo.write', 'develop.implement', 'tier.standard', 'research', 'web.search', 'brainstorm.idea-a', 'brainstorm.synthesis'])
   worker(CODEX, ['brainstorm.idea-b'])
   // A second Account offering what the first does, registered after it: the route for a step whose first capable Account is full.
   if (options.spare) worker(SPARE, ['brainstorm.idea-a'])
   capabilities.registerVerifier({
-    ref: 'fake-verifier', version: '1', capabilities: ['code.required-checks', 'research.citation-check'], accepts: ['output'],
+    ref: 'fake-verifier',
+    version: '1',
+    capabilities: ['code.required-checks', 'research.citation-check'],
+    accepts: ['output'],
     ...(options.checks === undefined ? {} : { maxConcurrentChecks: options.checks }),
-    async gone(attemptId) { return goneAttempts.has(attemptId) },
-    async criteria(request) { const c = id(`criteria/${request.name}`); stored.add(c); return c },
+    async gone(attemptId) {
+      return goneAttempts.has(attemptId)
+    },
+    async criteria(request) {
+      const c = id(`criteria/${request.name}`)
+      stored.add(c)
+      return c
+    },
     async verify(request) {
       checkAttempts.push(request.attemptId)
       checking++
@@ -179,21 +223,55 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
     },
   })
   capabilities.registerEffect({
-    ref: 'fake-publisher', version: '1', capabilities: ['git.publish'], accepts: ['output'],
-    validate: () => undefined, approval: () => undefined,
-    async apply(intent) { await delay(); return { state: 'applied', reason: 'published', detail: { subject: intent.subject } } },
-    async reconcile() { return remote.state === 'applied' ? { state: 'applied', reason: 'scripted: applied', detail: {} } : { state: remote.state, reason: `scripted: ${remote.state}` } },
+    ref: 'fake-publisher',
+    version: '1',
+    capabilities: ['git.publish'],
+    accepts: ['output'],
+    validate: () => undefined,
+    approval: () => undefined,
+    async apply(intent) {
+      await delay()
+      return { state: 'applied', reason: 'published', detail: { subject: intent.subject } }
+    },
+    async reconcile() {
+      return remote.state === 'applied'
+        ? { state: 'applied', reason: 'scripted: applied', detail: {} }
+        : { state: remote.state, reason: `scripted: ${remote.state}` }
+    },
   })
 
   const table = memoryWorkTable()
   const controller = new WorkController(table, specStore, capabilities)
   return {
-    specStore, controller, capabilities, table, attempts, checkAttempts, checkPeak: () => checkPeak, remote, peak, verdicts: next, files: workflowFile,
-    hold: (stepId) => { held.add(stepId) },
-    arrived: (stepId, count = 1) => ((arrived.get(stepId) ?? 0) >= count ? Promise.resolve() : new Promise<void>((go) => arrivals.set(stepId, [...(arrivals.get(stepId) ?? []), { count, go }]))),
-    release: (stepId) => { held.delete(stepId); for (const go of waiting.get(stepId) ?? []) go(); waiting.delete(stepId) },
-    gone: (attemptId) => { goneAttempts.add(attemptId) },
-    orphan: (attemptId) => { orphans.add(attemptId) },
+    specStore,
+    controller,
+    capabilities,
+    table,
+    attempts,
+    checkAttempts,
+    checkPeak: () => checkPeak,
+    remote,
+    peak,
+    verdicts: next,
+    files: workflowFile,
+    hold: (stepId) => {
+      held.add(stepId)
+    },
+    arrived: (stepId, count = 1) =>
+      (arrived.get(stepId) ?? 0) >= count
+        ? Promise.resolve()
+        : new Promise<void>((go) => arrivals.set(stepId, [...(arrivals.get(stepId) ?? []), { count, go }])),
+    release: (stepId) => {
+      held.delete(stepId)
+      for (const go of waiting.get(stepId) ?? []) go()
+      waiting.delete(stepId)
+    },
+    gone: (attemptId) => {
+      goneAttempts.add(attemptId)
+    },
+    orphan: (attemptId) => {
+      orphans.add(attemptId)
+    },
     ended,
     admission(file) {
       const spec = resolve(parseWorkflow(workflowFile(file)), capabilities.available(), workflowFile)
@@ -212,8 +290,16 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
 export function assertConsistent(f: Fixture, workId: string): void {
   assert.equal(f.controller.replay(workId).matches, true, `${workId}: the stored state differs from the fold of its events`)
   const seqs = f.controller.get(workId)!.events.map((e) => e.seq)
-  assert.deepEqual(seqs, seqs.map((_, index) => index), `${workId}: event seq is missing or repeated`)
+  assert.deepEqual(
+    seqs,
+    seqs.map((_, index) => index),
+    `${workId}: event seq is missing or repeated`,
+  )
 }
 
 /** The Works of `host` with work left to do: after a start, the ones it found interrupted. */
-export const unfinished = (host: Host): string[] => host.view.list().filter((r) => !TERMINAL.has(r.state.status)).map((r) => r.id)
+export const unfinished = (host: Host): string[] =>
+  host.view
+    .list()
+    .filter((r) => !TERMINAL.has(r.state.status))
+    .map((r) => r.id)

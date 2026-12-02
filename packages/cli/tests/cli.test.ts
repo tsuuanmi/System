@@ -11,8 +11,18 @@ async function system(args: string[], host: HostClient, confirm: (prompt: string
   let out = ''
   let err = ''
   let run: Run | undefined
-  const io = { out: (t: string) => { out += t }, err: (t: string) => { err += t }, confirmHuman: confirm } as any
-  const program = buildProgram(host, io, (r) => { run = r })
+  const io = {
+    out: (t: string) => {
+      out += t
+    },
+    err: (t: string) => {
+      err += t
+    },
+    confirmHuman: confirm,
+  } as any
+  const program = buildProgram(host, io, (r) => {
+    run = r
+  })
   program.exitOverride()
   await program.parseAsync(['node', 'system', ...args])
   const code = await run!()
@@ -24,16 +34,30 @@ test('cat-1: artifact cat reads in parts to the end, and --offset and --max-byte
   const all = Buffer.from(Uint8Array.from({ length: 2 * 1024 * 1024 }, (_, i) => i % 251))
   let calls = 0
   // As the Host: a part over what fits a frame (about 768 KiB) is refused.
-  const host = fakeHost({ 'artifact.cat': ({ offset = 0, maxBytes }) => {
-    calls += 1
-    const part = all.subarray(offset, maxBytes === undefined ? undefined : offset + maxBytes)
-    if (part.length > 768 * 1024) throw new Error('too large for one reply')
-    return { data: part.toString('base64'), offset, size: all.length }
-  } })
+  const host = fakeHost({
+    'artifact.cat': ({ offset = 0, maxBytes }) => {
+      calls += 1
+      const part = all.subarray(offset, maxBytes === undefined ? undefined : offset + maxBytes)
+      if (part.length > 768 * 1024) throw new Error('too large for one reply')
+      return { data: part.toString('base64'), offset, size: all.length }
+    },
+  })
   const cat = async (args: string[]) => {
     const chunks: Buffer[] = []
     let run: Run | undefined
-    const program = buildProgram(host, { out: () => {}, err: () => {}, write: (d: Uint8Array) => { chunks.push(Buffer.from(d)) } } as any, (r) => { run = r })
+    const program = buildProgram(
+      host,
+      {
+        out: () => {},
+        err: () => {},
+        write: (d: Uint8Array) => {
+          chunks.push(Buffer.from(d))
+        },
+      } as any,
+      (r) => {
+        run = r
+      },
+    )
     program.exitOverride()
     await program.parseAsync(['node', 'system', 'artifact', 'cat', id, ...args])
     return { code: await run!(), bytes: Buffer.concat(chunks) }
@@ -57,7 +81,12 @@ test('task new prints the Task ID alone on stdout, and the base commit on stderr
 
 test('intent new prints the Intent ID alone and needs exactly one of --body and --body-file', async () => {
   const seen: unknown[] = []
-  const host = fakeHost({ 'intent.new': (params) => { seen.push(params); return { intent: 'sha256:intent' } } })
+  const host = fakeHost({
+    'intent.new': (params) => {
+      seen.push(params)
+      return { intent: 'sha256:intent' }
+    },
+  })
   const result = await system(['intent', 'new', '--title', 'T', '--body', 'B', '--supersedes', 'sha256:old'], host)
   assert.equal(result.out, 'sha256:intent\n')
   assert.deepEqual(seen, [{ title: 'T', body: 'B', supersedes: 'sha256:old' }])
@@ -68,7 +97,12 @@ test('intent new prints the Intent ID alone and needs exactly one of --body and 
 
 test('defect add prints the Artifact ID alone', async () => {
   const seen: unknown[] = []
-  const host = fakeHost({ 'defect.add': (params) => { seen.push(params); return { defect: 'sha256:defect' } } })
+  const host = fakeHost({
+    'defect.add': (params) => {
+      seen.push(params)
+      return { defect: 'sha256:defect' }
+    },
+  })
   const result = await system(['defect', 'add', 'ms-1', '--found-by', 'work:x', '--reason', 'broke'], host)
   assert.equal(result.out, 'sha256:defect\n')
   assert.deepEqual(seen, [{ subject: 'ms-1', foundBy: 'work:x', reason: 'broke' }])
@@ -79,14 +113,30 @@ test('defect add prints the Artifact ID alone', async () => {
 
 test('defect withdraw prints the Artifact ID alone', async () => {
   const seen: unknown[] = []
-  const result = await system(['defect', 'withdraw', 'sha256:d', '--reason', 'wrong carrier'], fakeHost({ 'defect.withdraw': (params) => { seen.push(params); return { withdrawal: 'sha256:w' } } }))
+  const result = await system(
+    ['defect', 'withdraw', 'sha256:d', '--reason', 'wrong carrier'],
+    fakeHost({
+      'defect.withdraw': (params) => {
+        seen.push(params)
+        return { withdrawal: 'sha256:w' }
+      },
+    }),
+  )
   assert.equal(result.out, 'sha256:w\n')
   assert.deepEqual(seen, [{ withdraws: 'sha256:d', reason: 'wrong carrier' }])
 })
 
 test('confirm prints the Artifact ID alone', async () => {
   const seen: unknown[] = []
-  const result = await system(['confirm', 'sha256:subject', '--note', 'checked'], fakeHost({ 'artifact.confirm': (params) => { seen.push(params); return { confirmation: 'sha256:conf' } } }))
+  const result = await system(
+    ['confirm', 'sha256:subject', '--note', 'checked'],
+    fakeHost({
+      'artifact.confirm': (params) => {
+        seen.push(params)
+        return { confirmation: 'sha256:conf' }
+      },
+    }),
+  )
   assert.equal(result.out, 'sha256:conf\n')
   assert.deepEqual(seen, [{ subject: 'sha256:subject', note: 'checked' }])
 })
@@ -94,7 +144,19 @@ test('confirm prints the Artifact ID alone', async () => {
 test('rel-2: release approve asks for the 7 hex of the commit, then stores the approval and prints its ID alone', async () => {
   const seen: unknown[] = []
   const prompts: string[] = []
-  const result = await system(['release', 'approve', 'ABCDEF1234'], fakeHost({ 'release.approve': (params) => { seen.push(params); return { approval: 'sha256:appr' } } }), async (prompt, expected) => { prompts.push(expected); return 'tan' })
+  const result = await system(
+    ['release', 'approve', 'ABCDEF1234'],
+    fakeHost({
+      'release.approve': (params) => {
+        seen.push(params)
+        return { approval: 'sha256:appr' }
+      },
+    }),
+    async (prompt, expected) => {
+      prompts.push(expected)
+      return 'tan'
+    },
+  )
   assert.equal(result.out, 'sha256:appr\n')
   assert.deepEqual(prompts, ['abcdef1'])
   assert.deepEqual(seen, [{ commit: 'ABCDEF1234' }])
@@ -107,14 +169,25 @@ for (const verb of ['approve', 'deny'] as const) {
     const asked: { prompt: string; expected: string }[] = []
     const host = fakeHost(
       { 'work.show': ({ workId }) => record(workId, 'held', { reason: 'awaiting', awaiting: 'publish' }) },
-      { decide: async ({ workId, decision }, who) => { decided.push(`${workId} ${decision} ${who}`); return record(workId, decision === 'approved' ? 'succeeded' : 'failed') } },
+      {
+        decide: async ({ workId, decision }, who) => {
+          decided.push(`${workId} ${decision} ${who}`)
+          return record(workId, decision === 'approved' ? 'succeeded' : 'failed')
+        },
+      },
     )
-    const result = await system([verb, 'work:aaaaaaaa1', 'work:bbbbbbbb2', 'work:cccccccc3', '--reason', 'tidy'], host, async (prompt, expected) => { asked.push({ prompt, expected }); return 'tan' })
+    const result = await system([verb, 'work:aaaaaaaa1', 'work:bbbbbbbb2', 'work:cccccccc3', '--reason', 'tidy'], host, async (prompt, expected) => {
+      asked.push({ prompt, expected })
+      return 'tan'
+    })
     assert.equal(asked.length, 1, 'one confirmation for all')
     assert.equal(asked[0]!.expected, `${verb} 3`)
     for (const id of ['work:aaaaaaaa1', 'work:bbbbbbbb2', 'work:cccccccc3']) assert.ok(asked[0]!.prompt.includes(id) || result.out.includes(id), id)
     const decision = verb === 'approve' ? 'approved' : 'denied'
-    assert.deepEqual(decided, ['work:aaaaaaaa1', 'work:bbbbbbbb2', 'work:cccccccc3'].map((id) => `${id} ${decision} tan`))
+    assert.deepEqual(
+      decided,
+      ['work:aaaaaaaa1', 'work:bbbbbbbb2', 'work:cccccccc3'].map((id) => `${id} ${decision} tan`),
+    )
     assert.equal(result.code, verb === 'approve' ? 0 : 1)
   })
 }
@@ -123,7 +196,12 @@ test('deciding several Works refuses them all, deciding none, when one does not 
   const decided: string[] = []
   const host = fakeHost(
     { 'work.show': ({ workId }) => (workId === 'work:missing' ? undefined : record(workId, 'held')) },
-    { decide: async ({ workId }) => { decided.push(workId); return record(workId, 'failed') } },
+    {
+      decide: async ({ workId }) => {
+        decided.push(workId)
+        return record(workId, 'failed')
+      },
+    },
   )
   await assert.rejects(system(['deny', 'work:a', 'work:missing', '--reason', 'x'], host), /no Work work:missing/)
   assert.deepEqual(decided, [])
@@ -131,27 +209,68 @@ test('deciding several Works refuses them all, deciding none, when one does not 
 
 test('claim records a claim on an Item of the repository', async () => {
   const seen: unknown[] = []
-  const result = await system(['claim', 'df-24', '--repo', '/r', '--force'], fakeHost({ 'item.claim': (params) => { seen.push(params); return { who: 'tan', at: 'T' } } }))
+  const result = await system(
+    ['claim', 'df-24', '--repo', '/r', '--force'],
+    fakeHost({
+      'item.claim': (params) => {
+        seen.push(params)
+        return { who: 'tan', at: 'T' }
+      },
+    }),
+  )
   assert.deepEqual(seen, [{ repository: '/r', item: 'df-24', force: true }])
   assert.match(result.out, /df-24 claimed by tan/)
 })
 
-const specOf = (verifyId: string) => ({ state: 'stored', envelope: { content: { steps: [{ id: 'implement', worker: {} }, { id: verifyId, verify: { capability: 'checks' } }] } } })
+const specOf = (verifyId: string) => ({
+  state: 'stored',
+  envelope: {
+    content: {
+      steps: [
+        { id: 'implement', worker: {} },
+        { id: verifyId, verify: { capability: 'checks' } },
+      ],
+    },
+  },
+})
 
 /** A fake Host for `work retry`: the spec has a verify step `checks`; `retried` collects the steps run again. */
 function retryHost(retried: string[]): HostClient {
   return fakeHost(
-    { 'work.show': ({ workId }) => record(workId, 'failed', { specId: 'sha256:spec' }), 'artifact.show': () => specOf('checks'), 'work.verifyAgain': ({ step }) => { retried.push(`verifyAgain:${String(step)}`); return {} } },
-    { retry: async ({ step }) => { retried.push(`retry:${String(step)}`); return 'detached' }, wait: async () => 'detached' },
+    {
+      'work.show': ({ workId }) => record(workId, 'failed', { specId: 'sha256:spec' }),
+      'artifact.show': () => specOf('checks'),
+      'work.verifyAgain': ({ step }) => {
+        retried.push(`verifyAgain:${String(step)}`)
+        return {}
+      },
+    },
+    {
+      retry: async ({ step }) => {
+        retried.push(`retry:${String(step)}`)
+        return 'detached'
+      },
+      wait: async () => 'detached',
+    },
   )
 }
 
 async function retry(args: string[], terminal: boolean) {
   const retried: string[] = []
   let confirmed = 0
-  const io = { out() {}, err() {}, confirmHuman: async (_p: string, _e: string) => { if (!terminal) throw new Error('this decision needs a human at a terminal'); confirmed++; return 'tan' } } as any
+  const io = {
+    out() {},
+    err() {},
+    confirmHuman: async (_p: string, _e: string) => {
+      if (!terminal) throw new Error('this decision needs a human at a terminal')
+      confirmed++
+      return 'tan'
+    },
+  } as any
   let run: Run | undefined
-  const program = buildProgram(retryHost(retried), io, (r) => { run = r })
+  const program = buildProgram(retryHost(retried), io, (r) => {
+    run = r
+  })
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'work', 'retry', 'work:a', ...args])
   return { run: run!, retried, confirmed: () => confirmed }
@@ -179,7 +298,12 @@ test('retry of a Worker step needs no confirmation', async () => {
 
 test('work report --since with a date that has no zone says the UTC instant it uses, in the JSON and on stderr', async () => {
   const seen: unknown[] = []
-  const host = fakeHost({ 'work.report': (params) => { seen.push(params); return { works: 0 } } })
+  const host = fakeHost({
+    'work.report': (params) => {
+      seen.push(params)
+      return { works: 0 }
+    },
+  })
   const day = await system(['work', 'report', '--since', '2026-11-18'], host)
   assert.equal(JSON.parse(day.out).sinceUtc, '2026-11-18T00:00:00.000Z')
   assert.match(day.err, /2026-11-18T00:00:00\.000Z/)
@@ -192,7 +316,8 @@ test('work report --since with a date that has no zone says the UTC instant it u
   assert.deepEqual(seen[0], { since: '2026-11-18' })
 })
 
-const heldRecord = (id: string) => record(id, 'held', { awaiting: 'ship', reason: 'ship awaits operator approval: gate', steps: { ship: { outputs: {} } }, effects: {} })
+const heldRecord = (id: string) =>
+  record(id, 'held', { awaiting: 'ship', reason: 'ship awaits operator approval: gate', steps: { ship: { outputs: {} } }, effects: {} })
 
 test('work show of a held Work states the decision on stderr and keeps stdout the record JSON', async () => {
   const result = await system(['work', 'show', 'work:h'], fakeHost({ 'work.show': ({ workId }) => heldRecord(workId) }))
@@ -212,7 +337,10 @@ test('work show of a Work that is not held prints only the record JSON', async (
 test('work show --ndjson reads several Works in one call: one compact record per line, in the order given', async () => {
   const result = await system(['work', 'show', '--ndjson', 'work:a', 'work:b'], fakeHost({ 'work.show': ({ workId }) => record(workId, 'running') }))
   const lines = result.out.split('\n').filter(Boolean)
-  assert.deepEqual(lines.map((l) => JSON.parse(l).id), ['work:a', 'work:b'])
+  assert.deepEqual(
+    lines.map((l) => JSON.parse(l).id),
+    ['work:a', 'work:b'],
+  )
   assert.equal(result.out.split('\n').length, 3)
 })
 
@@ -220,9 +348,20 @@ test('approve prints the decision before asking for the typed confirmation', asy
   let printedBeforePrompt = ''
   let out = ''
   const host = fakeHost({ 'work.show': ({ workId }) => heldRecord(workId) }, { decide: async () => ({ state: { status: 'succeeded' } }) as any })
-  const io = { out: (t: string) => { out += t }, err() {}, confirmHuman: async () => { printedBeforePrompt = out; return 'tan' } } as any
+  const io = {
+    out: (t: string) => {
+      out += t
+    },
+    err() {},
+    confirmHuman: async () => {
+      printedBeforePrompt = out
+      return 'tan'
+    },
+  } as any
   let run: Run | undefined
-  const program = buildProgram(host, io, (r) => { run = r })
+  const program = buildProgram(host, io, (r) => {
+    run = r
+  })
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'approve', 'work:h'])
   await run!()
@@ -232,18 +371,35 @@ test('approve prints the decision before asking for the typed confirmation', asy
 for (const verb of ['approve', 'deny'] as const) {
   test(`gate-3: ${verb} prints what was recorded at once after the confirmation, then one line per event, never silent`, async () => {
     let out = ''
-    const held = { ...heldRecord('work:h'), state: { ...heldRecord('work:h').state, effects: { op: { stepId: 'ship', state: 'failed', held: 'sha256:m', detail: { mergeCommit: '1c2e7cda5f3b9a8d7e6f' } } } } }
-    const host = fakeHost({ 'work.show': () => held }, {
-      decide: async (_params, _who, hooks) => {
-        assert.equal(out.includes('following it'), false, 'nothing is said before the Host recorded the decision')
-        hooks?.recorded?.()
-        hooks?.onEvent?.({ seq: 9, type: 'decided', stepId: 'ship' })
-        return { state: { status: 'succeeded' } } as any
+    const held = {
+      ...heldRecord('work:h'),
+      state: {
+        ...heldRecord('work:h').state,
+        effects: { op: { stepId: 'ship', state: 'failed', held: 'sha256:m', detail: { mergeCommit: '1c2e7cda5f3b9a8d7e6f' } } },
       },
-    })
-    const io = { out: (t: string) => { out += t }, err() {}, confirmHuman: async () => 'tan' } as any
+    }
+    const host = fakeHost(
+      { 'work.show': () => held },
+      {
+        decide: async (_params, _who, hooks) => {
+          assert.equal(out.includes('following it'), false, 'nothing is said before the Host recorded the decision')
+          hooks?.recorded?.()
+          hooks?.onEvent?.({ seq: 9, type: 'decided', stepId: 'ship' })
+          return { state: { status: 'succeeded' } } as any
+        },
+      },
+    )
+    const io = {
+      out: (t: string) => {
+        out += t
+      },
+      err() {},
+      confirmHuman: async () => 'tan',
+    } as any
     let run: Run | undefined
-    const program = buildProgram(host, io, (r) => { run = r })
+    const program = buildProgram(host, io, (r) => {
+      run = r
+    })
     program.exitOverride()
     await program.parseAsync(['node', 'system', verb, 'work:h', '--reason', 'r'])
     await run!()
@@ -256,9 +412,18 @@ for (const verb of ['approve', 'deny'] as const) {
 test('the approve and deny prompt ends with the token alone, not the decision word', async () => {
   let prompt = ''
   const host = fakeHost({ 'work.show': ({ workId }) => heldRecord(workId) }, { decide: async () => ({ state: { status: 'failed' } }) as any })
-  const io = { out() {}, err() {}, confirmHuman: async (p: string) => { prompt = p; return 'tan' } } as any
+  const io = {
+    out() {},
+    err() {},
+    confirmHuman: async (p: string) => {
+      prompt = p
+      return 'tan'
+    },
+  } as any
   let run: Run | undefined
-  const program = buildProgram(host, io, (r) => { run = r })
+  const program = buildProgram(host, io, (r) => {
+    run = r
+  })
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'deny', 'work:abcdef0123', '--reason', 'no'])
   await run!()
@@ -292,7 +457,19 @@ test('work trace prints the trace in order and --json prints the same as data; a
         verdict: 'fail',
         reason: 'unit failed',
         subject: 'sha256:sub1',
-        failedChecks: [{ id: 'sha256:cr1', name: 'unit', run: 'pnpm test', commit: 'abc', exitCode: 1, signal: null, timedOut: false, stdoutTail: 'fail out', stderrTail: 'fail err' }],
+        failedChecks: [
+          {
+            id: 'sha256:cr1',
+            name: 'unit',
+            run: 'pnpm test',
+            commit: 'abc',
+            exitCode: 1,
+            signal: null,
+            timedOut: false,
+            stdoutTail: 'fail out',
+            stderrTail: 'fail err',
+          },
+        ],
       },
       { kind: 'terminal', at: '2026-11-28T00:00:04.000Z', outcome: 'failed', reason: 'unit failed', results: {} },
     ],
@@ -311,11 +488,23 @@ test('work trace prints the trace in order and --json prints the same as data; a
 
 test('work trace prints, under a citation verdict, the sources confirmed, not confirmed and unreadable and the ratio against the minimum', async () => {
   const trace = {
-    id: 'work:t2', status: 'succeeded', specId: 'sha256:spec', admittedAt: '2026-11-28T00:00:00.000Z',
-    timeline: [{
-      kind: 'verdict', stepId: 'citations', attemptId: 'v1', at: '2026-11-28T00:00:03.000Z', verdict: 'pass', reason: '20 of 33 readable confirmed', subject: 'sha256:sub1', failedChecks: [],
-      citations: { evidence: 'sha256:cc1', confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 },
-    }],
+    id: 'work:t2',
+    status: 'succeeded',
+    specId: 'sha256:spec',
+    admittedAt: '2026-11-28T00:00:00.000Z',
+    timeline: [
+      {
+        kind: 'verdict',
+        stepId: 'citations',
+        attemptId: 'v1',
+        at: '2026-11-28T00:00:03.000Z',
+        verdict: 'pass',
+        reason: '20 of 33 readable confirmed',
+        subject: 'sha256:sub1',
+        failedChecks: [],
+        citations: { evidence: 'sha256:cc1', confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 },
+      },
+    ],
   }
   const text = await system(['work', 'trace', 'work:t2'], fakeHost({ 'work.trace': () => trace }))
   assert.match(text.out, /sources: 20 confirmed, 13 not confirmed, 1 unreadable {2}confirmed ratio: 0\.61 \(minimum 0\.5\)/)
@@ -323,19 +512,34 @@ test('work trace prints, under a citation verdict, the sources confirmed, not co
 
 test('rm-1: work report has no --classify option', async () => {
   const program = buildProgram(fakeHost({ 'work.report': () => ({}) }), { out: () => {}, err: () => {} } as any, () => {})
-  const refuse = (command: typeof program) => { command.exitOverride().configureOutput({ writeErr: () => {} }); command.commands.forEach(refuse) }
+  const refuse = (command: typeof program) => {
+    command.exitOverride().configureOutput({ writeErr: () => {} })
+    command.commands.forEach(refuse)
+  }
   refuse(program)
   await assert.rejects(program.parseAsync(['node', 'system', 'work', 'report', 'w-1', '--classify']), /unknown option '--classify'/)
 })
 
 test('w1: status --json and workers --json print the Host data as JSON and nothing else', async () => {
-  const view = { registered: ['fake'], accounts: [{ ref: 'fake/a', available: true, runtime: 'cli', capabilities: ['repo.write'] }], room: { accounts: 1, free: 1, unknown: [], ready: [] } }
+  const view = {
+    registered: ['fake'],
+    accounts: [{ ref: 'fake/a', available: true, runtime: 'cli', capabilities: ['repo.write'] }],
+    room: { accounts: 1, free: 1, unknown: [], ready: [] },
+  }
   const workers = await system(['workers', '--json'], fakeHost({ 'workers.list': () => view }))
   assert.equal(workers.code, 0)
   assert.deepEqual(JSON.parse(workers.out), view)
   const data = { items: [{ id: 'a-1', listed: true, title: 'One', state: 'todo', line: '[ ] a-1 One - todo: nobody' }], notes: ['read dev (abc)'] }
   const calls: unknown[] = []
-  const status = await system(['status', '--repo', '/r', '--item', 'a-1', '--json'], fakeHost({ 'status.items': (p) => { calls.push(p); return data } }))
+  const status = await system(
+    ['status', '--repo', '/r', '--item', 'a-1', '--json'],
+    fakeHost({
+      'status.items': (p) => {
+        calls.push(p)
+        return data
+      },
+    }),
+  )
   assert.equal(status.code, 0)
   assert.deepEqual(JSON.parse(status.out), data)
   assert.deepEqual(calls, [{ repository: '/r', item: 'a-1' }])

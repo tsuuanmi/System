@@ -33,7 +33,11 @@ export interface ReuseIndex {
  * (evidence of a `code.required-checks` pass verdict, a verdict that ran it over one that itself reused it); `repositoryConfig` is read once, and the
  * file list of a commit is read and indexed by name once.
  */
-export function reuseIndex(artifacts: Artifacts, repository: string, { checks, extraNames, nodeVersion }: { checks: Checks; extraNames: string[]; nodeVersion: string }): ReuseIndex {
+export function reuseIndex(
+  artifacts: Artifacts,
+  repository: string,
+  { checks, extraNames, nodeVersion }: { checks: Checks; extraNames: string[]; nodeVersion: string },
+): ReuseIndex {
   type Entry = { path: string; mode: string; type: string; oid: string }
   const lists = new Map<string, Promise<Entry[]>>()
   const listOf = (commit: string) => {
@@ -43,7 +47,11 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
   const entries = new Map<string, Promise<Map<string, Entry>>>()
   /** The commit's files by name. */
   const entriesOf = (commit: string): Promise<Map<string, Entry>> => {
-    if (!entries.has(commit)) entries.set(commit, listOf(commit).then((list) => new Map(list.map((entry) => [entry.path, entry]))))
+    if (!entries.has(commit))
+      entries.set(
+        commit,
+        listOf(commit).then((list) => new Map(list.map((entry) => [entry.path, entry]))),
+      )
     return entries.get(commit)!
   }
   let config: ReturnType<typeof repositoryConfig> | undefined
@@ -59,7 +67,10 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
           return ''
         }
       }
-      toolchains.set(commit, readAt(repository, commit, 'package.json').then((text) => `${nodeVersion} ${pnpm(text)}`))
+      toolchains.set(
+        commit,
+        readAt(repository, commit, 'package.json').then((text) => `${nodeVersion} ${pnpm(text)}`),
+      )
     }
     return toolchains.get(commit)!
   }
@@ -83,11 +94,14 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
   const lastRelease = async (): Promise<string> => {
     const { releaseBranch, remote } = await configOf()
     const ref = await branchRef(repository, releaseBranch, remote)
-    return ref ? (await resolve(repository, ref)) ?? '' : ''
+    return ref ? ((await resolve(repository, ref)) ?? '') : ''
   }
   const installs = checks.checks.some(isSetup)
   const keyOf = async (check: Check, commit: string, base: string): Promise<string> => {
-    const files = (await listOf(commit)).filter(({ path }) => (check.paths ? pathIncluded(check.paths, path) : true) || (installs && isManifest(path))).map(({ mode, type, oid, path }) => `${mode} ${type} ${oid}\t${path}`).sort()
+    const files = (await listOf(commit))
+      .filter(({ path }) => (check.paths ? pathIncluded(check.paths, path) : true) || (installs && isManifest(path)))
+      .map(({ mode, type, oid, path }) => `${mode} ${type} ${oid}\t${path}`)
+      .sort()
     const { name, run, timeoutSeconds, paths } = check
     const { releaseBranch, remote } = await configOf()
     const readsBase = scansReads ? await reads(check, commit, BASE_VARIABLE) : check.reads?.includes('base') === true
@@ -95,7 +109,18 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
     const history = readsBase ? { base, commit } : {}
     // A check that reads the last release depends on that commit too: its pass is not reused once the release moved.
     const release = readsRelease ? { release: await lastRelease() } : {}
-    return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history, ...release })).digest('hex')
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          definition: { name, run, timeoutSeconds, paths },
+          env: extraNames,
+          toolchain: await toolchainOf(commit),
+          files,
+          ...history,
+          ...release,
+        }),
+      )
+      .digest('hex')
   }
   let passes: Map<string, { run: string; verdict: string }> | undefined
   const passesOf = (): Map<string, { run: string; verdict: string }> => {

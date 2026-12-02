@@ -29,7 +29,11 @@ export const fakeAgent = join(repo, 'packages', 'runtime-cli', 'tests', 'fake-ag
  * A hardlink cannot cross devices, and in the Sandbox `/tmp` is a tmpfs: there
  * `cp -al` fails once per file (19 MB of stderr, so `ENOBUFS`), so it copies bytes.
  */
-export function copyRelease(dest: string, from = repo, names = ['packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches']): void {
+export function copyRelease(
+  dest: string,
+  from = repo,
+  names = ['packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches'],
+): void {
   mkdirSync(dest, { recursive: true })
   const link = statSync(dest).dev === statSync(from).dev
   execFileSync('cp', [link ? '-al' : '-a', ...names.map((name) => join(from, name)), dest], { timeout: 60_000, stdio: ['ignore', 'ignore', 'pipe'] })
@@ -83,7 +87,12 @@ export interface SystemCli {
  * A throwaway DSH home (or `home`, such as the operator's own) and a runner for it.
  * A socket path is limited to about 100 bytes, and tmpdir() may be longer.
  */
-export function systemCli(prefix: string, base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' }, home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)), entry = entryOf(repo)): SystemCli {
+export function systemCli(
+  prefix: string,
+  base: Record<string, string> = { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human' },
+  home = mkdtempSync(join(existsSync('/tmp') ? '/tmp' : tmpdir(), `${prefix}-`)),
+  entry = entryOf(repo),
+): SystemCli {
   const env = { ...process.env, DSH_HOME: home, ...base }
   const socket = join(home, 'system', 'host.sock')
   const hosts: RunningHost[] = []
@@ -92,9 +101,10 @@ export function systemCli(prefix: string, base: Record<string, string> = { SYSTE
     await Promise.all(hosts.splice(0).map((host) => host.stop()))
   }
 
-  const launch = (args: string[], terminal?: boolean): readonly [string, string[]] => terminal
-    ? ['script', ['-qec', [process.execPath, entry, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' '), '/dev/null']]
-    : [process.execPath, [entry, ...args]]
+  const launch = (args: string[], terminal?: boolean): readonly [string, string[]] =>
+    terminal
+      ? ['script', ['-qec', [process.execPath, entry, ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' '), '/dev/null']]
+      : [process.execPath, [entry, ...args]]
 
   return {
     home,
@@ -103,7 +113,10 @@ export function systemCli(prefix: string, base: Record<string, string> = { SYSTE
     run(args, options = {}) {
       const [file, argv] = launch(args, options.terminal)
       const ran = spawnSync(file, argv, {
-        env: { ...env, ...options.env }, input: options.input, encoding: 'utf8', timeout: options.timeoutMs ?? 600_000,
+        env: { ...env, ...options.env },
+        input: options.input,
+        encoding: 'utf8',
+        timeout: options.timeoutMs ?? 600_000,
       })
       return { status: ran.status, signal: ran.signal, stdout: ran.stdout, stderr: ran.stderr }
     },
@@ -112,8 +125,12 @@ export function systemCli(prefix: string, base: Record<string, string> = { SYSTE
       const child = spawn(file, argv, { env: { ...env, ...options.env }, stdio: [options.terminal ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
-      child.stdout!.on('data', (d) => { stdout += d })
-      child.stderr!.on('data', (d) => { stderr += d })
+      child.stdout!.on('data', (d) => {
+        stdout += d
+      })
+      child.stderr!.on('data', (d) => {
+        stderr += d
+      })
       const done = new Promise<Ran>((resolve) => child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr })))
       return { child, stdout: () => stdout, stderr: () => stderr, done }
     },
@@ -128,8 +145,12 @@ export function systemCli(prefix: string, base: Record<string, string> = { SYSTE
       }
       const child = spawn(process.execPath, [entry, ...(options.args ?? []), 'host'], { env: { ...env, ...options.env }, stdio: ['ignore', 'ignore', 'pipe'] })
       let stderr = ''
-      child.stderr!.on('data', (d) => { stderr += d })
-      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })))
+      child.stderr!.on('data', (d) => {
+        stderr += d
+      })
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+        child.on('exit', (code, signal) => resolve({ code, signal })),
+      )
       const host: RunningHost = {
         child,
         stderr: () => stderr,

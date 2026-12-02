@@ -29,8 +29,17 @@ test('inst-3: the Host runs --finish-pending only for an Install record of its o
     symlinkSync(`releases/${SHA}`, join(install, 'current'))
     if (record) writeFileSync(join(install, 'pending-install-check.json'), JSON.stringify(record))
     let spawned = false
-    const start = (() => { spawned = true; const child = new EventEmitter() as EventEmitter & { unref(): void }; child.unref = () => {}; return child }) as unknown as typeof spawn
-    assert.equal(completePendingInstallCheck(join(install, 'current'), () => {}, start), started, label)
+    const start = (() => {
+      spawned = true
+      const child = new EventEmitter() as EventEmitter & { unref(): void }
+      child.unref = () => {}
+      return child
+    }) as unknown as typeof spawn
+    assert.equal(
+      completePendingInstallCheck(join(install, 'current'), () => {}, start),
+      started,
+      label,
+    )
     assert.equal(spawned, started, label)
   }
 })
@@ -41,9 +50,17 @@ test('ADR-0024 release B: a pending release without a bin entry is not run, and 
   symlinkSync(`releases/${SHA}`, join(install, 'current'))
   writeFileSync(join(install, 'pending-install-check.json'), JSON.stringify({ commit: SHA, previous: `releases/${OLD}`, installCheck: 'pending' }))
   const lines: string[] = []
-  const start = (() => { throw new Error('must not start') }) as unknown as typeof spawn
-  assert.equal(completePendingInstallCheck(join(install, 'current'), (line) => lines.push(line), start), false)
-  assert.ok(lines.some((line) => line.includes(`releases/${SHA}`) && line.includes('declares no `bin`')), lines.join('\n'))
+  const start = (() => {
+    throw new Error('must not start')
+  }) as unknown as typeof spawn
+  assert.equal(
+    completePendingInstallCheck(join(install, 'current'), (line) => lines.push(line), start),
+    false,
+  )
+  assert.ok(
+    lines.some((line) => line.includes(`releases/${SHA}`) && line.includes('declares no `bin`')),
+    lines.join('\n'),
+  )
 })
 
 test('an unreadable Install record is logged, not taken for an absent one, and starts nothing', () => {
@@ -52,7 +69,21 @@ test('an unreadable Install record is logged, not taken for an absent one, and s
   symlinkSync(`releases/${SHA}`, join(install, 'current'))
   writeFileSync(join(install, 'pending-install-check.json'), '{not json')
   const log: string[] = []
-  const start = (() => { throw new Error('must not start') }) as unknown as typeof spawn
-  assert.equal(completePendingInstallCheck(join(install, 'current'), (line) => { log.push(line) }, start), false)
-  assert.ok(log.some((line) => line.includes('pending-install-check.json')), 'says which record')
+  const start = (() => {
+    throw new Error('must not start')
+  }) as unknown as typeof spawn
+  assert.equal(
+    completePendingInstallCheck(
+      join(install, 'current'),
+      (line) => {
+        log.push(line)
+      },
+      start,
+    ),
+    false,
+  )
+  assert.ok(
+    log.some((line) => line.includes('pending-install-check.json')),
+    'says which record',
+  )
 })

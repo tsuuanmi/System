@@ -24,5 +24,8 @@ console.log(`unit-affected: ${dirs.length ? dirs.join(', ') : 'no package'}${sel
 const skip = new Set(tags().web)
 const files = dirs.flatMap((dir) => testFiles(`packages/${dir}/tests`)).filter((f) => !skip.has(f))
 if (files.length === 0) process.exit(0)
-const r = spawnSync(process.execPath, ['--import', './packages/testing/support/clean-git-env.mjs', '--test', ...files], { stdio: 'inherit', env: { ...process.env, SYSTEM_NO_BROWSER: '1' } })
+const r = spawnSync(process.execPath, ['--import', './packages/testing/support/clean-git-env.mjs', '--test', ...files], {
+  stdio: 'inherit',
+  env: { ...process.env, SYSTEM_NO_BROWSER: '1' },
+})
 process.exit(r.status ?? 1)

@@ -64,7 +64,11 @@ export function memoryBlobStore(): BlobStore & { objects: Map<string, Uint8Array
 }
 
 /** A real Artifact store over in-memory tables, with the given kinds registered. */
-export function memoryArtifacts(...kinds: KindSpec[]): { artifacts: Artifacts; records: ReturnType<typeof memoryRecordTable>; blobs: ReturnType<typeof memoryBlobStore> } {
+export function memoryArtifacts(...kinds: KindSpec[]): {
+  artifacts: Artifacts
+  records: ReturnType<typeof memoryRecordTable>
+  blobs: ReturnType<typeof memoryBlobStore>
+} {
   const records = memoryRecordTable()
   const blobs = memoryBlobStore()
   const artifacts = new Artifacts(records, blobs)
@@ -79,7 +83,10 @@ export function memoryWorkTable(rows = new Map<string, WorkRecord>()): WorkTable
     rows,
     get: (key) => rows.get(key),
     keys: () => rows.keys(),
-    async put(key, value) { await turn(); rows.set(key, structuredClone(value)) },
+    async put(key, value) {
+      await turn()
+      rows.set(key, structuredClone(value))
+    },
     update(key, fn) {
       const run = tail.then(async () => {
         const next = fn(structuredClone(rows.get(key)!))

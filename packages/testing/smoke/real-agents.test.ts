@@ -24,9 +24,20 @@ const gitRepo = mkdtempSync(join(tmpdir(), 'system-real-'))
 
 const system = (args: string[]) => cli.run(args, { timeoutMs: 900_000 })
 
-type Observed = { type: string; attemptId?: string; status?: string; usage?: { state: string; inputTokens?: number }; worker?: { ref: string; version?: string; tier?: string; model?: string } }
-const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as { events: Observed[]; state: { status: string; reason?: string; steps: { task: { outputs: { result?: string }; partial?: { result?: string } } } } }
-const tree = (id: string) => (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
+type Observed = {
+  type: string
+  attemptId?: string
+  status?: string
+  usage?: { state: string; inputTokens?: number }
+  worker?: { ref: string; version?: string; tier?: string; model?: string }
+}
+const show = (workId: string) =>
+  JSON.parse(system(['work', 'show', workId]).stdout) as {
+    events: Observed[]
+    state: { status: string; reason?: string; steps: { task: { outputs: { result?: string }; partial?: { result?: string } } } }
+  }
+const tree = (id: string) =>
+  (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
 const fileAt = (commit: string, path: string) => gitRaw(gitRepo, 'show', `${commit}:${path}`)
 
 before(async () => {
@@ -50,7 +61,15 @@ after(async () => {
 const newTask = (text: string) => system(['task', 'new', '--text', text, '--repo', gitRepo]).stdout.trim()
 
 test('Claude Code makes a real change, captured as an exact commit with observed usage', { skip: !enabled && 'set SYSTEM_REAL_AGENTS=1' }, () => {
-  const ran = system(['work', 'submit', '--capability', 'repo.write', 'tier.economy', '--input', newTask('Create a file named HELLO.md whose only content is the line: hello from System. Change nothing else.')])
+  const ran = system([
+    'work',
+    'submit',
+    '--capability',
+    'repo.write',
+    'tier.economy',
+    '--input',
+    newTask('Create a file named HELLO.md whose only content is the line: hello from System. Change nothing else.'),
+  ])
   assert.equal(ran.status, 0, ran.stderr + ran.stdout)
   const record = show(ran.stdout.trim())
   const result = tree(record.state.steps.task.outputs.result!)
@@ -62,14 +81,19 @@ test('Claude Code makes a real change, captured as an exact commit with observed
   assert.ok((observed.usage?.inputTokens ?? 0) > 0)
 })
 
-test('a cancelled Claude Code attempt is taken over by Codex from its partial tree', { skip: !enabled && 'set SYSTEM_REAL_AGENTS=1', timeout: 900_000 }, async () => {
-  const input = newTask([
-    'Do these three things in order, using the shell for step 2:',
-    '1. Create NOTES.md containing the line: step one',
-    '2. Run exactly this shell command in the foreground and wait for it to finish (do not background it, do not skip it): sleep 90',
-    '3. Append the line: step two  to NOTES.md',
-    'If NOTES.md already contains "step one", skip steps 1 and 2.',
-  ].join('\n'))
+test('a cancelled Claude Code attempt is taken over by Codex from its partial tree', {
+  skip: !enabled && 'set SYSTEM_REAL_AGENTS=1',
+  timeout: 900_000,
+}, async () => {
+  const input = newTask(
+    [
+      'Do these three things in order, using the shell for step 2:',
+      '1. Create NOTES.md containing the line: step one',
+      '2. Run exactly this shell command in the foreground and wait for it to finish (do not background it, do not skip it): sleep 90',
+      '3. Append the line: step two  to NOTES.md',
+      'If NOTES.md already contains "step one", skip steps 1 and 2.',
+    ].join('\n'),
+  )
   const submit = cli.runAsync(['work', 'submit', '--capability', 'repo.write', 'tier.economy', '--input', input])
   while (!submit.stdout().trim()) await new Promise((r) => setTimeout(r, 200))
   const workId = submit.stdout().trim().split('\n')[0]!
@@ -89,10 +113,16 @@ test('a cancelled Claude Code attempt is taken over by Codex from its partial tr
   assert.equal(retried.status, 0, retried.stderr + retried.stdout)
   const done = show(workId)
   const final = tree(done.state.steps.task.outputs.result!)
-  assert.equal(final.parent, partial.commit, 'Codex started from the cancelled attempt\'s tree')
+  assert.equal(final.parent, partial.commit, "Codex started from the cancelled attempt's tree")
   assert.match(fileAt(final.commit, 'NOTES.md'), /step one/)
   const observed = done.events.filter((e) => e.type === 'observed')
-  assert.deepEqual(observed.map((e) => [e.worker?.ref, e.status]), [['claude-code/default', 'cancelled'], ['codex/default', 'succeeded']])
+  assert.deepEqual(
+    observed.map((e) => [e.worker?.ref, e.status]),
+    [
+      ['claude-code/default', 'cancelled'],
+      ['codex/default', 'succeeded'],
+    ],
+  )
   assert.equal(observed[1]!.usage?.state, 'observed')
   assert.deepEqual([observed[1]!.worker?.tier, observed[1]!.worker?.model], ['economy', 'gpt-6-luna'])
   assert.equal(system(['work', 'replay', workId]).status, 0)

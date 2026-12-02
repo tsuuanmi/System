@@ -20,11 +20,19 @@ const until = async (what: string, ok: () => boolean, ms = 90_000) => {
   }
 }
 
-async function scenario(afterInstall: string, check: (s: { base: string; stderr: () => string; c1: string; c2: string; link: () => string | undefined }) => Promise<void>) {
+async function scenario(
+  afterInstall: string,
+  check: (s: { base: string; stderr: () => string; c1: string; c2: string; link: () => string | undefined }) => Promise<void>,
+) {
   const base = mkdtempSync('/tmp/sm-pic-')
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('pic', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), entryOf(current))
+  const cli = systemCli(
+    'pic',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' },
+    join(home, '.dsh'),
+    entryOf(current),
+  )
   delete cli.env.SYSTEM_CODE
   try {
     const source = join(base, 'src')
@@ -55,16 +63,41 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
     renameSync(join(base, 'current.tmp'), current)
     assert.equal(cli.run(['init']).status, 0)
     const oldHost = await cli.start()
-    const driver = spawn(process.execPath, [join(repo, 'packages', 'testing', 'support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'cli', 'lib', 'bin.js'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const driver = spawn(
+      process.execPath,
+      [
+        join(repo, 'packages', 'testing', 'support', 'update-driver.mjs'),
+        base,
+        join(base, 'repo'),
+        c2,
+        join(base, 'releases', c1, 'packages', 'cli', 'lib', 'bin.js'),
+        '3000000',
+      ],
+      { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] },
+    )
     let logged = ''
-    driver.stderr.on('data', (d) => { logged += d })
+    driver.stderr.on('data', (d) => {
+      logged += d
+    })
     await until('the update to wait for the Host', () => /waiting for the Host to drain/.test(logged))
     assert.ok(existsSync(join(base, 'pending-install-check.json')), `no pending record: ${logged}`)
     driver.kill('SIGKILL')
     assert.deepEqual(await oldHost.exited, { code: 75, signal: null }, oldHost.stderr())
     // Nobody is left to verify: the unit (here, the test) just starts the Host on `current`.
     const host = await cli.start()
-    await check({ base, stderr: () => host.stderr(), c1, c2, link: () => { try { return readlinkSync(current) } catch { return undefined } } })
+    await check({
+      base,
+      stderr: () => host.stderr(),
+      c1,
+      c2,
+      link: () => {
+        try {
+          return readlinkSync(current)
+        } catch {
+          return undefined
+        }
+      },
+    })
   } finally {
     await cli.stop()
     rmSync(base, { recursive: true, force: true })
@@ -72,23 +105,40 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
 }
 
 describe('pending install check', { concurrency: true }, () => {
-test('an update killed while it waits for the drain: the Host that starts on the new release runs the install check, and keeps it when it passes', { timeout: 300_000 }, async () => {
-  await scenario('true', async ({ base, stderr, c2, link }) => {
-    await until('the pending check to be done and its result logged', () => !existsSync(join(base, 'pending-install-check.json')) && /install checks of [0-9a-f]{12} passed: work:/.test(stderr()))
-    assert.match(stderr(), /install checks of [0-9a-f]{12} passed: work:/)
-    assert.equal(link(), `releases/${c2}`)
+  test('an update killed while it waits for the drain: the Host that starts on the new release runs the install check, and keeps it when it passes', {
+    timeout: 300_000,
+  }, async () => {
+    await scenario('true', async ({ base, stderr, c2, link }) => {
+      await until(
+        'the pending check to be done and its result logged',
+        () => !existsSync(join(base, 'pending-install-check.json')) && /install checks of [0-9a-f]{12} passed: work:/.test(stderr()),
+      )
+      assert.match(stderr(), /install checks of [0-9a-f]{12} passed: work:/)
+      assert.equal(link(), `releases/${c2}`)
+    })
   })
-})
 
-test('an update killed while it waits for the drain: a failed install check on the new Host switches current back to the previous release', { timeout: 300_000 }, async () => {
-  await scenario('false', async ({ base, stderr, c1, link }) => {
-    // The Install record stays (inst-3), with the failed verdict and no install check left to run.
-    const record = (): { previous?: string; installCheck?: { verdict: string } } => {
-      try { return JSON.parse(readFileSync(join(base, 'pending-install-check.json'), 'utf8')) } catch { return {} }
-    }
-    await until('current to be switched back and the failure logged', () => link() === `releases/${c1}` && record().installCheck?.verdict === 'failed' && /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/.test(stderr()))
-    assert.match(stderr(), /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/)
-    assert.equal(record().previous, undefined)
+  test('an update killed while it waits for the drain: a failed install check on the new Host switches current back to the previous release', {
+    timeout: 300_000,
+  }, async () => {
+    await scenario('false', async ({ base, stderr, c1, link }) => {
+      // The Install record stays (inst-3), with the failed verdict and no install check left to run.
+      const record = (): { previous?: string; installCheck?: { verdict: string } } => {
+        try {
+          return JSON.parse(readFileSync(join(base, 'pending-install-check.json'), 'utf8'))
+        } catch {
+          return {}
+        }
+      }
+      await until(
+        'current to be switched back and the failure logged',
+        () =>
+          link() === `releases/${c1}` &&
+          record().installCheck?.verdict === 'failed' &&
+          /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/.test(stderr()),
+      )
+      assert.match(stderr(), /install checks of [0-9a-f]{12} failed \(work:[0-9a-f-]+\)/)
+      assert.equal(record().previous, undefined)
+    })
   })
-})
 })

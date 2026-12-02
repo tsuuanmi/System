@@ -35,11 +35,13 @@ export type FlakyFields = z.infer<typeof flakySchema>
 export const FAILURE_KINDS = ['check', 'timeout', 'quota', 'signed-out', 'adapter', 'toolchain', 'restart', 'conflict', 'load', 'attach', 'no-change'] as const
 export type FailureKind = (typeof FAILURE_KINDS)[number]
 
-export const failureSchema = z.object({
-  kind: z.enum(FAILURE_KINDS),
-  check: z.string().optional(),
-  test: z.string().optional(),
-  cause: z.string().optional(),
-  resetsAt: z.string().optional(),
-}).strict()
+export const failureSchema = z
+  .object({
+    kind: z.enum(FAILURE_KINDS),
+    check: z.string().optional(),
+    test: z.string().optional(),
+    cause: z.string().optional(),
+    resetsAt: z.string().optional(),
+  })
+  .strict()
 export type FailureFields = z.infer<typeof failureSchema>

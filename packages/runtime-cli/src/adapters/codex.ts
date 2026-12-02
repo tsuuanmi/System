@@ -22,11 +22,23 @@ function invocation({ command, ws, prompt, model, env }: InvocationInput): Invoc
   const dir = ws.root ?? ws.work
   return {
     argv: [
-      command, 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+      command,
+      'exec',
+      '--json',
+      '--ephemeral',
+      '--ignore-user-config',
+      '--skip-git-repo-check',
       ...(model ? ['-m', model] : []),
-      '-s', mode, '-C', ws.work, '--add-dir', ws.outputs,
-      '--output-schema', join(dir, SCHEMA_FILE),
-      '-o', join(dir, RESULT_FILE),
+      '-s',
+      mode,
+      '-C',
+      ws.work,
+      '--add-dir',
+      ws.outputs,
+      '--output-schema',
+      join(dir, SCHEMA_FILE),
+      '-o',
+      join(dir, RESULT_FILE),
       prompt,
     ],
     env: { ...baseEnv(ws), ...env },
@@ -72,18 +84,25 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
     }
     if (event.type === 'item.completed' && event.item?.type === 'agent_message') message = event.item.text ?? message
   }
-  const usage = turns && counted
-    ? {
-        inputTokens: input,
-        ...(split ? { cacheReadTokens: cached } : {}),
-        outputTokens: output,
-        source: `codex turn.completed usage over ${turns} turn(s) (input_tokens includes cached_input_tokens)`,
-      }
-    : undefined
-  const base: Parsed = { ok: turns > 0 && failure === undefined, message: failure ?? message, ...(failed ? { failure: failed } : {}), usage, ...(usage ? {} : { usageGap: turns ? 'a codex turn.completed event carried no token counts' : 'codex printed no turn.completed event' }) }
+  const usage =
+    turns && counted
+      ? {
+          inputTokens: input,
+          ...(split ? { cacheReadTokens: cached } : {}),
+          outputTokens: output,
+          source: `codex turn.completed usage over ${turns} turn(s) (input_tokens includes cached_input_tokens)`,
+        }
+      : undefined
+  const base: Parsed = {
+    ok: turns > 0 && failure === undefined,
+    message: failure ?? message,
+    ...(failed ? { failure: failed } : {}),
+    usage,
+    ...(usage ? {} : { usageGap: turns ? 'a codex turn.completed event carried no token counts' : 'codex printed no turn.completed event' }),
+  }
   if (!base.ok || options?.structured === false) return base
   const resultPath = options?.ws ? join(options.ws.root, RESULT_FILE) : undefined
-  const raw = resultPath ? (existsSync(resultPath) ? readFileSync(resultPath, 'utf8') : undefined) : (message || undefined)
+  const raw = resultPath ? (existsSync(resultPath) ? readFileSync(resultPath, 'utf8') : undefined) : message || undefined
   return applyFinalResult(base, raw)
 }
 
@@ -112,7 +131,11 @@ function progress(): (stdout: string) => Progress {
     const end = stdout.lastIndexOf('\n') + 1
     for (const line of stdout.slice(consumed, Math.max(consumed, end)).split('\n')) {
       let event: any
-      try { event = JSON.parse(line) } catch { continue }
+      try {
+        event = JSON.parse(line)
+      } catch {
+        continue
+      }
       if (event?.type === 'turn.completed') {
         turns += 1
         tokens += n(event.usage?.input_tokens) - n(event.usage?.cached_input_tokens) + n(event.usage?.output_tokens)
@@ -173,6 +196,9 @@ export const codex: CliAdapter = {
     const dir = account.codexHome ?? `codex/${account.ref.split('/')[1] ?? 'default'}`
     const codexHome = (resolved.codexHome = isAbsolute(dir) ? dir : home(dir))
     if (!existsSync(join(codexHome, 'auth.json'))) throw new Error(`no auth.json in ${codexHome} (CODEX_HOME=${codexHome} codex login --device-auth)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now, timeoutMs: quota.readIdleMs }) }), providerAccount: readCodexAccountId(codexHome) }
+    return {
+      quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now, timeoutMs: quota.readIdleMs }) }),
+      providerAccount: readCodexAccountId(codexHome),
+    }
   },
 }

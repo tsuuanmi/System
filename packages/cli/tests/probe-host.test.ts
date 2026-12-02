@@ -23,7 +23,9 @@ test('a Host that connects but stays silent is busy, not absent; no socket at al
   mkdirSync(join(home, 'system'), { recursive: true })
   const silent = createServer(() => {})
   await new Promise<void>((resolve) => silent.listen(socketPath(home), resolve))
-  after(() => { silent.close() })
+  after(() => {
+    silent.close()
+  })
   const busy = await probeHost(home)
   assert.equal(busy.answering, false)
   assert.equal(busy.busy, true)

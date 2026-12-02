@@ -7,13 +7,18 @@ import type { UsageObserved, WorkEvent, WorkRecord } from './record.ts'
 
 export type Usage = Extract<WorkEvent, { type: 'observed' }>['usage']
 type UsageOutcome = NonNullable<Usage['outcome']>
-interface UsageReading { outcome: UsageOutcome; reason?: string; origin: NonNullable<Usage['origin']> }
+interface UsageReading {
+  outcome: UsageOutcome
+  reason?: string
+  origin: NonNullable<Usage['origin']>
+}
 export type CostCoverage = Record<string, Record<UsageOutcome, number>>
 
 /** The usage record of an attempt from what its Worker reported, with the outcome, reason and origin System derives. */
 export function usageRecord(usage: Omit<UsageObserved, 'state'> | undefined, gap?: string): Usage {
   if (!usage) return { state: 'unknown', outcome: 'unavailable', reason: gap ?? 'the Worker reported no usage', origin: 'none' }
-  const reason = usage.costUsd === undefined ? 'the Runtime reported no cost' : usage.cacheReadTokens === undefined ? 'the Runtime did not split cache use' : undefined
+  const reason =
+    usage.costUsd === undefined ? 'the Runtime reported no cost' : usage.cacheReadTokens === undefined ? 'the Runtime did not split cache use' : undefined
   return { state: 'observed', ...usage, outcome: reason ? 'partial' : 'known', ...(reason ? { reason } : {}), origin: 'stream' }
 }
 
@@ -48,12 +53,21 @@ export function cacheReadShare(cacheReadTokens: number, splitInputTokens: number
 
 /** Token totals of a set of attempts. `costUsd` is over the attempts that report a cost and is absent when none does; an attempt without usage is only in `attempts.unavailable`. */
 interface UsageTotals {
-  inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; freshInputTokens: number; outputTokens: number
+  inputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  freshInputTokens: number
+  outputTokens: number
   cacheReadShare: number | 'unknown'
   costUsd?: number
   attempts: Record<UsageOutcome, number>
 }
-export interface UsageReport { total: UsageTotals; byRuntime: Record<string, UsageTotals>; byAccount: Record<string, UsageTotals>; byDay: Record<string, UsageTotals> }
+export interface UsageReport {
+  total: UsageTotals
+  byRuntime: Record<string, UsageTotals>
+  byAccount: Record<string, UsageTotals>
+  byDay: Record<string, UsageTotals>
+}
 
 /** The local calendar date (`YYYY-MM-DD`) of an ISO instant. */
 function localDate(iso: string): string {
@@ -63,8 +77,22 @@ function localDate(iso: string): string {
 
 /** sum-1: token totals over the Works' observed events, in total and by Runtime, Account (`runtime/account`) and the local date of the Work's admission. Records are only read. */
 export function usageTotals(records: readonly WorkRecord[]): UsageReport {
-  interface Acc { t: UsageTotals; split: number }
-  const fresh = (): Acc => ({ t: { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, freshInputTokens: 0, outputTokens: 0, cacheReadShare: 'unknown', attempts: { known: 0, partial: 0, unavailable: 0 } }, split: 0 })
+  interface Acc {
+    t: UsageTotals
+    split: number
+  }
+  const fresh = (): Acc => ({
+    t: {
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      freshInputTokens: 0,
+      outputTokens: 0,
+      cacheReadShare: 'unknown',
+      attempts: { known: 0, partial: 0, unavailable: 0 },
+    },
+    split: 0,
+  })
   const total = fresh()
   const groups = { runtime: new Map<string, Acc>(), account: new Map<string, Acc>(), day: new Map<string, Acc>() }
   const add = (acc: Acc, usage: Usage) => {
@@ -90,8 +118,12 @@ export function usageTotals(records: readonly WorkRecord[]): UsageReport {
       if (event.type !== 'observed') continue
       const selected = dispatched.get(event.attemptId)
       const runtime = event.worker?.ref.split('/')[0] ?? selected?.split('/')[0] ?? 'unknown'
-      const account = event.worker?.account ? `${runtime}/${event.worker.account}` : selected ?? runtime
-      for (const [map, key] of [[groups.runtime, runtime], [groups.account, account], [groups.day, day]] as const) {
+      const account = event.worker?.account ? `${runtime}/${event.worker.account}` : (selected ?? runtime)
+      for (const [map, key] of [
+        [groups.runtime, runtime],
+        [groups.account, account],
+        [groups.day, day],
+      ] as const) {
         if (!map.has(key)) map.set(key, fresh())
         add(map.get(key)!, event.usage)
       }

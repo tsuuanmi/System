@@ -7,21 +7,40 @@ import { git } from '@system/git'
 import { localRef, remoteRef, repoRef } from './refs.ts'
 import { ITEM_ID } from './status-parse.ts'
 
-interface HandMerge { item: string; commit: string; at: string }
+interface HandMerge {
+  item: string
+  commit: string
+  at: string
+}
 
 const SUBJECT_ITEM = /^([a-z][a-z0-9-]*-[0-9]+):/
 
 async function refs(repository: string): Promise<string[]> {
   const { top, config } = await repoRef(repository)
   const { integrationBranch, batchPrefix } = config
-  const out = await git(top, ['for-each-ref', '--format=%(refname)', localRef(integrationBranch), remoteRef(config, integrationBranch), localRef(batchPrefix), remoteRef(config, batchPrefix)])
-  const names = out.split('\n').map((l) => l.trim()).filter(Boolean)
+  const out = await git(top, [
+    'for-each-ref',
+    '--format=%(refname)',
+    localRef(integrationBranch),
+    remoteRef(config, integrationBranch),
+    localRef(batchPrefix),
+    remoteRef(config, batchPrefix),
+  ])
+  const names = out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
   // Prefer the remote ref of a branch when both exist: it is the published one.
   return names.filter((n) => !n.startsWith(localRef('')) || !names.includes(remoteRef(config, n.slice(localRef('').length))))
 }
 
 /** The hand merges of `repositories` at or after `since` and before `until`, those whose commit is not in `recorded` (full hashes). */
-export async function handMerges(repositories: readonly string[], since: string, until: string | undefined, recorded: ReadonlySet<string>): Promise<HandMerge[]> {
+export async function handMerges(
+  repositories: readonly string[],
+  since: string,
+  until: string | undefined,
+  recorded: ReadonlySet<string>,
+): Promise<HandMerge[]> {
   const found: HandMerge[] = []
   for (const repository of repositories) {
     try {
@@ -40,7 +59,9 @@ export async function handMerges(repositories: readonly string[], since: string,
           if (item) found.push({ item, commit, at })
         }
       }
-    } catch { /* not a repository: no merges known */ }
+    } catch {
+      /* not a repository: no merges known */
+    }
   }
   return found
 }

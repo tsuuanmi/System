@@ -27,8 +27,17 @@ export interface QuotaWindow {
 }
 export type QuotaWindowName = 'five_hour' | 'seven_day'
 export type QuotaReport =
-  | { observedAt: string; windows: { five_hour?: QuotaWindow; seven_day?: QuotaWindow }; source?: 'rate_limit_event'; /** The CLI's version when probed: evidence, never a gate. */ cliVersion?: string }
-  | { unreadable: string; /** The read failed with an authentication error: the Account is signed out until a later read succeeds (authgate-1). */ signedOut?: true; /** A `retry-after` the provider gave, in milliseconds: the cache does not read again before it. */ retryAfterMs?: number }
+  | {
+      observedAt: string
+      windows: { five_hour?: QuotaWindow; seven_day?: QuotaWindow }
+      source?: 'rate_limit_event' /** The CLI's version when probed: evidence, never a gate. */
+      cliVersion?: string
+    }
+  | {
+      unreadable: string /** The read failed with an authentication error: the Account is signed out until a later read succeeds (authgate-1). */
+      signedOut?: true /** A `retry-after` the provider gave, in milliseconds: the cache does not read again before it. */
+      retryAfterMs?: number
+    }
 
 /** Why `get_usage` has no plan limits (a `setup-token` token without the profile scope); the cache falls back to attempt events only for it. */
 export const NO_PLAN_LIMITS = 'no plan limits: API key, third-party provider or no profile scope'
@@ -115,14 +124,22 @@ export function exchange(options: ExchangeOptions): Promise<Outcome> {
   return new Promise((resolve) => {
     let child: SubprocessHandle
     try {
-      child = options.subprocess.spawn({ argv: [options.command, ...options.args], cwd: options.cwd, env: options.env, graceMs: CLOCKS.quotaKillMs, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
+      child = options.subprocess.spawn({
+        argv: [options.command, ...options.args],
+        cwd: options.cwd,
+        env: options.env,
+        graceMs: CLOCKS.quotaKillMs,
+        stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } },
+      })
     } catch (error) {
       resolve({ fail: `it could not be started: ${String((error as Error).message).slice(0, 200)}` })
       return
     }
     let settled = false
     let buffered = ''
-    const send = (message: Record<string, unknown>) => { child.stdin?.write(`${JSON.stringify(message)}\n`) }
+    const send = (message: Record<string, unknown>) => {
+      child.stdin?.write(`${JSON.stringify(message)}\n`)
+    }
     const finish = (outcome: Outcome) => {
       if (settled) return
       settled = true
@@ -135,7 +152,10 @@ export function exchange(options: ExchangeOptions): Promise<Outcome> {
     const stopped = () => finish({ fail: 'the read was stopped' })
     // An idle bound: each chunk of output restarts it, so a CLI that is answering slowly under load is waited for.
     let timer: NodeJS.Timeout
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => finish({ fail: `the read timed out: no output for ${options.timeoutMs} ms` }), options.timeoutMs) }
+    const arm = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => finish({ fail: `the read timed out: no output for ${options.timeoutMs} ms` }), options.timeoutMs)
+    }
     arm()
     child.stdin?.on('error', () => undefined)
     child.done.then(
@@ -152,24 +172,51 @@ export function exchange(options: ExchangeOptions): Promise<Outcome> {
         end = buffered.indexOf('\n')
         if (!line) continue
         let message: unknown
-        try { message = JSON.parse(line) } catch { finish({ fail: 'it wrote a line that is not JSON' }); return }
-        if (!isRecord(message)) { finish({ fail: 'it wrote a line that is not a JSON object' }); return }
+        try {
+          message = JSON.parse(line)
+        } catch {
+          finish({ fail: 'it wrote a line that is not JSON' })
+          return
+        }
+        if (!isRecord(message)) {
+          finish({ fail: 'it wrote a line that is not a JSON object' })
+          return
+        }
         const outcome = options.onMessage(message, send)
-        if (outcome) { finish(outcome); return }
+        if (outcome) {
+          finish(outcome)
+          return
+        }
       }
       if (buffered.length > MAX_LINE) finish({ fail: `it wrote a line longer than ${MAX_LINE} bytes` })
     })
-    if (options.signal?.aborted) { stopped(); return }
+    if (options.signal?.aborted) {
+      stopped()
+      return
+    }
     options.signal?.addEventListener('abort', stopped, { once: true })
     for (const message of options.start) send(message)
   })
 }
 
 /** `<command> --version` as its bare version, or why it is not one. Nothing but `--version` is spawned. */
-async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: string, own: Record<string, string>, idleMs: number, signal?: AbortSignal): Promise<{ version: string } | { raw: string }> {
+async function versionOf(
+  subprocess: SubprocessRuntime,
+  command: string,
+  cwd: string,
+  own: Record<string, string>,
+  idleMs: number,
+  signal?: AbortSignal,
+): Promise<{ version: string } | { raw: string }> {
   let child: SubprocessHandle
   try {
-    child = subprocess.spawn({ argv: [command, '--version'], cwd, env: env(own), graceMs: CLOCKS.quotaKillMs, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } } })
+    child = subprocess.spawn({
+      argv: [command, '--version'],
+      cwd,
+      env: env(own),
+      graceMs: CLOCKS.quotaKillMs,
+      stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: 4096 } },
+    })
   } catch (error) {
     return { raw: `could not run: ${String((error as Error).message).slice(0, 100)}` }
   }
@@ -178,9 +225,15 @@ async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: st
   let abort: (() => void) | undefined
   // The version is evidence only: a CLI quiet for the read's idle bound is "not read", not a fault.
   let quiet: () => void = () => undefined
-  child.stdout?.on('data', (chunk: Buffer | string) => { if (out.length < 4096) out += chunk.toString(); quiet() })
+  child.stdout?.on('data', (chunk: Buffer | string) => {
+    if (out.length < 4096) out += chunk.toString()
+    quiet()
+  })
   const early = new Promise<{ raw: string }>((resolve) => {
-    quiet = () => { clearTimeout(timer); timer = setTimeout(() => resolve({ raw: 'timed out' }), idleMs) }
+    quiet = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => resolve({ raw: 'timed out' }), idleMs)
+    }
     quiet()
     abort = () => resolve({ raw: 'stopped' })
     if (signal?.aborted) abort()
@@ -208,16 +261,23 @@ async function versionOf(subprocess: SubprocessRuntime, command: string, cwd: st
 }
 
 /** The CLI's version as evidence beside a reading, never a gate; only a CLI that cannot be run stops the read. */
-export async function cliVersionOf(subprocess: SubprocessRuntime, command: string, cwd: string, idleMs: number, signal?: AbortSignal): Promise<{ cliVersion?: string; failed?: string }> {
+export async function cliVersionOf(
+  subprocess: SubprocessRuntime,
+  command: string,
+  cwd: string,
+  idleMs: number,
+  signal?: AbortSignal,
+): Promise<{ cliVersion?: string; failed?: string }> {
   const found = await versionOf(subprocess, command, cwd, {}, idleMs, signal)
   if ('version' in found) return { cliVersion: found.version }
   return found.raw.startsWith('could not run') ? { failed: `the CLI ${found.raw}` } : {}
 }
 /** Keep the evidence on a readable report. */
-export const withVersion = (report: QuotaReport, cliVersion: string | undefined): QuotaReport => cliVersion && 'windows' in report ? { ...report, cliVersion } : report
+export const withVersion = (report: QuotaReport, cliVersion: string | undefined): QuotaReport =>
+  cliVersion && 'windows' in report ? { ...report, cliVersion } : report
 /** A `retry-after` in seconds from a provider error (a field `retryAfter`, `retry_after` or `retry-after`, or `retry-after: N` in its text), in milliseconds. */
 export function retryAfterOf(error: unknown): number | undefined {
-  const seconds = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : undefined
+  const seconds = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : undefined)
   if (typeof error === 'string') {
     const m = /retry[- _]?after\D{0,3}(\d+(?:\.\d+)?)/i.exec(error)
     return m ? seconds(Number(m[1])) : undefined
@@ -231,7 +291,11 @@ export function retryAfterOf(error: unknown): number | undefined {
   }
   return typeof error.message === 'string' ? retryAfterOf(error.message) : undefined
 }
-export const failed = (outcome: { fail: string; retryAfterMs?: number }): QuotaReport => ({ unreadable: outcome.fail, ...(isSignedOut(outcome.fail) ? { signedOut: true as const } : {}), ...(outcome.retryAfterMs ? { retryAfterMs: outcome.retryAfterMs } : {}) })
+export const failed = (outcome: { fail: string; retryAfterMs?: number }): QuotaReport => ({
+  unreadable: outcome.fail,
+  ...(isSignedOut(outcome.fail) ? { signedOut: true as const } : {}),
+  ...(outcome.retryAfterMs ? { retryAfterMs: outcome.retryAfterMs } : {}),
+})
 
 // ---- cache ------------------------------------------------------------------------------------
 
@@ -247,7 +311,21 @@ export type Observed = { observedAt: number; windows: { five_hour?: QuotaWindow;
 
 /** `seed` is a saved event reading (after a restart); `persist` is handed each new one. */
 /** `probe` (claude-code) is the smallest attempt that yields a reading; it runs at most once per `CLOCKS.quotaProbeStaleMs`, and a reading older than that, or none, is probed before a step is dispatched (ss-5), and its events are observed like an attempt's. */
-export function createQuotaCache({ read, ttlMs = CLOCKS.quotaTtlMs, now = Date.now, seed, persist, probe }: { read: () => Promise<QuotaReport>; ttlMs?: number; now?: () => number; seed?: Observed; persist?: (observed: Observed) => void; probe?: () => Promise<QuotaEvent[]> }): QuotaCache {
+export function createQuotaCache({
+  read,
+  ttlMs = CLOCKS.quotaTtlMs,
+  now = Date.now,
+  seed,
+  persist,
+  probe,
+}: {
+  read: () => Promise<QuotaReport>
+  ttlMs?: number
+  now?: () => number
+  seed?: Observed
+  persist?: (observed: Observed) => void
+  probe?: () => Promise<QuotaEvent[]>
+}): QuotaCache {
   let cached: { report: QuotaReport; expiresAt: number } | undefined
   let pending: Promise<QuotaReport> | undefined
   let probedAt: number | undefined
@@ -258,7 +336,11 @@ export function createQuotaCache({ read, ttlMs = CLOCKS.quotaTtlMs, now = Date.n
     const windows = Object.fromEntries(Object.entries(seed.windows).filter(([, w]) => !w.resetsAt || !(Date.parse(w.resetsAt) <= now())))
     if (Object.keys(windows).length) fromEvents = { observedAt: seed.observedAt, windows }
   }
-  const eventReading = (from: Observed): QuotaReport => ({ observedAt: new Date(from.observedAt).toISOString(), windows: { ...from.windows }, source: 'rate_limit_event' })
+  const eventReading = (from: Observed): QuotaReport => ({
+    observedAt: new Date(from.observedAt).toISOString(),
+    windows: { ...from.windows },
+    source: 'rate_limit_event',
+  })
   // get_usage has no plan limits: an attempt's events are the reading then.
   const noPlanLimits = (report: QuotaReport) => 'unreadable' in report && report.unreadable === NO_PLAN_LIMITS
   /** Fold events into what the attempts told last, and persist it; returns the time. */
@@ -280,26 +362,34 @@ export function createQuotaCache({ read, ttlMs = CLOCKS.quotaTtlMs, now = Date.n
   return {
     get() {
       if (cached && now() < cached.expiresAt) return Promise.resolve(cached.report)
-      pending ??= read().then(async (report) => {
-        let shown = fromEvents && noPlanLimits(report) ? eventReading(fromEvents) : report
-        const missing = 'unreadable' in shown
-        const old = 'windows' in shown && shown.source === 'rate_limit_event' && now() - Date.parse(shown.observedAt) > CLOCKS.quotaProbeStaleMs
-        if (probe && (missing || old) && (probedAt === undefined || now() - probedAt >= CLOCKS.quotaProbeStaleMs)) {
-          probedAt = now()
-          try {
-            const events = await probe()
-            if (events.length) {
-              merge(events)
-              shown = eventReading(fromEvents!)
+      pending ??= read()
+        .then(async (report) => {
+          let shown = fromEvents && noPlanLimits(report) ? eventReading(fromEvents) : report
+          const missing = 'unreadable' in shown
+          const old = 'windows' in shown && shown.source === 'rate_limit_event' && now() - Date.parse(shown.observedAt) > CLOCKS.quotaProbeStaleMs
+          if (probe && (missing || old) && (probedAt === undefined || now() - probedAt >= CLOCKS.quotaProbeStaleMs)) {
+            probedAt = now()
+            try {
+              const events = await probe()
+              if (events.length) {
+                merge(events)
+                shown = eventReading(fromEvents!)
+              }
+            } catch {
+              /* the Account stays as unreadable as before; a probe never fails a step */
             }
-          } catch { /* the Account stays as unreadable as before; a probe never fails a step */ }
-        }
-        cached = { report: shown, expiresAt: Math.max(now() + ttlMs, notBefore(shown)) }
-        return shown
-      }).finally(() => { pending = undefined })
+          }
+          cached = { report: shown, expiresAt: Math.max(now() + ttlMs, notBefore(shown)) }
+          return shown
+        })
+        .finally(() => {
+          pending = undefined
+        })
       return pending
     },
-    invalidate() { cached = undefined },
+    invalidate() {
+      cached = undefined
+    },
     observe(events) {
       if (events.length === 0) return
       const at = merge(events)
@@ -307,7 +397,15 @@ export function createQuotaCache({ read, ttlMs = CLOCKS.quotaTtlMs, now = Date.n
       if ('windows' in cached.report) {
         const windows: { five_hour?: QuotaWindow; seven_day?: QuotaWindow } = { ...cached.report.windows }
         for (const { window, percentUsed, resetsAt } of events) windows[window] = { percentUsed, ...(resetsAt ? { resetsAt } : {}) }
-        cached = { report: { observedAt: new Date(at).toISOString(), windows, ...(cached.report.source ? { source: cached.report.source } : {}), ...(cached.report.cliVersion ? { cliVersion: cached.report.cliVersion } : {}) }, expiresAt: cached.expiresAt }
+        cached = {
+          report: {
+            observedAt: new Date(at).toISOString(),
+            windows,
+            ...(cached.report.source ? { source: cached.report.source } : {}),
+            ...(cached.report.cliVersion ? { cliVersion: cached.report.cliVersion } : {}),
+          },
+          expiresAt: cached.expiresAt,
+        }
       } else if (noPlanLimits(cached.report)) cached = { report: eventReading(fromEvents!), expiresAt: cached.expiresAt }
     },
   }

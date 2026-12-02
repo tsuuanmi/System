@@ -7,7 +7,8 @@ import type { Check } from '../src/checks.ts'
 const check = (name: string, extra: Partial<Check> = {}): Check => ({ name, run: 'true', timeoutSeconds: 600, ...extra })
 const none = new Map<string, string>()
 const names = (list: readonly Check[]) => list.map((c) => c.name)
-const plan = (input: Partial<PlanInput> & { checks: Check[] }) => planChecks({ event: 'pull_request', touched: [], asItIs: false, failedBefore: new Set(), reusedNames: none, ...input })
+const plan = (input: Partial<PlanInput> & { checks: Check[] }) =>
+  planChecks({ event: 'pull_request', touched: [], asItIs: false, failedBefore: new Set(), reusedNames: none, ...input })
 
 const install = check('install', { setup: true })
 const lint = check('lint', { paths: ['src/**'] })
@@ -61,8 +62,14 @@ function fakes(script: { base: (Set<string> | undefined)[]; again?: Record<strin
   const bases = [...script.base]
   return {
     calls,
-    runBase: async (n: string[]) => { calls.push(`base ${n.join(',')}`); return bases.shift() },
-    rerunChange: async (n: string[]) => { calls.push(`change ${n.join(',')}`); return new Map(n.map((name) => [name, script.again?.[name]] as const)) },
+    runBase: async (n: string[]) => {
+      calls.push(`base ${n.join(',')}`)
+      return bases.shift()
+    },
+    rerunChange: async (n: string[]) => {
+      calls.push(`change ${n.join(',')}`)
+      return new Map(n.map((name) => [name, script.again?.[name]] as const))
+    },
   }
 }
 
@@ -89,14 +96,23 @@ test('decide: failing on the base too and passing on the re-run is flaky', async
   const f = fakes({ base: [new Set(['a', 'b'])], again: {} })
   const d = await decide({ failedOnChange: fail('a', 'b'), base: 'b1', ...f })
   assert.equal(d.kind, 'go-on')
-  assert.ok(d.kind === 'go-on' && d.failed.length === 0 && d.baseNote === '' && d.flaky?.checks.join() === 'a,b' && d.flaky.note.includes('a (exit 1); b (exit 1)'), JSON.stringify(d))
+  assert.ok(
+    d.kind === 'go-on' && d.failed.length === 0 && d.baseNote === '' && d.flaky?.checks.join() === 'a,b' && d.flaky.note.includes('a (exit 1); b (exit 1)'),
+    JSON.stringify(d),
+  )
   assert.deepEqual(f.calls, ['base a,b', 'change a,b'])
 })
 
 test('decide: still failing on the change and on the base is inconclusive; the evidence order is change, base, change, base', async () => {
   const f = fakes({ base: [new Set(['a', 'b']), new Set(['b'])], again: { b: 'b (exit 2)' } })
   const d = await decide({ failedOnChange: fail('a', 'b'), base: 'b1', ...f })
-  assert.deepEqual(d, { kind: 'settled', verdict: 'inconclusive', cause: 'load', check: 'b', reason: 'b: the base fails it too (base b1), also on a re-run once; failed on the change: a (exit 1); b (exit 1); and again: b (exit 2)' })
+  assert.deepEqual(d, {
+    kind: 'settled',
+    verdict: 'inconclusive',
+    cause: 'load',
+    check: 'b',
+    reason: 'b: the base fails it too (base b1), also on a re-run once; failed on the change: a (exit 1); b (exit 1); and again: b (exit 2)',
+  })
   assert.deepEqual(f.calls, ['base a,b', 'change a,b', 'base b'])
 })
 
@@ -109,5 +125,10 @@ test('decide: a base that cannot be checked out for the second run is inconclusi
 test('decide: the base passes on the re-run while the change still fails: `fail`, naming both failures', async () => {
   const f = fakes({ base: [new Set(['a']), new Set()], again: { a: 'a (exit 2)' } })
   const d = await decide({ failedOnChange: fail('a'), base: 'b1', ...f })
-  assert.deepEqual(d, { kind: 'settled', verdict: 'fail', check: 'a', reason: 'failed: a (exit 2) (the base passed on re-run once; the first run failed on both: a (exit 1))' })
+  assert.deepEqual(d, {
+    kind: 'settled',
+    verdict: 'fail',
+    check: 'a',
+    reason: 'failed: a (exit 2) (the base passed on re-run once; the first run failed on both: a (exit 1))',
+  })
 })

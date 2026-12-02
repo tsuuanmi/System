@@ -26,15 +26,22 @@ const SHELL_CALL = new RegExp(`(^|[(;&|!]|\\bthen|\\bdo|\\bin\\s+['"]|['"]\\s+['
 export function bareSpawns(): string[] {
   const found: string[] = []
   const scan = (path: string, pattern: RegExp, comment: RegExp) =>
-    readFileSync(path, 'utf8').split('\n').forEach((line, i) => {
-      if (comment.test(line)) return
-      if (pattern.test(line)) found.push(`${relative(root, path)}:${i + 1}: ${line.trim()}`)
-    })
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .forEach((line, i) => {
+        if (comment.test(line)) return
+        if (pattern.test(line)) found.push(`${relative(root, path)}:${i + 1}: ${line.trim()}`)
+      })
   const js = [
-    ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => d.name).flatMap((p) => files(join(root, 'packages', p, 'src'), (n) => /\.(ts|mjs|js)$/.test(n))),
+    ...readdirSync(join(root, 'packages'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .flatMap((d) => d.name)
+      .flatMap((p) => files(join(root, 'packages', p, 'src'), (n) => /\.(ts|mjs|js)$/.test(n))),
     ...files(join(root, 'scripts'), (n) => /\.(mjs|ts)$/.test(n)),
     // The scripts that moved into their packages (check-status.ts, upgrade-rehearsal.mjs, service.mjs ...).
-    ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => files(join(root, 'packages', d.name, 'bin'), (n) => /\.(mjs|ts)$/.test(n))),
+    ...readdirSync(join(root, 'packages'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .flatMap((d) => files(join(root, 'packages', d.name, 'bin'), (n) => /\.(mjs|ts)$/.test(n))),
   ]
   for (const path of js) scan(path, SPAWN_CALL, /^\s*(\/\/|\*|\/\*)/)
   for (const path of files(join(root, 'scripts', 'hooks'), () => true)) scan(path, SHELL_CALL, /^\s*#/)
@@ -42,5 +49,5 @@ export function bareSpawns(): string[] {
 }
 
 test('no spawn in packages/*/src, packages/*/bin, scripts/ or scripts/hooks names node, corepack or pnpm bare', () => {
-  assert.deepEqual(bareSpawns(), [], 'a bare command takes the PATH\'s Node; use nodeBin(...) or process.execPath (corepack beside it)')
+  assert.deepEqual(bareSpawns(), [], "a bare command takes the PATH's Node; use nodeBin(...) or process.execPath (corepack beside it)")
 })

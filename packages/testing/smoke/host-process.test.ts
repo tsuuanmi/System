@@ -29,7 +29,7 @@ test('system host serves hello and status on host.sock, and logs its start', { t
   const client = await connect(socket)
   try {
     assert.deepEqual(await client.call('host.hello', { version: VERSION, caller: human }), { version: VERSION, packageVersion: PACKAGE_VERSION })
-    const status = await client.call('host.status') as { version: string; pid: number; works: number }
+    const status = (await client.call('host.status')) as { version: string; pid: number; works: number }
     assert.equal(status.version, VERSION)
     assert.equal(status.pid > 0, true)
     assert.equal(status.works, 0)
@@ -55,7 +55,13 @@ test('while a Host runs: a second Host fails at once, and the Work commands reac
   again.close()
 
   // The Work commands go through the running Host, which answers them.
-  for (const args of [['work', 'run', 'work:x'], ['work', 'retry', 'work:x'], ['work', 'cancel', 'work:x'], ['approve', 'work:x'], ['deny', 'work:x', '--reason', 'no']]) {
+  for (const args of [
+    ['work', 'run', 'work:x'],
+    ['work', 'retry', 'work:x'],
+    ['work', 'cancel', 'work:x'],
+    ['approve', 'work:x'],
+    ['deny', 'work:x', '--reason', 'no'],
+  ]) {
     const ran = cli.run(args, { timeoutMs: 60_000 })
     assert.equal(ran.status, 1, `${args.join(' ')}: ${ran.stderr}`)
     assert.equal(ran.stderr.trim(), 'system: no Work work:x', args.join(' '))
@@ -107,7 +113,22 @@ test('SIGTERM stops the Host within seconds while a client loops on work.events'
   try {
     await client.call('host.hello', { version: VERSION, caller: human })
     // The loop ends when the Host closes the connection.
-    const loop = (async () => { while (running) { try { await client.call('work.events', { workId: 'work:none' }) } catch { if (!running || await client.call('host.status').then(() => false, () => true)) return } } })()
+    const loop = (async () => {
+      while (running) {
+        try {
+          await client.call('work.events', { workId: 'work:none' })
+        } catch {
+          if (
+            !running ||
+            (await client.call('host.status').then(
+              () => false,
+              () => true,
+            ))
+          )
+            return
+        }
+      }
+    })()
     host.child.kill('SIGTERM')
     assert.deepEqual(await host.exited, { code: 0, signal: null })
     // The Host's exit grace logs what held it up: no such line means it did not wait for the client (no stopwatch, which a loaded machine fails).
@@ -126,7 +147,7 @@ test('a stale socket file left by a killed Host is replaced once the lock is tak
   const client = await connect(socket)
   await client.call('host.hello', { version: VERSION, caller: human })
   // The wrapper's child is the Host; killing it leaves the socket file behind.
-  const { pid } = await client.call('host.status') as { pid: number }
+  const { pid } = (await client.call('host.status')) as { pid: number }
   client.close()
   process.kill(pid, 'SIGKILL')
   await first.exited
@@ -139,8 +160,9 @@ test('a stale socket file left by a killed Host is replaced once the lock is tak
   assert.equal((await second.exited).code, 0)
 })
 
-
-test('init on a home that is not ~/.dsh writes no unit and says to run `system host` in the foreground; --no-service and SYSTEM_NO_SERVICE=1 say nothing', { timeout: 120_000 }, () => {
+test('init on a home that is not ~/.dsh writes no unit and says to run `system host` in the foreground; --no-service and SYSTEM_NO_SERVICE=1 say nothing', {
+  timeout: 120_000,
+}, () => {
   const foreground = cli.run(['init'], { env: { SYSTEM_NO_SERVICE: '0' } })
   assert.equal(foreground.status, 0, foreground.stderr)
   assert.match(foreground.stdout, /no service for \S+ \(only ~\/\.dsh gets one\): run `system host` in the foreground/)
@@ -190,7 +212,7 @@ test('item split-4: a profile with credentials disabled boots a Host that refuse
       await client.call('host.hello', { version: VERSION, caller: human })
       await assert.rejects(client.call('credentials.status', { names: ['X'] }), /unknown method credentials\.status/)
       await assert.rejects(client.call('credentials.set', { name: 'X', value: 'v' }), /unknown method credentials\.set/)
-      assert.equal((await client.call('host.status') as { works: number }).works, 0)
+      assert.equal(((await client.call('host.status')) as { works: number }).works, 0)
     } finally {
       client.close()
     }

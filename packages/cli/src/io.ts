@@ -11,7 +11,9 @@ export async function readSecret(prompt: string): Promise<string> {
   if (!stdin.isTTY) {
     const chunks: Buffer[] = []
     for await (const chunk of stdin) chunks.push(chunk as Buffer)
-    return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '')
+    return Buffer.concat(chunks)
+      .toString('utf8')
+      .replace(/\r?\n$/, '')
   }
   process.stderr.write(prompt)
   stdin.setRawMode(true)
@@ -21,8 +23,16 @@ export async function readSecret(prompt: string): Promise<string> {
     return await new Promise<string>((resolve, reject) => {
       const onData = (chunk: Buffer) => {
         for (const char of chunk.toString('utf8')) {
-          if (char === '\r' || char === '\n') { stdin.off('data', onData); resolve(value); return }
-          if (char === '\u0003') { stdin.off('data', onData); reject(new Error('cancelled')); return }
+          if (char === '\r' || char === '\n') {
+            stdin.off('data', onData)
+            resolve(value)
+            return
+          }
+          if (char === '\u0003') {
+            stdin.off('data', onData)
+            reject(new Error('cancelled'))
+            return
+          }
           if (char === '\u007f') value = value.slice(0, -1)
           else value += char
         }
@@ -55,12 +65,19 @@ export async function confirmHuman(prompt: string, expected: string): Promise<st
   const lines = createInterface({ input: process.stdin })
   const next = lines[Symbol.asyncIterator]()
   try {
-    await confirmLines(async (p) => {
-      process.stderr.write(p)
-      const line = await next.next()
-      if (line.done) throw new Error('cancelled: no confirmation was typed; nothing was decided')
-      return line.value
-    }, (text) => { process.stderr.write(text) }, expected, prompt)
+    await confirmLines(
+      async (p) => {
+        process.stderr.write(p)
+        const line = await next.next()
+        if (line.done) throw new Error('cancelled: no confirmation was typed; nothing was decided')
+        return line.value
+      },
+      (text) => {
+        process.stderr.write(text)
+      },
+      expected,
+      prompt,
+    )
   } finally {
     lines.close()
   }

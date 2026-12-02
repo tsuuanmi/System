@@ -8,13 +8,23 @@ import type { QuotaReading } from './headroom.ts'
 import { CLOCKS } from './clocks.ts'
 import type { Capabilities, Route, WorkerPort } from './registry.ts'
 
-
-export interface Clock { now(): number; setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
+export interface Clock {
+  now(): number
+  setTimer(fn: () => void, ms: number): unknown
+  clearTimer(timer: unknown): void
+}
 /** Its timers never keep the process alive by themselves. */
 const systemClock: Clock = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms).unref(), clearTimer: (t) => clearTimeout(t as NodeJS.Timeout) }
 const DAY_MS = 86_400_000
 
-interface QuotaWait { workId: string; stepId: string; worker: string; since: number; until?: string; /** Set when the wait is CPU pressure (percent), not quota. */ cpu?: number }
+interface QuotaWait {
+  workId: string
+  stepId: string
+  worker: string
+  since: number
+  until?: string /** Set when the wait is CPU pressure (percent), not quota. */
+  cpu?: number
+}
 type Step = { workId: string; stepId: string; key: string }
 
 export class AccountAdmission {
@@ -26,17 +36,38 @@ export class AccountAdmission {
   private counts: Map<string, number> | undefined
   private day = 0
 
-  private readonly options: { clock?: Clock; retryMs?: number; history?: () => Iterable<{ ref: string; at: number }>; /** psi-1: reads CPU pressure; none, or undefined readings, switch the limit off. */ pressure?: PressureReader; /** Percent; default `DEFAULT_MAX_CPU_PRESSURE`. */ maxCpuPressure?: number }
+  private readonly options: {
+    clock?: Clock
+    retryMs?: number
+    history?: () => Iterable<{ ref: string; at: number }> /** psi-1: reads CPU pressure; none, or undefined readings, switch the limit off. */
+    pressure?: PressureReader /** Percent; default `DEFAULT_MAX_CPU_PRESSURE`. */
+    maxCpuPressure?: number
+  }
 
-  constructor(options: AccountAdmission['options'] = {}) { this.options = options }
+  constructor(options: AccountAdmission['options'] = {}) {
+    this.options = options
+  }
 
-  private get clock(): Clock { return this.options.clock ?? systemClock }
+  private get clock(): Clock {
+    return this.options.clock ?? systemClock
+  }
 
   /** Call `fn` when a quota wait is over: the step is routed again. */
-  onWake(fn: () => void): void { this.wake = fn }
+  onWake(fn: () => void): void {
+    this.wake = fn
+  }
 
   /** The Account that may take the step now, else `quotaWait` (a wake-up timer is set) or `full`. `readings` are the caller's, for the record. */
-  route(capabilities: Capabilities, step: Step, needs: readonly string[], only: string | undefined, free: (worker: WorkerPort) => boolean, readings: ReadonlyMap<string, QuotaReading>, prefer?: string, excluded?: ReadonlySet<string>): Route<WorkerPort> {
+  route(
+    capabilities: Capabilities,
+    step: Step,
+    needs: readonly string[],
+    only: string | undefined,
+    free: (worker: WorkerPort) => boolean,
+    readings: ReadonlyMap<string, QuotaReading>,
+    prefer?: string,
+    excluded?: ReadonlySet<string>,
+  ): Route<WorkerPort> {
     const now = this.clock.now()
     const percent = this.options.pressure?.()
     if (percent !== undefined && percent > (this.options.maxCpuPressure ?? DEFAULT_MAX_CPU_PRESSURE)) {
@@ -44,7 +75,10 @@ export class AccountAdmission {
       const was = this.waits.get(step.key)
       if (!was || was.cpu === undefined) {
         this.clock.clearTimer(was?.timer)
-        const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, this.options.retryMs ?? CLOCKS.cpuRetryMs)
+        const timer = this.clock.setTimer(() => {
+          this.waits.delete(step.key)
+          this.wake()
+        }, this.options.retryMs ?? CLOCKS.cpuRetryMs)
         this.waits.set(step.key, { ...step, worker: capabilities.rankable(needs, only, free)[0]?.ref ?? '', since: was?.since ?? now, cpu: percent, timer })
       } else was.cpu = percent
       return { candidates: [], cpuWait: { percent } }
@@ -58,17 +92,30 @@ export class AccountAdmission {
     if (route.quotaWait && (!was || was.cpu !== undefined || was.until !== until)) {
       this.clock.clearTimer(was?.timer)
       const delay = Math.min(this.options.retryMs ?? CLOCKS.quotaRetryMs, until ? Math.max(0, Date.parse(until) - now) : Infinity)
-      const timer = this.clock.setTimer(() => { this.waits.delete(step.key); this.wake() }, delay)
-      this.waits.set(step.key, { ...step, worker: capabilities.rankable(needs, only, free)[0]!.ref, since: was?.since ?? now, ...(until ? { until } : {}), timer })
+      const timer = this.clock.setTimer(() => {
+        this.waits.delete(step.key)
+        this.wake()
+      }, delay)
+      this.waits.set(step.key, {
+        ...step,
+        worker: capabilities.rankable(needs, only, free)[0]!.ref,
+        since: was?.since ?? now,
+        ...(until ? { until } : {}),
+        timer,
+      })
     }
     return route
   }
 
   /** The Work's steps waiting on quota. */
-  waiting(workId: string): QuotaWait[] { return [...this.waits.values()].filter((w) => w.workId === workId).map(({ timer: _, ...wait }) => wait) }
+  waiting(workId: string): QuotaWait[] {
+    return [...this.waits.values()].filter((w) => w.workId === workId).map(({ timer: _, ...wait }) => wait)
+  }
 
   /** When the step (`<work>/<step>`) began to wait on quota. */
-  waitingSince(key: string): number | undefined { return this.waits.get(key)?.since }
+  waitingSince(key: string): number | undefined {
+    return this.waits.get(key)?.since
+  }
 
   stop(key: string): void {
     this.clock.clearTimer(this.waits.get(key)?.timer)
@@ -80,7 +127,9 @@ export class AccountAdmission {
   }
 
   /** The Account limited an attempt: passed over until `until` (ms), else the default 5 hours. */
-  limit(ref: string, until: number = this.clock.now() + CLOCKS.accountLimitMs): void { this.limited.set(ref, until) }
+  limit(ref: string, until: number = this.clock.now() + CLOCKS.accountLimitMs): void {
+    this.limited.set(ref, until)
+  }
 
   /** A Worker attempt was dispatched on the Account; before the first read the seed finds it in the record. */
   count(ref: string): void {

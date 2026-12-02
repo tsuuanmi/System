@@ -18,8 +18,24 @@ async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
   let err = ''
   let run: Run | undefined
-  const io = { out: (t: string) => { out += t }, err: (t: string) => { err += t }, confirmHuman: async () => 'tan' } as any
-  const program = buildProgram(host, io, (r) => { run = r }, home, [itemsCommand])
+  const io = {
+    out: (t: string) => {
+      out += t
+    },
+    err: (t: string) => {
+      err += t
+    },
+    confirmHuman: async () => 'tan',
+  } as any
+  const program = buildProgram(
+    host,
+    io,
+    (r) => {
+      run = r
+    },
+    home,
+    [itemsCommand],
+  )
   program.exitOverride()
   await program.parseAsync(['node', 'system', ...args])
   const code = await run!()
@@ -39,14 +55,47 @@ function makeRepo(workflows: Record<string, string> = {}) {
 
 /** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
 /** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
-const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? { kind: 'quota' } : reason.includes('restart') ? { kind: 'restart' } : reason.includes('v10') ? { kind: 'toolchain' } : reason.includes('model selection') ? { kind: 'adapter' } : { kind: 'check', check: 'unit' } })
+const fieldsFor = (reason: string) => ({
+  failure: reason.includes('credits')
+    ? { kind: 'quota' }
+    : reason.includes('restart')
+      ? { kind: 'restart' }
+      : reason.includes('v10')
+        ? { kind: 'toolchain' }
+        : reason.includes('model selection')
+          ? { kind: 'adapter' }
+          : { kind: 'check', check: 'unit' },
+})
 const RECENT = new Date(Date.now() - 3_600_000).toISOString()
 const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
 
-const workRecord = (id: string, repository: string, item: string, status: string, extra: { merged?: boolean; verdictId?: string; account?: string; inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; reason?: string } = {}) => {
+const workRecord = (
+  id: string,
+  repository: string,
+  item: string,
+  status: string,
+  extra: {
+    merged?: boolean
+    verdictId?: string
+    account?: string
+    inputTokens?: number
+    cacheReadTokens?: number
+    outputTokens?: number
+    costUsd?: number
+    reason?: string
+  } = {},
+) => {
   const b = records(id, { at: RECENT, item: { id: item, repository } })
   if (extra.account) b.dispatch('implement', { account: extra.account })
-  if (extra.inputTokens !== undefined) b.observe('implement', { usage: { input: extra.inputTokens, output: extra.outputTokens ?? 0, ...(extra.cacheReadTokens !== undefined ? { cacheRead: extra.cacheReadTokens } : {}), ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}) } })
+  if (extra.inputTokens !== undefined)
+    b.observe('implement', {
+      usage: {
+        input: extra.inputTokens,
+        output: extra.outputTokens ?? 0,
+        ...(extra.cacheReadTokens !== undefined ? { cacheRead: extra.cacheReadTokens } : {}),
+        ...(extra.costUsd !== undefined ? { costUsd: extra.costUsd } : {}),
+      },
+    })
   if (extra.verdictId) b.verify('checks', { verdict: 'fail', verdictId: extra.verdictId, reason: 'tests failed' })
   if (extra.merged) b.publish('publish', { mergeCommit: 'abc1234' })
   return (status === 'running' ? b : b.finish(status as 'succeeded', { ...(extra.reason ? { reason: extra.reason } : {}) })).build() as any
@@ -57,18 +106,40 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
   try {
     const calls: { method: string; params: unknown }[] = []
     const statusLine = '[ ] a-1 Build feature (intent: abc123def456) - todo: nobody'
-    const host = fakeHost({
-      status: (p) => { calls.push({ method: 'status', params: p }); return [statusLine, 'note: read dev'] },
-      'work.list': (p) => { calls.push({ method: 'work.list', params: p }); return [] },
-      'item.claim': (p) => { calls.push({ method: 'item.claim', params: p }); return { who: 'tan', at: '2026-11-28T00:00:00.000Z' } },
-      'task.new': (p) => { calls.push({ method: 'task.new', params: p }); return { task: 'sha256:task1' } },
-      'work.submit': (p) => { calls.push({ method: 'work.submit', params: p }); return { id: 'work:1' } },
-    }, {
-      run: async (workId) => workRecord(workId, repo, 'a-1', 'succeeded', { merged: true, account: 'claude/main', inputTokens: 100, outputTokens: 25, costUsd: 0.42 }),
-    })
+    const host = fakeHost(
+      {
+        status: (p) => {
+          calls.push({ method: 'status', params: p })
+          return [statusLine, 'note: read dev']
+        },
+        'work.list': (p) => {
+          calls.push({ method: 'work.list', params: p })
+          return []
+        },
+        'item.claim': (p) => {
+          calls.push({ method: 'item.claim', params: p })
+          return { who: 'tan', at: '2026-11-28T00:00:00.000Z' }
+        },
+        'task.new': (p) => {
+          calls.push({ method: 'task.new', params: p })
+          return { task: 'sha256:task1' }
+        },
+        'work.submit': (p) => {
+          calls.push({ method: 'work.submit', params: p })
+          return { id: 'work:1' }
+        },
+      },
+      {
+        run: async (workId) =>
+          workRecord(workId, repo, 'a-1', 'succeeded', { merged: true, account: 'claude/main', inputTokens: 100, outputTokens: 25, costUsd: 0.42 }),
+      },
+    )
     const res = await system(['items', 'carry', 'a-1', '--repo', repo], host)
     assert.equal(res.code, 0, res.err)
-    assert.deepEqual(calls.map((c) => c.method), ['status', 'work.list', 'item.claim', 'task.new', 'work.submit'])
+    assert.deepEqual(
+      calls.map((c) => c.method),
+      ['status', 'work.list', 'item.claim', 'task.new', 'work.submit'],
+    )
     assert.deepEqual(calls[2]!.params, { repository: repo, item: 'a-1' })
     assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of STATUS.md: ${statusLine}`, repository: repo, item: 'a-1' })
     const submitted = calls[4]!.params as { workflow: string; input: string; run: boolean }
@@ -93,29 +164,41 @@ test('sch-1: picks <name>.yaml from <repo>/workflows/ when present, else from in
   const repo = makeRepo({ 'research.yaml': customWf })
   try {
     const workflows: string[] = []
-    const host = fakeHost({
-      status: () => ['[ ] a-1 Investigate (workflow: research) - todo: nobody'],
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': (p) => { workflows.push(p.workflow!); return { id: 'work:1' } },
-    }, {
-      run: async (id) => workRecord(id, repo, 'a-1', 'succeeded', { merged: true }),
-    })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] a-1 Investigate (workflow: research) - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': (p) => {
+          workflows.push(p.workflow!)
+          return { id: 'work:1' }
+        },
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'a-1', 'succeeded', { merged: true }),
+      },
+    )
     const fromRepo = await system(['items', 'carry', 'a-1', '--repo', repo], host)
     assert.equal(fromRepo.code, 0)
     assert.equal(workflows[0], customWf)
 
     // Without repo override, maintain.yaml comes from the install's workflows/
-    const host2 = fakeHost({
-      status: () => ['[ ] a-2 Clean (workflow: maintain) - todo: nobody'],
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': (p) => { workflows.push(p.workflow!); return { id: 'work:2' } },
-    }, {
-      run: async (id) => workRecord(id, repo, 'a-2', 'succeeded', { merged: true }),
-    })
+    const host2 = fakeHost(
+      {
+        status: () => ['[ ] a-2 Clean (workflow: maintain) - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': (p) => {
+          workflows.push(p.workflow!)
+          return { id: 'work:2' }
+        },
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'a-2', 'succeeded', { merged: true }),
+      },
+    )
     const fromInstall = await system(['items', 'carry', 'a-2', '--repo', repo], host2)
     assert.equal(fromInstall.code, 0)
     assert.match(workflows[1]!, /id:\s*maintain/)
@@ -129,17 +212,24 @@ test('sch-1: when first Work fails, submits one more Work with verdict Artifact 
   try {
     const tasks: unknown[] = []
     let n = 0
-    const host = fakeHost({
-      status: () => ['[ ] a-1 Fix bug - todo: nobody'],
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { tasks.push(p); return { task: `sha256:task${tasks.length}` } },
-      'work.submit': () => ({ id: `work:${++n}` }),
-    }, {
-      run: async (id) => id === 'work:1'
-        ? workRecord(id, repo, 'a-1', 'failed', { verdictId: 'sha256:verdict1', account: 'claude/a', inputTokens: 50, outputTokens: 10, costUsd: 0.1 })
-        : workRecord(id, repo, 'a-1', 'succeeded', { merged: true, account: 'codex/b', inputTokens: 80, outputTokens: 20, costUsd: 0.2 }),
-    })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] a-1 Fix bug - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          tasks.push(p)
+          return { task: `sha256:task${tasks.length}` }
+        },
+        'work.submit': () => ({ id: `work:${++n}` }),
+      },
+      {
+        run: async (id) =>
+          id === 'work:1'
+            ? workRecord(id, repo, 'a-1', 'failed', { verdictId: 'sha256:verdict1', account: 'claude/a', inputTokens: 50, outputTokens: 10, costUsd: 0.1 })
+            : workRecord(id, repo, 'a-1', 'succeeded', { merged: true, account: 'codex/b', inputTokens: 80, outputTokens: 20, costUsd: 0.2 }),
+      },
+    )
     const res = await system(['items', 'carry', 'a-1', '--repo', repo], host)
     assert.equal(res.code, 0)
     assert.equal(tasks.length, 2)
@@ -155,15 +245,18 @@ test('sch-1: when first Work fails, submits one more Work with verdict Artifact 
 
     // Both fail -> stops after 2, exits 1
     let m = 0
-    const hostFail = fakeHost({
-      status: () => ['[ ] a-1 Fix bug - todo: nobody'],
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': () => ({ id: `work:${++m}` }),
-    }, {
-      run: async (id) => workRecord(id, repo, 'a-1', 'failed', { verdictId: `sha256:v${id}`, reason: 'still broken' }),
-    })
+    const hostFail = fakeHost(
+      {
+        status: () => ['[ ] a-1 Fix bug - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': () => ({ id: `work:${++m}` }),
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'a-1', 'failed', { verdictId: `sha256:v${id}`, reason: 'still broken' }),
+      },
+    )
     const resFail = await system(['items', 'carry', 'a-1', '--repo', repo], hostFail)
     assert.equal(resFail.code, 1)
     assert.equal(m, 2)
@@ -176,15 +269,18 @@ test('sch-1: when first Work fails, submits one more Work with verdict Artifact 
 test('sch-1: held Work exits 0 with outcome held', async () => {
   const repo = makeRepo()
   try {
-    const host = fakeHost({
-      status: () => ['[ ] a-1 Gate change - todo: nobody'],
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': () => ({ id: 'work:1' }),
-    }, {
-      run: async (id) => workRecord(id, repo, 'a-1', 'held', { account: 'claude/a', reason: 'gate approval' }),
-    })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] a-1 Gate change - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': () => ({ id: 'work:1' }),
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'a-1', 'held', { account: 'claude/a', reason: 'gate approval' }),
+      },
+    )
     const res = await system(['items', 'carry', 'a-1', '--repo', repo], host)
     assert.equal(res.code, 0)
     assert.equal(JSON.parse(res.out).outcome, 'held')
@@ -196,45 +292,58 @@ test('sch-1: held Work exits 0 with outcome held', async () => {
 test('sch-1: skips Blocked, running/held Work, or >= 2 failed Works without claiming or submitting, saying why', async () => {
   const repo = makeRepo()
   try {
-    const neverClaim = () => { throw new Error('must not claim') }
-    const neverSubmit = () => { throw new Error('must not submit') }
+    const neverClaim = () => {
+      throw new Error('must not claim')
+    }
+    const neverSubmit = () => {
+      throw new Error('must not submit')
+    }
 
     // Blocked
-    const blocked = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
-      status: () => ['[ ] a-2 Two - todo (blocked by a-1)'],
-      'work.list': () => [],
-      'item.claim': neverClaim,
-      'work.submit': neverSubmit,
-    }))
+    const blocked = await system(
+      ['items', 'carry', 'a-2', '--repo', repo],
+      fakeHost({
+        status: () => ['[ ] a-2 Two - todo (blocked by a-1)'],
+        'work.list': () => [],
+        'item.claim': neverClaim,
+        'work.submit': neverSubmit,
+      }),
+    )
     assert.equal(blocked.code, 1)
     assert.match(blocked.err, /blocked by a-1/i)
     assert.equal(JSON.parse(blocked.out).outcome, 'skipped')
 
     // Running or held Work
     for (const status of ['running', 'held'] as const) {
-      const busy = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
-        status: () => [`[ ] a-2 Two - doing: work:busy step implement on claude since T`],
-        'work.list': () => [{ id: 'work:busy', status, specId: 'sha256:s', item: 'a-2' }],
-        'work.show': () => workRecord('work:busy', repo, 'a-2', status),
-        'item.claim': neverClaim,
-        'work.submit': neverSubmit,
-      }))
+      const busy = await system(
+        ['items', 'carry', 'a-2', '--repo', repo],
+        fakeHost({
+          status: () => [`[ ] a-2 Two - doing: work:busy step implement on claude since T`],
+          'work.list': () => [{ id: 'work:busy', status, specId: 'sha256:s', item: 'a-2' }],
+          'work.show': () => workRecord('work:busy', repo, 'a-2', status),
+          'item.claim': neverClaim,
+          'work.submit': neverSubmit,
+        }),
+      )
       assert.equal(busy.code, 1)
       assert.match(busy.err, new RegExp(status))
       assert.equal(JSON.parse(busy.out).outcome, 'skipped')
     }
 
     // Two failed Works
-    const twoFailed = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
-      status: () => ['[ ] a-2 Two - todo: nobody'],
-      'work.list': () => [
-        { id: 'work:f1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
-        { id: 'work:f2', status: 'failed', specId: 'sha256:s', item: 'a-2' },
-      ],
-      'work.show': ({ workId }) => workRecord(workId, repo, 'a-2', 'failed'),
-      'item.claim': neverClaim,
-      'work.submit': neverSubmit,
-    }))
+    const twoFailed = await system(
+      ['items', 'carry', 'a-2', '--repo', repo],
+      fakeHost({
+        status: () => ['[ ] a-2 Two - todo: nobody'],
+        'work.list': () => [
+          { id: 'work:f1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+          { id: 'work:f2', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+        ],
+        'work.show': ({ workId }) => workRecord(workId, repo, 'a-2', 'failed'),
+        'item.claim': neverClaim,
+        'work.submit': neverSubmit,
+      }),
+    )
     assert.equal(twoFailed.code, 1)
     assert.match(twoFailed.err, /two failed|2 failed/i)
     assert.equal(JSON.parse(twoFailed.out).outcome, 'skipped')
@@ -246,24 +355,41 @@ test('sch-1: skips Blocked, running/held Work, or >= 2 failed Works without clai
 test('agyf-1: toolchain and adapter failed Works do not count toward the two-failed-Works rule', async () => {
   const repo = makeRepo()
   try {
-    const failedOutsideWork = (id: string, reason: string) => failedWork(id, { at: RECENT, item: { id: 'a-2', repository: repo }, reason, failure: fieldsFor(reason).failure as FailureFields, account: 'antigravity/a1' })
+    const failedOutsideWork = (id: string, reason: string) =>
+      failedWork(id, {
+        at: RECENT,
+        item: { id: 'a-2', repository: repo },
+        reason,
+        failure: fieldsFor(reason).failure as FailureFields,
+        account: 'antigravity/a1',
+      })
 
     let submitted = 0
-    const res = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost({
-      status: () => ['[ ] a-2 Two - todo: nobody'],
-      'work.list': () => [
-        { id: 'work:t1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
-        { id: 'work:a1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
-      ],
-      'work.show': ({ workId }) => workId === 'work:t1'
-        ? failedOutsideWork('work:t1', 'only /usr/bin/node v10.19.0 is present')
-        : failedOutsideWork('work:a1', 'invalid model selection'),
-      'item.claim': () => ({ who: 'tan', at: '2026-11-28T00:00:00.000Z' }),
-      'task.new': () => ({ task: 'sha256:task1' }),
-      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
-    }, {
-      run: async (workId) => workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/main' }),
-    }))
+    const res = await system(
+      ['items', 'carry', 'a-2', '--repo', repo],
+      fakeHost(
+        {
+          status: () => ['[ ] a-2 Two - todo: nobody'],
+          'work.list': () => [
+            { id: 'work:t1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+            { id: 'work:a1', status: 'failed', specId: 'sha256:s', item: 'a-2' },
+          ],
+          'work.show': ({ workId }) =>
+            workId === 'work:t1'
+              ? failedOutsideWork('work:t1', 'only /usr/bin/node v10.19.0 is present')
+              : failedOutsideWork('work:a1', 'invalid model selection'),
+          'item.claim': () => ({ who: 'tan', at: '2026-11-28T00:00:00.000Z' }),
+          'task.new': () => ({ task: 'sha256:task1' }),
+          'work.submit': () => {
+            submitted += 1
+            return { id: 'work:new' }
+          },
+        },
+        {
+          run: async (workId) => workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/main' }),
+        },
+      ),
+    )
     assert.equal(res.code, 0, res.err)
     assert.equal(submitted, 1)
     assert.equal(JSON.parse(res.out).outcome, 'merged')
@@ -283,44 +409,49 @@ test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items 
     let workSeq = 0
     const workMeta = new Map<string, { repo: string; item: string }>()
     const stored: { mediaType?: string; body: string }[] = []
-    const host = fakeHost({
-      status: ({ repository }) => {
-        statusOrder.push(repository)
-        if (repository === repoA) {
-          return [
-            merged.has('a-1') ? '[x] a-1 First A - done; last work:1' : '[ ] a-1 First A - todo: nobody',
-            merged.has('a-2') ? '[x] a-2 Second A - done; last work:2' : merged.has('a-1') ? '[ ] a-2 Second A - todo: nobody' : '[ ] a-2 Second A - todo (blocked by a-1)',
-          ]
-        }
-        return [
-          merged.has('b-1') ? '[x] b-1 First B - done; last work:3' : '[ ] b-1 First B - todo: nobody',
-        ]
+    const host = fakeHost(
+      {
+        status: ({ repository }) => {
+          statusOrder.push(repository)
+          if (repository === repoA) {
+            return [
+              merged.has('a-1') ? '[x] a-1 First A - done; last work:1' : '[ ] a-1 First A - todo: nobody',
+              merged.has('a-2')
+                ? '[x] a-2 Second A - done; last work:2'
+                : merged.has('a-1')
+                  ? '[ ] a-2 Second A - todo: nobody'
+                  : '[ ] a-2 Second A - todo (blocked by a-1)',
+            ]
+          }
+          return [merged.has('b-1') ? '[x] b-1 First B - done; last work:3' : '[ ] b-1 First B - todo: nobody']
+        },
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          started.push(`${p.repository === repoA ? 'A' : 'B'}:${p.item}`)
+          return { task: `sha256:t${started.length}` }
+        },
+        'work.submit': () => {
+          const id = `work:${++workSeq}`
+          const last = started.at(-1)!
+          const [tag, item] = last.split(':') as [string, string]
+          workMeta.set(id, { repo: tag === 'A' ? repoA : repoB, item })
+          return { id }
+        },
+        'artifact.put': (p) => {
+          stored.push({ mediaType: p.mediaType, body: Buffer.from(p.data, 'base64').toString('utf8') })
+          return { id: 'sha256:report-pass' }
+        },
       },
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => {
-        started.push(`${p.repository === repoA ? 'A' : 'B'}:${p.item}`)
-        return { task: `sha256:t${started.length}` }
+      {
+        run: async (id) => {
+          const meta = workMeta.get(id)!
+          merged.add(meta.item)
+          return workRecord(id, meta.repo, meta.item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
       },
-      'work.submit': () => {
-        const id = `work:${++workSeq}`
-        const last = started.at(-1)!
-        const [tag, item] = last.split(':') as [string, string]
-        workMeta.set(id, { repo: tag === 'A' ? repoA : repoB, item })
-        return { id }
-      },
-      'artifact.put': (p) => {
-        stored.push({ mediaType: p.mediaType, body: Buffer.from(p.data, 'base64').toString('utf8') })
-        return { id: 'sha256:report-pass' }
-      },
-    }, {
-      run: async (id) => {
-        const meta = workMeta.get(id)!
-        merged.add(meta.item)
-        return workRecord(id, meta.repo, meta.item, 'succeeded', { merged: true, account: 'claude/a' })
-      },
-    })
+    )
 
     const res = await system(['items', 'carry', '--repo', repoA, '--repo', repoB], host, home)
     assert.equal(res.code, 0, res.err)
@@ -340,7 +471,7 @@ test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items 
   }
 })
 
-test('perf-1: a terminal Work of an Item that stays a candidate is shown once across the Pass\'s iterations', async () => {
+test("perf-1: a terminal Work of an Item that stays a candidate is shown once across the Pass's iterations", async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
   try {
@@ -349,19 +480,38 @@ test('perf-1: a terminal Work of an Item that stays a candidate is shown once ac
     const shown: string[] = []
     let workSeq = 0
     const workMeta = new Map<string, string>()
-    const host = fakeHost({
-      status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
-      // One Account at a time: a-2 stays a candidate while a-1 runs, so the second iteration reads it again.
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: workRecord('work:old', repo, 'a-2', 'failed').events.length, item: 'a-2' }],
-      'work.show': ({ workId }) => { shown.push(workId); return workRecord(workId, repo, 'a-2', 'failed') },
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
-      'work.submit': () => { const id = `work:${++workSeq}`; workMeta.set(id, started.at(-1)!); return { id } },
-      'artifact.put': () => ({ id: 'sha256:report-pass' }),
-    }, {
-      run: async (id) => { const item = workMeta.get(id)!; merged.add(item); return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' }) },
-    })
+    const host = fakeHost(
+      {
+        status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
+        // One Account at a time: a-2 stays a candidate while a-1 runs, so the second iteration reads it again.
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [
+          { id: 'work:old', status: 'failed', specId: 'sha256:spec', events: workRecord('work:old', repo, 'a-2', 'failed').events.length, item: 'a-2' },
+        ],
+        'work.show': ({ workId }) => {
+          shown.push(workId)
+          return workRecord(workId, repo, 'a-2', 'failed')
+        },
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          started.push(p.item!)
+          return { task: `sha256:t${started.length}` }
+        },
+        'work.submit': () => {
+          const id = `work:${++workSeq}`
+          workMeta.set(id, started.at(-1)!)
+          return { id }
+        },
+        'artifact.put': () => ({ id: 'sha256:report-pass' }),
+      },
+      {
+        run: async (id) => {
+          const item = workMeta.get(id)!
+          merged.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
     assert.deepEqual(started, ['a-1', 'a-2'])
@@ -384,20 +534,52 @@ test('perf-2: a Work retried and failed again between two iterations, with the s
     let lists = 0
     const workMeta = new Map<string, string>()
     const failedOnce = () => workRecord('work:old', repo, 'a-2', 'failed')
-    const failedTwice = () => { const r = failedOnce(); r.events.push({ type: 'retried', seq: 1, at: RECENT }); return r }
-    const host = fakeHost({
-      status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      // The second listing comes after work:old was retried elsewhere and failed again: same status, one more event.
-      'work.list': () => { retried = ++lists > 1; return [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', events: workRecord('work:old', repo, 'a-2', 'failed').events.length + (retried ? 1 : 0), item: 'a-2' }] },
-      'work.show': ({ workId }) => { shown.push(workId); return retried ? failedTwice() : failedOnce() },
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
-      'work.submit': () => { const id = `work:${++workSeq}`; workMeta.set(id, started.at(-1)!); return { id } },
-      'artifact.put': () => ({ id: 'sha256:report-pass' }),
-    }, {
-      run: async (id) => { const item = workMeta.get(id)!; merged.add(item); return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' }) },
-    })
+    const failedTwice = () => {
+      const r = failedOnce()
+      r.events.push({ type: 'retried', seq: 1, at: RECENT })
+      return r
+    }
+    const host = fakeHost(
+      {
+        status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        // The second listing comes after work:old was retried elsewhere and failed again: same status, one more event.
+        'work.list': () => {
+          retried = ++lists > 1
+          return [
+            {
+              id: 'work:old',
+              status: 'failed',
+              specId: 'sha256:spec',
+              events: workRecord('work:old', repo, 'a-2', 'failed').events.length + (retried ? 1 : 0),
+              item: 'a-2',
+            },
+          ]
+        },
+        'work.show': ({ workId }) => {
+          shown.push(workId)
+          return retried ? failedTwice() : failedOnce()
+        },
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          started.push(p.item!)
+          return { task: `sha256:t${started.length}` }
+        },
+        'work.submit': () => {
+          const id = `work:${++workSeq}`
+          workMeta.set(id, started.at(-1)!)
+          return { id }
+        },
+        'artifact.put': () => ({ id: 'sha256:report-pass' }),
+      },
+      {
+        run: async (id) => {
+          const item = workMeta.get(id)!
+          merged.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
     assert.deepEqual(started, ['a-1', 'a-2'])
@@ -408,7 +590,7 @@ test('perf-2: a Work retried and failed again between two iterations, with the s
   }
 })
 
-test('pass-2: an Item whose Workflow file does not exist is that Item\'s failure; it leaves no Claim and the Pass goes on', async () => {
+test("pass-2: an Item whose Workflow file does not exist is that Item's failure; it leaves no Claim and the Pass goes on", async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
   try {
@@ -418,17 +600,29 @@ test('pass-2: an Item whose Workflow file does not exist is that Item\'s failure
     const submitted: string[] = []
     const stored: string[] = []
     const notes: string[] = []
-    const host = fakeHost({
-      status: () => [`[ ] bad-1 Names a missing Workflow ${marker} - todo: nobody`, '[ ] ok-2 Fine - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': ({ item }) => { claimed.push(item); return { who: 'tan', at: 'T' } },
-      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
-      'work.submit': () => ({ id: 'work:ok' }),
-      'artifact.put': (p) => { stored.push(Buffer.from(p.data, 'base64').toString('utf8')); return { id: 'sha256:rep' } },
-    }, {
-      run: async (id) => workRecord(id, repo, 'ok-2', 'succeeded', { merged: true, account: 'claude/a' }),
-    })
+    const host = fakeHost(
+      {
+        status: () => [`[ ] bad-1 Names a missing Workflow ${marker} - todo: nobody`, '[ ] ok-2 Fine - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': ({ item }) => {
+          claimed.push(item)
+          return { who: 'tan', at: 'T' }
+        },
+        'task.new': ({ item }) => {
+          submitted.push(item!)
+          return { task: 'sha256:t' }
+        },
+        'work.submit': () => ({ id: 'work:ok' }),
+        'artifact.put': (p) => {
+          stored.push(Buffer.from(p.data, 'base64').toString('utf8'))
+          return { id: 'sha256:rep' }
+        },
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'ok-2', 'succeeded', { merged: true, account: 'claude/a' }),
+      },
+    )
     const savedCommand = process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND
     process.env.SYSTEM_SCHEDULE_NOTIFY_COMMAND = 'printf "%s" "$1" > ' + join(home, 'notified')
     try {
@@ -464,25 +658,42 @@ test('sch-2: pass bounds parallel Works by workers.list room and --max-parallel'
       const workItem = new Map<string, string>()
       let lastItem = ''
       const reports: string[] = []
-      const host = fakeHost({
-        status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
-        'workers.list': () => ({ registered: ['a', 'b', 'c'], accounts: [], room: { accounts: freeAccounts, free: Math.max(0, freeAccounts - running), unknown: [], ready: [] } }),
-        'work.list': () => [],
-        'item.claim': () => ({ who: 'tan', at: 'T' }),
-        'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
-        'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
-        'artifact.put': (p) => { reports.push(Buffer.from(p.data, 'base64').toString('utf8')); return { id: 'sha256:report-par' } },
-      }, {
-        run: async (id) => {
-          running += 1
-          peak = Math.max(peak, running)
-          await new Promise((r) => setTimeout(r, 25))
-          running -= 1
-          const item = workItem.get(id)!
-          done.add(item)
-          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      const host = fakeHost(
+        {
+          status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
+          'workers.list': () => ({
+            registered: ['a', 'b', 'c'],
+            accounts: [],
+            room: { accounts: freeAccounts, free: Math.max(0, freeAccounts - running), unknown: [], ready: [] },
+          }),
+          'work.list': () => [],
+          'item.claim': () => ({ who: 'tan', at: 'T' }),
+          'task.new': (p) => {
+            lastItem = p.item!
+            return { task: `sha256:t${++seq}` }
+          },
+          'work.submit': () => {
+            const id = `work:${seq}`
+            workItem.set(id, lastItem)
+            return { id }
+          },
+          'artifact.put': (p) => {
+            reports.push(Buffer.from(p.data, 'base64').toString('utf8'))
+            return { id: 'sha256:report-par' }
+          },
         },
-      })
+        {
+          run: async (id) => {
+            running += 1
+            peak = Math.max(peak, running)
+            await new Promise((r) => setTimeout(r, 25))
+            running -= 1
+            const item = workItem.get(id)!
+            done.add(item)
+            return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+          },
+        },
+      )
       const res = await system(['items', 'carry', '--repo', repo, ...extraArgs], host, home)
       assert.equal(res.code, 0, res.err)
       assert.equal(res.out.trim(), 'sha256:report-par')
@@ -511,26 +722,42 @@ test('pass-5: a pass starts at most as many Works as there are capable free Acco
     const workItem = new Map<string, string>()
     let lastItem = ''
     const develop = ['repo.write', 'develop.implement', 'tier.standard']
-    const accounts = Array.from({ length: 10 }, (_, n) => ({ ref: `x/${n}`, runtime: 'claude', available: true, reason: 'ready', capabilities: n < 2 ? develop : ['research.web'] }))
-    const host = fakeHost({
-      status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
-      'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, room: { accounts: 10, free: 10 - running, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
-      'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
-      'artifact.put': () => ({ id: 'sha256:report-cap' }),
-    }, {
-      run: async (id) => {
-        running += 1
-        peak = Math.max(peak, running)
-        await new Promise((r) => setTimeout(r, 25))
-        running -= 1
-        const item = workItem.get(id)!
-        done.add(item)
-        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+    const accounts = Array.from({ length: 10 }, (_, n) => ({
+      ref: `x/${n}`,
+      runtime: 'claude',
+      available: true,
+      reason: 'ready',
+      capabilities: n < 2 ? develop : ['research.web'],
+    }))
+    const host = fakeHost(
+      {
+        status: () => ['i-1', 'i-2', 'i-3', 'i-4'].map((id) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} Item - todo: nobody`)),
+        'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, room: { accounts: 10, free: 10 - running, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          lastItem = p.item!
+          return { task: `sha256:t${++seq}` }
+        },
+        'work.submit': () => {
+          const id = `work:${seq}`
+          workItem.set(id, lastItem)
+          return { id }
+        },
+        'artifact.put': () => ({ id: 'sha256:report-cap' }),
       },
-    })
+      {
+        run: async (id) => {
+          running += 1
+          peak = Math.max(peak, running)
+          await new Promise((r) => setTimeout(r, 25))
+          running -= 1
+          const item = workItem.get(id)!
+          done.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
     assert.equal(peak, 2)
@@ -557,25 +784,39 @@ test('pass-8: Ready Items whose lines name the same tracked path run one after t
       let seq = 0
       const workItem = new Map<string, string>()
       let lastItem = ''
-      const host = fakeHost({
-        status: () => Object.entries(lines).map(([id, text]) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} ${text} - todo: nobody`)),
-        'workers.list': () => ({ registered: ['a', 'b', 'c', 'd'], accounts: [], room: { accounts: 4, free: Math.max(0, 4 - running), unknown: [], ready: [] } }),
-        'work.list': () => [],
-        'item.claim': () => ({ who: 'tan', at: 'T' }),
-        'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
-        'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
-        'artifact.put': () => ({ id: 'sha256:report-p8' }),
-      }, {
-        run: async (id) => {
-          running += 1
-          peak = Math.max(peak, running)
-          await new Promise((r) => setTimeout(r, 25))
-          running -= 1
-          const item = workItem.get(id)!
-          done.add(item)
-          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+      const host = fakeHost(
+        {
+          status: () => Object.entries(lines).map(([id, text]) => (done.has(id) ? `[x] ${id} Item - done` : `[ ] ${id} ${text} - todo: nobody`)),
+          'workers.list': () => ({
+            registered: ['a', 'b', 'c', 'd'],
+            accounts: [],
+            room: { accounts: 4, free: Math.max(0, 4 - running), unknown: [], ready: [] },
+          }),
+          'work.list': () => [],
+          'item.claim': () => ({ who: 'tan', at: 'T' }),
+          'task.new': (p) => {
+            lastItem = p.item!
+            return { task: `sha256:t${++seq}` }
+          },
+          'work.submit': () => {
+            const id = `work:${seq}`
+            workItem.set(id, lastItem)
+            return { id }
+          },
+          'artifact.put': () => ({ id: 'sha256:report-p8' }),
         },
-      })
+        {
+          run: async (id) => {
+            running += 1
+            peak = Math.max(peak, running)
+            await new Promise((r) => setTimeout(r, 25))
+            running -= 1
+            const item = workItem.get(id)!
+            done.add(item)
+            return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+          },
+        },
+      )
       const res = await system(['items', 'carry', '--repo', repo], host, home)
       assert.equal(res.code, 0, res.err)
       assert.equal(done.size, Object.keys(lines).length, 'every Item is taken in the same Pass')
@@ -596,35 +837,46 @@ test('sch-2: pass lock rejects a second concurrent pass for the same repositorie
   try {
     let releaseWork!: () => void
     let workStarted!: () => void
-    const started = new Promise<void>((r) => { workStarted = r })
-    const gate = new Promise<void>((r) => { releaseWork = r })
+    const started = new Promise<void>((r) => {
+      workStarted = r
+    })
+    const gate = new Promise<void>((r) => {
+      releaseWork = r
+    })
     let done = false
 
-    const host1 = fakeHost({
-      status: ({ repository }) => (repository === repoA ? [done ? '[x] a-1 One - done' : '[ ] a-1 One - todo: nobody'] : []),
-      'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t1' }),
-      'work.submit': () => ({ id: 'work:1' }),
-      'artifact.put': () => ({ id: 'sha256:report-lock' }),
-    }, {
-      run: async (id) => {
-        workStarted()
-        await gate
-        done = true
-        return workRecord(id, repoA, 'a-1', 'succeeded', { merged: true })
+    const host1 = fakeHost(
+      {
+        status: ({ repository }) => (repository === repoA ? [done ? '[x] a-1 One - done' : '[ ] a-1 One - todo: nobody'] : []),
+        'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t1' }),
+        'work.submit': () => ({ id: 'work:1' }),
+        'artifact.put': () => ({ id: 'sha256:report-lock' }),
       },
-    })
+      {
+        run: async (id) => {
+          workStarted()
+          await gate
+          done = true
+          return workRecord(id, repoA, 'a-1', 'succeeded', { merged: true })
+        },
+      },
+    )
 
     const pass1 = system(['items', 'carry', '--repo', repoA, '--repo', repoB], host1, home)
     await started
 
     // Second pass for the same repositories (even in reversed order) exits 0 at once without calling the Host or notifying
-    const neverCall = () => { throw new Error('must not call Host while locked') }
+    const neverCall = () => {
+      throw new Error('must not call Host while locked')
+    }
     const listener = await startNotifyListener()
     try {
-      const pass2 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repoB, '--repo', repoA], fakeHost({ status: neverCall }), home))
+      const pass2 = await withNotifyEnv({ url: listener.url }, () =>
+        system(['items', 'carry', '--repo', repoB, '--repo', repoA], fakeHost({ status: neverCall }), home),
+      )
       assert.equal(pass2.code, 0)
       assert.match(pass2.err, /already running/i)
       assert.equal(listener.received.length, 0)
@@ -636,10 +888,14 @@ test('sch-2: pass lock rejects a second concurrent pass for the same repositorie
     releaseWork()
     assert.equal((await pass1).code, 0)
 
-    const pass3 = await system(['items', 'carry', '--repo', repoA], fakeHost({
-      status: () => ['[x] a-1 One - done'],
-      'work.list': () => [],
-    }), home)
+    const pass3 = await system(
+      ['items', 'carry', '--repo', repoA],
+      fakeHost({
+        status: () => ['[x] a-1 One - done'],
+        'work.list': () => [],
+      }),
+      home,
+    )
     assert.equal(pass3.code, 0, pass3.err)
   } finally {
     rmSync(repoA, { recursive: true, force: true })
@@ -652,17 +908,32 @@ test('sch-2: pass lock is gone when a process holding it is SIGKILLed', async ()
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
   const itemsUrl = new URL('../../schedule/src/lock.ts', import.meta.url).href
-  const child = spawn(process.execPath, [
-    '-e',
-    `import(${JSON.stringify(itemsUrl)}).then(async ({ acquirePassLock }) => { const l = await acquirePassLock(${JSON.stringify(home)}, [${JSON.stringify(repo)}]); if ('busy' in l) process.exit(2); process.stdout.write('locked\\n'); setInterval(() => {}, 60000); })`,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(
+    process.execPath,
+    [
+      '-e',
+      `import(${JSON.stringify(itemsUrl)}).then(async ({ acquirePassLock }) => { const l = await acquirePassLock(${JSON.stringify(home)}, [${JSON.stringify(repo)}]); if ('busy' in l) process.exit(2); process.stdout.write('locked\\n'); setInterval(() => {}, 60000); })`,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
   try {
     await new Promise<void>((resolve, reject) => {
       let out = ''
-      child.stdout.on('data', (chunk) => { out += chunk.toString(); if (out.includes('locked')) resolve() })
+      child.stdout.on('data', (chunk) => {
+        out += chunk.toString()
+        if (out.includes('locked')) resolve()
+      })
       child.once('exit', (code) => reject(new Error(`child exited early: ${code}`)))
     })
-    const blocked = await system(['items', 'carry', '--repo', repo], fakeHost({ status: () => { throw new Error('must not call Host') } }), home)
+    const blocked = await system(
+      ['items', 'carry', '--repo', repo],
+      fakeHost({
+        status: () => {
+          throw new Error('must not call Host')
+        },
+      }),
+      home,
+    )
     assert.equal(blocked.code, 0)
     assert.match(blocked.err, /already running/i)
 
@@ -691,71 +962,79 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
     let seq = 0
     const workItem = new Map<string, string>()
 
-    const host = fakeHost({
-      status: () => [
-        // Claimed by killed pass before work.submit -> should submit once
-        merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by scheduled/pass since T; idle since T',
-        // Already running Work from killed pass -> should wait, NOT submit again
-        merged.has('a-2') ? '[x] a-2 Running - done' : '[ ] a-2 Running - doing: work:prev step implement on claude/a since T',
-        // Blocked by a-2 -> becomes Ready once work:prev merges!
-        merged.has('a-3') ? '[x] a-3 After running - done' : merged.has('a-2') ? '[ ] a-3 After running - todo: nobody' : '[ ] a-3 After running - todo (blocked by a-2)',
-        // Held Work from killed pass -> skip, do not submit or wait
-        '[ ] a-4 Held - doing: work:held step publish on claude/a since T; held: gate approval',
-        // Admitted, not running Work from killed pass -> run it, do NOT submit again
-        merged.has('a-5') ? '[x] a-5 Admitted - done' : '[ ] a-5 Admitted - doing: work:adm admitted, not running since T',
-      ],
-      'workers.list': () => ({ registered: ['a', 'b', 'c'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
-      'work.list': () => [
-        { id: 'work:prev', status: merged.has('a-2') ? 'succeeded' : 'running', specId: 'sha256:s', item: 'a-2' },
-        { id: 'work:held', status: 'held', specId: 'sha256:s', item: 'a-4' },
-        { id: 'work:adm', status: merged.has('a-5') ? 'succeeded' : 'running', specId: 'sha256:s', item: 'a-5' },
-      ],
-      'work.show': ({ workId }) => {
-        if (workId === 'work:prev') return workRecord('work:prev', repo, 'a-2', merged.has('a-2') ? 'succeeded' : 'running', { merged: merged.has('a-2'), account: 'claude/a' })
-        if (workId === 'work:held') return workRecord('work:held', repo, 'a-4', 'held', { account: 'claude/a', reason: 'gate approval' })
-        if (workId === 'work:adm') {
-          const rec = workRecord('work:adm', repo, 'a-5', merged.has('a-5') ? 'succeeded' : 'running', { merged: merged.has('a-5') })
-          if (!merged.has('a-5')) rec.events = [rec.events[0]]
-          return rec
-        }
-        throw new Error(`unexpected work.show ${workId}`)
+    const host = fakeHost(
+      {
+        status: () => [
+          // Claimed by killed pass before work.submit -> should submit once
+          merged.has('a-1') ? '[x] a-1 Claimed - done' : '[ ] a-1 Claimed - doing: claimed by scheduled/pass since T; idle since T',
+          // Already running Work from killed pass -> should wait, NOT submit again
+          merged.has('a-2') ? '[x] a-2 Running - done' : '[ ] a-2 Running - doing: work:prev step implement on claude/a since T',
+          // Blocked by a-2 -> becomes Ready once work:prev merges!
+          merged.has('a-3')
+            ? '[x] a-3 After running - done'
+            : merged.has('a-2')
+              ? '[ ] a-3 After running - todo: nobody'
+              : '[ ] a-3 After running - todo (blocked by a-2)',
+          // Held Work from killed pass -> skip, do not submit or wait
+          '[ ] a-4 Held - doing: work:held step publish on claude/a since T; held: gate approval',
+          // Admitted, not running Work from killed pass -> run it, do NOT submit again
+          merged.has('a-5') ? '[x] a-5 Admitted - done' : '[ ] a-5 Admitted - doing: work:adm admitted, not running since T',
+        ],
+        'workers.list': () => ({ registered: ['a', 'b', 'c'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
+        'work.list': () => [
+          { id: 'work:prev', status: merged.has('a-2') ? 'succeeded' : 'running', specId: 'sha256:s', item: 'a-2' },
+          { id: 'work:held', status: 'held', specId: 'sha256:s', item: 'a-4' },
+          { id: 'work:adm', status: merged.has('a-5') ? 'succeeded' : 'running', specId: 'sha256:s', item: 'a-5' },
+        ],
+        'work.show': ({ workId }) => {
+          if (workId === 'work:prev')
+            return workRecord('work:prev', repo, 'a-2', merged.has('a-2') ? 'succeeded' : 'running', { merged: merged.has('a-2'), account: 'claude/a' })
+          if (workId === 'work:held') return workRecord('work:held', repo, 'a-4', 'held', { account: 'claude/a', reason: 'gate approval' })
+          if (workId === 'work:adm') {
+            const rec = workRecord('work:adm', repo, 'a-5', merged.has('a-5') ? 'succeeded' : 'running', { merged: merged.has('a-5') })
+            if (!merged.has('a-5')) rec.events = [rec.events[0]]
+            return rec
+          }
+          throw new Error(`unexpected work.show ${workId}`)
+        },
+        'item.claim': ({ item }) => {
+          assert.notEqual(item, 'a-2', 'must not re-claim item with running Work')
+          assert.notEqual(item, 'a-4', 'must not claim held item')
+          assert.notEqual(item, 'a-5', 'must not re-claim item with admitted Work')
+          return { who: 'scheduled/pass', at: 'T' }
+        },
+        'task.new': ({ item }) => {
+          submittedItems.push(item!)
+          return { task: `sha256:t${++seq}` }
+        },
+        'work.submit': () => {
+          const id = `work:new-${seq}`
+          workItem.set(id, submittedItems.at(-1)!)
+          return { id }
+        },
+        'artifact.put': () => ({ id: 'sha256:report-reentry' }),
       },
-      'item.claim': ({ item }) => {
-        assert.notEqual(item, 'a-2', 'must not re-claim item with running Work')
-        assert.notEqual(item, 'a-4', 'must not claim held item')
-        assert.notEqual(item, 'a-5', 'must not re-claim item with admitted Work')
-        return { who: 'scheduled/pass', at: 'T' }
+      {
+        wait: async (id) => {
+          waitedWorks.push(id)
+          if (id === 'work:prev') {
+            merged.add('a-2')
+            return workRecord(id, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
+          }
+          throw new Error(`unexpected wait ${id}`)
+        },
+        run: async (id) => {
+          ranWorks.push(id)
+          if (id === 'work:adm') {
+            merged.add('a-5')
+            return workRecord(id, repo, 'a-5', 'succeeded', { merged: true, account: 'claude/a' })
+          }
+          const item = workItem.get(id)!
+          merged.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
       },
-      'task.new': ({ item }) => {
-        submittedItems.push(item!)
-        return { task: `sha256:t${++seq}` }
-      },
-      'work.submit': () => {
-        const id = `work:new-${seq}`
-        workItem.set(id, submittedItems.at(-1)!)
-        return { id }
-      },
-      'artifact.put': () => ({ id: 'sha256:report-reentry' }),
-    }, {
-      wait: async (id) => {
-        waitedWorks.push(id)
-        if (id === 'work:prev') {
-          merged.add('a-2')
-          return workRecord(id, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
-        }
-        throw new Error(`unexpected wait ${id}`)
-      },
-      run: async (id) => {
-        ranWorks.push(id)
-        if (id === 'work:adm') {
-          merged.add('a-5')
-          return workRecord(id, repo, 'a-5', 'succeeded', { merged: true, account: 'claude/a' })
-        }
-        const item = workItem.get(id)!
-        merged.add(item)
-        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
-      },
-    })
+    )
 
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
@@ -770,7 +1049,7 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
   }
 })
 
-test('pass-6: a Pass adopts only its own Claims: scheduled/daily is adopted, the operator\'s is skipped, saying so', async () => {
+test("pass-6: a Pass adopts only its own Claims: scheduled/daily is adopted, the operator's is skipped, saying so", async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
   const prevOp = process.env.SYSTEM_OPERATOR_ID
@@ -779,30 +1058,42 @@ test('pass-6: a Pass adopts only its own Claims: scheduled/daily is adopted, the
     const claims: Array<Record<string, unknown>> = []
     const submitted: string[] = []
     const merged = new Set<string>()
-    const host = fakeHost({
-      status: () => [
-        merged.has('a-1') ? '[x] a-1 Mine - done' : '[ ] a-1 Mine - doing: claimed by scheduled/daily since T; idle since T',
-        '[ ] a-2 Theirs - doing: claimed by tan since T; idle since T',
-        merged.has('a-3') ? '[x] a-3 Free - done' : '[ ] a-3 Free - todo: nobody',
-      ],
-      'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': (p) => { claims.push(p as any); return { who: (p as any).who, at: 'T' } },
-      'task.new': ({ item }) => { submitted.push(item!); return { task: 'sha256:t' } },
-      'work.submit': () => ({ id: `work:${submitted.length}` }),
-      'artifact.put': () => ({ id: 'sha256:report' }),
-    }, {
-      run: async (id) => {
-        const item = submitted[Number(id.slice(5)) - 1]!
-        merged.add(item)
-        return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+    const host = fakeHost(
+      {
+        status: () => [
+          merged.has('a-1') ? '[x] a-1 Mine - done' : '[ ] a-1 Mine - doing: claimed by scheduled/daily since T; idle since T',
+          '[ ] a-2 Theirs - doing: claimed by tan since T; idle since T',
+          merged.has('a-3') ? '[x] a-3 Free - done' : '[ ] a-3 Free - todo: nobody',
+        ],
+        'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 3, free: 3, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': (p) => {
+          claims.push(p as any)
+          return { who: (p as any).who, at: 'T' }
+        },
+        'task.new': ({ item }) => {
+          submitted.push(item!)
+          return { task: 'sha256:t' }
+        },
+        'work.submit': () => ({ id: `work:${submitted.length}` }),
+        'artifact.put': () => ({ id: 'sha256:report' }),
       },
-    })
+      {
+        run: async (id) => {
+          const item = submitted[Number(id.slice(5)) - 1]!
+          merged.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const file = join(home, 'daily.yaml')
     writeFileSync(file, `kind: items\nrepositories:\n  - ${repo}\nat: daily\n`)
     const res = await system(['items', 'carry', '--schedule', file], host, home)
     assert.deepEqual(submitted.sort(), ['a-1', 'a-3'], res.err)
-    assert.ok(claims.every((c) => c.who === 'scheduled/daily'), JSON.stringify(claims))
+    assert.ok(
+      claims.every((c) => c.who === 'scheduled/daily'),
+      JSON.stringify(claims),
+    )
     assert.match(res.err, /skipping a-2: Item a-2 is claimed by tan; a Pass takes only its own Claims \(scheduled\/daily\)/)
   } finally {
     if (prevOp === undefined) delete process.env.SYSTEM_OPERATOR_ID
@@ -816,18 +1107,25 @@ async function startNotifyListener(statusCode = 200) {
   const received: { method: string; body: string }[] = []
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = []
-    req.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+    req.on('data', (chunk: Buffer) => {
+      chunks.push(chunk)
+    })
     req.on('end', () => {
       received.push({ method: req.method ?? '', body: Buffer.concat(chunks).toString('utf8') })
       res.writeHead(statusCode, { 'content-type': 'text/plain' })
       res.end(statusCode >= 400 ? 'error' : 'ok')
     })
   })
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
   const addr = server.address()
   if (!addr || typeof addr === 'string') throw new Error('expected TCP address')
   const url = `http://127.0.0.1:${addr.port}/notify`
-  const close = () => new Promise<void>((resolve) => { server.close(() => resolve()) })
+  const close = () =>
+    new Promise<void>((resolve) => {
+      server.close(() => resolve())
+    })
   return { url, received, close }
 }
 
@@ -859,47 +1157,57 @@ test('sch-3: pass stores Markdown report Artifact (Works, outcome, Account, toke
     let lastItem = ''
     const stored: { mediaType?: string; body: string }[] = []
 
-    const host = fakeHost({
-      status: () => [
-        done.has('a-1') ? '[x] a-1 Merged item - done' : '[ ] a-1 Merged item - todo: nobody',
-        done.has('a-2') ? '[ ] a-2 Held item - doing: work:2 step publish on codex/b since T; held: gate approval' : '[ ] a-2 Held item - todo: nobody',
-        '[ ] a-3 Two fails - todo: nobody',
-      ],
-      'workers.list': () => ({ registered: ['claude/a', 'codex/b'], accounts: [], room: { accounts: 2, free: 2, unknown: [], ready: [] } }),
-      'work.list': () => [
-        { id: 'work:old1', status: 'failed', specId: 'sha256:s', item: 'a-3' },
-        { id: 'work:old2', status: 'failed', specId: 'sha256:s', item: 'a-3' },
-      ],
-      'work.show': ({ workId }) => workRecord(workId, repo, 'a-3', 'failed'),
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': (p) => { lastItem = p.item!; return { task: `sha256:t${++seq}` } },
-      'work.submit': () => { const id = `work:${seq}`; workItem.set(id, lastItem); return { id } },
-      'artifact.put': (p) => {
-        stored.push({ mediaType: p.mediaType, body: Buffer.from(p.data, 'base64').toString('utf8') })
-        return { id: 'sha256:report-sch3-ok' }
+    const host = fakeHost(
+      {
+        status: () => [
+          done.has('a-1') ? '[x] a-1 Merged item - done' : '[ ] a-1 Merged item - todo: nobody',
+          done.has('a-2') ? '[ ] a-2 Held item - doing: work:2 step publish on codex/b since T; held: gate approval' : '[ ] a-2 Held item - todo: nobody',
+          '[ ] a-3 Two fails - todo: nobody',
+        ],
+        'workers.list': () => ({ registered: ['claude/a', 'codex/b'], accounts: [], room: { accounts: 2, free: 2, unknown: [], ready: [] } }),
+        'work.list': () => [
+          { id: 'work:old1', status: 'failed', specId: 'sha256:s', item: 'a-3' },
+          { id: 'work:old2', status: 'failed', specId: 'sha256:s', item: 'a-3' },
+        ],
+        'work.show': ({ workId }) => workRecord(workId, repo, 'a-3', 'failed'),
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': (p) => {
+          lastItem = p.item!
+          return { task: `sha256:t${++seq}` }
+        },
+        'work.submit': () => {
+          const id = `work:${seq}`
+          workItem.set(id, lastItem)
+          return { id }
+        },
+        'artifact.put': (p) => {
+          stored.push({ mediaType: p.mediaType, body: Buffer.from(p.data, 'base64').toString('utf8') })
+          return { id: 'sha256:report-sch3-ok' }
+        },
       },
-    }, {
-      run: async (id) => {
-        const item = workItem.get(id)!
-        done.add(item)
-        if (item === 'a-1') {
-          return workRecord(id, repo, item, 'succeeded', {
-            merged: true,
-            account: 'claude/a',
-            inputTokens: 100,
-            cacheReadTokens: 80,
-            outputTokens: 25,
-            costUsd: 0.42,
+      {
+        run: async (id) => {
+          const item = workItem.get(id)!
+          done.add(item)
+          if (item === 'a-1') {
+            return workRecord(id, repo, item, 'succeeded', {
+              merged: true,
+              account: 'claude/a',
+              inputTokens: 100,
+              cacheReadTokens: 80,
+              outputTokens: 25,
+              costUsd: 0.42,
+            })
+          }
+          return workRecord(id, repo, item, 'held', {
+            account: 'codex/b',
+            inputTokens: 50,
+            outputTokens: 10,
+            reason: 'gate approval',
           })
-        }
-        return workRecord(id, repo, item, 'held', {
-          account: 'codex/b',
-          inputTokens: 50,
-          outputTokens: 10,
-          reason: 'gate approval',
-        })
+        },
       },
-    })
+    )
 
     const res = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], host, home))
     assert.equal(res.code, 0, res.err)
@@ -935,17 +1243,20 @@ test('sch-3: pass exits 1 and notifies with counts and report ID when an Item it
   const listener = await startNotifyListener()
   try {
     let seq = 0
-    const host = fakeHost({
-      status: () => ['[ ] f-1 Broken item - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: `sha256:t${++seq}` }),
-      'work.submit': () => ({ id: `work:${seq}` }),
-      'artifact.put': () => ({ id: 'sha256:report-fail' }),
-    }, {
-      run: async (id) => workRecord(id, repo, 'f-1', 'failed', { account: 'claude/a', verdictId: `sha256:v-${id}`, reason: 'checks failed' }),
-    })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] f-1 Broken item - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: `sha256:t${++seq}` }),
+        'work.submit': () => ({ id: `work:${seq}` }),
+        'artifact.put': () => ({ id: 'sha256:report-fail' }),
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'f-1', 'failed', { account: 'claude/a', verdictId: `sha256:v-${id}`, reason: 'checks failed' }),
+      },
+    )
 
     const res = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], host, home))
     assert.equal(res.code, 1)
@@ -967,10 +1278,14 @@ test('sch-3: pass exits 1 and notifies with cause when the Host does not answer'
   const repo = makeRepo()
   const listener = await startNotifyListener()
   try {
-    const neverPut = () => { throw new Error('must not call artifact.put when Host is down') }
+    const neverPut = () => {
+      throw new Error('must not call artifact.put when Host is down')
+    }
 
     const notRunningHost = fakeHost({
-      status: () => { throw new NotRunning('socket missing') },
+      status: () => {
+        throw new NotRunning('socket missing')
+      },
       'artifact.put': neverPut,
     })
     const res1 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], notRunningHost, home))
@@ -982,7 +1297,9 @@ test('sch-3: pass exits 1 and notifies with cause when the Host does not answer'
     assert.match(listener.received[0]!.body, /cause:.*not running/i)
 
     const notAnsweringHost = fakeHost({
-      status: () => { throw new NotAnswering('status timed out after 10000 ms') },
+      status: () => {
+        throw new NotAnswering('status timed out after 10000 ms')
+      },
       'artifact.put': neverPut,
     })
     const res2 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], notAnsweringHost, home))
@@ -1004,7 +1321,9 @@ test('sch-3: pass exits 1 and notifies with cause when a repository status canno
   const listener = await startNotifyListener()
   try {
     const hostThrow = fakeHost({
-      status: () => { throw new Error('not a git repository') },
+      status: () => {
+        throw new Error('not a git repository')
+      },
       'artifact.put': () => ({ id: 'sha256:report-err1' }),
     })
     const res1 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], hostThrow, home))
@@ -1039,7 +1358,9 @@ test('sch-3: pass that finds nothing Ready exits 0, stores no report, and never 
     const host = fakeHost({
       status: () => ['[x] a-1 Already done - done', '[ ] a-2 Blocked - todo (blocked by a-3)'],
       'work.list': () => [],
-      'artifact.put': () => { throw new Error('must not store report when nothing Ready') },
+      'artifact.put': () => {
+        throw new Error('must not store report when nothing Ready')
+      },
     })
     const res = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], host, home))
     assert.equal(res.code, 0, res.err)
@@ -1058,20 +1379,23 @@ test('sch-3: SYSTEM_SCHEDULE_NOTIFY_COMMAND receives the one-line verdict as $1'
   const outFile = join(home, 'notified.txt')
   try {
     let done = false
-    const host = fakeHost({
-      status: () => [done ? '[x] c-1 One - done' : '[ ] c-1 One - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t1' }),
-      'work.submit': () => ({ id: 'work:1' }),
-      'artifact.put': () => ({ id: 'sha256:report-cmd' }),
-    }, {
-      run: async (id) => {
-        done = true
-        return workRecord(id, repo, 'c-1', 'succeeded', { merged: true, account: 'claude/a' })
+    const host = fakeHost(
+      {
+        status: () => [done ? '[x] c-1 One - done' : '[ ] c-1 One - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t1' }),
+        'work.submit': () => ({ id: 'work:1' }),
+        'artifact.put': () => ({ id: 'sha256:report-cmd' }),
       },
-    })
+      {
+        run: async (id) => {
+          done = true
+          return workRecord(id, repo, 'c-1', 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const cmd = `printf '%s' "$1" > ${JSON.stringify(outFile)}`
     const res = await withNotifyEnv({ command: cmd }, () => system(['items', 'carry', '--repo', repo], host, home))
     assert.equal(res.code, 0, res.err)
@@ -1093,20 +1417,23 @@ test('sch-3: a failing notifier is said on stderr and does not change the exit c
   const listener = await startNotifyListener(500)
   try {
     let done = false
-    const okHost = fakeHost({
-      status: () => [done ? '[x] n-1 One - done' : '[ ] n-1 One - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t1' }),
-      'work.submit': () => ({ id: 'work:1' }),
-      'artifact.put': () => ({ id: 'sha256:report-n1' }),
-    }, {
-      run: async (id) => {
-        done = true
-        return workRecord(id, repo, 'n-1', 'succeeded', { merged: true, account: 'claude/a' })
+    const okHost = fakeHost(
+      {
+        status: () => [done ? '[x] n-1 One - done' : '[ ] n-1 One - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t1' }),
+        'work.submit': () => ({ id: 'work:1' }),
+        'artifact.put': () => ({ id: 'sha256:report-n1' }),
       },
-    })
+      {
+        run: async (id) => {
+          done = true
+          return workRecord(id, repo, 'n-1', 'succeeded', { merged: true, account: 'claude/a' })
+        },
+      },
+    )
     const okRes = await withNotifyEnv({ url: listener.url, command: 'echo boom >&2; exit 7' }, () => system(['items', 'carry', '--repo', repo], okHost, home))
     assert.equal(okRes.code, 0, 'failing notifier must not turn exit 0 into non-zero')
     assert.match(okRes.err, /notifier URL failed/i)
@@ -1114,17 +1441,20 @@ test('sch-3: a failing notifier is said on stderr and does not change the exit c
     assert.equal(listener.received.length, 1)
 
     let seq = 0
-    const failHost = fakeHost({
-      status: () => ['[ ] n-2 Fail - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: `sha256:t${++seq}` }),
-      'work.submit': () => ({ id: `work:${seq}` }),
-      'artifact.put': () => ({ id: 'sha256:report-n2' }),
-    }, {
-      run: async (id) => workRecord(id, repo, 'n-2', 'failed', { account: 'claude/a' }),
-    })
+    const failHost = fakeHost(
+      {
+        status: () => ['[ ] n-2 Fail - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: `sha256:t${++seq}` }),
+        'work.submit': () => ({ id: `work:${seq}` }),
+        'artifact.put': () => ({ id: 'sha256:report-n2' }),
+      },
+      {
+        run: async (id) => workRecord(id, repo, 'n-2', 'failed', { account: 'claude/a' }),
+      },
+    )
     const failRes = await withNotifyEnv({ url: listener.url, command: 'exit 3' }, () => system(['items', 'carry', '--repo', repo], failHost, home))
     assert.equal(failRes.code, 1, 'failing notifier must keep exit 1')
     assert.match(failRes.err, /notifier URL failed/i)
@@ -1148,7 +1478,10 @@ test('sch-4: --schedule reads the Schedule file: its repositories in order and m
     writeFileSync(file, `kind: items\nrepositories: [${a}, ${b}]\nat: [daily]\nmaxParallel: 1\n`)
     const asked: unknown[] = []
     const host = fakeHost({
-      status: (p) => { asked.push(p); return [] },
+      status: (p) => {
+        asked.push(p)
+        return []
+      },
       'work.list': () => [],
       'workers.list': () => [],
     })
@@ -1274,25 +1607,32 @@ test('pass-1: --schedule pass that finds an earlier pass still running exits 0 a
     writeFileSync(file, `kind: items\nrepositories: [${dir}]\nat: daily\n`)
     let releaseWork!: () => void
     let workStarted!: () => void
-    const started = new Promise<void>((r) => { workStarted = r })
-    const gate = new Promise<void>((r) => { releaseWork = r })
-    let done = false
-    const host1 = fakeHost({
-      status: () => [done ? '[x] a-1 One - done' : '[ ] a-1 One - todo: nobody'],
-      'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t1' }),
-      'work.submit': () => ({ id: 'work:1' }),
-      'artifact.put': () => ({ id: 'sha256:report-lock' }),
-    }, {
-      run: async (id) => {
-        workStarted()
-        await gate
-        done = true
-        return workRecord(id, dir, 'a-1', 'succeeded', { merged: true })
-      },
+    const started = new Promise<void>((r) => {
+      workStarted = r
     })
+    const gate = new Promise<void>((r) => {
+      releaseWork = r
+    })
+    let done = false
+    const host1 = fakeHost(
+      {
+        status: () => [done ? '[x] a-1 One - done' : '[ ] a-1 One - todo: nobody'],
+        'workers.list': () => ({ registered: ['a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t1' }),
+        'work.submit': () => ({ id: 'work:1' }),
+        'artifact.put': () => ({ id: 'sha256:report-lock' }),
+      },
+      {
+        run: async (id) => {
+          workStarted()
+          await gate
+          done = true
+          return workRecord(id, dir, 'a-1', 'succeeded', { merged: true })
+        },
+      },
+    )
     const pass1 = system(['items', 'carry', '--schedule', file], host1, home)
     await started
 
@@ -1311,7 +1651,8 @@ test('pass-1: --schedule pass that finds an earlier pass still running exits 0 a
 })
 
 /** A failed Work admitted at `at`, its one attempt failing with `reason`. */
-const failedWorkAt = (id: string, repo: string, at: string, reason: string) => failedWork(id, { at, item: { id: 'p-3', repository: repo }, reason, failure: fieldsFor(reason).failure as FailureFields, account: 'claude/a' })
+const failedWorkAt = (id: string, repo: string, at: string, reason: string) =>
+  failedWork(id, { at, item: { id: 'p-3', repository: repo }, reason, failure: fieldsFor(reason).failure as FailureFields, account: 'claude/a' })
 
 async function carryWith(reasons: [string, string][]) {
   const repo = makeRepo()
@@ -1319,16 +1660,28 @@ async function carryWith(reasons: [string, string][]) {
   try {
     let submitted = 0
     let report = ''
-    const host = fakeHost({
-      status: () => ['[ ] p-3 Item - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => reasons.map((_, i) => ({ id: `work:f${i}`, status: 'failed', specId: 'sha256:s', item: 'p-3' })),
-      'work.show': ({ workId }) => { const i = Number(workId.slice(6)); return failedWorkAt(workId, repo, reasons[i]![0], reasons[i]![1]) },
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': () => { submitted += 1; return { id: 'work:new' } },
-      'artifact.put': (p) => { report = Buffer.from(p.data, 'base64').toString('utf8'); return { id: 'sha256:rep' } },
-    }, { run: async (id) => workRecord(id, repo, 'p-3', 'succeeded', { merged: true, account: 'claude/a' }) })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] p-3 Item - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => reasons.map((_, i) => ({ id: `work:f${i}`, status: 'failed', specId: 'sha256:s', item: 'p-3' })),
+        'work.show': ({ workId }) => {
+          const i = Number(workId.slice(6))
+          return failedWorkAt(workId, repo, reasons[i]![0], reasons[i]![1])
+        },
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': () => {
+          submitted += 1
+          return { id: 'work:new' }
+        },
+        'artifact.put': (p) => {
+          report = Buffer.from(p.data, 'base64').toString('utf8')
+          return { id: 'sha256:rep' }
+        },
+      },
+      { run: async (id) => workRecord(id, repo, 'p-3', 'succeeded', { merged: true, account: 'claude/a' }) },
+    )
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     return { res, submitted, report }
   } finally {
@@ -1338,19 +1691,28 @@ async function carryWith(reasons: [string, string][]) {
 }
 
 test('pass-3: two failed Works older than 7 days are carried, not skipped', async () => {
-  const { res, submitted } = await carryWith([[OLD, 'checks failed'], [OLD, 'checks failed']])
+  const { res, submitted } = await carryWith([
+    [OLD, 'checks failed'],
+    [OLD, 'checks failed'],
+  ])
   assert.equal(res.code, 0, res.err)
   assert.equal(submitted, 1)
 })
 
 test('pass-3: two Outside failures are carried, not skipped', async () => {
-  const { res, submitted } = await carryWith([[RECENT, 'host restart'], [RECENT, 'timed out after 600s']])
+  const { res, submitted } = await carryWith([
+    [RECENT, 'host restart'],
+    [RECENT, 'timed out after 600s'],
+  ])
   assert.equal(res.code, 0, res.err)
   assert.equal(submitted, 1)
 })
 
 test('pass-3: two recent failures of the change are skipped and the report names their Works', async () => {
-  const { res, submitted, report } = await carryWith([[RECENT, 'checks failed'], [RECENT, 'checks failed']])
+  const { res, submitted, report } = await carryWith([
+    [RECENT, 'checks failed'],
+    [RECENT, 'checks failed'],
+  ])
   assert.equal(submitted, 0)
   assert.match(report, /p-3.*already has 2 failed Works.*work:f0, work:f1/)
   assert.equal(res.code, 0, 'a Pass that only skipped is not a failure')
@@ -1361,15 +1723,21 @@ test('pass-3: a Pass does not spend its retry when the first Work failed for an 
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   try {
     let submitted = 0
-    const host = fakeHost({
-      status: () => ['[ ] p-3 Item - todo: nobody'],
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => [],
-      'item.claim': () => ({ who: 'tan', at: 'T' }),
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': () => { submitted += 1; return { id: `work:${submitted}` } },
-      'artifact.put': () => ({ id: 'sha256:rep' }),
-    }, { run: async (id) => failedWorkAt(id, repo, RECENT, 'host restart') })
+    const host = fakeHost(
+      {
+        status: () => ['[ ] p-3 Item - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': () => {
+          submitted += 1
+          return { id: `work:${submitted}` }
+        },
+        'artifact.put': () => ({ id: 'sha256:rep' }),
+      },
+      { run: async (id) => failedWorkAt(id, repo, RECENT, 'host restart') },
+    )
     await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(submitted, 1)
   } finally {
@@ -1379,7 +1747,9 @@ test('pass-3: a Pass does not spend its retry when the first Work failed for an 
 })
 
 const gitRoots: string[] = []
-after(() => { for (const root of gitRoots) rmSync(root, { recursive: true, force: true }) })
+after(() => {
+  for (const root of gitRoots) rmSync(root, { recursive: true, force: true })
+})
 
 function gitRepoWith(files: Record<string, string>) {
   const repo = makeGitRepo({ files })
@@ -1389,13 +1759,19 @@ function gitRepoWith(files: Record<string, string>) {
 
 async function taskInstructions(repo: string, line: string): Promise<string> {
   let instructions = ''
-  const host = fakeHost({
-    status: () => [line],
-    'work.list': () => [],
-    'item.claim': () => ({ who: 'tan', at: 'T' }),
-    'task.new': (p) => { instructions = p.instructions; return { task: 'sha256:t' } },
-    'work.submit': () => ({ id: 'work:1' }),
-  }, { run: async (workId) => workRecord(workId, repo, 'b-1', 'succeeded', { merged: true }) })
+  const host = fakeHost(
+    {
+      status: () => [line],
+      'work.list': () => [],
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': (p) => {
+        instructions = p.instructions
+        return { task: 'sha256:t' }
+      },
+      'work.submit': () => ({ id: 'work:1' }),
+    },
+    { run: async (workId) => workRecord(workId, repo, 'b-1', 'succeeded', { merged: true }) },
+  )
   const res = await system(['items', 'carry', 'b-1', '--repo', repo], host)
   assert.equal(res.code, 0, res.err)
   return instructions
@@ -1442,15 +1818,16 @@ test('brief-1: a repository without scripts/docs.py, or a failing tool, adds not
 })
 
 test('tmo-3: a path scripts/docs.py does not know adds nothing for that path only, keeping the lines of other paths', async () => {
-  const stub = [
-    'import sys',
-    'p = sys.argv[2]',
-    'if p == "packages/verifiers/src/checks.ts":',
-    '  print(f"Unknown document or ID: {p}", file=sys.stderr)',
-    '  sys.exit(3)',
-    'if p == "packages/app/src/cli.ts":',
-    '  print("docs/operations/recovery.md [X]")',
-  ].join('\n') + '\n'
+  const stub =
+    [
+      'import sys',
+      'p = sys.argv[2]',
+      'if p == "packages/verifiers/src/checks.ts":',
+      '  print(f"Unknown document or ID: {p}", file=sys.stderr)',
+      '  sys.exit(3)',
+      'if p == "packages/app/src/cli.ts":',
+      '  print("docs/operations/recovery.md [X]")',
+    ].join('\n') + '\n'
   const repo = gitRepoWith({
     'scripts/docs.py': stub,
     'packages/verifiers/src/checks.ts': 'x',
@@ -1466,18 +1843,19 @@ test('tmo-3: a path scripts/docs.py does not know adds nothing for that path onl
 })
 
 test('tmo-3: scripts/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
-  const stub = [
-    'import os, sys, time',
-    'p = sys.argv[2]',
-    '# each run marks that it started, then waits until both runs have: they overlap only when run in parallel',
-    'here = os.path.dirname(os.path.abspath(__file__))',
-    'open(os.path.join(here, "started-" + os.path.basename(p)), "w").close()',
-    'deadline = time.time() + 10',
-    'while time.time() < deadline and not all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts")):',
-    '    time.sleep(0.02)',
-    'both = all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts"))',
-    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, "") if both else "")',
-  ].join('\n') + '\n'
+  const stub =
+    [
+      'import os, sys, time',
+      'p = sys.argv[2]',
+      '# each run marks that it started, then waits until both runs have: they overlap only when run in parallel',
+      'here = os.path.dirname(os.path.abspath(__file__))',
+      'open(os.path.join(here, "started-" + os.path.basename(p)), "w").close()',
+      'deadline = time.time() + 10',
+      'while time.time() < deadline and not all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts")):',
+      '    time.sleep(0.02)',
+      'both = all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts"))',
+      'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, "") if both else "")',
+    ].join('\n') + '\n'
   const repo = gitRepoWith({
     'scripts/docs.py': stub,
     'packages/a.ts': 'x',
@@ -1486,10 +1864,7 @@ test('tmo-3: scripts/docs.py trace runs in parallel for each path and keeps line
   try {
     const line = '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody'
     const instructions = await taskInstructions(repo, line)
-    assert.deepEqual(instructions.split('\n').slice(1), [
-      'Keep docs/a.md in step: it covers packages/a.ts',
-      'Keep docs/b.md in step: it covers packages/b.ts',
-    ])
+    assert.deepEqual(instructions.split('\n').slice(1), ['Keep docs/a.md in step: it covers packages/a.ts', 'Keep docs/b.md in step: it covers packages/b.ts'])
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }
@@ -1513,22 +1888,31 @@ test('relmark-1: a Pass skips an Item whose (released: a-1) is done but not in t
     let inRelease = false
     const claimed: string[] = []
     const submitted: string[] = []
-    const host = fakeHost({
-      status: () => itemLines(parsed, repo, records, undefined, {}, [], (c) => c === mergeCommit && inRelease),
-      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
-      'work.list': () => records.map((r) => ({ id: r.id, status: r.state.status, specId: 'sha256:s', item: r.events[0]?.item?.id })),
-      'work.show': (p) => records.find((r) => r.id === p.workId) ?? workRecord(p.workId, repo, 'a-2', 'succeeded', { merged: true }),
-      'item.claim': (p) => { claimed.push(p.item); return { who: p.who ?? 'tan', at: 'T' } },
-      'task.new': () => ({ task: 'sha256:t' }),
-      'work.submit': () => { submitted.push('a-2'); return { id: 'work:a2' } },
-      'artifact.put': () => ({ id: 'sha256:report' }),
-    }, {
-      run: async (workId) => {
-        const done = workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
-        records.push(done)
-        return done
+    const host = fakeHost(
+      {
+        status: () => itemLines(parsed, repo, records, undefined, {}, [], (c) => c === mergeCommit && inRelease),
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => records.map((r) => ({ id: r.id, status: r.state.status, specId: 'sha256:s', item: r.events[0]?.item?.id })),
+        'work.show': (p) => records.find((r) => r.id === p.workId) ?? workRecord(p.workId, repo, 'a-2', 'succeeded', { merged: true }),
+        'item.claim': (p) => {
+          claimed.push(p.item)
+          return { who: p.who ?? 'tan', at: 'T' }
+        },
+        'task.new': () => ({ task: 'sha256:t' }),
+        'work.submit': () => {
+          submitted.push('a-2')
+          return { id: 'work:a2' }
+        },
+        'artifact.put': () => ({ id: 'sha256:report' }),
       },
-    })
+      {
+        run: async (workId) => {
+          const done = workRecord(workId, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
+          records.push(done)
+          return done
+        },
+      },
+    )
 
     // Not yet released: a-2 is Blocked, so Pass skips it (claims nothing, submits nothing).
     const skipped = await system(['items', 'carry', '--repo', repo], host, home)
@@ -1552,13 +1936,25 @@ test('w1: a Pass and carry decide from the structured status, whatever wording t
   const repo = makeRepo()
   try {
     const entry = (id: string, extra: Record<string, unknown>) => ({ id, listed: true, title: '', line: `[ ] ${id} words nobody parses`, ...extra })
-    const answer = (items: unknown[]) => ({ 'status.items': () => ({ items, notes: [] }), 'work.list': () => [], 'item.claim': () => { throw new Error('must not claim') } })
-    const blocked = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost(answer([entry('a-2', { state: 'todo', blocked: 'blocked by a-1' })]) as any))
+    const answer = (items: unknown[]) => ({
+      'status.items': () => ({ items, notes: [] }),
+      'work.list': () => [],
+      'item.claim': () => {
+        throw new Error('must not claim')
+      },
+    })
+    const blocked = await system(
+      ['items', 'carry', 'a-2', '--repo', repo],
+      fakeHost(answer([entry('a-2', { state: 'todo', blocked: 'blocked by a-1' })]) as any),
+    )
     assert.equal(blocked.code, 1)
     assert.match(blocked.err, /Item a-2 is blocked by a-1/)
     const done = await system(['items', 'carry', 'a-3', '--repo', repo], fakeHost(answer([entry('a-3', { state: 'done' })]) as any))
     assert.match(done.err, /already done/)
-    const busy = await system(['items', 'carry', 'a-4', '--repo', repo], fakeHost(answer([entry('a-4', { state: 'doing', workId: 'work:x', since: 'T' })]) as any))
+    const busy = await system(
+      ['items', 'carry', 'a-4', '--repo', repo],
+      fakeHost(answer([entry('a-4', { state: 'doing', workId: 'work:x', since: 'T' })]) as any),
+    )
     assert.match(busy.err, /running or held Work/)
   } finally {
     rmSync(repo, { recursive: true, force: true })
@@ -1566,19 +1962,23 @@ test('w1: a Pass and carry decide from the structured status, whatever wording t
 })
 
 test('w1: scripts/docs.py exit code 3 means an unknown path (silent); another failure is said, whatever its wording', async () => {
-  const stub = [
-    'import sys',
-    'p = sys.argv[2]',
-    'if p == "packages/a.ts":',
-    '  print("nothing here under another wording", file=sys.stderr)',
-    '  sys.exit(3)',
-    'print("Unknown document or ID: " + p, file=sys.stderr)',
-    'sys.exit(1)',
-  ].join('\n') + '\n'
+  const stub =
+    [
+      'import sys',
+      'p = sys.argv[2]',
+      'if p == "packages/a.ts":',
+      '  print("nothing here under another wording", file=sys.stderr)',
+      '  sys.exit(3)',
+      'print("Unknown document or ID: " + p, file=sys.stderr)',
+      'sys.exit(1)',
+    ].join('\n') + '\n'
   const repo = gitRepoWith({ 'scripts/docs.py': stub, 'packages/a.ts': 'x', 'packages/b.ts': 'y' })
   const written: string[] = []
   const original = process.stderr.write
-  process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true }) as typeof process.stderr.write
+  process.stderr.write = ((chunk: string) => {
+    written.push(String(chunk))
+    return true
+  }) as typeof process.stderr.write
   try {
     await taskInstructions(repo, '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody')
   } finally {

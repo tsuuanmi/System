@@ -12,11 +12,18 @@ import { gitIn } from '../support/repo.ts'
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
 
-test('after the install moves to a second release and the Host restarts, status and work.submit succeed at the first call, served by the new release client', { timeout: 240_000 }, async () => {
+test('after the install moves to a second release and the Host restarts, status and work.submit succeed at the first call, served by the new release client', {
+  timeout: 240_000,
+}, async () => {
   const base = realpathSync(mkdtempSync('/tmp/sm-front-'))
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('mcp-front', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), entryOf(current))
+  const cli = systemCli(
+    'mcp-front',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' },
+    join(home, '.dsh'),
+    entryOf(current),
+  )
   delete cli.env.SYSTEM_CODE
   const client = new Client({ name: 'front-smoke', version: '0' })
   const move = (n: number) => {
@@ -47,16 +54,24 @@ test('after the install moves to a second release and the Host restarts, status 
     assert.equal(cli.run(['init']).status, 0)
     writeFileSync(join(home, '.dsh', 'profiles', 'system', 'cordis.patch.yml'), FAKES)
     let host = await cli.start()
-    const transport = new StdioClientTransport({ command: process.execPath, args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, stderr: 'pipe' })
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [entryOf(current), 'mcp'],
+      env: cli.env as Record<string, string>,
+      stderr: 'pipe',
+    })
     let log = ''
-    transport.stderr!.on('data', (data) => { log += data })
+    transport.stderr!.on('data', (data) => {
+      log += data
+    })
     await client.connect(transport)
 
     const project = mkdtempSync(join(base, 'project-'))
     const git = (...args: string[]) => gitIn(project, args)
     git('init', '-q', '-b', 'dev')
     writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
-    git('add', '.'); git('commit', '-qm', 'status')
+    git('add', '.')
+    git('commit', '-qm', 'status')
 
     await tool('status', { repository: project, state: 'todo' })
     assert.match(log, new RegExp(`client code ${v1}`))
@@ -83,9 +98,19 @@ test('the front of @system/mcp starts from its package path and lists the tools'
   const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(repo)} }))`
   const client = new Client({ name: 'front-pkg-smoke', version: '0' })
   try {
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--input-type=module', '-e', script], env: cli.env as Record<string, string>, stderr: 'pipe' }))
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ['--input-type=module', '-e', script],
+        env: cli.env as Record<string, string>,
+        stderr: 'pipe',
+      }),
+    )
     const { tools } = await client.listTools()
-    assert.ok(tools.some((t) => t.name === 'status'), `tools: ${tools.map((t) => t.name).join(', ')}`)
+    assert.ok(
+      tools.some((t) => t.name === 'status'),
+      `tools: ${tools.map((t) => t.name).join(', ')}`,
+    )
   } finally {
     await client.close()
     rmSync(base, { recursive: true, force: true })

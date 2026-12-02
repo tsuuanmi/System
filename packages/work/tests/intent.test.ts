@@ -10,7 +10,10 @@ import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kind
 const producer = { type: 'operator' as const, ref: 'tan' }
 const tan = { operatorId: 'tan' }
 /** The Intent `add` stored, as its Artifact. */
-const addIntent = async (artifacts: Artifacts, intent: Record<string, unknown>) => { const { intent: id } = await new OperatorRecords(artifacts).add('intent', intent as never, tan); return (artifacts.get(id) as { envelope: Envelope }).envelope }
+const addIntent = async (artifacts: Artifacts, intent: Record<string, unknown>) => {
+  const { intent: id } = await new OperatorRecords(artifacts).add('intent', intent as never, tan)
+  return (artifacts.get(id) as { envelope: Envelope }).envelope
+}
 const storedIntents = (artifacts: Artifacts) => new OperatorRecords(artifacts).all('intent')
 const body = '## Outcome\nA\n\n## Why\nB\n\n## Constraints\nC\n\n## Out of scope\nD\n'
 
@@ -52,20 +55,26 @@ test('a changed intent is a new one that names the earlier one; an unknown or no
   await assert.rejects(addIntent(artifacts, { title: 'Four', body, supersedes: task.id }), /intent@1/)
 })
 
-test('in-2: task new --item puts the Item\'s Intent Artifact in the Task\'s context; an Item without intent is unchanged', async () => {
+test("in-2: task new --item puts the Item's Intent Artifact in the Task's context; an Item without intent is unchanged", async () => {
   const { WorkService } = await import('../src/index.ts')
   const artifacts = store()
   const intent = await addIntent(artifacts, { title: 'Wanted', body })
   const other = await addIntent(artifacts, { title: 'Other', body })
   const prefix = intent.id.slice('sha256:'.length, 'sha256:'.length + 12)
-  const repo = makeRepo({ branch: 'dev', files: { 'STATUS.md': `Aim: x\n- [ ] a-1 Plain\n- [ ] a-2 Wanted (intent: ${prefix})\n- [ ] a-3 Lost (intent: 000000000000)\n` } })
+  const repo = makeRepo({
+    branch: 'dev',
+    files: { 'STATUS.md': `Aim: x\n- [ ] a-1 Plain\n- [ ] a-2 Wanted (intent: ${prefix})\n- [ ] a-3 Lost (intent: 000000000000)\n` },
+  })
   const dir = repo.dir
   const service = new WorkService(undefined as never, artifacts, undefined as never)
   const ctx = (id: string) => (artifacts.get(id) as { envelope: { content: { context?: string[] } } }).envelope.content.context
   assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-1')).task), undefined)
   assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-2')).task), [intent.id])
   // Already in context: not twice; others stay.
-  assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [other.id, intent.id], 'a-2')).task), [other.id, intent.id])
+  assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [other.id, intent.id], 'a-2')).task), [
+    other.id,
+    intent.id,
+  ])
   await assert.rejects(service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-3'), /intent 000000000000/)
   repo.cleanup()
 })
@@ -81,5 +90,8 @@ test('settledBy is optional and only `operator`; it is stored as given', async (
   const stored = storedIntents(artifacts)
   assert.equal(stored.length, 2)
   assert.deepEqual(stored.filter((i) => i.at === envelope.createdAt && i.settledBy === 'operator').length, 1)
-  assert.deepEqual(stored.filter((i) => i.settledBy === undefined), [{ at: plain.createdAt }])
+  assert.deepEqual(
+    stored.filter((i) => i.settledBy === undefined),
+    [{ at: plain.createdAt }],
+  )
 })

@@ -20,23 +20,41 @@ const system = (args: string[], input?: string) => cli.run(args, { input })
 
 type Account = { ref: string; runtime: string; capabilities: string[]; command?: string }
 const yaml = createRequire(join(repo, 'packages', 'work', 'package.json'))('yaml') as { parse(text: string, options: { logLevel: 'error' }): unknown }
-const bundle = yaml.parse(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), { logLevel: 'error' }) as { insert: { id: string; config?: { accounts?: Account[] } }[] }[]
+const bundle = yaml.parse(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), { logLevel: 'error' }) as {
+  insert: { id: string; config?: { accounts?: Account[] } }[]
+}[]
 const accounts = bundle[0]!.insert.find((row) => row.id === 'runtime-cli')!.config!.accounts!
 
-type Event = { type: string; seq: number; at: string; stepId?: string; selected?: string; inputs?: Record<string, string>; status?: string; outputs?: Record<string, string> }
-type WorkView = { events: Event[]; state: { status: string; reason?: string; specId: string; steps: Record<string, { state: string; outputs: Record<string, string> }> } }
+type Event = {
+  type: string
+  seq: number
+  at: string
+  stepId?: string
+  selected?: string
+  inputs?: Record<string, string>
+  status?: string
+  outputs?: Record<string, string>
+}
+type WorkView = {
+  events: Event[]
+  state: { status: string; reason?: string; specId: string; steps: Record<string, { state: string; outputs: Record<string, string> }> }
+}
 const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as WorkView
 /** Fast read of a Work over the Host socket, for polling loops (avoids spawning `system` every 100 ms). */
 async function showRpc(workId: string): Promise<WorkView> {
   const client = await connectHello(cli.socket, { version: VERSION, caller: { type: 'human', operatorId: 'tester' }, retry: 5_000 })
   try {
-    return await client.call('work.show', { workId }) as WorkView
+    return (await client.call('work.show', { workId })) as WorkView
   } finally {
     client.close()
   }
 }
 /** Who produced an Artifact, in which Work: its recorded occurrences. */
-const producers = (id: string) => (JSON.parse(system(['artifact', 'show', id]).stdout) as { occurrences: { producer: { ref: string }; workId?: string }[] }).occurrences.map((o) => [o.producer.ref, o.workId])
+const producers = (id: string) =>
+  (JSON.parse(system(['artifact', 'show', id]).stdout) as { occurrences: { producer: { ref: string }; workId?: string }[] }).occurrences.map((o) => [
+    o.producer.ref,
+    o.workId,
+  ])
 const text = (id: string) => system(['artifact', 'cat', id]).stdout
 const dispatched = (record: WorkView) => record.events.filter((e) => e.type === 'dispatched')
 
@@ -49,7 +67,10 @@ function brief(markers: string) {
 before(async () => {
   assert.equal(system(['init']).status, 0)
   // JSON is YAML: the bundle's accounts as they are, each running the fake CLI.
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.map((a) => ({ ...a, command: fakeAgent })) })}\n`)
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.map((a) => ({ ...a, command: fakeAgent })) })}\n`,
+  )
   mkdirSync(join(home, 'system', 'codex', 'default'), { recursive: true })
   writeFileSync(join(home, 'system', 'codex', 'default', 'auth.json'), '{}')
   // The Host reads its credentials when it starts: store the token, then start it again.
@@ -88,22 +109,31 @@ test('a brief yields two independent proposals and a synthesis of exactly those 
   assert.equal(ran.status, 0, ran.stderr)
   const record = show(ran.stdout.trim())
   assert.equal(record.state.status, 'succeeded')
-  assert.deepEqual(dispatched(record).map((e) => [e.stepId, e.selected]), [
-    ['idea-a', 'claude-code/default'], ['idea-b', 'codex/default'], ['synthesis', 'claude-code/default'],
-  ])
+  assert.deepEqual(
+    dispatched(record).map((e) => [e.stepId, e.selected]),
+    [
+      ['idea-a', 'claude-code/default'],
+      ['idea-b', 'codex/default'],
+      ['synthesis', 'claude-code/default'],
+    ],
+  )
   const a = record.state.steps['idea-a']!.outputs.proposal!
   const b = record.state.steps['idea-b']!.outputs.proposal!
   const summary = record.state.steps.synthesis!.outputs.summary!
   assert.notEqual(a, b)
-  assert.deepEqual(dispatched(record).map((e) => e.inputs), [
-    { brief: input }, { brief: input }, { brief: input, 'proposal-a': a, 'proposal-b': b },
-  ])
+  assert.deepEqual(
+    dispatched(record).map((e) => e.inputs),
+    [{ brief: input }, { brief: input }, { brief: input, 'proposal-a': a, 'proposal-b': b }],
+  )
   const workId = ran.stdout.trim()
   assert.deepEqual([a, b, summary].map(producers), [[['claude-code/default', workId]], [['codex/default', workId]], [['claude-code/default', workId]]])
   assert.equal(text(a), '# proposal by claude')
   assert.equal(text(b), '# proposal by codex')
   assert.equal(text(summary), `# summary by claude\n## proposal-a\n${text(a)}\n## proposal-b\n${text(b)}`)
-  assert.ok(record.events.every((e) => e.type !== 'verified'), 'no verifier runs')
+  assert.ok(
+    record.events.every((e) => e.type !== 'verified'),
+    'no verifier runs',
+  )
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
 
@@ -119,7 +149,10 @@ test('the two proposals overlap in time: both are dispatched before either is ob
   const proposals = ['idea-a', 'idea-b']
   const lastDispatched = Math.max(...proposals.map((s) => at('dispatched', s)))
   const firstObserved = Math.min(...proposals.map((s) => at('observed', s)))
-  assert.ok(lastDispatched < firstObserved, `the proposals ran one after the other: dispatched at ${proposals.map((s) => at('dispatched', s))}, observed at ${proposals.map((s) => at('observed', s))}`)
+  assert.ok(
+    lastDispatched < firstObserved,
+    `the proposals ran one after the other: dispatched at ${proposals.map((s) => at('dispatched', s))}, observed at ${proposals.map((s) => at('observed', s))}`,
+  )
   assert.ok(at('dispatched', 'synthesis') >= Math.max(...proposals.map((s) => at('observed', s))), 'the synthesis started before both proposals were observed')
   assert.equal(system(['work', 'replay', ran.stdout.trim()]).status, 0)
 })
@@ -144,15 +177,23 @@ test('a stop after the first proposal reuses it: the retry runs only the second 
   assert.equal(retried.status, 0, retried.stderr)
   const done = show(workId)
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(dispatched(done).map((e) => [e.stepId, e.selected]), [
-    ['idea-a', 'claude-code/default'], ['idea-b', 'codex/default'], ['idea-b', 'codex/default'], ['synthesis', 'claude-code/default'],
-  ])
+  assert.deepEqual(
+    dispatched(done).map((e) => [e.stepId, e.selected]),
+    [
+      ['idea-a', 'claude-code/default'],
+      ['idea-b', 'codex/default'],
+      ['idea-b', 'codex/default'],
+      ['synthesis', 'claude-code/default'],
+    ],
+  )
   assert.equal(done.state.steps['idea-a']!.outputs.proposal, first, 'the first proposal is the same Artifact, not generated again')
   assert.equal(dispatched(done).at(-1)!.inputs!['proposal-a'], first)
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
 
-test('after the Host is killed mid-step, the restarted Host dispatches the lost step again by itself, once, losing no event', { timeout: 300_000 }, async () => {
+test('after the Host is killed mid-step, the restarted Host dispatches the lost step again by itself, once, losing no event', {
+  timeout: 300_000,
+}, async () => {
   const marker = join(home, `hang-kill-${Date.now()}`)
   const input = brief(`FAKE:outputs FAKE:sign FAKE:hang=idea-b:${marker}`)
   const { workId, submit } = await submitting(input)
@@ -161,14 +202,24 @@ test('after the Host is killed mid-step, the restarted Host dispatches the lost 
   for (let i = 0; i < 1800 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 50))
   assert.ok(existsSync(marker), 'idea-b started')
   // idea-a runs beside it on the other Account: the kill comes once it is recorded, so only idea-b is lost.
-  for (let i = 0; i < 1800 && !(await showRpc(workId)).events.some((e) => e.type === 'observed' && e.stepId === 'idea-a'); i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 1800 && !(await showRpc(workId)).events.some((e) => e.type === 'observed' && e.stepId === 'idea-a'); i++)
+    await new Promise((r) => setTimeout(r, 50))
   process.kill(await cli.pid(), 'SIGKILL')
   assert.notEqual((await submit.done).status, 0, 'the killed Host did not finish the Work')
   // The hanging agent outlived the Host: the restarted Host verifies it (pid, group, start time), ends it and runs the step again.
   const attempts = join(home, 'system', 'attempts')
-  const agents = readdirSync(attempts).filter((f) => f.endsWith('.pid')).map((f) => Number(readFileSync(join(attempts, f), 'utf8').trim().split(/\s+/)[0]))
+  const agents = readdirSync(attempts)
+    .filter((f) => f.endsWith('.pid'))
+    .map((f) => Number(readFileSync(join(attempts, f), 'utf8').trim().split(/\s+/)[0]))
   assert.ok(agents.length > 0 && agents.every(Number.isInteger), 'the hanging agent left its process ID')
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
   await cli.start()
 
   // The lost attempt's process was ended by the Host, so it runs the Work again without `work run`.
@@ -177,9 +228,19 @@ test('after the Host is killed mid-step, the restarted Host dispatches the lost 
   assert.equal(done.state.status, 'succeeded')
   for (let waited = 0; waited < 20_000 && agents.some(alive); waited += 50) await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(agents.filter(alive), [], 'the Host ended the orphaned agents')
-  assert.deepEqual(dispatched(done).map((e) => e.stepId), ['idea-a', 'idea-b', 'idea-b', 'synthesis'])
-  assert.deepEqual(done.events.filter((e) => e.type === 'attempt-lost').map((e) => e.stepId), ['idea-b'])
-  assert.deepEqual(done.events.map((e) => e.seq), done.events.map((_, i) => i), 'every event kept, in order')
+  assert.deepEqual(
+    dispatched(done).map((e) => e.stepId),
+    ['idea-a', 'idea-b', 'idea-b', 'synthesis'],
+  )
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'attempt-lost').map((e) => e.stepId),
+    ['idea-b'],
+  )
+  assert.deepEqual(
+    done.events.map((e) => e.seq),
+    done.events.map((_, i) => i),
+    'every event kept, in order',
+  )
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
 
@@ -199,7 +260,10 @@ test('editing the Workflow file after admission changes nothing for an admitted 
 
 test('without a Codex account the Work is refused before any Worker runs: no same-provider substitute', { timeout: 300_000 }, async () => {
   const noCodex = join(home, 'no-codex.yml')
-  writeFileSync(noCodex, `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.filter((a) => a.runtime !== 'codex').map((a) => ({ ...a, command: fakeAgent })) })}\n`)
+  writeFileSync(
+    noCodex,
+    `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.filter((a) => a.runtime !== 'codex').map((a) => ({ ...a, command: fakeAgent })) })}\n`,
+  )
   const before = system(['work', 'list']).stdout.trim().split('\n').filter(Boolean).length
   const input = brief('FAKE:outputs')
   await cli.start({ args: ['--patch', noCodex] })

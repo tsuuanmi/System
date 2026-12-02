@@ -15,18 +15,22 @@ const cli = systemCli('system-work', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
 const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
 const log = join(home, 'fake-calls.log')
-const FAKES_ON = withFakes({ workers: ['repo.write', 'develop.implement', 'research', 'web.search', 'tier.standard'], verifiers: ['code.required-checks', 'research.citation-check'], effects: ['git.publish'] })
-
+const FAKES_ON = withFakes({
+  workers: ['repo.write', 'develop.implement', 'research', 'web.search', 'tier.standard'],
+  verifiers: ['code.required-checks', 'research.citation-check'],
+  effects: ['git.publish'],
+})
 
 const system = (args: string[]) => cli.run(args)
 /** The Host of the home, with the fake Workers' hooks in its environment. */
 const host = (env: Record<string, string> = {}) => cli.start({ env: { SYSTEM_FAKE_LOG: log, ...env } })
 
 const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [])
-const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as {
-  events: { type: string; stepId?: string }[]
-  state: { status: string; specId: string; steps: Record<string, { attempts: string[] }> }
-}
+const show = (workId: string) =>
+  JSON.parse(system(['work', 'show', workId]).stdout) as {
+    events: { type: string; stepId?: string }[]
+    state: { status: string; specId: string; steps: Record<string, { attempts: string[] }> }
+  }
 
 let input = ''
 
@@ -53,7 +57,10 @@ test('a direct Task, Software Engineering and Research all succeed through one c
   assert.equal(se.status, 0, se.stderr)
   const research = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'research.yaml'), '--input', input])
   assert.equal(research.status, 0, research.stderr)
-  assert.deepEqual(calls().map((line) => line.split(' ')[1]), ['task', 'implement', 'investigate'])
+  assert.deepEqual(
+    calls().map((line) => line.split(' ')[1]),
+    ['task', 'implement', 'investigate'],
+  )
   for (const out of [task, se, research]) {
     const workId = out.stdout.trim().split('\n')[0]!
     assert.equal(show(workId).state.status, 'succeeded')
@@ -78,7 +85,10 @@ test('a bare Workflow name submits the bundled Workflow, as its file does', () =
 test('an invalid Workflow is refused before any Worker runs, and no Work is created', () => {
   rmSync(log, { force: true })
   const broken = join(home, 'broken.yaml')
-  writeFileSync(broken, readFileSync(join(repo, 'packages', 'workflows', 'research.yaml'), 'utf8').replace('dependsOn: [investigate]', 'dependsOn: [citations]'))
+  writeFileSync(
+    broken,
+    readFileSync(join(repo, 'packages', 'workflows', 'research.yaml'), 'utf8').replace('dependsOn: [investigate]', 'dependsOn: [citations]'),
+  )
   const before = system(['work', 'list']).stdout
   const ran = system(['work', 'submit', '--workflow', broken, '--input', input])
   assert.equal(ran.status, 1)
@@ -108,9 +118,15 @@ test('the pinned spec survives a Workflow file edit and a killed host; done step
   const done = show(workId)
   assert.equal(done.state.specId, (done.events[0] as { specId?: string }).specId)
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(done.events.map((e) => e.type), ['admitted', 'dispatched', 'attempt-lost', 'dispatched', 'observed', 'skipped', 'dispatched', 'verified', 'effect-intended', 'effect-observed', 'terminal'])
+  assert.deepEqual(
+    done.events.map((e) => e.type),
+    ['admitted', 'dispatched', 'attempt-lost', 'dispatched', 'observed', 'skipped', 'dispatched', 'verified', 'effect-intended', 'effect-observed', 'terminal'],
+  )
   assert.equal(done.state.steps.implement!.attempts.length, 2)
-  assert.deepEqual(calls().map((line) => line.split(' ')[1]), ['implement', 'implement'])
+  assert.deepEqual(
+    calls().map((line) => line.split(' ')[1]),
+    ['implement', 'implement'],
+  )
 
   // New admissions read the edited file and are refused for the missing capability.
   const fresh = system(['work', 'submit', '--workflow', file, '--input', input])
@@ -151,7 +167,10 @@ test("a booted profile's state.sqlite commits durably: WAL with synchronous FULL
     assert.deepEqual({ ...database.prepare('PRAGMA journal_mode').get() }, { journal_mode: 'wal' })
     // DSH does not issue PRAGMA synchronous, so a new connection reports SQLite's compiled default.
     assert.deepEqual({ ...database.prepare('PRAGMA synchronous').get() }, { synchronous: 2 })
-    const options = database.prepare('PRAGMA compile_options').all().map((row) => (row as { compile_options: string }).compile_options)
+    const options = database
+      .prepare('PRAGMA compile_options')
+      .all()
+      .map((row) => (row as { compile_options: string }).compile_options)
     assert.ok(options.includes('DEFAULT_WAL_SYNCHRONOUS=2'), options.join(','))
   } finally {
     database.close()

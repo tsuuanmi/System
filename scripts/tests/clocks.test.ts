@@ -36,7 +36,13 @@ function sources(dir: string): string[] {
 test('no module of the built packages declares a timing constant of its own', () => {
   const declared = /^\s*(?:export )?const ([A-Za-z_]*(?:_MS|_SECONDS|_MINUTES|POLL|GRACE|RETRY|EVERY|TIMEOUT)[A-Za-z_]*) = [0-9_ *+/()]+\s*$/
   const found: string[] = []
-  const src = (p: string) => { try { return sources(join('packages', p, 'src')) } catch { return [] } }
+  const src = (p: string) => {
+    try {
+      return sources(join('packages', p, 'src'))
+    } catch {
+      return []
+    }
+  }
   for (const package_ of readdirSync('packages').filter((p) => statSync(join('packages', p)).isDirectory())) {
     for (const file of src(package_)) {
       if (OUTSIDE.test(file) || file.endsWith('clocks.ts')) continue

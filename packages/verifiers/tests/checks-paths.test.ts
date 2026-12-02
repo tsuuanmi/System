@@ -17,10 +17,7 @@ const pathsOf = (name: string): string[] => {
 }
 
 const pathIncluded = (paths: readonly string[], file: string): boolean =>
-  paths.reduce(
-    (in_, glob) => glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : (matchesGlob(file, glob) ? true : in_),
-    false,
-  )
+  paths.reduce((in_, glob) => (glob.startsWith('!') ? (matchesGlob(file, glob.slice(1)) ? false : in_) : matchesGlob(file, glob) ? true : in_), false)
 
 const filesIn = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true })

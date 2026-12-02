@@ -12,12 +12,14 @@ import { git, makeRepo } from '../support/repo.ts'
 
 const { SE_MERGE, system, restart, github, home, show, commitOf } = publishHarness('system-publish-milestone')
 
-
-
 /** A repository on `dev` with checks and a STATUS.md whose Item a-1 carries `line`, and its bare origin. */
 function project(line: string) {
   const bare = makeRepo({ tmp: home, bare: true, branch: 'dev' }).dir
-  const made = makeRepo({ tmp: home, branch: 'dev', files: { '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n', 'STATUS.md': `Aim: smoke\n\n- [ ] a-1 ${line}\n` } })
+  const made = makeRepo({
+    tmp: home,
+    branch: 'dev',
+    files: { '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n', 'STATUS.md': `Aim: smoke\n\n- [ ] a-1 ${line}\n` },
+  })
   const work = made.dir
   made.git('remote', 'add', 'origin', `file://${bare}`)
   made.git('push', '--quiet', 'origin', 'dev')
@@ -28,7 +30,9 @@ function project(line: string) {
 test('a Work of an Item with (branch: m/demo) merges into m/demo, created from dev, and leaves dev unchanged', async () => {
   const p = project('Milestone item (branch: m/demo)')
   const gh = await github('--bare', p.bare)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -45,7 +49,8 @@ test('a Work of an Item with (branch: m/demo) merges into m/demo, created from d
     apiUrl: ${gh.url}
     repository: tester/scratch
     tokenRef: GITHUB_TOKEN
-`)
+`,
+  )
   await restart()
   const dev = p.ref('dev')
   assert.throws(() => p.ref('m/demo'))
@@ -61,7 +66,10 @@ test('a Work of an Item with (branch: m/demo) merges into m/demo, created from d
   assert.equal(published.detail!.merged, 'true')
   assert.equal(p.ref('m/demo'), commit)
   assert.equal(p.ref('dev'), dev, 'dev did not move')
-  assert.deepEqual((await gh.state()).pulls.map((pr) => pr.head), [`system/${ran.stdout.trim().replace('work:', '')}`])
+  assert.deepEqual(
+    (await gh.state()).pulls.map((pr) => pr.head),
+    [`system/${ran.stdout.trim().replace('work:', '')}`],
+  )
   // Another branch name is refused when the Task is made, and creates nothing.
   const other = project('Wrong branch (branch: main)')
   const refused = system(['task', 'new', '--text', 'FAKE:edit', '--repo', other.work, '--item', 'a-1'])

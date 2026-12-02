@@ -10,7 +10,10 @@ import { gitIn, makeRepo } from '../support/repo.ts'
 const home = mkdtempSync(join(tmpdir(), 'system-repo-hostile-'))
 after(() => rmSync(home, { recursive: true, force: true }))
 const hostile = join(home, 'gitconfig')
-writeFileSync(hostile, '[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[user]\n\tsigningkey = nonexistent\n\tname = hostile\n\temail = hostile@example.invalid\n[init]\n\tdefaultBranch = hostile\n[gpg]\n\tprogram = /nonexistent/gpg\n')
+writeFileSync(
+  hostile,
+  '[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n[user]\n\tsigningkey = nonexistent\n\tname = hostile\n\temail = hostile@example.invalid\n[init]\n\tdefaultBranch = hostile\n[gpg]\n\tprogram = /nonexistent/gpg\n',
+)
 
 /** Runs `fn` with the process environment of a user whose own git config is `hostile`, as a developer's `~/.gitconfig` would be. */
 async function underHostileConfig<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -21,7 +24,13 @@ async function underHostileConfig<T>(fn: () => T | Promise<T>): Promise<T> {
   process.env.XDG_CONFIG_HOME = home
   delete process.env.GIT_CONFIG_SYSTEM
   delete process.env.GIT_CONFIG_NOSYSTEM
-  try { return await fn() } finally { for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  try {
+    return await fn()
+  } finally {
+    for (const [k, v] of saved)
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+  }
 }
 
 test('makeRepo: files are the first commit, commit() returns the new sha, write() stays unstaged, cleanup() removes it all', () => {
@@ -36,7 +45,9 @@ test('makeRepo: files are the first commit, commit() returns the new sha, write(
     r.write('d.txt', 'd\n')
     assert.equal(r.git('status', '--porcelain'), '?? d.txt')
     assert.equal(r.commit('empty'), r.git('rev-parse', 'HEAD'))
-  } finally { r.cleanup() }
+  } finally {
+    r.cleanup()
+  }
   assert.ok(!existsSync(r.root))
 })
 
@@ -48,7 +59,10 @@ test('makeRepo: a repository with no files has no commit; a bare one is bare', (
     assert.throws(() => empty.git('rev-parse', '--verify', 'HEAD'))
     assert.equal(bare.git('rev-parse', '--is-bare-repository'), 'true')
     assert.equal(bare.git('symbolic-ref', 'HEAD'), 'refs/heads/trunk')
-  } finally { empty.cleanup(); bare.cleanup() }
+  } finally {
+    empty.cleanup()
+    bare.cleanup()
+  }
 })
 
 test('makeRepo: a remote is a bare origin the branch is pushed to; a clone has the origin and can push back', () => {
@@ -60,7 +74,9 @@ test('makeRepo: a remote is a bare origin the branch is pushed to; a clone has t
     const sha = c.commit('from the clone', { 'y.txt': 'y\n' })
     c.git('push', '-q', 'origin', 'dev')
     assert.equal(gitIn(r.origin!, ['rev-parse', 'dev']), sha)
-  } finally { r.cleanup() }
+  } finally {
+    r.cleanup()
+  }
 })
 
 test('the hostile config really breaks a plain git commit (the guard below proves something)', async () => {
@@ -81,6 +97,8 @@ test('makeRepo ignores the developer git config: no signing, the fixed identity,
       c.git('push', '-q', 'origin', 'main')
       assert.equal(c.git('log', '-1', '--format=%an|%ae|%G?', sha), 't|t@t|N')
       assert.equal(r.git('branch', '--show-current'), 'main')
-    } finally { r.cleanup() }
+    } finally {
+      r.cleanup()
+    }
   })
 })

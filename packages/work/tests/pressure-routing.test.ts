@@ -18,17 +18,26 @@ async function setup(read: () => number | undefined) {
   const specs = new Map<string, ResolvedSpec>()
   const specStore: SpecStore = {
     unchangedBase: () => undefined,
-    kindOf: (id) => specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined,
-    putSpec: async (spec) => { const id = digest(JSON.stringify(spec)); specs.set(id, structuredClone(spec)); return id },
+    kindOf: (id) => (specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined),
+    putSpec: async (spec) => {
+      const id = digest(JSON.stringify(spec))
+      specs.set(id, structuredClone(spec))
+      return id
+    },
     getSpec: (id) => structuredClone(specs.get(id)),
     exists: (id) => stored.has(id) || specs.has(id),
-    putVerdict: async () => { throw new Error('no verifier') },
+    putVerdict: async () => {
+      throw new Error('no verifier')
+    },
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item') },
+    withNote: async () => {
+      throw new Error('no Item')
+    },
   }
   const ran: string[] = []
   capabilities.registerWorker({
-    ref: 'W', capabilities: ['research'],
+    ref: 'W',
+    capabilities: ['research'],
     async run(request: WorkerRequest) {
       ran.push(request.attemptId)
       const output = digest(request.attemptId)
@@ -45,7 +54,8 @@ test('at 45% a ready step is not dispatched and the wait is recorded; at 10% it 
   let percent = 45
   const f = await setup(() => percent)
   const run = f.controller.run(f.id)
-  for (const end = Date.now() + 5_000; !f.controller.get(f.id)!.events.some((e) => e.type === 'waiting') && Date.now() < end;) await new Promise((r) => setTimeout(r, 5))
+  for (const end = Date.now() + 5_000; !f.controller.get(f.id)!.events.some((e) => e.type === 'waiting') && Date.now() < end; )
+    await new Promise((r) => setTimeout(r, 5))
   const waiting = f.controller.get(f.id)!.events.filter((e) => e.type === 'waiting')
   assert.equal(waiting.length, 1)
   assert.equal(waiting[0]!.type === 'waiting' && waiting[0]!.reason, 'cpu pressure 45%')

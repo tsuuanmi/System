@@ -5,7 +5,10 @@
 import { parse, stringify } from 'yaml'
 import { CHECKS_FILE, parseChecksFile } from '@system/work/contract'
 
-interface WorkflowFile { name: string; text: string }
+interface WorkflowFile {
+  name: string
+  text: string
+}
 export interface DraftChecks {
   /** The draft file text; absent when no step could be translated or the draft fails the schema. */
   draft?: string
@@ -19,7 +22,11 @@ export interface DraftChecks {
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
-const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+const slug = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
 const has = (v: unknown, re: RegExp): boolean => re.test(JSON.stringify(v) ?? '')
 
 /** Why a step cannot be a plain check, or undefined when it can. */
@@ -35,13 +42,22 @@ function why(job: Obj, step: Obj): string | undefined {
 }
 
 const SETUP = [
-  /^cargo install(\s|$)/, /^rustup (toolchain install|target add|component add)(\s|$)/,
-  /^(python3? -m )?pip3? install(\s|$)/, /^pipx install(\s|$)/, /^apt(-get)? install(\s|$)/,
-  /^npm (ci|install)(\s|$)/, /^pnpm install(\s|$)/, /^yarn install(\s|$)/, /^corepack enable(\s|$)/,
+  /^cargo install(\s|$)/,
+  /^rustup (toolchain install|target add|component add)(\s|$)/,
+  /^(python3? -m )?pip3? install(\s|$)/,
+  /^pipx install(\s|$)/,
+  /^apt(-get)? install(\s|$)/,
+  /^npm (ci|install)(\s|$)/,
+  /^pnpm install(\s|$)/,
+  /^yarn install(\s|$)/,
+  /^corepack enable(\s|$)/,
 ]
 /** True when every command of the step (one per line or `&&` part) only installs or sets up a tool. */
 function isSetup(run: string): boolean {
-  const parts = run.split(/\r?\n|&&/).map((p) => p.trim().replace(/^sudo\s+/, '')).filter(Boolean)
+  const parts = run
+    .split(/\r?\n|&&/)
+    .map((p) => p.trim().replace(/^sudo\s+/, ''))
+    .filter(Boolean)
   return parts.length > 0 && parts.every((p) => SETUP.some((re) => re.test(p)))
 }
 
@@ -53,7 +69,9 @@ export function draftChecks(files: WorkflowFile[]): DraftChecks {
   for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
     const workflow = file.name.replace(/\.ya?ml$/, '')
     let doc: unknown
-    try { doc = parse(file.text) } catch (error) {
+    try {
+      doc = parse(file.text)
+    } catch (error) {
       notTranslated.push(`not translated: ${workflow}: not valid YAML: ${(error as Error).message.split('\n')[0]}`)
       continue
     }
@@ -64,9 +82,17 @@ export function draftChecks(files: WorkflowFile[]): DraftChecks {
         const step = isObj(raw) ? raw : {}
         const label = typeof step.name === 'string' ? step.name : typeof step.uses === 'string' ? step.uses : `step-${index + 1}`
         const reason = why(job, step)
-        if (reason) { notTranslated.push(`not translated: ${workflow}/${jobId}/${label}: ${reason}`); return }
+        if (reason) {
+          notTranslated.push(`not translated: ${workflow}/${jobId}/${label}: ${reason}`)
+          return
+        }
         if (isSetup(step.run as string)) {
-          setup.push(`setup, not a check: ${workflow}/${jobId}/${label}: ${(step.run as string).trim().split(/\s*\r?\n\s*/).join('; ')}`)
+          setup.push(
+            `setup, not a check: ${workflow}/${jobId}/${label}: ${(step.run as string)
+              .trim()
+              .split(/\s*\r?\n\s*/)
+              .join('; ')}`,
+          )
           return
         }
         const base = slug(`${workflow}-${jobId}-${typeof step.name === 'string' ? step.name : `step-${index + 1}`}`).replace(/^[^a-z]+/, '') || 'check'

@@ -20,7 +20,11 @@ const minute = 60_000
 /** The table. The key is the name a package imports through `CLOCKS`. */
 export const CLOCK_TABLE = {
   // Host and its clients
-  callStallMs: { ms: 10 * minute, kind: 'stall', why: 'a call with no answer and no reply to a ping from the Host for this long is given up on; the Host answering pings is never cut' },
+  callStallMs: {
+    ms: 10 * minute,
+    kind: 'stall',
+    why: 'a call with no answer and no reply to a ping from the Host for this long is given up on; the Host answering pings is never cut',
+  },
   pingMaxMs: { ms: 30_000, kind: 'poll', why: 'how often a waiting client pings the Host, at most; shorter when the call stall window is' },
   stopGraceMs: { ms: 2_000, kind: 'backstop', why: 'how long a closing Host lets admitted calls finish before it drops the connections' },
   exitGraceMs: { ms: 10_000, kind: 'backstop', why: 'how long a stopped Host process may keep running before it logs what is open and exits' },
@@ -33,37 +37,77 @@ export const CLOCK_TABLE = {
   workPollMs: { ms: 1_000, kind: 'poll', why: 'how often `work wait` looks at a Work when the Host sends no notification' },
   probeQuietMs: { ms: 3_000, kind: 'stall', why: 'how long a Host probe of `system doctor` hears nothing before it calls the Host busy, not down' },
   // Work Controller and its Accounts
-  attemptQuietReportMs: { ms: 10 * minute, kind: 'stall', why: 'a running attempt that reports nothing for this long is reported stalled by the Host, and still runs (the `stallMinutes` of the work row)' },
-  attemptOutputStallMs: { ms: 60 * minute, kind: 'stall', why: 'an attempt whose output has not grown for this long is stopped and failed; wide, since a model turn can be slow (the `attemptStallMinutes` of the runtime-cli row)' },
+  attemptQuietReportMs: {
+    ms: 10 * minute,
+    kind: 'stall',
+    why: 'a running attempt that reports nothing for this long is reported stalled by the Host, and still runs (the `stallMinutes` of the work row)',
+  },
+  attemptOutputStallMs: {
+    ms: 60 * minute,
+    kind: 'stall',
+    why: 'an attempt whose output has not grown for this long is stopped and failed; wide, since a model turn can be slow (the `attemptStallMinutes` of the runtime-cli row)',
+  },
   cancelPollMs: { ms: 250, kind: 'poll', why: 'how often a running step looks at whether its Work was cancelled' },
   quotaRetryMs: { ms: 5 * minute, kind: 'poll', why: 'how long a step waits for a free Account before it looks again when no reading says when one is free' },
   cpuRetryMs: { ms: 30_000, kind: 'poll', why: 'how long a step held by CPU pressure waits before it looks again' },
   accountLimitMs: { ms: 5 * 3_600_000, kind: 'backstop', why: 'how long an Account that was rate-limited without a reset time is left alone' },
   statusFetchMaxAgeMs: { ms: 3 * minute, kind: 'backstop', why: 'a fetch of the base branch is reused for the Gate this long' },
   // One attempt of an external process
-  drainMs: { ms: 5_000, kind: 'backstop', why: 'after a process exits: how long its output may still be read and its group may still empty before what is left is killed' },
-  attemptGraceMs: { ms: 30_000, kind: 'backstop', why: 'how long a stopped attempt\'s process gets to end before it is killed' },
-  attemptProgressMs: { ms: 500, kind: 'poll', why: 'how often a Worker looks at the attempt\'s output for progress to report' },
+  drainMs: {
+    ms: 5_000,
+    kind: 'backstop',
+    why: 'after a process exits: how long its output may still be read and its group may still empty before what is left is killed',
+  },
+  attemptGraceMs: { ms: 30_000, kind: 'backstop', why: "how long a stopped attempt's process gets to end before it is killed" },
+  attemptProgressMs: { ms: 500, kind: 'poll', why: "how often a Worker looks at the attempt's output for progress to report" },
   versionProbeGraceMs: { ms: 2_000, kind: 'backstop', why: 'the grace of a `--version` probe of a CLI before it is killed' },
-  checkGraceMs: { ms: 5_000, kind: 'backstop', why: 'the grace of a check\'s process after its abort signal, before it is killed' },
+  checkGraceMs: { ms: 5_000, kind: 'backstop', why: "the grace of a check's process after its abort signal, before it is killed" },
   // Quota readers
-  quotaReadIdleMs: { ms: 2 * minute, kind: 'stall', why: 'a quota read that gets no output from its CLI for this long is "quota unknown" (the row\'s `quota.readIdleMs`)' },
+  quotaReadIdleMs: {
+    ms: 2 * minute,
+    kind: 'stall',
+    why: 'a quota read that gets no output from its CLI for this long is "quota unknown" (the row\'s `quota.readIdleMs`)',
+  },
   quotaProbeIdleMs: { ms: 5 * minute, kind: 'stall', why: 'a quota probe is a model turn, so it is given longer than a read to produce output' },
-  quotaKillMs: { ms: 2_000, kind: 'backstop', why: 'the grace of a quota reader\'s CLI before it is killed' },
-  quotaTtlMs: { ms: 10 * minute, kind: 'poll', why: 'how long a quota reading is reused before the CLI is asked again (the row\'s `quota.ttlMs`)' },
-  quotaProbeStaleMs: { ms: 30 * minute, kind: 'poll', why: 'how old a reading from a rate-limit event may be before a probe is made, and the least time between probes' },
+  quotaKillMs: { ms: 2_000, kind: 'backstop', why: "the grace of a quota reader's CLI before it is killed" },
+  quotaTtlMs: { ms: 10 * minute, kind: 'poll', why: "how long a quota reading is reused before the CLI is asked again (the row's `quota.ttlMs`)" },
+  quotaProbeStaleMs: {
+    ms: 30 * minute,
+    kind: 'poll',
+    why: 'how old a reading from a rate-limit event may be before a probe is made, and the least time between probes',
+  },
   displayStartMs: { ms: 60_000, kind: 'backstop', why: 'how long Xvfb may take to own its display number; the wait ends at once when it exits' },
   displayGraceMs: { ms: 10_000, kind: 'backstop', why: 'how long a display program may take to leave after SIGTERM before it is killed' },
   // Schedule
-  scheduleHostWaitMs: { ms: 5 * minute, kind: 'backstop', why: 'how long a Scheduled pass waits for the Host to answer before it reports it down (it waits on while the Host is upgrading)' },
+  scheduleHostWaitMs: {
+    ms: 5 * minute,
+    kind: 'backstop',
+    why: 'how long a Scheduled pass waits for the Host to answer before it reports it down (it waits on while the Host is upgrading)',
+  },
   scheduleHostWaitIntervalMs: { ms: 10_000, kind: 'poll', why: 'how often a Scheduled pass looks again while it waits for the Host' },
-  notifyBackstopMs: { ms: 15_000, kind: 'backstop', why: 'how long a notifier (URL or command) may take before the pass stops waiting for it; a pass never fails on its notifier' },
-  githubApiBackstopMs: { ms: 5 * minute, kind: 'backstop', why: 'how long one GitHub API call of the publisher may take before it is ended (the effects row\'s `apiBackstopMs`)' },
+  notifyBackstopMs: {
+    ms: 15_000,
+    kind: 'backstop',
+    why: 'how long a notifier (URL or command) may take before the pass stops waiting for it; a pass never fails on its notifier',
+  },
+  githubApiBackstopMs: {
+    ms: 5 * minute,
+    kind: 'backstop',
+    why: "how long one GitHub API call of the publisher may take before it is ended (the effects row's `apiBackstopMs`)",
+  },
   // Bootstrap and the verifiers
-  docsCheckBackstopMs: { ms: 30 * minute, kind: 'backstop', why: 'how long `docs.py check` may run in the bootstrap check before it is killed (a hang is caught by this alone)' },
-  namedTestBackstopMs: { ms: 30 * minute, kind: 'backstop', why: 'how long one named test of `satisfied-tests-v1` may run (the verifiers row\'s `namedTestTimeoutSeconds`)' },
-  toolProbeBackstopMs: { ms: 30_000, kind: 'backstop', why: 'how long a `<tool> --version` probe (a check\'s pnpm, the browser) may take before it is killed' },
-  checkBackstopMs: { ms: 20_000, kind: 'backstop', why: 'time past a check\'s `timeoutSeconds` before the abort signal ends a `timeout` that itself hangs' },
+  docsCheckBackstopMs: {
+    ms: 30 * minute,
+    kind: 'backstop',
+    why: 'how long `docs.py check` may run in the bootstrap check before it is killed (a hang is caught by this alone)',
+  },
+  namedTestBackstopMs: {
+    ms: 30 * minute,
+    kind: 'backstop',
+    why: "how long one named test of `satisfied-tests-v1` may run (the verifiers row's `namedTestTimeoutSeconds`)",
+  },
+  toolProbeBackstopMs: { ms: 30_000, kind: 'backstop', why: "how long a `<tool> --version` probe (a check's pnpm, the browser) may take before it is killed" },
+  checkBackstopMs: { ms: 20_000, kind: 'backstop', why: "time past a check's `timeoutSeconds` before the abort signal ends a `timeout` that itself hangs" },
   checkKillAfterMs: { ms: 10_000, kind: 'backstop', why: '`timeout -k`: time after the interrupt before a check still running is killed' },
 } as const satisfies Record<string, Clock>
 

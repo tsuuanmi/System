@@ -24,32 +24,45 @@ const shell = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.rep
 
 export async function bootstrapPlan(path: string): Promise<BootstrapPlan> {
   const top = await toplevel(path)
-  const files = await promisify(execFile)('python3', [join(ROOT, 'scripts', 'bootstrap_docs.py'), '--out', top, '--name', basename(top), '--plan'], { maxBuffer: 1 << 20 })
-    .then((r) => r.stdout, (e: Error) => `could not run bootstrap_docs.py --plan: ${e.message}\n`)
+  const files = await promisify(execFile)('python3', [join(ROOT, 'scripts', 'bootstrap_docs.py'), '--out', top, '--name', basename(top), '--plan'], {
+    maxBuffer: 1 << 20,
+  }).then(
+    (r) => r.stdout,
+    (e: Error) => `could not run bootstrap_docs.py --plan: ${e.message}\n`,
+  )
   const results = formatBootstrap(await bootstrapCheck(top))
 
   const dir = join(top, '.github', 'workflows')
-  const workflows = (() => { try { return readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') })) } catch { return [] } })()
+  const workflows = (() => {
+    try {
+      return readdirSync(dir)
+        .filter((f) => /\.ya?ml$/.test(f))
+        .map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }))
+    } catch {
+      return []
+    }
+  })()
   const draft = draftChecks(workflows)
 
   const repo = shell(top)
   const draftText = draft.draft ?? `(no draft: ${draft.note ?? 'nothing to translate'})\n`
   const skipped = [...draft.setup, ...draft.notTranslated].map((l) => l + '\n').join('')
-  const commands = [
-    '# 1. Create dev from main (ask the owner first; skip if dev already exists):',
-    `git -C ${repo} branch dev main`,
-    `git -C ${repo} switch dev`,
-    `# 2. Review the draft above, save it as ${CHECKS_FILE}, and commit it directly on dev:`,
-    `git -C ${repo} add ${CHECKS_FILE}`,
-    `git -C ${repo} commit -m ${shell('Add System checks')}`,
-    '# 3. Write STATUS.md (an `Aim:` line, then Items as `- [ ] <id> <title>`) and commit it on dev:',
-    `git -C ${repo} add STATUS.md`,
-    `git -C ${repo} commit -m ${shell('Add STATUS.md')}`,
-    '# 4. Push:',
-    `git -C ${repo} push -u origin dev`,
-    '# 5. Check the result:',
-    `system bootstrap check --repo ${repo}`,
-  ].join('\n') + '\n'
+  const commands =
+    [
+      '# 1. Create dev from main (ask the owner first; skip if dev already exists):',
+      `git -C ${repo} branch dev main`,
+      `git -C ${repo} switch dev`,
+      `# 2. Review the draft above, save it as ${CHECKS_FILE}, and commit it directly on dev:`,
+      `git -C ${repo} add ${CHECKS_FILE}`,
+      `git -C ${repo} commit -m ${shell('Add System checks')}`,
+      '# 3. Write STATUS.md (an `Aim:` line, then Items as `- [ ] <id> <title>`) and commit it on dev:',
+      `git -C ${repo} add STATUS.md`,
+      `git -C ${repo} commit -m ${shell('Add STATUS.md')}`,
+      '# 4. Push:',
+      `git -C ${repo} push -u origin dev`,
+      '# 5. Check the result:',
+      `system bootstrap check --repo ${repo}`,
+    ].join('\n') + '\n'
   const text = `== files ==\n${files}\n== checks ==\n${results}\n== draft ${CHECKS_FILE} ==\n${draftText}${skipped}\n== commands ==\n${commands}`
   return { ...draft, text }
 }

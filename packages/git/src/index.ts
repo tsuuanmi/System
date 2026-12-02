@@ -15,8 +15,10 @@ const run = promisify(execFile)
 const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false']
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 const IDENTITY = {
-  GIT_AUTHOR_NAME: 'System', GIT_AUTHOR_EMAIL: 'system@localhost',
-  GIT_COMMITTER_NAME: 'System', GIT_COMMITTER_EMAIL: 'system@localhost',
+  GIT_AUTHOR_NAME: 'System',
+  GIT_AUTHOR_EMAIL: 'system@localhost',
+  GIT_COMMITTER_NAME: 'System',
+  GIT_COMMITTER_EMAIL: 'system@localhost',
   GIT_TERMINAL_PROMPT: '0',
 }
 /**
@@ -34,7 +36,12 @@ const STALL_ENV = { GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: '
 const STALL_SSH = 'ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4'
 
 /** What a capture returns; `@system/work`'s `GitTreeContent` has this shape. */
-interface CapturedTree { repository: string; commit: string; tree: string; parent?: string }
+interface CapturedTree {
+  repository: string
+  commit: string
+  tree: string
+  parent?: string
+}
 
 /** What a call may ask beyond its arguments. */
 export interface GitOptions {
@@ -67,16 +74,39 @@ export class GitError extends Error {
  */
 function environment(env: Record<string, string>): Record<string, string> {
   return {
-    PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/',
-    ...STALL_ENV, ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
-    ...HARDEN, ...IDENTITY, ...env,
+    PATH: process.env.PATH ?? '/usr/bin:/bin',
+    HOME: process.env.HOME ?? '/',
+    ...STALL_ENV,
+    ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
+    ...HARDEN,
+    ...IDENTITY,
+    ...env,
   }
 }
 
-function failure({ error, args, dir, timeoutMs, exitCode, killed }: { error: unknown; args: string[]; dir: string; timeoutMs: number | undefined; exitCode: number | string | undefined; killed: boolean | undefined }): GitError {
+function failure({
+  error,
+  args,
+  dir,
+  timeoutMs,
+  exitCode,
+  killed,
+}: {
+  error: unknown
+  args: string[]
+  dir: string
+  timeoutMs: number | undefined
+  exitCode: number | string | undefined
+  killed: boolean | undefined
+}): GitError {
   const e = error as Error & { code?: string; stdout?: string | Buffer; stderr?: string | Buffer }
   const stderr = (e.stderr ?? '').toString()
-  const said = e.code === 'ENOENT' ? 'git is not installed' : killed && timeoutMs !== undefined ? `it took longer than ${timeoutMs / 1000} s` : (stderr || e.message).trim()
+  const said =
+    e.code === 'ENOENT'
+      ? 'git is not installed'
+      : killed && timeoutMs !== undefined
+        ? `it took longer than ${timeoutMs / 1000} s`
+        : (stderr || e.message).trim()
   return new GitError(`git ${args[0]} in ${dir} failed: ${said}`, exitCode, (e.stdout ?? '').toString(), stderr)
 }
 
@@ -84,7 +114,9 @@ export async function git(dir: string, args: string[], env: Record<string, strin
   const { timeoutMs, maxBuffer = 16 * 1024 * 1024, input } = options
   try {
     const call = run('git', ['-C', dir, ...SAFE, ...args], {
-      env: environment(env), maxBuffer, ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
+      env: environment(env),
+      maxBuffer,
+      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
     })
     if (input !== undefined) call.child.stdin?.end(input)
     return (await call).stdout
@@ -99,7 +131,10 @@ export function gitSync(dir: string, args: string[], env: Record<string, string>
   const { timeoutMs, maxBuffer = 16 * 1024 * 1024 } = options
   try {
     return execFileSync('git', ['-C', dir, ...SAFE, ...args], {
-      env: environment(env), maxBuffer, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      env: environment(env),
+      maxBuffer,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
       ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
     })
   } catch (error) {
@@ -127,7 +162,10 @@ export async function captureTree(repository: string, worktree: string, base: st
     const tree = (await inside(['write-tree'])).trim()
     const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
     // rel-4: the `Docs-Unchanged:` trailers of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
-    const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)']).catch(() => '')).split('\n').map((l) => l.trim()).filter(Boolean)
+    const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)']).catch(() => ''))
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
     // sysfix-1: a waiver alone (same tree) is still a change, so it is recorded rather than lost as "no change".
     if (tree === baseTree && !waivers.length) return { repository, commit: base, tree, parent: base }
     const full = waivers.length ? `${message}\n${[...new Set(waivers)].map((w) => `Docs-Unchanged: ${w}`).join('\n')}` : message
@@ -160,11 +198,14 @@ export function readAtSync(repo: string, rev: string, path: string): string | un
 /** Every file of the tree at `rev` (`ls-tree -r -z --full-tree`, a format git specifies): mode, type (`blob`, or `commit` for a submodule), object id and path. */
 export async function listTree(repo: string, rev: string): Promise<{ path: string; mode: string; type: string; oid: string }[]> {
   const out = await git(repo, ['ls-tree', '-r', '-z', '--full-tree', rev, '--'], {}, { maxBuffer: 256 * 1024 * 1024 })
-  return out.split('\0').filter(Boolean).map((entry) => {
-    const tab = entry.indexOf('\t')
-    const [mode, type, oid] = entry.slice(0, tab).split(' ')
-    return { path: entry.slice(tab + 1), mode: mode!, type: type!, oid: oid! }
-  })
+  return out
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf('\t')
+      const [mode, type, oid] = entry.slice(0, tab).split(' ')
+      return { path: entry.slice(tab + 1), mode: mode!, type: type!, oid: oid! }
+    })
 }
 
 /** The full object id `rev` names as a commit (or `tree`), or undefined when it names none: `rev-parse --verify --quiet` exits 1 for that, and any other failure is a GitError. */

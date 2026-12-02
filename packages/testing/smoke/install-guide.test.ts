@@ -29,7 +29,11 @@ function runPage(edit: (page: string) => string = (page) => page) {
   spawnSync('mkdir', ['-p', home])
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim()
   // A clone of the commit under check; the working tree on top of it, so an uncommitted page or script is checked too (the release itself is built from the commit).
-  for (const args of [['clone', '-q', '--no-checkout', repo, clone], ['-C', clone, 'checkout', '-q', '--detach', head]]) assert.equal(spawnSync('git', args, { encoding: 'utf8' }).status, 0)
+  for (const args of [
+    ['clone', '-q', '--no-checkout', repo, clone],
+    ['-C', clone, 'checkout', '-q', '--detach', head],
+  ])
+    assert.equal(spawnSync('git', args, { encoding: 'utf8' }).status, 0)
   spawnSync('rsync', ['-a', '--exclude=.git', '--exclude=node_modules', '--exclude=dist', '--exclude=.build*', `${repo}/`, `${clone}/`])
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, SYSTEM_INSTALL: join(home, '.system'), DSH_HOME: join(home, '.dsh'), SYSTEM_NO_SERVICE: '1' }
   delete env.SYSTEM_CODE
@@ -41,7 +45,12 @@ test('the runbook page installs System on an empty HOME and runs one Work to suc
   const { scratch, home, env, ran } = runPage()
   try {
     assert.equal(ran.status, 0, `${ran.stdout}\n${ran.stderr}`)
-    const cli = systemCli('system-install', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home }, env.DSH_HOME!, entryOf(join(env.SYSTEM_INSTALL!, 'current')))
+    const cli = systemCli(
+      'system-install',
+      { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_INSTALL: env.SYSTEM_INSTALL!, HOME: home },
+      env.DSH_HOME!,
+      entryOf(join(env.SYSTEM_INSTALL!, 'current')),
+    )
     try {
       writeFileSync(join(env.DSH_HOME!, 'profiles', 'system', 'cordis.patch.yml'), FAKES_ON)
       await cli.start()

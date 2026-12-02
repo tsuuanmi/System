@@ -17,8 +17,13 @@ const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true })
   writeFileSync(join(dir, path), text)
 }
-const pkg = (name: string, deps: string[]) => write(`packages/${name}/package.json`, JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }))
-const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, SYSTEM_CHECK_BASE: '', ...env } })
+const pkg = (name: string, deps: string[]) =>
+  write(
+    `packages/${name}/package.json`,
+    JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }),
+  )
+const run = (args: string[], env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, SYSTEM_CHECK_BASE: '', ...env } })
 /** The paths the tool lints for a base: b depends on a, c on nothing; b's tests import testing/support/helper.ts; scripts/x.test.ts imports scripts/x.ts. */
 const listed = (env: Record<string, string> = {}) => {
   const r = run(['--list'], env)

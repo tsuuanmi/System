@@ -35,7 +35,9 @@ before(async () => {
   const signedIn = await site({ answer })
   const signedOut = await site({ answer, signedIn: false })
   assert.equal(system(['init']).status, 0)
-  writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-web
+  writeFileSync(
+    join(home, 'profiles', 'system', 'cordis.patch.yml'),
+    `- id: runtime-web
   disabled: false
   config:
     accounts:
@@ -51,7 +53,8 @@ before(async () => {
         url: ${signedOut}/
         executablePath: ${CHROME}
         timeouts: {load: 5, answer: 5, stable: 0.5}
-`)
+`,
+  )
   await cli.start()
 })
 
@@ -74,7 +77,7 @@ test('login imports a cookie file, reports the signed-in state and prints no coo
   assert.match(ran.stdout, /imported 1 cookie\(s\)/)
   assert.match(ran.stdout, /web\/chatgpt\/default: signed in/)
   assert.doesNotMatch(ran.stdout + ran.stderr, /SECRET-COOKIE-VALUE/)
-  assert.ok(existsSync(join(dir, 'cookies.json')), 'the operator\'s file is left alone')
+  assert.ok(existsSync(join(dir, 'cookies.json')), "the operator's file is left alone")
 })
 
 test('login says so when the page still shows a sign-in wall, and refuses a manual sign-in without a display', { skip, timeout: 120_000 }, () => {
@@ -91,7 +94,10 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   const task = system(['task', 'new', '--text', 'Say something about the fake topic.']).stdout.trim().split('\n').at(-1)!
   const ran = system(['work', 'submit', '--capability', 'research', '--input', task])
   assert.equal(ran.status, 0, ran.stderr + ran.stdout)
-  const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as { state: { status: string; steps: { task: { outputs: { result: string } } } }; events: { type: string; worker?: { ref: string } }[] }
+  const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as {
+    state: { status: string; steps: { task: { outputs: { result: string } } } }
+    events: { type: string; worker?: { ref: string } }[]
+  }
   assert.equal(record.state.status, 'succeeded')
   assert.equal(record.events.find((e) => e.type === 'observed')?.worker?.ref, 'web/chatgpt/default')
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
@@ -99,24 +105,33 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   assert.match(workers.stdout, /web\/chatgpt\/default\s+available/)
 })
 
-test('recheck passes on the signed-in account; on the walled one it fails and `system workers` shows the quarantine and what to do', { skip, timeout: 120_000 }, () => {
+test('recheck passes on the signed-in account; on the walled one it fails and `system workers` shows the quarantine and what to do', {
+  skip,
+  timeout: 120_000,
+}, () => {
   const passed = human(['workers', 'recheck', 'web/chatgpt/default'])
   assert.equal(passed.status, 0, passed.stderr + passed.stdout)
   assert.match(passed.stdout, /web\/chatgpt\/default: ready: .*nothing was sent/)
   const failed = human(['workers', 'recheck', 'web/chatgpt/anon'])
   assert.equal(failed.status, 1)
   assert.match(failed.stdout, /web\/chatgpt\/anon: not ready \(needs-sign-in\)/)
-  assert.match(system(['workers']).stdout, /web\/chatgpt\/anon\s+unavailable .*- needs sign-in since \d\d:\d\d: run `system workers login web\/chatgpt\/anon --remote`, then `system workers recheck web\/chatgpt\/anon`/)
+  assert.match(
+    system(['workers']).stdout,
+    /web\/chatgpt\/anon\s+unavailable .*- needs sign-in since \d\d:\d\d: run `system workers login web\/chatgpt\/anon --remote`, then `system workers recheck web\/chatgpt\/anon`/,
+  )
   assert.match(system(['workers']).stdout, /web\/chatgpt\/default\s+available/)
 })
 
 // The remote login needs a VNC server (x11vnc or x0vncserver) as well.
 const skipRemote = skip || (findVnc() ? false : 'neither x11vnc nor x0vncserver is on PATH (docs/operations/accounts-and-workers.md, "The web account")')
-test('login --remote prints the tunnel and the address, serves noVNC behind the token, and Save reports the state', { skip: skipRemote, timeout: 120_000 }, async () => {
+test('login --remote prints the tunnel and the address, serves noVNC behind the token, and Save reports the state', {
+  skip: skipRemote,
+  timeout: 120_000,
+}, async () => {
   const running = cli.runAsync(['workers', 'login', 'web/chatgpt/default', '--remote'], { terminal: true })
   try {
     let url: string | undefined
-    for (const end = Date.now() + 60_000; !url && Date.now() < end;) {
+    for (const end = Date.now() + 60_000; !url && Date.now() < end; ) {
       url = /(http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{43}\/)/.exec(running.stdout())?.[1]
       if (!url) await new Promise((r) => setTimeout(r, 100))
     }

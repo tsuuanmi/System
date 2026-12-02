@@ -28,7 +28,15 @@ const services = {
   capabilities: undefined as unknown as Services['capabilities'],
   artifact: (id: string) => artifacts.get(id),
   readBytes: (id: string) => artifacts.readBytes(id),
-  putFile: (data: Uint8Array, mediaType: string, classification: string, who: { operatorId: string }) => artifacts.putBytes({ kind: 'file', schemaVersion: 1, data, mediaType, classification: classification as 'local-private', producer: { type: 'operator', ref: who.operatorId } }),
+  putFile: (data: Uint8Array, mediaType: string, classification: string, who: { operatorId: string }) =>
+    artifacts.putBytes({
+      kind: 'file',
+      schemaVersion: 1,
+      data,
+      mediaType,
+      classification: classification as 'local-private',
+      producer: { type: 'operator', ref: who.operatorId },
+    }),
 } as unknown as Services
 const table = tableOf(operations(services))
 let stop: () => Promise<void>
@@ -43,7 +51,10 @@ before(async () => {
   mkdirSync(join(home, 'system'))
   const listen = () => serve(host, { path: join(home, 'system', 'host.sock'), methods: operations(services) })
   const server = await listen()
-  stop = async () => { await server.close(); await host.close() }
+  stop = async () => {
+    await server.close()
+    await host.close()
+  }
   human1 = await connect(join(home, 'system', 'host.sock'))
   await human1.call('host.hello', { version: VERSION, caller: human })
 })
@@ -57,7 +68,11 @@ after(async () => {
 
 /** An MCP client on a `system mcp` child of this Host. */
 async function mcp(env: Record<string, string> = {}): Promise<Client> {
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1', ...env } as Record<string, string> })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry, 'mcp'],
+    env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1', ...env } as Record<string, string>,
+  })
   const client = new Client({ name: 'test', version: '0' })
   clients.push(client)
   await client.connect(transport)
@@ -66,7 +81,7 @@ async function mcp(env: Record<string, string> = {}): Promise<Client> {
 
 /** The text of a tool result, parsed; `error` when the tool reported one. */
 async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<{ error?: string; value?: any }> {
-  const result = await client.callTool({ name, arguments: args }) as { isError?: boolean; content: { type: string; text: string }[] }
+  const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { type: string; text: string }[] }
   const text = result.content[0]!.text
   return result.isError ? { error: text } : { value: JSON.parse(text) }
 }
@@ -176,7 +191,16 @@ test('the tools are exactly the rows with authority: caller; every operator oper
     assert.equal(tool.inputSchema.type, 'object')
   }
   const submit = tools.find((t) => t.name === 'work.submit')!
-  assert.deepEqual(Object.keys(submit.inputSchema.properties ?? {}).sort(), ['capabilities', 'commandId', 'force', 'input', 'run', 'uses', 'worker', 'workflow'])
+  assert.deepEqual(Object.keys(submit.inputSchema.properties ?? {}).sort(), [
+    'capabilities',
+    'commandId',
+    'force',
+    'input',
+    'run',
+    'uses',
+    'worker',
+    'workflow',
+  ])
   const claim = tools.find((t) => t.name === 'item.claim')!
   assert.ok(Object.hasOwn(claim.inputSchema.properties ?? {}, 'commandId'))
   for (const [closed] of operators) {
@@ -243,7 +267,11 @@ test('a tool call goes to the Host: submit a direct Task, run it and follow it w
 })
 
 test('--goal is no longer an option: the adapter refuses it and starts nothing', () => {
-  const run = spawnSync(process.execPath, [entry, 'mcp', '--goal', `sha256:${'a'.repeat(64)}`], { env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1' }, encoding: 'utf8', timeout: 30_000 })
+  const run = spawnSync(process.execPath, [entry, 'mcp', '--goal', `sha256:${'a'.repeat(64)}`], {
+    env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1' },
+    encoding: 'utf8',
+    timeout: 30_000,
+  })
   assert.equal(run.status, 2)
   assert.match(run.stderr, /usage: system mcp\n/)
 })
@@ -253,7 +281,9 @@ const textOf = (read: { contents: object[] }) => JSON.parse((read.contents[0] as
 test('a subscribed resource is updated when its Work ends; reading it gives work.show', { timeout: 120_000 }, async () => {
   const client = await mcp()
   const updated: string[] = []
-  client.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => { updated.push(n.params.uri) })
+  client.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => {
+    updated.push(n.params.uri)
+  })
   const id = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
   const uri = `system://work/${id}`
   assert.ok((await client.listResources()).resources.some((r) => r.uri === uri))
@@ -295,13 +325,25 @@ test('a notice only wakes the client: one that was away reads work.events from i
 
 test('the initialize result carries instructions: the steps, the checks file and the human-only commands', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
-  for (const word of ['status', 'item_claim', 'task_new', 'intent_new', 'work_submit', '.system/checks.yaml', 'system approve', 'system deny', 'system work retry']) assert.ok(text.includes(word), `instructions lack ${word}`)
+  for (const word of [
+    'status',
+    'item_claim',
+    'task_new',
+    'intent_new',
+    'work_submit',
+    '.system/checks.yaml',
+    'system approve',
+    'system deny',
+    'system work retry',
+  ])
+    assert.ok(text.includes(word), `instructions lack ${word}`)
 })
 
 test('the instructions name develop.yaml as the Workflow for any change and only the canonical others', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   assert.ok(text.includes('Workflow name `develop`'))
-  for (const name of ['maintain', 'research', 'research-source', 'plan', 'brainstorm', 'checks']) assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
+  for (const name of ['maintain', 'research', 'research-source', 'plan', 'brainstorm', 'checks'])
+    assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
   assert.ok(!text.includes('develop.yaml'), 'names, not files')
   assert.ok(!text.includes('current/workflows'))
   for (const gone of ['feature', 'software-engineering', 'debate', 'second-opinion', 'research-fanout', 'red:']) assert.ok(!text.includes(gone), gone)
@@ -320,7 +362,7 @@ test('the instructions tell the caller to write the Task under the six context-p
   assert.match(text, /workflows\/README\.md/)
 })
 
-test('the instructions say the Task of an Item is the Item\'s line, the pack is for a Task with no Item, and what (workflow: <name>) does (sch-7)', async () => {
+test("the instructions say the Task of an Item is the Item's line, the pack is for a Task with no Item, and what (workflow: <name>) does (sch-7)", async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   assert.match(text, /Task of an Item is the Item's line/)
@@ -341,12 +383,21 @@ test('an MCP server of older code than the Host recovers on the code under SYSTE
   const f = fixture()
   mkdirSync(join(dir, 'data'))
   const host = await f.startHost(join(dir, 'data'))
-  const server = await serve(host, { path: join(dir, 'system', 'host.sock'), methods: operations({ capabilities: f.capabilities, artifact: (id: string) => artifacts.get(id) } as Services), version: 'newer-code', onDisk: () => 'newer-code' })
+  const server = await serve(host, {
+    path: join(dir, 'system', 'host.sock'),
+    methods: operations({ capabilities: f.capabilities, artifact: (id: string) => artifacts.get(id) } as Services),
+    version: 'newer-code',
+    onDisk: () => 'newer-code',
+  })
   // The client's own refusal names the client, not the Host.
   const old = await connect(join(dir, 'system', 'host.sock'))
   await assert.rejects(old.call('host.hello', { version: VERSION, caller: human }), /the client is older: restart the client/)
   old.close()
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string> })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry, 'mcp'],
+    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
+  })
   const client = new Client({ name: 'test', version: '0' })
   clients.push(client)
   await client.connect(transport)
@@ -382,7 +433,11 @@ test("an MCP server recovers on every update: the install's current link moves t
   const listen = (n: number) => serve(host, { path: join(dir, 'system', 'host.sock'), methods, version: `code-${n}`, onDisk: () => `code-${n}` })
   let server = await listen(1)
   const client = new Client({ name: 'test', version: '0' })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: join(dir, 'current'), SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string> })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry, 'mcp'],
+    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: join(dir, 'current'), SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
+  })
   try {
     await client.connect(transport)
     for (const n of [1, 2, 3]) {
@@ -412,7 +467,10 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
   const realOperations = new URL('../../host/lib/operations.js', import.meta.url).href
   const extra = "'test.ping': { authority: 'caller', summary: 'ping', params: undefined, handler: () => 'pong' }"
   writeFileSync(join(lib, 'index.js'), `export * from '${realIndex}'\nexport const VERSION = 'newer-code'\n`)
-  writeFileSync(join(lib, 'operations.js'), `import { operations as real } from '${realOperations}'\nexport const operations = (s) => ({ ...real(s), ${extra} })\n`)
+  writeFileSync(
+    join(lib, 'operations.js'),
+    `import { operations as real } from '${realOperations}'\nexport const operations = (s) => ({ ...real(s), ${extra} })\n`,
+  )
   mkdirSync(join(dir, 'system'))
   const f = fixture()
   mkdirSync(join(dir, 'data'))
@@ -424,11 +482,17 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
     version: 'newer-code',
     onDisk: () => 'newer-code',
   })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string> })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry, 'mcp'],
+    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
+  })
   const client = new Client({ name: 'test', version: '0' })
   clients.push(client)
   const changed: unknown[] = []
-  client.setNotificationHandler(ToolListChangedNotificationSchema, (notice) => { changed.push(notice) })
+  client.setNotificationHandler(ToolListChangedNotificationSchema, (notice) => {
+    changed.push(notice)
+  })
   try {
     await client.connect(transport)
     assert.equal(client.getServerCapabilities()?.tools?.listChanged, true)
@@ -449,7 +513,9 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
   }
 })
 
-test('fl-7: the first call after the Host restarts reconnects and is sent again (a read, or a write with a commandId the MCP makes when the caller gave none)', { timeout: 120_000 }, async () => {
+test('fl-7: the first call after the Host restarts reconnects and is sent again (a read, or a write with a commandId the MCP makes when the caller gave none)', {
+  timeout: 120_000,
+}, async () => {
   const dir = mkdtempSync('/tmp/sm-rs-')
   mkdirSync(join(dir, 'system'))
   mkdirSync(join(dir, 'data'))
@@ -465,7 +531,13 @@ test('fl-7: the first call after the Host restarts reconnects and is sent again 
   }
   const client = new Client({ name: 'test', version: '0' })
   clients.push(client)
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string> }))
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [entry, 'mcp'],
+      env: { ...process.env, DSH_HOME: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
+    }),
+  )
   const submit = { capabilities: ['repo.write'], run: false, commandId: 'c-restart' }
   const first = await call(client, 'work.submit', submit)
   assert.equal(first.error, undefined, first.error)
@@ -473,7 +545,10 @@ test('fl-7: the first call after the Host restarts reconnects and is sent again 
   await restart()
   const listed = await call(client, 'work.list')
   assert.equal(listed.error, undefined, listed.error)
-  assert.deepEqual((listed.value as { id: string }[]).map((w) => w.id), [first.value.id])
+  assert.deepEqual(
+    (listed.value as { id: string }[]).map((w) => w.id),
+    [first.value.id],
+  )
   // A write with commandId after a restart succeeds on the first call and is the same Work, once.
   await restart()
   const again = await call(client, 'work.submit', submit)
@@ -522,7 +597,9 @@ test('work.watch (MCP work_watch) names the same outcome as system work wait', {
 
 const BOUND = 32 * 1024
 
-test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat reads an Artifact in parts; work.show drops the oldest events', { timeout: 120_000 }, async () => {
+test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat reads an Artifact in parts; work.show drops the oldest events', {
+  timeout: 120_000,
+}, async () => {
   const client = await mcp()
   // An Artifact over the bound (its bytes are 100 KB of text lines).
   const bytes = Buffer.from(Array.from({ length: 5000 }, (_, i) => `line ${String(i).padStart(5, '0')} of an attempt log\n`).join(''))
@@ -550,7 +627,7 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   assert.deepEqual(Buffer.from((await call(client, 'artifact.cat', { id, offset: bytes.length - 5 })).value.data, 'base64'), bytes.subarray(bytes.length - 5))
 
   // A result over the bound that is not cut by its own tool is cut by the MCP server, with a marker line.
-  const raw = await client.callTool({ name: 'artifact.cat', arguments: { id, maxBytes: 60_000 } }) as { isError?: boolean; content: { text: string }[] }
+  const raw = (await client.callTool({ name: 'artifact.cat', arguments: { id, maxBytes: 60_000 } })) as { isError?: boolean; content: { text: string }[] }
   const text = raw.content[0]!.text
   assert.ok(Buffer.byteLength(text) < BOUND + 512, `${Buffer.byteLength(text)} bytes`)
   const marker = text.split('\n').at(-1)!
@@ -565,7 +642,10 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   const workId = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
   const reason = 'r'.repeat(20_000)
   // The cancel and the retry each record their reason as an event, and the retried Work runs to its end.
-  const ok = async (name: string, args: Record<string, unknown>) => { const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] }; assert.notEqual(r.isError, true, r.content[0]!.text.slice(0, 300)) }
+  const ok = async (name: string, args: Record<string, unknown>) => {
+    const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] }
+    assert.notEqual(r.isError, true, r.content[0]!.text.slice(0, 300))
+  }
   await ok('work.cancel', { workId, reason })
   await ok('work.retry', { workId, step: 'task', reason })
   await until('the retried Work to end', async () => (await (human1.call('work.events', { workId }) as Promise<any>)).status === 'succeeded')
@@ -577,7 +657,10 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   assert.ok(JSON.stringify(shown.value).length <= BOUND)
   assert.ok(shown.value.omittedEvents > 0)
   assert.equal(shown.value.events.length + shown.value.omittedEvents, all.length)
-  assert.deepEqual(shown.value.events.map((e: { seq: number }) => e.seq), all.slice(all.length - shown.value.events.length).map((e) => e.seq))
+  assert.deepEqual(
+    shown.value.events.map((e: { seq: number }) => e.seq),
+    all.slice(all.length - shown.value.events.length).map((e) => e.seq),
+  )
   assert.match(shown.value.omittedNote, /work\.events/)
   // The CLI path keeps every event.
   assert.equal(full.events.length, all.length)
@@ -585,7 +668,7 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   // work.trace is a caller operation, bounded at 32 KiB through MCP just like other tool results.
   const fullTrace = await (human1.call('work.trace', { workId }) as Promise<any>)
   assert.ok(JSON.stringify(fullTrace).length > BOUND, 'the fixture trace is over the bound')
-  const rawTrace = await client.callTool({ name: 'work.trace', arguments: { workId } }) as { isError?: boolean; content: { text: string }[] }
+  const rawTrace = (await client.callTool({ name: 'work.trace', arguments: { workId } })) as { isError?: boolean; content: { text: string }[] }
   assert.notEqual(rawTrace.isError, true)
   const traceText = rawTrace.content[0]!.text
   assert.ok(Buffer.byteLength(traceText) < BOUND + 512, `${Buffer.byteLength(traceText)} bytes`)

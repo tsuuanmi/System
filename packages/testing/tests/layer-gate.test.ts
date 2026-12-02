@@ -22,7 +22,10 @@ test('with the variable and a bwrap that cannot start the decision is fail, with
   const env = { SYSTEM_REQUIRE_SANDBOX: '1' }
   assert.deepEqual(layerDecision(broken, reason, env), { decision: 'fail', reason })
   assert.deepEqual(layerDecision(undefined, reason, env), { decision: 'fail', reason })
-  assert.throws(() => layerSkip(broken, reason, env), (e: Error) => e.message.includes(reason))
+  assert.throws(
+    () => layerSkip(broken, reason, env),
+    (e: Error) => e.message.includes(reason),
+  )
 })
 
 test('without the variable the decision is skip with the reason', () => {

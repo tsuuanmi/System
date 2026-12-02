@@ -58,14 +58,20 @@ test('sch-1: system items carry carries a Ready Item through a real Host and ski
   assert.equal(record.outcome, 'succeeded')
   assert.equal(record.account, 'fake-worker')
   assert.equal(carried.status, 1, 'exits 0 only when merged or held')
-  assert.deepEqual(calls().map((l) => l.split(' ')[1]), ['implement'])
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['implement'],
+  )
 })
 
 test('sch-2: system items carry --repo <path> without an Item ID runs a pass over two Ready Items through a real Host', () => {
   const passRepo = mkdtempSync(join(home, 'pass-repo-'))
   const git = (...args: string[]) => gitIn(passRepo, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(passRepo, 'STATUS.md'), '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready\n- [ ] p-2 Second ready\n- [ ] p-3 Blocked (after: p-1)\n')
+  writeFileSync(
+    join(passRepo, 'STATUS.md'),
+    '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready\n- [ ] p-2 Second ready\n- [ ] p-3 Blocked (after: p-1)\n',
+  )
   mkdirSync(join(passRepo, 'workflows'), { recursive: true })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
@@ -78,7 +84,10 @@ test('sch-2: system items carry --repo <path> without an Item ID runs a pass ove
   assert.equal(cat.status, 0, cat.stderr)
   assert.match(cat.stdout, /\| p-1 \|.*\| succeeded \| fake-worker \|/)
   assert.match(cat.stdout, /\| p-2 \|.*\| succeeded \| fake-worker \|/)
-  assert.deepEqual(calls().map((l) => l.split(' ')[1]), ['implement', 'implement'])
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['implement', 'implement'],
+  )
 })
 
 test('sch-5: system items carry --schedule <file> --check starts nothing and names a repository whose status cannot be read', () => {
@@ -96,14 +105,18 @@ test('pass-1: bad `at` in Schedule and a Host that never answers each notify a l
   const received: string[] = []
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = []
-    req.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+    req.on('data', (chunk: Buffer) => {
+      chunks.push(chunk)
+    })
     req.on('end', () => {
       received.push(Buffer.concat(chunks).toString('utf8'))
       res.writeHead(200, { 'content-type': 'text/plain' })
       res.end('ok')
     })
   })
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
   const addr = server.address()
   if (!addr || typeof addr === 'string') throw new Error('expected TCP address')
   const url = `http://127.0.0.1:${addr.port}/notify`
@@ -135,7 +148,9 @@ test('pass-1: bad `at` in Schedule and a Host that never answers each notify a l
     assert.ok(!received[1]!.includes('\n'))
     assert.match(received[1]!, /cause:.*Host/i)
   } finally {
-    await new Promise<void>((resolve) => { server.close(() => resolve()) })
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+    })
     rmSync(emptyHome, { recursive: true, force: true })
   }
 })

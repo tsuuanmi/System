@@ -13,7 +13,20 @@ const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
 
 /** A fake machine: a filesystem of paths and links, the commands run and their answers, the Host's probes. */
-function machine(options: { current?: string; checks?: number; build?: number; hostUp?: boolean; releases?: string[]; afterInstall?: boolean; installCheck?: number; skew?: boolean; unitFailed?: boolean; unregistered?: string[] } = {}) {
+function machine(
+  options: {
+    current?: string
+    checks?: number
+    build?: number
+    hostUp?: boolean
+    releases?: string[]
+    afterInstall?: boolean
+    installCheck?: number
+    skew?: boolean
+    unitFailed?: boolean
+    unregistered?: string[]
+  } = {},
+) {
   const ran: string[] = []
   const links = new Map<string, string>(options.current ? [['/i/current', `releases/${options.current}`]] : [])
   const dirs = new Set<string>(['/i/source', ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`)])
@@ -27,18 +40,41 @@ function machine(options: { current?: string; checks?: number; build?: number; h
     cli: '/cli/bin/system',
     origin: 'git@example:o/System.git',
     waitMs: 60_000,
-    log: (line: string) => { log.push(line) },
-    write: (path: string, text: string, mode?: number) => { written.set(path, text); modes.set(path, mode) },
+    log: (line: string) => {
+      log.push(line)
+    },
+    write: (path: string, text: string, mode?: number) => {
+      written.set(path, text)
+      modes.set(path, mode)
+    },
     // Every release directory is one with a bin field and a built entry, as a release of ADR-0024 is.
-    read: (path: string) => (/^\/i\/releases\/[^/]+\/\.git$/.test(path) ? `gitdir: /i/source/.git/worktrees/${path.split('/')[3]}\n` : /^\/i\/releases\/[^/]+\/packages\/cli\/package\.json$/.test(path) ? '{"bin":{"system":"./lib/bin.js"}}' : written.get(path)),
-    remove: (path: string) => { written.delete(path) },
-    exists: (path: string) => (path.startsWith('/i/source/.git/worktrees/') ? !options.unregistered?.includes(path.split('/')[5]!) : false) || dirs.has(path) || links.has(path) || (/^\/i\/releases\/[^/]+\/packages\/cli\/lib\/bin\.js$/.test(path) && dirs.has(path.slice(0, path.indexOf('/packages/')))),
+    read: (path: string) =>
+      /^\/i\/releases\/[^/]+\/\.git$/.test(path)
+        ? `gitdir: /i/source/.git/worktrees/${path.split('/')[3]}\n`
+        : /^\/i\/releases\/[^/]+\/packages\/cli\/package\.json$/.test(path)
+          ? '{"bin":{"system":"./lib/bin.js"}}'
+          : written.get(path),
+    remove: (path: string) => {
+      written.delete(path)
+    },
+    exists: (path: string) =>
+      (path.startsWith('/i/source/.git/worktrees/') ? !options.unregistered?.includes(path.split('/')[5]!) : false) ||
+      dirs.has(path) ||
+      links.has(path) ||
+      (/^\/i\/releases\/[^/]+\/packages\/cli\/lib\/bin\.js$/.test(path) && dirs.has(path.slice(0, path.indexOf('/packages/')))),
     readlink: (path: string) => links.get(path),
-    switchLink: (path: string, target: string) => { links.set(path, target) },
+    switchLink: (path: string, target: string) => {
+      links.set(path, target)
+    },
     releases: () => [...dirs].filter((d) => d.startsWith('/i/releases/')).map((d) => d.slice('/i/releases/'.length)),
     now: () => clock,
-    sleep: async (ms: number) => { clock += ms },
-    probe: async () => { probes++; return options.hostUp ?? true },
+    sleep: async (ms: number) => {
+      clock += ms
+    },
+    probe: async () => {
+      probes++
+      return options.hostUp ?? true
+    },
     run: async (command: string, args: string[], cwd?: string) => {
       // corepack is run by the path beside this Node (Item ns-2); the log keeps its name.
       const line = [command === join(dirname(process.execPath), 'corepack') ? 'corepack' : command, ...args].join(' ') + (cwd ? ` @${cwd}` : '')
@@ -50,25 +86,42 @@ function machine(options: { current?: string; checks?: number; build?: number; h
       if (command === 'journalctl') return { status: 0, stdout: 'May 1 system[1]: boom: cannot load plugin\nMay 1 system[1]: exited\n' }
       if (args.includes('rev-parse')) return { status: 0, stdout: `${SHA}\n` }
       if (args.includes('worktree') && args.includes('prune')) return { status: 0, stdout: '' }
-      if (command === 'rm') { dirs.delete(args.at(-1)!); return { status: 0, stdout: '' } }
+      if (command === 'rm') {
+        dirs.delete(args.at(-1)!)
+        return { status: 0, stdout: '' }
+      }
       if (args.includes('worktree') && args.includes('remove')) {
         if (options.unregistered?.includes(args.at(-1)!.slice(12))) return { status: 128, stdout: `fatal: '${args.at(-1)}' is not a working tree\n` }
         dirs.delete(args.at(-1)!)
         return { status: 0, stdout: '' }
       }
-      if (args.includes('worktree')) { dirs.add(`/i/releases/${SHA}`); return { status: 0, stdout: '' } }
+      if (args.includes('worktree')) {
+        dirs.add(`/i/releases/${SHA}`)
+        return { status: 0, stdout: '' }
+      }
       if (args[0] === 'task') return { status: 0, stdout: 'sha256:task\n' }
       if (args.includes('show') && args.some((a) => a.endsWith(':checks.yaml') || a.includes('.system/checks.yaml'))) {
-        return options.afterInstall ? { status: 0, stdout: 'checks:\n  - name: x\n    run: "true"\nafterInstall:\n  - name: answers\n    run: system ping\n' } : { status: 0, stdout: 'checks:\n  - name: x\n    run: "true"\n' }
+        return options.afterInstall
+          ? { status: 0, stdout: 'checks:\n  - name: x\n    run: "true"\nafterInstall:\n  - name: answers\n    run: system ping\n' }
+          : { status: 0, stdout: 'checks:\n  - name: x\n    run: "true"\n' }
       }
       // Version skew: once the Host runs the new release, it refuses the old release's client (`cli`).
-      if (options.skew && links.get('/i/current') === `releases/${SHA}` && command === '/cli/bin/system' && args[0] === 'work') return { status: 1, stdout: 'the client is older: restart the client\n' }
+      if (options.skew && links.get('/i/current') === `releases/${SHA}` && command === '/cli/bin/system' && args[0] === 'work')
+        return { status: 1, stdout: 'the client is older: restart the client\n' }
       // The first `node` on PATH is an old Node (below MIN_NODE) that fails; only process.execPath works.
       if (command === 'node') return { status: 1, stdout: 'node: too old\n' }
-      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/packages\/cli\/lib\/bin\.js$/.test(args[0] ?? '')) { command = '/cli/bin/system'; args = args.slice(1) }
+      if (command === process.execPath && /^\/i\/releases\/[a-f0-9]+\/packages\/cli\/lib\/bin\.js$/.test(args[0] ?? '')) {
+        command = '/cli/bin/system'
+        args = args.slice(1)
+      }
       if (args[0] === 'work' && args.some((a) => a.endsWith('install-check.yaml'))) return { status: options.installCheck ?? 0, stdout: 'work:installed\n' }
-      if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:installed') return { status: 0, stdout: JSON.stringify({ state: { status: (options.installCheck ?? 0) === 0 ? 'succeeded' : 'failed', reason: 'failed: answers: no such command' } }) }
-      if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') return { status: 0, stdout: JSON.stringify({ state: { status: (options.checks ?? 0) === 0 ? 'succeeded' : 'failed' } }) }
+      if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:installed')
+        return {
+          status: 0,
+          stdout: JSON.stringify({ state: { status: (options.installCheck ?? 0) === 0 ? 'succeeded' : 'failed', reason: 'failed: answers: no such command' } }),
+        }
+      if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked')
+        return { status: 0, stdout: JSON.stringify({ state: { status: (options.checks ?? 0) === 0 ? 'succeeded' : 'failed' } }) }
       if (args[0] === 'work') return { status: options.checks ?? 0, stdout: 'work:checked\n' }
       if (command === join(dirname(process.execPath), 'corepack') && args.includes('build')) return { status: options.build ?? 0, stdout: '' }
       return { status: 0, stdout: '' }
@@ -219,14 +272,26 @@ test('a release the repository no longer registers as a worktree is removed as a
   assert.equal(await update(m.deps), 0)
   assert.deepEqual(m.deps.releases().sort(), [OLD, SHA].sort())
   assert.ok(!m.ran.some((line) => line.includes(`worktree remove --force /i/releases/${gone}`)), 'it is not asked to remove what it does not know')
-  assert.deepEqual(m.log.filter((line) => line.includes(gone) || line.includes('fatal')), [])
+  assert.deepEqual(
+    m.log.filter((line) => line.includes(gone) || line.includes('fatal')),
+    [],
+  )
 })
 
 test('with a current release, the new commit is checked as a change from it, and the log says what it was compared with and what was skipped', async () => {
   const m = machine({ current: OLD })
   const run = m.deps.run
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (args[0] === 'work' && args[1] === 'show') { m.ran.push(args.join(' ')); return { status: 0, stdout: JSON.stringify({ events: [{ type: 'verified', verdict: 'pass', reason: 'any words', skipped: ['web', 'smoke'] }], state: { status: 'succeeded' } }) } }
+    if (args[0] === 'work' && args[1] === 'show') {
+      m.ran.push(args.join(' '))
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          events: [{ type: 'verified', verdict: 'pass', reason: 'any words', skipped: ['web', 'smoke'] }],
+          state: { status: 'succeeded' },
+        }),
+      }
+    }
     return run(command, args, cwd)
   }
   assert.equal(await update(m.deps), 0)
@@ -266,16 +331,18 @@ test('a failing afterInstall check switches back to the release before, names th
   assert.ok(m.dirs.has(`/i/releases/${OLD}`))
 })
 
-test('the afterInstall Work is submitted with the new release\'s client, which the new Host accepts, and the release stays', async () => {
+test("the afterInstall Work is submitted with the new release's client, which the new Host accepts, and the release stays", async () => {
   const m = machine({ current: OLD, afterInstall: true, skew: true })
   assert.equal(await update(m.deps), 0)
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
-  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)))
+  assert.ok(
+    m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)),
+  )
   assert.ok(!m.ran.some((line) => line.startsWith('/cli/bin/system work submit --workflow /i/install-check.yaml')))
   assert.ok(!m.ran.some((line) => line.startsWith('node ')))
 })
 
-test('a real afterInstall failure still switches back when the new release\'s client is used', async () => {
+test("a real afterInstall failure still switches back when the new release's client is used", async () => {
   const m = machine({ current: OLD, afterInstall: true, skew: true, installCheck: 1 })
   assert.equal(await update(m.deps), 1)
   assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
@@ -286,9 +353,24 @@ test('with afterInstall checks, the switch leaves a pending record naming the co
   const m = machine({ current: OLD, afterInstall: true })
   let atSwitch: string | undefined
   const switchLink = m.deps.switchLink
-  m.deps.switchLink = (path: string, target: string) => { atSwitch ??= m.written.get(`/i/${PENDING}`); switchLink(path, target) }
+  m.deps.switchLink = (path: string, target: string) => {
+    atSwitch ??= m.written.get(`/i/${PENDING}`)
+    switchLink(path, target)
+  }
   assert.equal(await update(m.deps), 0)
-  assert.deepEqual({ ...JSON.parse(atSwitch!), updatePid: undefined }, { commit: SHA, built: true, task: 'sha256:task', releaseCheck: { work: 'work:checked', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } }, previous: `releases/${OLD}`, workflow: '/i/install-check.yaml', installCheck: 'pending', updatePid: undefined })
+  assert.deepEqual(
+    { ...JSON.parse(atSwitch!), updatePid: undefined },
+    {
+      commit: SHA,
+      built: true,
+      task: 'sha256:task',
+      releaseCheck: { work: 'work:checked', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } },
+      previous: `releases/${OLD}`,
+      workflow: '/i/install-check.yaml',
+      installCheck: 'pending',
+      updatePid: undefined,
+    },
+  )
   assert.equal(m.written.has(`/i/${PENDING}`), false)
 })
 
@@ -312,20 +394,49 @@ test('without afterInstall checks, or on the first install, no record is left', 
 })
 
 test('finishPending: runs the check for a record of its own commit once the update that wrote it is gone, and a failure switches back', async () => {
-  const record = (commit: string) => JSON.stringify({ commit, previous: `releases/${OLD}`, task: 'sha256:task', workflow: '/i/install-check.yaml', updatePid: 4242 })
-  for (const [status, current, left] of [[0, `releases/${SHA}`, false], [1, `releases/${OLD}`, false]] as const) {
+  const record = (commit: string) =>
+    JSON.stringify({ commit, previous: `releases/${OLD}`, task: 'sha256:task', workflow: '/i/install-check.yaml', updatePid: 4242 })
+  for (const [status, current, left] of [
+    [0, `releases/${SHA}`, false],
+    [1, `releases/${OLD}`, false],
+  ] as const) {
     const m = machine({ current: SHA, installCheck: status })
     m.written.set(`/i/${PENDING}`, record(SHA))
-    const deps = { install: '/i', commit: SHA, alive: () => false, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, exists: m.deps.exists, switchLink: m.deps.switchLink, log: m.deps.log }
+    const deps = {
+      install: '/i',
+      commit: SHA,
+      alive: () => false,
+      run: m.deps.run,
+      read: m.deps.read,
+      write: m.deps.write,
+      remove: m.deps.remove,
+      exists: m.deps.exists,
+      switchLink: m.deps.switchLink,
+      log: m.deps.log,
+    }
     assert.equal(await finishPending(deps), status)
     assert.equal(m.links.get('/i/current'), current)
     assert.equal(pendingIn(m.written), left)
   }
   // A live update completes it itself; a record of another commit is not this Host's.
-  for (const [commit, alive] of [[SHA, true], [OLD, false]] as const) {
+  for (const [commit, alive] of [
+    [SHA, true],
+    [OLD, false],
+  ] as const) {
     const m = machine({ current: SHA })
     m.written.set(`/i/${PENDING}`, record(commit))
-    const deps = { install: '/i', commit: SHA, alive: () => alive, run: m.deps.run, read: m.deps.read, write: m.deps.write, remove: m.deps.remove, exists: m.deps.exists, switchLink: m.deps.switchLink, log: m.deps.log }
+    const deps = {
+      install: '/i',
+      commit: SHA,
+      alive: () => alive,
+      run: m.deps.run,
+      read: m.deps.read,
+      write: m.deps.write,
+      remove: m.deps.remove,
+      exists: m.deps.exists,
+      switchLink: m.deps.switchLink,
+      log: m.deps.log,
+    }
     assert.equal(await finishPending(deps), 0)
     assert.ok(!m.ran.some((line) => line.includes('work submit')))
     assert.equal(m.written.has(`/i/${PENDING}`), true)
@@ -358,7 +469,10 @@ test('release check: non-zero work submit with a Work that succeeds still switch
   const run = m.deps.run
   let shows = 0
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (args[0] === 'work' && args[1] === 'submit') { m.ran.push(args.join(' ')); return { status: 1, stdout: 'work:checked\n' } }
+    if (args[0] === 'work' && args[1] === 'submit') {
+      m.ran.push(args.join(' '))
+      return { status: 1, stdout: 'work:checked\n' }
+    }
     if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') {
       m.ran.push(args.join(' '))
       shows++
@@ -377,7 +491,10 @@ test('release check: work submit exiting 0 for a failed/cancelled/held Work fail
     const m = machine({ current: OLD })
     const run = m.deps.run
     m.deps.run = async (command: string, args: string[], cwd?: string) => {
-      if (args[0] === 'work' && args[1] === 'submit') { m.ran.push(args.join(' ')); return { status: 0, stdout: 'work:checked\n' } }
+      if (args[0] === 'work' && args[1] === 'submit') {
+        m.ran.push(args.join(' '))
+        return { status: 0, stdout: 'work:checked\n' }
+      }
       if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') {
         m.ran.push(args.join(' '))
         return { status: 0, stdout: JSON.stringify({ state: { status } }) }
@@ -386,7 +503,10 @@ test('release check: work submit exiting 0 for a failed/cancelled/held Work fail
     }
     assert.equal(await update(m.deps), 1, status)
     assert.equal(m.links.get('/i/current'), `releases/${OLD}`, status)
-    assert.ok(m.log.some((line) => line.includes('failed (work:checked')), status)
+    assert.ok(
+      m.log.some((line) => line.includes('failed (work:checked')),
+      status,
+    )
   }
 })
 
@@ -418,7 +538,10 @@ test('install check: non-zero work submit with a Work that succeeds keeps curren
   const run = m.deps.run
   let shows = 0
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (args[1] === 'work' && args[2] === 'submit') { m.ran.push(args.join(' ')); return { status: 1, stdout: 'work:installed\n' } }
+    if (args[1] === 'work' && args[2] === 'submit') {
+      m.ran.push(args.join(' '))
+      return { status: 1, stdout: 'work:installed\n' }
+    }
     if (args[1] === 'work' && args[2] === 'show' && args[3] === 'work:installed') {
       m.ran.push(args.join(' '))
       shows++
@@ -439,13 +562,17 @@ test('install check: work submit exiting 0 for a failed/cancelled/held Work swit
     const run = m.deps.run
     m.deps.run = async (command: string, args: string[], cwd?: string) => {
       if (args[1] === 'work' && args[2] === 'submit') return { status: 0, stdout: 'work:installed\n' }
-      if (args[1] === 'work' && args[2] === 'show' && args[3] === 'work:installed') return { status: 0, stdout: JSON.stringify({ state: { status, reason: `ended ${status}` } }) }
+      if (args[1] === 'work' && args[2] === 'show' && args[3] === 'work:installed')
+        return { status: 0, stdout: JSON.stringify({ state: { status, reason: `ended ${status}` } }) }
       return run(command, args, cwd)
     }
     assert.equal(await update(m.deps), 1, status)
     assert.equal(m.links.get('/i/current'), `releases/${OLD}`, status)
     assert.equal(pendingIn(m.written), false, status)
-    assert.ok(m.log.some((line) => line.includes('work:installed') && line.includes('switched back')), status)
+    assert.ok(
+      m.log.some((line) => line.includes('work:installed') && line.includes('switched back')),
+      status,
+    )
   }
 
   const noId = machine({ current: OLD, afterInstall: true })
@@ -473,12 +600,14 @@ test('install check: work submit exiting 0 for a failed/cancelled/held Work swit
 })
 
 // Item revert-1: `system update --to <release>` switches `current` to a kept earlier release.
-test('revert: to the previous release switches current, asks the Host and runs the afterInstall check with the release\'s client', async () => {
+test("revert: to the previous release switches current, asks the Host and runs the afterInstall check with the release's client", async () => {
   const m = machine({ current: SHA, releases: [OLD, SHA], afterInstall: true })
   assert.equal(await update({ ...m.deps, to: OLD }), 0)
   assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
   assert.ok(m.probes() >= 1)
-  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${OLD}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)))
+  assert.ok(
+    m.ran.some((line) => line.startsWith(`${process.execPath} /i/releases/${OLD}/packages/cli/lib/bin.js work submit --workflow /i/install-check.yaml`)),
+  )
   assert.ok(m.log.some((line) => line.includes('work:installed') && line.includes('passed')))
   assert.equal(pendingIn(m.written), false)
   // no fetch, build or release check: the kept release passed them when it was installed
@@ -534,9 +663,15 @@ test('safeup-1: an overlay that does not parse, or one the release refuses, leav
     assert.equal(await update({ ...m.deps, unit }), 1, label)
     assert.equal(m.links.get('/i/current'), `releases/${OLD}`, label)
     assert.equal(m.probes(), 0, label)
-    assert.ok(m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js --patch /i/profile.yml --dump-config`), label)
+    assert.ok(
+      m.ran.some((line) => line === `${process.execPath} /i/releases/${SHA}/packages/cli/lib/bin.js --patch /i/profile.yml --dump-config`),
+      label,
+    )
     assert.ok(!m.ran.some((line) => line.includes('task new')), label)
-    assert.ok(m.log.some((line) => line.includes(output.trim())), label)
+    assert.ok(
+      m.log.some((line) => line.includes(output.trim())),
+      label,
+    )
   }
 })
 
@@ -563,8 +698,14 @@ test('ADR-0024: the updater runs the new release through the bin field of its pa
   m.written.set(unit, '[Service]\nExecStart=/n /i/current/bin/system --patch /i/profile.yml host\n')
   const entry = `/i/releases/${SHA}/packages/cli/lib/bin.js`
   assert.equal(await update({ ...m.deps, unit }), 0)
-  assert.ok(m.ran.some((line) => line === `${process.execPath} ${entry} --patch /i/profile.yml --dump-config`), m.ran.join('\n'))
-  assert.ok(m.ran.some((line) => line.startsWith(`${process.execPath} ${entry} work submit --workflow /i/install-check.yaml`)), m.ran.join('\n'))
+  assert.ok(
+    m.ran.some((line) => line === `${process.execPath} ${entry} --patch /i/profile.yml --dump-config`),
+    m.ran.join('\n'),
+  )
+  assert.ok(
+    m.ran.some((line) => line.startsWith(`${process.execPath} ${entry} work submit --workflow /i/install-check.yaml`)),
+    m.ran.join('\n'),
+  )
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/bin/system`) || line.includes('packages/app')), 'no old path is run')
 })
 
@@ -582,7 +723,10 @@ test('ADR-0024 release B: a release without a bin field is refused naming it, be
   const read = m.deps.read
   m.deps.read = (path: string) => (path === `/i/releases/${SHA}/packages/cli/package.json` ? '{"name":"@system/cli"}' : read(path))
   assert.equal(await update({ ...m.deps, unit }), 1)
-  assert.ok(m.log.some((line) => line.includes(`the release /i/releases/${SHA} declares no \`bin\``) && line.includes('current stays')), m.log.join('\n'))
+  assert.ok(
+    m.log.some((line) => line.includes(`the release /i/releases/${SHA} declares no \`bin\``) && line.includes('current stays')),
+    m.log.join('\n'),
+  )
   assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
 })
 
@@ -597,8 +741,14 @@ test('inst-2: a running update holds new Worker attempts before its build starts
     if (path === `/i/${HOLD}`) held = JSON.parse(text)
     write(path, text, mode)
   }
-  m.deps.remove = (path: string) => { timeline.push(`remove ${path}`); remove(path) }
-  m.deps.run = async (command: string, args: string[], cwd?: string) => { timeline.push(`run ${args.slice(0, 2).join(' ')}`); return run(command, args, cwd) }
+  m.deps.remove = (path: string) => {
+    timeline.push(`remove ${path}`)
+    remove(path)
+  }
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    timeline.push(`run ${args.slice(0, 2).join(' ')}`)
+    return run(command, args, cwd)
+  }
   assert.equal(await update(m.deps), 1)
   const hold = timeline.indexOf(`write /i/${HOLD}`)
   const build = timeline.indexOf('run pnpm build')
@@ -606,7 +756,10 @@ test('inst-2: a running update holds new Worker attempts before its build starts
   assert.deepEqual(held, { commit: SHA, pid: process.pid, since: new Date(0).toISOString() })
   assert.ok(timeline.lastIndexOf(`remove /i/${HOLD}`) > timeline.indexOf('run work show'), 'the failed check lifts the hold')
   assert.equal(m.written.has(`/i/${HOLD}`), false)
-  assert.ok(m.log.some((line) => line.includes('no new Worker attempt') && line.includes(new Date(0).toISOString())), m.log.join('\n'))
+  assert.ok(
+    m.log.some((line) => line.includes('no new Worker attempt') && line.includes(new Date(0).toISOString())),
+    m.log.join('\n'),
+  )
 })
 
 test('inst-2: a failed build lifts the hold; a passed update lifts it and logs how long the drain waited; nothing to install holds nothing', async () => {
@@ -618,7 +771,10 @@ test('inst-2: a failed build lifts the hold; a passed update lifts it and logs h
   ok.deps.probe = async () => ++probes > 2
   assert.equal(await update(ok.deps), 0)
   assert.equal(ok.written.has(`/i/${HOLD}`), false)
-  assert.ok(ok.log.some((line) => /the drain waited 10 s/.test(line) && /hold began at/.test(line)), ok.log.join('\n'))
+  assert.ok(
+    ok.log.some((line) => /the drain waited 10 s/.test(line) && /hold began at/.test(line)),
+    ok.log.join('\n'),
+  )
   const same = machine({ current: SHA })
   assert.equal(await update(same.deps), 0)
   assert.equal(same.written.size, 0)
@@ -628,8 +784,12 @@ test('inst-2: a failed build lifts the hold; a passed update lifts it and logs h
 /** Make the switch fail as a killed update would leave it: nothing after the release check runs, nothing is cleaned up. */
 function killAtSwitch(m: ReturnType<typeof machine>): () => void {
   const switchLink = m.deps.switchLink
-  m.deps.switchLink = () => { throw new Error('killed') }
-  return () => { m.deps.switchLink = switchLink }
+  m.deps.switchLink = () => {
+    throw new Error('killed')
+  }
+  return () => {
+    m.deps.switchLink = switchLink
+  }
 }
 
 test('inst-3: an update killed after its release check passed, run again, builds nothing and starts no second release check Work', async () => {
@@ -646,9 +806,15 @@ test('inst-3: an update killed after its release check passed, run again, builds
   const again = m.ran.slice(before)
   assert.ok(!again.some((line) => line.includes('work submit --workflow') && line.includes('checks.yaml')), again.join('\n'))
   assert.ok(!again.some((line) => line.includes('pnpm build') || line.includes('task new')), again.join('\n'))
-  assert.ok(again.some((line) => line.includes('install-check.yaml --input sha256:task')), 'the install check still runs, with the stored task')
+  assert.ok(
+    again.some((line) => line.includes('install-check.yaml --input sha256:task')),
+    'the install check still runs, with the stored task',
+  )
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
-  assert.ok(m.log.some((line) => line.includes('work:checked') && line.includes('stored verdict')), m.log.join('\n'))
+  assert.ok(
+    m.log.some((line) => line.includes('work:checked') && line.includes('stored verdict')),
+    m.log.join('\n'),
+  )
   assert.equal(m.written.has(`/i/${PENDING}`), false, 'a finished Install leaves no record')
 })
 
@@ -680,7 +846,14 @@ test('inst-3: the stored release check counts only for the same criteria; a fail
 
 test('inst-3: a different commit starts a new record', async () => {
   const m = machine({ current: OLD })
-  m.written.set(`/i/${PENDING}`, JSON.stringify({ commit: 'c'.repeat(40), built: true, releaseCheck: { work: 'work:old', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } } }))
+  m.written.set(
+    `/i/${PENDING}`,
+    JSON.stringify({
+      commit: 'c'.repeat(40),
+      built: true,
+      releaseCheck: { work: 'work:old', verdict: 'succeeded', criteria: { event: 'pull_request', against: OLD } },
+    }),
+  )
   killAtSwitch(m)
   assert.equal(await update(m.deps), 1)
   const record = JSON.parse(m.written.get(`/i/${PENDING}`)!)
@@ -698,7 +871,10 @@ function cachingMachine(options: { linkFails?: boolean } = {}) {
   const m = machine({ current: OLD })
   const run = m.deps.run
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (command === 'git' && args.includes('show') && args.includes(`${SHA}:pnpm-lock.yaml`)) { m.ran.push(['git', ...args].join(' ')); return { status: 0, stdout: LOCK } }
+    if (command === 'git' && args.includes('show') && args.includes(`${SHA}:pnpm-lock.yaml`)) {
+      m.ran.push(['git', ...args].join(' '))
+      return { status: 0, stdout: LOCK }
+    }
     if (command === 'cp' || command === 'mv' || command === 'rm' || command === 'mkdir') {
       m.ran.push([command, ...args].join(' '))
       if (command === 'cp' && args[0] === '-al' && options.linkFails) return { status: 1, stdout: '' }
@@ -718,9 +894,18 @@ test('inst-5: a second Install of the same commit copies its release from the bu
   const build = first.findIndex((line) => line.includes('pnpm build'))
   assert.ok(build >= 0)
   // Only the last build is kept, and it is written whole before it counts.
-  assert.ok(first.slice(build).some((line) => line === 'rm -rf /i/build-cache'), first.join('\n'))
-  assert.ok(first.some((line) => line === `cp -al /i/releases/${SHA}/node_modules ${CACHE}.partial/`), first.join('\n'))
-  assert.ok(first.some((line) => line === `cp -a /i/releases/${SHA}/packages ${CACHE}.partial/`), first.join('\n'))
+  assert.ok(
+    first.slice(build).some((line) => line === 'rm -rf /i/build-cache'),
+    first.join('\n'),
+  )
+  assert.ok(
+    first.some((line) => line === `cp -al /i/releases/${SHA}/node_modules ${CACHE}.partial/`),
+    first.join('\n'),
+  )
+  assert.ok(
+    first.some((line) => line === `cp -a /i/releases/${SHA}/packages ${CACHE}.partial/`),
+    first.join('\n'),
+  )
   assert.ok(first.some((line) => line === `mv ${CACHE}.partial ${CACHE}`))
 
   // The same commit installed again in a release directory of its own (here: after it was removed).
@@ -730,17 +915,32 @@ test('inst-5: a second Install of the same commit copies its release from the bu
   assert.equal(await update(m.deps), 0)
   const again = m.ran.slice(before)
   assert.ok(!again.some((line) => line.includes('pnpm build')), again.join('\n'))
-  assert.ok(again.some((line) => line.startsWith('git -C /i/source worktree add')), 'the release is its own worktree')
-  assert.ok(again.some((line) => line === `cp -al ${CACHE}/node_modules /i/releases/${SHA}/`), again.join('\n'))
-  assert.ok(again.some((line) => line === `cp -a ${CACHE}/packages /i/releases/${SHA}/`), again.join('\n'))
-  assert.ok(again.some((line) => line === `corepack pnpm install --frozen-lockfile --offline @/i/releases/${SHA}`), again.join('\n'))
+  assert.ok(
+    again.some((line) => line.startsWith('git -C /i/source worktree add')),
+    'the release is its own worktree',
+  )
+  assert.ok(
+    again.some((line) => line === `cp -al ${CACHE}/node_modules /i/releases/${SHA}/`),
+    again.join('\n'),
+  )
+  assert.ok(
+    again.some((line) => line === `cp -a ${CACHE}/packages /i/releases/${SHA}/`),
+    again.join('\n'),
+  )
+  assert.ok(
+    again.some((line) => line === `corepack pnpm install --frozen-lockfile --offline @/i/releases/${SHA}`),
+    again.join('\n'),
+  )
   assert.ok(m.log.some((line) => line.includes('build cache')))
 })
 
 test('inst-5: where hardlinks fail (another device), node_modules is copied', async () => {
   const m = cachingMachine({ linkFails: true })
   assert.equal(await update(m.deps), 0)
-  assert.ok(m.ran.some((line) => line === `cp -a /i/releases/${SHA}/node_modules ${CACHE}.partial/`), m.ran.join('\n'))
+  assert.ok(
+    m.ran.some((line) => line === `cp -a /i/releases/${SHA}/node_modules ${CACHE}.partial/`),
+    m.ran.join('\n'),
+  )
 })
 
 test('hasAfterInstall reads the YAML: a quoted key or one after a comment counts, a mention in a comment or a string does not', async () => {
@@ -755,7 +955,11 @@ test('the log says the skipped checks are not recorded when the verdict has no `
   const m = machine({ current: OLD })
   const run = m.deps.run
   m.deps.run = async (command: string, args: string[], cwd?: string) => {
-    if (args[0] === 'work' && args[1] === 'show') return { status: 0, stdout: JSON.stringify({ events: [{ type: 'verified', verdict: 'pass', reason: 'run: docs; skipped: web' }], state: { status: 'succeeded' } }) }
+    if (args[0] === 'work' && args[1] === 'show')
+      return {
+        status: 0,
+        stdout: JSON.stringify({ events: [{ type: 'verified', verdict: 'pass', reason: 'run: docs; skipped: web' }], state: { status: 'succeeded' } }),
+      }
     return run(command, args, cwd)
   }
   assert.equal(await update(m.deps), 0)

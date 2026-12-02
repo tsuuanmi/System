@@ -19,10 +19,21 @@ async function activate(id: string, config: unknown): Promise<unknown> {
   const root = new Context()
   for (const service of SERVICES) root.provide(service as never, {} as never)
   await root.plugin(Loader, { baseUrl: import.meta.url })
-  const loader = (root as unknown as { loader: { create(options: object): Promise<string>; await(): Promise<void>; resolve(id: string): { fiber: { await(): Promise<unknown> } } } }).loader
+  const loader = (
+    root as unknown as {
+      loader: { create(options: object): Promise<string>; await(): Promise<void>; resolve(id: string): { fiber: { await(): Promise<unknown> } } }
+    }
+  ).loader
   await loader.create({ id, name: pathToFileURL(new URL(`../../${DIRS[id] ?? id}/src/index.ts`, import.meta.url).pathname).href, config })
   await loader.await()
-  try { await loader.resolve(id).fiber.await(); return undefined } catch (error) { return error } finally { await root.fiber.dispose() }
+  try {
+    await loader.resolve(id).fiber.await()
+    return undefined
+  } catch (error) {
+    return error
+  } finally {
+    await root.fiber.dispose()
+  }
 }
 
 const account = { ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }
@@ -36,7 +47,11 @@ const wrong: { id: string; config: unknown; message: RegExp }[] = [
   { id: 'runtime-cli', config: { quotaCeilingPercent: '80' }, message: /quotaCeilingPercent expected number but got 80/ },
   { id: 'runtime-web', config: { attemptTimeoutMinutes: 'soon' }, message: /attemptTimeoutMinutes expected number but got soon/ },
   { id: 'runtime-web', config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: 'research' }] }, message: /capabilities/ },
-  { id: 'runtime-web', config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: [], hostLoad: 'busy' }] }, message: /hostLoad expected number but got busy/ },
+  {
+    id: 'runtime-web',
+    config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: [], hostLoad: 'busy' }] },
+    message: /hostLoad expected number but got busy/,
+  },
 ]
 
 for (const { id, config, message } of wrong) {
@@ -67,10 +82,13 @@ test('the shipped patch accounts and the defaults of today validate', async () =
 test('an unset list, map or budget stays unset: the schema adds no [] or {} that apply would read as a value', async () => {
   const agents = await import('../../runtime-cli/src/index.ts')
   const web = await import('../../runtime-web/src/index.ts')
-  const config = (agents.Config as unknown as { (value: unknown): any })({ accounts: [{ ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }] })
+  const config = (agents.Config as unknown as { (value: unknown): any })({
+    accounts: [{ ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }],
+  })
   const account = config.accounts[0]
   for (const field of ['models', 'attemptBudget']) assert.equal(account[field], undefined, field)
-  const webAccount = (web.Config as unknown as { (value: unknown): any })({ accounts: [{ ref: 'web/chatgpt/default', capabilities: ['research'] }] }).accounts[0]
+  const webAccount = (web.Config as unknown as { (value: unknown): any })({ accounts: [{ ref: 'web/chatgpt/default', capabilities: ['research'] }] })
+    .accounts[0]
   for (const field of ['cooldownSeconds', 'timeouts']) assert.equal(webAccount[field], undefined, field)
   assert.equal(config.attemptBudget, undefined)
   assert.equal(config.quota, undefined)

@@ -11,7 +11,28 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CLOCKS } from '@system/work/contract'
-import { ISO, NO_PLAN_LIMITS, SECONDS_LIMIT, cliVersionOf, compileSchema, env, exchange, failed, isRecord, isShare, retryAfterOf, schemaError, windowOf, withVersion, report, type QuotaEvent, type QuotaReport, type QuotaWindow, type QuotaWindowName, type ReadOptions } from '../quota.ts'
+import {
+  ISO,
+  NO_PLAN_LIMITS,
+  SECONDS_LIMIT,
+  cliVersionOf,
+  compileSchema,
+  env,
+  exchange,
+  failed,
+  isRecord,
+  isShare,
+  retryAfterOf,
+  schemaError,
+  windowOf,
+  withVersion,
+  report,
+  type QuotaEvent,
+  type QuotaReport,
+  type QuotaWindow,
+  type QuotaWindowName,
+  type ReadOptions,
+} from '../quota.ts'
 
 /**
  * The JSON Schema (Draft 2020-12) of `get_usage`. An answer is readable when at least one 5-hour or weekly window
@@ -21,10 +42,26 @@ const CLAUDE_USAGE_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',
   required: ['rate_limits'],
-  properties: { rate_limits: { type: 'object', properties: { five_hour: { $ref: '#/$defs/window' }, seven_day: { $ref: '#/$defs/window' } }, anyOf: [{ required: ['five_hour'], properties: { five_hour: { $ref: '#/$defs/usedWindow' } } }, { required: ['seven_day'], properties: { seven_day: { $ref: '#/$defs/usedWindow' } } }] } },
+  properties: {
+    rate_limits: {
+      type: 'object',
+      properties: { five_hour: { $ref: '#/$defs/window' }, seven_day: { $ref: '#/$defs/window' } },
+      anyOf: [
+        { required: ['five_hour'], properties: { five_hour: { $ref: '#/$defs/usedWindow' } } },
+        { required: ['seven_day'], properties: { seven_day: { $ref: '#/$defs/usedWindow' } } },
+      ],
+    },
+  },
   $defs: {
-    window: { type: ['object', 'null'], properties: { utilization: { type: ['number', 'null'], minimum: 0, maximum: 100 }, resets_at: { type: ['string', 'null'] } } },
-    usedWindow: { type: 'object', required: ['utilization', 'resets_at'], properties: { utilization: { type: 'number', minimum: 0, maximum: 100 }, resets_at: { type: 'string' } } },
+    window: {
+      type: ['object', 'null'],
+      properties: { utilization: { type: ['number', 'null'], minimum: 0, maximum: 100 }, resets_at: { type: ['string', 'null'] } },
+    },
+    usedWindow: {
+      type: 'object',
+      required: ['utilization', 'resets_at'],
+      properties: { utilization: { type: 'number', minimum: 0, maximum: 100 }, resets_at: { type: 'string' } },
+    },
   },
 } as const
 const claudeUsageValid = compileSchema(CLAUDE_USAGE_SCHEMA)
@@ -46,7 +83,8 @@ export function quotaFromUsage(answer: unknown, observedAt: number): QuotaReport
     if (utilization !== null && !isShare(utilization)) return { unreadable: `its ${name} utilization is not a percentage from 0 to 100` }
     let reset: number | undefined
     if (resetsAt !== null) {
-      if (typeof resetsAt !== 'string' || !ISO.test(resetsAt) || !Number.isFinite(Date.parse(resetsAt))) return { unreadable: `its ${name} resets_at is not an ISO 8601 time` }
+      if (typeof resetsAt !== 'string' || !ISO.test(resetsAt) || !Number.isFinite(Date.parse(resetsAt)))
+        return { unreadable: `its ${name} resets_at is not an ISO 8601 time` }
       reset = Date.parse(resetsAt)
     }
     if (utilization === null) continue
@@ -98,7 +136,13 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
   try {
     // A missing cwd makes spawn fail with the CLI's own ENOENT; name the directory instead of blaming the CLI.
     if (!existsSync(options.home)) return { unreadable: `its claudeHome ${options.home} does not exist and could not be created` }
-    const { cliVersion, failed: notRun } = await cliVersionOf(options.subprocess, options.command, options.home, options.timeoutMs ?? CLOCKS.quotaReadIdleMs, options.signal)
+    const { cliVersion, failed: notRun } = await cliVersionOf(
+      options.subprocess,
+      options.command,
+      options.home,
+      options.timeoutMs ?? CLOCKS.quotaReadIdleMs,
+      options.signal,
+    )
     if (notRun) return { unreadable: notRun }
     const id = randomUUID()
     const now = options.now ?? Date.now
@@ -115,7 +159,8 @@ export async function readClaudeQuota(options: ClaudeQuotaOptions): Promise<Quot
         if (message.type !== 'control_response' || !isRecord(message.response) || message.response.request_id !== id) return undefined
         const response = message.response
         if (response.subtype === 'success') return { value: response.response }
-        if (response.subtype === 'error') return { fail: `get_usage failed: ${String(response.error).slice(0, 200)}`, retryAfterMs: retryAfterOf(response.error) }
+        if (response.subtype === 'error')
+          return { fail: `get_usage failed: ${String(response.error).slice(0, 200)}`, retryAfterMs: retryAfterOf(response.error) }
         return { fail: 'get_usage answered in an unknown shape' }
       },
     })
@@ -146,7 +191,16 @@ export async function probeClaudeQuota(options: ClaudeProbeOptions): Promise<Quo
     const outcome = await exchange({
       subprocess: options.subprocess,
       command: options.command,
-      args: ['-p', 'hi', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', ...(options.model ? ['--model', options.model] : [])],
+      args: [
+        '-p',
+        'hi',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--no-session-persistence',
+        '--strict-mcp-config',
+        ...(options.model ? ['--model', options.model] : []),
+      ],
       env: env({ HOME: options.home, TMPDIR: options.home, CLAUDE_CODE_OAUTH_TOKEN: options.token }),
       cwd,
       start: [],
@@ -158,7 +212,7 @@ export async function probeClaudeQuota(options: ClaudeProbeOptions): Promise<Quo
         return events.length ? { value: events } : undefined
       },
     })
-    return 'value' in outcome ? outcome.value as QuotaEvent[] : []
+    return 'value' in outcome ? (outcome.value as QuotaEvent[]) : []
   } catch {
     return []
   } finally {

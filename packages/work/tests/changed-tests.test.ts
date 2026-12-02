@@ -16,8 +16,20 @@ function repo(files: Record<string, string>, change: (write: (path: string, text
 }
 
 test('which paths are tests', () => {
-  for (const path of ['tests/a.ts', 'packages/work/tests/a.ts', 'packages/work/tests/deep/a.ts', 'test-support/memory.ts', 'packages/testing/support/memory.ts', 'packages/testing/smoke/a.ts', 'src/a.test.ts', 'src/a_test.go', 'src/test_a.py']) assert.equal(isTestPath(path), true, path)
-  for (const path of ['src/a.ts', 'packages/work/src/tests.ts', 'docs/tests/a.md', 'packages/tests/a.ts', 'src/contest.ts', 'attest/a.ts']) assert.equal(isTestPath(path), false, path)
+  for (const path of [
+    'tests/a.ts',
+    'packages/work/tests/a.ts',
+    'packages/work/tests/deep/a.ts',
+    'test-support/memory.ts',
+    'packages/testing/support/memory.ts',
+    'packages/testing/smoke/a.ts',
+    'src/a.test.ts',
+    'src/a_test.go',
+    'src/test_a.py',
+  ])
+    assert.equal(isTestPath(path), true, path)
+  for (const path of ['src/a.ts', 'packages/work/src/tests.ts', 'docs/tests/a.md', 'packages/tests/a.ts', 'src/contest.ts', 'attest/a.ts'])
+    assert.equal(isTestPath(path), false, path)
 })
 
 test('a change that edits an existing test and adds a new one lists only the edited one', async () => {
@@ -28,7 +40,9 @@ test('a change that edits an existing test and adds a new one lists only the edi
   })
   try {
     assert.deepEqual(await changedTests(r.dir, r.base, r.commit), [{ path: 'tests/a.test.ts', change: 'modified' }])
-  } finally { r.done() }
+  } finally {
+    r.done()
+  }
 })
 
 test('a deleted test is listed, and so is a test renamed away', async () => {
@@ -39,8 +53,13 @@ test('a deleted test is listed, and so is a test renamed away', async () => {
     remove('src/a.ts')
   })
   try {
-    assert.deepEqual(await changedTests(r.dir, r.base, r.commit), [{ path: 'packages/x/tests/b.ts', change: 'deleted' }, { path: 'tests/a.test.ts', change: 'deleted' }])
-  } finally { r.done() }
+    assert.deepEqual(await changedTests(r.dir, r.base, r.commit), [
+      { path: 'packages/x/tests/b.ts', change: 'deleted' },
+      { path: 'tests/a.test.ts', change: 'deleted' },
+    ])
+  } finally {
+    r.done()
+  }
 })
 
 test('a change that touches no test lists none', async () => {
@@ -48,11 +67,17 @@ test('a change that touches no test lists none', async () => {
   try {
     assert.deepEqual(await changedTests(r.dir, r.base, r.commit), [])
     assert.deepEqual(await changedTests(r.dir, r.base, r.base), [])
-  } finally { r.done() }
+  } finally {
+    r.done()
+  }
 })
 
 test('the Worker\'s reason is shown; a test without one shows "no reason given"', () => {
-  const files = [{ path: 'tests/a.test.ts', change: 'modified' as const }, { path: 'tests/b.test.ts', change: 'deleted' as const }, { path: 'tests/c.test.ts', change: 'modified' as const }]
+  const files = [
+    { path: 'tests/a.test.ts', change: 'modified' as const },
+    { path: 'tests/b.test.ts', change: 'deleted' as const },
+    { path: 'tests/c.test.ts', change: 'modified' as const },
+  ]
   const message = [
     'Done. Changed tests:',
     '- `tests/a.test.ts`: the message now names the Item',
@@ -76,7 +101,10 @@ async function reopened(edit: (write: (path: string, text: string) => void) => v
   const { specStore } = await import('../src/index.ts')
   const r = repo({ 'tests/old.test.ts': 'one\n', 'src/a.ts': 'x\n' }, (write) => write('README', 'r\n'))
   const run = (...args: string[]) => git(r.dir, ...args)
-  const write = (path: string, text: string) => { mkdirSync(dirname(join(r.dir, path)), { recursive: true }); writeFileSync(join(r.dir, path), text) }
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(r.dir, path)), { recursive: true })
+    writeFileSync(join(r.dir, path), text)
+  }
   const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
   artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
   artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
@@ -84,7 +112,11 @@ async function reopened(edit: (write: (path: string, text: string) => void) => v
   const put = async (content: { repository: string; commit: string; tree: string; parent?: string }) =>
     (await artifacts.put({ ...GIT_TREE_KIND, content, subject: { type: 'git-commit', ref: content.commit }, classification: 'local-private', producer })).id
   const tree = (c: string) => run('rev-parse', `${c}^{tree}`)
-  const commit = (message: string) => { run('add', '--all'); run('commit', '--quiet', '-m', message); return run('rev-parse', 'HEAD') }
+  const commit = (message: string) => {
+    run('add', '--all')
+    run('commit', '--quiet', '-m', message)
+    return run('rev-parse', 'HEAD')
+  }
   const repository = run('rev-parse', '--show-toplevel')
   const base = await put({ repository, commit: r.base, tree: tree(r.base) })
   const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base }, inputs: [base], classification: 'local-private', producer })).id
@@ -102,11 +134,13 @@ test('a reopened implement: a test modified in attempt 1 is listed though attemp
     const second = x.commit('attempt 2')
     const change = await x.put({ repository: x.repository, commit: second, tree: x.tree(second), parent: first })
     assert.deepEqual(await x.specs.changedTests!(change, x.task), [{ path: 'tests/old.test.ts', change: 'modified' }])
-    assert.deepEqual(await x.specs.changedTests!(change), [], 'without a Task, the attempt\'s start, as before')
-  } finally { x.r.done() }
+    assert.deepEqual(await x.specs.changedTests!(change), [], "without a Task, the attempt's start, as before")
+  } finally {
+    x.r.done()
+  }
 })
 
-test('a test created in attempt 1 and edited in attempt 2 is not listed: it did not exist at the Task\'s base', async () => {
+test("a test created in attempt 1 and edited in attempt 2 is not listed: it did not exist at the Task's base", async () => {
   const x = await reopened(() => {})
   try {
     x.write('tests/new.test.ts', 'one\n')
@@ -116,5 +150,7 @@ test('a test created in attempt 1 and edited in attempt 2 is not listed: it did 
     const change = await x.put({ repository: x.repository, commit: second, tree: x.tree(second), parent: first })
     assert.deepEqual(await x.specs.changedTests!(change, x.task), [])
     assert.deepEqual(await x.specs.changedTests!(change), [{ path: 'tests/new.test.ts', change: 'modified' }], 'the attempt-start list is the defect')
-  } finally { x.r.done() }
+  } finally {
+    x.r.done()
+  }
 })

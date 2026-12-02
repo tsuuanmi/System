@@ -40,8 +40,11 @@ describe('the driver takes the site from the map', () => {
   it('has no ChatGPT text or site path in its code', () => {
     for (const file of ['driver.ts', 'procedures.ts', 'ui-ops/engine.ts']) {
       const code = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-        .split('\n').filter((line) => !/^\s*(\/\/|\/?\*)/.test(line)).join('\n')
-      for (const text of ['You said', 'ChatGPT said', '/backend-api', '/auth/', 'chatgpt.com', '/still being added/', '/c/', '/detached/']) assert.ok(!code.includes(text), `${file} still holds ${text}`)
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\/?\*)/.test(line))
+        .join('\n')
+      for (const text of ['You said', 'ChatGPT said', '/backend-api', '/auth/', 'chatgpt.com', '/still being added/', '/c/', '/detached/'])
+        assert.ok(!code.includes(text), `${file} still holds ${text}`)
     }
   })
 })

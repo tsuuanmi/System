@@ -36,7 +36,13 @@ after(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const store = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CHECKS_KIND, content: checksSchema }, { ...CHECK_RUN_KIND, content: checkRunSchema }).artifacts
+const store = () =>
+  memoryArtifacts(
+    { ...TASK_KIND, content: taskSchema },
+    { ...GIT_TREE_KIND, content: gitTreeSchema },
+    { ...CHECKS_KIND, content: checksSchema },
+    { ...CHECK_RUN_KIND, content: checkRunSchema },
+  ).artifacts
 
 function repo(yaml: string): string {
   return makeRepo({ tmp: root, files: { '.system/checks.yaml': yaml } }).dir
@@ -44,7 +50,9 @@ function repo(yaml: string): string {
 
 async function taskOn(artifacts: ReturnType<typeof store>, repository: string) {
   const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer })).id
-  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+  const task = (
+    await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+  ).id
   return { task, treeId }
 }
 
@@ -67,7 +75,10 @@ test('a required check that reads the Host state fails in the Sandbox, and passe
 
 test('a required check still writes its worktree and scratch home inside the Sandbox', { skip }, async () => {
   const artifacts = store()
-  const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: writes\n    run: echo x > made.txt && echo y > "$HOME/made.txt" && git status --short\n'))
+  const { task, treeId } = await taskOn(
+    artifacts,
+    repo('checks:\n  - name: writes\n    run: echo x > made.txt && echo y > "$HOME/made.txt" && git status --short\n'),
+  )
   const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox() })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-w`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
@@ -77,16 +88,27 @@ test('a required check still writes its worktree and scratch home inside the San
 test('a Sandbox that is not mounted, or enforces less than full, is an error of cause load: the check never runs unconfined', async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
-  const criteria = await requiredChecks({ artifacts, spawner: processSpawner }).criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const criteria = await requiredChecks({ artifacts, spawner: processSpawner }).criteria({
+    capability: 'code.required-checks',
+    name: 'repo-checks-v1',
+    input: task,
+    operatorId: 't',
+  })
   const request = { workId: 'w', attemptId: `${RUN}-load`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria }
   const none = await requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => undefined }).verify(request)
   assert.deepEqual([none.verdict, none.cause], ['error', 'load'])
-  const partial = await requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => ({ confine: async (argv) => ({ argv: [...argv], enforcement: 'partial' }) }) }).verify(request)
+  const partial = await requiredChecks({
+    artifacts,
+    spawner: processSpawner,
+    sandbox: () => ({ confine: async (argv) => ({ argv: [...argv], enforcement: 'partial' }) }),
+  }).verify(request)
   assert.deepEqual([partial.verdict, partial.cause], ['error', 'load'])
   assert.match(partial.reason, /partial/)
 })
 
-test('an afterInstall check runs outside the Sandbox: it reads the install\'s current link and asks a Host on a socket under $DSH_HOME (Item sbx-7)', { skip }, async () => {
+test("an afterInstall check runs outside the Sandbox: it reads the install's current link and asks a Host on a socket under $DSH_HOME (Item sbx-7)", {
+  skip,
+}, async () => {
   const install = mkdtempSync(join(root, 'install-'))
   mkdirSync(join(install, 'releases', 'r1'), { recursive: true })
   symlinkSync(join(install, 'releases', 'r1'), join(install, 'current'))
@@ -103,14 +125,24 @@ test('an afterInstall check runs outside the Sandbox: it reads the install\'s cu
   await new Promise<void>((resolve) => server.listen(sock, resolve))
   try {
     const bin = mkdtempSync(join(root, 'bin-'))
-    writeFileSync(join(bin, 'system'), `#!/bin/sh\nreadlink "$SYSTEM_INSTALL/current" >/dev/null || { echo "system: no release is current under $SYSTEM_INSTALL/current" >&2; exit 1; }\nexec node -e 'require("net").connect(process.argv[1]).on("data", (d) => { process.stdout.write(d); process.exit(0) }).on("error", () => process.exit(2))' "$DSH_HOME/system/host.sock"\n`)
+    writeFileSync(
+      join(bin, 'system'),
+      `#!/bin/sh\nreadlink "$SYSTEM_INSTALL/current" >/dev/null || { echo "system: no release is current under $SYSTEM_INSTALL/current" >&2; exit 1; }\nexec node -e 'require("net").connect(process.argv[1]).on("data", (d) => { process.stdout.write(d); process.exit(0) }).on("error", () => process.exit(2))' "$DSH_HOME/system/host.sock"\n`,
+    )
     chmodSync(join(bin, 'system'), 0o755)
     const artifacts = store()
     const yaml = `checks:\n  - name: noop\n    run: "true"\nafterInstall:\n  - name: pings\n    run: test "$(system ping)" = pong\n  - name: reads-state\n    run: cat ${join(dsh, 'system', 'credentials', 'TOKEN')}\n`
     const { task, treeId } = await taskOn(artifacts, repo(yaml))
     const verifier = installCheck(artifacts, processSpawner, bin)
     const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
-    const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-i`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+    const result = await verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-i`,
+      stepId: 'install',
+      capability: 'release.install-check',
+      subject: treeId,
+      criteria,
+    })
     assert.equal(result.verdict, 'pass', result.reason)
   } finally {
     server.close()

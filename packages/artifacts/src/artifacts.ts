@@ -37,9 +37,7 @@ export interface BlobStore {
 }
 
 /** A registered kind: inline content validated by `content`, or bytes when `blob`. */
-export type KindSpec =
-  | { kind: string; schemaVersion: number; content: ZodType }
-  | { kind: string; schemaVersion: number; blob: true }
+export type KindSpec = { kind: string; schemaVersion: number; content: ZodType } | { kind: string; schemaVersion: number; blob: true }
 
 /** Every Artifact of kind `file` is operator- or Worker-supplied bytes. */
 const FILE_KIND: KindSpec = { kind: 'file', schemaVersion: 1, blob: true }
@@ -65,9 +63,7 @@ interface PutBytes extends CommonInput {
   mediaType: string
 }
 
-export type ReadResult =
-  | { state: 'stored'; envelope: Envelope; occurrences: Occurrence[] }
-  | { state: 'missing' }
+export type ReadResult = { state: 'stored'; envelope: Envelope; occurrences: Occurrence[] } | { state: 'missing' }
 
 export class ArtifactError extends Error {
   readonly code: 'unknown-kind' | 'invalid-content' | 'unknown-input' | 'too-large' | 'stricter-on-dedup' | 'invalid-id' | 'unavailable'
@@ -245,7 +241,10 @@ export class Artifacts {
       if (existing) {
         // Deduplication never relabels stored content: a stricter request is refused, a laxer one keeps the stored label.
         if (stricter(classification, existing.envelope.classification) !== existing.envelope.classification) {
-          throw new ArtifactError('stricter-on-dedup', `Artifact ${id} is stored as ${existing.envelope.classification}; refusing ${classification} on deduplication`)
+          throw new ArtifactError(
+            'stricter-on-dedup',
+            `Artifact ${id} is stored as ${existing.envelope.classification}; refusing ${classification} on deduplication`,
+          )
         }
         await this.records.update(id, (current) => ({ ...current, occurrences: [...current.occurrences, occurrence] }))
         return structuredClone(existing.envelope)

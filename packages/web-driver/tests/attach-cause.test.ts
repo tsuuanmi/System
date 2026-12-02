@@ -5,10 +5,15 @@ import { ProviderError } from '../src/core/errors.ts'
 import { Procedures } from '../src/procedures.ts'
 
 test('a failed attachText result carries the attach marker; another ui_drift does not', async () => {
-  const procedures = (error: Error) => Object.assign(Object.create(Procedures.prototype), {
-    map: { actions: { 'composer.attach': {} }, settings: {} },
-    engine: { attachText: async () => { throw error } },
-  }) as Procedures
+  const procedures = (error: Error) =>
+    Object.assign(Object.create(Procedures.prototype), {
+      map: { actions: { 'composer.attach': {} }, settings: {} },
+      engine: {
+        attachText: async () => {
+          throw error
+        },
+      },
+    }) as Procedures
   const marked = await procedures(new ProviderError('ui_drift', 'x: attach text failed: reworded', { attach: true })).attachText('b', 'h')
   assert.equal(marked.status, 'failed')
   assert.equal(marked.evidence.attach, true)

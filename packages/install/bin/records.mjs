@@ -20,14 +20,31 @@ export const PENDING = 'pending-install-check.json'
 
 /** The io of a process that reads the install's files directly (the Host). An absent file reads as undefined; any other failure throws. */
 export const fileIo = {
-  read: (path) => { try { return readFileSync(path, 'utf8') } catch (error) { if (error?.code === 'ENOENT') return undefined; throw error } },
-  write: (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text) },
-  remove: (path) => { rmSync(path, { force: true }) },
+  read: (path) => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch (error) {
+      if (error?.code === 'ENOENT') return undefined
+      throw error
+    }
+  },
+  write: (path, text) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  },
+  remove: (path) => {
+    rmSync(path, { force: true })
+  },
 }
 
 /** Whether a process with this pid lives (a process of another user does: EPERM). */
 export const isAlive = (pid) => {
-  try { process.kill(pid, 0); return true } catch (error) { return error?.code === 'EPERM' }
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
 }
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,10 +52,18 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
 /** Parse a record's text and check its shape: `{}` when the file is absent, `{ record }` or `{ invalid: <reason> }`. */
 function load(read, path, name, shape) {
   let text
-  try { text = read(path) } catch (error) { return { invalid: `${name} cannot be read (${error.message})` } }
+  try {
+    text = read(path)
+  } catch (error) {
+    return { invalid: `${name} cannot be read (${error.message})` }
+  }
   if (text === undefined) return {}
   let record
-  try { record = JSON.parse(text) } catch (error) { return { invalid: `${name} is not JSON (${error.message})` } }
+  try {
+    record = JSON.parse(text)
+  } catch (error) {
+    return { invalid: `${name} is not JSON (${error.message})` }
+  }
   const bad = shape(record)
   return bad ? { invalid: `${name} ${bad}` } : { record }
 }
@@ -62,7 +87,9 @@ export const updateAlive = (record, alive = isAlive) => typeof record.updatePid 
 
 /** The hold: `{}` (none), `{ hold }` or `{ invalid }`. */
 export function readHold(io, install) {
-  const loaded = load(io.read, join(install, HOLD), HOLD, (hold) => (isObject(hold) && typeof hold.commit === 'string' && typeof hold.pid === 'number' ? undefined : 'has no `commit` and `pid`'))
+  const loaded = load(io.read, join(install, HOLD), HOLD, (hold) =>
+    isObject(hold) && typeof hold.commit === 'string' && typeof hold.pid === 'number' ? undefined : 'has no `commit` and `pid`',
+  )
   return loaded.record ? { hold: loaded.record } : loaded
 }
 export function writeHold(io, install, hold) {

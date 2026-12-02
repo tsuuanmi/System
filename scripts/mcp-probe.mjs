@@ -60,7 +60,12 @@ for await (const line of createInterface({ input: child.stdout })) {
     const tools = message.result?.tools
     if (!Array.isArray(tools) || tools.length === 0) fail('tools/list answered with no tool')
     clearTimeout(timer)
-    console.log(`mcp-probe: ${tools.length} tool${tools.length === 1 ? '' : 's'} listed (${tools.slice(0, 3).map((x) => x.name).join(', ')}${tools.length > 3 ? ', ...' : ''})`)
+    console.log(
+      `mcp-probe: ${tools.length} tool${tools.length === 1 ? '' : 's'} listed (${tools
+        .slice(0, 3)
+        .map((x) => x.name)
+        .join(', ')}${tools.length > 3 ? ', ...' : ''})`,
+    )
     child.removeAllListeners('exit')
     child.kill()
     process.exit(0)

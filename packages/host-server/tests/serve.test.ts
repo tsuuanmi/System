@@ -11,7 +11,11 @@ import { serveHost } from '../src/serve.ts'
 const base = mkdtempSync('/tmp/sh-')
 after(() => rmSync(base, { recursive: true, force: true }))
 let count = 0
-const fresh = () => { const path = join(base, `h${count++}`); mkdirSync(path); return path }
+const fresh = () => {
+  const path = join(base, `h${count++}`)
+  mkdirSync(path)
+  return path
+}
 
 test('something that is not a socket at the path is not removed', { timeout: 120_000 }, async () => {
   const home = fresh()
@@ -23,7 +27,9 @@ test('something that is not a socket at the path is not removed', { timeout: 120
   await host.close()
 })
 
-test('the Host makes the operator socket and its directory itself, mode 0700, even where the directory exists with another mode (an update from a release without it)', { timeout: 120_000 }, async () => {
+test('the Host makes the operator socket and its directory itself, mode 0700, even where the directory exists with another mode (an update from a release without it)', {
+  timeout: 120_000,
+}, async () => {
   const home = fresh()
   const dir = join(home, 'system', 'operator')
   mkdirSync(dir, { recursive: true })

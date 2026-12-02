@@ -14,7 +14,13 @@ export const SMOKE_DIR = 'packages/testing/smoke'
 export type Tags = Record<'smoke' | 'web' | 'install-guide' | 'upgrade', string[]>
 
 export const tags = (): Tags => JSON.parse(readFileSync(DATA, 'utf8')) as Tags
-export const testFiles = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).sort().filter((f) => f.endsWith('.test.ts')).map((f) => `${dir}/${f}`) : [])
+export const testFiles = (dir: string): string[] =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .sort()
+        .filter((f) => f.endsWith('.test.ts'))
+        .map((f) => `${dir}/${f}`)
+    : []
 
 /** The unit tests of every package, minus the files of the `web` set and the upgrade rehearsal (the `upgrade` check runs that one). */
 export function unit(): string[] {

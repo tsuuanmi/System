@@ -13,7 +13,24 @@ const home = cli.home
 const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
 
 /** The rows the profile must mount, in order: nothing from dsh-base. */
-const EXPECTED_ROWS = ['storage', 'storage-sqlite', 'storage-domain', 'attachment-local', 'artifacts', 'work', 'subprocess', 'sandbox-local', 'verifiers', 'effects', 'runtime-cli', 'runtime-web', 'credentials', 'system-doctor', 'system-host', 'system-app']
+const EXPECTED_ROWS = [
+  'storage',
+  'storage-sqlite',
+  'storage-domain',
+  'attachment-local',
+  'artifacts',
+  'work',
+  'subprocess',
+  'sandbox-local',
+  'verifiers',
+  'effects',
+  'runtime-cli',
+  'runtime-web',
+  'credentials',
+  'system-doctor',
+  'system-host',
+  'system-app',
+]
 
 const system = (...args: string[]) => cli.run(args)
 
@@ -48,7 +65,11 @@ test('the profile boots and doctor reports every row and durable storage', () =>
   const { status, report } = doctor()
   assert.equal(status, 0)
   assert.equal(report.ok, true)
-  assert.deepEqual(report.rows.filter((row) => !row.mounted).map((row) => row.id), ['runtime-web'], 'only the row that is off by default is not mounted')
+  assert.deepEqual(
+    report.rows.filter((row) => !row.mounted).map((row) => row.id),
+    ['runtime-web'],
+    'only the row that is off by default is not mounted',
+  )
 })
 
 test('the effective composition is exactly the System bundle', () => {
@@ -111,10 +132,17 @@ test('an Artifact stored in one Host is read by ID alone after a restart', async
   await cli.start()
   const shown = system('artifact', 'show', id)
   assert.equal(shown.status, 0, shown.stderr)
-  const read = JSON.parse(shown.stdout) as { state: string; envelope: { id: string; kind: string; blob: { bytes: number; mediaType: string }; classification: string }; occurrences: unknown[] }
+  const read = JSON.parse(shown.stdout) as {
+    state: string
+    envelope: { id: string; kind: string; blob: { bytes: number; mediaType: string }; classification: string }
+    occurrences: unknown[]
+  }
   assert.equal(read.state, 'stored')
   assert.equal(read.envelope.id, id)
-  assert.deepEqual([read.envelope.kind, read.envelope.blob.bytes, read.envelope.blob.mediaType, read.envelope.classification], ['file', 14, 'text/plain', 'local-private'])
+  assert.deepEqual(
+    [read.envelope.kind, read.envelope.blob.bytes, read.envelope.blob.mediaType, read.envelope.classification],
+    ['file', 14, 'text/plain', 'local-private'],
+  )
   const cat = system('artifact', 'cat', id)
   assert.equal(cat.status, 0, cat.stderr)
   assert.equal(cat.stdout, 'durable bytes\n')

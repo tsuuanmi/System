@@ -13,9 +13,12 @@ test('hostProcess.run without the work row reports the missing service', async (
   root.provide('artifacts', {} as never)
   root.provide('capabilities', {} as never)
   await (root.plugin as (plugin: unknown, config: unknown) => PromiseLike<unknown>).call(root, hostProcess, {})
-  await assert.rejects(() => root.get('hostProcess')!.run(), (error: Error) => {
-    assert.match(error.message, /the work service is not available \(run `system doctor`\)/)
-    assert.doesNotMatch(error.message, /artifacts|capabilities/, 'only the missing service is named')
-    return true
-  })
+  await assert.rejects(
+    () => root.get('hostProcess')!.run(),
+    (error: Error) => {
+      assert.match(error.message, /the work service is not available \(run `system doctor`\)/)
+      assert.doesNotMatch(error.message, /artifacts|capabilities/, 'only the missing service is named')
+      return true
+    },
+  )
 })

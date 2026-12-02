@@ -11,7 +11,6 @@ import { factsOf } from './facts.ts'
 
 export type { Failure } from './failures.ts'
 
-
 /**
  * meas-1: the acts of a caller or the Operator that assisted a Work (GLOSSARY: Unassisted Item), from its events: a caller's
  * `reopened`, a caller's cancel, a forced admission, a pinned Worker and a Land Work (a Workflow file `land.yaml`). Approving a Gate path
@@ -54,10 +53,16 @@ interface WorkSummary {
   unknownFailures: number
   /** `inputTokens` is the total; fresh input counts only attempts that split their cache use. */
   usage: {
-    inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; freshInputTokens: number; outputTokens: number
+    inputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+    freshInputTokens: number
+    outputTokens: number
     /** Cache-read tokens over input tokens, over the attempts that split their cache use; `unknown` when none did. */
     cacheReadShare: number | 'unknown'
-    observedAttempts: number; unsplitAttempts: number; unknownAttempts: number
+    observedAttempts: number
+    unsplitAttempts: number
+    unknownAttempts: number
     /** The CLI's client-side API-equivalent cost estimate (not what a subscription is billed), over the attempts that report it, old records' `costUsd` included; absent when none does. */
     costUsdEstimate?: number
   }
@@ -84,5 +89,21 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
   const facts = factsOf(record)
   const { costUsd, costKnown: _known, splitInputTokens: _split, ...totals } = facts.usage
   const usage: WorkSummary['usage'] = { ...totals, ...(costUsd !== undefined ? { costUsdEstimate: costUsd } : {}) }
-  return { id: record.id, status: record.state.status, durationMs: Date.parse(facts.lastEventAt) - Date.parse(facts.admittedAt), attempts, reopenRounds: record.events.filter((e) => e.type === 'reopened').length, waitedForSlotMs, rateLimitedAttempts, operatorTouches: touches.length, touches, failures, ...(approvalHolds ? { approvalHolds } : {}), outsideFailures: failures.filter((f) => f.outside).length, changeFailures: failures.filter((f) => !f.outside && !f.unknown).length, unknownFailures: failures.filter((f) => f.unknown).length, usage }
+  return {
+    id: record.id,
+    status: record.state.status,
+    durationMs: Date.parse(facts.lastEventAt) - Date.parse(facts.admittedAt),
+    attempts,
+    reopenRounds: record.events.filter((e) => e.type === 'reopened').length,
+    waitedForSlotMs,
+    rateLimitedAttempts,
+    operatorTouches: touches.length,
+    touches,
+    failures,
+    ...(approvalHolds ? { approvalHolds } : {}),
+    outsideFailures: failures.filter((f) => f.outside).length,
+    changeFailures: failures.filter((f) => !f.outside && !f.unknown).length,
+    unknownFailures: failures.filter((f) => f.unknown).length,
+    usage,
+  }
 }

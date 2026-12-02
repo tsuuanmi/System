@@ -45,14 +45,13 @@ export function workflowFile(artifacts: Context['artifacts'], name: string, inpu
   }
 }
 
-
 /**
  * The optional services the row reads, each declared through `ctx.inject` so a Host composed without one still loads
  * and `run` names the one it needs. A service is here while its row is up; `get` is the same answer as
  * `ctx.get` for the names in `OPTIONAL`.
  */
 const OPTIONAL = ['artifacts', 'capabilities', 'credentials', 'work'] as const
-type Optional = typeof OPTIONAL[number]
+type Optional = (typeof OPTIONAL)[number]
 /** The type of each service: its contract's `Context` entry where a contract declares one, else the shape the app reads. */
 interface Provided {
   artifacts: Context['artifacts']
@@ -71,7 +70,12 @@ function track(ctx: Context): Mounted {
   for (const name of OPTIONAL) {
     ctx.inject([name], (inner) => {
       live.set(name, (inner as Context).get(name))
-      inner.effect(() => () => { live.delete(name) }, `${name} service`)
+      inner.effect(
+        () => () => {
+          live.delete(name)
+        },
+        `${name} service`,
+      )
     })
   }
   return {
@@ -86,16 +90,18 @@ function track(ctx: Context): Mounted {
 
 function credentialCommands(mounted: Mounted): Services['credentials'] {
   const store = mounted.get('credentials')
-  return store && {
-    set: (name, value) => store.set(credentialRef(name), value),
-    describe: (name) => store.describe(credentialRef(name)),
-  }
+  return (
+    store && {
+      set: (name, value) => store.set(credentialRef(name), value),
+      describe: (name) => store.describe(credentialRef(name)),
+    }
+  )
 }
 
 export async function workersView(mounted: Pick<Mounted, 'get'>): Promise<WorkersView> {
   const capabilities = mounted.get('capabilities')
   // Every Runtime's Accounts come from its Workers' registrations (ADR-0018): none of a Runtime's own service is read.
-  return { registered: capabilities?.workerRefs() ?? [], accounts: (await capabilities?.accounts()) as WorkersView['accounts'] ?? [] }
+  return { registered: capabilities?.workerRefs() ?? [], accounts: ((await capabilities?.accounts()) as WorkersView['accounts']) ?? [] }
 }
 
 /** Whether `commit` is in the code this Host runs (its commit read once): false when it is not (git exits 1), undefined when git cannot say. */
@@ -121,7 +127,10 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   // handle being closed), and before the Host says it listens: a stop asked earlier waits until it serves.
   let serving: Awaited<ReturnType<typeof serveHost>> | undefined
   let stopAsked = false
-  const onSignal = () => { if (serving) void serving.stop(); else stopAsked = true }
+  const onSignal = () => {
+    if (serving) void serving.stop()
+    else stopAsked = true
+  }
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     const launcher = process.listeners(signal)
     // A repeat while stopping (systemd also signals the wrapper's child) is ignored.
@@ -133,15 +142,23 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
   const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
   serving = await serveHost({
-    host, home,
+    host,
+    home,
     ...(upgradePoll === undefined ? {} : { upgradePoll }),
-    log: (line) => { process.stderr.write(`system host: ${line}\n`) },
+    log: (line) => {
+      process.stderr.write(`system host: ${line}\n`)
+    },
     services: {
       capabilities,
-      putFile: (data, mediaType, classification, who) => artifacts.putBytes({
-        kind: 'file', schemaVersion: 1, data, mediaType,
-        classification: classification as Classification, producer: { type: 'operator', ref: who.operatorId },
-      }),
+      putFile: (data, mediaType, classification, who) =>
+        artifacts.putBytes({
+          kind: 'file',
+          schemaVersion: 1,
+          data,
+          mediaType,
+          classification: classification as Classification,
+          producer: { type: 'operator', ref: who.operatorId },
+        }),
       artifact: (id) => artifacts.get(id),
       readBytes: (id) => artifacts.readBytes(id),
       milestoneTask: (repository, branch, who) => work.milestoneTask(repository, branch, who),
@@ -158,20 +175,32 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   })
   if (stopAsked) void serving.stop()
   else {
-    const log = (line: string) => { process.stderr.write(`system host: ${line}\n`) }
+    const log = (line: string) => {
+      process.stderr.write(`system host: ${line}\n`)
+    }
     completePendingInstallCheck(codeRoot(), log)
     // Item inst-2: the hold `system update` asks while it builds and checks a release; only Worker attempts wait.
-    const followHold = upgradeHoldFollower(codeRoot(), { hold: (on) => { host.view.holdWorkers(on) }, log })
+    const followHold = upgradeHoldFollower(codeRoot(), {
+      hold: (on) => {
+        host.view.holdWorkers(on)
+      },
+      log,
+    })
     followHold()
     const holdTimer = setInterval(followHold, Math.min(upgradePoll ?? HOLD_POLL, HOLD_POLL))
     holdTimer.unref()
-    void serving.exited.then(() => { clearInterval(holdTimer) })
+    void serving.exited.then(() => {
+      clearInterval(holdTimer)
+    })
   }
   const status = await serving.exited
-  exitWithin(status, { log: (line) => { process.stderr.write(`system host: ${line}\n`) } })
+  exitWithin(status, {
+    log: (line) => {
+      process.stderr.write(`system host: ${line}\n`)
+    },
+  })
   return status
 }
-
 
 /** The row has no configuration; a config that is not an object is refused at activation. */
 export interface Config {}

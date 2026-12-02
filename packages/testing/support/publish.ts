@@ -30,7 +30,12 @@ export function createPublishEnv(prefix: string) {
     writeFileSync(hostPid, String(await cli.pid()))
   }
 
-  async function github(...args: string[]): Promise<{ url: string; state: () => Promise<{ pulls: { number: number; head: string; draft: boolean; merged?: boolean; mergeCommit?: string }[]; calls: string[] }> }> {
+  async function github(
+    ...args: string[]
+  ): Promise<{
+    url: string
+    state: () => Promise<{ pulls: { number: number; head: string; draft: boolean; merged?: boolean; mergeCommit?: string }[]; calls: string[] }>
+  }> {
     const server = spawn(process.execPath, [join(repo, 'packages', 'testing', 'support', 'fake-github.mjs'), ...args], { stdio: ['ignore', 'pipe', 'inherit'] })
     servers.push(server)
     const port = await new Promise<string>((r) => server.stdout!.once('data', (d) => r(String(d).trim())))
@@ -39,7 +44,9 @@ export function createPublishEnv(prefix: string) {
   }
 
   function profile(apiUrl: string, mergeInto = '[]') {
-    writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli
+    writeFileSync(
+      join(home, 'profiles', 'system', 'cordis.patch.yml'),
+      `- id: runtime-cli
   config:
     $patch: replace
     accounts:
@@ -56,7 +63,8 @@ export function createPublishEnv(prefix: string) {
     apiUrl: ${apiUrl}
     repository: tester/scratch
     tokenRef: GITHUB_TOKEN
-`)
+`,
+    )
   }
 
   /** A repository with required checks, its bare `origin`, and a task on it. */
@@ -72,7 +80,11 @@ export function createPublishEnv(prefix: string) {
     return { bare, work, task, branchOf: (workId: string) => git(bare, 'rev-parse', `refs/heads/system/${workId.replace('work:', '')}`) }
   }
 
-  const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as { events: Event[]; state: { status: string; reason?: string; steps: Record<string, { outputs: Record<string, string> }> } }
+  const show = (workId: string) =>
+    JSON.parse(system(['work', 'show', workId]).stdout) as {
+      events: Event[]
+      state: { status: string; reason?: string; steps: Record<string, { outputs: Record<string, string> }> }
+    }
   /** What the Host's start leaves of a Work it was killed in: the effect was intended, and its outcome has been read from the remote, but nothing runs on until `work run`. */
   function assertRecovered(workId: string) {
     const record = show(workId)
@@ -80,7 +92,8 @@ export function createPublishEnv(prefix: string) {
     assert.equal(record.state.status, 'running')
     assert.notEqual(record.events.at(-1)?.type, 'terminal')
   }
-  const commitOf = (artifactId: string) => (JSON.parse(system(['artifact', 'show', artifactId]).stdout) as { envelope: { content: { commit: string } } }).envelope.content.commit
+  const commitOf = (artifactId: string) =>
+    (JSON.parse(system(['artifact', 'show', artifactId]).stdout) as { envelope: { content: { commit: string } } }).envelope.content.commit
 
   async function init() {
     assert.equal((await systemAsync(['init'])).status, 0)
@@ -91,7 +104,10 @@ export function createPublishEnv(prefix: string) {
     writeFileSync(join(home, 'ship-draft.yaml'), ship.replace('      params: { merge: true }\n', ''))
     writeFileSync(SE, readFileSync(SE_MERGE, 'utf8').replace('uses: ship.yaml', 'uses: ship-draft.yaml'))
     copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
-    for (const [name, value] of [['CLAUDE_CODE_OAUTH_TOKEN', 'fake'], ['GITHUB_TOKEN', 'ghs_test']]) {
+    for (const [name, value] of [
+      ['CLAUDE_CODE_OAUTH_TOKEN', 'fake'],
+      ['GITHUB_TOKEN', 'ghs_test'],
+    ]) {
       assert.equal(cli.run(['credentials', 'set', name!], { input: `${value}\n`, terminal: true }).status, 0)
     }
   }
@@ -111,4 +127,3 @@ export function publishHarness(prefix: string) {
   after(() => h.close())
   return h
 }
-

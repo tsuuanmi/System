@@ -27,11 +27,13 @@ const ACCOUNTS = `- id: runtime-cli
         command: ${fakeAgent}
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
 `
-const FAKES_ON = ACCOUNTS + withFakes({
-  workers: ['repo.write', 'develop.implement', 'tier.standard'],
-  verifiers: ['code.required-checks'],
-  effects: ['git.publish'],
-})
+const FAKES_ON =
+  ACCOUNTS +
+  withFakes({
+    workers: ['repo.write', 'develop.implement', 'tier.standard'],
+    verifiers: ['code.required-checks'],
+    effects: ['git.publish'],
+  })
 const notifier = { SYSTEM_SCHEDULE_NOTIFY_COMMAND: `printf '%s\\n' "$1" >> ${sent}` }
 const system = (args: string[], env: Record<string, string> = {}) => cli.run(args, { env: { ...notifier, ...env } })
 const lines = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [])
@@ -66,7 +68,7 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
-test('split-8: the Pass code is @system/schedule\'s, not the thin client\'s', () => {
+test("split-8: the Pass code is @system/schedule's, not the thin client's", () => {
   const lib = (name: string, file: string) => existsSync(join(import.meta.dirname, '..', '..', name, 'lib', file))
   assert.ok(lib('schedule', 'pass.js') && lib('schedule', 'carry.js') && lib('schedule', 'schedule.js'))
   assert.ok(!lib('cli', 'pass.js') && !lib('cli', 'carry.js') && !lib('cli', 'schedule.js'))
@@ -78,10 +80,16 @@ test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker an
   rmSync(sent, { force: true })
   const res = system(['items', 'carry', '--schedule', schedule('pass', repo)])
   assert.match(res.stdout.trim(), /^sha256:[0-9a-f]{64}$/, res.stderr)
-  assert.deepEqual(lines(log).map((l) => l.split(' ')[1]), ['implement'])
+  assert.deepEqual(
+    lines(log).map((l) => l.split(' ')[1]),
+    ['implement'],
+  )
   const sentLines = lines(sent)
   assert.equal(sentLines.length, 1)
-  assert.match(sentLines[0]!, new RegExp(`^\\d{4}-\\d\\d-\\d\\d ${repo.split('/').pop()}: merged \\d+, held \\d+, failed \\d+, skipped 0, report sha256:[0-9a-f]{64}$`))
+  assert.match(
+    sentLines[0]!,
+    new RegExp(`^\\d{4}-\\d\\d-\\d\\d ${repo.split('/').pop()}: merged \\d+, held \\d+, failed \\d+, skipped 0, report sha256:[0-9a-f]{64}$`),
+  )
   assert.match(sentLines[0]!, /merged 1|failed 1|held 1/)
 })
 

@@ -16,7 +16,8 @@ export type { ItemRef }
 
 const admittedAt = (record: WorkRecord): string => factsOf(record).admittedAt
 /** A Work's status for people: `admitted, not running` when it was admitted and nothing has been done for it yet (its record is only its admission). */
-export const workStatus = (record: WorkRecord): string => (record.state.status === 'running' && record.events.length === 1 ? 'admitted, not running' : record.state.status)
+export const workStatus = (record: WorkRecord): string =>
+  record.state.status === 'running' && record.events.length === 1 ? 'admitted, not running' : record.state.status
 
 const isActive = (record: WorkRecord) => record.state.status === 'running' || record.state.status === 'held'
 
@@ -27,7 +28,10 @@ function worksFor(records: WorkRecord[], item: ItemRef): WorkRecord[] {
 
 /** The records, oldest admitted first (a stable sort: equal times keep their order). */
 const oldestFirst = (records: WorkRecord[]): WorkRecord[] =>
-  records.map((record) => ({ record, at: admittedAt(record) })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((x) => x.record)
+  records
+    .map((record) => ({ record, at: admittedAt(record) }))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .map((x) => x.record)
 
 /** The Works of every Item of a read, grouped once: `(repository, item)` to its Works, oldest admitted first (what `worksFor` finds by a scan of all records). */
 type WorksIndex = (item: ItemRef) => WorkRecord[]
@@ -36,7 +40,10 @@ export function worksIndex(records: WorkRecord[]): WorksIndex {
   const by = new Map<string, WorkRecord[]>()
   for (const r of records) {
     const item = factsOf(r).item
-    if (item) { const key = indexKey(item); by.set(key, [...(by.get(key) ?? []), r]) }
+    if (item) {
+      const key = indexKey(item)
+      by.set(key, [...(by.get(key) ?? []), r])
+    }
   }
   const sorted = new Map([...by].map(([key, list]) => [key, oldestFirst(list)]))
   return (item) => sorted.get(indexKey(item)) ?? []
@@ -46,7 +53,10 @@ export function worksIndex(records: WorkRecord[]): WorksIndex {
  * What one status read shares between its Items: the Works index and the Items that come after themselves (`cyclic`, computed
  * once per read, on first use, not for every Blocked Item). Built per request, never kept between them.
  */
-export interface StatusContext { works: WorksIndex; isCyclic: (id: string) => boolean }
+export interface StatusContext {
+  works: WorksIndex
+  isCyclic: (id: string) => boolean
+}
 export function statusContext(status: Pick<ParsedStatus, 'items'>, records: WorkRecord[], cyclicOf: (items: Item[]) => Set<string> = cyclic): StatusContext {
   let cycles: Set<string> | undefined
   return { works: worksIndex(records), isCyclic: (id) => (cycles ??= cyclicOf(status.items)).has(id) }
@@ -67,8 +77,11 @@ const progressText = (attempt: LiveAttempt | undefined): string => {
   if (attempt?.waiting) return `waiting for ${attempt.waiting}${attempt.until ? ` (until ${attempt.until})` : ''}`
   const p = attempt?.progress
   const parts = [
-    p?.turns !== undefined ? `turns ${p.turns}` : '', p?.lastTool ? `last tool ${p.lastTool}` : '',
-    p?.tokens !== undefined ? `${p.tokens} tokens` : '', p?.stage ? `stage ${p.stage}` : '', attempt?.stalled ? 'stalled' : '',
+    p?.turns !== undefined ? `turns ${p.turns}` : '',
+    p?.lastTool ? `last tool ${p.lastTool}` : '',
+    p?.tokens !== undefined ? `${p.tokens} tokens` : '',
+    p?.stage ? `stage ${p.stage}` : '',
+    attempt?.stalled ? 'stalled' : '',
   ].filter(Boolean)
   return parts.join(', ') || 'no live progress'
 }
@@ -78,7 +91,9 @@ function stepWait(record: WorkRecord): { step: string; text: string } | undefine
   if (record.state.status !== 'running') return undefined
   const found = Object.entries(record.state.steps).find(([, s]) => s.waiting)
   const w = found?.[1].waiting
-  return found && w ? { step: found[0], text: w.cause === 'cpu' ? (w.reason ?? 'cpu pressure') : w.resetsAt ? `quota wait until ${w.resetsAt}` : 'quota wait, reset unknown' } : undefined
+  return found && w
+    ? { step: found[0], text: w.cause === 'cpu' ? (w.reason ?? 'cpu pressure') : w.resetsAt ? `quota wait until ${w.resetsAt}` : 'quota wait, reset unknown' }
+    : undefined
 }
 
 function doing(record: WorkRecord, live: ((workId: string) => LiveAttempt[]) | undefined): string {
@@ -88,7 +103,12 @@ function doing(record: WorkRecord, live: ((workId: string) => LiveAttempt[]) | u
   const { step, account } = waiting ? { step: waiting.stepId, account: waiting.worker } : whoHas(record)
   const idle = workStatus(record) === 'admitted, not running'
   const who = step ? `step ${step} on ${account}` : idle ? 'admitted, not running' : 'no step yet'
-  const tail = record.state.status === 'held' ? `held: ${record.state.reason ?? 'no reason recorded'}` : live && !idle ? progressText(live(record.id).find((a) => a.stepId === step && (!!a.waiting || !waiting))) : ''
+  const tail =
+    record.state.status === 'held'
+      ? `held: ${record.state.reason ?? 'no reason recorded'}`
+      : live && !idle
+        ? progressText(live(record.id).find((a) => a.stepId === step && (!!a.waiting || !waiting)))
+        : ''
   return `${record.id} ${who} since ${admittedAt(record)}${tail ? `; ${tail}` : ''}`
 }
 
@@ -97,7 +117,8 @@ const wasMerged = (record: WorkRecord): boolean => factsOf(record).merged
 
 /** Whether a Work changed nothing: it did not succeed and a step of it failed on `no change` (a `repo.write` tree equal to its base). */
 const changedNothing = (record: WorkRecord): boolean =>
-  record.state.status !== 'succeeded' && record.events.some((e) => e.type === 'observed' && e.status === 'failed' && (e.noChange || e.failure?.kind === 'no-change'))
+  record.state.status !== 'succeeded' &&
+  record.events.some((e) => e.type === 'observed' && e.status === 'failed' && (e.noChange || e.failure?.kind === 'no-change'))
 
 const artifactsOf = (record: WorkRecord): string[] => Object.values(record.state.results)
 
@@ -110,7 +131,9 @@ const finalArtifactOf = (record: WorkRecord): string | undefined => {
   } else {
     const pass = record.events.findLast((e) => e.type === 'verified' && e.verdict === 'pass')
     if (pass?.type === 'verified') {
-      const outputs = Object.values(record.state.steps).map((s) => s.outputs).find((o) => Object.values(o).includes(pass.subject))
+      const outputs = Object.values(record.state.steps)
+        .map((s) => s.outputs)
+        .find((o) => Object.values(o).includes(pass.subject))
       const slots = outputs ? Object.entries(outputs) : []
       const out = (slots.find(([k]) => k === 'report') ?? slots[0])?.[1]
       if (out) return out
@@ -142,7 +165,10 @@ export function itemBlockedBy(
   context: StatusContext = statusContext(status, records),
 ): BlockedReason | undefined {
   const worksOf = (other: string) => context.works({ id: other, repository })
-  const done = (other: string) => { const i = status.items.find((x) => x.id === other); return !!i && isDone(i, worksOf(other)) }
+  const done = (other: string) => {
+    const i = status.items.find((x) => x.id === other)
+    return !!i && isDone(i, worksOf(other))
+  }
   const inRelease = (other: string) => {
     const i = status.items.find((x) => x.id === other)
     if (!i) return false
@@ -164,7 +190,12 @@ function idleSince(active: WorkRecord[], claim: Claim | undefined, live: ((workI
   if (!active.length) return claim?.at
   if (!live) return undefined
   const idle = active.filter((r) => r.state.status !== 'held' && !stepWait(r) && live(r.id).length === 0)
-  return idle.length === active.length ? idle.map((r) => factsOf(r).lastEventAt).sort().at(-1) : undefined
+  return idle.length === active.length
+    ? idle
+        .map((r) => factsOf(r).lastEventAt)
+        .sort()
+        .at(-1)
+    : undefined
 }
 
 /**
@@ -176,8 +207,12 @@ function idleSince(active: WorkRecord[], claim: Claim | undefined, live: ((workI
  * the Works name is shown as not in STATUS.md. A `doing` Item claimed with no active Work, or whose active Work is not held and neither runs nor waits (needs `live`), ends `; idle since <time>` (claim time, or the Work's last event). Without `live`, no progress. A done Item whose last merged Work's merge commit `released` says is not in the running release reads `done, not yet released`.
  */
 export function itemLines(
-  status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[],
-  live?: (workId: string) => LiveAttempt[], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}, claims: Claim[] = [],
+  status: Pick<ParsedStatus, 'items'>,
+  repository: string | undefined,
+  records: WorkRecord[],
+  live?: (workId: string) => LiveAttempt[],
+  filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {},
+  claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
 ): string[] {
   return itemStates(status, repository, records, live, filter, claims, released).map((i) => i.line)
@@ -210,13 +245,20 @@ const outsideNote = (works: WorkRecord[]): string => {
 
 /** The Items `itemLines` prints, as data. */
 export function itemStates(
-  status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[],
-  live?: (workId: string) => LiveAttempt[], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}, claims: Claim[] = [],
+  status: Pick<ParsedStatus, 'items'>,
+  repository: string | undefined,
+  records: WorkRecord[],
+  live?: (workId: string) => LiveAttempt[],
+  filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {},
+  claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
   context: StatusContext = statusContext(status, records),
 ): ItemState[] {
   const listed = new Set(status.items.map((i) => i.id))
-  const named = [...records.flatMap((r) => (factsOf(r).item?.repository === repository && isActive(r) ? [factsOf(r).item!.id] : [])), ...claims.filter((c) => c.repository === repository).map((c) => c.item)]
+  const named = [
+    ...records.flatMap((r) => (factsOf(r).item?.repository === repository && isActive(r) ? [factsOf(r).item!.id] : [])),
+    ...claims.filter((c) => c.repository === repository).map((c) => c.item),
+  ]
   const unlisted = [...new Set([...named, ...(filter.item ? [filter.item] : [])])].filter((id) => !listed.has(id))
   const lines: ItemState[] = []
   for (const item of [...status.items.map((i) => ({ ...i, listed: true })), ...unlisted.map((id) => ({ id, title: '', done: false, listed: false }))]) {
@@ -233,14 +275,22 @@ export function itemStates(
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
     const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released, context) : undefined
     const last = merged.at(-1) ?? satisfied.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
-    const text = state === 'done'
-      ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outsideNote(works)}`
-      : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
-        : blocked ? `todo (${blockedText(blocked)})` : 'todo: nobody'
+    const text =
+      state === 'done'
+        ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outsideNote(works)}`
+        : state === 'doing'
+          ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
+          : blocked
+            ? `todo (${blockedText(blocked)})`
+            : 'todo: nobody'
     const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}${'branch' in item && item.branch ? ` (branch: ${item.branch})` : ''}`
     const line = `${item.listed ? `[${state === 'done' ? 'x' : ' '}] ${item.id} ${item.title}${markers}` : `${item.id} (not in STATUS.md)`} - ${text}`
     lines.push({
-      id: item.id, listed: item.listed, title: item.title, state, line,
+      id: item.id,
+      listed: item.listed,
+      title: item.title,
+      state,
+      line,
       ...(blocked ? { blocked: blockedText(blocked) } : {}),
       ...(state === 'doing' && !active.length && claim ? { claimedBy: claim.who, since: claim.at } : {}),
       ...(state === 'doing' && active.length ? { workId: active[0]!.id, since: admittedAt(active[0]!) } : {}),
@@ -275,17 +325,26 @@ export const readyCount = (
   released?: (mergeCommit: string) => boolean | undefined,
   context: StatusContext = statusContext(status, records),
 ): number =>
-  itemStates(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released, context)
+  itemStates(
+    status,
+    repository,
+    records,
+    undefined,
+    { state: 'todo' },
+    claims.filter((c) => !c.who.startsWith('scheduled/')),
+    released,
+    context,
+  )
     .filter((i) => !i.blocked)
-    .filter((i) => !i.listed || !skippedByFailures(context.works({ id: i.id, repository })))
-    .length
+    .filter((i) => !i.listed || !skippedByFailures(context.works({ id: i.id, repository }))).length
 
 /** The most recent earlier Works a Worker is told of in detail. */
 const MAX_EARLIER = 3
 
 /** One earlier Work as text with IDs: end status and reason, its Task, its changes and commits, and each failed verdict in full. */
 function earlierText(r: WorkRecord, commitOf: ((id: string) => string | undefined) | undefined): string[] {
-  const reason = r.state.status === 'running' ? `at step ${whoHas(r).step ?? 'none yet'}` : r.state.status === 'succeeded' ? artifactsOf(r).join(', ') : r.state.reason
+  const reason =
+    r.state.status === 'running' ? `at step ${whoHas(r).step ?? 'none yet'}` : r.state.status === 'succeeded' ? artifactsOf(r).join(', ') : r.state.reason
   const lines = [`- ${r.id} ${r.state.status}${reason ? `: ${reason}` : ''}`]
   if (changedNothing(r)) lines.push('  changed nothing: no change to start from; its Task is the only thing to learn from')
   if (r.state.input) lines.push(`  Task (read its instructions by this ID): ${r.state.input}`)
@@ -313,15 +372,20 @@ export function itemNote(
   status: Pick<ParsedStatus, 'items'> | undefined,
   released?: (mergeCommit: string) => boolean | undefined,
 ): string {
-  const earlier = worksFor(records, item).slice(-MAX_EARLIER).reverse().flatMap((r) => earlierText(r, commitOf))
+  const earlier = worksFor(records, item)
+    .slice(-MAX_EARLIER)
+    .reverse()
+    .flatMap((r) => earlierText(r, commitOf))
   return [
     itemLines(status ?? { items: [] }, item.repository, records, undefined, { item: item.id }, [], released)[0]!,
     `(Item ${item.id}${item.repository ? ` of ${item.repository}` : ''}, from STATUS.md on dev; done once a Work for it is merged into dev; a Work never ticks or edits its Item line in STATUS.md.)`,
     '',
-    ...(earlier.length ? [
-      'Earlier Works for this Item, newest first (at most 3). Read a Task or Artifact by its ID for the details. If an earlier Work left a change, you may start from its commit instead of from scratch, and fix what its failed check names:',
-      ...earlier,
-    ] : ['No earlier Work for this Item.']),
+    ...(earlier.length
+      ? [
+          'Earlier Works for this Item, newest first (at most 3). Read a Task or Artifact by its ID for the details. If an earlier Work left a change, you may start from its commit instead of from scratch, and fix what its failed check names:',
+          ...earlier,
+        ]
+      : ['No earlier Work for this Item.']),
     '',
   ].join('\n')
 }

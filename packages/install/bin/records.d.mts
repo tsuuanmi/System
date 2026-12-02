@@ -7,8 +7,20 @@ export const HOLD: string
 export const PENDING: string
 export const fileIo: RecordIo
 export function isAlive(pid: number): boolean
-export interface InstallRecord { commit: string; previous?: string; workflow?: string; task?: string; installCheck?: unknown; updatePid?: number; [step: string]: unknown }
-export interface Hold { commit: string; pid: number; since: string }
+export interface InstallRecord {
+  commit: string
+  previous?: string
+  workflow?: string
+  task?: string
+  installCheck?: unknown
+  updatePid?: number
+  [step: string]: unknown
+}
+export interface Hold {
+  commit: string
+  pid: number
+  since: string
+}
 export function readInstallRecord(io: Pick<RecordIo, 'read'>, install: string): { record?: InstallRecord; invalid?: string }
 export function writeInstallRecord(io: Pick<RecordIo, 'write'>, install: string, record: InstallRecord): void
 export function removeInstallRecord(io: Pick<RecordIo, 'remove'>, install: string): void

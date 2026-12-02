@@ -7,10 +7,12 @@
 import type { FailureFields } from '@system/work'
 
 /** The messages that mean an Account is out of quota or credits, or rate limited. */
-const QUOTA_LIMITED = /rate.?limit|too many requests|\b429\b|usage limit|out of credits|quota exceeded|hit your (?:[\w-]+ )?limit|RESOURCE_EXHAUSTED|exhausted your capacity/i
+const QUOTA_LIMITED =
+  /rate.?limit|too many requests|\b429\b|usage limit|out of credits|quota exceeded|hit your (?:[\w-]+ )?limit|RESOURCE_EXHAUSTED|exhausted your capacity/i
 
 /** What the Runtimes print when the Account is signed out: Antigravity "authentication failed or timed out" and "Authentication required", Claude Code "Invalid API key · Please run /login" and "OAuth token has expired", Codex "Not logged in" and "...please log out and sign in again" (authgate-1). */
-const SIGNED_OUT = /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth token (?:has )?expired|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
+const SIGNED_OUT =
+  /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth token (?:has )?expired|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
 const TOOLCHAIN = /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+/i

@@ -12,7 +12,10 @@ import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-bootstrap')
 const dir = mkdtempSync(join(tmpdir(), 'bootstrap-smoke-'))
-after(() => { rmSync(cli.home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) })
+after(() => {
+  rmSync(cli.home, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true })
+})
 
 const git = (...args: string[]) => gitIn(dir, args)
 
@@ -34,6 +37,12 @@ test('bootstrap check prints one line per item, exits 0 when all pass and non-ze
   const ran = cli.run(['bootstrap', 'check', '--repo', dir])
   assert.equal(ran.status, 0, ran.stdout + ran.stderr)
   assert.equal(ran.stdout.trimEnd().split('\n').length, 6)
-  assert.ok(ran.stdout.trimEnd().split('\n').every((line) => line.endsWith(': ok')), ran.stdout)
+  assert.ok(
+    ran.stdout
+      .trimEnd()
+      .split('\n')
+      .every((line) => line.endsWith(': ok')),
+    ran.stdout,
+  )
   assert.equal(git('status', '--porcelain') + git('for-each-ref') + git('worktree', 'list'), before)
 })
