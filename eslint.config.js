@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint'
 // Item plug-5 (ADR-0017 decision 5): a module under packages/<a>/src imports values from another
 // `@system/*` package only through its `./contract` subpath or a library package, never from a
 // plugin package's root and never by a relative path into another package. `import type` is allowed.
-const LIBRARIES = ['host', 'web-driver', 'git', 'bootstrap', 'install']
+const LIBRARIES = ['host', 'web-driver', 'git', 'bootstrap', 'install', 'workflows', 'schedule']
 const boundary = {
   patterns: [
     {

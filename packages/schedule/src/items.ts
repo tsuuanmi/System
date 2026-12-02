@@ -15,10 +15,17 @@ import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { countedFailedWorks, isChangeFailure } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { dshHomeFromEnv, parseWorkflow } from '@system/work/contract'
-import type { WorkersView } from '@system/cli'
-import { errorLine, explain } from '@system/cli/io'
-import { bundledWorkflowPath, readWorkflowFile, type HostClient, type Result } from '@system/cli/remote'
+import { errorLine, explain, type HostClient, type Result } from '@system/host/client'
+import { readWorkflowFile } from '@system/work/workflow-files'
+import { bundledWorkflowPath } from '@system/workflows'
 import { readSchedule } from './schedule.ts'
+
+/** What a Pass reads of `workers.list`: the room and the Accounts' capabilities and sign-in (the CLI's `system workers` prints the rest). */
+interface WorkersView {
+  registered: string[]
+  room?: { accounts: number; free: number; unknown: string[]; ready: { repository: string; count?: number; error?: string }[] }
+  accounts: { ref: string; available: boolean; reason: string; credentialExpiresAt?: string; capabilities?: string[] }[]
+}
 
 export interface ItemsIo {
   out(text: string): void
@@ -682,7 +689,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
             if (startable.length > 0) {
               const workers = await host.call('workers.list', {})
               const room = workers.room
-              const capable = capableAccounts((workers.accounts ?? []) as WorkersView['accounts'], startable)
+              const capable = capableAccounts((workers.accounts ?? []) as unknown as WorkersView['accounts'], startable)
               const registeredAccounts = room && room.accounts > 0 ? room.accounts : workers.registered.length
               const totalAccounts = capable ? Math.min(registeredAccounts, capable.length) : registeredAccounts
               const freeFromRoom = room && room.accounts > 0 ? room.free : Math.max(0, totalAccounts - inFlight.size)
@@ -842,7 +849,7 @@ async function carryCheck(host: HostClient, repoPaths: string[], options: { now?
   const findings: string[] = []
   let ready = 0
   try {
-    const workers = await host.call('workers.list', { repository: repos }) as WorkersView
+    const workers = await host.call('workers.list', { repository: repos }) as unknown as WorkersView
     const room = workers.room
     for (const entry of room?.ready ?? []) {
       if (entry.error !== undefined) findings.push(`${entry.repository}: status cannot be read: ${singleLine(entry.error)}`)

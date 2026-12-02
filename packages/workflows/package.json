@@ -2,9 +2,16 @@
   "name": "@system/workflows",
   "version": "0.0.0",
   "private": true,
-  "description": "The bundled Workflow files of System; data only, no code",
+  "description": "The bundled Workflow files of System, and the small reader that says where they are and what they are called",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "*.yaml",
+    "lib",
     "README.md"
   ]
 }

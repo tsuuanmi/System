@@ -146,7 +146,7 @@ async function installService(args: string[]): Promise<void> {
 async function installSchedules(unitDir: string): Promise<void> {
   const dir = schedulesDir(process.env.SYSTEM_INSTALL || join(homedir(), '.system'))
   const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.yaml')).sort() : []
-  const { readSchedule } = await import(pathToFileURL(join(repo, 'packages', 'schedule', 'lib', 'index.js')).href) as { readSchedule(file: string): { at: string[]; checkAt?: string } }
+  const { readSchedule } = await import('@system/schedule')
   const schedules: { name: string; file: string; at: string[]; checkAt?: string }[] = []
   const keep: string[] = []
   for (const file of files) {
@@ -285,7 +285,7 @@ async function finishPendingCheck(): Promise<number> {
 const args = process.argv.slice(2)
 if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
   // Item mcp-2: a small front keeps the session's stdio and runs the MCP server of the release `current` points to (mcp-front.mjs).
-  const { front } = await import(pathToFileURL(join(repo, 'packages', 'mcp-server', 'bin', 'mcp-front.mjs')).href) as { front(options: { install: string; args: string[] }): Promise<number> }
+  const { front } = await import('@system/mcp-server/front')
   await finish(await front({ install, args: args.slice(1) }))
 } else if (args[0] === 'init') await init(args.slice(1))
 else if (args[0] === 'update' && args[1] === '--finish-pending') await finish(await finishPendingCheck())
@@ -293,10 +293,10 @@ else if (args[0] === 'update') await finish(await runUpdate(args.slice(1)))
 else if (thin(args)) {
   // The Host's thin client does not boot DSH: no profile is needed to ask a Host.
   const { main } = await import('./client.ts')
-  // The MCP server is `@system/mcp-server`'s; the client takes it only for `system mcp`. Loaded by path, as that package depends on this one.
-  const runMcp = args[0] === 'mcp' ? (await import(pathToFileURL(join(repo, 'packages', 'mcp-server', 'lib', 'mcp.js')).href) as { runMcp: Parameters<typeof main>[2] }).runMcp : undefined
-  // `system items carry` is `@system/schedule`'s; the client takes it as an extension of its program.
-  const { itemsCommand } = await import(pathToFileURL(join(repo, 'packages', 'schedule', 'lib', 'index.js')).href) as { itemsCommand: NonNullable<Parameters<typeof main>[3]>[number] }
+  // The MCP server is `@system/mcp-server`'s; the client takes it only for `system mcp`, so `system --help` and every other command do not load it.
+  const runMcp = args[0] === 'mcp' ? (await import('@system/mcp-server')).runMcp : undefined
+  // `system items carry` is the program's own extension over `@system/schedule`, loaded here and not by `client.ts` so that `client.ts` loads without it.
+  const { itemsCommand } = await import('./items-command.ts')
   await finish(await main(args, home, runMcp, [itemsCommand]))
 } else {
   if (!existsSync(join(profileDir, 'package.json'))) fail(`no ${PROFILE} profile under ${home}/profiles: run \`system init\` first`)

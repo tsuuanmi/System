@@ -1,5 +1,5 @@
-import type { HostClient, Result } from '../../cli/src/remote.ts'
-import { fakeHost as plainHost } from '../../cli/tests/fake-host.ts'
+import type { HostClient, Result } from '@system/host/client'
+import { fakeHost as plainHost } from './fake-host.ts'
 
 type StatusItems = Result<'status.items'>
 

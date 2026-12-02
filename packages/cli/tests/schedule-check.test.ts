@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { NotRunning } from '@system/host'
-import { buildProgram, type Run } from '../../cli/src/cli.ts'
-import { itemsCommand } from '../src/command.ts'
-import type { HostClient } from '../../cli/src/remote.ts'
+import { buildProgram, type Run } from '../src/cli.ts'
+import { itemsCommand } from '../src/items-command.ts'
+import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
 
 async function system(args: string[], host: HostClient) {

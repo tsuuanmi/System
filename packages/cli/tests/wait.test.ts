@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Client } from '@system/host'
 import { buildProgram, type Run } from '../src/cli.ts'
-import { hostClient, type WaitOptions, type Waited } from '../src/remote.ts'
+import { hostClient, type WaitOptions, type Waited } from '@system/host/client'
 import { fakeHost } from './fake-host.ts'
 import { NotAnswering, NotRunning } from '@system/host'
 

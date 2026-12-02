@@ -1,5 +1,6 @@
 # @system/work tests
 
+- `workflow-files.test.ts` — `readWorkflowFile` and `usedFiles`: the Workflow files a caller sends.
 - `workflow.test.ts` — both repository Workflow files, and every preflight refusal.
 - `gate.test.ts` — the Item gate over a fake STATUS.md reader, no git: Ready, Blocked, busy, claimed, unreadable, no line, `force`.
 - `controller.test.ts` — the controller over the shared in-memory Work table

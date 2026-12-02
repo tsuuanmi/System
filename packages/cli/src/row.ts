@@ -12,7 +12,7 @@ import type { Run } from './cli.ts'
 import { buildHostProgram, type HostProcess } from './host-program.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
 import type { HostProcessService } from '@system/host-process/contract'
-import { caller, errorLine, explain } from './io.ts'
+import { caller, errorLine, explain } from '@system/host/client'
 import { NotAnswering, VERSION, connect } from '@system/host'
 import { operatorSocketPath, socketPath } from '@system/host/process'
 

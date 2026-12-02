@@ -9,14 +9,39 @@
  * files itself and sends their contents.
  */
 import { randomUUID } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { parseWorkflow, TERMINAL, type z } from '@system/work/contract'
+import { realpathSync } from 'node:fs'
+import { userInfo } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { TERMINAL, type z } from '@system/work/contract'
 import type { Caller, WorkRecord, WorkState } from '@system/work'
-import { NotAnswering, NotRunning, RpcError, UPGRADING, codeRoot, type Client, type Methods } from '@system/host'
-import { operations, type Services } from '@system/host/operations'
-import { caller } from './io.ts'
+import { NotAnswering, NotRunning, REFUSED, RpcError, UPGRADING, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from './index.ts'
+import { operations, type Services } from './operations.ts'
+import { socketPath } from './process.ts'
+
+/** The operator a CLI call acts for (ADR-0004 decision 1). */
+export function operatorId(): string {
+  return process.env.SYSTEM_OPERATOR_ID || userInfo().username
+}
+
+/** Who made this CLI call (ADR-0011): a human only at a terminal; SYSTEM_CALLER=agent may lower that, nothing raises it. */
+export function caller(): Caller {
+  const type = process.env.SYSTEM_CALLER === 'agent' || !process.stdin.isTTY ? 'agent' : 'human'
+  return { type, operatorId: operatorId() }
+}
+
+/** What an operator reads when a command fails: one line, and the stack only with SYSTEM_DEBUG=1. */
+export function errorLine(error: unknown): string {
+  const failure = error instanceof Error ? error : new Error(String(error))
+  return process.env.SYSTEM_DEBUG === '1' && failure.stack ? `system: ${failure.stack}\n` : `system: ${failure.message}\n`
+}
+
+/** The operator-facing error for what the transport reports, or the error itself. */
+export function explain(error: unknown, home: string): unknown {
+  if (error instanceof NotRunning) return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
+  if (error instanceof NotAnswering) return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, { cause: error })
+  return error
+}
 
 /** The operation table of the code this client runs with: the one source of method names and params. */
 type Table = ReturnType<typeof operations>
@@ -135,56 +160,6 @@ async function mutate(client: Client, method: string, params: object, timeout?: 
     if (!(error instanceof NotAnswering) || !repeatable(rows.get(method), given)) throw error
     return client.call(method, given, timeout)
   }
-}
-
-/** The Workflow files `text` uses (Sub-workflows), and the ones they use, read from `dir` once each, by name; one not beside it is left to the Host (`workflows/` at the input's base commit, else the Host's own). A file that does not parse is sent as it is: the Host says why. */
-export function usedFiles(text: string, dir: string, found: Record<string, string> = {}): Record<string, string> {
-  let names: string[]
-  try {
-    names = parseWorkflow(text).steps.flatMap((s) => ('uses' in s ? [s.uses] : []))
-  } catch {
-    return found
-  }
-  for (const name of names) {
-    if (Object.hasOwn(found, name)) continue
-    let content: string
-    try {
-      content = readFileSync(join(dir, name), 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
-      throw error
-    }
-    found[name] = content
-    usedFiles(content, dir, found)
-  }
-  return found
-}
-
-/** A Workflow's bare name: how a caller names a bundled Workflow without knowing where the install keeps it. */
-export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.test(text)
-
-/** The bundled Workflows' directory, under the code of this install or checkout. */
-const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'workflows')
-
-/** The names the bundled Workflows had before wf-1; a bare old name is refused, naming the new one (wf-4). */
-const RENAMED: Record<string, string> = { hygiene: 'maintain', integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }
-
-/** The path of the bundled Workflow `name` (`develop` is `develop.yaml`); refused naming the bundled names when there is none, or the new name of an old one. */
-export function bundledWorkflowPath(name: string): string {
-  const dir = bundledWorkflowsDir()
-  const file = `${name}.yaml`
-  const names = (): string[] => { try { return readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5)).sort() } catch { return [] } }
-  if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
-  const now = Object.hasOwn(RENAMED, name) ? RENAMED[name] : undefined
-  if (now) throw new Error(`workflow "${name}" is now "${now}"; name ${now} instead`)
-  throw new Error(`unknown workflow "${name}": the bundled Workflows are ${names().join(', ')}; or give the path of a Workflow .yaml file`)
-}
-
-/** The Workflow at `path` (`~` expanded) or, for a bare name, the bundled Workflow of that name, as the CLI sends it: its contents and the Sub-workflow files beside it. */
-export function readWorkflowFile(path: string): { workflow: string; uses: Record<string, string> } {
-  const expanded = isWorkflowName(path) ? bundledWorkflowPath(path) : path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path
-  const workflow = readFileSync(expanded, 'utf8')
-  return { workflow, uses: usedFiles(workflow, dirname(expanded)) }
 }
 
 export function hostClient(remote: Remote): HostClient {
@@ -375,5 +350,46 @@ export function hostClient(remote: Remote): HostClient {
         process.off('SIGINT', onInterrupt)
       }
     },
+  }
+}
+
+/** The operation table builder of another release's code, for a session that outlives an update (`system mcp`). */
+export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
+
+/** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
+export const CONNECT_RETRY = 3000
+
+/**
+ * Open as `open` does; when the Host refuses this code's version and the code under the install's `current` link is
+ * another one (a `system update` came after this process started), say hello again with that code's own client.
+ * `system mcp` outlives updates (a session keeps it for days), and this keeps its stdio session alive without a restart:
+ * a re-exec could not hand over the SDK's stdio transport, and the Host's wire protocol is what the new code's client
+ * speaks. `onCode` is given the new code's operation table builder then, so `system mcp` can list that code's tools.
+ */
+export async function openCurrent(home: string, who: Caller, { onCode, ...options }: { readOnly?: boolean; onCode?: (code: Code) => void } = {}): Promise<Client> {
+  const hello = { caller: who, retry: CONNECT_RETRY, ...options }
+  try {
+    return await connectHello(socketPath(home), { version: VERSION, ...hello })
+  } catch (error) {
+    if (!(error instanceof RpcError) || error.code !== REFUSED) throw error
+    // Node pins the target of a symlinked import path for the life of the process, so importing through `current`
+    // would keep loading the release the link held at the first import. Import the real path, resolved on every call.
+    let lib: string
+    let current: typeof import('@system/host')
+    try {
+      lib = join(realpathSync(codeRoot()), 'packages', 'host', 'lib')
+      current = await import(pathToFileURL(join(lib, 'index.js')).href)
+    } catch {
+      throw error
+    }
+    if (current.VERSION === VERSION) throw error
+    const client = await current.connectHello(socketPath(home), { version: current.VERSION, ...hello })
+    try {
+      const { operations } = await import(pathToFileURL(join(lib, 'operations.js')).href) as typeof import('@system/host/operations')
+      onCode?.({ operations, tableOf: current.tableOf })
+    } catch {
+      // The list stays as it is; the session works.
+    }
+    return client
   }
 }

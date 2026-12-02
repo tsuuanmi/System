@@ -1,7 +1,7 @@
-/** `system items carry`: the command the thin client's program takes from this package (`Extension` of `@system/cli`). */
-import type { Extension } from '@system/cli'
-import { collect } from '@system/cli/io'
-import { carryItem, carryPass, carrySchedule } from './items.ts'
+/** `system items carry`: the command line over the functions of `@system/schedule`, which the thin client's program takes as an `Extension`. */
+import { carryItem, carryPass, carrySchedule } from '@system/schedule'
+import type { Extension } from './cli.ts'
+import { collect } from './io.ts'
 
 export const itemsCommand: Extension = ({ program, host, io, select, home }) => {
   const items = program.command('items').description('carry out Items of a project\'s STATUS.md')

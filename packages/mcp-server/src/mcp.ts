@@ -19,9 +19,9 @@ import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSche
 import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
-import type { Code } from '@system/cli/client'
-import { explain, operatorId } from '@system/cli/io'
-import { isWorkflowName, readWorkflowFile, repeatable, rowsOf, withCommandId, type Row } from '@system/cli/remote'
+import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host/client'
+import { readWorkflowFile } from '@system/work/workflow-files'
+import { isWorkflowName } from '@system/workflows'
 
 export type { Code }
 

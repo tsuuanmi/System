@@ -2,6 +2,7 @@
 
 Over a real Unix socket, with a Host on the in-memory stand-ins of
 [test support](../../test/support/README.md):
+- `client.test.ts`: the Host client (`@system/host/client`): reconnecting, read-only reads during an upgrade, `commandId` repeats, the operator socket;
 - `transport.test.ts`: handshake, framing limits, error codes, out-of-order
   answers, and the client's "not running" and timeout errors;
 - `operations.test.ts`: the operation table with fake Workers. Every method

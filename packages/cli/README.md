@@ -16,13 +16,13 @@ the `system-app` row, as a second entry, `@system/cli/row`.
 
 - `src/cli.ts`: `buildProgram` over a `HostClient`, `formatTrace`, `exitCode`;
 - `src/program.ts`: `newProgram`, the `system` program the app's `doctor` and `host` commands share;
-- `src/remote.ts`: the `HostClient` over the Host's socket, derived from the operation table (one call policy for the CLI and `system mcp`);
-- `src/client.ts`: `main` and `openCurrent`; `src/io.ts`: caller, secrets, confirmation and error lines;
+- `src/client.ts`: `main`, the thin client's entry; `src/io.ts`: secrets and confirmation. The `HostClient` (derived from the operation table: one call policy for the CLI, `system mcp` and `system items`), `openCurrent`, the caller and the error lines are [`@system/host/client`](../host/README.md);
+- `src/items-command.ts`: `itemsCommand`, the commander wiring of `system items carry` over the functions of [`@system/schedule`](../schedule/README.md);
 - `release prepare` is `prepareRelease` of `@system/install`;
-- `buildProgram` takes `Extension`s: commands of a package that depends on this one (`system items` is [`@system/schedule`](../schedule/README.md)'s), which `bin.ts` hands to `main`; `bin.ts` loads that and `@system/mcp-server` by path, since they depend on this package.
+- `buildProgram` takes `Extension`s (`system items`, `items-command.ts`), which `bin.ts` hands to `main`. `bin.ts` imports `@system/schedule`, `@system/mcp-server` and `items-command.ts` by name, and only for the command that needs them (a dynamic `import()`), so `system --help` and `init` do not load them; the CLI sits above them (the packages below do not depend on it: `tests/layering.test.ts`).
 
-It imports the Host through `@system/host` and the contracts of the other packages, never a row's entry (the row is this package's own). Other
-packages import `@system/cli/io`, `@system/cli/remote` and `@system/cli/client`. Tests: [tests](tests); the commands through a real Host are the smoke tests of [`@system/test`](../test/README.md).
+It imports the Host through `@system/host` and the contracts of the other packages, never a row's entry (the row is this package's own). Nothing
+imports this package but the profile (`@system/cli/row`) and tests. Tests: [tests](tests); the commands through a real Host are the smoke tests of [`@system/test`](../test/README.md).
 
 ## What `system` does
 

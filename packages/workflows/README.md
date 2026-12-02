@@ -2,7 +2,7 @@
 
 Workflow definitions are **data** (ADR-0002): `system.workflow/v1` YAML files
 read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file
-changes future admissions only.
+changes future admissions only. `src/index.ts` is the one reader of them: `bundledWorkflowPath(name)`, `isWorkflowName` and the names an old Workflow had; it finds the files beside itself, or under `SYSTEM_CODE` (an install's `current` link). `readWorkflowFile` (a file or bundled name, with the Sub-workflow files it uses) is `@system/work/workflow-files`.
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml` and
 `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflow `checks.yaml`.

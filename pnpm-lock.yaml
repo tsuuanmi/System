@@ -325,9 +325,15 @@ importers:
       '@system/install':
         specifier: workspace:*
         version: link:../install
+      '@system/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -445,15 +451,15 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/host':
         specifier: workspace:*
         version: link:../host
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
 
   packages/runtime-cli:
     dependencies:
@@ -534,9 +540,6 @@ importers:
 
   packages/schedule:
     dependencies:
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/git':
         specifier: workspace:*
         version: link:../git
@@ -546,6 +549,9 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -674,6 +680,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1

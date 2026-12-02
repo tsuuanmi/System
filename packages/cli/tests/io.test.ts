@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { caller, confirmLines } from '../src/io.ts'
+import { caller } from '@system/host/client'
+import { confirmLines } from '../src/io.ts'
 
 /** `caller()` with SYSTEM_CALLER and a stdin that is or is not a terminal. */
 function callerWith(declared: string | undefined, isTTY: boolean) {

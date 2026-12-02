@@ -3,20 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { usedFiles } from '../src/remote.ts'
-import * as remote from '../src/remote.ts'
+import { readWorkflowFile, usedFiles } from '../src/workflow-files.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-used-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 const fresh = () => mkdtempSync(join(root, 'd-'))
 const uses = (name: string) => `schema: system.workflow/v1\nid: h\nversion: 1\nsteps:\n  - id: c\n    uses: ${name}\n`
-
-// Assert the missing export at runtime so these tests still typecheck before implementation.
-function readWorkflowFile(path: string): { workflow: string; uses: Record<string, string> } {
-  const read = Reflect.get(remote, 'readWorkflowFile') as ((path: string) => { workflow: string; uses: Record<string, string> }) | undefined
-  assert.equal(typeof read, 'function', 'remote.ts must export readWorkflowFile')
-  return read!(path)
-}
 
 test('readWorkflowFile returns contents and Sub-workflows beside the file', () => {
   const dir = fresh()
@@ -43,7 +35,6 @@ test('readWorkflowFile expands ~ using HOME', () => {
 
 test('readWorkflowFile throws ENOENT for a missing path', () => {
   // Resolve the export before assert.throws so a missing implementation is its own assertion.
-  assert.equal(typeof Reflect.get(remote, 'readWorkflowFile'), 'function', 'remote.ts must export readWorkflowFile')
   assert.throws(() => readWorkflowFile(join(fresh(), 'missing.yaml')), { code: 'ENOENT' })
 })
 
@@ -67,4 +58,28 @@ test('an error other than a missing file still throws', () => {
   const dir = fresh()
   mkdirSync(join(dir, 'checks.yaml'))
   assert.throws(() => usedFiles(uses('checks.yaml'), dir), { code: 'EISDIR' })
+})
+
+test('a Workflow file is sent with every Workflow file it uses, read from beside it, nested ones too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'system-uses-'))
+  try {
+    const head = (id: string) => `schema: system.workflow/v1\nid: ${id}\nversion: 1\nsteps:\n`
+    writeFileSync(join(dir, 'outer.yaml'), `${head('outer')}  - id: a\n    uses: middle.yaml\n  - id: b\n    uses: middle.yaml\n`)
+    writeFileSync(join(dir, 'middle.yaml'), `${head('middle')}  - id: c\n    uses: inner.yaml\n`)
+    writeFileSync(join(dir, 'inner.yaml'), `${head('inner')}  - id: d\n    capabilities: [x]\n    outputs: [y]\n`)
+    writeFileSync(join(dir, 'self.yaml'), `${head('self')}  - id: a\n    uses: self.yaml\n`)
+    assert.deepEqual(Object.keys(readWorkflowFile(join(dir, 'outer.yaml')).uses).sort(), ['inner.yaml', 'middle.yaml'])
+    // Recursion is the Host's to refuse; each file is read once.
+    assert.deepEqual(Object.keys(readWorkflowFile(join(dir, 'self.yaml')).uses), ['self.yaml'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
+test('a bare old Workflow name is refused naming the new one (wf-4); the new name resolves', () => {
+  for (const [old, now] of [['hygiene', 'maintain'], ['integrate', 'merge'], ['plan-items', 'plan'], ['code-checks', 'checks']] as const) {
+    assert.throws(() => readWorkflowFile(old), new RegExp(`workflow "${old}" is now "${now}"`))
+    assert.match(readWorkflowFile(now).workflow, new RegExp(`^id: ${now}$`, 'm'))
+  }
 })

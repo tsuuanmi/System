@@ -73,6 +73,7 @@ Controller ([ADR-0002](../../docs/decisions/ADR-0002-work-primitive-configured-w
 - [src/contract.ts](src/contract.ts) — `@system/work/contract` (ADR-0017 decision 1): the kinds, tiers, ids, errors and port types other
   packages import, and `work`/`capabilities` in `Context`. It holds the shared rules other packages apply: `countedFailedWorks`/`failedForTheChange` (the
   two-failed-Works rule, one copy, used by `readyCount` and the Scheduled session's Pass) and `isSetup`/`withSetup` (which check is a setup check).
+- [src/workflow-files.ts](src/workflow-files.ts) — `@system/work/workflow-files`: `readWorkflowFile` (a Workflow file, or the bare name of a bundled one from `@system/workflows`, with the Sub-workflow files it uses, as a caller sends them) and `usedFiles`.
 - [src/profile-migration.ts](src/profile-migration.ts) — rt-4 (ADR-0018): `profileMigration` reads a profile's patches and, when one
   still patches the rows `agents` or `web-worker` or lists a `runtime: web` Account under `runtime-cli`, returns the refusal with the exact
   rows to write instead (never rewritten); `system host` and `system doctor` call it. The how-to is in the

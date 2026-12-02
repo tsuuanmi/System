@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
 import { NotAnswering, NotRunning } from '@system/host'
-import { buildProgram, type Run } from '../../cli/src/cli.ts'
-import { itemsCommand } from '../src/command.ts'
-import type { HostClient } from '../../cli/src/remote.ts'
+import { buildProgram, type Run } from '../src/cli.ts'
+import { itemsCommand } from '../src/items-command.ts'
+import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
 import { git, gitIn, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
 
@@ -667,7 +667,7 @@ test('sch-2: pass lock rejects a second concurrent pass for the same repositorie
 test('sch-2: pass lock is gone when a process holding it is SIGKILLed', async () => {
   const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
   const repo = makeRepo()
-  const itemsUrl = new URL('../src/items.ts', import.meta.url).href
+  const itemsUrl = new URL('../../schedule/src/items.ts', import.meta.url).href
   const child = spawn(process.execPath, [
     '-e',
     `import(${JSON.stringify(itemsUrl)}).then(async ({ acquirePassLock }) => { const l = await acquirePassLock(${JSON.stringify(home)}, [${JSON.stringify(repo)}]); if ('busy' in l) process.exit(2); process.stdout.write('locked\\n'); setInterval(() => {}, 60000); })`,

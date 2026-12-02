@@ -13,7 +13,7 @@ type Table = ReturnType<typeof operations>
 type Method = keyof Table & string
 type Params<M extends Method> = Omit<z.input<NonNullable<Table[M]['params']>>, 'commandId'>
 type Result<M extends Method> = Awaited<ReturnType<Table[M]['handler']>>
-/** The one call of the Host client that the report reads with (`HostClient` of `@system/cli` satisfies it). */
+/** The one call of the Host client that the report reads with (`HostClient` of `@system/host/client` satisfies it). */
 export interface ReleaseHost { call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> }
 
 /** The commit `current` (`$SYSTEM_CODE`, else `~/.system/current`) runs: the name of the release directory it links to. */

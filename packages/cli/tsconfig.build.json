@@ -32,7 +32,13 @@
       "path": "../install/tsconfig.build.json"
     },
     {
+      "path": "../mcp-server/tsconfig.build.json"
+    },
+    {
       "path": "../runtime-cli/tsconfig.build.json"
+    },
+    {
+      "path": "../schedule/tsconfig.build.json"
     },
     {
       "path": "../work/tsconfig.build.json"

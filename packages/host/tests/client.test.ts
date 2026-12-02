@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { NotAnswering, NotRunning, RpcError, UPGRADING, type Client } from '@system/host'
-import { hostClient, readWorkflowFile } from '../src/remote.ts'
-import { operations, type Services } from '../../host/src/operations.ts'
-import { tableOf } from '../../host/src/index.ts'
+import { operations, type Services } from '../src/operations.ts'
+import { NotAnswering, NotRunning, RpcError, UPGRADING, tableOf, type Client } from '../src/index.ts'
+import { hostClient } from '../src/client.ts'
 
 const client = (call: (method: string, params?: unknown) => Promise<unknown>): Client => ({ call: (method, params) => call(method, params), onNotice: () => {}, close: () => {} })
 
@@ -26,22 +23,6 @@ test('following a Work reconnects once when the Host closes the connection for a
 test('a Host that is still away after RECONNECT_MS is the error', { timeout: 120_000 }, async () => {
   const open = async (): Promise<Client> => client(async () => { throw new NotRunning('the Host is not running') })
   await assert.rejects(hostClient({ open, err: () => {}, reconnectMs: 1500 }).wait('work:x'), /not running/)
-})
-
-test('a Workflow file is sent with every Workflow file it uses, read from beside it, nested ones too', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'system-uses-'))
-  try {
-    const head = (id: string) => `schema: system.workflow/v1\nid: ${id}\nversion: 1\nsteps:\n`
-    writeFileSync(join(dir, 'outer.yaml'), `${head('outer')}  - id: a\n    uses: middle.yaml\n  - id: b\n    uses: middle.yaml\n`)
-    writeFileSync(join(dir, 'middle.yaml'), `${head('middle')}  - id: c\n    uses: inner.yaml\n`)
-    writeFileSync(join(dir, 'inner.yaml'), `${head('inner')}  - id: d\n    capabilities: [x]\n    outputs: [y]\n`)
-    writeFileSync(join(dir, 'self.yaml'), `${head('self')}  - id: a\n    uses: self.yaml\n`)
-    assert.deepEqual(Object.keys(readWorkflowFile(join(dir, 'outer.yaml')).uses).sort(), ['inner.yaml', 'middle.yaml'])
-    // Recursion is the Host's to refuse; each file is read once.
-    assert.deepEqual(Object.keys(readWorkflowFile(join(dir, 'self.yaml')).uses), ['self.yaml'])
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
 })
 
 test('a read during a Host\'s upgrade wait goes over a read-only connection; a change still says to retry', async () => {
@@ -137,8 +118,8 @@ test('every operator operation the client sends goes over the operator socket', 
   assert.ok(host.sent.filter((s) => operatorMethods.includes(s.method)).every((s) => s.operator))
 })
 
-test('remote.ts names no operator operation on a client of the ordinary connection', () => {
-  const source = readFileSync(new URL('../src/remote.ts', import.meta.url), 'utf8')
+test('client.ts names no operator operation on a client of the ordinary connection', () => {
+  const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
   for (const method of operatorMethods) assert.doesNotMatch(source, new RegExp(`client\\.call\\(\\s*'${method.replace('.', '\\.')}'`), `${method} is called on a client; use onOperatorSocket`)
 })
 
@@ -153,11 +134,4 @@ test('a failed open does not poison later calls: once the Host comes up, the nex
   await assert.rejects(hc.call('status', { repository: '/w/A' }), /not running/)
   assert.deepEqual(await hc.call('status', { repository: '/w/A' }), ['[ ] a-1 One - todo: nobody'])
   assert.equal(opened, 2)
-})
-
-test('a bare old Workflow name is refused naming the new one (wf-4); the new name resolves', () => {
-  for (const [old, now] of [['hygiene', 'maintain'], ['integrate', 'merge'], ['plan-items', 'plan'], ['code-checks', 'checks']] as const) {
-    assert.throws(() => readWorkflowFile(old), new RegExp(`workflow "${old}" is now "${now}"`))
-    assert.match(readWorkflowFile(now).workflow, new RegExp(`^id: ${now}$`, 'm'))
-  }
 })
