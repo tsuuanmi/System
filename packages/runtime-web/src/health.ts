@@ -10,6 +10,7 @@ import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import type { ProviderErrorKind } from '@system/web-driver'
 import type { WorkerPort } from '@system/work/contract'
 
 export type HealthState = 'ready' | 'cooling' | 'needs-sign-in' | 'challenged'
@@ -46,7 +47,8 @@ export const hostBusy = (settings: HealthSettings): boolean => loadavg()[0]! > (
 export interface Failure {
   /** The stage the evidence names as failed. */
   failedStage?: string
-  reason: string
+  /** The kind of the driver's error that ended the attempt, when one did. */
+  kind?: ProviderErrorKind
   /** Whether the browser got as far as opening the Site (its `open` stage began). */
   reachedSite: boolean
   /** The Host's load was high while the attempt ran. */
@@ -55,15 +57,13 @@ export interface Failure {
 
 /**
  * The state a failure puts the Account in, or undefined when it says nothing about the Account: anything before the Site was
- * reached, and a timeout of the Host's opening of a page under load, are the Host's. The words are those of the driver and the
- * Runtime; a challenge is read before a sign-in, whose advice ("system workers login") its message shares.
+ * reached, and a timeout of the Host's opening of a page under load, are the Host's. It reads the driver's error kind, never its words.
  */
 export function classify(failure: Failure): Exclude<HealthState, 'ready'> | undefined {
   if (!failure.reachedSite || failure.failedStage === 'launch') return undefined
-  const reason = failure.reason
-  if (/challenge|captcha|cloudflare|verify you are human/i.test(reason)) return 'challenged'
-  if (/invalid_state|session ended|signed out|sign-in page|login page|sign-in wall/i.test(reason)) return 'needs-sign-in'
-  if (/site error|own error page|rate.?limit|too many requests|\b429\b/i.test(reason)) return 'cooling'
+  if (failure.kind === 'challenge') return 'challenged'
+  if (failure.kind === 'reauth_required') return 'needs-sign-in'
+  if (failure.kind === 'overloaded' || failure.kind === 'quota_exhausted') return 'cooling'
   return undefined
 }
 
@@ -146,7 +146,7 @@ export class AccountHealth {
       this.data = { ...this.data, consecutive, cooldownUntil: new Date(this.now() + seconds * 1000).toISOString() }
       // A quarantine is not softened by a cooldown.
       if (this.data.state === 'needs-sign-in' || this.data.state === 'challenged') return this.save()
-      this.enter('cooling', /rate.?limit|too many|\b429\b/i.test(failure.reason) ? 'a suspected rate limit' : 'a site error')
+      this.enter('cooling', failure.kind === 'quota_exhausted' ? 'a suspected rate limit' : 'a site error')
     } else {
       this.enter(to, to === 'challenged' ? 'a challenge' : 'a sign-in wall')
     }

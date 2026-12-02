@@ -5,6 +5,7 @@
  * in its log), where System's records keep it. It holds counts, times and versions: no cookie,
  * token, prompt or answer text.
  */
+import type { ProviderErrorKind } from '@system/web-driver'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
 interface StageRecord {
@@ -54,6 +55,8 @@ interface EvidenceData {
   stages: StageRecord[]
   lastCompleted?: string
   failedStage?: string
+  /** The kind of the driver's error that ended the attempt (`ProviderError.kind`), when one did. */
+  failedKind?: ProviderErrorKind
   /** Why the page could not be captured, when it could not (the original failure is the stage's). */
   diagnosticsError?: string
 }

@@ -11,8 +11,8 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
 
 - **Injects:** `capabilities`, `artifacts`, `subprocess` (DSH). It provides no service and reads no other Runtime's
   service or config (ADR-0018 decision 3).
-- **Accounts** are this row's own `config.accounts` (`runtime: web` may be written, or left out).
-  At start the row checks each (Xvfb, no `headless`, the Chrome, the settings), registers its Worker in the Worker registry
+- **Accounts** are this row's own `config.accounts` (`runtime: web` may be written, or left out; it is kept for ~/.system/profile.yml, which still sets it: remove it once that profile no longer does).
+  At start the row checks each (Xvfb, the Chrome, the settings), registers its Worker in the Worker registry
   and keeps its sign-in state; `system workers` shows the result, a refused Account with its reason. Sign-in and recheck
   are the Worker's own (`signIn`, `recheck`), so `system workers login` and `recheck` reach them by ref; an Account that
   is not registered is refused there with the reason it was not. Registration is synchronous: there is nothing to wait for.
@@ -42,7 +42,7 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
         profileDir: web/chatgpt/default        # the default; under $DSH_HOME/system unless absolute; mode 0700
         temporaryChat: true                    # each attempt in a temporary chat
         url: https://chatgpt.com/
-        chromePath: ...                        # default: CHROME_PATH, a recent system Chrome found on PATH (google-chrome, google-chrome-stable, chromium, chromium-browser), else the managed Chrome for Testing; `executablePath` is its older name
+        chromePath: ...                        # default: CHROME_PATH, a recent system Chrome found on PATH (google-chrome, google-chrome-stable, chromium, chromium-browser), else the managed Chrome for Testing
         timeouts: {load: 120, answer: 1800, stable: 3}   # seconds, all optional; see "Clocks" below
         cooldownSeconds: [120, 300]            # cooldown after the 1st, 2nd... consecutive site error (see Account health)
         hostLoad: 8                            # 1-minute load average above which a page timeout is the Host's; default 2 x CPUs
@@ -91,8 +91,7 @@ One attempt:
    never headless: it runs on the Host's `DISPLAY`, or when there is none on a
    private Xvfb ([display.ts](src/display.ts)) that the attempt starts and stops,
    also on cancel and on the time limit. Without Xvfb on `PATH` the Account is
-   `unavailable`, with a reason naming it, and an account that sets `headless` is
-   too, as is every account when the shipped UI map did not load (WW6f; one line, the first schema error). **No restored tabs (WW1):** before every launch `prepareProfile` sets the
+   `unavailable`, with a reason naming it, as is every account when the shipped UI map did not load (WW6f; one line, the first schema error). **No restored tabs (WW1):** before every launch `prepareProfile` sets the
    profile's startup preference to a new tab page, marks its last exit clean and
    removes its tab sessions (`Default/Sessions`); Cookies, Login Data, Local
    Storage, Session Storage and IndexedDB are never touched, and a profile a
@@ -271,17 +270,21 @@ solves or clicks a challenge.
 Each Account has a circuit breaker ([health.ts](src/health.ts)): a durable state in its directory, `state.json` beside the profile
 (owner-only, written atomically, kept across a Host restart): `ready | cooling | needs-sign-in | challenged`, with the reason,
 `since`, `cooldownUntil`, the last success and the last notice. An attempt's outcome moves it, by the evidence's failed stage and
-reason:
+the kind of the driver's error (`ProviderError.kind`, never its words):
 
-- **Quarantine at once:** a sign-in wall, the login page or "Session ended, invalid_state" is `needs-sign-in`; a Cloudflare or CAPTCHA
-  challenge is `challenged`. A success of another attempt does not clear a quarantine.
-- **Cooldown:** a site error ("site error: the answer did not load", the site's own error page) or a suspected rate limit is `cooling`
+- **Quarantine at once:** `reauth_required` (a sign-in wall, the login page) is `needs-sign-in`; `challenge` (Cloudflare, CAPTCHA)
+  is `challenged`. A success of another attempt does not clear a quarantine.
+- **Cooldown:** `overloaded` (the site's own error answer or error page) or `quota_exhausted` (a suspected rate limit) is `cooling`
   for the first of `cooldownSeconds` (account setting, default `[120, 300]`: 2 minutes, then 5 after a consecutive one; the last repeats),
   and ends by itself at `cooldownUntil`. A success clears it and the count.
 - **Never the Account's:** a failure attributed to the Host changes nothing: a launch failure, anything before the browser opened the
   Site (the `open` stage did not begin), and a failure while the Host's 1-minute load average is above `hostLoad` (default twice the
   CPUs) at the start or end of the attempt. Cancels, the time limit and failures that say nothing about the Account (a bare timeout, a
   missing output block) leave the state alone; a bare timeout is never read as a rate limit.
+
+A failed attempt also carries `failure` fields (`failureOf` in [chatgpt.ts](src/chatgpt.ts)), so routing treats it as it does a CLI Runtime's:
+`quota_exhausted` is `quota`, `reauth_required` and `challenge` are `signed-out` (the code is the `cause`), a text the site did not take is
+`attach`; any other kind says nothing.
 
 While not `ready` the Account's Worker offers no capability, so routing skips it as any unavailable Worker, and the Work controller and
 the slots are untouched; it stays registered for a Work that names it. `system workers` shows it `unavailable` with the state and the

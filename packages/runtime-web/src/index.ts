@@ -39,8 +39,6 @@ export interface WebAccountSettings {
   url?: string
   /** The Chrome to drive; default `CHROME_PATH`, a system Chrome (found on `PATH`) as new as the engine's Chromium, else the pinned Chrome for Testing, installed under $DSH_HOME/system/browsers on first use. */
   chromePath?: string
-  /** The older name of `chromePath`; both may not be set to different paths. */
-  executablePath?: string
   /** Seconds per stage, all optional with generous defaults (see `TIMEOUT_DEFAULTS` in chatgpt.ts): `load`, `answer`, `mode` are how long nothing may move; `backstop`, `loadBackstop`, `launch`, `launchGrace`, `attach`, `screenshot`, `diagnostics`, `login`, `remote`; `stable` is how long the answer's text must stay unchanged. */
   timeouts?: Partial<Record<'load' | 'answer' | 'stable' | 'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote' | 'sendAck', number>>
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
@@ -54,15 +52,16 @@ export interface WebAccountSettings {
 export interface AccountConfig extends WebAccountSettings {
   /** `web/<site>/<name>`. */
   ref: string
-  /** Always `web` when given: an entry moved from the old `agents` row keeps its line. */
+  /**
+   * Always `web` when given. N-1 compatibility: kept because ~/.system/profile.yml still sets it on every web Account;
+   * remove it (and the check in `accountProblem`) once ~/.system/profile.yml no longer sets `runtime` under runtime-web.
+   */
   runtime?: string
   /** The Site (`chatgpt`), which picks the shipped UI map and the defaults. */
   site?: string
   capabilities: string[]
   /** Free text for people; shown in `system workers`. */
   label?: string
-  /** Ignored since ro-7 (routing goes by quota headroom); `system workers` notes it. */
-  priority?: unknown
   /** Wall-clock limit of one attempt, in minutes; overrides the row's. */
   attemptTimeoutMinutes?: number
   /** A web Account is one Chrome profile: unset or 1. */
@@ -81,14 +80,12 @@ const accountSchema = Schema.object({
   site: Schema.string(),
   capabilities: Schema.array(Schema.string()).required(),
   label: Schema.string(),
-  priority: Schema.any(),
   attemptTimeoutMinutes: Schema.number(),
   maxConcurrentAttempts: Schema.number(),
   profileDir: Schema.string(),
   temporaryChat: Schema.boolean(),
   url: Schema.string(),
   chromePath: Schema.string(),
-  executablePath: Schema.string(),
   timeouts: Schema.dict(Schema.number()).default(undefined as never),
   maxOutsideChars: Schema.number(),
   cooldownSeconds: Schema.array(Schema.number()).default(undefined as never),
@@ -159,8 +156,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     // A map that did not load is the same for every account: they are unavailable with that one reason (WW6f).
     const mapProblem = shippedMapProblem()
     if (mapProblem) throw new Error(`the UI map did not load: ${mapProblem}`)
-    if ('procedures' in entry) throw new Error('procedures was removed: the generic Procedures are the only path; delete the line')
-    if ('headless' in entry) throw new Error('headless is not an option: System always runs the browser headed, on a private display')
     const site = entry.site!
     if (!(site in SITES)) throw new Error(`unknown site ${site}; the shipped sites are: ${Object.keys(SITES).join(', ')}`)
     if (entry.maxConcurrentAttempts !== undefined && entry.maxConcurrentAttempts !== 1) throw new Error('a web account runs one attempt at a time (one Chrome profile); maxConcurrentAttempts must be 1')
@@ -168,8 +163,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const system = systemPath(ctx)
     if (!findXvfb()) throw new Error(XVFB_MISSING)
     const browsers = systemPath(ctx, 'browsers')
-    if (entry.chromePath !== undefined && entry.executablePath !== undefined && entry.chromePath !== entry.executablePath) throw new Error('chromePath and executablePath (its older name) are both set, to different paths: set chromePath only')
-    const chromePath = entry.chromePath ?? entry.executablePath
+    const chromePath = entry.chromePath
     const command = discoverChrome(chromePath, { managedDir: browsers }).path
     const profile = entry.profileDir ?? join(system, 'web', site, name)
     const defaults = webDefaults(isAbsolute(profile) ? profile : systemPath(ctx, profile), site)
@@ -212,7 +206,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     // Listed whether or not it registers: `system workers` shows a refused Account with its reason; its Worker, once registered, supplies the same view.
     const status: WorkerStatus = {
       runtime: 'web', capabilities: [...new Set([...RUNTIME_ABILITIES.web, ...entry.capabilities])], models: {}, available: false, reason: 'registering',
-      ...(entry.label ? { label: entry.label } : {}), ...(entry.priority !== undefined ? { note: 'priority is ignored: routing goes by quota headroom' } : {}),
+      ...(entry.label ? { label: entry.label } : {}),
     }
     let version: () => Promise<string> = async () => ''
     let unavailable: () => string | undefined = () => undefined

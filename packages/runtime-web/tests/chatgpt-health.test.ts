@@ -57,6 +57,7 @@ test('a sign-in wall quarantines the Account: needs-sign-in on disk, one notice,
   assert.deepEqual(worker.capabilities, ['research'])
   const result = await attempt(acc)
   assert.equal(result.status, 'failed')
+  assert.deepEqual(result.failure, { kind: 'signed-out', cause: 'reauth_required' })
   assert.equal(health.record.state, 'needs-sign-in')
   assert.equal((await saved(dir, health)).state, 'needs-sign-in')
   assert.equal(notices.length, 1)
@@ -65,7 +66,8 @@ test('a sign-in wall quarantines the Account: needs-sign-in on disk, one notice,
 
 test('a challenge quarantines the Account as challenged', { skip, timeout: 60_000 }, async () => {
   const { acc, health, dir } = account(await site({ captcha: true }))
-  await attempt(acc)
+  const result = await attempt(acc)
+  assert.deepEqual(result.failure, { kind: 'signed-out', cause: 'challenge' })
   assert.equal(health.record.state, 'challenged')
   assert.equal((await saved(dir, health)).state, 'challenged')
 })
@@ -80,7 +82,7 @@ test("the site's own error answer cools the Account down, and a success afterwar
   // A good answer clears the cooldown and the count of errors.
   const good = await site()
   const fresh = account(good)
-  fresh.health.failure({ failedStage: 'wait', reason: 'site error: the answer did not load', reachedSite: true })
+  fresh.health.failure({ failedStage: 'wait', kind: 'overloaded', reachedSite: true })
   assert.equal((await attempt(fresh.acc)).status, 'succeeded')
   assert.equal(fresh.health.record.state, 'ready')
   assert.equal(fresh.health.record.consecutive, 0)
@@ -98,7 +100,7 @@ test('a launch that fails is the Host\'s: the Account keeps its state', { skip, 
 test('recheck passes on a signed-in site, sends nothing and returns a quarantined Account to ready', { skip, timeout: 90_000 }, async () => {
   const fake = await site()
   const { acc, health, web, notices, dir } = account(fake)
-  health.failure({ failedStage: 'auth', reason: 'chatgpt-web: signed out', reachedSite: true })
+  health.failure({ failedStage: 'auth', kind: 'reauth_required', reachedSite: true })
   assert.equal(health.record.state, 'needs-sign-in')
   const report = await recheck(realSubprocess(), web, health)
   assert.deepEqual({ ready: report.ready, state: report.state }, { ready: true, state: 'ready' })
@@ -112,7 +114,7 @@ test('recheck fails on a sign-in wall or a challenge, and the Account stays in q
   for (const [options, state] of [[{ signedIn: false }, 'needs-sign-in'], [{ captcha: true }, 'challenged']] as const) {
     const fake = await site(options)
     const { health, web } = account(fake)
-    health.failure({ failedStage: 'auth', reason: state === 'challenged' ? 'challenge' : 'signed out', reachedSite: true })
+    health.failure({ failedStage: 'auth', kind: state === 'challenged' ? 'challenge' : 'reauth_required', reachedSite: true })
     const report = await recheck(realSubprocess(), web, health)
     assert.equal(report.ready, false)
     assert.equal(health.record.state, state)
@@ -123,7 +125,7 @@ test('recheck fails on a sign-in wall or a challenge, and the Account stays in q
 
 test('recheck of a profile a running Chrome holds is refused and leaves the state alone', { skip, timeout: 60_000 }, async () => {
   const { health, web } = account(await site())
-  health.failure({ failedStage: 'auth', reason: 'signed out', reachedSite: true })
+  health.failure({ failedStage: 'auth', kind: 'reauth_required', reachedSite: true })
   const before = { ...health.record }
   const report = await recheck(realSubprocess(), web, health, { launcher: async () => { throw new Error('the profile is held by a running Chrome (pid 1); not launching on it') } })
   assert.equal(report.ready, false)

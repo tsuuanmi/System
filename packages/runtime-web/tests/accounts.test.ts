@@ -26,10 +26,10 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
 }
 
 test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
-  const { listings } = mount([{ label: 'main', priority: 'primary', procedures: 'x' } as never, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
+  const { listings } = mount([{ label: 'main' }, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
   assert.deepEqual(listings.map((l) => l.ref), ['web/chatgpt/default', 'web/chatgpt/second'])
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label, first!.note], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main', 'priority is ignored: routing goes by quota headroom'])
+  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'])
   // The second registers, so its list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
   assert.equal(second!.abilities, undefined)
   assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
@@ -62,12 +62,6 @@ test('an Account the row refuses is listed unavailable with its reason, register
   assert.match(reasons[3]!, /runtime is codex/)
   assert.deepEqual(workers, [])
   assert.ok(listings.every((l) => !l.status().available))
-})
-
-// WW2-iv: the legacy driver is gone, and the option that chose between it and the generic Procedures with it. It is refused before any browser is looked for.
-test('an account that still sets procedures, either value, is refused with the reason', () => {
-  const { listings } = mount(['legacy', 'generic', 'Generic'].map((procedures) => ({ procedures }) as never))
-  for (const listing of listings) assert.match(listing.status().reason, /procedures was removed: the generic Procedures are the only path; delete the line/)
 })
 
 test('a web Account runs one attempt at a time, whatever it says', () => {
