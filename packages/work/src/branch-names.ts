@@ -6,6 +6,9 @@
 /** A branch name as System accepts one (letters, digits, `.`, `_`, `/`, `-`). */
 export const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/
 
+/** The shape of any Batch branch: some prefix ending in `/`, then a name. It tells a Batch branch from `dev` or `main` before the repository's own prefix is known. */
+export const BATCH_SHAPE = /^[A-Za-z0-9._/-]+\/[a-z0-9][a-z0-9-]*$/
+
 export const DEFAULTS = { integrationBranch: 'dev', releaseBranch: 'main', batchPrefix: 'm/', remote: 'origin' } as const
 
 /** The pattern of a Batch branch name for `prefix`: `<prefix><name>` (lower case letters, digits and -). */

@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { git } from '@system/git'
 import { BRANCH_NAME, DEFAULTS } from './branch-names.ts'
 
-export { BRANCH_NAME, DEFAULTS, batchPattern } from './branch-names.ts'
+export { BATCH_SHAPE, BRANCH_NAME, DEFAULTS, batchPattern } from './branch-names.ts'
 
 export const REPOSITORY_FILE = '.system/repository.yaml'
 
