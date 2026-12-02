@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Runs git directly, not through @system/git: this file is plain JS that runs before any build, so the built package may not exist.
 // The `upgrade` check of .system/checks.yaml (Item rb-1): rehearse a release before it is merged. Escaped defects 3, 7, 8 and the
 // install assumptions of fl-6 showed only on an update from the previous release, so this runs one, with temporary homes only:
 //   1. the last release (`origin/main`, else `main`; `--release <ref>`) is built as the install's first release, with a Host running it;

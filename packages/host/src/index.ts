@@ -66,19 +66,19 @@ export const fitsFrame = (base64: string): boolean => base64.length <= MAX_FRAME
  * a limit on a call's duration: while a call is pending the client sends `host.alive` and any reply to it counts, so a call on an open connection
  * whose Host answers pings is never cut. `ConnectOptions.timeout` (the `SYSTEM_CALL_TIMEOUT_MS` of the CLI) replaces it.
  */
-export const CALL_TIMEOUT = 10 * 60_000
+const CALL_TIMEOUT = 10 * 60_000
 /** The method a client sends while a call is pending; the Host answers it before `host.hello` and whatever its table holds. */
-export const PING_METHOD = 'host.alive'
+const PING_METHOD = 'host.alive'
 
 /** The line is not JSON; the connection stays open. */
-export const PARSE_ERROR = -32700
+const PARSE_ERROR = -32700
 /** Not a JSON-RPC 2.0 request, or a line over `MAX_FRAME` (the connection is closed). */
-export const INVALID_REQUEST = -32600
-export const METHOD_NOT_FOUND = -32601
+const INVALID_REQUEST = -32600
+const METHOD_NOT_FOUND = -32601
 /** A malformed hello, or params that do not fit the row's schema. */
-export const INVALID_PARAMS = -32602
+const INVALID_PARAMS = -32602
 /** The handler failed. */
-export const INTERNAL_ERROR = -32603
+const INTERNAL_ERROR = -32603
 /** Refused by the Host: no hello yet, or a version mismatch. */
 export const REFUSED = -32000
 /** An operation the caller lacks Authority for (e.g. an `operator` operation called by an agent). */
@@ -144,7 +144,7 @@ export interface ServeOptions {
 }
 
 /** How long a stopping Host lets admitted calls finish, in milliseconds. */
-export const STOP_GRACE = 2_000
+const STOP_GRACE = 2_000
 
 export interface Served {
   /** Stop accepting, let admitted calls finish for the grace, drop every connection, and close. Never waits on a client. */
@@ -171,7 +171,7 @@ export const annotationsOf = (row: Method): { readOnlyHint: boolean; destructive
 export const paramsSchemaOf = (row: Method): { type: 'object'; [key: string]: unknown } => z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input' }) as { type: 'object'; [key: string]: unknown }
 
 /** One printed row of the operation table (`system schema`). */
-export interface OperationSchema {
+interface OperationSchema {
   name: string
   summary: string
   authority: Authority
