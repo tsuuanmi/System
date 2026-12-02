@@ -126,6 +126,9 @@ export function itemBlockedBy(
     const i = status.items.find((x) => x.id === other)
     if (!i) return false
     const works = worksOf(other)
+    // A release holds only what was merged: an Item ticked by hand with no merged Work has no commit to look for, so it
+    // is not taken as released (an Item Satisfied with no change has nothing to release).
+    if (!works.some(wasMerged)) return works.some((r) => r.state.result === 'satisfied')
     return isDone(i, works) && !isNotYetReleased(works, released)
   }
   const item = status.items.find((i) => i.id === id)

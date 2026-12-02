@@ -131,7 +131,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   - It reads the Workflow file (a path, or the bare name of a bundled Workflow)
     and sends its contents. A call that changes
     something carries a fresh `commandId`, sent once more with the same one
-    after a timeout (10 s: "not answering"); a write never goes over the
+    after a timeout (10 minutes: "not answering"); a write never goes over the
     read-only connection a Host upgrading to other code serves reads on.
   - Following, exit codes (0, 1, 3, 5), Ctrl-C detaching (or
     `--cancel-on-interrupt`) and the "not running" line are in the
@@ -363,4 +363,5 @@ names the `merge_group` event, and its publish merges into the configured base.
 
 For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` checks whether each named Item's merge
 commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
-`work.submit` without `force` while it is not; `status` and `workers.list` (`ready`) use the same check.
+`work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
+Satisfied); `status` and `workers.list` (`ready`) use the same check.

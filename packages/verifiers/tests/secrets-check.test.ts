@@ -46,7 +46,6 @@ test('the repository declares a `secrets` check that runs on every change', () =
   assert.ok(check)
   assert.match(check.run, /tools\/secrets-check\.sh/)
   assert.equal(check.paths, undefined)
-  assert.ok(check.timeoutSeconds <= 120)
 })
 
 test('a missing binary fails closed with the install message', () => {

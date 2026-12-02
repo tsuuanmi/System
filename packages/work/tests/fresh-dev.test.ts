@@ -1,14 +1,13 @@
 /** A caller's view of `dev` is fresh: `task.new` and `status` fetch `origin dev` (temporary repositories with a bare origin). */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, utimesSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
 import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
 import { readStatus } from '../src/gate.ts'
-import { fetchMarker } from '../src/git.ts'
 import { WorkService } from '../src/index.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
 
@@ -151,7 +150,7 @@ test('b684f18 broke `system update`: status\'s fetch must reach the same origin 
     process.env.GIT_SSH_COMMAND = standIn
     process.env.GIT_SSH_VARIANT = 'simple'
     const landed = s.land()
-    const read = await readStatus(s.local, { fetchAfterMs: 0, fetchTimeoutMs: 5000 })
+    const read = await readStatus(s.local, { fetchAfterMs: 0 })
     assert.equal(read.commit, landed, read.note)
     git(s.local, 'fetch', '-q', 'origin', 'dev:refs/remotes/origin/dev') // not forced: it must not find origin/dev diverged
     assert.equal(git(s.local, 'rev-parse', 'origin/dev'), landed)
@@ -213,27 +212,21 @@ test('ckt-7: task.new for an Item with (branch: m/<name>) creates the branch fro
   } finally { s.cleanup() }
 })
 
-test('sysfix-3: task.new for an Item on a Batch branch answers within the client\'s 10 s when the origin is slow, with a note that the fetch was cut short', async () => {
+test('tmo-2: task.new creates a Batch branch on an origin whose push takes 7 s (every git call has its own bound; none shares one budget of a few seconds)', async () => {
   const s = setup()
   try {
     s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
-    const work = service()
-    await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1') // creates m/demo on the origin; the clone now has origin/m/demo
-    // From here the origin answers every fetch only after 12 s.
-    const slow = join(s.root, 'slow-upload-pack.sh')
-    writeFileSync(slow, '#!/bin/sh\nsleep 12\nexec git-upload-pack "$@"\n')
-    chmodSync(slow, 0o755)
-    git(s.local, 'config', 'remote.origin.uploadpack', slow)
-    const started = Date.now()
-    const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
-    assert.ok(Date.now() - started < 9000, `answered in ${Date.now() - started} ms`)
-    assert.match(made.note ?? '', /origin m\/demo/)
-    assert.match(made.note ?? '', /cut short|failed/)
-    assert.ok(made.base)
+    const hook = join(s.origin, 'hooks', 'pre-receive')
+    writeFileSync(hook, '#!/bin/sh\nsleep 7\n')
+    chmodSync(hook, 0o755)
+    const dev = git(s.origin, 'rev-parse', 'dev')
+    const made = await service().newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
+    assert.equal(git(s.origin, 'rev-parse', 'refs/heads/m/demo'), dev, 'created from dev on the origin')
+    assert.equal(made.note, undefined)
   } finally { s.cleanup() }
 })
 
-test('sysfix-10: task.new whose last fetch is 10 minutes old waits for a 4 s fetch and takes the origin\'s new tip; a fresh one is taken as last fetched', async () => {
+test('tmo-2: task.new waits for a slow fetch and takes the origin\'s new tip', async () => {
   const s = setup()
   try {
     s.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
@@ -253,8 +246,6 @@ test('sysfix-10: task.new whose last fetch is 10 minutes old waits for a 4 s fet
     writeFileSync(slow, '#!/bin/sh\nsleep 4\nexec git-upload-pack "$@"\n')
     chmodSync(slow, 0o755)
     git(s.local, 'config', 'remote.origin.uploadpack', slow)
-    const old = new Date(Date.now() - 10 * 60_000)
-    utimesSync(await fetchMarker(s.local, 'm/demo'), old, old)
     const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
     assert.equal(((artifacts.get(made.base!) as { envelope: { content: { commit: string } } }).envelope.content).commit, tip)
     assert.equal(made.note, undefined)

@@ -50,8 +50,6 @@ const lastFetch = new Map<string, number>()
 interface ReadStatusOptions {
   /** Fetch again when the last fetch is older than this (default `STATUS_FETCH_MAX_AGE_MS`); 0 always fetches. */
   fetchAfterMs?: number
-  /** Bound on the fetch. */
-  fetchTimeoutMs?: number
 }
 
 /**
@@ -68,7 +66,7 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
   let fetched = was !== undefined && Date.now() - was < maxAge ? `fetched ${Math.round((Date.now() - was) / 1000)} s ago` : undefined
   let failed: string | undefined
   if (!fetched) {
-    const result = await fetchOrigin(top, 'dev', options.fetchTimeoutMs)
+    const result = await fetchOrigin(top, 'dev')
     if (result.state === 'fetched') { lastFetch.set(top, Date.now()); fetched = 'fetched just now' } else if (result.state === 'failed') failed = result.error
   }
   const remote = await git(top, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/dev^{commit}']).then(() => true, () => false)

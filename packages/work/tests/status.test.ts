@@ -779,3 +779,14 @@ test('relmark-1: (released: id, ...) parses beside (after: ...), checks unknown 
   )
   assert.equal(readyCount(parsed, dir, [mergedA1], [], (c) => c === mergeCommit), 1)
 })
+
+test('relmark-1: an Item ticked by hand with no merged Work is not taken as released (wf-4 ran on 2026-12-02 while wf-1 was only on m/plugins)', () => {
+  const dir = '/project'
+  const parsed = parseStatus(AFTER('- [x] a-1 First', '- [ ] a-2 Second (released: a-1)'))
+  assert.deepEqual(parsed.problems, [])
+  assert.deepEqual(
+    itemLines(parsed, dir, [], undefined, { item: 'a-2' }, [], () => true),
+    ['[ ] a-2 Second - todo (blocked until released: a-1)'],
+  )
+  assert.equal(readyCount(parsed, dir, [], [], () => true), 0)
+})

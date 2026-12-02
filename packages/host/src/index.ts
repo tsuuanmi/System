@@ -62,7 +62,7 @@ export const MAX_FRAME = 1024 * 1024
 /** Whether base64 text leaves room in a frame for the rest of its message. */
 export const fitsFrame = (base64: string): boolean => base64.length <= MAX_FRAME - 1024
 /** How long a call waits for its answer, in milliseconds. */
-export const CALL_TIMEOUT = 10_000
+export const CALL_TIMEOUT = 10 * 60_000
 
 /** The line is not JSON; the connection stays open. */
 export const PARSE_ERROR = -32700
@@ -385,8 +385,9 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
       for (const call of pending.values()) { clearTimeout(call.timer); call.reject(gone) }
       pending.clear()
     }
+    // ECONNRESET at connect: the Host closed its socket (stopped, or restarting) before accepting this connection.
     socket.once('error', (error: NodeJS.ErrnoException) => {
-      reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`) : error)
+      reject(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET' ? new NotRunning(`the Host is not running (no answer at ${path}); start it: systemctl --user start system`) : error)
     })
     const closed = () => new NotRunning('the Host closed the connection (it stopped or was restarted): the Host is not running; start it: systemctl --user start system')
     socket.on('error', (error: NodeJS.ErrnoException) => drop(error.code === 'ECONNRESET' || error.code === 'EPIPE' ? closed() : error))

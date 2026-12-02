@@ -41,3 +41,16 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   (data only, no code).
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
 - [host-process](host-process/README.md) — `@system/host-process`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.
+
+## Build
+
+`corepack pnpm build` is one `tsc -b packages/*/tsconfig.build.json`
+(TypeScript build mode): each package compiles `src/` to `lib/` after the
+packages its `tsconfig.build.json` lists in `references`, the `@system/*`
+packages its `src` imports. Every package but `app`, `mcp-server` and
+`schedule` is `composite` (it emits `.d.ts`; a referenced package must be).
+A package that imports a new `@system/*` package adds it to `references`;
+without it a build from a clean tree may compile the importer first and fail.
+`tsc -b` keeps its incremental state in the git-ignored
+`packages/*/tsconfig.build.tsbuildinfo`, so a rebuild compiles only what
+changed.

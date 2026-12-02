@@ -17,7 +17,7 @@ import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { parseCheckFailure } from '../../work/src/failure-class.ts'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkEnvSchema, checkRunSchema, checksSchema, parseChecksFile, requiredChecks } from '../src/checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
@@ -1253,4 +1253,125 @@ test('a failed verdict is not reused, and neither is a pass of the release event
   assert.doesNotMatch(release.reason, /reused/)
   assert.match(release.reason, /run: install [\d.]+ s, unit [\d.]+ s, smoke [\d.]+ s$/)
   void tree
+})
+
+// Item chk-par-2: `parallel: <n>` runs independent checks at the same time (make -j n). Each stub check shows the overlap itself:
+// it touches its own start marker in the shared HOME and waits (bounded, 20 s) for its siblings' markers, so it passes only when they run at once.
+const waitFor = (file: string) => `i=0; until [ -f "$HOME/${file}" ]; do i=$((i+1)); [ $i -gt 400 ] && { echo "no ${file}" >&2; exit 1; }; sleep 0.05; done`
+const PARALLEL = `parallel: 3
+checks:
+  - name: a
+    run: 'touch "$HOME/a.start"; ${waitFor('b.start')}'
+  - name: b
+    run: 'touch "$HOME/b.start"; ${waitFor('a.start')}'
+  - name: install
+    run: '${waitFor('a.start')}; touch "$HOME/install.done"'
+  - name: build
+    run: 'test -f "$HOME/install.done" && touch "$HOME/build.done"'
+  - name: x
+    run: 'test -f "$HOME/build.done" || exit 1; touch "$HOME/x.start"; ${waitFor('y.start')}; ${waitFor('z.start')}'
+  - name: y
+    run: 'test -f "$HOME/build.done" || exit 1; touch "$HOME/y.start"; ${waitFor('x.start')}; ${waitFor('z.start')}'
+  - name: z
+    run: 'test -f "$HOME/build.done" || exit 1; touch "$HOME/z.start"; ${waitFor('x.start')}; ${waitFor('y.start')}'
+`
+
+test('parallel: checks before the first setup check run alongside each other and install; the checks after build run at once; results come in file order', async () => {
+  const { result, runs } = await verifyChange(PARALLEL, { 'NOTES.md': 'x\n' })
+  assert.equal(result.verdict, 'pass', result.reason)
+  assert.deepEqual(runs.map((run) => run.name), ['a', 'b', 'install', 'build', 'x', 'y', 'z'])
+  assert.deepEqual(ranOf(result.reason), ['a', 'b', 'install', 'build', 'x', 'y', 'z'])
+})
+
+test('parallel: the width caps the checks at once', async () => {
+  // With width 2, z starts only when x or y has finished; x and y need each other running.
+  const yaml = `parallel: 2
+checks:
+  - name: x
+    run: 'touch "$HOME/x.start"; ${waitFor('y.start')}; touch "$HOME/x.done"'
+  - name: y
+    run: 'touch "$HOME/y.start"; ${waitFor('x.start')}; touch "$HOME/y.done"'
+  - name: z
+    run: 'test -f "$HOME/x.done" || test -f "$HOME/y.done"'
+`
+  const { result } = await verifyChange(yaml, {}, true)
+  assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('parallel: a failing check cancels nothing, and the base re-run keeps its order: change, base, change, base', async () => {
+  const { result, runs, commits, base } = await verifyChange('parallel: 4\nchecks:\n  - name: ok\n    run: "true"\n  - name: broken\n    run: "false"\n', { 'NOTES.md': 'x\n' })
+  assert.equal(result.verdict, 'inconclusive', result.reason)
+  assert.deepEqual(commits, [commits[0], commits[0], base, base, commits[0], base, base])
+  assert.deepEqual(runs.map((run) => run.name), ['ok', 'broken', 'ok', 'broken', 'broken', 'ok', 'broken'])
+  const failing = await verifyChange('parallel: 4\nchecks:\n  - name: first\n    run: "false"\n  - name: second\n    run: "exit 3"\n  - name: third\n    run: "true"\n', {}, true)
+  assert.equal(failing.result.verdict, 'fail')
+  assert.match(failing.result.reason, /^failed: first \(exit 1\); second \(exit 3\)/)
+  assert.deepEqual(failing.runs.map((run) => run.name), ['first', 'second', 'third'])
+})
+
+test('parallel: a leftover is named for the check that started it, not for one that finished while it ran', async () => {
+  const yaml = `parallel: 2
+checks:
+  - name: leaky
+    run: 'ln -s "$(command -v sleep)" Xvfb && setsid ./Xvfb 120 >/dev/null 2>&1 & until [ "$(cat /proc/$!/comm 2>/dev/null)" = Xvfb ]; do sleep 0.05; done; touch "$HOME/leaked"; ${waitFor('clean.done')}'
+  - name: clean
+    run: '${waitFor('leaked')}; touch "$HOME/clean.done"'
+`
+  let leftover = 0
+  try {
+    const { result } = await verifyChange(yaml, {}, true)
+    assert.equal(result.verdict, 'fail', result.reason)
+    assert.match(result.reason, /^failed: leaky \(left running: Xvfb pid \d+\)$/)
+    leftover = Number(/Xvfb pid (\d+)/.exec(result.reason)![1])
+  } finally {
+    if (leftover) try { process.kill(leftover, 'SIGKILL') } catch { /* stopped */ }
+  }
+})
+
+test('parallel: an integer from 1 to 16, pinned in checks@1 only when the file sets it', async () => {
+  for (const bad of ['0', '17', '1.5', 'two']) assert.ok('problem' in parseChecksFile(`parallel: ${bad}\nchecks:\n  - name: a\n    run: x\n`), bad)
+  const parsed = parseChecksFile('parallel: 4\nchecks:\n  - name: a\n    run: x\n')
+  assert.ok(!('problem' in parsed) && parsed.parallel === 4)
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const pinnedOf = async (yaml: string) => {
+    const read = artifacts.get(await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo(yaml))).task, operatorId: 't' }))
+    return read.state === 'stored' ? read.envelope.content as { parallel?: number } : undefined
+  }
+  assert.equal((await pinnedOf('parallel: 3\nchecks:\n  - name: a\n    run: x\n'))?.parallel, 3)
+  assert.ok(!('parallel' in (await pinnedOf(CHECKS))!))
+})
+
+test('inDependencyOrder: width 1 starts each check after the one before; a check waits for the setup checks before it; a throw starts nothing more', async () => {
+  const list = ['docs', 'install', 'lint', 'build', 'unit', 'smoke'].map((name) => ({ name }))
+  const trace = async (width: number, fail?: string) => {
+    const events: string[] = []
+    const gates = new Map(list.map(({ name }) => [name, Promise.withResolvers<void>()]))
+    const outcomes = inDependencyOrder(list, width, async ({ name }) => {
+      events.push(`start ${name}`)
+      await gates.get(name)!.promise
+      events.push(`end ${name}`)
+      if (name === fail) throw new Error(`${name} threw`)
+      return name
+    })
+    // Let every check that may start start, then end them one by one in list order.
+    for (const { name } of list) {
+      await new Promise((resolve) => setImmediate(resolve))
+      gates.get(name)!.resolve()
+    }
+    const settled = await Promise.all(outcomes)
+    return { events, settled: settled.map((s) => s.status === 'fulfilled' ? s.value : (s.reason as Error).message) }
+  }
+  const one = await trace(1)
+  assert.deepEqual(one.events, list.flatMap(({ name }) => [`start ${name}`, `end ${name}`]))
+  assert.deepEqual(one.settled, list.map(({ name }) => name))
+  const wide = await trace(8)
+  // docs and install start at once; lint waits for install, unit and smoke for build.
+  assert.deepEqual(wide.events.slice(0, 2), ['start docs', 'start install'])
+  assert.ok(wide.events.indexOf('start lint') > wide.events.indexOf('end install'))
+  assert.ok(wide.events.indexOf('start build') > wide.events.indexOf('end install'))
+  for (const name of ['unit', 'smoke']) assert.ok(wide.events.indexOf(`start ${name}`) > wide.events.indexOf('end build'), name)
+  const thrown = await trace(8, 'install')
+  assert.ok(!thrown.events.some((event) => /start (lint|build|unit|smoke)/.test(event)), thrown.events.join(', '))
+  assert.deepEqual(thrown.settled, ['docs', 'install threw', 'install threw', 'install threw', 'install threw', 'install threw'])
 })

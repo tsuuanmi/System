@@ -30,7 +30,8 @@ before(() => {
   // The repository's Node, as the finder finds it under HOME's nvm layout.
   const home = join(root, 'home')
   const nodeDir = join(home, '.nvm', 'versions', 'node', 'v99.0.0', 'bin')
-  stub(nodeDir, 'node', `case "$1" in *unit-affected.ts) echo "$*" >> "$UNITLOG"; case "$FAIL" in unit-affected) exit 1;; esac; exit 0;; esac\n${check}`) // the unit selector: records its arguments (Item ckt-11)
+  // The unit and lint selectors: record their arguments (Item ckt-11); FAIL=unit-affected or FAIL=lint-affected fails that one.
+  stub(nodeDir, 'node', `case "$1" in *unit-affected.ts|*lint-affected.ts) echo "$*" >> "$UNITLOG"; case "$1" in *"/$FAIL.ts") [ -n "$FAIL" ] && exit 1;; esac; exit 0;; esac\n${check}`)
   stub(nodeDir, 'corepack', check) // corepack is run beside the chosen Node, not from PATH (Item ns-2)
   const remote = join(root, 'remote.git')
   // `origin` must not be a local path (the hook skips those, Escaped defect 01d80c6a): an ssh URL, reached through a stand-in that runs the command on the bare repository.
@@ -90,12 +91,20 @@ const pushUnits = (fail = '') => {
   return sh(repo, 'git', ['push', '--force', 'origin', 'HEAD:refs/heads/dev'], { ...env, UNITLOG: join(root, 'units.log'), FAIL: fail })
 }
 
-test('a push to dev runs the affected unit tests once, against origin/dev and the pushed commit', () => {
+test('a push to dev runs the affected unit tests and lint once each, against origin/dev and the pushed commit', () => {
   const r = pushUnits()
   assert.equal(r.status, 0, r.stderr)
   const head = sh(repo, 'git', ['rev-parse', 'HEAD']).stdout.trim()
-  assert.equal(unitLog().length, 1)
+  assert.equal(unitLog().length, 2)
   assert.match(unitLog()[0]!, new RegExp(`unit-affected\\.ts --base origin/dev --head ${head}$`))
+  // A hand push skips the pull_request tier, where the `lint` check runs.
+  assert.match(unitLog()[1]!, new RegExp(`lint-affected\\.ts --base origin/dev --head ${head}$`))
+})
+
+test('a failing lint refuses the push, naming it', () => {
+  const r = pushUnits('lint-affected')
+  assert.notEqual(r.status, 0)
+  assert.match(r.stderr, /refusing the push to dev: 'lint-affected' failed/)
 })
 
 test('a push to another ref runs no unit test', () => {

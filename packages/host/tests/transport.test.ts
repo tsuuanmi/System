@@ -205,6 +205,17 @@ test('with no socket the client says the Host is not running', async () => {
   await assert.rejects(connect(join(sockets, 'none.sock')), (error) => error instanceof NotRunning && /not running/.test(error.message))
 })
 
+test('a connection the Host had not accepted when it went away says the Host is not running', async () => {
+  // Closing a listening Unix socket resets the connections still in its backlog: their connect fails with ECONNRESET.
+  const { createServer } = await import('node:net')
+  const path = join(sockets, 'going.sock')
+  const going = createServer(() => {})
+  going.listen(path)
+  const connecting = connect(path)
+  going.close()
+  await assert.rejects(connecting, (error) => error instanceof NotRunning && /not running/.test(error.message))
+})
+
 test('a call times out against a server that never answers', async () => {
   const { createServer } = await import('node:net')
   const path = join(sockets, 'silent.sock')
@@ -214,6 +225,32 @@ test('a call times out against a server that never answers', async () => {
   const client = await connect(path, { timeout: 50 })
   await assert.rejects(client.call('host.status'), (error) => error instanceof NotAnswering && /not answering/.test(error.message))
   client.close()
+})
+
+test('a call whose Host answers after 11 s gets its answer', async (t) => {
+  let entered!: () => void
+  const inHandler = new Promise<void>((resolve) => { entered = resolve })
+  const { path } = await served({
+    'workers.list': {
+      authority: 'caller',
+      handler: () => {
+        entered()
+        return new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 11_000))
+      },
+    },
+  })
+  const client = await connect(path)
+  await client.call('host.hello', { version: VERSION, caller: human })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const pending = client.call('workers.list')
+    await inHandler
+    t.mock.timers.tick(11_000)
+    assert.deepEqual(await pending, { ok: true })
+  } finally {
+    t.mock.timers.reset()
+    client.close()
+  }
 })
 
 test('close lets an admitted call finish, then drops an idle client without waiting for it', async () => {

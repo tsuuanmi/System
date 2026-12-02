@@ -4,7 +4,7 @@
  * Work command talks to.
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,10 +18,13 @@ export const fakeAgent = join(repo, 'packages', 'runtime-cli', 'tests', 'fake-ag
  * Copy a release tree into `dest` using hardlinks (`cp -al`) so `node_modules`
  * (754 packages) is not byte-copied while every path and pnpm relative link
  * stays isolated inside `dest`. Callers that edit a file unlink it before writing.
+ * A hardlink cannot cross devices, and in the Sandbox `/tmp` is a tmpfs: there
+ * `cp -al` fails once per file (19 MB of stderr, so `ENOBUFS`), so it copies bytes.
  */
-export function copyRelease(dest: string): void {
+export function copyRelease(dest: string, from = repo, names = ['packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches']): void {
   mkdirSync(dest, { recursive: true })
-  execFileSync('cp', ['-al', ...['packages', 'node_modules', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'patches'].map((name) => join(repo, name)), dest], { timeout: 60_000 })
+  const link = statSync(dest).dev === statSync(from).dev
+  execFileSync('cp', [link ? '-al' : '-a', ...names.map((name) => join(from, name)), dest], { timeout: 60_000, stdio: ['ignore', 'ignore', 'pipe'] })
 }
 
 export interface Ran {
