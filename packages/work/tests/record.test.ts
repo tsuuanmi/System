@@ -74,8 +74,8 @@ test('an effect held for an Approval is approved only by a decision after the ho
 
 test('the Outside run of a step is in its state: counted by cause, reset by an attempt that finishes', () => {
   const lost = { type: 'attempt-lost', stepId: 'task', attemptId: 'attempt:1', reason: 'host restart' }
-  const limited = observed(2, 'task', { status: 'failed', limited: true, reason: 'out of credits' })
-  const attach = observed(3, 'task', { status: 'failed', reason: 'x', cause: 'attach' })
+  const limited = observed(2, 'task', { status: 'failed', limited: true, reason: 'out of credits', failure: { kind: 'quota' } })
+  const attach = observed(3, 'task', { status: 'failed', reason: 'x', failure: { kind: 'attach' } })
   const events = at1([admitted(), lost, limited])
   assert.deepEqual(fold(['task'], events).steps.task!.outside, { count: 2, cause: 'quota', reason: 'out of credits' })
   assert.deepEqual(fold(['task'], at1([admitted(), lost, attach])).steps.task!.outside, { count: 2, cause: 'attach', reason: 'x' })
@@ -119,4 +119,20 @@ test('observed prompt validates and folds identically to records without it', ()
   assert.equal(eventSchema.safeParse(withoutPrompt).success, true)
   assert.equal(eventSchema.safeParse(withPrompt).success, true)
   assert.deepEqual(fold(['task'], [...prefix, withPrompt]), fold(['task'], [...prefix, withoutPrompt]))
+})
+
+test('a record stored before the failure schema still loads and folds: its cause and rateLimited marks are kept, never read, and it classes unknown', async () => {
+  const { summarize } = await import('../src/summary.ts')
+  const at = '2026-11-10T00:00:00Z'
+  const old = {
+    id: 'work:old',
+    events: [
+      ...prefix,
+      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: 'attempt:1', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'the site did not take the paste', cause: 'attach', rateLimited: true },
+      { type: 'verified', seq: 3, at, stepId: 'task', attemptId: 'attempt:2', subject: `sha256:${'b'.repeat(64)}`, criteria: 'c', verdict: 'inconclusive', reason: 'the base fails it too (base abc)', cause: 'load' },
+    ],
+    state: fold(['task'], prefix),
+  }
+  const parsed = workRecordSchema.parse(old)
+  assert.deepEqual(summarize(parsed).failures.map((f) => [f.kind, f.unknown, f.outside]), [['attempt', true, undefined], ['verdict', true, undefined]])
 })

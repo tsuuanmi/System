@@ -18,7 +18,7 @@ import { hostClient } from './remote.ts'
 export interface Code { operations: (services: Services) => Methods; tableOf: typeof tableOf }
 
 /** `system mcp`'s runner, given by `bin/system` (the MCP server is `@system/mcp-server`'s). */
-export type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
+type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
 
 /** How long a command keeps trying while the Host is away, in milliseconds: the swap of an upgrade takes a moment. */
 const CONNECT_RETRY = 3000

@@ -47,7 +47,7 @@ export function cacheReadShare(cacheReadTokens: number, splitInputTokens: number
 }
 
 /** Token totals of a set of attempts. `costUsd` is over the attempts that report a cost and is absent when none does; an attempt without usage is only in `attempts.unavailable`. */
-export interface UsageTotals {
+interface UsageTotals {
   inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; freshInputTokens: number; outputTokens: number
   cacheReadShare: number | 'unknown'
   costUsd?: number

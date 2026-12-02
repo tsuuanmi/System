@@ -10,12 +10,12 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { VERSION, connectHello } from '../../host/src/index.ts'
-import { repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, repo, systemCli } from '../../test-support/cli.ts'
 import { withFakes } from '../../test-support/fakes.ts'
 
 const cli = systemCli('system-pipe')
 const home = cli.home
-const entry = join(repo, 'packages', 'app', 'bin', 'system')
+const entry = entryOf(repo)
 const system = (...args: string[]) => cli.run(args)
 /** cat-1: the Attempt log each fake attempt stores, 2 MiB: over the 1 MiB frame, so one `artifact.cat` call cannot carry it. */
 const LOG_BYTES = 2 * 1024 * 1024

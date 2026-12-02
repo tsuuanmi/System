@@ -38,11 +38,9 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { checkSignedIn, keepSessionCookies } from './chatgpt-login.ts'
 import { refuseBrowser } from './no-browser.ts'
-import { chromeTmpdir, launch, type WebConfig } from './chatgpt.ts'
+import { chromeTmpdir, clockMs, launch, navigationMs, type WebConfig } from './chatgpt.ts'
 import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } from './display.ts'
 
-/** How long a session lives, unless it is saved or cancelled first. */
-const REMOTE_TTL_MS = 15 * 60_000
 
 interface RemoteOptions {
   ttlMs?: number
@@ -100,12 +98,12 @@ function bridge(socket: string, ws: WebSocket): void {
 }
 
 /** `x0vncserver` listens on an owner-only unix socket and is up for the whole session. */
-function socketVnc(subprocess: SubprocessRuntime, vncPath: string, display: Display, socketDir: string): Vnc {
+function socketVnc(subprocess: SubprocessRuntime, vncPath: string, display: Display, socketDir: string, readyMs: number): Vnc {
   const socket = join(socketDir, 'vnc.sock')
   const child = startProc(subprocess, [vncPath, '-display', display.display, '-rfbport', '-1', '-rfbunixpath', socket, '-rfbunixmode', '0600', '-SecurityTypes', 'None'], { cwd: socketDir, pidFile: join(socketDir, 'vnc.pid'), env: { ...process.env, ...display.env } })
   return {
     async ready() {
-      for (const deadline = Date.now() + 5000; !existsSync(socket); await new Promise((done) => setTimeout(done, 100))) {
+      for (const deadline = Date.now() + readyMs; !existsSync(socket); await new Promise((done) => setTimeout(done, 100))) {
         if (!child.running()) throw new Error(`the VNC server (${vncPath}) exited before listening; ${VNC_MISSING}`)
         if (Date.now() > deadline) throw new Error('the VNC server did not create its socket in time')
       }
@@ -189,7 +187,7 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   // Before anything starts: without a VNC server there is nothing to show.
   const vncPath = findVnc()
   if (!vncPath) throw new Error(VNC_MISSING)
-  const display = await startXvfb(subprocess)
+  const display = await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
   // The VNC socket shows and drives the login browser: it lives in a directory of mode 0700, under a TMPDIR short enough for a socket path.
   const socketDir = mkdtempSync(join(chromeTmpdir(), 'system-remote-login-'))
   let vnc: Vnc | undefined
@@ -197,11 +195,11 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   let server: Server | undefined
   let wss: WebSocketServer | undefined
   try {
-    vnc = basename(vncPath) === 'x11vnc' ? inetdVnc(subprocess, vncPath, display, socketDir) : socketVnc(subprocess, vncPath, display, socketDir)
+    vnc = basename(vncPath) === 'x11vnc' ? inetdVnc(subprocess, vncPath, display, socketDir) : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
     await vnc.ready()
     context = await launch(web, display)
     const first = context.pages()[0] ?? await context.newPage()
-    await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: web.timeouts.load * 1000 }).catch(() => {})
+    await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) }).catch(() => {})
     // The profile restores its last session's tabs: the sign-in page is the one in front.
     await first.bringToFront().catch(() => {})
     server = createServer()
@@ -235,7 +233,7 @@ function serve(web: WebConfig, started: Started, options: RemoteOptions): Remote
   const origin = `http://${LOOPBACK}:${port}`
   const token = randomBytes(32).toString('base64url')
   const base = `/${token}/`
-  const ttl = options.ttlMs ?? REMOTE_TTL_MS
+  const ttl = options.ttlMs ?? clockMs(web, 'remote')
   const expiresAt = Date.now() + ttl
 
   let outcome: Promise<LoginReport> | undefined

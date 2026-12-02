@@ -19,7 +19,8 @@ The `runtime-cli` row: each configured agent CLI account becomes a System Worker
 ```yaml
 - id: runtime-cli
   config:
-    attemptTimeoutMinutes: 60           # row-wide default; an account may set its own
+    attemptStallMinutes: 60             # stop an attempt whose output has not grown for this long (default 60); an account may set its own
+    # attemptTimeoutMinutes: 480        # optional wall-clock backstop (none by default); an account may set its own
     maxConcurrentAttempts: 1            # row-wide default (1); an account may set its own
     attemptBudget: {inputTokens: 30000000, minutes: 45}  # row-wide default (none); an account may set its own
     quotaCeilingPercent: 80             # 1-100; a window at or above this share used is over (see Routing by headroom)
@@ -121,6 +122,7 @@ registration or in a status listing (`Capabilities.statuses()`).
   `InitializeParams.capabilities`. Not checked: that a live account answers, that 2.1.322
   starts with no user message (a release check for the operator), and the event's
   `unifiedWindows`, which the Claude reading also comes from (read from a stream-json sample).
+- **Silence bound:** a reader waits for its CLI's next output, not for a total time: 2 minutes of silence for a read (and its `--version`), 5 for a probe (a model turn); each line restarts the clock. `quota.readIdleMs` in the row's config replaces both. A read that goes silent is `unreadable` (`the read timed out: no output for <n> ms`), which ranks last and never stops a step from being admitted. The CLI version is the first semantic version (with prerelease) of the `--version` line.
 - **Cache:** each reading, readable or `unreadable`, is kept 10 minutes (`quota.ttlMs` in
   the row's config is a test hook); simultaneous asks share one read. The cache does not
   check for an aborted read, and the row passes no abort signal, so an aborted read is kept
@@ -206,14 +208,16 @@ events survive a Host restart (see Cache under [Quota](#quota)).
 A `repo.write` attempt runs every command in the foreground (PROP-0007
 decision 1): Claude Code gets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and
 `Monitor` among its disallowed tools, and every Runtime's prompt says to run
-each command under `timeout` and wait for it. When the repository has `.system/checks.yaml` at the base commit, the prompt also tells it to run the checks whose `paths` match its changed files before it finishes. A wait on a background job
+each command in the foreground and wait for it (no fixed time cap). When the repository has `.system/checks.yaml` at the base commit, the prompt also tells it to run the checks whose `paths` match its changed files before it finishes. A wait on a background job
 re-reads the whole context at each wake: 183M input tokens in one attempt.
 
 `attemptBudget` (decision 2) stops an attempt through the same abort as a
 cancel, and fails it with `over budget: input tokens (<n> of <limit>)` or
 `over budget: <m> minutes`; its partial output is kept. Input tokens count
 cache reads, from the progress read off the stream (`inputTokens`), checked
-each time the stream grows. `attemptTimeoutMinutes` stays the hard limit.
+each time the stream grows. `attemptStallMinutes` (default 60) stops an attempt whose stream has not grown for that long and fails it
+`attempt stalled: no output for <n> minutes`; an attempt that keeps working is never cut. `attemptTimeoutMinutes` is an optional wall-clock
+backstop with no default, since a run's length depends on load and on the number of checks.
 
 ## Model tiers
 
@@ -254,7 +258,9 @@ model is recorded for it.
    it must be carried over.
 2. **Environment:** every host variable is removed except `PATH`, `LANG`,
    `LC_ALL` and `TZ`; `PATH` starts with the Node the work tree's `engines.node` asks
-   for, as a check's does (fl-3). The agent gets `HOME`, `TMPDIR` and its account's
+   for (this process's own Node when it satisfies the range, else the newest one on
+   `PATH` or under nvm, fnm, asdf, mise or Volta; the range may use `||`, `x`, `~`, `^`
+   and prereleases), as a check's does (fl-3). The agent gets `HOME`, `TMPDIR` and its account's
    credential only: `CLAUDE_CODE_OAUTH_TOKEN`, or a fresh `CODEX_HOME` holding
    a copy of the account's `auth.json`.
 3. **Run** through the DSH subprocess service, which owns the process range in

@@ -1,14 +1,15 @@
 /** The Work controller's next move as a pure decision over a record and its pinned spec (ADR-0002: no domain branch); the controller carries it out. */
 import { WorkError } from './errors.ts'
+import type { FailureFields } from './failure.ts'
 import type { Verdict } from './kinds.ts'
-import { OUTSIDE_HOLD, outsideHoldReason } from './outside.ts'
+import { OUTSIDE_HOLD, outsideHoldFailure, outsideHoldReason } from './outside.ts'
 import { TERMINAL, type NewEvent, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { isEffectStep, isVerifyStep, isWorkerStep, type ResolvedSpec, type Step } from './workflow.ts'
 
 type Rec = Pick<WorkRecord, 'state' | 'events'>
 type WorkerStep = Extract<Step, { capabilities: string[] }>
 
-export interface Finish { move: 'finish'; outcome: 'succeeded' | 'failed' | 'held'; reason: string; awaiting?: string; satisfied?: { result: 'satisfied'; evidence: Record<string, string> }; hold?: 'approval' | 'inconclusive' }
+export interface Finish { move: 'finish'; outcome: 'succeeded' | 'failed' | 'held'; reason: string; awaiting?: string; satisfied?: { result: 'satisfied'; evidence: Record<string, string> }; hold?: 'approval' | 'inconclusive'; failure?: FailureFields }
 /** The moves: `finish` ends or holds the Work (as `terminal` records it); a `reopen`'s `verdict`, when present, is stored first and its ID becomes the event's `failure`. */
 export interface Reopen { move: 'reopen'; event: Extract<NewEvent, { type: 'reopened' }>; verdict?: Verdict }
 export type Move = Finish | { move: 'wait' } | { move: 'skip'; steps: { stepId: string; reason: string }[] } | { move: 'dispatch'; steps: Step[] }
@@ -134,7 +135,7 @@ export function nextMove(record: Rec, spec: ResolvedSpec, busy: boolean): Move {
   for (const next of ready) {
     if (!isWorkerStep(next) && !isVerifyStep(next)) continue
     const run = state.steps[next.id]!.outside
-    if (run && run.count >= OUTSIDE_HOLD) return busy ? { move: 'wait' } : { move: 'finish', outcome: 'held', reason: outsideHoldReason(next.id, run), awaiting: next.id }
+    if (run && run.count >= OUTSIDE_HOLD) return busy ? { move: 'wait' } : { move: 'finish', outcome: 'held', reason: outsideHoldReason(next.id, run), awaiting: next.id, ...(outsideHoldFailure(run) ? { failure: outsideHoldFailure(run) } : {}) }
   }
   return { move: 'dispatch', steps: ready }
 }

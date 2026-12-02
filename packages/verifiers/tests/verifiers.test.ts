@@ -15,9 +15,8 @@ import { memoryArtifacts } from '../../test-support/memory.ts'
 import { processSpawner } from '../../test-support/process.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
-import { parseCheckFailure } from '../../work/src/failure-class.ts'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
@@ -271,17 +270,17 @@ test('a failing check that is not a test run puts the last lines of its stderr (
   assert.equal(result.verdict, 'fail')
   assert.ok(result.reason.includes(`docs: noise | ${doc}`), result.reason)
   assert.ok(result.reason.includes('lint: only stdout says it'), result.reason)
-  assert.deepEqual(parseCheckFailure(`failed: docs: ${doc}`), { check: 'docs' })
+  assert.deepEqual(result.failure, { kind: 'check', check: 'docs' }, 'a check names itself and no test')
 })
 
-test('a test failure keeps its reason format, and a long stderr is bounded', () => {
+test('a failed check\'s reason is the tail of its output, unfiltered, bounded and masked; no test is read from reporter glyphs', () => {
   const spec = '✖ failing tests:\n\ntest at file:///a/b.test.ts:3:1\n✖ does x (1.2ms)\n  AssertionError: boom\n'
-  assert.equal(failureLine(spec, 'unit', 1, null, spec), 'unit: b.test.ts "does x": boom')
-  assert.deepEqual(parseCheckFailure(`failed: ${failureLine(spec, 'unit', 1, null, spec)}`), { check: 'unit', test: 'b.test.ts "does x"' })
-  const long = failureLine('', 'docs', 1, null, `${'x'.repeat(1000)}\n`)
+  assert.equal(failureLine('unit', 1, null, spec).reason, 'unit: test at file:///a/b.test.ts:3:1 | ✖ does x (1.2ms) | AssertionError: boom')
+  assert.equal(failureLine('unit', 1, null, 'plain stderr').reason, 'unit: plain stderr')
+  const long = failureLine('docs', 1, null, `${'x'.repeat(1000)}\n`).reason
   assert.ok(long.length <= 'docs: '.length + 300 + 1, String(long.length))
-  assert.equal(failureLine('', 'docs', 1, null, ''), 'docs (exit 1)')
-  assert.equal(failureLine('', 'docs', 1, null, 'token=abc123\n', ['abc123']), 'docs: token=[redacted]')
+  assert.equal(failureLine('docs', 1, null, '').reason, 'docs (exit 1)')
+  assert.equal(failureLine('docs', 1, null, 'token=abc123\n', ['abc123']).reason, 'docs: token=[redacted]')
 })
 
 test('when only some failed checks fail on the base too, the verdict is fail', async () => {
@@ -677,18 +676,19 @@ test('the checks run on the Node the repository asks for, whatever Node is first
   }
 })
 
-test('a failed check says in one line which check, which test and its first error line', async () => {
+test('a failed check says in one line which check and the tail of its output', async () => {
   const failing = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\ntest('adds', () => { assert.equal(1 + 1, 3) })\ntest('fine', () => {})\n"
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f adds.test.mjs || node --test adds.test.mjs\n', {}, { 'adds.test.mjs': failing })
   assert.equal(result.verdict, 'fail')
-  assert.equal(result.reason, 'failed: unit: adds.test.mjs "adds": Expected values to be strictly equal: 2 !== 3 (unit: the change broke it, the base passes)')
+  assert.match(result.reason, /^failed: unit: .*diff: 'simple'/, 'the reason is the tail of the output, unparsed')
+  assert.deepEqual(result.failure, { kind: 'check', check: 'unit' }, 'the Verdict carries the failed check as fields')
 })
 
 test('a failing verdict says per check whether the base fails it too or the change broke it (reopen-1)', async () => {
   const { result } = await verifyChange('checks:\n  - name: broken\n    run: "false"\n  - name: value\n    run: test ! -f bad.txt\n', { 'bad.txt': 'x\n' })
   assert.equal(result.verdict, 'fail', result.reason)
   assert.match(result.reason, /\(broken: the base fails it too; value: the change broke it, the base passes\)$/)
-  assert.deepEqual(parseCheckFailure(result.reason), { check: 'broken' })
+  assert.deepEqual(result.failure, { kind: 'check', check: 'broken' })
 })
 
 test('a change whose own helper breaks a check is failed, not held, though the base passes it (vf-1)', async () => {
@@ -699,13 +699,12 @@ test('a change whose own helper breaks a check is failed, not held, though the b
   assert.match(result.reason, /smoke: the change broke it, the base passes/)
 })
 
-test('a check that is not a test run skips install noise in its reason line (reopen-1)', () => {
-  const noisy = 'Progress: resolved 120, reused 120, downloaded 0, added 0\nLockfile is up to date, resolution step is skipped\nsrc/a.ts:3 lint: no-unused-vars\nDone in 2.1s\n'
-  assert.equal(failureLine('', 'lint', 1, null, noisy), 'lint: src/a.ts:3 lint: no-unused-vars')
-  assert.equal(failureLine('', 'install', 1, null, 'Progress: resolved 1\n'), 'install: Progress: resolved 1')
+test('a check that is not a test run quotes the tail of its output, unfiltered (no package-manager noise list)', () => {
+  const noisy = 'Progress: resolved 120, reused 120, downloaded 0, added 0\nsrc/a.ts:3 lint: no-unused-vars\nDone in 2.1s\n'
+  assert.equal(failureLine('lint', 1, null, noisy).reason, 'lint: Progress: resolved 120, reused 120, downloaded 0, added 0 | src/a.ts:3 lint: no-unused-vars | Done in 2.1s')
 })
 
-test('a timed-out check names the test that was running', { timeout: 180_000 }, async () => {
+test('a timed-out check is a check failure with the timeout as its cause', { timeout: 180_000 }, async () => {
   const hanging = "import { writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\ntest('first', () => {})\ntest('waits forever', () => {\n  writeFileSync('started', '')\n  return new Promise(() => { setInterval(() => {}, 1000) })\n})\n"
   // Interrupt only after the hanging test writes `started`, so a slow runner never times out before `node --test` enters it.
   const runner = [
@@ -731,7 +730,8 @@ test('a timed-out check names the test that was running', { timeout: 180_000 }, 
   }
   const result = await verdictOf('checks:\n  - name: unit\n    run: test ! -f hangs.test.mjs || node --test hangs.test.mjs\n    timeoutSeconds: 3\n', {}, { 'hangs.test.mjs': hanging }, waitForStart)
   assert.equal(result.verdict, 'fail')
-  assert.match(result.reason, /^failed: unit: timed out after 3 s while running hangs\.test\.mjs/)
+  assert.match(result.reason, /^failed: unit \(timed out after 3 s\)/)
+  assert.deepEqual(result.failure, { kind: 'check', check: 'unit', cause: 'timeout' })
 })
 
 test('engines.node ranges: the comparators package.json uses', async () => {
@@ -771,8 +771,10 @@ test('a check with paths runs only when the change touches one of them, and the 
   assert.equal(docs.verdict, 'pass', docs.reason)
   assert.match(docs.reason, /run: always [\d.]+ s; skipped: packages$/)
   assert.equal(docs.evidence.length, 1, 'a skipped check has no run')
+  assert.deepEqual(docs.skipped, ['packages'], 'the verdict carries the skipped checks as data')
   const code = await verify(await change(artifacts, repository, tree.commit, { 'packages/a/index.ts': 'export {}\n' }))
   assert.match(code.reason, /run: always [\d.]+ s, packages [\d.]+ s$/)
+  assert.deepEqual(code.skipped, [])
   assert.equal(code.evidence.length, 2)
   await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo('checks:\n  - name: a\n    run: "true"\n    paths: []\n'))).task, operatorId: 't' }), /is invalid/)
 })
@@ -1326,6 +1328,64 @@ test('inst-1: a check that reads the last release (origin/main, else main) is no
   // main moved: the rehearsal runs again.
   execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r3', 'release', running)).reason, /run: rehearse [\d.]+ s$/)
+})
+
+test('w1: a check named deps with `setup: true` runs first and once, and is never reused; a later check is reused', async () => {
+  const yaml = 'checks:\n  - name: deps\n    setup: true\n    run: touch "$HOME/deps.done"\n  - name: later\n    run: test -f "$HOME/deps.done"\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml)
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  const merged = await verifiedAt(artifacts, verifier, repository, a, 's1', 'merge_group')
+  assert.equal(merged.verdict, 'pass', merged.reason)
+  assert.deepEqual(ranOf(merged.reason), ['deps', 'later'])
+  // Only Markdown changed: `later` is reused, so the setup check has nothing to set up and is skipped, not run for nothing.
+  const release = await verifiedAt(artifacts, verifier, repository, b, 's2', 'release', running)
+  assert.equal(release.verdict, 'pass', release.reason)
+  assert.deepEqual(ranOf(release.reason), ['later'])
+  assert.match(release.reason, /skipped: deps/)
+})
+
+test('w1: a file that declares `setup:` on one check does not read the names install and build as setup', async () => {
+  const yaml = 'parallel: 4\nchecks:\n  - name: install\n    run: "true"\n  - name: first\n    run: \'touch "$HOME/first.start"; ' + waitFor('second.start') + '\'\n  - name: second\n    run: \'touch "$HOME/second.start"; ' + waitFor('first.start') + '\'\n  - name: deps\n    setup: true\n    run: "true"\n'
+  const { result } = await verifyChange(yaml, {}, true)
+  // `first` and `second` need each other running: they start together only because `install` (declared nothing) is not a setup check.
+  assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('w1: `reads: [release]` keys on the release commit without the text being in the run, and `reads: [base]` on the base; undeclared checks do not read either', async () => {
+  const yaml = 'checks:\n  - name: rehearse\n    run: sh tools/rehearse.sh\n    reads: [release]\n    paths: ["**", "!**/*.md"]\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n    reads: [base]\n  - name: unaware\n    run: echo "$SYSTEM_CHECK_BASE" origin/main\n    paths: ["**", "!**/*.md"]\n'
+  const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse HEAD\n' })
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
+  const artifacts = store()
+  const verifier = requiredChecks(artifacts, processSpawner)
+  assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'x1', 'merge_group')).verdict, 'pass')
+  // Another base and commit: `impact` runs again; `rehearse` (same last release) and `unaware` (declares nothing) are reused.
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason, /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/)
+  // The last release moved: only `rehearse` runs again.
+  execFileSync('git', ['-C', repository, 'branch', '-f', 'main', a])
+  assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x3', 'release', running)).reason, /run: rehearse [\d.]+ s, impact pass \(reused [^)]+\), unaware pass \(reused [^)]+\)$/)
+})
+
+test('w1: timeoutSeconds has no ceiling, and the named-test bound is a documented default', () => {
+  const parsed = parseChecksFile('checks:\n  - name: slow\n    run: x\n    timeoutSeconds: 7200\n')
+  assert.ok('checks' in parsed && parsed.checks[0]!.timeoutSeconds === 7200, JSON.stringify(parsed))
+  assert.ok(DEFAULT_NAMED_TEST_TIMEOUT_SECONDS > 300)
+})
+
+test('inDependencyOrder: a check declaring `setup: true` is a setup check whatever its name', async () => {
+  const list = [{ name: 'a' }, { name: 'deps', setup: true }, { name: 'b' }]
+  const order: string[] = []
+  const gate = Promise.withResolvers<void>()
+  const outcomes = inDependencyOrder(list, 8, async ({ name }) => {
+    order.push(`start ${name}`)
+    if (name === 'deps') await gate.promise
+    order.push(`end ${name}`)
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(!order.includes('start b'), order.join(', '))
+  gate.resolve()
+  await Promise.all(outcomes)
+  assert.ok(order.indexOf('start b') > order.indexOf('end deps'))
 })
 
 // Item chk-par-2: `parallel: <n>` runs independent checks at the same time (make -j n). Each stub check shows the overlap itself:

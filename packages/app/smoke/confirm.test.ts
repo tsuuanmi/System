@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
-import { repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, repo, systemCli } from '../../test-support/cli.ts'
 
 const cli = systemCli('system-confirm', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -14,7 +14,7 @@ const client = new Client({ name: 'confirm', version: '0' })
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   await cli.start()
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string> }))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
 })
 
 after(async () => {

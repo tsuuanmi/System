@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, captureTree, git, removeWorktree } from '@system/git'
+import { addWorktree, captureTree, git, GitError, gitSync, removeWorktree } from '@system/git'
 
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), 'system-git-'))
@@ -77,4 +77,45 @@ test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured
     assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
     await removeWorktree(dir, wt)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+/** Run `body` with a `git` first on PATH that is the shell script `script`. */
+async function withFakeGit<T>(script: string, body: () => Promise<T>): Promise<T> {
+  const bin = mkdtempSync(join(tmpdir(), 'system-fake-git-'))
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n${script}\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  try { return await body() } finally { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }) }
+}
+
+test('a call has no wall-clock bound; git and ssh stop a stalled transfer themselves', async () => {
+  const seen = await withFakeGit('echo "$GIT_HTTP_LOW_SPEED_LIMIT $GIT_HTTP_LOW_SPEED_TIME $GIT_SSH_COMMAND"', () => git('/', ['fetch']))
+  assert.equal(seen.trim(), '1000 60 ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4')
+  const own = await withFakeGit('echo "$GIT_HTTP_LOW_SPEED_TIME|$GIT_SSH_COMMAND"', () => git('/', ['fetch'], { GIT_SSH_COMMAND: 'my-ssh', GIT_HTTP_LOW_SPEED_TIME: '5' }))
+  assert.equal(own.trim(), '5|my-ssh')
+  const sshProgram = await withFakeGit('echo "[$GIT_SSH_COMMAND]"', () => git('/', ['fetch'], { GIT_SSH: '/bin/my-ssh' }))
+  assert.equal(sshProgram.trim(), '[]')
+})
+
+test('a caller may give a backstop; it is only a backstop', async () => {
+  await withFakeGit('sleep 30', async () => {
+    await assert.rejects(git('/', ['fetch'], {}, { timeoutMs: 100 }), (e) => e instanceof GitError && e.message.startsWith('git fetch in / failed'))
+  })
+  assert.equal((await withFakeGit('echo done', () => git('/', ['fetch'], {}, { timeoutMs: 60_000 }))).trim(), 'done')
+})
+
+test('a failure carries its exit status and output as fields; input reaches stdin', async () => {
+  const out = await withFakeGit('cat; echo partial; exit 1', async () => {
+    try { await git('/', ['x'], {}, { input: 'in\n' }); return undefined } catch (e) { return e as GitError }
+  })
+  assert.equal(out?.exitCode, 1)
+  assert.equal(out?.stdout, 'in\npartial\n')
+  const sync = await withFakeGit('echo oops >&2; exit 3', async () => {
+    try { gitSync('/', ['x']); return undefined } catch (e) { return e as GitError }
+  })
+  assert.equal(sync?.exitCode, 3)
+  assert.equal(sync?.stderr, 'oops\n')
+  const { dir, base } = repo()
+  try { assert.equal(gitSync(dir, ['rev-parse', 'HEAD']).trim(), base) } finally { rmSync(dir, { recursive: true, force: true }) }
 })

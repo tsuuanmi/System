@@ -12,7 +12,7 @@ import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
 import { ensureOriginBranch, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { MILESTONE_BRANCH } from './status-parse.ts'
+import { batchPattern, repositoryConfig } from './repository.ts'
 import { DEFECT_KIND, WITHDRAWAL_KIND, addDefect, defectSchema, storedDefects, storedWithdrawals, withdrawDefect, withdrawalSchema, type DefectInput, type DefectWithdrawal, type StoredDefect } from './defect.ts'
 import { INTENT_KIND, addIntent, intentSchema, storedIntents, type Intent } from './intent.ts'
 import { RELEASE_APPROVAL_KIND, addReleaseApproval, releaseApprovalSchema, storedReleaseApprovals } from './release-approval.ts'
@@ -59,6 +59,7 @@ export * from './measures.ts'
 export * from './later-pass.ts'
 export * from './summary.ts'
 export * from './trace.ts'
+export * from './failure.ts'
 export * from './outside.ts'
 export { readCpuPressure, describeCpuPressure, parseCpuPressure, DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 export * from './hold.ts'
@@ -71,7 +72,7 @@ export { CLASSIFICATIONS, contentIdSchema } from '@system/artifacts/contract'
 export const name = 'system-work'
 export const inject = ['storageDomain', 'artifacts']
 
-export const workDomain = defineDomain({
+const workDomain = defineDomain({
   name: 'system_work',
   version: 1,
   tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema) },
@@ -93,7 +94,7 @@ export const Config: Schema<Config> = Schema.object({
 })
 
 /** What the Host core is built over: the row's own table and specs. */
-export interface HostStorage {
+interface HostStorage {
   table: WorkTable
   claims: ClaimTable
   specs: SpecStore
@@ -166,19 +167,20 @@ export class WorkService {
   defectWithdrawals(): DefectWithdrawal[] { return storedWithdrawals(this.artifacts) }
 
   /**
-   * ckt-8: the Task of the integration Work of milestone branch `branch`: its base is the tip of `origin/dev` (fetched now), so the Work's
-   * checks are pinned from `dev`, and its instructions name the branch and the Items merged into it since it was cut.
+   * ckt-8: the Task of the integration Work of Batch branch `branch`: its base is the tip of the remote's integration branch (fetched now), so the Work's
+   * checks are pinned from it, and its instructions name the branch and the Items merged into it since it was cut.
    */
   async milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }> {
-    if (!MILESTONE_BRANCH.test(branch)) throw new WorkError(`${branch}: a milestone branch is m/<name> (lower case letters, digits and -)`)
+    const { integrationBranch, batchPrefix, remote } = await repositoryConfig(repository)
+    if (!batchPattern(batchPrefix).test(branch)) throw new WorkError(`${branch}: a Batch branch is ${batchPrefix}<name> (lower case letters, digits and -)`)
     const items = await milestoneItems(repository, branch)
     const instructions = [
-      `Integrate milestone ${branch} into dev.`,
-      `Merge \`origin/${branch}\` into this tree: the working directory is the tip of origin/dev. Run \`git merge --squash origin/${branch}\`, resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
-      'Change nothing else. System then runs the checks of the merge_group event on the result and merges it into dev only when they pass.',
+      `Integrate Batch ${branch} into ${integrationBranch}.`,
+      `Merge \`${remote}/${branch}\` into this tree: the working directory is the tip of ${remote}/${integrationBranch}. Run \`git merge --squash ${remote}/${branch}\`, resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
+      `Change nothing else. System then runs the checks of the merge_group event on the result and merges it into ${integrationBranch} only when they pass.`,
       `Items merged into ${branch} since it was cut: ${items.length ? items.join(', ') : 'none found'}.`,
     ].join('\n\n')
-    const made = await this.newTask(instructions, repository, 'origin/dev', caller)
+    const made = await this.newTask(instructions, repository, `${remote}/${integrationBranch}`, caller)
     return { task: made.task, base: made.base, items }
   }
 
@@ -194,16 +196,17 @@ export class WorkService {
     let note: string | undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
-      if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md on dev`)
+      if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
       const status = await readStatus(repository)
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
-        // ckt-7: the Item's Work takes its base from, and merges into, a milestone branch of the origin, made from origin/dev when missing.
-        if (!MILESTONE_BRANCH.test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than m/<name> is refused`)
+        const { batchPrefix, remote } = await repositoryConfig(status.repository)
+        // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
+        if (!batchPattern(batchPrefix).test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
         branch = line.branch
         note = await ensureOriginBranch(status.repository, branch)
-        ref = `origin/${branch}`
+        ref = `${remote}/${branch}`
       }
       if (line.intent) {
         // The Item's Intent travels with its Task as context, so every Worker reads what was wanted.

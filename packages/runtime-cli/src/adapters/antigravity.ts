@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import type { AttemptSummary, Progress } from '@system/work'
+import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
 import { AGY_GROUPS, createQuotaCache, readAntigravityQuota, type AgyQuotaGroup } from '../quota.ts'
+import { vendorFailure } from '../vendor-text.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
 import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
@@ -47,19 +48,25 @@ function invocation({ command, ws, prompt, model, env, sandbox }: InvocationInpu
 }
 
 const count = (value: unknown) => (Number.isInteger(value) ? (value as number) : undefined)
-/** The error text of a failed run; a quota error is worded so the controller records the attempt as limited (work/limits.ts), keeping its reset time. */
-const QUOTA = /RESOURCE_EXHAUSTED|\bquota\b|exhausted your capacity/i
-const LIMITED = /rate.?limit|too many requests|\b429\b|quota exceeded/i
-const failureText = (error: string) => (QUOTA.test(error) && !LIMITED.test(error) ? `quota exceeded: ${error}` : error)
+/**
+ * Why a failed run failed: its `result.status` is a gRPC code name (`RESOURCE_EXHAUSTED`, `UNAUTHENTICATED`), so those are fields; any other
+ * failure's error text is read only at the vendor-text boundary (vendor-text.ts), where agy offers nothing else.
+ */
+function failureOf(result: { status?: unknown; error?: unknown; response?: unknown }): FailureFields | undefined {
+  const status = String(result.status ?? '')
+  if (status === 'RESOURCE_EXHAUSTED') return { kind: 'quota', cause: status }
+  if (status === 'UNAUTHENTICATED') return { kind: 'signed-out', cause: status }
+  return vendorFailure(String(result.error ?? result.response ?? status))
+}
 
 /** The `result` event decides: SUCCESS is ok; a tool that ended in ERROR (a denied `git push`) is only a step of the run, and so are denied actions when the run still answered (without a response they fail the attempt, since headless mode cannot prompt). Its usage is the run's total. */
 function parse(stdout: string, options?: ParseOptions): Parsed {
   const result = jsonEvents(stdout).findLast((event) => event.event === 'result')?.result
   if (!result) return { ok: false, message: `unreadable Antigravity output: ${stdout.slice(0, 200)}`, usageGap: 'antigravity printed no result event' }
-  if (result.status !== 'SUCCESS') return { ok: false, message: failureText(String(result.error ?? result.response ?? result.status)), usageGap: `the antigravity run ended ${String(result.status)} without usage counts` }
+  if (result.status !== 'SUCCESS') return { ok: false, message: String(result.error ?? result.response ?? result.status), ...(failureOf(result) ? { failure: failureOf(result) } : {}), usageGap: `the antigravity run ended ${String(result.status)} without usage counts` }
   const denied: string[] = Array.isArray(result.denied_actions) ? result.denied_actions.map((d: any) => String(d?.action ?? d?.display_name ?? 'unknown')) : []
   if (denied.length > 0 && !String(result.response ?? '').trim()) {
-    return { ok: false, message: `agy denied ${[...new Set(denied)].join(', ')} (headless mode cannot prompt) and ended with no response` }
+    return { ok: false, message: `agy denied ${[...new Set(denied)].join(', ')} (headless mode cannot prompt) and ended with no response`, failure: { kind: 'adapter', cause: 'denied-action' } }
   }
   const u = result.usage ?? {}
   const input = count(u.input_tokens)
@@ -173,6 +180,6 @@ export const antigravity: CliAdapter = {
     const agyHome = (resolved.agyHome = isAbsolute(dir) ? dir : home(dir))
     resolved.quotaGroup = group
     if (!existsSync(join(agyHome, ...CONFIG, TOKEN))) throw new Error(`no login in ${agyHome} (HOME=${agyHome} agy, then sign in)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now }) }) }
+    return { quota: createQuotaCache({ ...quota, read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs }) }) }
   },
 }

@@ -5,10 +5,11 @@ Install and update, a library plus scripts with no Cordis entry
 
 - [bin/service.mjs](bin/service.mjs), typed by [service.d.mts](bin/service.d.mts), and
   [bin/update.mjs](bin/update.mjs): plain JavaScript that needs no build, loaded by path by
-  [`packages/app/bin/system`](../app/bin/README.md), the launcher of the install. They decide what needs
-  no DSH: the unit text, the Node choice, `releaseEntry` (still `packages/app/bin/system` of a release),
-  `releaseWorkflow`, and `system update` ([install and update](../../docs/operations/install-and-update.md)).
-  Other packages import `@system/install/service`.
+  [`bin.ts` of `@system/cli`](../cli/README.md), the entry of `system`, through the exports `@system/install/service` and
+  `@system/install/update`. They decide what needs no DSH: the unit text, the Node choice, `releaseEntry` (the `bin` field of the release's
+  `packages/cli/package.json`, then `packages/app/bin/system`, then `bin/system` of older releases: the last two go in release B of
+  ADR-0024), `installEntry`, the text of the launcher `<install>/bin/system`
+  (it runs the same entry as `node <entry>`), `releaseWorkflow`, and `system update` ([install and update](../../docs/operations/install-and-update.md)).
 - `prepareRelease` ([src/release.ts](src/release.ts)): `system release prepare`, the branch and the report
   ([releases](../../docs/operations/releases.md)).
 - `completePendingInstallCheck` ([src/pending-install-check.ts](src/pending-install-check.ts)): what a Host

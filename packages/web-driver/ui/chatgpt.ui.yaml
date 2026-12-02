@@ -2,26 +2,52 @@
 # ChatGPT Web UI map (ui-map@1.0, ADR-0021). Checked against the live site on 2026-10-11
 # (a research note, now in Git history).
 # When the site changes, edit this file (and the fixture), not the driver code.
-schema: ui-map@1.7
+schema: ui-map@1.8
 provider: chatgpt-web
 uiRevision: '2026-10-11'
 locales: [en]
 
 # WW1: the Chat/Work switch renders after the composer on a slow page, so a missing switch is waited for
 # (never read as Chat mode), then the mode it shows must hold for the settle time.
+# ui-map@1.8: every clock is generous. A wait that watches progress (an answer still streaming, a page still
+# loading) is not cut while it continues; the limits below are how long NOTHING may move, with wide backstops.
 settings:
-  modeReadyMs: 15000
+  modeReadyMs: 60000
   modeSettleMs: 600
   # WW1g: inputs shorter than this stay in the prompt's one part. A pasted body that the site turns into an
   # attachment is waited for this long; its chip's label must start with the body's first 24 characters.
   attachMinChars: 4000
-  attachWaitMs: 30000
+  attachWaitMs: 120000
   attachLabelChars: 24
+  signedOutHoldMs: 3000
+  sendAckMs: 60000
+  answerTimeoutMs: 1800000
+  answerBackstopMs: 21600000
+  readyMs: 120000
+  loadBackstopMs: 1800000
+  snapshotMs: 60000
+  resolveMs: 15000
+  clickMs: 10000
+  verifyMs: 30000
+  pageGapMs: 10000
+  signInMs: 600000
+  signInIdleMs: 60000
 
 # WW2-ii: what the generic Procedures (src/procedures.ts) bind to.
 site:
   origin: 'https://chatgpt.com'
-  conversationUrl: '^/c/([0-9a-f-]+)$'
+  # A conversation's page: its id from a path (with its query), and the path of a given id.
+  conversationUrl: '^/c/([0-9a-f-]{36})(?:[/?#]|$)'
+  conversationPath: '/c/{id}'
+  # Its API path, and every request that could delete or change a conversation (the deletion lets only the bound one's pass).
+  conversationApi: '/backend-api/conversation/{id}'
+  mutationRequest: '/backend-api/conversations?(?:/[^?#]*)?(?:[?#]|$)'
+  loginPath: '/auth/login'
+  signInUrl: 'auth'
+  # The domains whose cookies a cookie import keeps.
+  cookieDomains: ['chatgpt.com', 'openai.com']
+  # The Power status "<level>, <n> of <total>.": the level's name, its position, the total.
+  powerReading: '^\s*([^,\n]+),\s*(\d+)\s+of\s+(\d+)'
   temporaryChat: { action: temporary.enable }
 
 # Chat is the required mode and is verified by its own state: the Chat button pressed, or the temporary chat
@@ -40,6 +66,7 @@ answer:
   # The answer is the heading's container, which starts with the heading's own text.
   container: parent
   prefix: '^\s*ChatGPT said:?\s*'
+  userPrefix: '^\s*You said:?\s*'
   running: turn.running
   done: answer.finished
   error: answer.site-error

@@ -34,6 +34,14 @@ async function world(version = '1', accepts = ['file']) {
   return { artifacts, check: mergeCheck(capabilities, artifacts), subject, criteria, evidence, intent, asked, answer: (f: typeof answer) => { answer = f }, capabilities }
 }
 
+test('a failing verdict\'s fields are carried by the merge check, so the publish failure is classed by them', async () => {
+  const w = await world()
+  w.answer(() => ({ verdict: 'fail', reason: 'worded as it likes', failure: { kind: 'check', check: 'unit', test: 'a.test.ts "x"' } }))
+  const refused = await w.check(w.subject, w.intent)
+  assert.equal(refused.verdict, 'fail')
+  assert.deepEqual(refused.failure, { kind: 'check', check: 'unit', test: 'a.test.ts "x"' })
+})
+
 test('a pass with no evidence is refused, and so is a pass whose evidence is not stored', async () => {
   const w = await world()
   w.answer(() => ({ evidence: [] }))

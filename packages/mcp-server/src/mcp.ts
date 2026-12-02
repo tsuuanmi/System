@@ -67,9 +67,11 @@ When to use it
 - Quick edits and questions stay in this session.
 
 What a repository needs
-- It is on GitHub, has a \`dev\` branch, and a committed \`.system/checks.yaml\`.
-- System merges a change into \`dev\` when its checks pass. The operator
-  merges \`dev\` into \`main\`.
+- It is on GitHub, has an integration branch (\`dev\` by default), and a committed \`.system/checks.yaml\`.
+- System merges a change into the integration branch when its checks pass. The
+  operator merges it into the release branch (\`main\` by default). The names
+  come from an optional \`.system/repository.yaml\` (\`integrationBranch\`,
+  \`releaseBranch\`, \`batchPrefix\`, \`remote\`); below, dev, main and m/ are the defaults.
 
 Steps (the tools may be shown as status, item_claim, task_new, work_submit, with _ for .)
 1. \`status\` with the repository: what is done, in progress (by whom) and to do.
@@ -98,8 +100,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    research-source (questions about a repository's source),
    plan (Item lines proposed from an Intent), brainstorm, and checks (the Sub-workflow the others use to
    check a change).
-   A milestone branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into
-   \`dev\` by \`milestone_merge\` with the repository and the branch: it stores the Task
+   A Batch branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into
+   the integration branch by \`milestone_merge\` with the repository and the branch: it stores the Task
    and runs the \`merge\` Workflow, and its result lists the Items of the branch
    (\`items\`) for when the checks fail.
 4. Follow it with \`work_watch\` or \`work_events\`; read details by ID
@@ -118,7 +120,7 @@ label set in this session.
 
 Bootstrap of a new repository (you do this, there is no script)
 1. Run \`system bootstrap plan --repo <path>\` and do the human steps it prints.
-2. Ask the operator before creating \`dev\` from \`main\`.
+2. Ask the operator before creating the integration branch (\`dev\`) from the release branch (\`main\`).
 3. The first \`.system/checks.yaml\` is a direct commit on \`dev\` that the operator reviews: admission
    refuses a Work without one.
 4. Write STATUS.md (Aim and Items) and commit it on \`dev\` before the push.
@@ -133,14 +135,14 @@ human: print the exact command for the operator to run in a terminal, such as
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */
-export const RESULT_BOUND = 32 * 1024
+const RESULT_BOUND = 32 * 1024
 /** `artifact.cat`'s part through MCP when the caller gave no `maxBytes`: its base64 and the reply's other fields fit the bound. */
 const CAT_PART = 24_000
 
 const sizeOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? 'null')
 
 /** A `work.show` result over the bound without its oldest events, saying how many were left out and which call returns them. */
-export function boundShow(record: unknown): unknown {
+function boundShow(record: unknown): unknown {
   const shown = record as { events?: unknown[] } | null
   if (sizeOf(record) <= RESULT_BOUND || !shown || !Array.isArray(shown.events)) return record
   const events = shown.events
@@ -156,7 +158,7 @@ export function boundShow(record: unknown): unknown {
 }
 
 /** The text of a tool result: itself when within the bound, else its first bytes and a marker line with the full size and the call that returns the rest. */
-export function boundText(text: string, tool: string): string {
+function boundText(text: string, tool: string): string {
   const size = Buffer.byteLength(text)
   if (size <= RESULT_BOUND) return text
   const kept = Buffer.from(text).subarray(0, RESULT_BOUND).toString('utf8').replace(/\uFFFD+$/, '')

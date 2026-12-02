@@ -1,7 +1,10 @@
 /** The attempt summary System computes from a Claude Code stream-json log. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { summarizeAttempt } from '../src/adapters/index.ts'
+import { ADAPTERS, adapterFor } from '../src/adapters/index.ts'
+import type { Runtime } from '../src/runtimes.ts'
+
+const summarizeAttempt = (runtime: Runtime, output: string) => ADAPTERS[runtime].summarize(output)
 
 const line = (event: unknown) => JSON.stringify(event)
 const use = (id: string, name: string, input: Record<string, unknown>) => line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })
@@ -62,7 +65,7 @@ test('a Codex log gives what can be read and unknown for the rest', () => {
 })
 
 test('a web run has nothing to read', () => {
-  assert.equal(summarizeAttempt('web', '').toolCalls, 'unknown')
+  assert.equal(adapterFor('web'), undefined)
 })
 
 test('overlapping tool calls sum their seconds: the ratio is tool-seconds per second and can pass 1', () => {

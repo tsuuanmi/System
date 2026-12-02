@@ -73,6 +73,8 @@ test('the report says whether a Host answers; none answering does not fail it', 
   const down = await runDoctor(host([], okStorage, { answering: false, detail: 'the System Host is not running for /h: systemctl --user start system (or run: system host)' }))
   assert.equal(down.ok, true)
   assert.match(formatReport(down), /host\s+not answering: the System Host is not running for \/h/)
+  const busy = await runDoctor(host([], okStorage, { answering: false, busy: true, detail: 'no sign of life' }))
+  assert.match(formatReport(busy), /host\s+busy: no sign of life/)
 })
 
 test('rows come from the Loader: an added row is reported, a group and an include are not, a required row the Loader lacks is missing', () => {

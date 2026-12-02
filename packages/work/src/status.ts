@@ -159,10 +159,38 @@ export function itemLines(
   live?: (workId: string) => LiveAttempt[], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}, claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
 ): string[] {
+  return itemStates(status, repository, records, live, filter, claims, released).map((i) => i.line)
+}
+
+/**
+ * One Item as data, the same facts as its `itemLines` line (which is its `line`): readers decide from these fields, never by reading the line.
+ * `blocked` is the reason text of a todo Item that is Blocked (`blocked by <ids>`, `blocked: cycle`...), absent when it is Ready.
+ * A `doing` Item has `workId` and `since` of its first active Work, or only `claimedBy` and `since` when it is claimed with no active Work.
+ */
+export interface ItemState {
+  id: string
+  /** In STATUS.md; false for an Item only the Works or Claims name. */
+  listed: boolean
+  title: string
+  state: 'todo' | 'doing' | 'done'
+  line: string
+  blocked?: string
+  claimedBy?: string
+  workId?: string
+  since?: string
+  idleSince?: string
+}
+
+/** The Items `itemLines` prints, as data. */
+export function itemStates(
+  status: Pick<ParsedStatus, 'items'>, repository: string | undefined, records: WorkRecord[],
+  live?: (workId: string) => LiveAttempt[], filter: { state?: 'todo' | 'doing' | 'done'; item?: string } = {}, claims: Claim[] = [],
+  released?: (mergeCommit: string) => boolean | undefined,
+): ItemState[] {
   const listed = new Set(status.items.map((i) => i.id))
   const named = [...records.flatMap((r) => (itemOf(r)?.repository === repository && isActive(r) ? [itemOf(r)!.id] : [])), ...claims.filter((c) => c.repository === repository).map((c) => c.item)]
   const unlisted = [...new Set([...named, ...(filter.item ? [filter.item] : [])])].filter((id) => !listed.has(id))
-  const lines: string[] = []
+  const lines: ItemState[] = []
   for (const item of [...status.items.map((i) => ({ ...i, listed: true })), ...unlisted.map((id) => ({ id, title: '', done: false, listed: false }))]) {
     if (filter.item && item.id !== filter.item) continue
     const works = worksFor(records, { id: item.id, repository })
@@ -183,23 +211,30 @@ export function itemLines(
       : state === 'doing' ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
         : blocked ? `todo (${blockedText(blocked)})` : 'todo: nobody'
     const markers = `${'intent' in item && item.intent ? ` (intent: ${item.intent})` : ''}${'workflow' in item && item.workflow ? ` (workflow: ${item.workflow})` : ''}${'branch' in item && item.branch ? ` (branch: ${item.branch})` : ''}`
-    lines.push(`${item.listed ? `[${state === 'done' ? 'x' : ' '}] ${item.id} ${item.title}${markers}` : `${item.id} (not in STATUS.md)`} - ${text}`)
+    const line = `${item.listed ? `[${state === 'done' ? 'x' : ' '}] ${item.id} ${item.title}${markers}` : `${item.id} (not in STATUS.md)`} - ${text}`
+    lines.push({
+      id: item.id, listed: item.listed, title: item.title, state, line,
+      ...(blocked ? { blocked: blockedText(blocked) } : {}),
+      ...(state === 'doing' && !active.length && claim ? { claimedBy: claim.who, since: claim.at } : {}),
+      ...(state === 'doing' && active.length ? { workId: active[0]!.id, since: admittedAt(active[0]!) } : {}),
+      ...(idle ? { idleSince: idle } : {}),
+    })
   }
   return lines
 }
 
 /** The window in which a failed Work counts toward the two-failed-Works rule (ADR-0020 decision 4). */
-export const FAILED_WORKS_WINDOW_MS = 7 * 86_400_000
+const FAILED_WORKS_WINDOW_MS = 7 * 86_400_000
 
 /**
  * The two-failed-Works rule, the one copy: the Works of one Item admitted in the last 7 days that failed for a cause of the change
  * itself (not an Outside failure). Two or more, and a Pass skips the Item; `readyCount` leaves it out too.
  */
-export const recentFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
+const recentFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
   works.filter((r) => r.state.status === 'failed' && now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && !summarize(r).failures.at(-1)?.outside)
 
 /** Whether a Pass skips the Item by the two-failed-Works rule. */
-export const skippedByFailures = (works: WorkRecord[], now?: number): boolean => recentFailedWorks(works, now).length >= 2
+const skippedByFailures = (works: WorkRecord[], now?: number): boolean => recentFailedWorks(works, now).length >= 2
 
 /**
  * How many Items of the repository's STATUS.md are Ready: todo, with nobody on them, not Blocked (the `todo: nobody` lines of
@@ -212,9 +247,9 @@ export const readyCount = (
   claims: Claim[] = [],
   released?: (mergeCommit: string) => boolean | undefined,
 ): number =>
-  itemLines(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released)
-    .filter((line) => line.endsWith(' - todo: nobody'))
-    .filter((line) => { const id = /^\[ \] (\S+) /.exec(line)?.[1]; return !id || !skippedByFailures(worksFor(records, { id, repository })) })
+  itemStates(status, repository, records, undefined, { state: 'todo' }, claims.filter((c) => !c.who.startsWith('scheduled/')), released)
+    .filter((i) => !i.blocked)
+    .filter((i) => !i.listed || !skippedByFailures(worksFor(records, { id: i.id, repository })))
     .length
 
 /** The most recent earlier Works a Worker is told of in detail. */

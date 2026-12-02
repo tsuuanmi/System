@@ -223,7 +223,7 @@ for (const [name, answer] of [['instead of streaming', ''], ['after some streame
 }
 
 test('an answer that never starts fails at the answer timeout', { skip, timeout: 60_000 }, async () => {
-  const { result } = await run({ thinkMs: 60_000 }, ['report'], { config: { timeouts: { load: 10, answer: 2, stable: 0.5 } } })
+  const { result } = await run({ thinkMs: 60_000 }, ['report'], { config: { timeouts: { load: 10, answer: 2, stable: 0.5, backstop: 4 } } })
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /wait stage timed out after 2 s/)
   assert.ok(result.partial?.screenshot)

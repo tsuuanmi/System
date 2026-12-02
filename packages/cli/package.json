@@ -2,16 +2,21 @@
   "name": "@system/cli",
   "version": "0.0.0",
   "private": true,
-  "description": "The thin client of the Host: the `system` commands over the Host's socket (a library, no DSH boot)",
+  "description": "The `system` entry and the thin client of the Host: the `system` commands over the Host's socket (a library, no DSH boot), the `bin` that starts them and the `system-app` row (`./row`)",
   "type": "module",
   "main": "lib/index.js",
+  "bin": {
+    "system": "./lib/bin.js"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./program": "./lib/program.js",
     "./io": "./lib/io.js",
     "./remote": "./lib/remote.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./row": "./lib/row.js",
+    "./host-program": "./lib/host-program.js"
   },
   "files": [
     "lib"
@@ -20,13 +25,23 @@
     "dsh": "0.2.2-rc.5"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-cmdline": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",
     "@system/bootstrap": "workspace:*",
+    "@system/doctor": "workspace:*",
     "@system/git": "workspace:*",
     "@system/host": "workspace:*",
+    "@system/host-process": "workspace:*",
     "@system/install": "workspace:*",
     "@system/runtime-cli": "workspace:*",
     "@system/work": "workspace:*",
     "commander": "15.0.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0"
   }
 }

@@ -9,7 +9,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { copyRelease, repo, systemCli } from '../../test-support/cli.ts'
+import { copyRelease, entryOf, repo, systemCli } from '../../test-support/cli.ts'
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } }).trim()
 const until = async (what: string, ok: () => boolean, ms = 90_000) => {
@@ -24,7 +24,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
   const base = mkdtempSync('/tmp/sm-pic-')
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('pic', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'packages', 'app', 'bin', 'system'))
+  const cli = systemCli('pic', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_INSTALL: base, SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), entryOf(current))
   delete cli.env.SYSTEM_CODE
   try {
     const source = join(base, 'src')

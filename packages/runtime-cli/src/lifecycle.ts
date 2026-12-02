@@ -5,17 +5,14 @@
  *
  * The limit stops the turn through the same abort as an operator cancel (`TurnContext.signal`), so a Runtime has one path
  * to stop; what tells them apart is the result: a cancel is `cancelled`, anything else that stopped the turn is `failed`.
- * The order is: a cancel, then a stop the turn asked for (`ctx.stop`), then the time limit, then the turn's own failure,
+ * The order is: a cancel, then a stop the turn asked for (`ctx.stop`), then the stall and the time limit, then the turn's own failure,
  * then a declared output that is missing or empty.
  */
 import type { Artifacts } from '@system/artifacts/contract'
-import type { PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
+import type { FailureFields, PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
 import type { Dependencies } from './dependencies.ts'
 import { redactLog, redactString, redactValue } from './redact.ts'
 import { capture, cleanup, prepare, type Workspace } from './workspace.ts'
-
-/** The wall-clock limit of an attempt when neither the account nor the row sets one. */
-const DEFAULT_ATTEMPT_TIMEOUT_MINUTES = 60
 
 /** What the lifecycle gives a turn. */
 export interface TurnContext {
@@ -24,6 +21,8 @@ export interface TurnContext {
   signal: AbortSignal
   /** Stop the turn and fail the attempt with `reason` (the first one wins); a cancel still wins over it. */
   stop(reason: string): void
+  /** The turn made progress (output grew): restarts the stall clock; the clock is armed by the first call. */
+  activity(): void
   /** Whether the time limit is what stopped the turn. */
   timedOut(): boolean
   /** Store bytes as an Artifact of this attempt (with the request's inputs when the lifecycle was given `inputs`). */
@@ -34,6 +33,8 @@ export interface TurnContext {
 interface TurnOutcome {
   /** The turn's own failure: the attempt fails with this reason. */
   failure?: string
+  /** Why `failure` happened, as fields (WorkerResult.failure). */
+  fields?: FailureFields
   /** The marker of an Outside failure for `failure` (WorkerResult.cause). */
   cause?: PortCause
   message?: string
@@ -58,8 +59,10 @@ interface AttemptOptions {
   request: WorkerRequest
   /** The workspace directory. */
   dir: string
-  /** The time limit; `DEFAULT_ATTEMPT_TIMEOUT_MINUTES` when absent. */
+  /** An optional wall-clock backstop, in minutes; none when absent (duration depends on load, so no fixed default). */
   timeoutMinutes?: number
+  /** Stop the turn when it reports no `activity` for this many minutes; none when absent. */
+  stallMinutes?: number
   /** What a cancel says ("cancelled; the agent was stopped"). */
   cancelReason: string
   /** What a declared output is called in the missing-output reason; `file` by default. */
@@ -86,14 +89,21 @@ interface AttemptOptions {
 
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request } = o
-  const limit = o.timeoutMinutes ?? DEFAULT_ATTEMPT_TIMEOUT_MINUTES
+  const limit = o.timeoutMinutes
   const stopper = new AbortController()
   const forward = () => stopper.abort()
   if (request.signal.aborted) forward()
   request.signal.addEventListener('abort', forward, { once: true })
   let timedOut = false
   let stoppedFor: string | undefined
-  const timer = setTimeout(() => { timedOut = true; forward() }, limit * 60_000)
+  const timer = limit === undefined ? undefined : setTimeout(() => { timedOut = true; forward() }, limit * 60_000)
+  let stalled = false
+  let stallTimer: NodeJS.Timeout | undefined
+  const activity = () => {
+    if (o.stallMinutes === undefined || stalled || stopper.signal.aborted) return
+    clearTimeout(stallTimer)
+    stallTimer = setTimeout(() => { stalled = true; forward() }, o.stallMinutes * 60_000)
+  }
   const producer = { type: 'worker' as const, ref: o.ref }
   const put = async (data: Uint8Array, mediaType: string) => (await o.artifacts.putBytes({
     kind: 'file', schemaVersion: 1, ...(o.inputs ? { inputs: o.inputs } : {}), data, mediaType,
@@ -102,7 +112,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let ws: Workspace | undefined
   try {
     ws = await prepare(o.artifacts, request, o.dir, o.dependencies)
-    const ctx: TurnContext = { ws, signal: stopper.signal, stop: (reason) => { stoppedFor ??= reason; forward() }, timedOut: () => timedOut, put }
+    const ctx: TurnContext = { ws, signal: stopper.signal, stop: (reason) => { stoppedFor ??= reason; forward() }, activity, timedOut: () => timedOut, put }
     const outcome = await o.turn(ctx)
     const captured = outcome.captured ?? (o.files === false ? undefined : await capture(o.artifacts, ws, request, o.ref))
     const partial = { ...captured?.outputs, ...outcome.partial }
@@ -113,10 +123,11 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     let result: Omit<WorkerResult, 'executor' | 'log' | 'prompt'>
     if (request.signal.aborted) result = stopped(o.cancelReason, 'cancelled')
     else if (stoppedFor) result = stopped(stoppedFor, 'failed')
-    else if (timedOut) result = stopped(`attempt exceeded its time limit of ${limit} minutes`, 'failed')
+    else if (stalled) result = { ...stopped(`attempt stalled: no output for ${o.stallMinutes} minutes`, 'failed'), failure: { kind: 'timeout' } }
+    else if (timedOut) result = { ...stopped(`attempt exceeded its time limit of ${limit} minutes`, 'failed'), failure: { kind: 'timeout' } }
     else {
       const common = { ...(outcome.summary ? { summary: outcome.summary } : {}), ...(outcome.finalResult ? { finalResult: outcome.finalResult } : {}), ...(outcome.usage ? { usage: outcome.usage } : outcome.usageGap ? { usageGap: outcome.usageGap } : {}) }
-      if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }
+      if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.fields ? { failure: outcome.fields } : {}), ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }
       else if (captured?.missing.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}`, retryable: true, ...common }
       else if (captured?.empty?.length) result = { status: 'failed', outputs: {}, ...kept, reason: `${o.ref} wrote an empty output ${noun}: ${captured.empty.map((slot) => `output ${slot} is empty`).join(', ')}`, retryable: true, ...common }
       else result = { status: 'succeeded', outputs: captured?.outputs ?? {}, ...(outcome.partial ? { partial: outcome.partial } : {}), ...(outcome.message ? { message: outcome.message } : {}), ...common }
@@ -132,6 +143,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     return { ...result, log, ...(prompt ? { prompt } : {}), executor: o.executor }
   } finally {
     clearTimeout(timer)
+    clearTimeout(stallTimer)
     request.signal.removeEventListener('abort', forward)
     await o.teardown?.()
     if (ws) await cleanup(ws)

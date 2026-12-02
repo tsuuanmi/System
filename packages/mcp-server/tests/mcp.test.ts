@@ -12,12 +12,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { TASK_KIND, taskSchema } from '@system/work'
+import { entryOf, repo } from '../../test-support/cli.ts'
 import { fixture } from '../../test-support/fixture.ts'
 import { memoryArtifacts } from '../../test-support/memory.ts'
 import { VERSION, connect, serve, tableOf } from '../../host/src/index.ts'
 import { operations, type Services } from '../../host/src/operations.ts'
 
-const entry = new URL('../../app/bin/system', import.meta.url).pathname
+const entry = entryOf(repo)
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
 const home = mkdtempSync('/tmp/sm-')
 const human = { type: 'human', operatorId: 'tan' }

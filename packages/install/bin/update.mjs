@@ -29,6 +29,17 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
+/**
+ * Whether a `.system/checks.yaml` has an `afterInstall` key, read with the YAML parser (the `yaml` package of the verifiers row, in this
+ * release's node_modules: this file is plain JavaScript with no build, so it reaches it by path), not by a line pattern: a quoted key or
+ * one after a comment is the same key to the verifiers.
+ */
+export async function hasAfterInstall(yamlText) {
+  const { parse } = await import('yaml')
+  const doc = parse(yamlText)
+  return doc !== null && typeof doc === 'object' && !Array.isArray(doc) && Object.hasOwn(doc, 'afterInstall')
+}
+
 /** The Work of the install check: a verify step of `release.install-check`, its input the release commit's task. */
 const INSTALL_CHECK_WORKFLOW = `# Written by \`system update\` (Item fl-5); not a file of the repository, so no Workflow pins the verifier (Q0).
 schema: system.workflow/v1
@@ -114,7 +125,7 @@ async function waitForWork({ show, workId, sleep, now, waitMs }) {
       return { status: undefined, stdout: shown.stdout, error: `cannot read ${workId}: missing state.status` }
     }
     if (TERMINAL.has(status)) {
-      return { status, stdout: shown.stdout, reason: typeof record.state.reason === 'string' ? record.state.reason : undefined }
+      return { status, record, stdout: shown.stdout, reason: typeof record.state.reason === 'string' ? record.state.reason : undefined }
     }
     if (now() >= until) {
       return { status: undefined, stdout: shown.stdout, error: `timed out waiting for ${workId} (${status})` }
@@ -135,7 +146,7 @@ export async function finishInstallCheck({ install, run, read, write, remove, ex
   const { commit, previous, task, workflow } = record
   // A failed check switches back; the record keeps the steps that passed, so the Install of this commit can resume (Item inst-3).
   const failed = (work) => write(join(install, PENDING), JSON.stringify({ ...record, previous: undefined, workflow: undefined, installCheck: { work, verdict: 'failed' } }, null, 2))
-  const newCli = releaseEntry(join(install, 'releases', commit), exists)
+  const newCli = releaseEntry(join(install, 'releases', commit), exists, read)
   // The workflow file is written by the update; a killed one may not have left it intact, so write it again.
   write(workflow, INSTALL_CHECK_WORKFLOW)
   log(`verifying the install of ${commit.slice(0, 12)} with its afterInstall checks, as a System Work`)
@@ -280,7 +291,7 @@ async function revert({ install, to, unit, cli, run, write, read, remove, exists
   const release = join(install, 'releases', commit)
   try {
     const listed = (await run('git', ['-C', repo, 'show', `${commit}:.system/checks.yaml`])).stdout
-    const pending = /^afterInstall:/m.test(listed) && before !== undefined
+    const pending = (await hasAfterInstall(listed)) && before !== undefined
     let task
     if (pending) {
       const made = await run(cli, ['task', 'new', '--text', `Revert check of ${commit} for the install`, '--repo', repo, '--ref', commit])
@@ -379,7 +390,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       if (record.profile === profile) log(`${commit.slice(0, 12)} composed with this Host unit's profile before (the Install record)`)
       else {
         log(`checking ${commit.slice(0, 12)} against the Host unit's profile`)
-        const composed = await run(process.execPath, [releaseEntry(release, exists), ...overlays.flatMap((overlay) => ['--patch', overlay]), '--dump-config'])
+        const composed = await run(process.execPath, [releaseEntry(release, exists, read), ...overlays.flatMap((overlay) => ['--patch', overlay]), '--dump-config'])
         if (composed.status !== 0) {
           const output = composed.stdout.trim()
           log(`the new release ${commit.slice(0, 12)} failed to compose with the Host unit's profile (status ${composed.status})${output ? `:\n${output}` : ''}; current stays ${before ?? 'unset'}`)
@@ -411,9 +422,10 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
         return 1
       }
       const result = await waitForWork({ show: () => run(cli, ['work', 'show', work]), workId: work, sleep, now, waitMs })
-      // The verdict names the checks it skipped; the Work record carries it.
-      const skipped = /skipped: ([\w.-]+(?:, [\w.-]+)*)/.exec(result.stdout)?.[1]
-      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped ?? 'none'}` : 'whole commit, none skipped'
+      // The verdict's `skipped` field names the checks it left out; a release before it recorded none says so.
+      const recorded = result.record?.events?.findLast((e) => e.type === 'verified' && Array.isArray(e.skipped))?.skipped
+      const skipped = recorded === undefined ? 'not recorded' : recorded.join(', ') || 'none'
+      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped}` : 'whole commit, none skipped'
       // An unreadable Work is no verdict to store.
       if (result.status !== undefined) save({ releaseCheck: { work, verdict: result.status, criteria } })
       if (result.status !== 'succeeded') {
@@ -426,7 +438,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     // The afterInstall checks of this commit, run against the installed release (not the checkout). When there are any, the switch
     // leaves a record (Item upd-1): a killed update, or a Host that restarts, still finds the check to complete.
     const listed = (await git('show', `${commit}:.system/checks.yaml`)).stdout
-    const pending = /^afterInstall:/m.test(listed) && before !== undefined
+    const pending = (await hasAfterInstall(listed)) && before !== undefined
     if (pending) {
       write(join(install, 'install-check.yaml'), INSTALL_CHECK_WORKFLOW)
       save({ previous: before, workflow: join(install, 'install-check.yaml'), installCheck: 'pending' })

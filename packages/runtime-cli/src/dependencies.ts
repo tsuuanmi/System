@@ -21,10 +21,10 @@ export interface Dependencies {
   install?: (dir: string) => Promise<void>
 }
 
-/** The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
+/** No time limit: an install ends by itself (success, or a network error), and its length depends on the machine. The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
 const pnpmInstall = async (dir: string) => {
   const bin = dirname(process.execPath)
-  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], { cwd: dir, timeout: 600_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` } })
+  await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], { cwd: dir, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` } })
 }
 
 /** Every `node_modules` directory of a tree, as paths relative to it (not entering one). */
@@ -40,7 +40,7 @@ function nodeModulesDirs(root: string, rel = ''): string[] {
 }
 
 /** Make the cache entry of the worktree's lockfile (once), returning its directory, or undefined when the base has no lockfile. */
-export async function fillCache(work: string, deps: Dependencies): Promise<string | undefined> {
+async function fillCache(work: string, deps: Dependencies): Promise<string | undefined> {
   const lock = join(work, 'pnpm-lock.yaml')
   if (!existsSync(lock)) return undefined
   const key = createHash('sha256').update(readFileSync(lock)).digest('hex').slice(0, 32)

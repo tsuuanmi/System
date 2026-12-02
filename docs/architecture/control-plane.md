@@ -98,7 +98,8 @@ audit, **not** by copying a reference bundle. The current tree is
 (`runtime-web` disabled by default), no `dsh-base`;
 it mounts DSH's Sandbox (`sandbox-local`, locally patched),
 checked by `system doctor` (the `system-doctor` row, which reads the mounted
-rows from the Loader; the Host process is the `system-host` row) and the offline smoke test.
+rows from the Loader; the Host process is the `system-host` row; the `system` command's own row,
+`system-app`, is `@system/cli/row`, [ADR-0024](../decisions/ADR-0024-no-system-app.md)) and the offline smoke test.
 
 **Configuration-first plugin lifecycle:**
 

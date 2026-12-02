@@ -12,14 +12,13 @@ import { type OpenOptions, type AuthState, type DeleteOptions, ProviderError, ty
 import { copiedMarkdown, type CopyRefusedEvent, type DriftEvent, type HealEvent, deletionUnverified, inspectConversationMenu, linksIn, pageIdle, preWrapText, shippedMapOf, shippedMapProblemOf, UiEngine, type UiMap, type UiOutline } from './ui-ops/index.ts'
 import type { Frame, Locator, Page, Route } from 'patchright-core'
 
-/** How long the logged-out home must hold, with no composer, before it counts as signed out. */
-const LOGGED_OUT_HOLD_MS = 3000
-
 export interface DriverTimeouts {
   pollMs?: number
-  /** Page readiness after navigation (default 30 s). */
+  /** How long a page may show nothing of the app after navigation (default: the map's `settings.readyMs`); a page still loading is waited for. */
   readyMs?: number
-  /** How long a reopened conversation may take to render before it counts as not observed (default 20 s). */
+  /** How long a page that is still loading may go on (default: the map's `settings.loadBackstopMs`). */
+  loadBackstopMs?: number
+  /** How long a reopened conversation may take to render before it counts as not observed (default: the map's `settings.snapshotMs`). */
   snapshotMs?: number
   /** How long the Chat/Work switch may take to render (default: the map's `settings.modeReadyMs`). */
   modeReadyMs?: number
@@ -47,12 +46,12 @@ export interface PageDiagnostics {
 const DIAGNOSTIC_DOM_CHARS = 20_000
 
 export interface DriverOptions {
-  /** Site origin; tests point it at a local fake (default https://chatgpt.com). */
+  /** Site origin; tests point it at a local fake (default: the map's `site.origin`). */
   origin?: string
   /** Local overlay text (`<DSH_HOME>/system/ui/chatgpt.overlay.yaml`). */
   overlay?: string
   timeouts?: DriverTimeouts
-  /** The account's page opens are spaced at least this far apart (default 10 s, ADR-0030). */
+  /** The account's page opens are spaced at least this far apart (default: the map's `settings.pageGapMs`, ADR-0030). */
   pageGapMs?: number
 }
 
@@ -60,9 +59,6 @@ export interface DriverOptions {
 const NO_GUARDS = { guards: false } as const
 
 const MAP_URL = new URL('../ui/chatgpt.ui.yaml', import.meta.url)
-const CONVERSATION = /^\/c\/([0-9a-f-]{36})(?:[/?#]|$)/
-/** Every request that could delete or change a conversation: during a deletion only the bound one's deletion passes. */
-const DELETE_REQUEST = /\/backend-api\/conversations?(?:\/[^?#]*)?(?:[?#]|$)/
 
 /** The shipped map, with an optional local overlay merged after it; read and validated when this package loads, never again (WW6f). */
 export function shippedMap(overlay?: string): UiMap {
@@ -118,15 +114,37 @@ export class ChatGptWebDriver {
   onStage: ((event: StageEvent) => void) | undefined
   private readonly origin: string
   private readonly timeouts: Required<Omit<DriverTimeouts, 'modeReadyMs' | 'modeSettleMs'>> & Pick<DriverTimeouts, 'modeReadyMs' | 'modeSettleMs'>
+  /** What the map says of the site's URLs (`site`): read once, a map without them is refused. */
+  private readonly urls: { conversation: RegExp; path: (id: string) => string; api: (id: string) => string; mutation: RegExp; loginPath: string; signIn: RegExp; promptPrefix: RegExp | undefined; answerPrefix: RegExp | undefined }
   private readonly engines = new WeakMap<Page, UiEngine>()
 
   constructor(options: DriverOptions = {}) {
     this.map = shippedMap(options.overlay)
-    this.origin = (options.origin ?? 'https://chatgpt.com').replace(/\/$/, '')
-    this.loginUrl = `${this.origin}/auth/login`
+    const { site, settings, answer } = this.map
+    const need = <T>(value: T | undefined, name: string): T => {
+      if (value === undefined) throw new ProviderError('config_error', `chatgpt-web: the UI map has no ${name}`)
+      return value
+    }
+    this.origin = (options.origin ?? need(site?.origin, 'site.origin')).replace(/\/$/, '')
+    const loginPath = need(site?.loginPath, 'site.loginPath')
+    this.loginUrl = `${this.origin}${loginPath}`
     this.stateOrigins = [this.origin]
-    this.pageGapMs = options.pageGapMs ?? 10_000
-    this.timeouts = { pollMs: 250, readyMs: 30_000, snapshotMs: 20_000, ...options.timeouts }
+    this.pageGapMs = options.pageGapMs ?? settings.pageGapMs
+    const template = (name: string, value: string | undefined): ((id: string) => string) => {
+      const pattern = need(value, name)
+      return (id) => pattern.replace('{id}', id)
+    }
+    this.urls = {
+      conversation: new RegExp(need(site?.conversationUrl, 'site.conversationUrl')),
+      path: template('site.conversationPath', site?.conversationPath),
+      api: template('site.conversationApi', site?.conversationApi),
+      mutation: new RegExp(need(site?.mutationRequest, 'site.mutationRequest')),
+      loginPath,
+      signIn: new RegExp(need(site?.signInUrl, 'site.signInUrl')),
+      promptPrefix: answer.userPrefix ? new RegExp(answer.userPrefix, 'i') : undefined,
+      answerPrefix: answer.prefix ? new RegExp(answer.prefix, 'i') : undefined,
+    }
+    this.timeouts = { pollMs: 250, readyMs: settings.readyMs, loadBackstopMs: settings.loadBackstopMs, snapshotMs: settings.snapshotMs, ...options.timeouts }
   }
 
   /**
@@ -137,7 +155,9 @@ export class ChatGptWebDriver {
     if (!page.url().startsWith(this.origin)) await page.goto(`${this.origin}/`, { waitUntil: 'domcontentloaded' })
     const engine = this.engine(page)
     try {
-      await engine.waitFor({ anyOf: [{ state: 'auth.signed-in' }, { state: 'auth.signed-out' }, { state: 'auth.challenge' }, { state: 'site.error-page' }] }, this.timeouts.readyMs)
+      // A page still loading is progress: `readyMs` is how long it may show nothing, with the map's wide backstop.
+      const loading = (): Promise<boolean> => page.evaluate(() => document.readyState !== 'complete')
+      await engine.waitFor({ anyOf: [{ state: 'auth.signed-in' }, { state: 'auth.signed-out' }, { state: 'auth.challenge' }, { state: 'site.error-page' }] }, this.timeouts.readyMs, new Map(), { active: loading, backstopMs: this.timeouts.loadBackstopMs })
     } catch {
       // Neither state: whatever the page shows instead is outlined as drift evidence, so it can be
       // read without opening the operator's browser.
@@ -151,7 +171,7 @@ export class ChatGptWebDriver {
     if (await engine.state('auth.login-page')) return 'signed-out'
     // Only the logged-out home: a signed-in app may paint that shell before it loads its session, and
     // a false sign-out takes the operator to undo. It counts only if no composer appears meanwhile.
-    if (await engine.waitFor({ state: 'auth.signed-in' }, LOGGED_OUT_HOLD_MS).then(() => true, () => false)) return 'signed-in'
+    if (await engine.waitFor({ state: 'auth.signed-in' }, this.map.settings.signedOutHoldMs).then(() => true, () => false)) return 'signed-in'
     if (await engine.state('auth.signed-out')) return 'signed-out'
     await engine.drift('composer.input').catch(() => undefined)
     return 'unknown'
@@ -166,7 +186,7 @@ export class ChatGptWebDriver {
     const pattern = this.map.network['account.me']
     if (!pattern) throw new ProviderError('config_error', 'chatgpt-web: the UI map has no account.me signal')
     const url = new RegExp(pattern.url)
-    const response = page.waitForResponse((r) => r.request().method() === (pattern.method ?? 'GET') && url.test(new URL(r.url()).pathname), { timeout: this.timeouts.readyMs })
+    const response = page.waitForResponse((r) => r.request().method() === (pattern.method ?? 'GET') && url.test(new URL(r.url()).pathname), { timeout: this.timeouts.loadBackstopMs })
     await page.reload({ waitUntil: 'domcontentloaded' })
     const body = (await (await response).json().catch(() => ({}))) as { id?: unknown }
     if (typeof body.id !== 'string' || !body.id) throw new ProviderError('ui_drift', 'chatgpt-web: the account response carried no id')
@@ -194,7 +214,7 @@ export class ChatGptWebDriver {
     if (options.conversation === 'temporary' && options.binding !== undefined) {
       throw new ProviderError('invalid_input', 'chatgpt-web: a temporary turn has no conversation to continue')
     }
-    const url = options.binding ? `${this.origin}/c/${options.binding}` : `${this.origin}/`
+    const url = options.binding ? `${this.origin}${this.urls.path(options.binding)}` : `${this.origin}/`
     // A kept tab already showing the conversation is checked as it is, never loaded again (ADR-0030).
     await this.staged('open', async () => {
       if (!(options.binding && (await this.showing(page, options.binding)))) await page.goto(url, { waitUntil: 'domcontentloaded' })
@@ -257,8 +277,8 @@ export class ChatGptWebDriver {
       else if (Date.now() - since >= settleMs && Date.now() <= deadline) return
       await sleep(Math.max(0, Math.min(this.timeouts.pollMs, deadline - Date.now())))
     }
-    if (await bounded(engine.state('auth.challenge'), Date.now() + 1000)) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
-    if (await bounded(engine.state('auth.signed-out'), Date.now() + 1000)) throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
+    if (await bounded(engine.state('auth.challenge'), Date.now() + readyMs)) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
+    if (await bounded(engine.state('auth.signed-out'), Date.now() + readyMs)) throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
     throw new ProviderError('ui_drift', `chatgpt-web: mode unknown: the Chat/Work switch did not appear within ${readyMs / 1000} s (or its mode kept changing); refusing to start a conversation in an unknown mode`)
   }
 
@@ -324,7 +344,7 @@ export class ChatGptWebDriver {
    * research only the run after the last prompt counts, never its acknowledgement.
    */
   async snapshot(page: Page, binding: string, options: { feature?: ProviderFeature } = {}): Promise<TurnSnapshot> {
-    await page.goto(`${this.origin}/c/${binding}`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${this.origin}${this.urls.path(binding)}`, { waitUntil: 'domcontentloaded' })
     const auth = await this.checkAuth(page)
     if (auth === 'signed-out') throw new ProviderError('reauth_required', 'chatgpt-web: signed out')
     if (auth === 'unknown' || this.bindingOf(page) !== binding) return { text: '', running: false, observable: false }
@@ -343,7 +363,7 @@ export class ChatGptWebDriver {
         await page.waitForTimeout(500)
       }
     }
-    await engine.waitFor({ visible: 'turn.assistant' }, 5000).catch(() => undefined)
+    await engine.waitFor({ visible: 'turn.assistant' }, this.map.settings.resolveMs).catch(() => undefined)
     const text = (await engine.count('turn.assistant')) > 0 ? await this.answerText(engine) : ''
     return { text, running: await engine.state('turn.running'), observable: true, lastPrompt }
   }
@@ -365,10 +385,10 @@ export class ChatGptWebDriver {
     const engine = this.engine(page)
     // Exactly the conversation's own path before every click: a redirect or a dialog never points a click at another chat.
     const guard = (): void => {
-      if (new URL(page.url()).pathname !== `/c/${binding}`) throw new ProviderError('ui_drift', `chatgpt-web: the page left conversation ${binding} before the deletion was confirmed; nothing was deleted`)
+      if (new URL(page.url()).pathname !== this.urls.path(binding)) throw new ProviderError('ui_drift', `chatgpt-web: the page left conversation ${binding} before the deletion was confirmed; nothing was deleted`)
     }
     // At the network too: a deletion that names any other conversation, or that is not a deletion, never leaves the page.
-    const own = `/backend-api/conversation/${binding}`
+    const own = this.urls.api(binding)
     const block = async (route: Route): Promise<void> => {
       const request = route.request()
       const body = (() => {
@@ -382,7 +402,7 @@ export class ChatGptWebDriver {
       if (reads || (request.method() === 'PATCH' && new URL(request.url()).pathname === own && body.is_visible === false)) await route.continue()
       else await route.abort('blockedbyclient')
     }
-    await page.route(DELETE_REQUEST, block)
+    await page.route(this.urls.mutation, block)
     try {
       guard()
       await engine.act('conversation.open-options')
@@ -392,10 +412,10 @@ export class ChatGptWebDriver {
       await options.beforeConfirm?.()
       await engine.act('conversation.confirm-delete')
     } finally {
-      await page.unroute(DELETE_REQUEST, block).catch(() => undefined)
+      await page.unroute(this.urls.mutation, block).catch(() => undefined)
     }
     // The site leaves the deleted conversation on its own; reopening it before then is aborted.
-    await page.waitForURL((url) => CONVERSATION.exec(url.pathname)?.[1] !== binding, { timeout: this.timeouts.snapshotMs, waitUntil: 'domcontentloaded' }).catch(() => undefined)
+    await page.waitForURL((url) => this.urls.conversation.exec(url.pathname)?.[1] !== binding, { timeout: this.timeouts.snapshotMs, waitUntil: 'domcontentloaded' }).catch(() => undefined)
     if ((await this.openConversation(page, binding)) === 'missing') return 'deleted'
     throw new ProviderError('session_broken', `chatgpt-web: conversation ${binding} still opens after its deletion`)
   }
@@ -415,8 +435,8 @@ export class ChatGptWebDriver {
 
   /** Open a bound conversation: shown as itself (its own path, its turns), positively missing, or neither. */
   private async openConversation(page: Page, binding: string): Promise<'shown' | 'missing' | 'unknown'> {
-    if (!/^[0-9a-f-]{36}$/.test(binding)) throw new ProviderError('invalid_input', `chatgpt-web: ${binding} is not a conversation id`)
-    await page.goto(`${this.origin}/c/${binding}`, { waitUntil: 'domcontentloaded' })
+    if (this.urls.conversation.exec(this.urls.path(binding))?.[1] !== binding) throw new ProviderError('invalid_input', `chatgpt-web: ${binding} is not a conversation id`)
+    await page.goto(`${this.origin}${this.urls.path(binding)}`, { waitUntil: 'domcontentloaded' })
     const auth = await this.checkAuth(page)
     if (auth === 'signed-out') throw new ProviderError('reauth_required', 'chatgpt-web: signed out')
     if (auth === 'unknown') return 'unknown'
@@ -428,14 +448,14 @@ export class ChatGptWebDriver {
       await engine.waitFor({ anyOf: [{ visible: 'turn.user' }, { visible: 'conversation.missing' }] }, this.timeouts.snapshotMs).catch(() => undefined)
       return (await engine.count('conversation.missing')) && !(await engine.count('turn.user')) ? 'missing' : 'unknown'
     }
-    return new URL(page.url()).pathname === `/c/${binding}` && (await engine.count('turn.user')) > 0 ? 'shown' : 'unknown'
+    return new URL(page.url()).pathname === this.urls.path(binding) && (await engine.count('turn.user')) > 0 ? 'shown' : 'unknown'
   }
 
-  /** Text of the last user turn: the container of its "You said:" heading. */
+  /** Text of the last user turn: the container of its heading. */
   private async promptText(engine: UiEngine): Promise<string> {
-    const heading = (await engine.resolve('turn.user', 1000)).locator.last()
+    const heading = (await engine.resolve('turn.user', this.map.settings.resolveMs)).locator.last()
     const raw = await heading.locator('xpath=..').innerText().catch(() => '')
-    return raw.replace(/^\s*You said:?\s*/i, '').trim()
+    return (this.urls.promptPrefix ? raw.replace(this.urls.promptPrefix, '') : raw).trim()
   }
 
   /**
@@ -445,9 +465,9 @@ export class ChatGptWebDriver {
    */
   private async researchFrames(engine: UiEngine): Promise<Frame[]> {
     if ((await engine.count('research.host')) === 0) return []
-    const host = (await engine.resolve('research.host', 1000)).locator.last()
+    const host = (await engine.resolve('research.host', this.map.settings.resolveMs)).locator.last()
     if ((await engine.count('turn.user')) > 0) {
-      const user = await (await engine.resolve('turn.user', 1000)).locator.last().elementHandle()
+      const user = await (await engine.resolve('turn.user', this.map.settings.resolveMs)).locator.last().elementHandle()
       const after = await host.evaluate((h, u) => !!u && (u.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, user).catch(() => false)
       if (!after) return []
     }
@@ -490,8 +510,8 @@ export class ChatGptWebDriver {
     // running, and never drift (a count, then a resolve, failed the turn as its report landed).
     const found = await engine.resolve('research.running', 0).then((r) => r.locator, () => undefined)
     if (!found) return false
-    const thread = await engine.resolve('conversation.thread', 1000).then((t) => t.locator.first().elementHandle(), () => null)
-    const user = (await engine.count('turn.user')) > 0 ? await (await engine.resolve('turn.user', 1000)).locator.last().elementHandle() : null
+    const thread = await engine.resolve('conversation.thread', this.map.settings.resolveMs).then((t) => t.locator.first().elementHandle(), () => null)
+    const user = (await engine.count('turn.user')) > 0 ? await (await engine.resolve('turn.user', this.map.settings.resolveMs)).locator.last().elementHandle() : null
     return found.evaluateAll((markers, [t, u]) => markers.some((m) => !t || !t.contains(m) || !u || (u.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0), [thread, user] as const).catch(() => false)
   }
 
@@ -500,13 +520,13 @@ export class ChatGptWebDriver {
    * never counts, nor anything outside the thread, such as a floating copy of the conversation).
    */
   private async afterPrompt(engine: UiEngine, id: string): Promise<Locator | undefined> {
-    const thread = await engine.resolve('conversation.thread', 1000).catch(() => undefined)
+    const thread = await engine.resolve('conversation.thread', this.map.settings.resolveMs).catch(() => undefined)
     if (!thread) return undefined
     const inThread = await engine.findIn(id, thread.locator.first())
     if (!inThread) return undefined
     const found = inThread.locator.last()
     if ((await engine.count('turn.user')) === 0) return found
-    const user = await (await engine.resolve('turn.user', 1000)).locator.last().elementHandle()
+    const user = await (await engine.resolve('turn.user', this.map.settings.resolveMs)).locator.last().elementHandle()
     return (await found.evaluate((f, u) => !!u && (u.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, user).catch(() => false)) ? found : undefined
   }
 
@@ -518,7 +538,7 @@ export class ChatGptWebDriver {
    */
   private async inlineReport(page: Page, engine: UiEngine, run: { marker?: Locator; ack?: string | undefined }): Promise<string> {
     if ((await engine.count('turn.assistant')) === 0) return ''
-    const answer = (await engine.resolve('turn.assistant', 1000)).locator.last().locator('xpath=..')
+    const answer = (await engine.resolve('turn.assistant', this.map.settings.resolveMs)).locator.last().locator('xpath=..')
     const rendered = await this.answerText(engine)
     if (run.marker) {
       // The page marks the run complete: the report is the answer that holds or follows the mark.
@@ -538,7 +558,7 @@ export class ChatGptWebDriver {
   /** The links to another site after the last prompt, within its conversation (href → text, first text wins). */
   private async linksAfterPrompt(engine: UiEngine): Promise<Map<string, string>> {
     if ((await engine.count('turn.user')) === 0) return new Map()
-    const user = (await engine.resolve('turn.user', 1000)).locator.last()
+    const user = (await engine.resolve('turn.user', this.map.settings.resolveMs)).locator.last()
     const found = await user.evaluate((u) => {
       const scope = u.closest('[role="region"]') ?? document.body
       return [...scope.querySelectorAll('a[href]')]
@@ -553,7 +573,7 @@ export class ChatGptWebDriver {
 
   private bindingOf(page: Page): string | undefined {
     const url = new URL(page.url())
-    return CONVERSATION.exec(url.pathname + url.search)?.[1]
+    return this.urls.conversation.exec(url.pathname + url.search)?.[1]
   }
 
   /**
@@ -562,9 +582,9 @@ export class ChatGptWebDriver {
    * unknown page, or a third code fails closed, so the account is never locked.
    */
   async signIn(page: Page, credentials: { email: string; password: string }, code: (kind: 'totp' | 'email') => Promise<string>): Promise<void> {
-    if (!page.url().startsWith(this.origin) && !/auth/.test(page.url())) await page.goto(this.loginUrl, { waitUntil: 'domcontentloaded' })
+    if (!page.url().startsWith(this.origin) && !this.urls.signIn.test(page.url())) await page.goto(this.loginUrl, { waitUntil: 'domcontentloaded' })
     else if ((await this.checkAuth(page)) === 'signed-out' && (await this.engine(page).count('login.email')) === 0) await page.goto(this.loginUrl, { waitUntil: 'domcontentloaded' })
-    const deadline = Date.now() + 3 * 60_000
+    const deadline = Date.now() + this.map.settings.signInMs
     let submissions = 0
     let idleSince = Date.now()
     for (;;) {
@@ -594,7 +614,7 @@ export class ChatGptWebDriver {
         acted = false
       }
       if (acted) idleSince = Date.now()
-      else if (Date.now() - idleSince > 15_000) throw new ProviderError('reauth_required', `chatgpt-web: unknown sign-in page (${new URL(page.url()).pathname}); use the remote login`)
+      else if (Date.now() - idleSince > this.map.settings.signInIdleMs) throw new ProviderError('reauth_required', `chatgpt-web: unknown sign-in page (${new URL(page.url()).pathname}); use the remote login`)
       await page.waitForLoadState('domcontentloaded').catch(() => undefined)
       await new Promise((done) => setTimeout(done, 300))
     }
@@ -616,7 +636,7 @@ export class ChatGptWebDriver {
   }
 
   private async pressed(engine: UiEngine): Promise<string | null> {
-    const chat = await engine.resolve('mode.chat', 2000).catch(() => undefined)
+    const chat = await engine.resolve('mode.chat', this.map.settings.resolveMs).catch(() => undefined)
     return chat ? chat.locator.getAttribute('aria-pressed') : null
   }
 
@@ -640,13 +660,14 @@ export class ChatGptWebDriver {
   }
 
   /**
-   * Text of the last assistant answer: the container of its "ChatGPT said:" heading. It is read
+   * Text of the last assistant answer: the container of its heading. It is read
    * under `white-space: pre-wrap`, so runs of spaces survive (rendering collapses them, which
    * would strip the indentation from code in a tool call's arguments).
    */
   private async answerText(engine: UiEngine): Promise<string> {
-    const heading = (await engine.resolve('turn.assistant', 1000)).locator.last()
-    return (await preWrapText(heading.locator('xpath=..'))).replace(/^\s*ChatGPT said:?\s*/i, '').trim()
+    const heading = (await engine.resolve('turn.assistant', this.map.settings.resolveMs)).locator.last()
+    const text = await preWrapText(heading.locator('xpath=..'))
+    return (this.urls.answerPrefix ? text.replace(this.urls.answerPrefix, '') : text).trim()
   }
 
   /**
@@ -656,7 +677,7 @@ export class ChatGptWebDriver {
    */
   private async markdownOf(page: Page, rendered: string): Promise<{ text: string; blocks: Array<{ label: string; code: string }> }> {
     const engine = this.engine(page)
-    const text = await copiedMarkdown(engine, rendered, async () => (await engine.resolve('turn.assistant.done', 1000)).locator.last(), async (markdown) => {
+    const text = await copiedMarkdown(engine, rendered, async () => (await engine.resolve('turn.assistant.done', this.map.settings.resolveMs)).locator.last(), async (markdown) => {
       // Copy rebuilds code blocks from the page and loses their line breaks: take each block's
       // text from its rendered element instead, or keep the rendered answer if they do not pair.
       const [fenced, rest] = splitAfterLastFence(markdown)
@@ -673,7 +694,7 @@ export class ChatGptWebDriver {
         at = fence.end
       })
       return `${out}${fenced.slice(at)}${rest}`.trim()
-    }, async () => (await engine.resolve('turn.assistant', 1000)).locator.last().locator('xpath=..'))
+    }, async () => (await engine.resolve('turn.assistant', this.map.settings.resolveMs)).locator.last().locator('xpath=..'))
     // A block's own fence lines (its content) do not make the text Markdown: a block still needs its fence when none of that name is in the text.
     const blocks = await this.renderedBlocks(engine)
     const unfenced = blocks.some(({ label }) => !new RegExp(`^\\s{0,3}(?:\`{3,}|~{3,})\\s*${escapeRegExp(label)}\\s*$`, 'm').test(text))
@@ -698,7 +719,7 @@ export class ChatGptWebDriver {
 
   /** The final answer's rendered code blocks: each one's text, rows kept, and its header's label as the info string. */
   private async renderedBlocks(engine: UiEngine): Promise<Array<{ label: string; code: string }>> {
-    const answer = (await engine.resolve('turn.assistant', 1000)).locator.last().locator('xpath=..')
+    const answer = (await engine.resolve('turn.assistant', this.map.settings.resolveMs)).locator.last().locator('xpath=..')
     const code = await engine.findIn('answer.code', answer).catch(() => undefined)
     if (!code) return []
     return code.locator.evaluateAll((els) => els.map((el) => {

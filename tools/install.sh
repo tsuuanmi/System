@@ -40,5 +40,7 @@ git -C "$install/source" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$
 echo "install: building $commit in $release"
 (cd "$release" && corepack pnpm install --frozen-lockfile && corepack pnpm build)
 ln -sfn "releases/$commit" "$install/current.new" && mv -T "$install/current.new" "$install/current"
-"$node" "$install/current/packages/app/bin/system" init
+# The entry is the `bin` field of packages/cli/package.json; the launcher it writes then follows `current`.
+entry=$("$node" -e 'const d=process.argv[1]+"/packages/cli";const b=require(d+"/package.json").bin;console.log(d+"/"+(typeof b==="string"?b:b.system))' "$install/current")
+"$node" "$entry" init
 echo "install: done. Put $install/bin/system (the launcher system init wrote) on PATH as \`system\`, then run: systemctl --user enable --now system"

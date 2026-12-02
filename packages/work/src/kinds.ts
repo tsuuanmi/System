@@ -7,7 +7,9 @@
  */
 import { contentIdSchema } from '@system/artifacts/contract'
 import { z } from 'zod'
-import { ITEM_ID, MILESTONE_BRANCH } from './status-parse.ts'
+import { failureSchema } from './failure.ts'
+import { ITEM_ID } from './status-parse.ts'
+import { BRANCH_NAME } from './repository.ts'
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 
@@ -23,7 +25,7 @@ export const taskSchema = z.object({
   /** The Item of the repository's STATUS.md this Task is for; absent in Tasks stored before Items. */
   item: z.string().regex(ITEM_ID).optional(),
   /** ckt-7: the milestone branch (`m/<name>`) the Item's Work merges into; its `base` is that branch's tip. Absent: the Work merges into the configured base (`dev`). */
-  branch: z.string().regex(MILESTONE_BRANCH).optional(),
+  branch: z.string().regex(BRANCH_NAME).optional(),
 }).strict()
 export type Task = z.infer<typeof taskSchema>
 
@@ -46,5 +48,7 @@ export const verdictSchema = z.object({
   verdict: z.enum(['pass', 'fail', 'inconclusive', 'error']),
   reason: z.string(),
   evidence: z.array(contentIdSchema),
+  /** Why the verdict is not a pass, as fields (failure.ts); an additive field, so verdicts stored before it load unchanged and class `unknown`. */
+  failure: failureSchema.optional(),
 }).strict()
 export type Verdict = z.infer<typeof verdictSchema>

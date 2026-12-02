@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { Artifacts } from '@system/artifacts/contract'
-import { askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
+import { REPOSITORY_DEFAULTS, askVerifier, putVerdict, settleVerdict, type Capabilities } from '@system/work/contract'
 import type { EffectIntent, VerificationStore } from '@system/work'
 import { githubPublisher, type MergeCheck, type PublishConfig } from './github.ts'
 
@@ -22,8 +22,8 @@ export interface Config extends PublishConfig {
   tokenRef: string
 }
 export const Config: Schema<Config> = Schema.object({
-  remote: Schema.string().default('origin'),
-  base: Schema.string().default('main'),
+  remote: Schema.string().default(REPOSITORY_DEFAULTS.remote),
+  base: Schema.string().default(REPOSITORY_DEFAULTS.integrationBranch),
   mergeInto: Schema.array(Schema.string()).default([]),
   apiUrl: Schema.string().default('https://api.github.com'),
   repository: Schema.string(),
@@ -63,7 +63,7 @@ export function mergeCheck(capabilities: Capabilities, artifacts: Artifacts): (s
       evidence.push(...bound.evidence ?? [])
       verdicts.push(verdictId)
       if (bound.verdict === 'inconclusive') hold ??= `inconclusive: ${bound.reason}`
-      else if (bound.verdict !== 'pass') return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts }
+      else if (bound.verdict !== 'pass') return { verdict: bound.verdict, reason: bound.reason, evidence, verdicts, ...(bound.failure ? { failure: bound.failure } : {}) }
     }
     if (!intent.required?.length) return { verdict: 'error', reason: 'the effect requires no checks to run on the merge', evidence, verdicts }
     if (hold) return { verdict: 'hold', reason: hold, evidence, verdicts }

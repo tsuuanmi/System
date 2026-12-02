@@ -11,13 +11,14 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { git } from '@system/git'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
 import { summarize } from '@system/work/contract'
 import type { WorkEvent, WorkRecord } from '@system/work'
 import { parseWorkflow } from '@system/work/contract'
 import type { WorkersView } from '@system/cli'
 import { errorLine, explain } from '@system/cli/io'
-import { bundledWorkflowPath, readWorkflowFile, type HostClient } from '@system/cli/remote'
+import { bundledWorkflowPath, readWorkflowFile, type HostClient, type Result } from '@system/cli/remote'
 import { readSchedule } from './schedule.ts'
 
 export interface ItemsIo {
@@ -184,6 +185,9 @@ const run = (file: string, args: string[], cwd: string) =>
     })
   })
 
+/** The exit code of `tools/docs.py trace` for a path or ID no document knows. */
+const DOCS_UNKNOWN = 3
+
 /**
  * Lines naming the docs to keep in step: for each word of the Item's line that is a tracked path
  * at the repository's HEAD, the docs `tools/docs.py trace` lists for it (those whose `covers:` has
@@ -198,15 +202,12 @@ async function docsToKeepInStep(repository: string, itemLine: string): Promise<s
     const paths = [...new Set(itemLine.split(/\s+/).map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, '')).filter((word) => tracked.has(word)))]
     const outputs = await Promise.all(
       paths.map(async (path) => {
-        try {
-          return await run('python3', ['tools/docs.py', 'trace', path], repository)
-        } catch (error) {
-          const message = (error as Error).message
-          if (!message.includes('Unknown document or ID')) {
-            process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${message}\n`)
-          }
-          return ''
-        }
+        // docs.py exits DOCS_UNKNOWN (3) for a path no document knows: nothing to add for it, and nothing to say.
+        const traced = await new Promise<{ code: unknown; stdout: string; stderr: string }>((done) =>
+          execFile('python3', ['tools/docs.py', 'trace', path], { cwd: repository, maxBuffer: 8 << 20 }, (error, stdout, stderr) => done({ code: error ? (error as { code?: unknown }).code ?? 1 : 0, stdout, stderr })))
+        if (traced.code === 0) return traced.stdout
+        if (traced.code !== DOCS_UNKNOWN) process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${traced.stderr.trim() || `exit ${String(traced.code)}`}\n`)
+        return ''
       }),
     )
     const seen = new Set<string>()
@@ -315,27 +316,22 @@ async function runAndMaybeRetry(
  */
 export async function carryItem(host: HostClient, id: string, repoPath: string, io: ItemsIo): Promise<number> {
   const repository = resolve(repoPath)
-  const statusLines = await host.call('status', { repository, item: id })
-  const itemLine = statusLines.find((line) => !line.startsWith('note: '))
+  const entry = (await host.call('status.items', { repository, item: id })).items.find((i) => i.id === id)
   const skip = (reason: string): number => {
     io.err(`skipping ${id}: ${reason}\n`)
     io.out(`${JSON.stringify({ item: id, works: [], outcome: 'skipped', reason, account: null, tokens: 0, cost: null })}\n`)
     return 1
   }
-  if (!itemLine || itemLine.startsWith(`${id} (not in STATUS.md)`)) return skip(`Item ${id} has no line in STATUS.md`)
-  const sep = itemLine.indexOf(' - ')
-  const statePart = sep >= 0 ? itemLine.slice(sep + 3) : ''
-  if (itemLine.startsWith('[x] ') || statePart.startsWith('done')) return skip(`Item ${id} is already done`)
-  const blocked = /^todo \((blocked[^)]*)\)$/.exec(statePart)
-  if (blocked) return skip(`Item ${id} is ${blocked[1]}`)
+  if (!entry || !entry.listed) return skip(`Item ${id} has no line in STATUS.md`)
+  const itemLine = entry.line
+  if (entry.state === 'done') return skip(`Item ${id} is already done`)
+  if (entry.blocked) return skip(`Item ${id} is ${entry.blocked}`)
 
   const listed = (await host.call('work.list', {})).filter((w) => w.item === id)
   const records = (await Promise.all(listed.map((w) => host.call('work.show', { workId: w.id })))).filter((r) => sameRepository(r, repository))
   const active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
   if (active) return skip(`Item ${id} has a ${active.state.status} Work (${active.id})`)
-  if (statePart.startsWith('doing: ') && !statePart.startsWith('doing: claimed by ')) {
-    return skip(`Item ${id} has a running or held Work`)
-  }
+  if (entry.state === 'doing' && entry.workId) return skip(`Item ${id} has a running or held Work`)
   const failed = countedFailedWorks(records, Date.now())
   if (failed.length >= 2) return skip(skipReason(id, failed))
 
@@ -347,22 +343,21 @@ export async function carryItem(host: HostClient, id: string, repoPath: string, 
   return result.outcome === 'merged' || result.outcome === 'held' ? 0 : 1
 }
 
+type StatusItems = Result<'status.items'>
+
 interface ParsedStatusItem {
   repository: string
   canonical: string
   id: string
   key: string
   itemLine: string
-  statePart: string
+  workId?: string
   kind: 'ready' | 'claimed' | 'active'
   claimedBy?: string
 }
 
 const trackedFiles = (repository: string): Promise<Set<string>> =>
-  new Promise((done) => {
-    execFile('git', ['-C', repository, 'ls-files', '-z'], { maxBuffer: 256 * 1024 * 1024 }, (error, stdout) =>
-      done(new Set(error ? [] : stdout.split('\0').filter(Boolean))))
-  })
+  git(repository, ['ls-files', '-z'], {}, { maxBuffer: 256 * 1024 * 1024 }).then((out) => new Set(out.split('\0').filter(Boolean)), () => new Set<string>())
 
 /** The words of an Item's line that are tracked paths of the repository (pass-8: two Items naming one path do not run at once). */
 function namedPaths(line: string, tracked: Set<string>): Set<string> {
@@ -374,37 +369,24 @@ function namedPaths(line: string, tracked: Set<string>): Set<string> {
   return named
 }
 
-function parseStatusItems(repository: string, lines: string[]): ParsedStatusItem[] {
+/** The Items of `status.items` a Pass can look at: listed, not done, and Ready, claimed or with an active Work. */
+function parseStatusItems(repository: string, items: StatusItems['items']): ParsedStatusItem[] {
   const canonical = canonicalRepo(repository)
-  const items: ParsedStatusItem[] = []
-  for (const line of lines) {
-    if (line.startsWith('note: ') || !line.startsWith('[ ] ')) continue
-    const sep = line.indexOf(' - ')
-    if (sep < 0) continue
-    const head = line.slice(4, sep)
-    const id = head.split(/\s+/, 1)[0]
-    if (!id) continue
-    const statePart = line.slice(sep + 3)
-    const key = `${canonical}\0${id}`
-    if (statePart === 'todo: nobody') {
-      items.push({ repository, canonical, id, key, itemLine: line, statePart, kind: 'ready' })
-      continue
-    }
-    const claimed = /^doing: claimed by (\S+) since /.exec(statePart)
-    if (claimed) {
-      items.push({ repository, canonical, id, key, itemLine: line, statePart, kind: 'claimed', claimedBy: claimed[1] })
-      continue
-    }
-    if (statePart.startsWith('doing: ')) {
-      items.push({ repository, canonical, id, key, itemLine: line, statePart, kind: 'active' })
-    }
+  const found: ParsedStatusItem[] = []
+  for (const i of items) {
+    if (!i.listed || i.state === 'done') continue
+    const base = { repository, canonical, id: i.id, key: `${canonical}\0${i.id}`, itemLine: i.line }
+    if (i.state === 'todo') {
+      if (!i.blocked) found.push({ ...base, kind: 'ready' })
+    } else if (i.workId) found.push({ ...base, kind: 'active', workId: i.workId })
+    else if (i.claimedBy) found.push({ ...base, kind: 'claimed', claimedBy: i.claimedBy })
   }
-  return items
+  return found
 }
 
 const NOTIFY_TIMEOUT_MS = 15_000
 /** How long a scheduled pass waits for the Host to answer before giving up (ADR-0020 decision 5). */
-export const SCHEDULE_HOST_WAIT_MS = 5 * 60_000
+const SCHEDULE_HOST_WAIT_MS = 5 * 60_000
 const SCHEDULE_HOST_WAIT_INTERVAL_MS = 10_000
 
 function positiveEnvMs(name: string): number | undefined {
@@ -576,16 +558,16 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
     const waitForHostMs = options.waitForHostMs ?? 0
     const waitIntervalMs = options.waitIntervalMs ?? Math.min(SCHEDULE_HOST_WAIT_INTERVAL_MS, waitForHostMs || SCHEDULE_HOST_WAIT_INTERVAL_MS)
     let hostAnswered = false
-    const readStatus = async (repository: string): Promise<string[]> => {
+    const readStatus = async (repository: string): Promise<StatusItems> => {
       if (hostAnswered || waitForHostMs <= 0) {
-        const lines = await host.call('status', { repository })
+        const lines = await host.call('status.items', { repository })
         hostAnswered = true
         return lines
       }
       const deadline = Date.now() + waitForHostMs
       for (;;) {
         try {
-          const lines = await host.call('status', { repository })
+          const lines = await host.call('status.items', { repository })
           hostAnswered = true
           return lines
         } catch (error) {
@@ -646,9 +628,9 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
           const candidates: ParsedStatusItem[] = []
           for (const repository of repos) {
             if (unreadableRepos.has(repository)) continue
-            let statusLines: string[]
+            let statusData: StatusItems
             try {
-              statusLines = await readStatus(repository)
+              statusData = await readStatus(repository)
             } catch (error) {
               if (isHostDown(error)) throw error
               const reason = error instanceof Error ? error.message : String(error)
@@ -658,15 +640,14 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
               unreadableRepos.add(repository)
               continue
             }
-            const missingStatus = statusLines.find((line) => line.startsWith('note: no STATUS.md'))
-            if (missingStatus) {
-              const msg = `${repository}: status cannot be read: ${missingStatus.slice('note: '.length)}`
+            if (statusData.missing) {
+              const msg = `${repository}: status cannot be read: ${statusData.notes.find((note) => note.startsWith('no STATUS.md')) ?? 'no STATUS.md'}`
               errors.push(msg)
               io.err(`${msg}\n`)
               unreadableRepos.add(repository)
               continue
             }
-            for (const item of parseStatusItems(repository, statusLines)) {
+            for (const item of parseStatusItems(repository, statusData.items)) {
               if (inFlight.has(item.key) || settled.has(item.key)) continue
               if (item.kind === 'claimed' && item.claimedBy !== me) {
                 skipItem(item, `Item ${item.id} is claimed by ${item.claimedBy}; a Pass takes only its own Claims (${me})`)
@@ -698,8 +679,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
               const records = await recordsFor(item)
               let active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
               if (!active) {
-                const workId = /^doing: (\S+)/.exec(item.statePart)?.[1]
-                if (workId) active = await showWork(workId)
+                if (item.workId) active = await showWork(item.workId)
               }
               if (!active || active.state.status !== 'running') {
                 settled.add(item.key)
@@ -855,7 +835,7 @@ const SIGN_IN_WARNING_MS = 3 * 86_400_000
 
 /** The findings for the Ready Items of `repository` that a Pass would skip by the two-failed-Works rule, each with its Works (pass-3). */
 async function skippedByTheRule(host: HostClient, repository: string, now: number): Promise<string[]> {
-  const items = parseStatusItems(repository, await host.call('status', { repository })).filter((i) => i.kind === 'ready')
+  const items = parseStatusItems(repository, (await host.call('status.items', { repository })).items).filter((i) => i.kind === 'ready')
   if (items.length === 0) return []
   const listed = await host.call('work.list', {})
   const findings: string[] = []
@@ -872,7 +852,7 @@ async function skippedByTheRule(host: HostClient, repository: string, now: numbe
  * repository's status reads, how many Items are Ready, which Accounts can take them) and is silent when all is well.
  * Otherwise it says each finding on stderr, sends one line to the notifier and returns 1.
  */
-export async function carryCheck(host: HostClient, repoPaths: string[], options: { now?: () => Date; home?: string }, io: ItemsIo): Promise<number> {
+async function carryCheck(host: HostClient, repoPaths: string[], options: { now?: () => Date; home?: string }, io: ItemsIo): Promise<number> {
   const repos = repoPaths.map((path) => resolve(path))
   const now = (options.now ?? (() => new Date()))()
   const findings: string[] = []
@@ -892,8 +872,8 @@ export async function carryCheck(host: HostClient, repoPaths: string[], options:
       for (const entry of room?.ready ?? []) {
         if (entry.error !== undefined || !(entry.count && entry.count > 0)) continue
         try {
-          const lines = await host.call('status', { repository: entry.repository })
-          for (const item of parseStatusItems(entry.repository, lines)) if (item.kind === 'ready') wanted.push(item)
+          const data = await host.call('status.items', { repository: entry.repository })
+          for (const item of parseStatusItems(entry.repository, data.items)) if (item.kind === 'ready') wanted.push(item)
         } catch { /* unreadable here: every Account counts */ }
       }
       const capable = capableAccounts(workers.accounts, wanted)

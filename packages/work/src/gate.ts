@@ -9,6 +9,7 @@ import { realpathSync } from 'node:fs'
 import { WorkError } from './errors.ts'
 import { git } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
+import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
 import { activeWork, blockedText, itemBlockedBy, itemNote, itemOf, mergeCommitOf, whoHas, type ItemRef } from './status.ts'
@@ -22,12 +23,14 @@ export interface ClaimTable {
 }
 
 interface StatusFile extends ParsedStatus {
+  /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
+  missing?: true
   /** The repository's top level, as a Work's Task records it. */
   repository: string
   /** The tip it was read at. */
   commit: string
-  /** The ref it was read from: `origin/dev` when the repository has it, else `dev`. */
-  ref: 'origin/dev' | 'dev'
+  /** The ref it was read from: `<remote>/<integration branch>` (`origin/dev` by default) when the repository has it, else the local branch. */
+  ref: string
   /** One line saying which ref was read, whether `origin dev` was fetched for it and, if git can tell, how old the ref is. */
   note: string
 }
@@ -53,38 +56,39 @@ interface ReadStatusOptions {
 }
 
 /**
- * `STATUS.md` at the tip of `origin/dev` when the repository that contains
- * `path` has that remote-tracking ref, else of the local `dev`; read from git
+ * `STATUS.md` at the tip of the remote's integration branch (`origin/dev` by default, `.system/repository.yaml`) when the repository that contains
+ * `path` has that remote-tracking ref, else of the local branch; read from git
  * and never from the working tree. Before reading it fetches `origin dev`
  * unless that was done within `fetchAfterMs`; a failed fetch is no refusal: the
  * ref it has is read and the note says the fetch failed and how old the ref is.
  */
 export async function readStatus(path: string, options: ReadStatusOptions = {}): Promise<StatusFile> {
   const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
   const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
   let fetched = was !== undefined && Date.now() - was < maxAge ? `fetched ${Math.round((Date.now() - was) / 1000)} s ago` : undefined
   let failed: string | undefined
   if (!fetched) {
-    const result = await fetchOrigin(top, 'dev')
+    const result = await fetchOrigin(top, integrationBranch)
     if (result.state === 'fetched') { lastFetch.set(top, Date.now()); fetched = 'fetched just now' } else if (result.state === 'failed') failed = result.error
   }
-  const remote = await git(top, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/dev^{commit}']).then(() => true, () => false)
-  const ref = remote ? 'origin/dev' : 'dev'
-  const { repository, commit } = await snapshot(top, remote ? 'refs/remotes/origin/dev' : 'dev')
+  const remote = await git(top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${integrationBranch}^{commit}`]).then(() => true, () => false)
+  const ref = remote ? `${origin}/${integrationBranch}` : integrationBranch
+  const { repository, commit } = await snapshot(top, remote ? `refs/remotes/${ref}` : integrationBranch)
   const age = remote && !fetched ? await refAge(repository, ref) : undefined
   const how = fetched ?? (failed ? `fetch failed (${failed}), not fetched: ${age ?? 'age unknown'}` : `not fetched: ${age ?? 'age unknown'}`)
-  const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : ', no origin/dev here'}`
+  const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : `, no ${origin}/${integrationBranch} here`}`
   let text: string | undefined
   try {
     text = await git(repository, ['show', `${commit}:STATUS.md`])
   } catch { /* none at that commit */ }
-  const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text)
-  return { repository, commit, ref, note, ...parsed }
+  const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text, { batchPrefix })
+  return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
 }
 
 /** The `who` a Pass claims as: `scheduled/<schedule name>`. */
-export const SCHEDULED_WHO = /^scheduled\/[A-Za-z0-9._-]+$/
+const SCHEDULED_WHO = /^scheduled\/[A-Za-z0-9._-]+$/
 
 const claimKey = (repository: string, item: string): string => `${repository}\n${item}`
 

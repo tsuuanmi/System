@@ -24,7 +24,7 @@
     "@deepseek-ai/dsh-storage-sqlite": "0.2.2-rc.5",
     "@deepseek-ai/dsh-subprocess-local": "0.2.2-rc.5",
     "@system/runtime-cli": "workspace:*",
-    "@system/app": "workspace:*",
+    "@system/cli": "workspace:*",
     "@system/doctor": "workspace:*",
     "@system/host-process": "workspace:*",
     "@system/artifacts": "workspace:*",

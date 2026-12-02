@@ -12,12 +12,8 @@ import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host'
 import { operations, type Services } from '@system/host/operations'
 import { prepareRelease } from '@system/install'
 import { newProgram } from './program.ts'
-import { RECONNECT_MS, readWorkflowFile, type Followed, type HostClient } from './remote.ts'
+import { readWorkflowFile, type Followed, type HostClient } from './remote.ts'
 
-/** How long `workers.login` may take: a manual sign-in waits up to ten minutes. */
-const LOGIN_TIMEOUT = 11 * 60_000
-/** How long `workers.recheck` may take: a Chrome start and the page's own clocks. */
-const RECHECK_TIMEOUT = 3 * 60_000
 /** cat-1: the bytes `artifact cat` asks for per call; in base64 (4/3 larger) they fit `MAX_FRAME` with room for the reply's other fields. */
 const CAT_PART = MAX_FRAME / 2
 
@@ -92,7 +88,7 @@ export function quotaLine(quota: QuotaReport, now: number): string {
   return `quota: ${parts.join(', ')}${quota.source === 'rate_limit_event' ? ' (from the last attempt)' : ''}`
 }
 
-export interface BusyAttempt {
+interface BusyAttempt {
   account: string
   work: string
   repository?: string
@@ -228,9 +224,12 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
   const workers = program.command('workers')
     .description('registered Workers, and each configured agent account with why it is or is not available; the last line says how many Accounts have room for more parallel Works')
     .option('--repo <path>', 'a project whose Ready Items the room line counts (repeatable)', (path: string, all: string[] = []) => [...all, path])
-    .action((options: { repo?: string[] }) => {
+    .option('--json', 'print the view as JSON: { registered, accounts, room?, busy? }')
+    .action((options: { repo?: string[]; json?: boolean }) => {
       select(async () => {
-        const { registered, accounts, room, busy } = await host.call('workers.list', given({ repository: options.repo?.map((path) => resolve(path)) })) as unknown as WorkersView
+        const view = await host.call('workers.list', given({ repository: options.repo?.map((path) => resolve(path)) })) as unknown as WorkersView
+        if (options.json) { io.out(`${JSON.stringify(view, null, 2)}\n`); return 0 }
+        const { registered, accounts, room, busy } = view
         io.out(`registered: ${registered.join(', ') || 'none'}\n`)
         for (const a of accounts) {
           io.out(`${a.ref.padEnd(22)} ${a.available ? 'available  ' : 'unavailable'} ${a.version ?? ''} ${a.available ? '' : `- ${a.reason}`}${identityOf(a)} (${a.runtime})\n`)
@@ -264,7 +263,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
           return report.signedIn ? 0 : 1
         }
         const cookies = options.cookies === undefined ? undefined : readFileSync(options.cookies, 'utf8')
-        const report = await host.call('workers.login', given({ ref, cookies }), { timeout: LOGIN_TIMEOUT }) as LoginView
+        const report = await host.call('workers.login', given({ ref, cookies })) as LoginView
         if (report.imported !== undefined) io.out(`imported ${report.imported} cookie(s), skipped ${report.skipped ?? 0} of other sites\n`)
         io.out(`${ref}: ${report.signedIn ? 'signed in' : `not signed in: ${report.detail}`}\n`)
         return report.signedIn ? 0 : 1
@@ -274,7 +273,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .description('check a web account that is quarantined or cooling down (sign-in, Chat mode, temporary chat), sending nothing, and make it ready again only when the check passes; operators only')
     .action((ref: string) => {
       select(async () => {
-        const report = await host.call('workers.recheck', { ref }, { timeout: RECHECK_TIMEOUT }) as RecheckView
+        const report = await host.call('workers.recheck', { ref }) as RecheckView
         io.out(`${ref}: ${report.ready ? 'ready' : `not ready (${report.state})`}: ${report.detail}\n`)
         return report.ready ? 0 : 1
       })
@@ -402,10 +401,13 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--repo <path>', 'a git repository of the project', '.')
     .option('--state <state>', 'only Items that are todo, doing or done')
     .option('--item <id>', 'only this Item')
-    .action((options: { repo: string; state?: string; item?: string }) => {
+    .option('--json', 'print { items, notes, missing? } as JSON (the Host\'s status.items): each Item as data (id, state, blocked, claimedBy, workId, since, line), the notes without their `note:` prefix')
+    .action((options: { repo: string; state?: string; item?: string; json?: boolean }) => {
       select(async () => {
         if (options.state && !['todo', 'doing', 'done'].includes(options.state)) throw new Error('--state is todo, doing or done')
-        for (const line of await host.call('status', given({ repository: resolve(options.repo), state: options.state as 'todo' | 'doing' | 'done' | undefined, item: options.item }))) io.out(`${line}\n`)
+        const params = given({ repository: resolve(options.repo), state: options.state as 'todo' | 'doing' | 'done' | undefined, item: options.item })
+        if (options.json) { io.out(`${JSON.stringify(await host.call('status.items', params), null, 2)}\n`); return 0 }
+        for (const line of await host.call('status', params)) io.out(`${line}\n`)
         return 0
       })
     })
@@ -526,7 +528,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
   work.command('wait <workId...>')
     .description('return when every Work, or with --any the first, has ended, is held or awaits approval; one line per Work (or one JSON object per Work with --json). Exit: with --any the code of the first Work to end; otherwise the worst among the Works (failed, cancelled, held, succeeded; 0 succeeded, 1 failed, 3 held or awaiting the Operator, 5 cancelled), 4 on timeout, 6 when the Host stayed unreachable')
     .option('--any', 'return at the first Work that ended, not when all have')
-    .option('--timeout <minutes>', 'give up after this many minutes (exit 4; exit 6 if the Host was unreachable)')
+    .option('--timeout <minutes>', 'give up after this many minutes (exit 4; exit 6 if the Host was unreachable); without it, wait as long as the Host takes to come back')
     .option('--json', 'print one JSON object per Work (NDJSON)')
     .action((workIds: string[], options: { any?: boolean; timeout?: string; json?: boolean }) => {
       select(async () => {
@@ -543,7 +545,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
               io.out(`${JSON.stringify({ id: workId, outcome: 'unreachable', exitCode: EXIT_HOST_UNREACHABLE, reason: waited.unreachable })}\n`)
             }
           }
-          io.err(`system: the System Host did not answer for ${Math.round((timeoutMs === undefined ? RECONNECT_MS : Math.min(timeoutMs, RECONNECT_MS)) / 60_000 * 10) / 10} minutes; the Works were not read and may still be running (exit ${EXIT_HOST_UNREACHABLE}); see docs/operations/recovery.md, "The Host is not answering"\n`)
+          io.err(`system: the System Host did not answer${timeoutMs === undefined ? '' : ` within the ${Math.round(timeoutMs / 60_000 * 10) / 10} minutes of --timeout`}; the Works were not read and may still be running (exit ${EXIT_HOST_UNREACHABLE}); see docs/operations/recovery.md, "The Host is not answering"\n`)
           return EXIT_HOST_UNREACHABLE
         }
         for (const { id, state } of waited.records) {
@@ -659,7 +661,7 @@ function formatUsage(usage: Extract<WorkTrace['timeline'][number], { kind: 'atte
 }
 
 /** Format a `WorkTrace` as human-readable lines in chronological order. */
-export function formatTrace(trace: WorkTrace): string {
+function formatTrace(trace: WorkTrace): string {
   const lines: string[] = [
     `work ${trace.id}  status: ${trace.status}  spec: ${trace.specId}${trace.item ? `  item: ${trace.item.id}` : ''}`,
   ]

@@ -1,20 +1,22 @@
 /**
- * meas-2: merges no Work made. The first-parent merges of the repository's `dev` and `m/*` branches in a report's range
+ * meas-2: merges no Work made. The first-parent merges of the repository's integration branch and Batch branches in a report's range
  * whose commit no Work recorded (`mergeCommitOf`) are a person's: each assists the Item its commits name (`<item>: ...`
  * at the start of a subject on the merged side). A merge naming no Item is left out.
  */
 import { git } from '@system/git'
+import { repositoryConfig } from './repository.ts'
 import { ITEM_ID } from './status-parse.ts'
 
-export interface HandMerge { item: string; commit: string; at: string }
+interface HandMerge { item: string; commit: string; at: string }
 
 const SUBJECT_ITEM = /^([a-z][a-z0-9-]*-[0-9]+):/
 
 async function refs(repository: string): Promise<string[]> {
-  const out = await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/dev', 'refs/remotes/origin/dev', 'refs/heads/m/', 'refs/remotes/origin/m/'])
+  const { integrationBranch, batchPrefix, remote } = await repositoryConfig(repository)
+  const out = await git(repository, ['for-each-ref', '--format=%(refname)', `refs/heads/${integrationBranch}`, `refs/remotes/${remote}/${integrationBranch}`, `refs/heads/${batchPrefix}`, `refs/remotes/${remote}/${batchPrefix}`])
   const names = out.split('\n').map((l) => l.trim()).filter(Boolean)
   // Prefer the remote ref of a branch when both exist: it is the published one.
-  return names.filter((n) => !n.startsWith('refs/heads/') || !names.includes(`refs/remotes/origin/${n.slice('refs/heads/'.length)}`))
+  return names.filter((n) => !n.startsWith('refs/heads/') || !names.includes(`refs/remotes/${remote}/${n.slice('refs/heads/'.length)}`))
 }
 
 /** The hand merges of `repositories` at or after `since` and before `until`, those whose commit is not in `recorded` (full hashes). */

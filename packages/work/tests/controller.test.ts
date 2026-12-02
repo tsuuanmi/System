@@ -663,7 +663,8 @@ test('the verifier is pinned at admission with its version: another version at r
 
 test('an attempt that failed on a quota limit is recorded as limited and leaves the step pending; another failure fails the Work', async () => {
   for (const [reason, limited] of [['fake: 429 Too Many Requests', true], ['claude usage limit reached; rate limit resets at 5pm', true], ['tests red', false]] as const) {
-    const h = harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason }) } })
+    // The quota is the Runtime's field: a reason that only reads like one, with no field, is a plain failure.
+    const h = harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason, ...(limited ? { failure: { kind: 'quota' as const } } : {}) }) } })
     const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
     const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
     const running = h.controller.run(admitted.id)
@@ -1227,10 +1228,23 @@ test('a change that touches no test records no list, and the publish intent carr
   assert.deepEqual(intents.map((i) => i?.changedTests), [[{ path: 'tests/a.test.ts', change: 'modified', reason: 'pinned the old text' }]])
 })
 
-test('a Worker\'s cause is recorded with its failed attempt, and only a failed one (cause-1)', async () => {
+test('a failed attempt that only reads like a quota limit is not limited: the Runtime\'s failure field decides', async () => {
+  const h = harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason: 'fake: 429 Too Many Requests' }) } })
+  const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
+  const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
+  const done = await h.controller.run(admitted.id)
+  const observed = done.events.find((e) => e.type === 'observed')
+  assert.ok(observed?.type === 'observed')
+  assert.equal(observed.limited, undefined)
+  assert.equal(observed.failure, undefined)
+  assert.equal(done.state.status, 'failed')
+})
+
+test('a Worker\'s failure is recorded with its failed attempt, and only a failed one (cause-1)', async () => {
   const h = harness({ worker: { async run() { return { status: 'failed', outputs: {}, reason: 'the site did not take the paste', cause: 'attach' } } } })
   const done = await runRetrying(h)
   const observed = done.events.find((e) => e.type === 'observed')
-  assert.ok(observed?.type === 'observed' && observed.cause === 'attach')
+  assert.deepEqual(observed?.type === 'observed' ? observed.failure : undefined, { kind: 'attach' }, 'the port marker is recorded as the failure kind')
+  assert.equal(observed?.type === 'observed' ? observed.cause : 'none', undefined, 'no legacy cause is written')
   assert.equal(done.id !== '', true)
 })

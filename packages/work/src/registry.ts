@@ -3,6 +3,7 @@
  * routing read it. Routing is by capability, never by domain or vendor.
  */
 import { DEFAULT_QUOTA_CEILING_PERCENT, rankByHeadroom, type QuotaReading } from './headroom.ts'
+import type { FailureFields } from './failure.ts'
 import { Slots } from './slots.ts'
 import type { AttemptSummary, ExecutorRecord, FinalResult, PortCause, UsageObserved } from './record.ts'
 import type { AvailableCapabilities } from './workflow.ts'
@@ -48,7 +49,9 @@ export interface WorkerResult {
   reason?: string
   /** A failure that may be tried afresh: it happened before anything was sent that cannot be sent again. The Worker decides; the Workflow's `retry` says whether to. */
   retryable?: true
-  /** The Worker's marker of an Outside failure; recorded with the observed event. */
+  /** Why a failed attempt failed, as fields (failure.ts), from the Runtime's machine-readable output; recorded with the observed event. */
+  failure?: FailureFields
+  /** The web Runtime's marker of an Outside failure (`attach`); recorded as `failure.kind`. */
   cause?: PortCause
   /** The Worker's own final message, if it gave one; the controller quotes it when it fails the step itself. */
   message?: string
@@ -189,8 +192,12 @@ export interface VerifyResult {
   criteria: string
   /** Stored Artifact IDs supporting the verdict. */
   evidence: string[]
-  /** The Verifier's marker of an Outside verdict (`load`: the base fails it too); recorded with the verified event. */
+  /** Why the verdict is not a pass, as fields (the failed check and first failing test; `load` when the base fails it too); recorded with the verified event and in the verdict Artifact. */
+  failure?: FailureFields
+  /** The Verifier's marker of an Outside verdict (`load`); recorded as `failure.kind`. */
   cause?: PortCause
+  /** The checks of `.system/checks.yaml` a `code.required-checks` run left out because its `paths` do not match the change; recorded with the verified event, so a reader never parses `reason`. */
+  skipped?: string[]
 }
 
 interface CriteriaRequest {
@@ -245,7 +252,9 @@ export interface EffectOutcome {
   rejected?: 'conflict' | 'merge-check' | 'build-output'
   /** Set on a `failed` outcome that holds the Work: the merge commit (a git-tree Artifact) that needs an operator's Approval, because its re-check was inconclusive or its verifier changed since admission. Nothing was published. */
   held?: string
-  /** The marker of an Outside failure (`conflict`); recorded with the effect-observed event. */
+  /** Why the publish failed, as fields (failure.ts): a conflict, or the failed check on the merge; recorded with the effect-observed event. */
+  failure?: FailureFields
+  /** The marker of an Outside failure (`conflict`); recorded as `failure.kind`. */
   cause?: PortCause
   reason: string
   /** What the remote side now holds, such as a branch, commit and pull request. */

@@ -11,7 +11,7 @@ import type { Task } from '../src/kinds.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerRequest } from '../src/registry.ts'
 import { ItemGate, readStatus } from '../src/gate.ts'
-import { itemLines, parseStatus, readyCount, workStatus } from '../src/status.ts'
+import { itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
 import type { LiveAttempt } from '../src/live.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
@@ -223,7 +223,7 @@ test('a done Item reports the Outside failures recorded by its merged Work', () 
     id: 'work:merged',
     events: [
       { type: 'admitted', seq: 0, at, caller, specId: id('spec'), source: { kind: 'direct-task' }, item: { id: 'df-3', repository: dir } },
-      { type: 'observed', seq: 1, at, stepId: 'task', attemptId: 'attempt:earlier', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'Your workspace is out of credits' },
+      { type: 'observed', seq: 1, at, stepId: 'task', attemptId: 'attempt:earlier', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'Your workspace is out of credits', failure: { kind: 'quota' } },
       { type: 'terminal', seq: 2, at, outcome: 'succeeded', reason: 'ok', results: {} },
     ],
     state: {
@@ -677,7 +677,7 @@ test('pass-7: readyCount leaves out an Item with two recent failed Works of its 
     const events: WorkEvent[] = [
       ...w.events.map((e, i) => (i === 0 ? { ...e, at } : e)),
       { type: 'dispatched', seq: 1, at, stepId: 'task', attemptId: `a:${reason}`, executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: `a:${reason}`, status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...(reason.includes('credits') ? { failure: { kind: 'quota' } } : reason.includes('timed out') ? { failure: { kind: 'timeout' } } : { failure: { kind: 'check', check: 'unit' } }) },
       { type: 'terminal', seq: 3, at, outcome: 'failed', reason: 'step task failed', results: {} },
     ] as WorkEvent[]
     const record = { ...w, events, state: fold(['task'], events) }
@@ -789,4 +789,18 @@ test('relmark-1: an Item ticked by hand with no merged Work is not taken as rele
     ['[ ] a-2 Second - todo (blocked until released: a-1)'],
   )
   assert.equal(readyCount(parsed, dir, [], [], () => true), 0)
+})
+
+test('itemStates gives each Item as data: state, blocked reason, claim, and the same line as itemLines', () => {
+  const parsed = parseStatus('# Status\n\nAim: x\n\n- [x] a-1 One\n- [ ] a-2 Two (after: a-3)\n- [ ] a-3 Three\n- [ ] a-4 Four\n')
+  const claims = [{ repository: '/r', item: 'a-4', who: 'scheduled/pass', at: '2026-12-02T00:00:00.000Z' }]
+  const states = itemStates(parsed, '/r', [], undefined, {}, claims)
+  assert.deepEqual(states.map((s) => ({ id: s.id, state: s.state, blocked: s.blocked, claimedBy: s.claimedBy, since: s.since, listed: s.listed })), [
+    { id: 'a-1', state: 'done', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-2', state: 'todo', blocked: 'blocked by a-3', claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-3', state: 'todo', blocked: undefined, claimedBy: undefined, since: undefined, listed: true },
+    { id: 'a-4', state: 'doing', blocked: undefined, claimedBy: 'scheduled/pass', since: '2026-12-02T00:00:00.000Z', listed: true },
+  ])
+  assert.deepEqual(states.map((s) => s.line), itemLines(parsed, '/r', [], undefined, {}, claims))
+  assert.equal(readyCount(parsed, '/r', []), 2)
 })

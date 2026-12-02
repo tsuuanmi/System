@@ -12,15 +12,13 @@ no booted profile are in [`tools/tests/`](../../../tools/tests) and run by
 profile and `bin/system`.
 
 Run them after `corepack pnpm install` and `corepack pnpm build`. The files run
-in parallel (`--test-concurrency=16`), which is safe because each file owns its
+in parallel (`node --test`'s default, as many as the machine has cores less one), which is safe because each file owns its
 home (so its Host lock and socket), its repositories and its ports, and shares
 nothing else.
 
 ## Which file runs where
 
-Every `packages/app/smoke/*.test.ts` is in exactly one set, named in [package.json](../../../package.json) or
-[`.system/checks.yaml`](../../../.system/checks.yaml); a new file in none fails
-[smoke-sets.test.ts](../../../tools/tests/smoke-sets.test.ts), so add it to one:
+Every `packages/app/smoke/*.test.ts` is in exactly one set: the files tagged in [tools/test-sets.json](../../../tools/test-sets.json) (`smoke`, `web`, `install-guide`) are those sets, and every other file is in `smoke:full` by the glob of [tools/test-sets.ts](../../../tools/test-sets.ts), so a new file needs no list ([smoke-sets.test.ts](../../../tools/tests/smoke-sets.test.ts) checks the sets). Tag it only to move it:
 
 - `corepack pnpm smoke`, the `smoke` check on `pull_request` and `release`: the core set (init, Host start, `work submit`
   through verify to merge, MCP front, authority): `smoke`, `work`, `verify`, `cli-host`, `intent`, `authority`, `mcp-front`, `publish`.

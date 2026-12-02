@@ -210,7 +210,7 @@ export function prompt(ws: Workspace, request: WorkerRequest): string {
     '',
     'Do not read or change anything outside these directories unless the instructions require it.',
     ...(writesRepository(request.capabilities) ? [
-      'Run each command in the foreground under `timeout` (for example `timeout 600 corepack pnpm test`) and wait for it; do not start background jobs or monitors.',
+      'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
       ...(ws.base && existsSync(join(ws.work, '.system', 'checks.yaml')) ? [CHECKS_LINE] : []),
     ] : []),
   ].join('\n')

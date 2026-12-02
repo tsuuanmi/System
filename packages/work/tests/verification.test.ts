@@ -1,7 +1,7 @@
 /** Verification through its interface: pin, `accepts`, a missing subject, a throw, binding, storage, and the one flaky rule. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askVerifier, bindVerdict, firstRunOf, flakyFirstRuns, isFlakyPass, rerunVerdict, settleVerdict, verifierRerunReason, type AskInput, type VerificationStore } from '../src/verification.ts'
+import { askVerifier, bindVerdict, firstRunOf, flakyFirstRuns, rerunVerdict, settleVerdict, verifierRerunReason, type AskInput, type VerificationStore } from '../src/verification.ts'
 import type { VerifierPort, VerifyRequest, VerifyResult } from '../src/registry.ts'
 import type { WorkEvent } from '../src/record.ts'
 
@@ -96,10 +96,6 @@ test('flaky: one definition for the controller re-run, the verifier re-run and t
   assert.deepEqual(fail.evidence, [...first.evidence, E])
   assert.deepEqual(rerunVerdict({ verdict: 'fail', reason: 'x', evidence: [] }), { verdict: 'fail', reason: 'x', evidence: [] })
 
-  assert.equal(isFlakyPass({ verdict: 'pass', reason: 'ok', rerunOf: first.verdictId }), true)
-  assert.equal(isFlakyPass({ verdict: 'pass', reason: `${verifierRerunReason(['unit'], 'unit: red')}all 1 check(s) run passed` }), true)
-  assert.equal(isFlakyPass({ verdict: 'pass', reason: 'all 1 check(s) run passed' }), false)
-  assert.equal(isFlakyPass({ verdict: 'fail', reason: verifierRerunReason(['unit'], 'x') }), false)
 
   const events = [
     { type: 'verified', seq: 1, stepId: 's', verdict: 'fail', verdictId: first.verdictId, evidence: first.evidence },

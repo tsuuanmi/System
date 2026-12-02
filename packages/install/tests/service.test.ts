@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_NODE, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, releaseEntry, releaseWorkflow, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
+import { MIN_NODE, binField, checkoutEntry, cliEntry, UPGRADE_EXIT, hostCommand, installEntry, installRoot, nodeChoice, releaseEntry, releaseWorkflow, scheduleServiceText, scheduleTimerText, scheduleUnits, serviceMode, supervise, syncScheduleUnits, unitOverlays, unitPath, unitText } from '../bin/service.mjs'
 
 test('a Node that is new enough runs the command itself', () => {
   assert.deepEqual(nodeChoice('24.9.0', ['v24.21.0']), { use: 'current' })
@@ -120,7 +120,7 @@ test('a release under <install>/releases runs as the install, through its curren
 test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own packages/app/bin/system', () => {
   const exists = (path: string) => path === '/home/tan/.system/current'
   assert.equal(installEntry('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/bin/system')
-  assert.equal(installEntry('/home/tan/workspaces/System', exists), '/home/tan/workspaces/System/packages/app/bin/system')
+  assert.equal(installEntry('/home/tan/workspaces/System', exists, () => undefined), '/home/tan/workspaces/System/packages/app/bin/system', 'a checkout without a bin field')
 })
 
 test('with a profile file, the unit runs the Host with it as a patch', () => {
@@ -205,4 +205,36 @@ test('a release Workflow is packages/workflows/<name>, else packages/app/workflo
   assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/workflows/x.yaml', '/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/workflows/x.yaml')
   assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/app/workflows/x.yaml')
   assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/workflows/x.yaml')), '/r/workflows/x.yaml')
+})
+
+// ADR-0024 (release A): the entry is the `bin` field of packages/cli/package.json, wherever it is looked for.
+const MANIFEST = JSON.stringify({ name: '@system/cli', bin: { system: './lib/bin.js' } })
+const manifests = (root: string) => (path: string) => (path === `${root}/packages/cli/package.json` ? MANIFEST : undefined)
+
+test('binField resolves npm\'s bin field (a string or { system }) against the package directory, and has none for anything else', () => {
+  assert.equal(binField(MANIFEST, '/p/cli'), '/p/cli/lib/bin.js')
+  assert.equal(binField('{"bin":"./x.js"}', '/p/cli'), '/p/cli/x.js')
+  assert.equal(binField('{"name":"x"}', '/p/cli'), undefined)
+  assert.equal(binField('{"bin":{"other":"./y.js"}}', '/p/cli'), undefined)
+  assert.equal(binField('not json', '/p/cli'), undefined)
+})
+
+test('the entry of a release is its bin field when the file is there, before the old paths', () => {
+  const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  const all = has('/r/packages/cli/lib/bin.js', '/r/packages/app/bin/system', '/r/bin/system')
+  assert.equal(releaseEntry('/r', all, manifests('/r')), '/r/packages/cli/lib/bin.js')
+  assert.equal(cliEntry('/r', all, manifests('/r')), '/r/packages/cli/lib/bin.js')
+  // A release with only the old path still runs through it (the N-1 rule: no field, or a field whose file is not there).
+  assert.equal(releaseEntry('/r', has('/r/packages/app/bin/system'), () => undefined), '/r/packages/app/bin/system')
+  assert.equal(releaseEntry('/r', has('/r/packages/app/bin/system'), manifests('/r')), '/r/packages/app/bin/system')
+  assert.equal(releaseEntry('/r', has('/r/bin/system'), () => undefined), '/r/bin/system')
+  assert.equal(cliEntry('/r', has('/r/packages/app/bin/system'), () => undefined), undefined)
+})
+
+test('a checkout runs its own bin-field entry; a release of an install runs the launcher', () => {
+  const exists = (path: string) => path === '/i/current'
+  assert.equal(installEntry('/w/System', exists, manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
+  assert.equal(checkoutEntry('/w/System', manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
+  assert.equal(checkoutEntry('/w/System', () => undefined), '/w/System/packages/app/bin/system')
+  assert.equal(installEntry('/i/releases/abc', exists, manifests('/i/releases/abc')), '/i/bin/system')
 })

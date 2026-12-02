@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import type { AttemptSummary, Progress } from '@system/work'
+import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { createQuotaCache, probeClaudeQuota, quotaFromRateLimitEvent, readClaudeQuota, type QuotaEvent } from '../quota.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { readClaudeAccountId } from '../identity.ts'
+import { vendorFailure } from '../vendor-text.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
 import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
 
@@ -40,6 +41,8 @@ interface ClaudeResult {
   result?: unknown
   structured_output?: unknown
   subtype?: string
+  /** The HTTP status of the API error that ended the run (`stream-json`'s result event), when there was one. */
+  api_error_status?: number | null
   usage?: Record<string, number>
   total_cost_usd?: unknown
   modelUsage?: Record<string, unknown>
@@ -101,6 +104,7 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
     ...(usage ? {} : { usageGap: 'claude-code result events carried no input and output token counts' }),
     ok: last.is_error === false,
     message: String(last.result ?? last.subtype ?? ''),
+    ...(last.is_error === false ? {} : failureOf(last)),
     servedModels: results.some((r) => r.modelUsage) ? [...new Set(results.flatMap((r) => Object.keys(r.modelUsage ?? {})))].sort() : undefined,
     usage: usage && {
       ...usage,
@@ -111,6 +115,18 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
   }
   if (!base.ok || options?.structured === false) return base
   return applyFinalResult(base, last.structured_output === undefined ? undefined : JSON.stringify(last.structured_output))
+}
+
+/**
+ * Why a Claude Code run failed, from its `result` event: `api_error_status` is the HTTP status of the API error that ended the
+ * run (429 rate limit or quota, 401 signed out). Without a status the message is read at the vendor-text boundary (vendor-text.ts).
+ */
+function failureOf(result: ClaudeResult): { failure: FailureFields } | Record<string, never> {
+  const status = result.api_error_status
+  if (status === 429) return { failure: { kind: 'quota', cause: 'http-429' } }
+  if (status === 401) return { failure: { kind: 'signed-out', cause: 'http-401' } }
+  const said = vendorFailure(String(result.result ?? result.subtype ?? ''))
+  return said ? { failure: said } : {}
 }
 
 /** The last quota event of each window in a Claude Code stream. */
@@ -235,11 +251,11 @@ export const claudeCode: CliAdapter = {
       persist: (observed) => { observations?.put(account.ref, observed).catch(() => {}) },
       probe: async () => {
         const token = await resolved.token?.()
-        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now }) : []
+        return token ? probeClaudeQuota({ subprocess, command, home: claudeHome, token, model: account.models?.economy, now: quota.now, timeoutMs: quota.readIdleMs }) : []
       },
       read: async () => {
         const token = await resolved.token?.()
-        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now }) : { unreadable: 'its token is not configured' }
+        return token ? readClaudeQuota({ subprocess, command, home: claudeHome, token, now: quota.now, timeoutMs: quota.readIdleMs }) : { unreadable: 'its token is not configured' }
       },
     })
     resolved.onRateLimit = (events) => cache.observe(events)

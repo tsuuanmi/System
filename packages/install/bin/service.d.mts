@@ -3,8 +3,11 @@ export function nodeChoice(current: string, installed: string[]): { use: 'curren
 export function unitPath(homedir: string): string
 export function unitOverlays(text: string): string[]
 export function unitText(options: { node: string; entry: string; home: string; path: string; patch?: string }): string
-export function installEntry(repo: string, exists: (path: string) => boolean): string
-export function releaseEntry(release: string, exists: (path: string) => boolean): string
+export function binField(manifest: string, dir: string): string | undefined
+export function cliEntry(root: string, exists?: (path: string) => boolean, read?: (path: string) => string | undefined): string | undefined
+export function checkoutEntry(repo: string, read?: (path: string) => string | undefined): string
+export function installEntry(repo: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
+export function releaseEntry(release: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseWorkflow(release: string, name: string, exists: (path: string) => boolean): string
 export function launcherText(): string
 export function installRoot(repo: string, exists: (path: string) => boolean): string

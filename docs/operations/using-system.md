@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-27
 summary: Following a Work, the STATUS.md of a project, and using System from an agent.
-covers: [packages/app/src/index.ts, packages/cli/src/client.ts]
+covers: [packages/cli/src/row.ts, packages/cli/src/client.ts]
 ---
 
 # Using System
@@ -23,7 +23,8 @@ a notice, not a verdict.
 (the Host process) and the `system-app` row take no configuration; each `Config` is a Cordis schema,
 so a config that is not an object is refused at activation.
 
-Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS`, `SYSTEM_WAIT_RETRY_MS`,
+Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS` (a bound on one outage of `work wait`, which has none
+otherwise), `SYSTEM_WAIT_RETRY_MS`,
 `SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
 poll with `SYSTEM_UPGRADE_POLL_MS`; unset, the defaults apply.
 
@@ -76,11 +77,13 @@ Do not push such a change by hand.
 system milestone merge m/<name> [--repo .] [--worker <ref>] [--no-run]
 system task new --text "..." --repo . --ref dev --item df-3   # prints the Task ID alone
 system claim df-3 [--repo .] [--force]   # before a Work exists: shown as doing
-system status [--repo <path>] [--state todo|doing|done] [--item <id>]
+system status [--repo <path>] [--state todo|doing|done] [--item <id>] [--json]
 ```
 
 `status` derives each Item's state from git and the Work records ([app
-README](../../packages/app/README.md)). While a Work for an Item runs or is held,
+README](../../packages/app/README.md)). A program reads `status --json` (and `workers --json`,
+`doctor --json`), never the lines: each Item is `{ id, state, blocked?, claimedBy?, workId?, since?, line }`.
+While a Work for an Item runs or is held,
 `work submit` for it is refused, naming that Work; `--force` allows parallel
 work on purpose. `status` fetches `origin dev` first when the last fetch of the
 repository is more than 3 minutes old (bounded to 20 s; a failed fetch is no
@@ -93,6 +96,27 @@ that has no zone reads it as UTC and prints that instant (`sinceUtc`, and on
 stderr). `task new --item` is refused when the Item has no line in
 `STATUS.md` on `dev`; it and `work submit` are refused for a Blocked Item unless
 `--force`. Works do not edit `STATUS.md`: done is derived.
+
+## The branches of a repository
+
+A repository may have `.system/repository.yaml` naming its branches. Every key is
+optional and an absent file means the defaults, which are what System used before
+the file existed:
+
+```yaml
+integrationBranch: dev   # Works merge here; STATUS.md is read from <remote>/<integrationBranch>
+releaseBranch: main      # the operator releases here
+batchPrefix: m/          # a Batch branch is <batchPrefix><name>; ends in "/"
+remote: origin
+```
+
+An unknown key or an invalid name refuses the command that read it. The file is read
+from the commit the checkout is at (`HEAD`), not from the integration branch, whose
+name it holds. Where this page and the Host's tool summaries say `dev`, `main`, `m/<name>` and
+`origin`, those are the defaults. The code reads the file in one place
+(`packages/work/src/repository.ts`); the shell and plain `.mjs` parts that run before
+the Host (`tools/hooks/pre-push`, `tools/secrets-check.sh`, `system update`) still
+spell the defaults.
 
 ## Using System from an agent
 

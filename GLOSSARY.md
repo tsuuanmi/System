@@ -32,7 +32,7 @@ The share of a quota window above which an Account takes no new step.
 _Avoid_: limit, threshold
 
 **Outside failure**:
-A failure, hold or operator touch of a Work caused by its surroundings (machine load, an Account's quota, a Host restart, a conflict with other work, a slow Host), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown.
+A failure, hold or operator touch of a Work caused by its surroundings (machine load, an Account's quota, a Host restart, a conflict with other work, a slow Host), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unknown`.
 _Avoid_: infra error, flake (a flake is one kind)
 
 **Process failure**:
@@ -271,7 +271,7 @@ What a Verifier concludes about one Artifact: pass; fail, when the Artifact
 itself is wrong (such as malformed); or inconclusive, when the check could
 not confirm it against the world (a page that changed or refused the fetch,
 or a check that the base fails too, after one re-run on the change and the base, so the change cannot be to blame; or a check that fails twice on the same change after `implement` changed nothing).
-Only a check of the Artifact's own form may fail it.
+Only a check of the Artifact's own form may fail it. A fail or inconclusive Verdict carries its failure as fields (the failed check and its first failing test), stored in the Verdict Artifact and its `verified` event.
 _Avoid_: score, review, result
 
 **Triage** (specified, not built; [ADR-0013](docs/decisions/ADR-0013-models-decide-what-to-try.md)):

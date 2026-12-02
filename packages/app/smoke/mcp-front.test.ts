@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
 import { codeVersionAt } from '../../host/src/index.ts'
-import { copyRelease, repo, systemCli } from '../../test-support/cli.ts'
+import { copyRelease, entryOf, repo, systemCli } from '../../test-support/cli.ts'
 import { withFakes } from '../../test-support/fakes.ts'
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
@@ -16,7 +16,7 @@ test('after the install moves to a second release and the Host restarts, status 
   const base = realpathSync(mkdtempSync('/tmp/sm-front-'))
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('mcp-front', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), join(current, 'packages', 'app', 'bin', 'system'))
+  const cli = systemCli('mcp-front', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), entryOf(current))
   delete cli.env.SYSTEM_CODE
   const client = new Client({ name: 'front-smoke', version: '0' })
   const move = (n: number) => {
@@ -47,7 +47,7 @@ test('after the install moves to a second release and the Host restarts, status 
     assert.equal(cli.run(['init']).status, 0)
     writeFileSync(join(home, '.dsh', 'profiles', 'system', 'cordis.patch.yml'), FAKES)
     let host = await cli.start()
-    const transport = new StdioClientTransport({ command: process.execPath, args: [join(current, 'packages', 'app', 'bin', 'system'), 'mcp'], env: cli.env as Record<string, string>, stderr: 'pipe' })
+    const transport = new StdioClientTransport({ command: process.execPath, args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, stderr: 'pipe' })
     let log = ''
     transport.stderr!.on('data', (data) => { log += data })
     await client.connect(transport)

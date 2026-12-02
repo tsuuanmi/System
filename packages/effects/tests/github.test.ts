@@ -260,7 +260,7 @@ test('merge needs no approval; ready still does', async () => {
 })
 
 /** A publisher whose merge queue checks a merge commit with `verdicts` in turn (pass when used up); what it checked is in `checked`. */
-function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hold'; reason: string; verdicts?: string[] }[] = [], during?: () => void) {
+function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hold'; reason: string; verdicts?: string[]; failure?: { kind: 'check'; check: string; test?: string } }[] = [], during?: () => void) {
   const checked: { commit: string; parent?: string }[] = []
   const publisher = githubPublisher(artifacts, {
     token: async () => undefined,
@@ -338,7 +338,7 @@ test('merge: a conflict with the tip fails naming the files; a failed check on t
   run('add', '.')
   run('commit', '--quiet', '-m', 'third')
   const third = await subjectOf(artifacts, work)
-  const { publisher } = queue(artifacts, [{ verdict: 'fail', reason: 'failed: unit: a.test.ts "x": 1 !== 2' }])
+  const { publisher } = queue(artifacts, [{ verdict: 'fail', reason: 'failed: unit: a.test.ts "x": 1 !== 2', failure: { kind: 'check', check: 'unit', test: 'a.test.ts "x"' } }])
   const merged = await publisher.apply(intent(first, merging, 'work:1111-aaaa'))
   const tip = remoteRef('main')
   const conflict: EffectOutcome & { rejected?: string } = await publisher.apply(intent(conflicting, merging, 'work:2222-bbbb'))
@@ -348,6 +348,7 @@ test('merge: a conflict with the tip fails naming the files; a failed check on t
   const failed: EffectOutcome & { rejected?: string } = await publisher.apply(intent(third, merging, 'work:3333-cccc'))
   assert.equal(failed.state, 'failed')
   assert.equal(failed.cause, undefined, 'a failed merge check is not Outside')
+  assert.deepEqual(failed.failure, { kind: 'check', check: 'unit', test: 'a.test.ts "x"' }, 'the verdict\'s fields ride on the outcome')
   assert.match(failed.reason, /checks on the merge with main at [0-9a-f]{12}: fail: failed: unit: a\.test\.ts "x": 1 !== 2/)
   assert.equal(remoteRef('main'), tip)
   assert.equal(merged.detail.mergeCommit, tip)
@@ -802,7 +803,7 @@ test('ckt-7: params.base m/<name> merges into that branch and leaves the configu
   const artifacts = store()
   const open = githubPublisher(artifacts, { token: async () => undefined }, mergeConfig())
   assert.doesNotThrow(() => open.validate('git.publish', { merge: true, base: 'm/demo' }))
-  for (const bad of ['main', 'dev', 'm/', 'm/a/b', 'x/y', 7]) assert.throws(() => open.validate('git.publish', { merge: true, base: bad }), /base must be m\/<name>/, String(bad))
+  for (const bad of ['main', 'dev', 'm/', 7]) assert.throws(() => open.validate('git.publish', { merge: true, base: bad }), /base must be a Batch branch/, String(bad))
   // A profile that does not let System merge into its base lets it into no milestone branch either.
   assert.throws(() => githubPublisher(artifacts, { token: async () => undefined }, config()).validate('git.publish', { merge: true, base: 'm/demo' }), /not in mergeInto/)
 
@@ -821,4 +822,13 @@ test('ckt-7: params.base m/<name> merges into that branch and leaves the configu
   const again = await publisher.reconcile(intent(await subjectOf(artifacts, work), { merge: true, base: 'm/demo' }))
   assert.equal(again.state, 'applied')
   void bare
+})
+
+test('ckt-7: a base with the shape of a Batch branch but not the repository prefix is refused when applied', async () => {
+  fresh()
+  const artifacts = store()
+  const { work } = setup()
+  const { publisher } = queue(artifacts)
+  assert.doesNotThrow(() => publisher.validate('git.publish', { merge: true, base: 'x/y' }))
+  await assert.rejects(publisher.apply(intent(await subjectOf(artifacts, work), { merge: true, base: 'x/y' })), /base must be m\/<name>/)
 })

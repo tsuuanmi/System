@@ -8,11 +8,15 @@
 //   tools/web-canary --task                store the canary Task and print its Artifact ID
 //   tools/web-canary --report [--since T]  each run classified, the Worker step rate, the launch and wait times and the model, Power before and after selection, and target per Account and the WW gate (exit 3: not holding)
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const system = process.env.SYSTEM_BIN || join(repo, 'packages', 'app', 'bin', 'system')
+// SYSTEM_BIN is a command (a fake in tests); else this checkout's entry, the `bin` field of packages/cli/package.json, run as `node <entry>`.
+const bin = JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')).bin
+const system = process.env.SYSTEM_BIN || process.execPath
+const systemArgs = process.env.SYSTEM_BIN ? [] : [join(repo, 'packages', 'cli', typeof bin === 'string' ? bin : bin.system)]
 const workflow = join(repo, 'packages', 'workflows', 'research.yaml')
 
 // A question with a stable answer and one page the citation verifier can read: the
@@ -41,7 +45,7 @@ function fail(message) {
 }
 
 function sys(args, timeout = 120_000) {
-  const ran = spawnSync(system, args, { encoding: 'utf8', timeout })
+  const ran = spawnSync(system, [...systemArgs, ...args], { encoding: 'utf8', timeout })
   if (ran.error) fail(`cannot run ${system}: ${ran.error.message}`)
   return ran
 }

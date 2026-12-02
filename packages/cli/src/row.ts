@@ -1,5 +1,5 @@
 /**
- * The System app row: reads the launcher's inner arguments, runs one command
+ * The System app row (the `@system/cli/row` entry): reads the launcher's inner arguments, runs one command
  * after the host has started, and exits through the launcher's shutdown path.
  */
 import { readFileSync } from 'node:fs'
@@ -8,12 +8,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { parseCmdline } from '@deepseek-ai/dsh-cmdline'
 import { dshHome, describeCpuPressure } from '@system/work/contract'
-import type { Run } from '@system/cli'
-import { buildHostProgram, type HostProcess } from './cli.ts'
+import type { Run } from './cli.ts'
+import { buildHostProgram, type HostProcess } from './host-program.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
 import type { HostProcessService } from '@system/host-process/contract'
-import { caller, errorLine, explain } from '@system/cli/io'
-import { VERSION, connect } from '@system/host'
+import { caller, errorLine, explain } from './io.ts'
+import { NotAnswering, VERSION, connect } from '@system/host'
 import { operatorSocketPath, socketPath } from '@system/host/process'
 
 export const name = 'system-app'
@@ -30,33 +30,41 @@ function dshVersion(): string {
   }
 }
 
-/** Whether a Host answers on the socket of `home`: a hello and a status, in three seconds. */
-/** Whether the operator socket (ADR-0016) answers a hello: the one the operator commands need. */
-async function operatorAnswers(home: string): Promise<boolean> {
-  try {
-    const client = await connect(operatorSocketPath(home), { timeout: 3000 })
-    try {
-      await client.call('host.hello', { version: VERSION, caller: caller() })
-      return true
-    } finally {
-      client.close()
-    }
-  } catch {
-    return false
-  }
-}
+/**
+ * How long a probe waits without any sign of life from the Host before it reads it as busy (the client pings while a call is pending, so a Host
+ * that is only slow keeps answering). A busy Host is "unknown", never "no Host": only a refused or missing socket says the Host is not running.
+ */
+const PROBE_QUIET_MS = 3000
 
-async function probeHost(home: string): Promise<HostStatus> {
+/** Whether the operator socket (ADR-0016) answers a hello: the one the operator commands need; `unknown` when it connected but did not answer in time. */
+async function operatorAnswers(home: string): Promise<'yes' | 'no' | 'unknown'> {
   try {
-    const client = await connect(socketPath(home), { timeout: 3000 })
+    const client = await connect(operatorSocketPath(home), { timeout: PROBE_QUIET_MS })
     try {
       await client.call('host.hello', { version: VERSION, caller: caller() })
-      const status = await client.call('host.status') as { version: string; pid: number }
-      return { answering: true, detail: `version ${status.version}, pid ${status.pid}; operator socket ${await operatorAnswers(home) ? 'answering' : 'not answering (restart the Host: it makes it at start)'}` }
+      return 'yes'
     } finally {
       client.close()
     }
   } catch (error) {
+    return error instanceof NotAnswering ? 'unknown' : 'no'
+  }
+}
+
+/** Whether a Host answers on the socket of `home`: a hello and a status. One that connects but stays silent is `busy` (unknown), not absent. */
+export async function probeHost(home: string): Promise<HostStatus> {
+  try {
+    const client = await connect(socketPath(home), { timeout: PROBE_QUIET_MS })
+    try {
+      await client.call('host.hello', { version: VERSION, caller: caller() })
+      const status = await client.call('host.status') as { version: string; pid: number }
+      const operator = await operatorAnswers(home)
+      return { answering: true, detail: `version ${status.version}, pid ${status.pid}; operator socket ${operator === 'yes' ? 'answering' : operator === 'unknown' ? 'busy (no answer yet)' : 'not answering (restart the Host: it makes it at start)'}` }
+    } finally {
+      client.close()
+    }
+  } catch (error) {
+    if (error instanceof NotAnswering) return { answering: false, busy: true, detail: `the Host accepted the connection but gave no sign of life for ${PROBE_QUIET_MS} ms: it is running and busy (or hung); try again before restarting it, see docs/operations/recovery.md, "The Host is not answering"` }
     return { answering: false, detail: (explain(error, home) as Error).message }
   }
 }

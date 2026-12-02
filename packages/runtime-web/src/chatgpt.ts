@@ -18,9 +18,9 @@ import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { chromium, type BrowserContext, type Page } from 'patchright-core'
+import { chromium, errors, type BrowserContext, type Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
-import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
+import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, shippedMap, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
 import { exited, mediaTypeOf, runAttempt, type TurnContext, type Workspace } from '@system/runtime-cli/contract'
 import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
 import type { PortCause, WorkerRequest, WorkerResult } from '@system/work'
@@ -42,12 +42,16 @@ export interface WebConfig {
   /** Where the managed Chrome is installed. */
   managedDir?: string
   /**
-   * Seconds: `launch` bounds Chrome's start (30 unless set: it measures the host's load, not a page),
-   * `load` opening the chat and reading the sign-in state, `mode` the wait for the Chat/Work switch
-   * (unset: the UI map's own setting), `answer` the wait for the answer, and `stable` is how long its
-   * text must stay unchanged once it can be complete.
+   * Seconds. Defaults are generous (`TIMEOUT_DEFAULTS`); a wait that sees progress is not cut while it continues, so
+   * `load`, `answer` and `mode` are how long NOTHING may move, and `backstop` and `loadBackstop` are the wide limits of the whole wait.
+   * `launch` bounds Chrome's start (it measures the host's load, not a page) and `launchGrace` is the margin after it for a launch that
+   * neither returns nor fails; `load`: the page showing nothing of the app; `loadBackstop`: a page still loading, and a navigation;
+   * `mode`: the Chat/Work switch (unset: the UI map's own setting); `attach`: a pasted body settling (unset: the map's);
+   * `answer`: no new text, running marker or turn; `backstop`: the whole wait for an answer; `stable`: how long the answer's text must stay
+   * unchanged once it can be complete; `screenshot` and `diagnostics`: the failure evidence; `login`: a manual sign-in's wait;
+   * `remote`: a remote sign-in session's life; `sendAck`: a sent prompt showing as a new turn (unset: the map's).
    */
-  timeouts: { load: number; answer: number; stable: number; launch?: number; mode?: number; attach?: number }
+  timeouts: { load: number; answer: number; stable: number } & Partial<Record<'launch' | 'launchGrace' | 'mode' | 'attach' | 'backstop' | 'loadBackstop' | 'screenshot' | 'diagnostics' | 'login' | 'remote' | 'sendAck', number>>
   /**
    * How many characters (whitespace ignored) the answer may hold outside its output blocks before the attempt fails: more
    * means an output may have been cut short (WW5c).
@@ -80,16 +84,26 @@ export interface WebAccount {
   healthSettings?: HealthSettings
 }
 
-/** Chrome's launch clock when the account sets none, in seconds. */
-const LAUNCH_SECONDS = 30
+/** The clocks of an account that sets none, in seconds: generous, because a wait that sees progress is not cut while it continues. */
+export const TIMEOUT_DEFAULTS = {
+  load: 120, answer: 1800, stable: 3, launch: 120, launchGrace: 10, backstop: 6 * 3600, loadBackstop: 1800,
+  screenshot: 30, diagnostics: 30, login: 1800, remote: 3600,
+} as const
 
-export const launchTimeoutMs = (web: WebConfig): number => (web.timeouts.launch ?? LAUNCH_SECONDS) * 1000
+type Clock = keyof typeof TIMEOUT_DEFAULTS
+/** An account's clock in milliseconds: its own, else the default. */
+export const clockMs = (web: WebConfig, name: Clock): number => (web.timeouts[name] ?? TIMEOUT_DEFAULTS[name]) * 1000
 
-/** The shipped Sites and their defaults: the Site also picks the UI map (`@system/web-driver`'s `ui/<site>.ui.yaml`). */
-export const SITES: Record<string, { url: string }> = { chatgpt: { url: 'https://chatgpt.com/' } }
+export const launchTimeoutMs = (web: WebConfig): number => clockMs(web, 'launch')
+
+/** A page navigation's limit: the wide backstop of a page that is still loading, not the idle `load` clock. */
+export const navigationMs = (web: WebConfig): number => clockMs(web, 'loadBackstop')
+
+/** The shipped Sites and their defaults: the Site also picks the UI map (`@system/web-driver`'s `ui/<site>.ui.yaml`), whose `site.origin` is its home. */
+export const SITES: Record<string, { readonly url: string }> = { chatgpt: { get url() { return `${shippedMap().site!.origin}/` } } }
 
 export function webDefaults(profileDir: string, site = 'chatgpt'): WebConfig {
-  return { profileDir, temporaryChat: true, url: SITES[site]!.url, timeouts: { load: 60, answer: 900, stable: 3 }, maxOutsideChars: 200 }
+  return { profileDir, temporaryChat: true, url: SITES[site]!.url, timeouts: { ...TIMEOUT_DEFAULTS }, maxOutsideChars: 200 }
 }
 
 /**
@@ -100,7 +114,7 @@ export function webDefaults(profileDir: string, site = 'chatgpt'): WebConfig {
 export function chatGptDriver(web: WebConfig): ChatGptWebDriver {
   const driver = new ChatGptWebDriver({
     origin: new URL(web.url).origin,
-    timeouts: { readyMs: web.timeouts.load * 1000, ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}) },
+    timeouts: { readyMs: clockMs(web, 'load'), loadBackstopMs: navigationMs(web), ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}) },
   })
   driver.healEnabled = () => false
   return driver
@@ -229,11 +243,28 @@ class Failure extends Error {
 /** Chrome's profile lock is a socket at `$TMPDIR/org.chromium.Chromium.XXXXXX/SingletonSocket`, and a socket path may be 107 bytes at most. */
 const MAX_TMPDIR = 55
 
-/** The `TMPDIR` for Chrome: the usual one, or when that is too deep (a throwaway HOME, a worktree) a short owner-only directory of the user's own. */
+/** The platform's own temporary directory, whatever `TMPDIR` says: `os.tmpdir()` with the variables it reads set aside for the call. */
+function platformTmpdir(): string {
+  const names = ['TMPDIR', 'TMP', 'TEMP'] as const
+  const saved = names.map((name) => process.env[name])
+  for (const name of names) delete process.env[name]
+  try {
+    return tmpdir()
+  } finally {
+    names.forEach((name, i) => { if (saved[i] !== undefined) process.env[name] = saved[i] })
+  }
+}
+
+/**
+ * The `TMPDIR` for Chrome: the usual one (`os.tmpdir()`, so `TMPDIR`), or when that is too deep (a throwaway HOME, a worktree) a
+ * short owner-only directory of the user's own, under the user's runtime directory (`XDG_RUNTIME_DIR`) or the platform's.
+ */
 export function chromeTmpdir(): string {
   const usual = tmpdir()
   if (usual.length <= MAX_TMPDIR) return usual
-  const short = join('/tmp', `system-chrome-${userInfo().uid}`)
+  const parent = [process.env.XDG_RUNTIME_DIR, platformTmpdir()].find((dir): dir is string => !!dir && join(dir, `system-chrome-${userInfo().uid}`).length <= MAX_TMPDIR)
+  if (!parent) throw new Error(`TMPDIR (${usual}) is too deep for Chrome's profile socket (${MAX_TMPDIR} characters at most); set TMPDIR to a shorter directory`)
+  const short = join(parent, `system-chrome-${userInfo().uid}`)
   mkdirSync(short, { recursive: true, mode: 0o700 })
   const stat = lstatSync(short)
   if (!stat.isDirectory() || stat.uid !== userInfo().uid) throw new Error(`${short} is not a directory of this user; Chrome's profile socket needs a short TMPDIR`)
@@ -428,8 +459,11 @@ export function procedureMap(web: WebConfig, map: UiMap): UiMap {
       ...map.settings,
       ...(web.timeouts.mode ? { modeReadyMs: web.timeouts.mode * 1000 } : {}),
       ...(web.timeouts.attach ? { attachWaitMs: web.timeouts.attach * 1000 } : {}),
+      ...(web.timeouts.sendAck ? { sendAckMs: web.timeouts.sendAck * 1000 } : {}),
       answerStableMs: web.timeouts.stable * 1000,
-      answerTimeoutMs: web.timeouts.answer * 1000,
+      answerTimeoutMs: clockMs(web, 'answer'),
+      answerBackstopMs: clockMs(web, 'backstop'),
+      loadBackstopMs: navigationMs(web),
     },
   }
 }
@@ -473,7 +507,7 @@ async function genericTurn(port: TurnPort): Promise<{ text: string; blocks: Arra
   }
   await staged('open', () => page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }))
   const procedures = new Procedures(page, procedureMap(web, port.map), {
-    origin, readyMs: web.timeouts.load * 1000,
+    origin, readyMs: clockMs(web, 'load'),
     engine: { heal: false, onDrift: (event) => port.note(`ui drift: ${event.kind} of ${event.element}`), onCopyRefused: (event) => port.note(`copy refused: ${event.reason}`) },
   })
   /** Nothing is left in the composer as a draft when the prompt was not sent. */
@@ -556,9 +590,7 @@ async function genericTurn(port: TurnPort): Promise<{ text: string; blocks: Arra
   }
 }
 
-/** Playwright enforces the launch clock itself; this is the margin after which the attempt gives up on a launch that does not even fail. */
-const LAUNCH_GRACE_MS = 2000
-
+/** Playwright enforces the launch clock itself; the account's `launchGrace` is the margin after which the attempt gives up on a launch that does not even fail. */
 /** `run`, or an error after `ms`; the timer never outlives the call. */
 async function within<T>(ms: number, run: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -607,7 +639,7 @@ async function launchBounded(launcher: typeof launch, web: WebConfig, display: D
   const started = launcher(web, display)
   let timer: NodeJS.Timeout | undefined
   const gaveUp = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error(`launchPersistentContext did not return within ${launchTimeoutMs(web) / 1000} s`), { name: 'TimeoutError' })), launchTimeoutMs(web) + LAUNCH_GRACE_MS)
+    timer = setTimeout(() => reject(new errors.TimeoutError(`launchPersistentContext did not return within ${launchTimeoutMs(web) / 1000} s`)), launchTimeoutMs(web) + clockMs(web, 'launchGrace'))
   })
   try {
     return await Promise.race([started, gaveUp])
@@ -712,7 +744,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       })
       const check = () => ctx.signal.throwIfAborted()
   /** The limit each stage runs under, in seconds; none known for the stages that have no clock of their own. */
-  const limitOf = (name: string): number | undefined => ({ launch: launchTimeoutMs(web) / 1000, open: web.timeouts.load, auth: web.timeouts.load, mode: web.timeouts.mode, wait: web.timeouts.answer, read: web.timeouts.answer })[name]
+  const limitOf = (name: string): number | undefined => ({ launch: launchTimeoutMs(web) / 1000, open: navigationMs(web) / 1000, auth: web.timeouts.load, mode: web.timeouts.mode, wait: web.timeouts.answer, read: web.timeouts.answer })[name]
   /** A stage that ran out of time is a failure of that stage, named with its own limit; the other failures are told as the Procedures word them. */
   const stage = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
     note(`${name} stage`)
@@ -722,14 +754,15 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       const failed = driverFailed ?? name
       const seconds = limitOf(failed)
       const first = (error as Error).message.split('\n')[0] ?? ''
-      const op = /^([\w.]+): Timeout/.exec(first)?.[1]
       if (error instanceof ProviderError && error.siteError) {
         evidence.set({ siteError: true, waitEnded: 'site error' })
         throw new Failure(error.message)
       }
-      const ranOut = (error as Error).name === 'TimeoutError' || (error instanceof ProviderError && (error.kind === 'timeout' || error.kind === 'provider_stalled'))
+      // Playwright's own class says it ran out of time; its words are never read.
+      const timedOut = error instanceof errors.TimeoutError
+      const ranOut = timedOut || (error instanceof ProviderError && (error.kind === 'timeout' || error.kind === 'provider_stalled'))
       if (failed === 'wait' && ranOut) evidence.set({ waitEnded: 'timeout' })
-      if ((error as Error).name === 'TimeoutError' && op !== undefined && seconds !== undefined) throw new Failure(`${account.ref}: ${failed}: ${op} timed out after ${seconds} s`)
+      if (timedOut && seconds !== undefined) throw new Failure(`${account.ref}: the ${failed} stage timed out after ${seconds} s`)
       if (ranOut) throw new Failure(`${account.ref}: the ${failed} stage timed out${seconds === undefined ? '' : ` after ${seconds} s`}: ${first}`)
       if (error instanceof ProviderError && error.kind !== 'aborted') throw new Failure(`${account.ref}: ${error.message}${error.kind === 'reauth_required' ? '; sign in again (system workers login)' : ''}`, error.attach ? 'attach' : undefined)
       throw error
@@ -764,7 +797,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
   }
       try {
       const prompt = webPrompt(ws, request, driver.map.settings.attachMinChars)
-      display = await acquireDisplay(account.subprocess)
+      display = await acquireDisplay(account.subprocess, { startMs: launchTimeoutMs(web) })
       check()
       context = await recorded('launch', () => stage('launch', () => launchBounded(launcher, web, display!)))
       chromePid = profileLockPid(web.profileDir)
@@ -773,7 +806,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
       // One working tab, whatever Chrome brought up: the worker's own first, then the rest closed, before any navigation.
       tabs = await singleTab(context)
       page = tabs.page
-      page.setDefaultNavigationTimeout(web.timeouts.load * 1000)
+      page.setDefaultNavigationTimeout(navigationMs(web))
       const size = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })).catch(() => undefined)
       evidence.set({ ...(size ? { viewport: size } : {}), pages: { initial: tabs.initial, beforeNavigation: context.pages().length, closedInherited: tabs.closed, closedLate: tabs.late(), closeFailed: tabs.lateFailed() } })
       tabs.check()
@@ -842,10 +875,10 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
         // A cancel or the time limit is the lifecycle's to report; nothing of the page is kept for them.
         if (request.signal.aborted || ctx.timedOut()) return {}
         note(`failed: ${(error as Error).message}`)
-        const shot = page && await screenshotOf(page)
+        const shot = page && await screenshotOf(page, clockMs(web, 'screenshot'))
         if (shot) partial.screenshot = await put(shot, 'image/png')
         if (page) {
-          const found = await within(5000, driver.diagnostics(page)).catch((e: Error) => { evidence.set({ diagnosticsError: e.message.split('\n')[0] ?? 'failed' }); return undefined })
+          const found = await within(clockMs(web, 'diagnostics'), driver.diagnostics(page)).catch((e: Error) => { evidence.set({ diagnosticsError: e.message.split('\n')[0] ?? 'failed' }); return undefined })
           if (found) partial.snapshot = await put(Buffer.from(JSON.stringify(found satisfies PageDiagnostics)), 'application/json')
         }
         const reason = error instanceof Failure ? error.message : `${account.ref}: ${(error as Error).message.split('\n')[0]}`
@@ -856,9 +889,9 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
 }
 
 /** The failure evidence's screenshot: Chrome sometimes answers "Unable to capture screenshot" right after a failure (a page not yet painted), so it is tried again after a pause. */
-async function screenshotOf(page: Page): Promise<Buffer | undefined> {
+async function screenshotOf(page: Page, timeout: number): Promise<Buffer | undefined> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const shot = await page.screenshot({ timeout: 5000 }).catch(() => undefined)
+    const shot = await page.screenshot({ timeout }).catch(() => undefined)
     if (shot) return shot
     await new Promise<void>((resolve) => setTimeout(resolve, 400))
   }

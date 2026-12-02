@@ -149,24 +149,3 @@ export async function outlineOf(root: Page | Locator, name: string, limits = OUT
   }))
   return { schema: nodes.some((n) => n.link) ? 'ui-outline@1.1' : 'ui-outline@1.0', root: name, nodes, truncated: walked.truncated }
 }
-
-/** What a drift report needs of the artifact store: a local-private `evidence` artifact with an id. */
-export interface EvidenceStore {
-  put(input: { kind: 'evidence'; bodySchema: UiOutline['schema']; body: UiOutline; classification: 'local-private'; producer: { type: 'system'; ref: string } }): { id: string }
-}
-
-/**
- * The `ui.drift` event's data for a drift report. The outline goes to the store as a
- * local-private `evidence` artifact (it never leaves the machine, INV-12) and the event names it,
- * since an event carries no page structure: only the page's path and counts (`url`, `matches`).
- */
-export function driftData(event: { provider: string; element: string; kind: string; candidate: number; source?: string; mapHash: string; url?: string; matches?: object[]; outline?: UiOutline; readback?: object }, store?: EvidenceStore): Record<string, unknown> {
-  return evidenceData(event, store)
-}
-
-/** Any event's data with its outline stored the same way and named (a drift, a stall). */
-export function evidenceData(event: { provider: string; outline?: UiOutline | undefined }, store?: EvidenceStore): Record<string, unknown> {
-  const { outline, ...data } = event
-  const kept = outline && store ? store.put({ kind: 'evidence', bodySchema: outline.schema, body: outline, classification: 'local-private', producer: { type: 'system', ref: `ui-ops/${event.provider}` } }).id : undefined
-  return { ...data, ...(kept ? { outline: kept } : {}) }
-}

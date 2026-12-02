@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Command } from 'commander'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { parseStatus } from '@system/work/contract'
+import { branchRef, parseStatus, repositoryConfig } from '@system/work/contract'
 import { CHECKS_FILE, parseChecksFile } from '@system/verifiers/checks'
 
 interface BootstrapResult {
@@ -24,7 +24,6 @@ const DOCS_MS = 120_000
 /** A glob that reaches only documentation: `*.md` (any depth) and `docs/**`. */
 const DOCS_ONLY = /^(?:docs\/.*|(?:\*\*\/)?[^/]*\.md)$/
 
-const refExists = (top: string, ref: string): Promise<boolean> => git(top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(() => true, () => false)
 const message = (error: unknown): string => (error as Error).message
 
 /** Run every check on the repository that contains `path`, in the order of the items. */
@@ -37,17 +36,18 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
     return problem
   }
 
+  const { integrationBranch, remote, batchPrefix } = await repositoryConfig(top)
   await item('origin', async () => {
-    const url = (await git(top, ['remote', 'get-url', 'origin']).catch(() => '')).trim()
-    if (!url) return 'the repository has no remote named origin'
-    return GITHUB.test(url) ? undefined : `origin is ${url}, which is not on github.com`
+    const url = (await git(top, ['remote', 'get-url', remote]).catch(() => '')).trim()
+    if (!url) return `the repository has no remote named ${remote}`
+    return GITHUB.test(url) ? undefined : `${remote} is ${url}, which is not on github.com`
   })
 
-  // Read as `status` reads: origin/dev, else dev.
-  const ref = (await refExists(top, 'refs/remotes/origin/dev')) ? 'refs/remotes/origin/dev' : (await refExists(top, 'refs/heads/dev')) ? 'refs/heads/dev' : undefined
-  await item('dev', async () => (ref ? undefined : 'no dev branch and no origin/dev'))
+  // Read as `status` reads: the remote's integration branch (origin/dev by default), else the local one.
+  const ref = await branchRef(top, integrationBranch, remote)
+  await item('dev', async () => (ref ? undefined : `no ${integrationBranch} branch and no ${remote}/${integrationBranch}`))
   const show = async (file: string): Promise<string | undefined> => (ref ? git(top, ['show', `${ref}:${file}`]).catch(() => undefined) : undefined)
-  const missing = (file: string): string => (ref ? `no ${file} on ${ref.replace(/^refs\/(heads|remotes)\//, '')}` : 'no dev branch to read it from')
+  const missing = (file: string): string => (ref ? `no ${file} on ${ref.replace(/^refs\/(heads|remotes)\//, '')}` : `no ${integrationBranch} branch to read it from`)
 
   let checks: { name: string; paths?: string[] }[] | undefined
   await item('checks', async () => {
@@ -70,7 +70,7 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
     const text = await show('STATUS.md')
     if (text === undefined) return missing('STATUS.md')
     try {
-      parseStatus(text, { strict: true })
+      parseStatus(text, { strict: true, batchPrefix })
       return undefined
     } catch (error) {
       return message(error)
@@ -85,7 +85,7 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
 /** `python3 tools/docs.py check` in a temporary worktree of `ref`; the problem is the end of its output. */
 async function docsCheck(top: string, ref: string): Promise<string | undefined> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-bootstrap-'))
-  const worktree = join(scratch, 'dev')
+  const worktree = join(scratch, 'tree')
   try {
     await addWorktree(top, worktree, (await git(top, ['rev-parse', `${ref}^{commit}`])).trim())
     await promisify(execFile)('python3', ['tools/docs.py', 'check'], {

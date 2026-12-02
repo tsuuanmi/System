@@ -16,6 +16,7 @@ import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, type 
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { runAttempt } from './lifecycle.ts'
+import { vendorFailure } from './vendor-text.ts'
 import { prompt } from './workspace.ts'
 
 const GRACE_MS = 30_000
@@ -75,8 +76,10 @@ export interface Account {
   quotaGroup?: 'gemini' | '3p'
   /** The model to run for each offered tier; a step with no tier gets `standard`, else the CLI's default. */
   models?: Partial<Record<Tier, string>>
-  /** Wall-clock limit of one attempt, in minutes (fractions allowed). */
+  /** Optional wall-clock backstop of one attempt, in minutes (fractions allowed); none when absent. */
   attemptTimeoutMinutes?: number
+  /** An attempt whose stream grows no more for this many minutes is stopped and fails "stalled". */
+  attemptStallMinutes?: number
   /** What one attempt may spend before it is stopped and fails "over budget" (PROP-0007 decision 2). */
   attemptBudget?: AttemptBudget
   /** Off by default: run the Runtime's process through `ctx.sandbox.confine` (adapters/sandbox.ts, ADR-0016). */
@@ -198,7 +201,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
     secrets,
     ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
     artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
-    timeoutMinutes: account.attemptTimeoutMinutes, cancelReason: 'cancelled; the agent was stopped',
+    timeoutMinutes: account.attemptTimeoutMinutes, stallMinutes: account.attemptStallMinutes, cancelReason: 'cancelled; the agent was stopped',
     log: () => stdout(),
     prompt: () => promptText,
     turn: async (ctx) => {
@@ -212,14 +215,14 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       let argv = invocation.argv
       if (account.sandbox) {
         const confiner = sandbox()
-        if (!confiner) return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`, cause: 'load' }
+        if (!confiner) return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the sandbox service (the sandbox-local row) is not mounted`, fields: { kind: 'load', cause: 'sandbox-layer' } }
         try {
           const confined = await confiner.confine(invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)), attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host), ctx.signal)
-          if (confined.enforcement !== 'full') return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`, cause: 'load' }
+          if (confined.enforcement !== 'full') return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: the runner enforces ${confined.enforcement}, not full`, fields: { kind: 'load', cause: 'sandbox-layer' } }
           argv = confined.argv
           executor.scope = { ...invocation.scope, sandbox: basename(argv[0]!) }
         } catch (error) {
-          return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, cause: 'load' }
+          return { failure: `${SANDBOX_LAYER_UNAVAILABLE}: ${(error as Error).message}`, fields: { kind: 'load', cause: 'sandbox-layer' } }
         }
       }
       // Remove every host variable the agent was not given (SSH agent, tokens, ...).
@@ -235,10 +238,12 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       // Output that grew is activity: what it says so far is the attempt's progress.
       const read = adapter.progress()
       let seen = 0
+      ctx.activity()
       const watch = setInterval(() => {
         const out = spawned.stdout()
         if (out.length === seen) return
         seen = out.length
+        ctx.activity()
         const progress = read(out)
         request.progress?.(progress)
         if (budget?.inputTokens !== undefined && (progress.inputTokens ?? 0) > budget.inputTokens) ctx.stop(`over budget: input tokens (${progress.inputTokens} of ${budget.inputTokens})`)
@@ -260,7 +265,9 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
       const finalResult = parsed.finalResult ? { finalResult: parsed.finalResult } : {}
       if (done.exitCode !== 0 || !parsed.ok) {
         const why = done.signal ? `signal ${done.signal}` : `exit ${done.exitCode}`
-        return { failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`, ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
+        // The adapter's fields come from the CLI's machine-readable output; only when it gave none is stderr read, at the vendor-text boundary.
+        const fields = parsed.failure ?? vendorFailure(spawned.stderr())
+        return { failure: `${account.ref} ${why}: ${(parsed.message || spawned.stderr()).slice(0, 500)}`, ...(fields ? { fields } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
       }
       return { ...(parsed.message ? { message: parsed.message } : {}), ...finalResult, summary, usage: parsed.usage, ...(parsed.usageGap ? { usageGap: parsed.usageGap } : {}) }
     },

@@ -37,7 +37,7 @@ before(() => {
   // `unit-affected.ts` is the test command here: it runs `git init --bare` in a scratch directory with the inherited environment, as a test did.
   stub(nodeDir, 'node', `case "$1" in *unit-affected.ts) echo ran >> "${join(root, 'test-ran')}"; mkdir -p "${join(root, 'scratch.git')}"; (cd "${join(root, 'scratch.git')}" && git init --quiet --bare);; esac\nexit 0`)
   stub(nodeDir, 'corepack', 'exit 0')
-  env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
+  env = { ...process.env, HOME: home, NVM_DIR: join(home, '.nvm'), PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
   for (const key of Object.keys(env)) if (key.startsWith('GIT_') && !key.startsWith('GIT_CONFIG_')) delete env[key]
   remote = join(root, 'remote.git')
   main = join(root, 'main')

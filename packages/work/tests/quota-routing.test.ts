@@ -229,7 +229,7 @@ test('a limited attempt moves the step to the other Account and the Work succeed
   let limited = false
   const f = await setup(t, [
     { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
-      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: outOfCredits } }
+      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
     } },
     { ref: 'S', quota: async () => reading(50) },
   ])
@@ -252,7 +252,7 @@ test('a 5-hour limit message is recorded limited and the step moves to another A
   let limited = false
   const f = await setup(t, [
     { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
-      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: fiveHourLimit } }
+      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: fiveHourLimit, failure: { kind: 'quota' } } }
     } },
     { ref: 'S', quota: async () => reading(50) },
   ])
@@ -266,7 +266,7 @@ test('with one Account a limited step waits on quota', async (t) => {
   let used = 30
   let first = true
   const f = await setup(t, [{ ref: 'P', quota: async () => reading(used), run: async () => {
-    if (first) { first = false; used = 100; return { status: 'failed', outputs: {}, reason: outOfCredits } }
+    if (first) { first = false; used = 100; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
   } }])
   const running = f.run()
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
@@ -282,12 +282,12 @@ test('with one Account a limited step waits on quota', async (t) => {
 })
 
 test('agyf-1: toolchain and adapter failures try again on another Account, and fail when none is left', async (t) => {
-  for (const reason of [
-    'only /usr/bin/node v10.19.0 is present',
-    'agy denied read_file (headless mode cannot prompt) and ended with no response',
-  ]) {
+  for (const [reason, kind] of [
+    ['only /usr/bin/node v10.19.0 is present', 'toolchain'],
+    ['agy denied read_file (headless mode cannot prompt) and ended with no response', 'adapter'],
+  ] as const) {
     const f = await setup(t, [
-      { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason }) },
+      { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason, failure: { kind } }) },
       { ref: 'S', quota: async () => reading(20) },
     ])
     const done = await f.run()
@@ -297,7 +297,7 @@ test('agyf-1: toolchain and adapter failures try again on another Account, and f
   }
 
   const single = await setup(t, [
-    { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: 'invalid model selection' }) },
+    { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: 'invalid model selection', failure: { kind: 'adapter' } }) },
   ])
   const failed = await single.run()
   assert.equal(failed.state.status, 'failed')
@@ -313,7 +313,7 @@ test('a limited attempt drops the cached quota reading', async (t) => {
       calls.push({ ref: 'P', fresh, attempted })
       if (fresh) cached = reading(100)
       return cached
-    }, run: async () => { attempted = true; return { status: 'failed', outputs: {}, reason: outOfCredits } } },
+    }, run: async () => { attempted = true; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } } },
     { ref: 'S', quota: async (fresh) => { calls.push({ ref: 'S', fresh, attempted }); return reading(50) } },
   ])
   // Inspect after observation even if a broken controller keeps routing to P.
@@ -332,7 +332,7 @@ test('a limited attempt spends no retry', async (t) => {
     const f = await setup(t, [
       { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
         limited = true
-        return { status: 'failed', outputs: {}, reason: outOfCredits }
+        return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
       } },
       { ref: 'S', quota: async () => reading(50), run: async () => {
         if (genuineFailure && !failed) { failed = true; return { status: 'failed', outputs: {}, reason: 'temporary failure before sending', retryable: true } }
@@ -354,7 +354,7 @@ test('replaying a Work with a limited attempt reads the record, not the provider
   const f = await setup(t, [
     { ref: 'P', quota: async () => { calls++; return reading(limited ? 100 : 30) }, run: async () => {
       limited = true
-      return { status: 'failed', outputs: {}, reason: outOfCredits }
+      return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
     } },
     { ref: 'S', quota: async () => { calls++; return reading(50) } },
   ])
@@ -397,7 +397,7 @@ for (const earlierDay of [false, true]) {
 test('a limited Account takes no step before the default 5 hours are over, even when every reader fails', async (t) => {
   let first = true
   const f = await setup(t, [{ ref: 'P', quota: async () => { throw new Error('reader down') }, run: async () => {
-    if (first) { first = false; return { status: 'failed', outputs: {}, reason: outOfCredits } }
+    if (first) { first = false; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
   } }])
   void f.run() // fire-and-forget: the Work is left waiting; setup() keeps the promise in `runs` and t.after settles it
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
@@ -410,7 +410,7 @@ test('a limited Account is free again at the reset its error text gives', async 
   let first = true
   const reset = new Date(Date.now() + 150).toISOString()
   const f = await setup(t, [{ ref: 'P', quota: async () => ({ unreadable: 'down' }), run: async () => {
-    if (first) { first = false; return { status: 'failed', outputs: {}, reason: `usage limit reached; resets at ${reset}` } }
+    if (first) { first = false; return { status: 'failed', outputs: {}, reason: `usage limit reached; resets at ${reset}`, failure: { kind: 'quota', resetsAt: reset } } }
   } }])
   const running = f.run()
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
@@ -459,7 +459,7 @@ test('two attempt-lost do not hold: the step is dispatched again', async (t) => 
 })
 
 test('three limited attempts in a row hold the Work', async (t) => {
-  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: outOfCredits }) }])
+  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }) }])
   const held = await f.run()
   assert.equal(held.state.status, 'held')
   assert.match(held.state.reason!, /^step task held after 3 Outside failures in a row \(last cause: quota\)/)
@@ -469,7 +469,7 @@ test('three limited attempts in a row hold the Work', async (t) => {
 
 test('two limited attempts then a finished one reset the count', async (t) => {
   let n = 0
-  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => (++n <= 2 ? { status: 'failed', outputs: {}, reason: outOfCredits } : undefined) }])
+  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => (++n <= 2 ? { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } : undefined) }])
   assert.equal((await f.run()).state.status, 'succeeded')
 })
 

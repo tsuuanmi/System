@@ -13,7 +13,7 @@ import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/
 import { NOT_ALLOWED, VERSION, connect, tableOf } from '../../host/src/index.ts'
 import { operatorSocketPath, socketPath } from '../../host/src/process.ts'
 import { operations, type Services } from '../../host/src/operations.ts'
-import { repo, systemCli } from '../../test-support/cli.ts'
+import { entryOf, repo, systemCli } from '../../test-support/cli.ts'
 
 const cli = systemCli('authority', {})
 const table = tableOf(operations({} as Services))
@@ -36,7 +36,7 @@ test('through a real Host, operator operations are absent from system mcp and re
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [join(repo, 'packages', 'app', 'bin', 'system'), 'mcp'],
+    args: [entryOf(repo), 'mcp'],
     env: cli.env as Record<string, string>,
   })
   const client = new Client({ name: 'authority-smoke', version: '0' })

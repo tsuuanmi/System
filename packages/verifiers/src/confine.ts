@@ -15,7 +15,7 @@ export type SandboxGetter = () => Confiner | undefined
 export class SandboxRefused extends Error {}
 
 /** `$DSH_HOME/system`, as the Host resolves it. */
-export const stateDir = (): string => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system')
+const stateDir = (): string => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system')
 
 /**
  * `argv` wrapped for the Sandbox, with the paths the check needs: `scratch` is its root and HOME, `cwd` its worktree, `env` its variables

@@ -1,6 +1,6 @@
 /**
  * Which Chrome the `web` Runtime launches (PROP-0005): the configured
- * path, then `CHROME_PATH`, then a system Chrome no older than the engine's
+ * path (`chromePath`), then `CHROME_PATH`, then a system Chrome found on `PATH`, no older than the engine's
  * Chromium, then the **managed** Chrome for Testing build pinned in
  * `chrome.lock.json`, installed with `@puppeteer/browsers` under
  * `<DSH_HOME>/system/browsers` the first time it is needed. Ported from System
@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { findOnPath } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { Browser, computeExecutablePath, install as puppeteerInstall } from '@puppeteer/browsers'
 
@@ -23,7 +24,13 @@ interface ChromeLock {
 
 export const CHROME_LOCK: ChromeLock = JSON.parse(readFileSync(new URL('../chrome.lock.json', import.meta.url), 'utf8')) as ChromeLock
 
-const STANDARD_CHROME_PATHS = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+/** The names a system Chrome has; each is looked up on `PATH`, in this order, so no install directory is assumed. */
+const CHROME_NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']
+
+/** The system Chromes on `PATH`, in the order of `CHROME_NAMES`. */
+export function systemChromes(): string[] {
+  return CHROME_NAMES.flatMap((name) => findOnPath([name]) ?? [])
+}
 
 /** The Chromium major that patchright-core is built against. */
 export function engineChromiumMajor(): number {
@@ -72,7 +79,7 @@ export function discoverChrome(configured: string | undefined, options: Discover
   const env = process.env.CHROME_PATH
   if (env && existsSync(env)) return { path: env, source: 'env' }
   const minimum = options.minimum ?? engineChromiumMajor()
-  for (const path of options.standard ?? STANDARD_CHROME_PATHS) {
+  for (const path of options.standard ?? systemChromes()) {
     if (existsSync(path) && (chromeMajor(path) ?? 0) >= minimum) return { path, source: 'system' }
   }
   return { path: managedChromePath(options.managedDir), source: 'managed' }

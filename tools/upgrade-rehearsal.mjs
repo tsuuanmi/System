@@ -18,7 +18,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parse, stringify } from '../packages/verifiers/node_modules/yaml/dist/index.js'
+import { releaseEntry } from '../packages/install/bin/service.mjs'
+import { parse, stringify } from 'yaml'
+import { PENDING } from '../packages/install/bin/update.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -145,8 +147,10 @@ async function rehearse(scratch) {
     }
   }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
-  const appCli = join(install, 'current', 'packages', 'app', 'bin', 'system')
-  const cli = existsSync(appCli) ? appCli : join(install, 'current', 'bin', 'system')
+  // The entry of the release `current` points to NOW: the `bin` field of its packages/cli/package.json, else the older paths (the last release
+  // may be from before the field; the old paths go with release B of ADR-0024). It is asked again after the update, which changes `current`.
+  const cliNow = () => releaseEntry(join(install, 'current'), existsSync)
+  const cli = cliNow()
   const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', npm_config_store_dir: store, ...gitEnv }
   delete env.SYSTEM_CODE
   sh(process.execPath, [cli, 'init'], { env })
@@ -156,7 +160,7 @@ async function rehearse(scratch) {
     log('the last release\'s Host is up; publishing the commit under check as main (and dev) of the local origin')
     git('-c', 'core.hooksPath=/dev/null', 'push', '-q', '--force', origin, `${next}:refs/heads/main`, `${next}:refs/heads/dev`)
     const updateWith = (extra) => new Promise((done) => {
-      const child = spawn(process.execPath, [cli, 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [cliNow(), 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       let output = ''
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; process.stdout.write(data) })
       child.on('exit', (code) => done({ code, output }))
@@ -168,7 +172,8 @@ async function rehearse(scratch) {
       const named = updated.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|Unrecognized|error/i.test(line)).slice(-6).join('\n')
       throw new Failed(`\`system update\` of the last release exited ${updated.code} with current ${current ?? 'unset'} (wanted releases/${next}):\n${named || updated.output.trim().split('\n').slice(-6).join('\n')}`)
     }
-    if (!updated.output.includes(`the install checks of ${next.slice(0, 12)} passed`)) throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (no "install checks ... passed" line)')
+    // A passed install check removes the Install record; a failed one switches back and leaves `installCheck: { verdict: 'failed' }` in it.
+    if (existsSync(join(install, PENDING))) throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: current is ${next.slice(0, 12)} and its afterInstall checks passed`)
 
     // Item revert-1: the way back. The new release's `system update --to` (cli follows `current`) switches to the previous release
@@ -180,8 +185,8 @@ async function rehearse(scratch) {
       const named = reverted.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|not in|error/i.test(line)).slice(-6).join('\n')
       throw new Failed(`\`system update --to ${old.slice(0, 12)}\` exited ${reverted.code} with current ${back ?? 'unset'} (wanted releases/${old}):\n${named || reverted.output.trim().split('\n').slice(-6).join('\n')}`)
     }
-    const hadChecks = /^afterInstall:/m.test(git('show', `${old}:.system/checks.yaml`))
-    if (hadChecks && !reverted.output.includes(`the install checks of ${old.slice(0, 12)} passed`)) throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (no "install checks ... passed" line)')
+    const hadChecks = Object.hasOwn(parse(git('show', `${old}:.system/checks.yaml`)) ?? {}, 'afterInstall')
+    if (hadChecks && existsSync(join(install, PENDING))) throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: reverted to ${old.slice(0, 12)}${hadChecks ? ' and its afterInstall checks passed' : ''}`)
   } finally {
     await host.stop()

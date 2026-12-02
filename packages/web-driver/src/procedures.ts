@@ -45,7 +45,7 @@ export interface AnswerRead {
 export interface ProcedureOptions {
   /** The Site's origin when it is not the map's (a test's local one). */
   origin?: string
-  /** How long the first page state may take to show (default 30 s). */
+  /** How long the page may show nothing of the app (default: the map's `settings.readyMs`); a page still loading is waited for. */
   readyMs?: number
   engine?: EngineOptions
 }
@@ -53,6 +53,8 @@ export interface ProcedureOptions {
 export interface WaitOptions {
   /** Defaults are the map's `settings`. */
   timeoutMs?: number
+  /** The wide backstop of the whole wait (default: the map's `settings.answerBackstopMs`). */
+  backstopMs?: number
   stableMs?: number
   pollMs?: number
   signal?: AbortSignal
@@ -83,11 +85,11 @@ export type PowerTier = 'economy' | 'standard' | 'frontier'
 
 /** Whether the map binds a Power control (WW8b): the menu's actions and the slider with its status. Without one a Site offers no tiers. */
 export const bindsPower = (map: UiMap): boolean =>
-  !!(map.actions['model.open'] && map.actions['model.close'] && map.elements['model.menu'] && map.elements['model.power'] && map.elements['model.power-status'])
+  !!(map.site?.powerReading && map.actions['model.open'] && map.actions['model.close'] && map.elements['model.menu'] && map.elements['model.power'] && map.elements['model.power-status'])
 
-/** The status's text, "<level>, <n> of <total>."; undefined when it reads otherwise. */
-function powerReading(text: string): { power: string; level: number; total: number } | undefined {
-  const m = /^\s*([^,\n]+),\s*(\d+)\s+of\s+(\d+)/.exec(text)
+/** The status's text as the map's `site.powerReading` reads it (the level's name, its position, the total); undefined when it reads otherwise. */
+function powerReading(map: UiMap, text: string): { power: string; level: number; total: number } | undefined {
+  const m = new RegExp(map.site!.powerReading!).exec(text)
   return m ? { power: m[1]!.trim(), level: Number(m[2]), total: Number(m[3]) } : undefined
 }
 
@@ -147,11 +149,15 @@ export class Procedures {
         for (const id of known) if (id !== 'auth.login-page' && (await engine.state(id))) return id
         return undefined
       })()
-      const deadline = Date.now() + (this.options.readyMs ?? 30_000)
+      const idleMs = this.options.readyMs ?? map.settings.readyMs
+      const started = Date.now()
+      let deadline = started + idleMs
       let first = await seen()
       while (!first && Date.now() < deadline) {
         await sleep(100)
         first = await seen()
+        // A page that is still loading is progress: the clock restarts, to the backstop.
+        if (!first && Date.now() < started + map.settings.loadBackstopMs && (await this.loading())) deadline = Date.now() + idleMs
       }
       if (!first) return unknown('the page showed neither the app nor a sign-in page in time', { auth: 'unknown' })
       // A challenge or an error page is neither: only the operator, or a later try, can help.
@@ -307,7 +313,7 @@ export class Procedures {
       if (!bindsPower(map)) {
         return tier ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false }) : done({ selected: false }, { power: null, level: null, total: null })
       }
-      const reading = async () => powerReading(await engine.text('model.power-status').catch(() => ''))
+      const reading = async () => powerReading(map, await engine.text('model.power-status').catch(() => ''))
       const closeMenu = async (): Promise<string | undefined> => {
         try {
           if ((await engine.count('model.menu')) > 0) await engine.act('model.close')
@@ -326,13 +332,13 @@ export class Procedures {
         } else {
           const { total } = now
           const target = tier === 'economy' ? 1 : tier === 'frontier' ? total : Math.ceil(total / 2)
-          const control = (await engine.resolve('model.power', 3000)).locator
+          const control = (await engine.resolve('model.power', map.settings.resolveMs)).locator
           await control.focus()
           // At most one step per level; a slider that does not move ends the loop, and the read-back below says so.
           for (let step = 0; now && now.level !== target && step < total; step++) {
             const before: number = now.level
             await control.press(before < target ? 'ArrowRight' : 'ArrowLeft')
-            for (let waited = 0; waited < 1000; waited += 50) {
+            for (let waited = 0; waited < map.settings.resolveMs; waited += 50) {
               now = await reading()
               if (now?.level !== before) break
               await sleep(50)
@@ -409,7 +415,7 @@ export class Procedures {
         if (await acknowledged()) return done({ outcome: 'accepted', userTurns: baseline.userTurns + 1 }, baseline)
         // A guard of the map fires before the click: nothing was sent.
         if (thrown instanceof ProviderError && GUARD_KINDS.has(thrown.kind)) return failed(`rejected before sending: ${thrown.message}`, { outcome: 'rejected', error: thrown.kind })
-        if (Date.now() >= until) break
+        if (Date.now() >= until || this.page.isClosed()) break
         await sleep(100)
       }
       return { status: 'unknown', reason: `the prompt may have been sent: no new user turn within ${map.settings.sendAckMs} ms`, evidence: { outcome: 'unknown', ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}) }, value: baseline }
@@ -426,16 +432,22 @@ export class Procedures {
       const { engine, map } = this
       const { answer, settings } = map
       const timeoutMs = options.timeoutMs ?? settings.answerTimeoutMs
+      const backstopMs = options.backstopMs ?? settings.answerBackstopMs
       const stableMs = options.stableMs ?? settings.answerStableMs
       const pollMs = options.pollMs ?? settings.answerPollMs
-      const deadline = Date.now() + timeoutMs
+      // `timeoutMs` is how long nothing may move; the answer running, its text changing or a new turn each restart it, and only the backstop ends the wait regardless.
+      const started = Date.now()
+      let deadline = started + timeoutMs
+      const moved = (): void => { deadline = Date.now() + timeoutMs }
       let candidate: string | undefined
       let since = 0
       let phase = 'no new turn'
       let turns = baseline.turns
       for (;;) {
         options.signal?.throwIfAborted()
+        const seenTurns = turns
         turns = await engine.count(answer.turn!)
+        if (turns !== seenTurns) moved()
         const container = turns > baseline.turns ? await this.container() : undefined
         if (container && answer.error && (await engine.stateIn(answer.error, container))) {
           return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
@@ -449,6 +461,7 @@ export class Procedures {
         } else if (answer.running && (await engine.state(answer.running))) {
           candidate = undefined
           phase = 'running'
+          moved()
         } else if (answer.done && !(await engine.state(answer.done))) {
           candidate = undefined
           phase = 'not marked done'
@@ -456,13 +469,15 @@ export class Procedures {
           candidate = text
           since = Date.now()
           phase = 'text changing'
+          moved()
         } else if (Date.now() - since >= stableMs) {
           return done({ turns, chars: text.length, marker: answer.done ? 'done' : 'stable text' }, { text })
         }
-        if (Date.now() >= deadline) break
-        await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())), options.signal)
+        const limit = Math.min(deadline, started + backstopMs)
+        if (Date.now() >= limit) break
+        await sleep(Math.min(pollMs, Math.max(0, limit - Date.now())), options.signal)
       }
-      return unknown(`no finished answer within ${timeoutMs} ms`, { phase, turns, retryable: false })
+      return unknown(Date.now() >= started + backstopMs ? `no finished answer within the backstop of ${backstopMs} ms` : `no finished answer, and nothing moved for ${timeoutMs} ms`, { phase, turns, retryable: false })
     })
   }
 
@@ -482,10 +497,15 @@ export class Procedures {
     })
   }
 
+  /** Whether the page is still loading (or being replaced): the page's own readiness, never a wait on it. */
+  private async loading(): Promise<boolean> {
+    return this.page.evaluate(() => document.readyState !== 'complete').catch(() => true)
+  }
+
   /** The newest turn's answer element: the matched turn, or its parent when the map says so. */
   private async container(): Promise<Locator | undefined> {
     const { answer } = this.map
-    const found = await this.engine.resolve(answer.turn!, 1000).catch(() => undefined)
+    const found = await this.engine.resolve(answer.turn!, this.map.settings.resolveMs).catch(() => undefined)
     if (!found) return undefined
     const last = found.locator.last()
     return answer.container === 'parent' ? last.locator('xpath=..') : last

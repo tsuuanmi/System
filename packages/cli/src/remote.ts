@@ -31,7 +31,7 @@ interface FollowOptions {
   cancelOnInterrupt?: boolean
   /** Aborting it ends the following without a word; the result is `stopped`. */
   signal?: AbortSignal
-  /** Keep reading across a Host restart or a slow Host, for up to `RECONNECT_MS` of one outage (`work wait`, which only watches). */
+  /** Keep reading across a Host restart or a slow Host for as long as it takes to come back (`work wait`, which only watches); its own `--timeout` is the only bound. */
   patient?: boolean
   /** Told whether the last call failed (true) or was answered (false); for `waitFor`. */
   outage?: (down: boolean) => void
@@ -111,20 +111,14 @@ export const repeatable = (row: Row | undefined, params: object): boolean => row
 /** How often `work.events` is asked while following a Work (PROP-0004 C13). */
 const POLL_MS = 1000
 
-/** The bound on one outage of any kind (a restart, an upgrade, a Host too slow to answer) that `work wait` waits through; a Host really gone must not hold a session forever. */
-export const RECONNECT_MS = 10 * 60_000
-
 /** The cap of the backoff between the retries of a patient read. */
 const BACKOFF_CAP_MS = 10_000
-
-/** How long `workers.loginWait` may take: the viewer's session is 15 minutes, then the check. */
-const REMOTE_LOGIN_TIMEOUT = 17 * 60_000
 
 
 export interface Remote {
   /** A connection that has said `host.hello` as `caller`; with `readOnly`, one a Host upgrading to other code still serves its reads on; with `operator`, one on the operator socket (ADR-0016), the only one that serves an `operator` operation. */
   open(caller: Caller, options?: { readOnly?: boolean; operator?: boolean }): Promise<Client>
-  /** Replaces `RECONNECT_MS`; for tests. */
+  /** A bound on one outage of a patient read; none when absent (tests set one, to end a wait against a Host that never comes back). */
   reconnectMs?: number
   /** Replaces `POLL_MS` as the first wait between retries of a patient read; for tests. */
   retryMs?: number
@@ -170,7 +164,7 @@ export function usedFiles(text: string, dir: string, found: Record<string, strin
 export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.test(text)
 
 /** The bundled Workflows' directory, under the code of this install or checkout. */
-export const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'workflows')
+const bundledWorkflowsDir = (): string => join(codeRoot(), 'packages', 'workflows')
 
 /** The names the bundled Workflows had before wf-1; a bare old name is refused, naming the new one (wf-4). */
 const RENAMED: Record<string, string> = { hygiene: 'maintain', integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }
@@ -222,7 +216,7 @@ export function hostClient(remote: Remote): HostClient {
    * A read that outlives a Host's swap for new code: a connection it closed is opened again (`open` waits for the next Host), once.
    * With `patient` (`work wait`, which only watches) it outlives a Host's restart and a Host too slow to answer too: while the Host
    * is not running, upgrading or not answering, connections are dropped and the same request is sent again after a backoff
-   * (from `retryMs ?? POLL_MS`, doubling up to 10 s), for up to `RECONNECT_MS` of one outage. The followers that act
+   * (from `retryMs ?? POLL_MS`, doubling up to 10 s), for as long as the outage lasts (`reconnectMs` bounds it in tests; the caller's abort signal, from `work wait --timeout`, ends it). The followers that act
    * (`run`, `retry`, `decide`) still fail at once when the Host is killed.
    * `outage` is told when a call fails and when one answers, so the caller knows whether the Host is unreachable now.
    */
@@ -239,7 +233,7 @@ export function hostClient(remote: Remote): HostClient {
         if (!transient) throw error
         outage?.(true)
         since ??= Date.now()
-        if (patient ? Date.now() - since > (remote.reconnectMs ?? RECONNECT_MS) || signal?.aborted : tries >= 1) throw error
+        if (patient ? (remote.reconnectMs !== undefined && Date.now() - since > remote.reconnectMs) || signal?.aborted : tries >= 1) throw error
         session = undefined
         reading = undefined
         if (patient) {
@@ -367,7 +361,7 @@ export function hostClient(remote: Remote): HostClient {
         return { records: [], timedOut: false, unreachable: unreachable(error) }
       }
     },
-    // A manual sign-in waits for the operator, so this call outlasts the usual answer time.
+    // A manual sign-in waits for the operator: the call is kept alive by the Host's keepalive, so it needs no time of its own.
     loginRemote: async (ref, show) => {
       show(await call('workers.loginRemote', { ref }))
       // `workers.loginWait` is an operator operation: it goes over the operator socket, each call on its own connection
@@ -376,7 +370,7 @@ export function hostClient(remote: Remote): HostClient {
       const onInterrupt = () => { void onOperatorSocket('workers.loginWait', { ref, cancel: true }).catch(() => {}) }
       process.once('SIGINT', onInterrupt)
       try {
-        return await onOperatorSocket('workers.loginWait', { ref }, REMOTE_LOGIN_TIMEOUT) as any
+        return await onOperatorSocket('workers.loginWait', { ref }) as any
       } finally {
         process.off('SIGINT', onInterrupt)
       }

@@ -3,7 +3,7 @@
  *
  * Subject: the release commit's git tree (or a task whose base it is). Criteria `install-check-v1`: the `afterInstall` list of
  * `.system/checks.yaml` at that commit, pinned as a `checks@1` Artifact. Each command runs `sh -c` in a worktree of the commit with
- * the install's `current/bin` first on PATH, so `system` is the installed one, not the checkout's, and with the Host's own
+ * the install's `bin` (its launcher, which follows `current`) first on PATH, so `system` is the installed one, not the checkout's, and with the Host's own
  * environment (the checks talk to the Host). They run outside the Sandbox: they are the released code the Operator approved, and the
  * Sandbox hides the install and the Host's socket (ADR-0023); `code.required-checks`, a Worker's code, stays confined. Every check runs; its exit, duration and output tails are one evidence Artifact.
  * Verdict: `pass` when every check exits 0, `fail` when any does not (a timeout is a failure; the reason names each failed check with its
@@ -16,16 +16,22 @@ import { join } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import type { GitTreeContent, Task, VerifyResult } from '@system/work'
+import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { TASK_KIND, type VerifierPort } from '@system/work/contract'
 import { CHECKS_FILE, CHECKS_KIND, CHECK_RUN_KIND, outputTail, parseChecksFile, type Checks } from './checks.ts'
-import { firstFailure, interrupted } from './reasons.ts'
+import { failureLine } from './reasons.ts'
 
 export const INSTALL_CHECK_V1 = 'install-check-v1'
 
-/** The directory of `system` in the install's `current` release (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): `packages/app/bin`, else the root `bin` of an older release (lay-3). */
+/**
+ * The directory of `system` that the checks put first on PATH (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): the install's `bin`,
+ * where the launcher `system` follows `current` (the entry of a release is a file for `node`, not an executable, so no release directory can serve);
+ * an install from before the launcher has `packages/app/bin` or the root `bin` of its current release (both go with release B of ADR-0024).
+ */
 const installedBin = (): string => {
-  const current = join(process.env.SYSTEM_INSTALL || join(homedir(), '.system'), 'current')
+  const install = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
+  if (existsSync(join(install, 'bin', 'system'))) return join(install, 'bin')
+  const current = join(install, 'current')
   const app = join(current, 'packages', 'app', 'bin')
   return existsSync(join(app, 'system')) ? app : join(current, 'bin')
 }
@@ -68,7 +74,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
   }
 
   async function verifyInstall(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
-      const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[]): VerifyResult => ({ verdict, reason, subject: request.subject, criteria: request.criteria, evidence })
+      const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[], failure?: FailureFields): VerifyResult => ({ ...(failure ? { failure } : {}), verdict, reason, subject: request.subject, criteria: request.criteria, evidence })
       const tree = treeOf(request.subject)
       const pinned = artifacts.get(request.criteria)
       if (pinned.state !== 'stored' || pinned.envelope.kind !== CHECKS_KIND.kind) return result('error', 'the pinned criteria are not stored', [])
@@ -85,6 +91,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
       }
       const evidence: string[] = []
       const failed: string[] = []
+      const fields: FailureFields[] = []
       try {
         for (const check of checks) {
           const started = now()
@@ -94,7 +101,6 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
           const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({ argv, cwd: worktree, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
-          const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const timedOut = backstop.aborted || outcome.exitCode === 124
           const run = {
             name: check.name, run: check.run, commit: tree.commit, exitCode: outcome.exitCode, signal: outcome.signal, timedOut,
@@ -102,11 +108,11 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
           }
           evidence.push((await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id)
           if (timedOut) {
-            const running = interrupted(output)
-            failed.push(running.length ? `${check.name}: timed out after ${check.timeoutSeconds} s while running ${running.join(', ')}` : `${check.name} (timed out after ${check.timeoutSeconds} s)`)
+            failed.push(`${check.name} (timed out after ${check.timeoutSeconds} s)`)
+            fields.push({ kind: 'check', check: check.name, cause: 'timeout' })
           } else if (outcome.exitCode !== 0) {
-            const first = firstFailure(output)
-            failed.push(first ? `${check.name}: ${first}` : `${check.name} (exit ${outcome.exitCode ?? outcome.signal})`)
+            failed.push(failureLine(check.name, outcome.exitCode, outcome.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }).reason)
+            fields.push({ kind: 'check', check: check.name })
           }
         }
       } finally {
@@ -114,7 +120,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
         rmSync(scratch, { recursive: true, force: true })
       }
       return failed.length
-        ? result('fail', `failed: ${failed.join('; ')}`, evidence)
+        ? result('fail', `failed: ${failed.join('; ')}`, evidence, fields[0])
         : result('pass', `all ${checks.length} afterInstall check(s) passed on ${tree.commit}: ${checks.map((c) => c.name).join(', ')}`, evidence)
   }
 }

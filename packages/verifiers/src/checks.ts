@@ -22,11 +22,11 @@ import { isAbsolute, join, normalize, sep } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { checkSelected, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
-import type { GitTreeContent, Task, VerifyResult } from '@system/work'
+import { branchRef, checkSelected, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
+import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
-import { failureLine, interrupted, nodeBin } from './reasons.ts'
+import { failureLine, nodeBin } from './reasons.ts'
 import { z } from 'zod'
 
 export const CHECKS_FILE = '.system/checks.yaml'
@@ -41,11 +41,33 @@ const CHECK_EVENTS = ['pull_request', 'merge_group', 'release'] as const
 type CheckEvent = (typeof CHECK_EVENTS)[number]
 /**
  * The small mode (ro-15, Satisfied): the Task's base is not judged by the repository's checks but by exactly the tests the verify step's input
- * `tests` names (one `<test file> "<test name>"` per line), run with `node --test-name-pattern <file>` (the file itself, not `--test`, which counts the file as a test that passed) after the pinned setup checks named in `SETUP_CHECKS`.
+ * `tests` names (one `<test file> "<test name>"` per line), run with `node --test-name-pattern <file>` (the file itself, not `--test`, which counts the file as a test that passed) after the pinned setup checks (a check with `setup: true`).
  * A listed test that matches nothing is a failure, so a wrong name never passes.
  */
 const SATISFIED_TESTS = 'satisfied-tests-v1'
-const SETUP_CHECKS = ['install', 'build']
+/**
+ * A check declares `setup: true` (it makes what later checks use, such as node_modules and dist): it runs first and once, and is never reused.
+ * Compatibility, REMOVE in the release after the one that ships this (N-1 rule: this repository's `.system/checks.yaml` declares `setup:` in wave 3):
+ * a file where no check has a `setup` key reads the checks named `install` and `build` as setup, as every release before did.
+ */
+const LEGACY_SETUP_NAMES = ['install', 'build']
+type Check = Checks['checks'][number]
+/** Whether `check` is a setup check: its `setup` once `withSetup` resolved it, else the legacy names (a list that was not resolved). */
+const isSetup = (check: { name: string; setup?: boolean | undefined }): boolean => check.setup ?? LEGACY_SETUP_NAMES.includes(check.name)
+/** `checks` with `setup` resolved on every check: the declared value when any check of the file declares one, else the legacy names. */
+const withSetup = (checks: Checks): Checks => {
+  const declared = checks.checks.some((check) => check.setup !== undefined)
+  return { ...checks, checks: checks.checks.map((check) => ({ ...check, setup: declared ? check.setup === true : LEGACY_SETUP_NAMES.includes(check.name) })) }
+}
+/**
+ * The bound of one named test of `satisfied-tests-v1` when the verifier's config names none: generous, since a test that hangs is
+ * caught by this bound alone; a repository whose tests run longer sets `namedTestTimeoutSeconds` in the verifiers row.
+ */
+export const DEFAULT_NAMED_TEST_TIMEOUT_SECONDS = 1800
+/** `timeout -k`: seconds after the interrupt a check still running is killed. */
+const KILL_AFTER_SECONDS = 10
+/** Seconds past a check's `timeoutSeconds` before the abort signal (the backstop for a `timeout` that itself hangs) ends it. */
+const BACKSTOP_SECONDS = 20
 /** The variable that gives each check its base (the commit its change is compared with). */
 const BASE_VARIABLE = 'SYSTEM_CHECK_BASE'
 const CRITERIA_NAMES = [REPO_CHECKS, REPO_CHECKS_V2, REPO_CHECKS_RELEASE, SATISFIED_TESTS] as const
@@ -56,17 +78,22 @@ const TAIL = 16 * 1024
 export const CHECKS_KIND = { kind: 'checks', schemaVersion: 1 } as const
 /** The top-level keys of a checks file and the keys of one check: the one place that lists them. The schemas below must have exactly these keys (`satisfies`), and criteria-pins.test.ts reads them from `main` (Escaped defect 7: a file uses only keys the last release knows). */
 export const CHECKS_FILE_KEYS = ['checks', 'afterInstall', 'gates', 'parallel'] as const
-export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red'] as const
+export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red', 'setup', 'reads'] as const
 const checkSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]*$/),
   run: z.string().min(1),
-  timeoutSeconds: z.number().int().positive().max(3600).default(600),
+  /** A hung check's backstop, not a budget: no ceiling, default 600. */
+  timeoutSeconds: z.number().int().positive().default(600),
   /** Globs (GitHub Actions' `paths`, with `!` exclusions: the last pattern matching a file decides): the check runs only when the change touches an included file or it failed earlier in the Work; without it, always. */
   paths: z.array(z.string().min(1)).min(1).optional(),
   /** The events the check runs on (GitHub Actions' `on:`); without it, on every event. */
   on: z.array(z.enum(CHECK_EVENTS)).min(1).optional(),
   /** Ignored: read for old files and old `checks@1` (a verdict reason notes it). */
   red: z.enum(['pass', 'fail']).optional(),
+  /** The check makes what later checks use (node_modules, dist): it runs first and once, never reused, and a later check waits for it. A file with no `setup` key at all keeps the names `install` and `build` as setup (compatibility, see LEGACY_SETUP_NAMES). */
+  setup: z.boolean().optional(),
+  /** What the check's result depends on besides its files: `base` (the base and commit IDs: it compares them, `SYSTEM_CHECK_BASE`), `release` (the last release commit); both go into the reuse key. A file with no `reads` key at all keeps the text scan of `run` and the files it names (compatibility, see `scansReads`). */
+  reads: z.array(z.enum(['base', 'release'])).min(1).optional(),
 } satisfies Record<(typeof CHECK_KEYS)[number], z.ZodTypeAny>).strict()
 export const checksFileSchema = z.object({
   checks: z.array(checkSchema).min(1).max(40),
@@ -156,7 +183,7 @@ const LEAKED = /^(Xvfb|chrome|chromium|chrome-headless-shell)$/
  * throwaway HOME (children keep it, and a leaked process is reparented, so its ancestry is no help). Each is killed.
  * With `check`, only those whose environment also names that check (`SYSTEM_CHECK_NAME`): checks that run at once share the HOME.
  */
-export function stopLeftovers(home: string, check?: string): string[] {
+function stopLeftovers(home: string, check?: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync('/proc')) {
     if (!/^\d+$/.test(entry)) continue
@@ -203,17 +230,17 @@ const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`
 
 /**
  * Item chk-par-2: run `list` at most `width` at a time (make's `-j`; GitHub Actions' `needs`): a check starts once every setup
- * check (`SETUP_CHECKS`) before it in the list has finished, passed or not, and of the ready ones the first in the list starts
+ * check (`setup: true`) before it in the list has finished, passed or not, and of the ready ones the first in the list starts
  * first. Width 1 is one after another in list order. A throw starts nothing more. One settled result per check, in list order,
  * whatever order the checks finish in.
  */
-export function inDependencyOrder<C extends { name: string }, T>(list: readonly C[], width: number, run: (check: C) => Promise<T>): Promise<PromiseSettledResult<T>>[] {
+export function inDependencyOrder<C extends { name: string; setup?: boolean | undefined }, T>(list: readonly C[], width: number, run: (check: C) => Promise<T>): Promise<PromiseSettledResult<T>>[] {
   const results = list.map(() => Promise.withResolvers<T>())
   const started = list.map(() => false)
   const finished = list.map(() => false)
   let running = 0
   let thrown: { error: unknown } | undefined
-  const ready = (i: number): boolean => list.slice(0, i).every((check, j) => finished[j] || !SETUP_CHECKS.includes(check.name))
+  const ready = (i: number): boolean => list.slice(0, i).every((check, j) => finished[j] || !isSetup(check))
   const pump = (): void => {
     for (let i = 0; i < list.length && (thrown || running < width); i++) {
       if (started[i]) continue
@@ -266,7 +293,7 @@ function contentOf<T>(artifacts: Artifacts, id: string, kind: string): T {
   return read.envelope.content as T
 }
 
-export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () => number = Date.now, checkEnv: Record<string, string> = {}, maxConcurrentChecks?: number, sandbox?: SandboxGetter): VerifierPort {
+export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () => number = Date.now, checkEnv: Record<string, string> = {}, maxConcurrentChecks?: number, sandbox?: SandboxGetter, namedTestTimeoutSeconds: number = DEFAULT_NAMED_TEST_TIMEOUT_SECONDS): VerifierPort {
   const given = checkEnvSchema.safeParse(checkEnv)
   if (!given.success) throw new Error(`checkEnv is invalid: ${given.error.issues.map((i) => `${i.path.join('.')}${i.path.length ? ': ' : ''}${i.message}`).join('; ')}`)
   const givenEnv: Record<string, string> = given.data
@@ -280,8 +307,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
    * files its `paths` select (every file without `paths`), plus the package manifests and the lockfile when the checks install dependencies. `find` returns the
    * earlier passing run with that key and a `pass` verdict that holds it as evidence (the controller stores verdicts, so a run no verdict names is not reused).
    * Item inst-1: never the commit ID or the event (`on` selects whether a check runs, not what it computes), so a release reuses the integration Work's passes;
-   * except for a check that reads the base, whose result depends on the history between `SYSTEM_CHECK_BASE` and the commit: its key also holds both commit IDs;
-   * and a check that reads `origin/main` (the upgrade rehearsal's last release): its key also holds that commit.
+   * except for a check that declares `reads: [base]`, whose result depends on the history between `SYSTEM_CHECK_BASE` and the commit: its key also holds both commit IDs;
+   * and a check that declares `reads: [release]` (the upgrade rehearsal's last release): its key also holds that commit.
    */
   const reuser = (repository: string, checks: Checks, extraNames: string[], path: string) => {
     const lists = new Map<string, Promise<{ file: string; entry: string }[]>>()
@@ -300,6 +327,11 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       return toolchains.get(commit)!
     }
+    /**
+     * Compatibility, REMOVE in the release after the one that ships `reads:` (N-1 rule; wave 3 declares it in this repository's checks.yaml): a file where no
+     * check has a `reads` key finds what a check reads by scanning its `run`, and the files its `run` names, for the text.
+     */
+    const scansReads = !checks.checks.some((check) => check.reads !== undefined)
     /** Whether a check reads `text`: its `run` names it, or names a file of the commit whose text does (`sh tools/secrets-check.sh`, `node tools/unit-affected.ts`). */
     const reads = async (check: Checks['checks'][number], commit: string, text: string): Promise<boolean> => {
       if (check.run.includes(text)) return true
@@ -311,16 +343,22 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       return false
     }
-    /** The last release a check that reads `origin/main` (the upgrade rehearsal) starts from: `origin/main`, else `main`, as this repository has it now. */
-    const lastRelease = () => git(repository, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main^{commit}'])
-      .catch(() => git(repository, ['rev-parse', '--verify', '-q', 'refs/heads/main^{commit}'])).then((out) => out.trim(), () => '')
-    const installs = checks.checks.some((check) => SETUP_CHECKS.includes(check.name))
+    /** The last release a check that reads it (the upgrade rehearsal) starts from: the remote's release branch, else the local one, as this repository has it now (`.system/repository.yaml`; `origin/main` and `main` by default). */
+    const lastRelease = async (): Promise<string> => {
+      const { releaseBranch, remote } = await repositoryConfig(repository)
+      const ref = await branchRef(repository, releaseBranch, remote)
+      return ref ? git(repository, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).then((out) => out.trim(), () => '') : ''
+    }
+    const installs = checks.checks.some(isSetup)
     const keyOf = async (check: Checks['checks'][number], commit: string, base: string): Promise<string> => {
       const files = (await listOf(commit)).filter(({ file }) => (check.paths ? pathIncluded(check.paths, file) : true) || (installs && isManifest(file))).map(({ entry }) => entry).sort()
       const { name, run, timeoutSeconds, paths } = check
-      const history = await reads(check, commit, BASE_VARIABLE) ? { base, commit } : {}
-      // A check that reads the last release (origin/main) depends on that commit too: its pass is not reused once the release moved.
-      const release = await reads(check, commit, 'origin/main') ? { release: await lastRelease() } : {}
+      const { releaseBranch, remote } = await repositoryConfig(repository)
+      const readsBase = scansReads ? await reads(check, commit, BASE_VARIABLE) : check.reads?.includes('base') === true
+      const readsRelease = scansReads ? await reads(check, commit, `${remote}/${releaseBranch}`) : check.reads?.includes('release') === true
+      const history = readsBase ? { base, commit } : {}
+      // A check that reads the last release depends on that commit too: its pass is not reused once the release moved.
+      const release = readsRelease ? { release: await lastRelease() } : {}
       return createHash('sha256').update(JSON.stringify({ definition: { name, run, timeoutSeconds, paths }, env: extraNames, toolchain: await toolchainOf(commit), files, ...history, ...release })).digest('hex')
     }
     let passes: Map<string, string> | undefined
@@ -405,11 +443,13 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
   }
 
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
-      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause']): VerifyResult => ({ ...(cause ? { cause } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
+      /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
+      const fieldsByCheck = new Map<string, FailureFields>()
+      const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason: ignoredRed && (v === 'pass' || v === 'fail') ? `${reason}; note: red: in ${CHECKS_FILE} is ignored` : reason, subject: request.subject, criteria: request.criteria, evidence })
       const subject = artifacts.get(request.subject)
       const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
       const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
-      const checks = contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind)
+      const checks = withSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
       const ignoredRed = checks.checks.some((check) => check.red)
       // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
       const missing = missingEnvPath(givenEnv)
@@ -426,6 +466,8 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       }
       const evidence: string[] = []
       const failed: string[] = []
+      /** The checks that failed on the change, in file order: the verdict's failure fields are the first one's. */
+      const failedNames: string[] = []
       const ran: string[] = []
       const skipped: string[] = []
       /** Leftovers no check could be named for (a process of a check run alongside others that dropped `SYSTEM_CHECK_NAME`): they fail the verdict. */
@@ -465,13 +507,13 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         /** How many checks run at once (Item chk-par-2): the pinned `parallel`, else one after another. */
         const width = checks.parallel ?? 1
         /** One check on one commit's worktree: the change and the base run it the same way, so "fails" means the same on both. */
-        const execCheck = async (check: Checks['checks'][number], cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string }> => {
+        const execCheck = async (check: Check, cwd: string, commit: string, home: string, alongside: boolean): Promise<{ run: z.infer<typeof checkRunSchema>; failed?: string; fields?: FailureFields }> => {
           const started = now()
-          const key = SETUP_CHECKS.includes(check.name) ? undefined : await reuse.keyOf(check, commit, checkBase)
+          const key = isSetup(check) ? undefined : await reuse.keyOf(check, commit, checkBase)
           // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
-          const backstop = AbortSignal.timeout((check.timeoutSeconds + 20) * 1000)
+          const backstop = AbortSignal.timeout((check.timeoutSeconds + BACKSTOP_SECONDS) * 1000)
           const env = { ...Object.fromEntries(Object.keys(process.env).map((k) => [k, undefined])), ...givenEnv, SYSTEM_CHECK_BASE: checkBase, SYSTEM_CHECK_NAME: check.name, LANG: process.env.LANG, PATH: path, HOME: home, CI: '1' }
-          const argv = ['timeout', '-s', 'INT', '-k', '10', String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
+          const argv = ['timeout', '-s', 'INT', '-k', String(KILL_AFTER_SECONDS), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
           const leftovers = stopLeftovers(home, alongside ? check.name : undefined)
@@ -483,15 +525,19 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}), ...(pnpmVersion ? { pnpmVersion } : {}),
           }
           let failure: string | undefined
+          let fields: FailureFields | undefined
           if (run.timedOut) {
-            const running = interrupted(output)
-            failure = running.length ? `${check.name}: timed out after ${check.timeoutSeconds} s while running ${running.join(', ')}` : `${check.name} (timed out after ${check.timeoutSeconds} s)`
+            failure = `${check.name} (timed out after ${check.timeoutSeconds} s)`
+            fields = { kind: 'check', check: check.name, cause: 'timeout' }
           } else if (run.exitCode !== 0) {
-            failure = failureLine(output, check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
+            const line = failureLine(check.name, run.exitCode, run.signal, { stderr: spawned.stderr(), stdout: spawned.stdout() }, Object.values(givenEnv).filter((v): v is string => typeof v === 'string'))
+            failure = line.reason
+            fields = { kind: 'check', check: check.name }
           } else if (leftovers.length) {
             failure = `${check.name} (left running: ${leftovers.join(', ')})`
+            fields = { kind: 'check', check: check.name, cause: 'leftovers' }
           }
-          return { run, ...(failure ? { failed: failure } : {}) }
+          return { run, ...(failure ? { failed: failure, fields } : {}) }
         }
         /**
          * The checks of `list` on one commit's worktree, `width` at a time once the setup checks before each have finished (`inDependencyOrder`);
@@ -508,7 +554,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
               await Promise.all(outcomes)
               throw outcome.reason
             }
-            const { run, failed } = outcome.value
+            const { run, failed, fields } = outcome.value
+            // Only the change's runs name its failure; the base's re-run says whether the base fails it too.
+            if (commit === tree.commit) { if (fields) fieldsByCheck.set(run.name, fields); else fieldsByCheck.delete(run.name) }
             const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
             results.push({ id, ...(failed ? { failed } : {}), ms: run.durationMs })
           }
@@ -528,40 +576,40 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           }
           // The pinned setup checks, then exactly the named tests; a test counts only when it ran (`# pass` of at least one) and nothing failed.
           const plan = [
-            ...checks.checks.filter((check) => SETUP_CHECKS.includes(check.name)),
+            ...checks.checks.filter(isSetup),
             ...listed.map(({ file, name }, n) => {
               const pattern = `/(^| )${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$/`
-              return { name: `${file} "${name}"`, timeoutSeconds: 300, run: `out="$HOME/test-${n}.out"; node --test-reporter=tap --test-name-pattern=${quote(pattern)} ${quote(file)} > "$out" 2>&1; s=$?; cat "$out"; [ "$s" -eq 0 ] && grep -Eq '^# pass [1-9]' "$out" && ! grep -Eq '^# fail [1-9]' "$out"` }
+              return { name: `${file} "${name}"`, timeoutSeconds: namedTestTimeoutSeconds, run: `out="$HOME/test-${n}.out"; node --test-reporter=tap --test-name-pattern=${quote(pattern)} ${quote(file)} > "$out" 2>&1; s=$?; cat "$out"; [ "$s" -eq 0 ] && grep -Eq '^# pass [1-9]' "$out" && ! grep -Eq '^# fail [1-9]' "$out"` }
             }),
           ]
+          const failedChecks: string[] = []
           for (const check of plan) {
             const result = await runCheck(check, worktree, tree.commit)
             evidence.push(result.id)
             ran.push(check.name)
-            if (result.failed) failed.push(result.failed)
-            if (result.failed && SETUP_CHECKS.includes(check.name)) break
+            if (result.failed) { failed.push(result.failed); failedChecks.push(check.name) }
+            if (result.failed && isSetup(check)) break
           }
           return failed.length
-            ? verdict('fail', `the named tests did not all pass on ${tree.commit}: ${failed.join('; ')}`, evidence)
+            ? verdict('fail', `the named tests did not all pass on ${tree.commit}: ${failed.join('; ')}`, evidence, undefined, failedChecks[0])
             : verdict('pass', `the ${listed.length} named test(s) passed on ${tree.commit}: ${listed.map(({ file, name }) => `${file} "${name}"`).join(', ')}`, evidence)
         }
-        const failedNames: string[] = []
         // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
         const event = request.event ?? eventOfCriteria(checks.name)
         const picked = (check: Checks['checks'][number]): boolean => asItIs ? !check.on || check.on.includes(event) : selected(check, touched, event)
         // The setup checks (install, build) still run when a later check chosen needs them, whatever `on` and `paths` say of them.
-        const needsSetup = checks.checks.some((check) => !SETUP_CHECKS.includes(check.name) && (picked(check) || failedBefore.has(check.name)))
-        const wanted = checks.checks.filter((check) => picked(check) || failedBefore.has(check.name) || (needsSetup && SETUP_CHECKS.includes(check.name)))
+        const needsSetup = checks.checks.some((check) => !isSetup(check) && (picked(check) || failedBefore.has(check.name)))
+        const wanted = checks.checks.filter((check) => picked(check) || failedBefore.has(check.name) || (needsSetup && isSetup(check)))
         // Item chk-reuse-1: a check whose inputs are byte-identical to an earlier pass is not run again, on every event (Item inst-1); the setup checks are never reused (they make node_modules and dist for the later checks), and run only when a later check still runs.
         const reused = new Map<string, { run: string; verdict: string }>()
         for (const check of wanted) {
-          if (SETUP_CHECKS.includes(check.name)) continue
+          if (isSetup(check)) continue
           const found = await reuse.find(check, tree.commit, checkBase)
           if (found) reused.set(check.name, found)
         }
-        const stillNeedsSetup = wanted.some((check) => !SETUP_CHECKS.includes(check.name) && !reused.has(check.name))
-        const chosen = wanted.filter((check) => !reused.has(check.name) && (!SETUP_CHECKS.includes(check.name) || stillNeedsSetup))
-        for (const check of checks.checks) if (!wanted.includes(check) || (SETUP_CHECKS.includes(check.name) && !chosen.includes(check))) skipped.push(check.name)
+        const stillNeedsSetup = wanted.some((check) => !isSetup(check) && !reused.has(check.name))
+        const chosen = wanted.filter((check) => !reused.has(check.name) && (!isSetup(check) || stillNeedsSetup))
+        for (const check of checks.checks) if (!wanted.includes(check) || (isSetup(check) && !chosen.includes(check))) skipped.push(check.name)
         const results = new Map((await runChecks(chosen, worktree, tree.commit)).map((result, i) => [chosen[i]!, result]))
         for (const check of wanted) {
           const earlierPass = reused.get(check.name)
@@ -633,9 +681,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             } else {
               const baseAgain = await failingOnBase(still)
               if (!baseAgain || still.every((name) => baseAgain.has(name))) {
-                return verdict('inconclusive', `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`, evidence, 'load')
+                return verdict('inconclusive', `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`, evidence, 'load', still[0])
               }
-              return verdict('fail', `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, evidence)
+              return verdict('fail', `failed: ${failed.join('; ')} (the base passed on re-run once; the first run failed on both: ${firstFailed})`, evidence, undefined, still[0])
             }
           }
         }
@@ -644,12 +692,15 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         rmSync(scratch, { recursive: true, force: true })
       }
       if (checks.name === REPO_CHECKS_V2 && !ran.length) {
-        return verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence)
+        return { ...verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence), skipped }
       }
       if (strays.length) failed.push(`left running by checks run at once, no check named: ${strays.join(', ')}`)
       const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
-      return failed.length
-        ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence)
-        : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)
+      return {
+        ...(failed.length
+          ? verdict('fail', `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`, evidence, undefined, failedNames[0])
+          : verdict('pass', `${flaky}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence)),
+        skipped,
+      }
   }
 }

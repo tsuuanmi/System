@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import * as app from '../src/index.ts'
+import * as app from '../src/row.ts'
 
 test('system host without the host-process row reports the missing service', async () => {
   const root = new Context()

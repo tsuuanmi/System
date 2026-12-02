@@ -1,7 +1,8 @@
 /**
- * Reading a `STATUS.md` (Item df-3, cm-4): no imports, so a check can run it before anything is installed
+ * Reading a `STATUS.md` (Item df-3, cm-4): no imports but `branch-names.ts` (which has none), so a check can run it before anything is installed
  * (`tools/check-status.ts`).
  */
+import { DEFAULTS, batchPattern } from './branch-names.ts'
 
 /** An Item's ID in a repository's STATUS.md, such as `df-3` or `dna-13`. */
 export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
@@ -19,12 +20,10 @@ export interface Item {
   intent?: string
   /** The Workflow name (without `.yaml`) from `(workflow: <name>)` at the end of its line; absent when it has none. */
   workflow?: string
-  /** The milestone branch (`m/<name>`) the Item's Work takes its base from and merges into instead of `dev`, from `(branch: m/<name>)` at the end of its line; absent when it has none. Kept as written even when it is not `m/<name>`: `task.new` refuses that. */
+  /** The Batch branch (`<batchPrefix><name>`, `m/<name>` by default) the Item's Work takes its base from and merges into instead of `dev`, from `(branch: m/<name>)` at the end of its line; absent when it has none. Kept as written even when it is not `m/<name>`: `task.new` refuses that. */
   branch?: string
 }
 
-/** The branch names a Work may merge into besides `dev`: a milestone branch. */
-export const MILESTONE_BRANCH = /^m\/[a-z0-9][a-z0-9-]*$/
 
 export interface ParsedStatus {
   aim: string[]
@@ -111,7 +110,8 @@ export function blockedText(why: BlockedReason): string {
  * Read a `STATUS.md` leniently: what is well-formed is used, and each line that is not gets a reason. With `strict`, any
  * problem (a bad line, a duplicate ID, an unknown ID after `after:`, a cycle) throws, naming all of them.
  */
-export function parseStatus(text: string, options: { strict?: boolean } = {}): ParsedStatus {
+export function parseStatus(text: string, options: { strict?: boolean; /** The repository's Batch branch prefix (`.system/repository.yaml`); default `m/`. */ batchPrefix?: string } = {}): ParsedStatus {
+  const batch = batchPattern(options.batchPrefix ?? DEFAULTS.batchPrefix)
   const lines = text.split('\n')
   if (lines.at(-1) === '') lines.pop()
   const aim: string[] = []
@@ -160,7 +160,7 @@ export function parseStatus(text: string, options: { strict?: boolean } = {}): P
       if (releasedList !== undefined && !released.length) problems.push(`${here}: Item ${item[2]} has an empty (released: ) list`)
       if (intent !== undefined && !INTENT_PREFIX.test(intent)) problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
       if (workflow !== undefined && !WORKFLOW_NAME.test(workflow)) problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
-      if (branch !== undefined && !MILESTONE_BRANCH.test(branch)) problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected m/<name> (lower case letters, digits and -)`)
+      if (branch !== undefined && !batch.test(branch)) problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected ${options.batchPrefix ?? DEFAULTS.batchPrefix}<name> (lower case letters, digits and -)`)
       items.push({ id: item[2]!, title, done: item[1] !== ' ', ...(after.length ? { after } : {}), ...(released.length ? { released } : {}), ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}), ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}), ...(branch ? { branch } : {}) })
       at.set(item[2]!, n + 1)
       if (!title) problems.push(`${here}: Item ${item[2]} has no title`)

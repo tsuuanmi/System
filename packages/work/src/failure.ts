@@ -1,0 +1,40 @@
+/**
+ * The failure schema (`failure@1`): what a producer (a Verifier, a Worker's Runtime, the controller, an effect) says of why
+ * something failed, as fields. Every consumer (outside.ts, failure-class.ts, summary.ts, the controller's retry and Outside
+ * holds, the schedule's two-failed-Works rule) reads these fields and never the English `reason` beside them. A record written
+ * before this schema carries none, and its failure classes as `unknown`; no text is read back from it.
+ *
+ * Standards considered: RFC 9457 problem details (a machine `type` plus a human `detail`: `kind` and `reason`), JUnit XML and
+ * TAP (a failed test is a name in a suite: `check` and `test`) and HTTP status semantics (429, 401). None carries a quota
+ * reset or an account state, so the schema is a small closed set of its own, versioned with the record by `FAILURE_VERSION`.
+ *
+ * `kind` says what failed:
+ * - `check`: a required check failed on the change; `check` names it, `test` its first failing test (`<file> "<name>"`), when known.
+ * - `timeout`: an attempt was stopped by its stall limit or time limit (a check's own timeout is `check` with `cause: 'timeout'`).
+ * - `quota`: the Account is out of quota or credits or rate limited (`resetsAt` is an ISO time when the vendor said one).
+ * - `signed-out`: the Account's sign-in is missing, expired or refused.
+ * - `adapter`: the Runtime's CLI could not run the attempt (a denied headless action, a bad structured result, a bad model).
+ * - `toolchain`: the sandbox lacked the toolchain the repository asks for.
+ * - `restart`: the Host stopped before the attempt reported. `conflict`: a merge conflict at publish. `load`: the base fails
+ *   the check too, or the sandbox layer was unavailable. `attach`: the web Runtime could not attach its text.
+ * - `no-change`: the Worker's attempt changed nothing (the controller's own failure).
+ * `cause` is the machine code the vendor gave (for example `RESOURCE_EXHAUSTED`, `http-429`), for the audit; nothing reads it.
+ */
+import { z } from 'zod'
+
+export const FAILURE_VERSION = 1
+
+export const FAILURE_KINDS = ['check', 'timeout', 'quota', 'signed-out', 'adapter', 'toolchain', 'restart', 'conflict', 'load', 'attach', 'no-change'] as const
+export type FailureKind = (typeof FAILURE_KINDS)[number]
+
+export const failureSchema = z.object({
+  kind: z.enum(FAILURE_KINDS),
+  check: z.string().optional(),
+  test: z.string().optional(),
+  cause: z.string().optional(),
+  resetsAt: z.string().optional(),
+}).strict()
+export type FailureFields = z.infer<typeof failureSchema>
+
+/** The kinds a Worker start-up or adapter failure tries again on another Account (they are not the change's). */
+export const isAccountRetryableKind = (kind?: FailureKind): boolean => kind === 'toolchain' || kind === 'adapter'

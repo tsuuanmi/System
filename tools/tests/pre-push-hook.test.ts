@@ -36,7 +36,7 @@ before(() => {
   const remote = join(root, 'remote.git')
   // `origin` must not be a local path (the hook skips those, Escaped defect 01d80c6a): an ssh URL, reached through a stand-in that runs the command on the bare repository.
   writeFileSync(join(root, 'ssh.mjs'), `import { spawnSync } from 'node:child_process'\nconst command = process.argv.at(-1).replace(/'[^']*'/, () => "'${remote}'")\nprocess.exit(spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' }).status ?? 1)\n`)
-  env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_SSH_COMMAND: `${process.execPath} ${join(root, 'ssh.mjs')}`, GIT_SSH_VARIANT: 'simple' }
+  env = { ...process.env, HOME: home, NVM_DIR: join(home, '.nvm'), PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_SSH_COMMAND: `${process.execPath} ${join(root, 'ssh.mjs')}`, GIT_SSH_VARIANT: 'simple' }
   repo = join(root, 'repo')
   mkdirSync(repo)
   sh(root, 'git', ['init', '--quiet', '--bare', remote])

@@ -15,10 +15,10 @@
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
  * The network is kept.
  */
-import { execFileSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, lstatSync, statSync, type Dirent } from 'node:fs'
 import { userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { gitSync } from '@system/git'
 import type { Workspace } from '../workspace.ts'
 
 /** The Account's option: `true`. The keys of sb-1 (`allowRead`, `allowedDomains`) are gone with Claude Code's own sandbox. */
@@ -37,7 +37,7 @@ export const realHost = (): SandboxHost => ({
   home: () => userInfo().homedir,
   gitCommonDir(work) {
     try {
-      return execFileSync('git', ['-C', work, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined
+      return gitSync(work, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() || undefined
     } catch {
       return undefined
     }
@@ -55,7 +55,7 @@ export function parseSandbox(value: unknown): SandboxOption | undefined {
 }
 
 /** What the host says about an attempt, as the policy needs it. */
-export interface PolicyFacts {
+interface PolicyFacts {
   /** The passwd home. */
   home: string
   /** `$DSH_HOME/system`. */
@@ -109,7 +109,7 @@ const MAX_ENTRIES = 500
  *  - a `#!` script needs the real directory of each executable it names, and the `lib` beside it when it names a path in that `lib` (`scriptNeeds`).
  * Only paths under `home` are returned: the rest of the machine is visible already.
  */
-export function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
+function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
   const out = new Set<string>([real(entry)])
   if (entry !== real(entry)) out.add(entry)
   const bin = real(entry), prefix = dirname(bin), lib = join(prefix, 'lib')

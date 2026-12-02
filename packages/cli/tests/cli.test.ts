@@ -327,3 +327,16 @@ test('rm-1: work report has no --classify option', async () => {
   refuse(program)
   await assert.rejects(program.parseAsync(['node', 'system', 'work', 'report', 'w-1', '--classify']), /unknown option '--classify'/)
 })
+
+test('w1: status --json and workers --json print the Host data as JSON and nothing else', async () => {
+  const view = { registered: ['fake'], accounts: [{ ref: 'fake/a', available: true, runtime: 'cli', capabilities: ['repo.write'] }], room: { accounts: 1, free: 1, unknown: [], ready: [] } }
+  const workers = await system(['workers', '--json'], fakeHost({ 'workers.list': () => view }))
+  assert.equal(workers.code, 0)
+  assert.deepEqual(JSON.parse(workers.out), view)
+  const data = { items: [{ id: 'a-1', listed: true, title: 'One', state: 'todo', line: '[ ] a-1 One - todo: nobody' }], notes: ['read dev (abc)'] }
+  const calls: unknown[] = []
+  const status = await system(['status', '--repo', '/r', '--item', 'a-1', '--json'], fakeHost({ 'status.items': (p) => { calls.push(p); return data } }))
+  assert.equal(status.code, 0)
+  assert.deepEqual(JSON.parse(status.out), data)
+  assert.deepEqual(calls, [{ repository: '/r', item: 'a-1' }])
+})

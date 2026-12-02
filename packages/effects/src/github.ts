@@ -37,14 +37,13 @@
  * - The token reaches git through `GIT_CONFIG_*` environment variables, never
  *   its arguments, and the API through the Authorization header.
  */
-import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit } from '@system/git'
-import { disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, MILESTONE_BRANCH, pin, type EffectPort } from '@system/work/contract'
-import type { EffectIntent, EffectOutcome, GitTreeContent, Reconciled } from '@system/work'
+import { git as runGit, GitError } from '@system/git'
+import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, repositoryConfig, type EffectPort } from '@system/work/contract'
+import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
 export interface MergeCheck {
@@ -52,6 +51,8 @@ export interface MergeCheck {
   reason: string
   evidence: string[]
   verdicts?: string[]
+  /** Why the check failed, as fields (the failed check and first failing test); the publish's failure carries it. */
+  failure?: FailureFields
 }
 
 export interface PublishConfig {
@@ -81,15 +82,13 @@ const MERGE_ROUNDS = 3
 const GATES_FILE = '.system/checks.yaml'
 
 /** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
-function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['-C', repository, 'merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit], (error, stdout, stderr) => {
-      const [tree, ...files] = stdout.trim().split('\n')
-      if (!error) resolve({ tree: tree! })
-      else if ((error as { code?: number }).code === 1) resolve({ conflicts: files.filter(Boolean) })
-      else reject(new Error(`git merge-tree in ${repository} failed: ${error.message}`))
-    })
-  })
+async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
+  try {
+    return { tree: (await runGit(repository, ['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit])).trim().split('\n')[0]! }
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return { conflicts: error.stdout.trim().split('\n').slice(1).filter(Boolean) }
+    throw error
+  }
 }
 
 /** Build or cache output by name, whatever any .gitignore says. */
@@ -105,13 +104,12 @@ async function ignoredAt(git: typeof runGit, repository: string, base: string, p
       mkdirSync(dirname(join(scratch, file)), { recursive: true })
       writeFileSync(join(scratch, file), await git(repository, ['show', `${base}:${file}`]))
     }
-    return await new Promise<string[]>((resolve, reject) => {
-      const child = execFile('git', ['-C', scratch, 'check-ignore', '--no-index', '-z', '--stdin'], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-        if (!error || (error as { code?: number }).code === 1) resolve(stdout.split('\0').filter(Boolean))
-        else reject(new Error(`git check-ignore failed: ${error.message}`))
-      })
-      child.stdin!.end(paths.join('\0'))
-    })
+    try {
+      return (await git(scratch, ['check-ignore', '--no-index', '-z', '--stdin'], {}, { input: paths.join('\0'), maxBuffer: 64 * 1024 * 1024 })).split('\0').filter(Boolean)
+    } catch (error) {
+      if (error instanceof GitError && error.exitCode === 1) return error.stdout.split('\0').filter(Boolean)
+      throw error
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
@@ -169,6 +167,11 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   async function target(intent: EffectIntent) {
     const tree = treeOf(intent.subject)
+    // ckt-7: a `base` param is a Batch branch of the subject repository (its `.system/repository.yaml` names the prefix).
+    if (typeof intent.params.base === 'string') {
+      const { batchPrefix } = await repositoryConfig(tree.repository)
+      if (!batchPattern(batchPrefix).test(intent.params.base)) throw new Error(`base must be ${batchPrefix}<name>, a Batch branch (ckt-7)`)
+    }
     const url = (await git(tree.repository, ['remote', 'get-url', config.remote])).trim()
     const slug = config.repository ?? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1]
     if (!slug) throw new Error(`cannot tell the GitHub repository of remote ${config.remote} (${url}); set repository`)
@@ -285,14 +288,14 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     const change = t.tree.commit
     const failed = (reason: string): EffectOutcome => ({ state: 'failed', reason, detail: { repository: t.slug, branch: t.branch, commit: change } })
     /** A refusal a new change on the newer base can fix: `detail.base` is the Artifact of the tip, handed to the Worker as its starting point (sc-7). */
-    const rejected = async (kind: 'conflict' | 'merge-check', tip: string, reason: string): Promise<EffectOutcome> => {
+    const rejected = async (kind: 'conflict' | 'merge-check', tip: string, reason: string, failure?: FailureFields): Promise<EffectOutcome> => {
       const tree = (await git(t.tree.repository, ['rev-parse', `${tip}^{tree}`])).trim()
       await pin(t.tree.repository, tip)
       const base = (await artifacts.put({
         ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit: tip, tree, parent: tip }, subject: { type: 'git-commit', ref: tip },
         classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
       })).id
-      return { state: 'failed', rejected: kind, ...(kind === 'conflict' ? { cause: 'conflict' as const } : {}), reason, detail: { repository: t.slug, branch: t.branch, commit: change, baseCommit: tip, base } }
+      return { state: 'failed', rejected: kind, ...(kind === 'conflict' ? { cause: 'conflict' as const } : {}), ...(failure ? { failure } : {}), reason, detail: { repository: t.slug, branch: t.branch, commit: change, baseCommit: tip, base } }
     }
     /** The commit of the approved merge Artifact, if it was made on `tip`. */
     const approvedOn = (subject: string, tip: string): string | undefined => {
@@ -369,7 +372,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
             const why = `checks on the merge with ${t.base} at ${tip.slice(0, 12)}: ${checked.verdict}: ${checked.reason}`
             if (checked.verdict === 'hold') return { ...failed(why), held: subject, detail: { ...failed(why).detail, mergeCommit: commit, ...named(verdicts) } }
             if (checked.verdict !== 'pass') {
-              const refused = await rejected('merge-check', tip, why)
+              const refused = await rejected('merge-check', tip, why, checked.failure)
               return { ...refused, detail: { ...refused.detail, ...named(verdicts) } }
             }
             checkedOn = tip
@@ -422,7 +425,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       for (const key of Object.keys(params)) if (key !== 'ready' && key !== 'merge' && key !== 'base') throw new Error(`unknown parameter ${key}; git.publish takes only ready, merge and base`)
       if ('ready' in params && typeof params.ready !== 'boolean') throw new Error('ready must be true or false')
       if ('merge' in params && typeof params.merge !== 'boolean') throw new Error('merge must be true or false')
-      if ('base' in params && (typeof params.base !== 'string' || !MILESTONE_BRANCH.test(params.base))) throw new Error('base must be m/<name>, a milestone branch (ckt-7)')
+      if ('base' in params && (typeof params.base !== 'string' || !BATCH_SHAPE.test(params.base))) throw new Error('base must be a Batch branch, <batch prefix><name> (m/<name> by default, ckt-7)')
       if (params.merge === true && params.ready === true) throw new Error('merge and ready cannot be combined; a merged pull request is already ready')
       // A milestone branch is merged into on the same allowlist entry as the configured base: the branch is cut from it.
       if (params.merge === true && !config.mergeInto.includes(config.base)) {

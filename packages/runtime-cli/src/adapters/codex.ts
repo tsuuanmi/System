@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import type { AttemptSummary, Progress } from '@system/work'
+import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
 import { createQuotaCache, readCodexQuota } from '../quota.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
 import { readCodexAccountId } from '../identity.ts'
+import { vendorFailure } from '../vendor-text.ts'
 import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
 
 const SCHEMA_FILE = 'final-result.schema.json'
@@ -42,6 +43,7 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
   /** Cache reads are known only if every turn reported them. */
   let split = true
   let failure: string | undefined
+  let failed: FailureFields | undefined
   let message = ''
   for (const line of stdout.split('\n')) {
     if (!line.trim()) continue
@@ -63,7 +65,10 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
         counted = false
       }
     }
-    if (event.type === 'turn.failed' || event.type === 'error') failure = event.error?.message ?? event.message ?? event.type
+    if (event.type === 'turn.failed' || event.type === 'error') {
+      failure = event.error?.message ?? event.message ?? event.type
+      failed = codexFailure(event) ?? vendorFailure(failure)
+    }
     if (event.type === 'item.completed' && event.item?.type === 'agent_message') message = event.item.text ?? message
   }
   const usage = turns && counted
@@ -74,11 +79,24 @@ function parse(stdout: string, options?: ParseOptions): Parsed {
         source: `codex turn.completed usage over ${turns} turn(s) (input_tokens includes cached_input_tokens)`,
       }
     : undefined
-  const base: Parsed = { ok: turns > 0 && failure === undefined, message: failure ?? message, usage, ...(usage ? {} : { usageGap: turns ? 'a codex turn.completed event carried no token counts' : 'codex printed no turn.completed event' }) }
+  const base: Parsed = { ok: turns > 0 && failure === undefined, message: failure ?? message, ...(failed ? { failure: failed } : {}), usage, ...(usage ? {} : { usageGap: turns ? 'a codex turn.completed event carried no token counts' : 'codex printed no turn.completed event' }) }
   if (!base.ok || options?.structured === false) return base
   const resultPath = options?.ws ? join(options.ws.root, RESULT_FILE) : undefined
   const raw = resultPath ? (existsSync(resultPath) ? readFileSync(resultPath, 'utf8') : undefined) : (message || undefined)
   return applyFinalResult(base, raw)
+}
+
+/**
+ * The typed error of a codex `error` or `turn.failed` event: codex's `codex_error_info` (`usage_limit_exceeded`, `unauthorized`), or an
+ * HTTP `status`/`code` the error carries. Undefined when the event is only a message, which `vendorFailure` then reads.
+ */
+function codexFailure(event: any): FailureFields | undefined {
+  const info = event.error?.codex_error_info ?? event.codex_error_info
+  const code = typeof info === 'string' ? info : info && typeof info === 'object' ? Object.keys(info)[0] : undefined
+  const status = event.error?.status ?? event.status
+  if (code === 'usage_limit_exceeded' || status === 429) return { kind: 'quota', cause: code ?? 'http-429' }
+  if (code === 'unauthorized' || status === 401) return { kind: 'signed-out', cause: code ?? 'http-401' }
+  return undefined
 }
 
 /** Progress as the stream grows (see Claude Code's): a turn is a `turn.completed`, the last tool the type of the last item completed. */
@@ -154,6 +172,6 @@ export const codex: CliAdapter = {
     const dir = account.codexHome ?? `codex/${account.ref.split('/')[1] ?? 'default'}`
     const codexHome = (resolved.codexHome = isAbsolute(dir) ? dir : home(dir))
     if (!existsSync(join(codexHome, 'auth.json'))) throw new Error(`no auth.json in ${codexHome} (CODEX_HOME=${codexHome} codex login --device-auth)`)
-    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now }) }), providerAccount: readCodexAccountId(codexHome) }
+    return { quota: createQuotaCache({ ...quota, read: () => readCodexQuota({ subprocess, command, codexHome, now: quota.now, timeoutMs: quota.readIdleMs }) }), providerAccount: readCodexAccountId(codexHome) }
   },
 }

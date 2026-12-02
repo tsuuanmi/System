@@ -9,7 +9,7 @@ import { NotAnswering, NotRunning } from '@system/host'
 import { buildProgram, type Run } from '../../cli/src/cli.ts'
 import { itemsCommand } from '../src/command.ts'
 import type { HostClient } from '../../cli/src/remote.ts'
-import { fakeHost } from '../../cli/tests/fake-host.ts'
+import { fakeHost } from './status-fixture.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -33,6 +33,8 @@ function makeRepo(workflows: Record<string, string> = {}) {
 }
 
 /** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
+/** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
+const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? { kind: 'quota' } : reason.includes('restart') ? { kind: 'restart' } : reason.includes('v10') ? { kind: 'toolchain' } : reason.includes('model selection') ? { kind: 'adapter' } : { kind: 'check', check: 'unit' } })
 const RECENT = new Date(Date.now() - 3_600_000).toISOString()
 const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
 
@@ -253,7 +255,7 @@ test('agyf-1: toolchain and adapter failed Works do not count toward the two-fai
       events: [
         { type: 'admitted', seq: 1, at: RECENT, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
         { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
-        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
         { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
       ],
       state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
@@ -1259,7 +1261,7 @@ const failedWorkAt = (id: string, repo: string, at: string, reason: string) => (
   events: [
     { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'p-3', repository: repo }, source: { kind: 'workflow-file' } },
     { type: 'dispatched', seq: 2, at, stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'claude/a', candidates: [], inputs: {} },
-    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
     { type: 'terminal', seq: 4, at, outcome: 'failed', reason, results: {} },
   ],
   state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
@@ -1394,7 +1396,7 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
     'p = sys.argv[2]',
     'if p == "packages/verifiers/src/checks.ts":',
     '  print(f"Unknown document or ID: {p}", file=sys.stderr)',
-    '  sys.exit(1)',
+    '  sys.exit(3)',
     'if p == "packages/app/src/cli.ts":',
     '  print("docs/operations/recovery.md [X]")',
   ].join('\n') + '\n'
@@ -1414,10 +1416,16 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
 
 test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
   const stub = [
-    'import sys, time',
+    'import os, sys, time',
     'p = sys.argv[2]',
-    'time.sleep(1.1 if p == "packages/a.ts" else 1.0)',
-    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, ""))',
+    '# each run marks that it started, then waits until both runs have: they overlap only when run in parallel',
+    'here = os.path.dirname(os.path.abspath(__file__))',
+    'open(os.path.join(here, "started-" + os.path.basename(p)), "w").close()',
+    'deadline = time.time() + 10',
+    'while time.time() < deadline and not all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts")):',
+    '    time.sleep(0.02)',
+    'both = all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts"))',
+    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, "") if both else "")',
   ].join('\n') + '\n'
   const repo = gitRepoWith({
     'tools/docs.py': stub,
@@ -1426,10 +1434,7 @@ test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines 
   })
   try {
     const line = '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody'
-    const start = Date.now()
     const instructions = await taskInstructions(repo, line)
-    const elapsedMs = Date.now() - start
-    assert.ok(elapsedMs < 2000, `expected parallel trace under 2000 ms, took ${elapsedMs} ms`)
     assert.deepEqual(instructions.split('\n').slice(1), [
       'Keep docs/a.md in step: it covers packages/a.ts',
       'Keep docs/b.md in step: it covers packages/b.ts',
@@ -1490,4 +1495,45 @@ test('relmark-1: a Pass skips an Item whose (released: a-1) is done but not in t
     rmSync(home, { recursive: true, force: true })
     rmSync(repo, { recursive: true, force: true })
   }
+})
+
+test('w1: a Pass and carry decide from the structured status, whatever wording the human line has', async () => {
+  const repo = makeRepo()
+  try {
+    const entry = (id: string, extra: Record<string, unknown>) => ({ id, listed: true, title: '', line: `[ ] ${id} words nobody parses`, ...extra })
+    const answer = (items: unknown[]) => ({ 'status.items': () => ({ items, notes: [] }), 'work.list': () => [], 'item.claim': () => { throw new Error('must not claim') } })
+    const blocked = await system(['items', 'carry', 'a-2', '--repo', repo], fakeHost(answer([entry('a-2', { state: 'todo', blocked: 'blocked by a-1' })]) as any))
+    assert.equal(blocked.code, 1)
+    assert.match(blocked.err, /Item a-2 is blocked by a-1/)
+    const done = await system(['items', 'carry', 'a-3', '--repo', repo], fakeHost(answer([entry('a-3', { state: 'done' })]) as any))
+    assert.match(done.err, /already done/)
+    const busy = await system(['items', 'carry', 'a-4', '--repo', repo], fakeHost(answer([entry('a-4', { state: 'doing', workId: 'work:x', since: 'T' })]) as any))
+    assert.match(busy.err, /running or held Work/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('w1: tools/docs.py exit code 3 means an unknown path (silent); another failure is said, whatever its wording', async () => {
+  const stub = [
+    'import sys',
+    'p = sys.argv[2]',
+    'if p == "packages/a.ts":',
+    '  print("nothing here under another wording", file=sys.stderr)',
+    '  sys.exit(3)',
+    'print("Unknown document or ID: " + p, file=sys.stderr)',
+    'sys.exit(1)',
+  ].join('\n') + '\n'
+  const repo = gitRepoWith({ 'tools/docs.py': stub, 'packages/a.ts': 'x', 'packages/b.ts': 'y' })
+  const written: string[] = []
+  const original = process.stderr.write
+  process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true }) as typeof process.stderr.write
+  try {
+    await taskInstructions(repo, '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody')
+  } finally {
+    process.stderr.write = original
+    rmSync(repo, { recursive: true, force: true })
+  }
+  assert.ok(!written.join('').includes('packages/a.ts'), 'exit 3 is not reported')
+  assert.match(written.join(''), /\(packages\/b\.ts\)/)
 })
