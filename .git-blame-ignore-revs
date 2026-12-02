@@ -1,3 +1,5 @@
 # Commits that only reformat code, skipped by `git blame` (enable with: git config blame.ignoreRevsFile .git-blame-ignore-revs). Append one full commit hash per line, with a comment saying what it was.
 # format: the code base formatted by Biome, lineWidth 160 (2026-12-03)
 0d32f95e621f941ab9941ac49e71421d36f74673
+# format: the second pass that settles one file (2026-12-03)
+79426448784dedfc987ef2c71a19fc9c3797e3de
