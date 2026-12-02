@@ -430,7 +430,7 @@ test('the takeover context opens with the Item\'s line and marks an earlier Work
   const events: WorkEvent[] = [
     ...first.events,
     { type: 'dispatched', seq: 1, at: '2026-11-09T01:00:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} },
-    { type: 'observed', seq: 2, at: '2026-11-09T01:01:00.000Z', stepId: 'task', attemptId: 'a:1', status: 'failed', outputs: {}, reason: 'no change: the working tree is the same as the base commit abcdef0', usage: { state: 'unknown' } },
+    { type: 'observed', seq: 2, at: '2026-11-09T01:01:00.000Z', stepId: 'task', attemptId: 'a:1', status: 'failed', outputs: {}, reason: 'the working tree is the same as the base commit abcdef0', usage: { state: 'unknown' }, failure: { kind: 'no-change' } },
     { type: 'terminal', seq: 3, at: '2026-11-09T01:05:00.000Z', outcome: 'failed', reason: 'step task failed', results: {} },
   ]
   await table.put(first.id, { ...first, events, state: fold(['task'], events) })
