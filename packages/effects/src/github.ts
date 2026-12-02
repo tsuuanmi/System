@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit, GitError } from '@system/git'
-import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, pin, repositoryConfig, type EffectPort } from '@system/work/contract'
+import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -188,7 +188,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     let base = t.tree.parent
     if (!base) {
       // No network: the remote-tracking ref this repository already holds.
-      base = (await git(repository, ['merge-base', `refs/remotes/${config.remote}/${t.base}`, t.tree.commit]).catch(() => '')).trim()
+      base = (await git(repository, ['merge-base', remoteRef(config, t.base), t.tree.commit]).catch(() => '')).trim()
     }
     const against = base || (await git(repository, ['hash-object', '-t', 'tree', '/dev/null'])).trim()
     const added = (await git(repository, ['diff', '--no-renames', '--name-only', '-z', '--diff-filter=A', against, t.tree.commit])).split('\0').filter(Boolean)
@@ -199,7 +199,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
   }
 
   async function remoteCommit(t: Awaited<ReturnType<typeof target>>): Promise<string> {
-    const listed = await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.branch}`], t.env)
+    const listed = await git(t.tree.repository, ['ls-remote', t.url, localRef(t.branch)], t.env)
     return listed.trim().split(/\s+/)[0] ?? ''
   }
 
@@ -230,8 +230,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   /** The base's tip on the remote, fetched so it can be merged with; '' when the base does not exist. */
   async function baseTip(t: Awaited<ReturnType<typeof target>>): Promise<string> {
-    const tip = (await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).trim().split(/\s+/)[0] ?? ''
-    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, `refs/heads/${t.base}`], t.env)
+    const tip = (await git(t.tree.repository, ['ls-remote', t.url, localRef(t.base)], t.env)).trim().split(/\s+/)[0] ?? ''
+    if (tip) await git(t.tree.repository, ['fetch', '--quiet', t.url, localRef(t.base)], t.env)
     return tip
   }
 
@@ -241,7 +241,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
    * an unknown side effect is never retried blindly: it names one exact ref, and a ref already gone is success.
    */
   async function deleteBranch(t: Awaited<ReturnType<typeof target>>): Promise<Record<string, string>> {
-    const ref = `refs/heads/${t.branch}`
+    const ref = localRef(t.branch)
     const gone = async () => !(await remoteCommit(t))
     try {
       if (!t.branch.startsWith('system/') || t.branch === `system/${t.base}`) throw new Error(`${t.branch} is not a System work branch`)
@@ -265,7 +265,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
         const ours = await git(t.tree.repository, ['rev-parse', '--verify', '--quiet', `refs/system/artifacts/${current}`]).then(() => true, () => false)
         if (!ours) throw new Error(`${t.branch} holds ${current}, which System did not publish; resolve it by hand`)
       }
-      await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${t.branch}`, `--force-with-lease=refs/heads/${t.branch}:${current}`], t.env)
+      await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:${localRef(t.branch)}`, `--force-with-lease=${localRef(t.branch)}:${current}`], t.env)
     }
     const merge = intent.params.merge === true
     pull ??= await api<Pull>(t, 'POST', `/repos/${t.slug}/pulls`, {
@@ -397,10 +397,10 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       const { pull } = await publishBranch(t, intent, commit, open, true)
       open = pull
       try {
-        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:refs/heads/${t.base}`, `--force-with-lease=refs/heads/${t.base}:${tip}`], t.env)
+        await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:${localRef(t.base)}`, `--force-with-lease=${localRef(t.base)}:${tip}`], t.env)
       } catch (error) {
         // The lease failed only if the base moved: merge again with the new tip.
-        if ((await git(t.tree.repository, ['ls-remote', t.url, `refs/heads/${t.base}`], t.env)).startsWith(tip)) throw error
+        if ((await git(t.tree.repository, ['ls-remote', t.url, localRef(t.base)], t.env)).startsWith(tip)) throw error
         continue
       }
       return {

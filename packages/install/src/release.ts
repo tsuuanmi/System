@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { git } from '@system/git'
-import { branchRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
+import { branchRef, localRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host/operations'
 
 type Table = ReturnType<typeof operations>
@@ -34,7 +34,7 @@ export async function prepareRelease(host: ReleaseHost, repository: string, give
   if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit)) throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
   const branch = `release/${commit.slice(0, 7)}`
   await git(repository, ['branch', '--force', branch, commit])
-  await git(repository, ['push', remote, `${branch}:refs/heads/${branch}`])
+  await git(repository, ['push', remote, `${branch}:${localRef(branch)}`])
 
   const inRange = new Set(lines(await git(repository, ['rev-list', `${main}..${commit}`])))
   const merged: { id: string; item?: string; commit: string; accounts: string[]; cost: string }[] = []

@@ -15,7 +15,7 @@
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { git } from '@system/git'
-import { BRANCH_NAME, DEFAULTS } from './branch-names.ts'
+import { BRANCH_NAME, DEFAULTS, localRef, remoteRef } from './branch-names.ts'
 
 export { BATCH_SHAPE, BRANCH_NAME, DEFAULTS, batchPattern } from './branch-names.ts'
 
@@ -47,7 +47,7 @@ export async function repositoryConfig(path: string): Promise<RepositoryConfig> 
 
 /** The first of the remote-tracking ref and the local ref of `branch` that names a commit. */
 export async function branchRef(repository: string, branch: string, remote: string = DEFAULTS.remote): Promise<string | undefined> {
-  for (const ref of [`refs/remotes/${remote}/${branch}`, `refs/heads/${branch}`]) {
+  for (const ref of [remoteRef({ remote }, branch), localRef(branch)]) {
     if (await git(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(() => true, () => false)) return ref
   }
   return undefined

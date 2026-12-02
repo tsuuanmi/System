@@ -12,6 +12,7 @@ export type { DshContext }
 import type { Capabilities, WorkService } from '@system/work'
 
 export { TASK_KIND, GIT_TREE_KIND } from './kinds.ts'
+export { exists, localRef, remoteRef, repoRef, tip, type RepoRef } from './refs.ts'
 export { batchPattern, branchRef, BATCH_SHAPE, DEFAULTS as REPOSITORY_DEFAULTS, parseRepositoryConfig, repositoryConfig, type RepositoryConfig } from './repository.ts'
 export { CONVERSATION_KIND } from './conversation.ts'
 export { TIERS, requestedTier, tierCapability, writesRepository } from './registry.ts'

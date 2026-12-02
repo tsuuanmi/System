@@ -12,7 +12,8 @@ import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
 import { ensureOriginBranch, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { batchPattern, repositoryConfig } from './repository.ts'
+import { batchPattern } from './repository.ts'
+import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { WorkError } from './errors.ts'
@@ -107,9 +108,10 @@ export class WorkService {
    * checks are pinned from it, and its instructions name the branch and the Items merged into it since it was cut.
    */
   async milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }> {
-    const { integrationBranch, batchPrefix, remote } = await repositoryConfig(repository)
+    const repo = await repoRef(repository)
+    const { integrationBranch, batchPrefix, remote } = repo.config
     if (!batchPattern(batchPrefix).test(branch)) throw new WorkError(`${branch}: a Batch branch is ${batchPrefix}<name> (lower case letters, digits and -)`)
-    const items = await milestoneItems(repository, branch)
+    const items = await milestoneItems(repo, branch)
     const instructions = [
       `Integrate Batch ${branch} into ${integrationBranch}.`,
       `Merge \`${remote}/${branch}\` into this tree: the working directory is the tip of ${remote}/${integrationBranch}. Run \`git merge --squash ${remote}/${branch}\`, resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
@@ -130,6 +132,8 @@ export class WorkService {
     let intent: string | undefined
     let branch: string | undefined
     let note: string | undefined
+    // The repository is resolved once for this request: its root and `.system/repository.yaml`.
+    const repo = repository ? await repoRef(repository) : undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
       if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
@@ -137,11 +141,11 @@ export class WorkService {
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
-        const { batchPrefix, remote } = await repositoryConfig(status.repository)
+        const { batchPrefix, remote } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
         if (!batchPattern(batchPrefix).test(line.branch)) throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
         branch = line.branch
-        note = await ensureOriginBranch(status.repository, branch)
+        note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
       }
       if (line.intent) {
@@ -153,7 +157,7 @@ export class WorkService {
     }
     if (repository) {
       // On a Batch branch ensureOriginBranch has just fetched it; fetching again would only spend time.
-      if (!branch) note = await freshBranch(repository, ref)
+      if (!branch) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit
