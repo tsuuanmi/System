@@ -15,3 +15,13 @@ test('the committed checks file gates itself and the workflows, and nothing else
   assert.deepEqual(gatedFiles(['.github/workflows/build.yml'], gates), ['.github/workflows/build.yml'])
   assert.deepEqual(gatedFiles(['packages/work/src/status.ts'], gates), [])
 })
+
+test('a checks file the parser refuses yields no gates; one it accepts yields its gates', () => {
+  const checks = 'checks:\n  - name: t\n    run: "true"\n'
+  assert.deepEqual(gatesOf(`gates: ["a/**", "!a/b"]\n${checks}`), ['a/**', '!a/b'])
+  assert.deepEqual(gatesOf('gates: ["a/**"]\nchecks: []\n'), [], 'no check: refused')
+  assert.deepEqual(gatesOf(`gates: ["a/**"]\n${checks}tip: 0\n`), [], 'an unknown key: refused')
+  assert.deepEqual(gatesOf('gates: ["a/**"]\n: : :\n'), [], 'not YAML')
+  assert.deepEqual(gatesOf(''), [])
+  assert.deepEqual(gatesOf(checks), [])
+})
