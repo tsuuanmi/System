@@ -21,10 +21,7 @@ export interface UpdateDeps {
   unit?: string
 }
 export function update(deps: UpdateDeps): Promise<number>
-export const PENDING: string
 export function hasAfterInstall(yamlText: string): Promise<boolean>
-/** The hold an update asks of the Host from its first step until it ends (Item inst-2). */
-export const HOLD: string
 export interface FinishDeps {
   run: UpdateDeps['run']
   read: UpdateDeps['read']

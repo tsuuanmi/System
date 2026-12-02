@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
-import { HOLD, PENDING, finishPending, hasAfterInstall, update } from '../bin/update.mjs'
+import { HOLD, PENDING } from '../bin/records.mjs'
+import { finishPending, hasAfterInstall, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)

@@ -22,7 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseEntry } from './service.mjs'
 import { parse, stringify } from 'yaml'
-import { PENDING } from './update.mjs'
+import { PENDING } from './records.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const argv = process.argv.slice(2)
