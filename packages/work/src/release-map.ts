@@ -4,7 +4,7 @@
  */
 import type { WorkRecord } from './record.ts'
 import type { Item } from './status-parse.ts'
-import { itemOf, mergeCommitOf } from './status.ts'
+import { factsOf } from './facts.ts'
 
 export type ReleaseHolds = (repository: string, commit: string) => Promise<boolean | undefined>
 export type Released = (mergeCommit: string) => boolean | undefined
@@ -41,7 +41,7 @@ export async function releaseMap(
   const named = options.of ? status.items.filter((i) => options.of!.includes(i.id)) : status.items
   const wanted = new Set(named.flatMap((i) => i.released ?? []))
   if (!wanted.size) return undefined
-  const commits = new Set(records.filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) }).flatMap((r) => mergeCommitOf(r) ?? []))
+  const commits = new Set(records.map(factsOf).filter(({ item }) => item && item.repository === status.repository && wanted.has(item.id)).flatMap((f) => f.mergeCommit ?? []))
   if (!commits.size) return undefined
   const held = new Map<string, boolean | undefined>()
   await Promise.all([...commits].map(async (commit) => { held.set(commit, await holds(releaseHolds, status.repository, commit)) }))

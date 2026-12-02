@@ -1,4 +1,4 @@
-import { DEFAULT_QUOTA_CEILING_PERCENT, itemOf, projectStatus, roomOf, whoHas } from '@system/work/contract'
+import { DEFAULT_QUOTA_CEILING_PERCENT, factsOf, projectStatus, roomOf, whoHas } from '@system/work/contract'
 import type { Host, WorkRecord } from '@system/work'
 import type { Services } from './operations.ts'
 
@@ -16,7 +16,7 @@ export async function workersView(host: Host, services: Pick<Services, 'workers'
   const records = host.view.list()
   const registered = new Set(services.capabilities.workerRefs())
   const entry = (account: string, record: WorkRecord, step: string, since: string, uncertain?: true) => {
-    const item = itemOf(record)
+    const { item } = factsOf(record)
     return {
       account,
       work: record.id,

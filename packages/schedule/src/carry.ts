@@ -4,8 +4,8 @@
  * Work's verdict.
  */
 import { resolve } from 'node:path'
-import type { WorkEvent, WorkRecord } from '@system/work'
-import { countedFailedWorks, isChangeFailure } from '@system/work/contract'
+import type { WorkRecord } from '@system/work'
+import { countedFailedWorks, factsOf, isChangeFailure } from '@system/work/contract'
 import type { HostClient } from '@system/host/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import { docsToKeepInStep } from './docs-in-step.ts'
@@ -25,12 +25,6 @@ export interface ItemCarryResult {
   cost: number | null
 }
 
-const isMerged = (record: WorkRecord): boolean =>
-  Object.values(record.state.effects ?? {}).some((e) => e.state === 'applied' && e.detail?.merged === 'true')
-
-export const verdictOf = (record: WorkRecord): string | undefined =>
-  record.events.findLast((e): e is Extract<WorkEvent, { type: 'verified' }> => e.type === 'verified' && e.verdict !== 'pass' && !!e.verdictId)?.verdictId
-
 export const skipReason = (id: string, failed: WorkRecord[]): string =>
   `Item ${id} already has ${failed.length} failed Works (${failed.map((r) => r.id).join(', ')})`
 
@@ -41,18 +35,12 @@ function summaryOf(records: WorkRecord[]): { account: string | null; tokens: num
   let cacheReadTokens = 0
   let splitInputTokens = 0
   let cost: number | null = null
-  for (const record of records) {
-    const dispatched = record.events.findLast((e) => e.type === 'dispatched' && e.executor === 'worker')
-    if (dispatched?.type === 'dispatched') account = dispatched.selected
-    for (const event of record.events) {
-      if (event.type !== 'observed' || event.usage.state !== 'observed') continue
-      tokens += event.usage.inputTokens + event.usage.outputTokens
-      if (event.usage.cacheReadTokens !== undefined) {
-        cacheReadTokens += event.usage.cacheReadTokens
-        splitInputTokens += event.usage.inputTokens
-      }
-      if (event.usage.costUsd !== undefined) cost = (cost ?? 0) + event.usage.costUsd
-    }
+  for (const { account: last, usage } of records.map(factsOf)) {
+    if (last) account = last
+    tokens += usage.inputTokens + usage.outputTokens
+    cacheReadTokens += usage.cacheReadTokens
+    splitInputTokens += usage.splitInputTokens
+    if (usage.costUsd !== undefined) cost = (cost ?? 0) + usage.costUsd
   }
   return { account, tokens, cacheReadShare: splitInputTokens === 0 ? null : cacheReadTokens / splitInputTokens, cost }
 }
@@ -111,7 +99,7 @@ export async function runAndMaybeRetry(
       break
     }
     ran.push(followed)
-    if (isMerged(followed)) {
+    if (factsOf(followed).merged) {
       outcome = 'merged'
       break
     }
@@ -120,7 +108,7 @@ export async function runAndMaybeRetry(
     if (!isChangeFailure(followed)) break
     failedCount += 1
     if (failedCount >= 2) break
-    priorVerdict = verdictOf(followed)
+    priorVerdict = factsOf(followed).failedVerdict
     currentId = await submitWork(host, repository, id, itemLine, priorVerdict)
     works.push(currentId)
     mode = 'run'
@@ -166,7 +154,7 @@ export async function carryItem(host: HostClient, id: string, repoPath: string, 
   if (failed.length >= 2) return skip(skipReason(id, failed))
 
   await host.call('item.claim', { repository, item: id })
-  const firstWorkId = await submitWork(host, repository, id, itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
+  const firstWorkId = await submitWork(host, repository, id, itemLine, failed.length ? factsOf(failed.at(-1)!).failedVerdict : undefined)
   const result = await runAndMaybeRetry(host, repository, id, itemLine, firstWorkId, 'run', failed.length, false)
   const { cacheReadShare: _share, ...json } = result
   io.out(`${JSON.stringify(json)}\n`)

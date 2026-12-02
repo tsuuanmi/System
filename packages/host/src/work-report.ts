@@ -1,4 +1,4 @@
-import { activeCoreLines, citationSupport, handMerges, lateChecks, mergeCommitOf, rangeReport, releasesBy, summarize, type TraceStore } from '@system/work/contract'
+import { activeCoreLines, citationSupport, factsOf, handMerges, lateChecks, rangeReport, releasesBy, summarize, type TraceStore } from '@system/work/contract'
 import type { Host } from '@system/work'
 import { known } from './lookup.ts'
 import type { Services } from './operations.ts'
@@ -20,11 +20,11 @@ export async function workReport(host: Host, services: Pick<Services, 'artifact'
     return { ...summarize(record), ...(citations.length ? { citations } : {}) }
   }
   const records = host.view.list()
-  const repositories = new Set(records.flatMap((r) => { const first = r.events[0]!; return first.type === 'admitted' && first.item?.repository ? [first.item.repository] : [] }))
+  const repositories = new Set(records.flatMap((r) => factsOf(r).item?.repository ?? []))
   const releasesByMaker = await Promise.all([...repositories].map((repository) => releasesBy(repository, services.operatorRecords.all('approval').map((a) => a.commit))))
   const releases = releasesByMaker.flatMap((r) => r.operator)
   const callerReleases = releasesByMaker.flatMap((r) => r.caller)
   const violations = releasesByMaker.flatMap((r) => r.violations)
   const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-  return rangeReport(records, { intents: services.operatorRecords.all('intent'), confirmations: services.operatorRecords.all('confirmation'), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') })
+  return rangeReport(records, { intents: services.operatorRecords.all('intent'), confirmations: services.operatorRecords.all('confirmation'), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => factsOf(r).mergeCommit ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') })
 }

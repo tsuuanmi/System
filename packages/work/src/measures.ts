@@ -8,7 +8,7 @@ import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
 import { failureClass } from './failures.ts'
 import { assistingActs, summarize } from './summary.ts'
-import { mergeCommitOf, wasMerged } from './status.ts'
+import { factsOf } from './facts.ts'
 import type { DefectWithdrawal, EscapedDefect } from './operator-records.ts'
 import type { CoreLines } from './core-lines.ts'
 
@@ -117,10 +117,11 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   const late: string[] = []
   const itemWorks = new Map<string, { item: string; works: string[]; acts: string[]; open: boolean }>()
   for (const record of inRange) {
-    const admission = record.events[0]!
-    if (admission.type === 'admitted' && admission.item) {
-      const key = `${admission.item.repository ?? ''}\0${admission.item.id}`
-      const entry = itemWorks.get(key) ?? { item: admission.item.id, works: [], acts: [], open: false }
+    const facts = factsOf(record)
+    const { item } = facts
+    if (item) {
+      const key = `${item.repository ?? ''}\0${item.id}`
+      const entry = itemWorks.get(key) ?? { item: item.id, works: [], acts: [], open: false }
       entry.works.push(record.id)
       entry.acts.push(...assistingActs(record))
       if (record.state.status === 'running' || record.state.status === 'held') entry.open = true
@@ -130,15 +131,12 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     if (status !== 'running' && status !== 'held') ended += 1
     if (status === 'succeeded') {
       accepted += 1
-      resolution.push(ms(record.events.at(-1)!.at) - ms(record.events[0]!.at))
+      resolution.push(ms(facts.lastEventAt) - ms(facts.admittedAt))
     }
-    if (wasMerged(record)) {
-      const first = record.events[0]!
-      const item = first.type === 'admitted' ? first.item : undefined
+    if (facts.merged) {
       merged.add(item ? `${item.repository}\0${item.id}` : record.id)
       if (item) mergedItems.add(item.id)
-      const commit = mergeCommitOf(record)
-      if (commit) mergedCommits.push(commit)
+      if (facts.mergeCommit) mergedCommits.push(facts.mergeCommit)
     }
     const summary = summarize(record, later)
     rounds.push({ work: record.id, rounds: summary.reopenRounds, status })
@@ -155,23 +153,19 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     for (const f of counted) {
       const c = failureClass(f)
       const t = tally.get(c)
-      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(record.events[0]!.at) })
+      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
     }
-    let unknownCost = false
-    let workCostUsd = 0
     for (const event of record.events) {
       if (event.type === 'verified' && event.verdict === 'fail' && event.criteria === 'repo-checks-release-v1') {
         const check = event.failure?.check
         if (check !== undefined && lateChecks?.has(check)) late.push(check)
       }
       if (event.type !== 'observed') continue
-      if (event.usage.state === 'observed' && event.usage.costUsd !== undefined) workCostUsd += event.usage.costUsd
-      else unknownCost = true
       if (event.summary && typeof event.summary.toolShare === 'number') shares.push(event.summary.toolShare)
     }
-    if (unknownCost) worksWithUnknownCost += 1
+    if (!facts.usage.costKnown) worksWithUnknownCost += 1
     else {
-      knownCostUsd += workCostUsd
+      knownCostUsd += facts.usage.costUsd ?? 0
       if (status === 'succeeded') acceptedWithKnownCost += 1
     }
   }

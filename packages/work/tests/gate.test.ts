@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
-import { fold, type Claim, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import type { Claim, WorkRecord } from '../src/record.ts'
+import { mergedWork, workRecord } from '../../test/support/records.ts'
 
 /** The gate over a fake STATUS.md reader and a fake record list: no git repository anywhere. */
 const REPO = '/repo'
@@ -28,12 +29,8 @@ function setup(text: string | Error = LINES) {
     },
   })
   /** A running Work for an Item, as its record is after one dispatch. */
-  const running = (item: string, id = `work:${records.length + 1}`): WorkRecord => {
-    const events: WorkEvent[] = [
-      { type: 'admitted', seq: 0, at: '2026-11-09T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:' + 'a'.repeat(64), item: { id: item, repository: REPO }, criteria: {}, verifiers: {}, source: { kind: 'direct-task' } } as WorkEvent,
-      { type: 'dispatched', seq: 1, at: '2026-11-09T00:01:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} } as WorkEvent,
-    ]
-    const record = { id, events, state: fold(['task'], events) } as WorkRecord
+  const running = (item: string, id = `work:${records.length + 1}`, build = (b: ReturnType<typeof workRecord>) => b.dispatch('task', { account: 'fake/claude' })): WorkRecord => {
+    const record = build(workRecord(id, { at: '2026-11-09T00:00:00.000Z', item: { id: item, repository: REPO } })).build()
     records.push(record)
     return record
   }
@@ -52,6 +49,12 @@ test('gate: a Blocked Item is refused naming what blocks it, a cycle says so; fo
   await assert.rejects(decide('a-3'), (error: Error) => error instanceof WorkError && /Item a-3 is blocked by a-2; to run it on purpose, give force \(--force\)$/.test(error.message))
   await assert.rejects(decide('a-4'), /blocked: cycle/)
   assert.ok(await decide('a-3', true))
+})
+
+test('gate: a busy Work whose last dispatch is a verifier names its Worker Account, not the verifier', async () => {
+  const { decide, running } = setup()
+  const work = running('a-2', 'work:v', (b) => b.dispatch('task', { account: 'fake/claude' }).observe('task').dispatch('check', { account: 'verifier/checks', executor: 'verifier' }))
+  await assert.rejects(decide('a-2'), (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude); to run another on purpose, give force (--force)`)
 })
 
 test('gate: an Item with a running or held Work is busy: refused naming the Work and its Account, unless force', async () => {
@@ -139,17 +142,7 @@ test('gate: task.new refuses a Blocked Item with its own wording, and does not m
 test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an unreleased Item, unless force, and allows it once released', async () => {
   const mergeCommit = 'b'.repeat(40)
   const statusText = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', ''].join('\n')
-  const records: WorkRecord[] = [{
-    id: 'work:a1',
-    events: [
-      { type: 'admitted', seq: 0, at: '2026-11-30T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:' + 'a'.repeat(64), item: { id: 'a-1', repository: REPO }, criteria: {}, verifiers: {}, source: { kind: 'direct-task' } } as WorkEvent,
-      { type: 'terminal', seq: 1, at: '2026-11-30T00:01:00.000Z', outcome: 'succeeded', reason: 'ok', results: {} } as WorkEvent,
-    ],
-    state: {
-      status: 'succeeded', specId: 'sha256:' + 'a'.repeat(64), criteria: {}, steps: {}, results: {},
-      effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } },
-    },
-  } as WorkRecord]
+  const records: WorkRecord[] = [mergedWork('work:a1', { item: { id: 'a-1', repository: REPO }, at: '2026-11-30T00:00:00.000Z', mergeCommit })]
   // A Host runs one release for its whole life (a release restarts it), so each answer of releaseHolds is fixed per Host.
   const hostOn = (isReleased: boolean) => new ItemGate({
     records: () => records,

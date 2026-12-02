@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { git, resolve } from '@system/git'
-import { branchRef, localRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
+import { branchRef, factsOf, localRef, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host/operations'
 
 type Table = ReturnType<typeof operations>
@@ -42,9 +42,9 @@ export async function prepareRelease(host: ReleaseHost, repository: string, give
   for (const listed of await host.call('work.list', {})) {
     const record = await host.call('work.show', { workId: listed.id })
     if (!record) continue
-    const at = mergeCommitOf(record)
+    const at = factsOf(record).mergeCommit
     if (!at || !inRange.has(at)) continue
-    const accounts = [...new Set(record.events.flatMap((e) => (e.type === 'dispatched' && e.executor === 'worker' ? [e.selected] : [])))]
+    const { accounts } = factsOf(record)
     const usage = (await host.call('work.report', { workId: listed.id }) as { usage?: { costUsdEstimate?: number } }).usage
     merged.push({ id: listed.id, ...(listed.item ? { item: listed.item } : {}), commit: at, accounts, cost: usage?.costUsdEstimate === undefined ? 'unknown' : `$${usage.costUsdEstimate.toFixed(2)}` })
   }

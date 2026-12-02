@@ -6,7 +6,7 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { directTask, projectStatus, parseWorkflow, resolve, traceWork, workStatus, CLASSIFICATIONS, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
+import { directTask, factsOf, projectStatus, parseWorkflow, resolve, traceWork, workStatus, CLASSIFICATIONS, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type OperatorRecords, type TraceStore } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { known } from './lookup.ts'
 import { workReport } from './work-report.ts'
@@ -154,10 +154,9 @@ export function operations(services: Services) {
       handler(host, p) {
         const from = p.since === undefined ? undefined : Date.parse(p.since)
         return host.view.list()
-          .filter((r) => from === undefined || Date.parse(r.events[0]!.at) >= from)
+          .filter((r) => from === undefined || Date.parse(factsOf(r).admittedAt) >= from)
           .map((r) => {
-            const first = r.events[0]!
-            const item = first.type === 'admitted' ? first.item?.id : undefined
+            const item = factsOf(r).item?.id
             return { id: r.id, status: workStatus(r), specId: r.state.specId, events: r.events.length, ...(item ? { item } : {}) }
           })
       },

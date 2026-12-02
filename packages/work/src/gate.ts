@@ -12,7 +12,8 @@ import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
 import { releaseMap } from './release-map.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, whoHas, type ItemRef } from './status.ts'
+import { factsOf, type ItemRef } from './facts.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -167,7 +168,7 @@ export class ItemGate {
     return (named) => {
       if (!force) {
         const busy = this.busy(named)
-        if (busy) throw new WorkError(`Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`)
+        if (busy) throw new WorkError(`Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`)
         if (named.repository) this.refuse(named.id, reading, 'to run it on purpose, give force (--force)')
       }
       return {
@@ -205,7 +206,7 @@ export class ItemGate {
     if (who !== undefined && !SCHEDULED_WHO.test(who)) throw new WorkError(`who must be scheduled/<name>, not ${who}`)
     const holder = who ?? caller.operatorId
     const busy = this.busy({ id: item, repository })
-    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'})`)
+    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'})`)
     const held = this.claimed.get(claimKey(repository, item))
     if (held && held.who !== holder && !force) throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
     const claim: Claim = { repository, item, who: holder, at: new Date().toISOString() }

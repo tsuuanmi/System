@@ -1,6 +1,7 @@
 /** Held Works of the repositories (awaiting approval or a decision) and how a Pass or `--check` words them. */
 import { basename } from 'node:path'
 import type { HostClient } from '@system/host/client'
+import { factsOf } from '@system/work/contract'
 import { sameRepository } from './repository.ts'
 
 /** A hold older than this is a finding of `--check` (ADR-0020 decision 5): the Operator has had time to answer it. */
@@ -16,7 +17,7 @@ export async function heldWorks(host: HostClient, repositories: string[]): Promi
     const record = await host.call('work.show', { workId: listed.id })
     const repository = repositories.find((r) => sameRepository(record, r))
     if (!repository || record.state.status !== 'held') continue
-    held.push({ id: record.id, item: listed.item ?? '-', repository, since: record.events.at(-1)?.at ?? '' })
+    held.push({ id: record.id, item: listed.item ?? '-', repository, since: factsOf(record).lastEventAt })
   }
   return held
 }

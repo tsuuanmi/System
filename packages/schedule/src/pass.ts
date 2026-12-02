@@ -5,11 +5,11 @@
  */
 import { resolve } from 'node:path'
 import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
-import { countedFailedWorks, dshHomeFromEnv } from '@system/work/contract'
+import { countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { errorLine, explain, type HostClient } from '@system/host/client'
 import { namedPaths, parseStatusItems, trackedFiles, type ParsedStatusItem, type StatusItems } from './candidates.ts'
-import { prepareWork, runAndMaybeRetry, skipReason, verdictOf, type ItemCarryResult } from './carry.ts'
+import { prepareWork, runAndMaybeRetry, skipReason, type ItemCarryResult } from './carry.ts'
 import { heldWorks, type HeldWork } from './held.ts'
 import type { ItemsIo } from './io.ts'
 import { acquirePassLock } from './lock.ts'
@@ -255,7 +255,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 }
                 let firstWorkId: string
                 try {
-                  const submit = await prepareWork(host, item.repository, item.id, item.itemLine, failed.length ? verdictOf(failed.at(-1)!) : undefined)
+                  const submit = await prepareWork(host, item.repository, item.id, item.itemLine, failed.length ? factsOf(failed.at(-1)!).failedVerdict : undefined)
                   await host.call('item.claim', { repository: item.repository, item: item.id, who: me })
                   firstWorkId = await submit()
                 } catch (error) {

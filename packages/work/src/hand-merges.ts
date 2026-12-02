@@ -1,6 +1,6 @@
 /**
  * meas-2: merges no Work made. The first-parent merges of the repository's integration branch and Batch branches in a report's range
- * whose commit no Work recorded (`mergeCommitOf`) are a person's: each assists the Item its commits name (`<item>: ...`
+ * whose commit no Work recorded (`factsOf`'s `mergeCommit`) are a person's: each assists the Item its commits name (`<item>: ...`
  * at the start of a subject on the merged side). A merge naming no Item is left out.
  */
 import { git } from '@system/git'
