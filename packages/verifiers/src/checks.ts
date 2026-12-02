@@ -25,6 +25,7 @@ import { addWorktree, git, removeWorktree } from '@system/git'
 import { branchRef, checkSelected, isSetup, withSetup, repositoryConfig, verifierRerunReason, TASK_KIND, GIT_TREE_KIND, type VerifierPort } from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { parse } from 'yaml'
+import { checkout } from './checkout.ts'
 import { SandboxRefused, confine, type SandboxGetter } from './confine.ts'
 import { failureLine, nodeBin } from './reasons.ts'
 import { z } from 'zod'
@@ -390,35 +391,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       // A typo must not silently mean "every check passes".
       if (!(CRITERIA_NAMES as readonly string[]).includes(name)) throw new Error(`unknown criteria ${name} for code.required-checks; known: ${CRITERIA_NAMES.join(', ')}`)
       if (!input) throw new Error('the Work has no input task naming a repository')
-      // The checks come from a base the Worker did not write, never from the change itself.
-      const read = artifacts.get(input)
-      if (read.state !== 'stored') throw new Error(`${input} is not a stored Artifact`)
-      let baseId: string
-      let base: GitTreeContent
-      if (read.envelope.kind === GIT_TREE_KIND.kind) {
-        // land-1: a change that already exists has no Task; its checks come from its parent commit, the base it was made on.
-        const change = read.envelope.content as GitTreeContent
-        if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
-        const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
-        base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
-        baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
-      } else {
-        if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
-        const task = read.envelope.content as Task
-        if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
-        baseId = task.base
-        base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
-      }
-      let text: string
-      try {
-        text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
-      } catch {
-        throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
-      }
-      const parsed = parseChecksFile(text)
-      if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
-      const content: Checks = { name, source: { repository: base.repository, commit: base.commit, path: CHECKS_FILE }, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
-      return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
+      return pinChecks(artifacts, input, { name, pick: 'checks' })
     },
     async verify(request): Promise<VerifyResult> {
       try {
@@ -443,15 +416,9 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const missing = missingEnvPath(givenEnv)
       if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
       const scratch = scratchOf(request.attemptId)
-      rmSync(scratch, { recursive: true, force: true })
-      mkdirSync(scratch)
-      const worktree = join(scratch, 'work')
-      try {
-        await addWorktree(tree.repository, worktree, tree.commit)
-      } catch (error) {
-        rmSync(scratch, { recursive: true, force: true })
-        return verdict('error', `could not check out ${tree.commit}: ${(error as Error).message}`, [])
-      }
+      const out = await checkout(tree.repository, tree.commit, scratch)
+      if ('error' in out) return verdict('error', out.error, [])
+      const worktree = out.worktree
       const evidence: string[] = []
       const failed: string[] = []
       /** The checks that failed on the change, in file order: the verdict's failure fields are the first one's. */
@@ -677,8 +644,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           }
         }
       } finally {
-        await removeWorktree(tree.repository, worktree)
-        rmSync(scratch, { recursive: true, force: true })
+        await out.done()
       }
       if (checks.name === REPO_CHECKS_V2 && !ran.length) {
         return { ...verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence), skipped }
@@ -692,4 +658,43 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
         skipped,
       }
   }
+}
+
+/**
+ * Pin the criteria of a check list: `.system/checks.yaml` at the base of `input` (a Task, or a change's tree: a change that already exists has no Task and is checked
+ * against its parent commit), never from the change itself, parsed and stored as `checks@1`. `pick` names the list: `checks`, or `afterInstall` (refused when the file has none).
+ */
+export async function pinChecks(artifacts: Artifacts, input: string, { name, pick }: { name: string; pick: 'checks' | 'afterInstall' }): Promise<string> {
+  const producer = { type: 'verifier' as const, ref: pick === 'checks' ? 'code.required-checks' : 'release.install-check' }
+  const read = artifacts.get(input)
+  if (read.state !== 'stored') throw new Error(`${input} is not a stored Artifact`)
+  let baseId: string
+  let base: GitTreeContent
+  if (read.envelope.kind === GIT_TREE_KIND.kind) {
+    const change = read.envelope.content as GitTreeContent
+    if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
+    const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
+    base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
+    baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
+  } else {
+    if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
+    const task = read.envelope.content as Task
+    if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
+    baseId = task.base
+    base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
+  }
+  let text: string
+  try {
+    text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
+  } catch {
+    throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
+  }
+  const parsed = parseChecksFile(text)
+  if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
+  if (pick === 'afterInstall' && !parsed.afterInstall) throw new Error(`no afterInstall checks in ${CHECKS_FILE} at ${base.commit}`)
+  const source = { repository: base.repository, commit: base.commit, path: CHECKS_FILE as typeof CHECKS_FILE }
+  const content: Checks = pick === 'checks'
+    ? { name, source, checks: parsed.checks, ...(parsed.parallel ? { parallel: parsed.parallel } : {}) }
+    : { name, source, checks: parsed.afterInstall! }
+  return (await artifacts.put({ ...CHECKS_KIND, content, inputs: [baseId], classification: 'operator-shared', producer })).id
 }
