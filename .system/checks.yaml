@@ -66,11 +66,12 @@ checks:
   - name: lint
     on: [pull_request, release]
     # Item fl-10 (Escaped defect 4): only `@typescript-eslint/no-floating-promises` and `@typescript-eslint/return-await` ('in-try-catch'), over the sources and tests.
-    run: corepack pnpm lint
+    run: node tools/lint-affected.ts
     timeoutSeconds: 900
     paths: *code
   # Item ckt-11 (ADR-0021 decision 1): one `unit` check; tools/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
-  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed), prints them and runs their tests in one `node --test` with the
+  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/test-support file, the packages whose tests reach it:
+  # tools/affected.ts, which the `lint` check shares), prints them and runs their tests in one `node --test` with the
   # import, env and exclusions of the `test` script. 12 checks one after another took 227 s where this one takes 82 s. `corepack pnpm test` still runs every package.
   - name: unit
     run: node tools/unit-affected.ts

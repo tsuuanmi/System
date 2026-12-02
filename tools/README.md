@@ -15,7 +15,8 @@ the header of each file says what it does.
   packages affected since `origin/dev` (all when it is missing).
 - **`tools/unit-affected.ts`** is the `unit` check of `.system/checks.yaml`: it selects the packages changed
   since `$SYSTEM_CHECK_BASE` and those that depend on them (every package for a root file), prints them and runs
-  their tests in one `node --test` as the `test` script does.
+  their tests in one `node --test` as the `test` script does. **`tools/lint-affected.ts`**, the `lint` check, runs
+  eslint on the same selection; both select with `tools/affected.ts`.
 - **`tools/*.ts` run by Node's type stripping** (`node tools/<file>.ts`): no build
   step, so they use erasable TypeScript syntax only (no enums, no parameter
   properties) and import with explicit extensions.
