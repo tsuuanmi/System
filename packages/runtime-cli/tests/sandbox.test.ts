@@ -244,6 +244,23 @@ test('a shebang interpreter under the home is bound by its real directory', { sk
   assert.doesNotMatch(r.stdout, /SEEN/)
 })
 
+test('a wrapper script that execs a binary under the home runs: the binary\'s real directory and the lib beside it that the script names are bound, nothing else it names', { skip }, async () => {
+  // As x11vnc unpacked without root (2026-12-02): ~/.local/bin/x11vnc sets LD_LIBRARY_PATH and execs ~/.local/opt/x11vnc/usr/bin/x11vnc.
+  const o = operator((h) => [join(h, '.local', 'bin')], (h) => {
+    const usr = join(h, '.local', 'opt', 'tool', 'usr')
+    file(join(usr, 'lib', 'x86_64-linux-gnu', 'libtool.so.1'), 'lib-seen')
+    file(join(usr, 'bin', 'tool'), '#!/bin/sh\ncat "$LD_LIBRARY_PATH/libtool.so.1"; echo; echo tool-ran\n', 0o755)
+    file(join(usr, 'share', 'doc', 'x'))
+    file(join(h, '.config', 'tool', 'token'), 'secret')
+    file(join(h, '.local', 'bin', 'tool'), `#!/bin/sh\n# reads ${join(h, '.config', 'tool', 'token')}\nLD_LIBRARY_PATH="${join(usr, 'lib', 'x86_64-linux-gnu')}\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "${join(usr, 'bin', 'tool')}" "$@"\n`, 0o755)
+  })
+  const r = await o.run(`tool; [ -e ${o.home}/.config/tool/token ] && echo SEEN-token; [ -e ${o.home}/.local/opt/tool/usr/share ] && echo SEEN-share`)
+  assert.match(r.stdout, /^lib-seen\ntool-ran$/m, r.stderr)
+  assert.doesNotMatch(r.stdout, /SEEN/)
+  const bound = o.plan().readOnlyRoots.filter((p) => p.startsWith(o.home))
+  assert.deepEqual(bound.sort(), ['.local/bin', '.local/opt/tool/usr/bin', '.local/opt/tool/usr/lib'].map((p) => join(o.home, p)).sort())
+})
+
 test('a link at <attemptHome>/.gemini/antigravity-cli to an Account file is readable and writable in the layer, and the write reaches the Account file', { skip }, async () => {
   let account = ''
   const o = operator(() => [], (_h, attempt) => {
