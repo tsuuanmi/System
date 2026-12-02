@@ -5,12 +5,12 @@
  * Accounts (ADR-0018 decision 3: disabling a Runtime's row removes its Accounts); nothing of the web package is loaded.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-web-off')
 const { home } = cli
@@ -74,7 +74,7 @@ test('login, the remote viewer and recheck of a web ref are refused: no such Acc
 
 test('a Software Engineering Work runs on the fake Runtime', { timeout: 120_000 }, () => {
   const repository = mkdtempSync(join(home, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', repository, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+  const git = (...args: string[]) => gitIn(repository, args)
   git('init', '--quiet')
   writeFileSync(join(repository, 'README.md'), 'base\n')
   mkdirSync(join(repository, '.system'))

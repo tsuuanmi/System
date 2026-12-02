@@ -1,6 +1,5 @@
 /** mcp-1: a long-lived `system mcp` outlives a Host restart: its next call reconnects and is sent again, with no error. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -8,6 +7,7 @@ import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/clien
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-mcprs', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -36,7 +36,7 @@ async function tool(name: string, args: Record<string, unknown>): Promise<any> {
 
 test('status and work.submit succeed at the first call after a Host restart, and the submit makes one Work', { timeout: 240_000 }, async () => {
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
+  const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
   git('add', '.'); git('commit', '-qm', 'status')

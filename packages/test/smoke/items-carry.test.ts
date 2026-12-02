@@ -2,13 +2,13 @@
  * Smoke test for `system items carry <id> --repo <path>` (Item sch-1) through a real Host with the `fakes` row.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-items-carry', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -30,10 +30,7 @@ before(async () => {
   writeFileSync(patch, FAKES_ON)
   await cli.start({ env: { SYSTEM_FAKE_LOG: log } })
   project = mkdtempSync(join(home, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args], {
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
-    encoding: 'utf8',
-  })
+  const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), '# Project\n\nAim: smoke test\n\n## Items\n\n- [ ] a-1 Ready item\n- [ ] a-2 Blocked item (after: a-1)\n')
   mkdirSync(join(project, 'workflows'), { recursive: true })
@@ -66,10 +63,7 @@ test('sch-1: system items carry carries a Ready Item through a real Host and ski
 
 test('sch-2: system items carry --repo <path> without an Item ID runs a pass over two Ready Items through a real Host', () => {
   const passRepo = mkdtempSync(join(home, 'pass-repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', passRepo, ...args], {
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
-    encoding: 'utf8',
-  })
+  const git = (...args: string[]) => gitIn(passRepo, args)
   git('init', '--quiet', '-b', 'dev')
   writeFileSync(join(passRepo, 'STATUS.md'), '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready\n- [ ] p-2 Second ready\n- [ ] p-3 Blocked (after: p-1)\n')
   mkdirSync(join(passRepo, 'workflows'), { recursive: true })

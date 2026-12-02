@@ -3,18 +3,18 @@
  * profile: it reads git only, so a throwaway DSH home with nothing in it is enough.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { systemCli } from '../support/cli.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-bootstrap')
 const dir = mkdtempSync(join(tmpdir(), 'bootstrap-smoke-'))
 after(() => { rmSync(cli.home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }) })
 
-const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
+const git = (...args: string[]) => gitIn(dir, args)
 
 test('bootstrap check prints one line per item, exits 0 when all pass and non-zero when one fails', () => {
   git('init', '-q', '-b', 'dev')

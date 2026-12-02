@@ -5,7 +5,6 @@
  * work, all through `system`. No model credentials are used.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -13,6 +12,7 @@ import { VERSION, connectHello } from '../../host/src/index.ts'
 import { fakeCodexHome } from '../support/accounts.ts'
 import { codexRateLimits, fakeQuotaCli } from '../support/quota.ts'
 import { fakeAgent, systemCli } from '../support/cli.ts'
+import { git, gitRaw } from '../support/repo.ts'
 
 const cli = systemCli('system-agents')
 const { home } = cli
@@ -59,11 +59,10 @@ before(async () => {
   assert.equal(cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake-token\n', terminal: true }).status, 0)
   await cli.start()
   gitRepo = mkdtempSync(join(home, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', gitRepo, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
+  git(gitRepo, 'init', '--quiet')
   writeFileSync(join(gitRepo, 'README.md'), 'base\n')
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'base')
+  git(gitRepo, 'add', '.')
+  git(gitRepo, 'commit', '--quiet', '-m', 'base')
 })
 
 after(async () => {
@@ -113,8 +112,8 @@ test('a direct Task runs Claude Code in its own worktree and records the exact r
     scope: { permissionMode: 'acceptEdits', allowedTools: ['Bash', 'WebSearch', 'WebFetch'], disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'], sandbox: false },
   })
   const result = tree(record.state.steps.task.outputs.result!)
-  assert.equal(execFileSync('git', ['-C', gitRepo, 'show', `${result.commit}:NOTE.md`], { encoding: 'utf8' }), 'edited by claude\n')
-  assert.equal(execFileSync('git', ['-C', gitRepo, 'status', '--porcelain'], { encoding: 'utf8' }), '')
+  assert.equal(gitRaw(gitRepo, 'show', `${result.commit}:NOTE.md`), 'edited by claude\n')
+  assert.equal(git(gitRepo, 'status', '--porcelain'), '')
 })
 
 test('cancel from another process stops the attempt, keeps its partial tree, and Codex takes over', { timeout: 120_000 }, async () => {
@@ -148,7 +147,7 @@ test('cancel from another process stops the attempt, keeps its partial tree, and
   assert.equal(cancelled.events.find((e) => e.type === 'observed')?.status, 'cancelled')
   const partialId = cancelled.state.steps.task.partial!.result!
   const partial = tree(partialId)
-  assert.equal(execFileSync('git', ['-C', gitRepo, 'show', `${partial.commit}:PARTIAL.md`], { encoding: 'utf8' }), 'half done\n')
+  assert.equal(gitRaw(gitRepo, 'show', `${partial.commit}:PARTIAL.md`), 'half done\n')
 
   const retried = system(['work', 'retry', workId, '--worker', 'codex/default', '--reason', 'take over'])
   assert.equal(retried.status, 0, retried.stderr)
@@ -158,7 +157,7 @@ test('cancel from another process stops the attempt, keeps its partial tree, and
   assert.equal(done.events.filter((e) => e.type === 'dispatched')[1]!.inputs!.previous, partialId)
   const final = tree(done.state.steps.task.outputs.result!)
   assert.equal(final.parent, partial.commit, 'Codex started from the partial commit, not a transcript')
-  assert.equal(execFileSync('git', ['-C', gitRepo, 'show', `${final.commit}:NOTE.md`], { encoding: 'utf8' }), 'edited by codex\n')
+  assert.equal(gitRaw(gitRepo, 'show', `${final.commit}:NOTE.md`), 'edited by codex\n')
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
 

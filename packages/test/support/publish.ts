@@ -1,12 +1,13 @@
 /** Shared by tests/publish*.test.ts: a booted profile, a bare remote, the fake GitHub, and the Host the tests kill and start again. */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before } from 'node:test'
 import { fakeAgent, repo, systemCli } from './cli.ts'
+import { git, makeRepo } from './repo.ts'
 
-export const mainOf = (bare: string) => execFileSync('git', ['-C', bare, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim()
+export const mainOf = (bare: string) => git(bare, 'rev-parse', 'refs/heads/main')
 
 export type Event = { type: string; state?: string; reason?: string; detail?: Record<string, string>; subject?: string }
 
@@ -60,21 +61,15 @@ export function createPublishEnv(prefix: string) {
 
   /** A repository with required checks, its bare `origin`, and a task on it. */
   function project(checks = 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n') {
-    const bare = mkdtempSync(join(home, 'remote-'))
-    execFileSync('git', ['init', '--bare', '--quiet', bare])
+    const bare = makeRepo({ tmp: home, bare: true }).dir
     // `hooks/` comes from git's template directory, which a check in the Sandbox cannot see when git is installed under the hidden home.
     mkdirSync(join(bare, 'hooks'), { recursive: true })
-    const work = mkdtempSync(join(home, 'repo-'))
-    const git = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }, encoding: 'utf8' }).trim()
-    git('init', '--quiet', '-b', 'main')
-    mkdirSync(join(work, '.system'))
-    writeFileSync(join(work, '.system', 'checks.yaml'), checks)
-    git('add', '.')
-    git('commit', '--quiet', '-m', 'base')
-    git('remote', 'add', 'origin', `file://${bare}`)
-    git('push', '--quiet', 'origin', 'main')
+    const made = makeRepo({ tmp: home, files: { '.system/checks.yaml': checks } })
+    const work = made.dir
+    made.git('remote', 'add', 'origin', `file://${bare}`)
+    made.git('push', '--quiet', 'origin', 'main')
     const task = system(['task', 'new', '--text', 'FAKE:edit', '--repo', work]).stdout.trim().split('\n').at(-1)!
-    return { bare, work, task, branchOf: (workId: string) => execFileSync('git', ['-C', bare, 'rev-parse', `refs/heads/system/${workId.replace('work:', '')}`], { encoding: 'utf8' }).trim() }
+    return { bare, work, task, branchOf: (workId: string) => git(bare, 'rev-parse', `refs/heads/system/${workId.replace('work:', '')}`) }
   }
 
   const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as { events: Event[]; state: { status: string; reason?: string; steps: Record<string, { outputs: Record<string, string> }> } }

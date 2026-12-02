@@ -10,12 +10,12 @@
  * test starts `system host` for the profile and stops it after.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { systemCli } from '../support/cli.ts'
+import { gitRaw, gitIn } from '../support/repo.ts'
 
 const enabled = process.env.SYSTEM_REAL_AGENTS === '1'
 /** The operator's own profile: real accounts and tokens. */
@@ -27,12 +27,12 @@ const system = (args: string[]) => cli.run(args, { timeoutMs: 900_000 })
 type Observed = { type: string; attemptId?: string; status?: string; usage?: { state: string; inputTokens?: number }; worker?: { ref: string; version?: string; tier?: string; model?: string } }
 const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as { events: Observed[]; state: { status: string; reason?: string; steps: { task: { outputs: { result?: string }; partial?: { result?: string } } } } }
 const tree = (id: string) => (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
-const fileAt = (commit: string, path: string) => execFileSync('git', ['-C', gitRepo, 'show', `${commit}:${path}`], { encoding: 'utf8' })
+const fileAt = (commit: string, path: string) => gitRaw(gitRepo, 'show', `${commit}:${path}`)
 
 before(async () => {
   if (!enabled) return
   await cli.pid().catch(() => cli.start())
-  const git = (...args: string[]) => execFileSync('git', ['-C', gitRepo, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+  const git = (...args: string[]) => gitIn(gitRepo, args)
   git('init', '--quiet')
   writeFileSync(join(gitRepo, 'README.md'), '# scratch repository for System real-agent tests\n')
   git('add', '.')

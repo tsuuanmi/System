@@ -1,7 +1,6 @@
 /** ms-2: `system confirm` and MCP `artifact.confirm` store a `confirmation@1`; `intent new --settled-by-operator` marks an Intent; `work report` counts both as operator acts, through a real Host. */
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'

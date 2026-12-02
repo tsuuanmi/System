@@ -4,13 +4,13 @@
  * keeps a Work running while the CLI that followed it goes away.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { systemCli, type Running } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-cli-host')
 const home = cli.home
@@ -210,7 +210,7 @@ test('work wait on a silent Host exits 6 after the bound', { timeout: 120_000 },
 
 test('status shows an Item as todo, then doing while its Work runs; a second Work is refused unless forced', { timeout: 120_000 }, async () => {
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
+  const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- [ ] p-3 Third (after: p-2)\n')
   git('add', '.')
@@ -252,7 +252,7 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
 
 test('claim from the CLI is accepted by the Host and status shows it', () => {
   const project = realpathSync(mkdtempSync(join(home, 'claim-project-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
+  const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second\n')
   git('add', '.'); git('commit', '-qm', 'status')

@@ -5,13 +5,13 @@
  * need the network or a build). The old Host is not held by a running attempt here: the kill comes right after the switch.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { copyRelease, entryOf, repo, systemCli } from '../support/cli.ts'
+import { git } from '../support/repo.ts'
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } }).trim()
 const until = async (what: string, ok: () => boolean, ms = 90_000) => {
   const end = Date.now() + ms
   while (!ok()) {
@@ -50,7 +50,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
     rmSync(file)
     writeFileSync(file, `${original}\n// c2\n`)
     // The install's repo (what `git show <commit>:.system/checks.yaml` and the install-check worktree read).
-    execFileSync('git', ['clone', '-q', '--no-checkout', source, join(base, 'repo')])
+    git(base, 'clone', '-q', '--no-checkout', source, join(base, 'repo'))
     symlinkSync(`releases/${c1}`, join(base, 'current.tmp'))
     renameSync(join(base, 'current.tmp'), current)
     assert.equal(cli.run(['init']).status, 0)
