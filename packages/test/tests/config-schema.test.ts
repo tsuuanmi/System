@@ -45,7 +45,7 @@ for (const { id, config, message } of wrong) {
 
 test('the defaults of today are the schema defaults', () => {
   const parse = (schema: unknown, value: unknown) => (schema as { (value: unknown): unknown })(value)
-  return import('../src/index.ts').then(async (work) => {
+  return import('../../work/src/index.ts').then(async (work) => {
     const effects = await import('../../effects/src/index.ts')
     const verifiers = await import('../../verifiers/src/index.ts')
     assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, admission: { maxCpuPressure: 30 } })
