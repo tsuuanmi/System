@@ -27,7 +27,7 @@
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import type { Artifacts } from '@system/artifacts/contract'
+import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import type { VerifyResult } from '@system/work'
 import type { VerifierPort } from '@system/work/contract'
 import { z } from 'zod'
@@ -257,7 +257,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
       try {
         const checked = sourcesSchema.safeParse(JSON.parse(Buffer.from(await artifacts.readBytes(request.subject)).toString('utf8')))
         if (checked.success) parsed = checked.data
-        else problems.push(...checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`))
+        else problems.push(describeIssues(checked.error, ''))
       } catch (error) {
         problems.push(`not JSON: ${(error as Error).message}`)
       }

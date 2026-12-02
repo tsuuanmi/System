@@ -13,6 +13,7 @@ function fakeStore(items: Record<string, Stored>) {
   const artifacts = {
     idsByKind: (kind: string) => { lists.push(kind); return Object.keys(items).filter((id) => items[id]!.kind === kind) },
     get: (id: string) => { reads.push(id); return { state: 'stored', envelope: items[id] } },
+    content: (id: string, kind: string) => { reads.push(id); return items[id]!.kind === kind ? items[id]!.content : undefined },
   } as unknown as Artifacts
   return { artifacts, reads, lists }
 }

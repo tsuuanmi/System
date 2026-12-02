@@ -4,8 +4,8 @@
  * the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only and the network is kept.
  * A Sandbox that is not mounted, cannot start or enforces less than `full` refuses the check (cause `load`): it never runs unconfined.
  */
-import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { dshHomeFromEnv } from '@system/work/contract'
 import { attemptPolicy, type Confiner, type Workspace } from '@system/runtime-cli/contract'
 
 /** The Sandbox as a verifier gets it: undefined when `ctx.sandbox` is not mounted. */
@@ -15,7 +15,7 @@ export type SandboxGetter = () => Confiner | undefined
 export class SandboxRefused extends Error {}
 
 /** `$DSH_HOME/system`, as the Host resolves it. */
-const stateDir = (): string => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system')
+const stateDir = (): string => join(dshHomeFromEnv(), 'system')
 
 /**
  * `argv` wrapped for the Sandbox, with the paths the check needs: `scratch` is its root and HOME, `cwd` its worktree, `env` its variables

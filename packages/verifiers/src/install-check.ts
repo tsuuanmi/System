@@ -10,12 +10,12 @@
  * first failing line), `error` when the commit cannot be checked out. `system update` uses it after the Host runs the release; no Workflow
  * file of the repository pins it (the Q0 rule: the running Host's verifiers must know what a release is checked with).
  */
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
-import { CHECKS_FILE, TASK_KIND, type VerifierPort } from '@system/work/contract'
+import { CHECKS_FILE, TASK_KIND, installDir, type VerifierPort } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, pinChecks, type Checks } from './checks.ts'
 import { outputTail } from './check-run.ts'
 import { checkout } from './checkout.ts'
@@ -27,19 +27,15 @@ export const INSTALL_CHECK_V1 = 'install-check-v1'
  * The directory of `system` that the checks put first on PATH (`SYSTEM_INSTALL`, default `~/.system`, as `system update` finds it): the install's `bin`,
  * where the launcher `system` follows `current` (the entry of a release is a file for `node`, not an executable, so no release directory can serve).
  */
-const installedBin = (): string => {
-  const install = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
-  return join(install, 'bin')
-}
+const installedBin = (): string => join(installDir(), 'bin')
 
 export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string = installedBin(), now: () => number = Date.now): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'release.install-check' }
   const treeOf = (id: string): GitTreeContent => {
-    const read = artifacts.get(id)
-    const treeId = read.state === 'stored' && read.envelope.kind === TASK_KIND.kind ? (read.envelope.content as Task).base ?? '' : id
-    const tree = artifacts.get(treeId)
-    if (tree.state !== 'stored' || tree.envelope.kind !== 'git-tree') throw new Error(`${id} is not a git tree or a task with a base`)
-    return tree.envelope.content as GitTreeContent
+    const task = artifacts.content<Task>(id, TASK_KIND.kind)
+    const tree = artifacts.content<GitTreeContent>(task ? task.base ?? '' : id, 'git-tree')
+    if (!tree) throw new Error(`${id} is not a git tree or a task with a base`)
+    return tree
   }
   return {
     ref: 'release.install-check',
@@ -57,9 +53,9 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
   async function verifyInstall(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
       const result = (verdict: VerifyResult['verdict'], reason: string, evidence: string[], failure?: FailureFields): VerifyResult => ({ ...(failure ? { failure } : {}), verdict, reason, subject: request.subject, criteria: request.criteria, evidence })
       const tree = treeOf(request.subject)
-      const pinned = artifacts.get(request.criteria)
-      if (pinned.state !== 'stored' || pinned.envelope.kind !== CHECKS_KIND.kind) return result('error', 'the pinned criteria are not stored', [])
-      const checks = (pinned.envelope.content as Checks).checks
+      const pinned = artifacts.content<Checks>(request.criteria, CHECKS_KIND.kind)
+      if (!pinned) return result('error', 'the pinned criteria are not stored', [])
+      const checks = pinned.checks
       const scratch = join(tmpdir(), `system-install-check-${request.attemptId.replace(/[^A-Za-z0-9-]/g, '-')}`)
       const out = await checkout(tree.repository, tree.commit, scratch)
       if ('error' in out) return result('error', out.error, [])

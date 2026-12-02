@@ -19,8 +19,8 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Spawner } from '@system/runtime-cli/contract'
-import type { Artifacts } from '@system/artifacts/contract'
-import { addWorktree, git, removeWorktree } from '@system/git'
+import { describeIssues, type Artifacts } from '@system/artifacts/contract'
+import { addWorktree, git, readAt, removeWorktree, resolve } from '@system/git'
 import { CHECKS_FILE, REPO_CHECKS, REPO_CHECKS_RELEASE, REPO_CHECKS_V2, checksFileSchema, isSetup, parseChecksFile, withSetup, TASK_KIND, GIT_TREE_KIND, type CheckEvent, type VerifierPort } from '@system/work/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
@@ -81,12 +81,6 @@ export type CheckRun = z.infer<typeof checkRunSchema>
 export const checkEnvSchema = z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string())
   .refine((env) => !['HOME', 'PATH', 'CI'].some((k) => k in env), { message: 'HOME, PATH and CI cannot be set' })
 
-function contentOf<T>(artifacts: Artifacts, id: string, kind: string): T {
-  const read = artifacts.get(id)
-  if (read.state !== 'stored' || read.envelope.kind !== kind) throw new Error(`${id} is not a stored ${kind} Artifact`)
-  return read.envelope.content as T
-}
-
 export interface RequiredChecksDeps {
   artifacts: Artifacts
   spawner: Spawner
@@ -102,7 +96,7 @@ export interface RequiredChecksDeps {
 
 export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = {}, maxConcurrentChecks, sandbox, namedTestTimeoutSeconds = DEFAULT_NAMED_TEST_TIMEOUT_SECONDS }: RequiredChecksDeps): VerifierPort {
   const given = checkEnvSchema.safeParse(checkEnv)
-  if (!given.success) throw new Error(`checkEnv is invalid: ${given.error.issues.map((i) => `${i.path.join('.')}${i.path.length ? ': ' : ''}${i.message}`).join('; ')}`)
+  if (!given.success) throw new Error(`checkEnv is invalid: ${describeIssues(given.error)}`)
   const givenEnv: Record<string, string> = given.data
   const extra = Object.keys(givenEnv)
   const producer = { type: 'verifier' as const, ref: 'code.required-checks' }
@@ -139,10 +133,9 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
     /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
     const fieldsByCheck = new Map<string, FailureFields>()
     const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({ ...(cause === 'load' ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } } : failedCheck && (v === 'fail' || v === 'inconclusive') ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } } : {}), verdict: v, reason, subject: request.subject, criteria: request.criteria, evidence })
-    const subject = artifacts.get(request.subject)
-    const treeId = subject.state === 'stored' && subject.envelope.kind === TASK_KIND.kind ? (subject.envelope.content as Task).base ?? '' : request.subject
-    const tree = contentOf<GitTreeContent>(artifacts, treeId, 'git-tree')
-    const checks = resolveSetup(contentOf<Checks>(artifacts, request.criteria, CHECKS_KIND.kind))
+    const treeId = artifacts.content<Task>(request.subject, TASK_KIND.kind) ? artifacts.requireContent<Task>(request.subject, TASK_KIND.kind).base ?? '' : request.subject
+    const tree = artifacts.requireContent<GitTreeContent>(treeId, GIT_TREE_KIND.kind)
+    const checks = resolveSetup(artifacts.requireContent<Checks>(request.criteria, CHECKS_KIND.kind))
     // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
     const missing = missingEnvPath(givenEnv)
     if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
@@ -218,9 +211,8 @@ export function requiredChecks({ artifacts, spawner, now = Date.now, checkEnv = 
       // A check that failed in an earlier verdict of this verify step in the Work runs again, whatever the diff selects.
       const failedBefore = new Set<string>()
       for (const id of request.earlier ?? []) {
-        const read = artifacts.get(id)
-        if (read.state !== 'stored' || read.envelope.kind !== CHECK_RUN_KIND.kind) continue
-        const run = read.envelope.content as CheckRun
+        const run = artifacts.content<CheckRun>(id, CHECK_RUN_KIND.kind)
+        if (!run) continue
         if (run.exitCode !== 0 || run.timedOut || run.leftovers?.length) failedBefore.add(run.name)
       }
       // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
@@ -326,24 +318,21 @@ export async function pinChecks(artifacts: Artifacts, input: string, { name, pic
   let baseId: string
   let base: GitTreeContent
   if (read.envelope.kind === GIT_TREE_KIND.kind) {
-    const change = read.envelope.content as GitTreeContent
+    const change = artifacts.requireContent<GitTreeContent>(input, GIT_TREE_KIND.kind)
     if (!change.parent) throw new Error('the change has no parent commit to pin the checks from (system task new --repo)')
-    const tree = (await git(change.repository, ['rev-parse', `${change.parent}^{tree}`])).trim()
+    const tree = await resolve(change.repository, change.parent, 'tree')
+    if (!tree) throw new Error(`the parent commit ${change.parent} of ${input} is not in ${change.repository}`)
     base = { repository: change.repository, commit: change.parent, tree, parent: change.parent }
     baseId = (await artifacts.put({ ...GIT_TREE_KIND, content: base, subject: { type: 'git-commit', ref: change.parent }, classification: 'local-private', producer })).id
   } else {
     if (read.envelope.kind !== TASK_KIND.kind) throw new Error('the checks are pinned from a task with a base commit (system task new --repo), not from the change itself')
-    const task = read.envelope.content as Task
+    const task = artifacts.requireContent<Task>(input, TASK_KIND.kind)
     if (!task.base) throw new Error('the input task has no base commit (system task new --repo)')
     baseId = task.base
-    base = contentOf<GitTreeContent>(artifacts, task.base, 'git-tree')
+    base = artifacts.requireContent<GitTreeContent>(task.base, GIT_TREE_KIND.kind)
   }
-  let text: string
-  try {
-    text = await git(base.repository, ['show', `${base.commit}:${CHECKS_FILE}`])
-  } catch {
-    throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
-  }
+  const text = await readAt(base.repository, base.commit, CHECKS_FILE)
+  if (text === undefined) throw new Error(`no ${CHECKS_FILE} at commit ${base.commit} of ${base.repository}`)
   const parsed = parseChecksFile(text)
   if ('problem' in parsed) throw new Error(`${CHECKS_FILE} at ${base.commit} is invalid: ${parsed.problem}`)
   if (pick === 'afterInstall' && !parsed.afterInstall) throw new Error(`no afterInstall checks in ${CHECKS_FILE} at ${base.commit}`)

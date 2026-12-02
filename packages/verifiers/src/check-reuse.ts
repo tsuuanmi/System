@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git } from '@system/git'
+import { git, listTree, readAt, resolve } from '@system/git'
 import { branchRef, checkSelected, isSetup, repositoryConfig } from '@system/work/contract'
 import type { Check, CheckRun, Checks } from './checks.ts'
 
@@ -34,17 +34,16 @@ export interface ReuseIndex {
  * file list of a commit is read and indexed by name once.
  */
 export function reuseIndex(artifacts: Artifacts, repository: string, { checks, extraNames, nodeVersion }: { checks: Checks; extraNames: string[]; nodeVersion: string }): ReuseIndex {
-  const lists = new Map<string, Promise<{ file: string; entry: string }[]>>()
+  type Entry = { path: string; mode: string; type: string; oid: string }
+  const lists = new Map<string, Promise<Entry[]>>()
   const listOf = (commit: string) => {
-    if (!lists.has(commit)) {
-      lists.set(commit, git(repository, ['ls-tree', '-r', '-z', commit]).then((out) => out.split('\0').filter(Boolean).map((line) => ({ file: line.slice(line.indexOf('\t') + 1), entry: line }))))
-    }
+    if (!lists.has(commit)) lists.set(commit, listTree(repository, commit))
     return lists.get(commit)!
   }
-  const entries = new Map<string, Promise<Map<string, string>>>()
-  /** The commit's files by name, as `ls-tree` lines. */
-  const entriesOf = (commit: string): Promise<Map<string, string>> => {
-    if (!entries.has(commit)) entries.set(commit, listOf(commit).then((list) => new Map(list.map(({ file, entry }) => [file, entry]))))
+  const entries = new Map<string, Promise<Map<string, Entry>>>()
+  /** The commit's files by name. */
+  const entriesOf = (commit: string): Promise<Map<string, Entry>> => {
+    if (!entries.has(commit)) entries.set(commit, listOf(commit).then((list) => new Map(list.map((entry) => [entry.path, entry]))))
     return entries.get(commit)!
   }
   let config: ReturnType<typeof repositoryConfig> | undefined
@@ -52,8 +51,15 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
   const toolchains = new Map<string, Promise<string>>()
   const toolchainOf = (commit: string): Promise<string> => {
     if (!toolchains.has(commit)) {
-      // No readable package.json: no pnpm version to record.
-      toolchains.set(commit, git(repository, ['show', `${commit}:package.json`]).then((text) => String((JSON.parse(text) as { packageManager?: string }).packageManager ?? '')).catch(() => '').then((pnpm) => `${nodeVersion} ${pnpm}`))
+      // No package.json at the commit, or one that is not JSON (the change under test may break it): no pnpm version to record. A real git failure throws.
+      const pnpm = (text: string | undefined): string => {
+        try {
+          return text === undefined ? '' : String((JSON.parse(text) as { packageManager?: string }).packageManager ?? '')
+        } catch {
+          return ''
+        }
+      }
+      toolchains.set(commit, readAt(repository, commit, 'package.json').then((text) => `${nodeVersion} ${pnpm(text)}`))
     }
     return toolchains.get(commit)!
   }
@@ -68,8 +74,8 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
     const files = await entriesOf(commit)
     for (const word of new Set(check.run.split(/[\s;&|()<>"'`=]+/))) {
       const entry = files.get(word.replace(/^\.\//, ''))
-      if (!entry?.includes(' blob ')) continue
-      if ((await git(repository, ['cat-file', 'blob', entry.split(' ')[2]!.split('\t')[0]!])).includes(text)) return true
+      if (entry?.type !== 'blob') continue
+      if ((await git(repository, ['cat-file', 'blob', entry.oid])).includes(text)) return true
     }
     return false
   }
@@ -77,11 +83,11 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
   const lastRelease = async (): Promise<string> => {
     const { releaseBranch, remote } = await configOf()
     const ref = await branchRef(repository, releaseBranch, remote)
-    return ref ? git(repository, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).then((out) => out.trim(), () => '') : ''
+    return ref ? (await resolve(repository, ref)) ?? '' : ''
   }
   const installs = checks.checks.some(isSetup)
   const keyOf = async (check: Check, commit: string, base: string): Promise<string> => {
-    const files = (await listOf(commit)).filter(({ file }) => (check.paths ? pathIncluded(check.paths, file) : true) || (installs && isManifest(file))).map(({ entry }) => entry).sort()
+    const files = (await listOf(commit)).filter(({ path }) => (check.paths ? pathIncluded(check.paths, path) : true) || (installs && isManifest(path))).map(({ mode, type, oid, path }) => `${mode} ${type} ${oid}\t${path}`).sort()
     const { name, run, timeoutSeconds, paths } = check
     const { releaseBranch, remote } = await configOf()
     const readsBase = scansReads ? await reads(check, commit, BASE_VARIABLE) : check.reads?.includes('base') === true
@@ -97,9 +103,8 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
     // Evidence ID to the pass verdict that holds it (a verdict that ran it, over one that itself reused it).
     const held = new Map<string, string>()
     for (const id of artifacts.idsByKind('verdict')) {
-      const read = artifacts.get(id)
-      if (read.state !== 'stored') continue
-      const verdict = read.envelope.content as { verdict: string; reason: string; evidence: string[]; verifier: { ref: string } }
+      const verdict = artifacts.content<{ verdict: string; reason: string; evidence: string[]; verifier: { ref: string } }>(id, 'verdict')
+      if (!verdict) continue
       if (verdict.verdict !== 'pass' || verdict.verifier.ref !== 'code.required-checks') continue
       for (const evidence of verdict.evidence) if (!held.has(evidence) || !verdict.reason.includes('(reused ')) held.set(evidence, id)
     }
@@ -108,9 +113,8 @@ export function reuseIndex(artifacts: Artifacts, repository: string, { checks, e
     for (const id of artifacts.idsByKind('check-run')) {
       const verdict = held.get(id)
       if (!verdict) continue
-      const read = artifacts.get(id)
-      if (read.state !== 'stored') continue
-      const run = read.envelope.content as CheckRun
+      const run = artifacts.content<CheckRun>(id, 'check-run')
+      if (!run) continue
       if (run.key === undefined || run.exitCode !== 0 || run.timedOut || run.leftovers?.length) continue
       const at = `${run.key}\0${run.name}`
       if (!passes.has(at)) passes.set(at, { run: id, verdict })
