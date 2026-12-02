@@ -9,20 +9,21 @@ import { itemOf, mergeCommitOf } from './status.ts'
 export type ReleaseHolds = (repository: string, commit: string) => Promise<boolean | undefined>
 export type Released = (mergeCommit: string) => boolean | undefined
 
-/** How long a `false` answer (not in the running release yet) is believed by a read that only shows it (`staleNo`): a release can make it true. A `true` stays true. The Gate never believes a remembered `false`. */
-const NOT_RELEASED_TTL_MS = 60_000
-const answers = new WeakMap<ReleaseHolds, Map<string, { held: boolean; at: number }>>()
+const answers = new WeakMap<ReleaseHolds, Map<string, boolean>>()
 
-/** `releaseHolds` for one commit, remembered per process for `true`/`false` answers (a `false` for a minute); `undefined` (unknown) is never remembered. */
-async function holds(releaseHolds: ReleaseHolds, repository: string, commit: string, now: number, staleNo: boolean): Promise<boolean | undefined> {
-  const memo = answers.get(releaseHolds) ?? new Map<string, { held: boolean; at: number }>()
+/**
+ * `releaseHolds` for one commit, remembered for the life of the process for `true` and `false`: the running release is the
+ * Host's own code, read once at its start, and a release restarts the Host, so neither answer changes while it runs.
+ * `undefined` (not known yet, such as a commit not fetched) is never remembered.
+ */
+async function holds(releaseHolds: ReleaseHolds, repository: string, commit: string): Promise<boolean | undefined> {
+  const memo = answers.get(releaseHolds) ?? new Map<string, boolean>()
   answers.set(releaseHolds, memo)
   const key = `${repository}\0${commit}`
   const known = memo.get(key)
-  if (known && (known.held || (staleNo && now - known.at < NOT_RELEASED_TTL_MS))) return known.held
+  if (known !== undefined) return known
   const held = await releaseHolds(repository, commit).catch(() => undefined)
-  if (held === undefined) memo.delete(key)
-  else memo.set(key, { held, at: now })
+  if (held !== undefined) memo.set(key, held)
   return held
 }
 
@@ -34,7 +35,7 @@ export async function releaseMap(
   status: { repository: string; items: Item[] },
   records: WorkRecord[],
   releaseHolds: ReleaseHolds | undefined,
-  options: { of?: string[]; now?: number; /** A remembered `false` of the last minute is believed: for a read that shows the state, never for a decision. */ staleNo?: boolean } = {},
+  options: { of?: string[] } = {},
 ): Promise<Released | undefined> {
   if (!releaseHolds) return undefined
   const named = options.of ? status.items.filter((i) => options.of!.includes(i.id)) : status.items
@@ -42,8 +43,7 @@ export async function releaseMap(
   if (!wanted.size) return undefined
   const commits = new Set(records.filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) }).flatMap((r) => mergeCommitOf(r) ?? []))
   if (!commits.size) return undefined
-  const now = options.now ?? Date.now()
   const held = new Map<string, boolean | undefined>()
-  await Promise.all([...commits].map(async (commit) => { held.set(commit, await holds(releaseHolds, status.repository, commit, now, options.staleNo ?? false)) }))
+  await Promise.all([...commits].map(async (commit) => { held.set(commit, await holds(releaseHolds, status.repository, commit)) }))
   return (commit) => held.get(commit)
 }

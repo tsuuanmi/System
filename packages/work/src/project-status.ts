@@ -42,7 +42,7 @@ export interface ProjectStatus {
 export async function projectStatus(repository: string, options: ProjectStatusOptions): Promise<ProjectStatus> {
   const { records, claims = [], releaseHolds, filter = {}, live, read = readStatus, cyclic } = options
   const status = await read(repository)
-  const released = await releaseMap(status, records, releaseHolds, { staleNo: true })
+  const released = await releaseMap(status, records, releaseHolds)
   const context = statusContext(status, records, cyclic)
   return {
     repository: status.repository,

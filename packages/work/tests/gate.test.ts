@@ -150,13 +150,14 @@ test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an
       effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } },
     },
   } as WorkRecord]
-  let isReleased = false
-  const gate = new ItemGate({
+  // A Host runs one release for its whole life (a release restarts it), so each answer of releaseHolds is fixed per Host.
+  const hostOn = (isReleased: boolean) => new ItemGate({
     records: () => records,
     claims: memoryClaims(),
     readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
     releaseHolds: async (_repo, commit) => commit === mergeCommit && isReleased,
   })
+  let gate = hostOn(false)
   const decide = async (item: string, force?: boolean) => (await gate.deciding({ id: item, repository: REPO }, force))?.({ id: item, repository: REPO })
 
   await assert.rejects(gate.checkTask('a-2', REPO), (error: Error) => error.message === 'Item a-2 is blocked until released: a-1; to store its Task on purpose, give force')
@@ -164,7 +165,7 @@ test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an
   await gate.checkTask('a-2', REPO, true)
   assert.ok(await decide('a-2', true))
 
-  isReleased = true
+  gate = hostOn(true) // the Host that runs the release holding a-1
   await gate.checkTask('a-2', REPO)
   assert.match((await decide('a-2'))!.note, /^\[ \] a-2 Second - todo: nobody\n/)
 })
