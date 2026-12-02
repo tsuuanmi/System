@@ -84,7 +84,7 @@ after(async () => {
 })
 
 const task = async (text: string, repository?: string) => (await system(['task', 'new', '--text', text, ...(repository ? ['--repo', repository] : [])])).stdout.trim().split('\n').at(-1)!
-/** The Software Engineering file without its publish step: these tests are about verification (packages/test/smoke/publish.test.ts covers the whole file). */
+/** The Software Engineering file without its publish step: these tests are about verification (packages/testing/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
 writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
 const RESEARCH = join(repo, 'packages', 'workflows', 'research.yaml')

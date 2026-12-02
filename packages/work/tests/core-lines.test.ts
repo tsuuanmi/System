@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { activeCoreLines } from '../src/core-lines.ts'
 import { rangeReport } from '../src/measures.ts'
 

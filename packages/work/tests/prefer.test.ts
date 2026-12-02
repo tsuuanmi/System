@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import { memoryWorkTable } from '../../test/support/memory.ts'
+import { memoryWorkTable } from '../../testing/support/memory.ts'
 import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'

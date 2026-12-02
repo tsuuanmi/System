@@ -1,4 +1,4 @@
-# @system/test support
+# @system/testing support
 
 Helpers shared by the tests, so each stand-in has one implementation: the
 in-memory stores, the fake Workers and CLIs, the throwaway `DSH_HOME` runner for
@@ -7,7 +7,7 @@ The header of each file says what it provides; this README does not list them.
 
 Rules:
 
-- It is a folder of [`@system/test`](../README.md), not a package of its own: tests import it by relative path (`../../test/support/x.ts`; no build step, so `tsc` and `node --test` read the files as they are). It imports the built
+- It is a folder of [`@system/testing`](../README.md), not a package of its own: tests import it by relative path (`../../testing/support/x.ts`; no build step, so `tsc` and `node --test` read the files as they are). It imports the built
   `@system/*` packages, so run `corepack pnpm build` first (`corepack pnpm check`
   does).
 - A stand-in lives here once. A test that needs one that exists imports it

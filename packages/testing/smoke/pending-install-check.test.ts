@@ -1,7 +1,7 @@
 /**
  * Item upd-1: `system update` killed while it waits for the Host to drain leaves a pending install check, and the Host that starts
  * on the new release completes it: submits the install-check Work, and on a failed Verdict switches `current` back (the Host then
- * upgrades to the release before). Real Hosts and the real `update()` (packages/test/support/update-driver.mjs answers only the steps that
+ * upgrades to the release before). Real Hosts and the real `update()` (packages/testing/support/update-driver.mjs answers only the steps that
  * need the network or a build). The old Host is not held by a running attempt here: the kill comes right after the switch.
  */
 import assert from 'node:assert/strict'
@@ -55,7 +55,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
     renameSync(join(base, 'current.tmp'), current)
     assert.equal(cli.run(['init']).status, 0)
     const oldHost = await cli.start()
-    const driver = spawn(process.execPath, [join(repo, 'packages', 'test', 'support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'cli', 'lib', 'bin.js'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const driver = spawn(process.execPath, [join(repo, 'packages', 'testing', 'support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'cli', 'lib', 'bin.js'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
     let logged = ''
     driver.stderr.on('data', (d) => { logged += d })
     await until('the update to wait for the Host', () => /waiting for the Host to drain/.test(logged))

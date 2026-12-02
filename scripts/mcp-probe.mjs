@@ -8,11 +8,11 @@ import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-// The protocol version the installed MCP SDK (the one @system/mcp-server serves with) speaks; the older revision is the fallback
+// The protocol version the installed MCP SDK (the one @system/mcp serves with) speaks; the older revision is the fallback
 // for a checkout where the SDK is not installed (the probe stays usable with no dependency).
 const protocolVersion = (() => {
   try {
-    const from = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'mcp-server', 'package.json')
+    const from = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'mcp', 'package.json')
     return createRequire(from)('@modelcontextprotocol/sdk/types.js').LATEST_PROTOCOL_VERSION
   } catch {
     return '2025-03-26'

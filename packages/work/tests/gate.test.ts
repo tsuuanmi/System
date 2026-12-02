@@ -4,7 +4,7 @@ import { WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
-import { mergedWork, workRecord } from '../../test/support/records.ts'
+import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
 /** The gate over a fake STATUS.md reader and a fake record list: no git repository anywhere. */
 const REPO = '/repo'

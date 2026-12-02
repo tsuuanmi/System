@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { releasesBy, releasesOf, releaseViolationPaths } from '../src/releases.ts'
 
 test('releasesOf counts the merge commits on the first parent of main, not the commits merged in', async () => {

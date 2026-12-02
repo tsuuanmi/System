@@ -11,10 +11,10 @@ import { CLOCKS, dshHome, describeCpuPressure } from '@system/work/contract'
 import type { Run } from './cli.ts'
 import { buildHostProgram, type HostProcess } from './host-program.ts'
 import type { DoctorService, HostStatus } from '@system/doctor/contract'
-import type { HostProcessService } from '@system/host-process/contract'
+import type { HostProcessService } from '@system/host-server/contract'
 import { caller, errorLine, explain } from '@system/host/client'
 import { NotAnswering, VERSION, connect } from '@system/host'
-import { operatorSocketPath, socketPath } from '@system/host/process'
+import { operatorSocketPath, socketPath } from '@system/host/socket'
 
 export const name = 'system-app'
 export const inject = ['cmdlineArgs', 'appExit']

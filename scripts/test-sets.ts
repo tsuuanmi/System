@@ -2,7 +2,7 @@
  * The test sets of package.json's scripts, from one data file (scripts/test-sets.json) and the directories' contents, so no script holds a hand-written file list:
  *   unit        every packages/<package>/tests/*.test.ts except those of the `web` set (they need a headed Chrome: `test:web`) and the `upgrade` file (the `upgrade` check);
  *   smoke       the core smoke set (tagged `smoke`);
- *   smoke-full  every packages/test/smoke/*.test.ts not tagged `smoke`, `web` or `install-guide`;
+ *   smoke-full  every packages/testing/smoke/*.test.ts not tagged `smoke`, `web` or `install-guide`;
  *   web         the Website Worker's tests (tagged `web`).
  * The tags are the only list: a new smoke file is in `smoke-full` unless a tag moves it (scripts/tests/smoke-sets.test.ts).
  * Usage (repository root): node scripts/test-sets.ts <unit|smoke|smoke-full|web>   (prints the files, one per line)
@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 const DATA = 'scripts/test-sets.json'
-export const SMOKE_DIR = 'packages/test/smoke'
+export const SMOKE_DIR = 'packages/testing/smoke'
 export type Tags = Record<'smoke' | 'web' | 'install-guide' | 'upgrade', string[]>
 
 export const tags = (): Tags => JSON.parse(readFileSync(DATA, 'utf8')) as Tags

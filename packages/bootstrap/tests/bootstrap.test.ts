@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { bootstrapCheck, formatBootstrap } from '../src/bootstrap.ts'
-import { git, makeRepo } from '../../test/support/repo.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
 
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })

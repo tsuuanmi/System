@@ -1,7 +1,7 @@
 /**
  * The `lint` check of .system/checks.yaml: runs eslint (eslint.config.js) on what a change affects, where `corepack pnpm lint` (`eslint .`) lints
  * everything. scripts/affected.ts selects the packages as for `unit`: those whose files changed, those that depend on them (the rules are
- * type-aware, so a dependency's types can change a dependent's result), and those whose tests or smoke files reach a changed packages/test/support file.
+ * type-aware, so a dependency's types can change a dependent's result), and those whose tests or smoke files reach a changed packages/testing/support file.
  * eslint gets their directories, the changed files outside packages/ and the scripts/ files that import a changed file or a selected package.
  * It lints everything (`eslint .`) when the base is unset or unknown, or a lint root changed: eslint.config.js, package.json,
  * pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, patches/ (the config, the rules' versions, or the types of every file).

@@ -1,4 +1,4 @@
-# @system/test
+# @system/testing
 
 The System work mechanism tests, in one package (ADR-0024 decision 3):
 
@@ -13,12 +13,12 @@ The System work mechanism tests, in one package (ADR-0024 decision 3):
 The `fakes` row: a scripted Worker (`fake-worker`) and verifier
 (`fake-verifier`) for offline tests. It is **not enabled in the
 [System bundle](../bundle/README.md)**, which depends on this package only because a DSH profile resolves plugins
-from its bundle's dependencies; a test inserts the row through its profile patch (`withFakes` in `packages/test/support/fakes.ts`):
+from its bundle's dependencies; a test inserts the row through its profile patch (`withFakes` in `packages/testing/support/fakes.ts`):
 
 ```yaml
 - insert:
     - id: fakes
-      name: '@system/test'
+      name: '@system/testing'
       config:
         workers: [repo.write, develop.implement, research, web.search, tier.standard]
         verifiers: [code.required-checks, research.citation-check]

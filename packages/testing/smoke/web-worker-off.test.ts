@@ -20,7 +20,7 @@ const yaml = createRequire(join(repo, 'packages', 'work', 'package.json'))('yaml
 const bundle = yaml.parse(readFileSync(join(repo, 'packages', 'bundle', 'cordis.patch.yml'), 'utf8'), { logLevel: 'error' }) as { insert: { id: string; disabled?: boolean; config?: { accounts?: object[] } }[] }[]
 const row = (id: string) => bundle[0]!.insert.find((r) => r.id === id)!
 
-/** The Software Engineering file without its publish step (packages/test/smoke/publish.test.ts covers the whole file). */
+/** The Software Engineering file without its publish step (packages/testing/smoke/publish.test.ts covers the whole file). */
 const SE = join(home, 'software-engineering-checks.yaml')
 writeFileSync(SE, readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8').replace('uses: ship.yaml', 'uses: checks.yaml').replace('    with: { event: pull_request }\n', '').replace('ship.checks, ship.publish', 'ship.checks'))
 writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml')))

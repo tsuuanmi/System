@@ -20,9 +20,9 @@ interface ChangedTestWithReason extends ChangedTest {
 export const NO_REASON = 'no reason given'
 const MAX_REASON = 300
 
-/** Under `tests/`, `test-support/`, `packages/test/{smoke,support,tests}/` or `packages/<name>/tests/`, or named `*.test.*`, `*_test.*` or `test_*`. */
+/** Under `tests/`, `test-support/`, `packages/testing/{smoke,support,tests}/` or `packages/<name>/tests/`, or named `*.test.*`, `*_test.*` or `test_*`. */
 export function isTestPath(path: string): boolean {
-  if (/^(tests|test-support|packages\/test\/(?:smoke|support|tests))\//.test(path) || /^packages\/[^/]+\/tests\//.test(path)) return true
+  if (/^(tests|test-support|packages\/testing\/(?:smoke|support|tests))\//.test(path) || /^packages\/[^/]+\/tests\//.test(path)) return true
   const name = path.slice(path.lastIndexOf('/') + 1)
   return /^.+\.test\..+$/.test(name) || /^.+_test\..+$/.test(name) || /^test_.+$/.test(name)
 }

@@ -33,7 +33,7 @@ export function withFakes(config: FakesConfig): string {
   disabled: true
 ${NO_CPU_LIMIT}- insert:
     - id: fakes
-      name: '@system/test'
+      name: '@system/testing'
       config:
 ${lines.join('\n')}
 `

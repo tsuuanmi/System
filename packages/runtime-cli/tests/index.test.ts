@@ -5,19 +5,19 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { rmSync } from 'node:fs'
-import { memoryArtifacts } from '../../test/support/memory.ts'
-import { fakeQuotaCli } from '../../test/support/quota.ts'
-import { nodeSubprocess } from '../../test/support/process.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { fakeQuotaCli } from '../../testing/support/quota.ts'
+import { nodeSubprocess } from '../../testing/support/process.ts'
 import { TASK_KIND, taskSchema, type WorkerPort } from '@system/work'
 import { test } from 'node:test'
-import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test/support/accounts.ts'
+import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
 import { apply } from '../src/index.ts'
 import { REGISTERING } from '../src/service.ts'
 
 /** The quota readers' own processes (pipe stdout) are really spawned; the agent's are the stubs below. */
 const quotaReads = nodeSubprocess()
 import { RUNTIME_ABILITIES } from '../src/runtimes.ts'
-import { observed, viewOf } from '../../test/support/accounts-view.ts'
+import { observed, viewOf } from '../../testing/support/accounts-view.ts'
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }

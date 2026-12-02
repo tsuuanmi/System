@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../testing/support/memory.ts'
 import { OperatorRecords, registerRecordKinds } from '../src/operator-records.ts'
 
 const tan = { operatorId: 'tan' }

@@ -45,7 +45,7 @@ test('a server that never answers fails at the timeout', () => {
 })
 
 test('a command that is not there fails', () => {
-  const r = run(['--', '/nonexistent/mcp-server'])
+  const r = run(['--', '/nonexistent/mcp'])
   assert.notEqual(r.status, 0)
   assert.match(r.stderr, /could not start|exited/)
 })

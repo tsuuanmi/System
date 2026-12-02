@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { git } from '../../test/support/repo.ts'
+import { git } from '../../testing/support/repo.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 

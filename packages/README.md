@@ -17,7 +17,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
   discovery); no Cordis entry. runtime-cli, runtime-web and verifiers import it.
 - [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
-- [test](test/README.md) — `@system/test`, the System work mechanism tests: the
+- [test](test/README.md) — `@system/testing`, the System work mechanism tests: the
   smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not
   enabled in the shipped bundle) and the stand-ins shared by the tests (`support/`).
 - [web-driver](web-driver/README.md) — `@system/web-driver`, System 1's ChatGPT
@@ -35,14 +35,14 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
 - [bootstrap](bootstrap/README.md) — `@system/bootstrap`, a library: `system bootstrap check|plan`.
 - [cli](cli/README.md) — `@system/cli`, a library: the thin client of the Host, the `system` commands over its socket (no DSH boot).
 - [schedule](schedule/README.md) — `@system/schedule`, a library: carrying Items and Schedule files, the deterministic caller of ADR-0020 (the `system items carry` command line is the CLI's).
-- [mcp-server](mcp-server/README.md) — `@system/mcp-server`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
+- [mcp](mcp/README.md) — `@system/mcp`, a library: `system mcp`, the stdio MCP server (a client of the Host) and its front.
 - [install](install/README.md) — `@system/install`, a library plus scripts: `bin/service.mjs` and
   `bin/update.mjs` of the `system` wrapper (the unit text, the Node choice, `system update`), the
   `system release prepare` report and the pending install check; no Cordis entry.
 - [workflows](workflows/README.md) — `@system/workflows`, the bundled Workflows
   (data) and the reader that names and finds them (`bundledWorkflowPath`, `isWorkflowName`).
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
-- [host-process](host-process/README.md) — `@system/host-process`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.
+- [host-server](host-server/README.md) — `@system/host-server`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.
 
 ## Build
 

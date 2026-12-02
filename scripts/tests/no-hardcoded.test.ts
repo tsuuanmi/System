@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
 test('mcp-probe sends the protocol version of the installed MCP SDK', () => {
-  const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp-server/package.json`)('@modelcontextprotocol/sdk/types.js') as { LATEST_PROTOCOL_VERSION: string }
+  const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp/package.json`)('@modelcontextprotocol/sdk/types.js') as { LATEST_PROTOCOL_VERSION: string }
   const server = "process.stdin.once('data', (d) => { console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: JSON.parse(d).params.protocolVersion } })); setTimeout(() => process.exit(0), 50) })"
   const run = spawnSync(process.execPath, ['scripts/mcp-probe.mjs', '--timeout', '10', '--', process.execPath, '-e', server], { encoding: 'utf8' })
   assert.equal(run.status, 1)

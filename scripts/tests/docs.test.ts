@@ -5,7 +5,7 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { git } from '../../packages/test/support/repo.ts'
+import { git } from '../../packages/testing/support/repo.ts'
 
   // Item dc-1: `scripts/docs.py impact <base>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
   // that edits a covered path without its doc (DOC-IMP-001), passes when a commit of `<base>..HEAD` carries a `Docs-Unchanged:` trailer

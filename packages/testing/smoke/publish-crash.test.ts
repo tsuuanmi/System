@@ -3,7 +3,7 @@
  * (file://) and a fake GitHub API in its own process; Workers run on the fake
  * CLI, in a Host that the tests kill and start again. The publish tests are
  * split over tests/publish*.test.ts so they run in parallel; the shared setup
- * is packages/test/support/publish.ts.
+ * is packages/testing/support/publish.ts.
  */
 import assert from 'node:assert/strict'
 import { chmodSync, rmSync, writeFileSync } from 'node:fs'

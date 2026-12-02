@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkRecord } from '../src/record.ts'
-import { assertConsistent, fixture, unfinished } from '../../test/support/fixture.ts'
+import { assertConsistent, fixture, unfinished } from '../../testing/support/fixture.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-upgrade-'))
 after(() => rmSync(dir, { recursive: true, force: true }))

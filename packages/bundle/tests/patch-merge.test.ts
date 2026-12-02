@@ -55,7 +55,7 @@ test('other entries are untouched, and an entry without config still takes the o
 
 test('under the bundle\'s default, a Workflow that merges into web-workers is refused and one into dev is admitted; a profile naming another base overrides', async () => {
   const { githubPublisher } = await import('../../effects/src/github.ts')
-  const { memoryArtifacts } = await import('../../test/support/memory.ts')
+  const { memoryArtifacts } = await import('../../testing/support/memory.ts')
   const { GIT_TREE_KIND, gitTreeSchema } = await import('@system/work')
   const artifacts = memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }).artifacts
   const effects = (overlay: string) => flat(composeEntries([bundle, parse(overlay) as unknown[]])).find((e) => e.id === 'effects')!.config as { mergeInto: string[] }

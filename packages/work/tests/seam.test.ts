@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertConsistent, caller, fixture } from '../../test/support/fixture.ts'
+import { assertConsistent, caller, fixture } from '../../testing/support/fixture.ts'
 import type { WorkRecord } from '../src/record.ts'
 
 /** The event sequence as `type:stepId` (the terminal as its outcome). */

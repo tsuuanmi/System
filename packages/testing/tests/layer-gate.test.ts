@@ -1,4 +1,4 @@
-/** The layer tests' skip decision (packages/test/support/layer-gate.ts): run, skip, or fail under SYSTEM_REQUIRE_SANDBOX=1. */
+/** The layer tests' skip decision (packages/testing/support/layer-gate.ts): run, skip, or fail under SYSTEM_REQUIRE_SANDBOX=1. */
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

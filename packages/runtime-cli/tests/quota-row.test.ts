@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test/support/accounts.ts'
-import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test/support/quota.ts'
+import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
+import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../testing/support/quota.ts'
 import { apply, type AccountConfig, type Config } from '../src/index.ts'
-import { realSubprocess, nodeSubprocess } from '../../test/support/process.ts'
-import { observed, viewOf } from '../../test/support/accounts-view.ts'
+import { realSubprocess, nodeSubprocess } from '../../testing/support/process.ts'
+import { observed, viewOf } from '../../testing/support/accounts-view.ts'
 import type { WorkerPort } from '../../work/src/registry.ts'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }

@@ -99,7 +99,7 @@ acceptance does not imply its code exists.
   `system-app` row lives in cli; `@system/test` holds the smoke suite, fake-workers and test-support; `@system/install`
   stays its own package; the root `bin` and `workflows` links go; compatibility is kept with the previous release only.
 - [ADR-0025 — Packages sit in layers](ADR-0025-packages-sit-in-layers.md) — accepted — The packages sit in seven layers
-  and a package depends only on a lower one (the bundle on test is the one same-layer edge); `@system/attempt` holds
+  and a package depends only on a lower one (the bundle on testing is the one same-layer edge); `@system/attempt` holds
   what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host`
   and the bundled-Workflow reader in `@system/workflows`; `scripts/tests/package-layers.test.ts`, the `layers` check,
   enforces the table and is a Gate path.

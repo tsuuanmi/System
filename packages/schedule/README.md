@@ -18,4 +18,4 @@ One module per subject under `src/`, each with a small interface:
 
 The commander wiring of `system items carry` is `items-command.ts` of [`@system/cli`](../cli/README.md), which depends on this package; this one does not depend on the CLI. It uses the Host client of `@system/host/client`.
 
-Tests: [tests](tests) (`schedule*.test.ts`); the carrying functions are tested through the command, over fake hosts, in the tests of [`@system/cli`](../cli/tests/README.md) (`items.test.ts`, `schedule-check.test.ts`); a Pass through a real Host is `packages/test/smoke/schedule-carry.test.ts`.
+Tests: [tests](tests) (`schedule*.test.ts`); the carrying functions are tested through the command, over fake hosts, in the tests of [`@system/cli`](../cli/tests/README.md) (`items.test.ts`, `schedule-check.test.ts`); a Pass through a real Host is `packages/testing/smoke/schedule-carry.test.ts`.

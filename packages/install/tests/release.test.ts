@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { prepareRelease, type ReleaseHost } from '../src/release.ts'
-import { git } from '../../test/support/repo.ts'
-import { mergedWork } from '../../test/support/records.ts'
+import { git } from '../../testing/support/repo.ts'
+import { mergedWork } from '../../testing/support/records.ts'
 
 /** A Host that answers each method from its handler; an unlisted one is a test bug. */
 const fakeHost = (handlers: Record<string, (params: any) => unknown>): ReleaseHost => ({

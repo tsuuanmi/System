@@ -26,7 +26,7 @@ test('doctor names a row a test profile patch added', () => {
   try {
     const ran = cli.run(['doctor', '--json'])
     const report = JSON.parse(ran.stdout) as { rows: { id: string; mounted: boolean; required: boolean }[] }
-    assert.deepEqual(report.rows.find((row) => row.id === 'fakes'), { id: 'fakes', mounted: true, required: false, name: '@system/test' })
+    assert.deepEqual(report.rows.find((row) => row.id === 'fakes'), { id: 'fakes', mounted: true, required: false, name: '@system/testing' })
     assert.equal(report.rows.find((row) => row.id === 'verifiers')?.mounted, false)
     assert.equal(report.rows.find((row) => row.id === 'system-doctor')?.mounted, true)
   } finally {

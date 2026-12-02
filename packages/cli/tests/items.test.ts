@@ -11,8 +11,8 @@ import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
-import { git, gitIn, makeRepo as makeGitRepo } from '../../test/support/repo.ts'
-import { failedWork, workRecord as records } from '../../test/support/records.ts'
+import { git, gitIn, makeRepo as makeGitRepo } from '../../testing/support/repo.ts'
+import { failedWork, workRecord as records } from '../../testing/support/records.ts'
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''

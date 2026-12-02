@@ -76,10 +76,10 @@ test('after the install moves to a second release and the Host restarts, status 
   }
 })
 
-test('the front of @system/mcp-server starts from its package path and lists the tools', { timeout: 120_000 }, async () => {
+test('the front of @system/mcp starts from its package path and lists the tools', { timeout: 120_000 }, async () => {
   const base = realpathSync(mkdtempSync('/tmp/sm-front-pkg-'))
   const cli = systemCli('mcp-front-pkg', { HOME: join(base, 'home'), SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' }, join(base, 'home', '.dsh'))
-  const front = join(repo, 'packages', 'mcp-server', 'bin', 'mcp-front.mjs')
+  const front = join(repo, 'packages', 'mcp', 'bin', 'mcp-front.mjs')
   const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(repo)} }))`
   const client = new Client({ name: 'front-pkg-smoke', version: '0' })
   try {

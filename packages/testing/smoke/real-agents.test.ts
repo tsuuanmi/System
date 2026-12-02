@@ -4,7 +4,7 @@
  * repository. Skipped unless SYSTEM_REAL_AGENTS=1. Uses subscription quota, at
  * the economy tier only.
  *
- *   SYSTEM_REAL_AGENTS=1 node --test packages/test/smoke/real-agents.test.ts
+ *   SYSTEM_REAL_AGENTS=1 node --test packages/testing/smoke/real-agents.test.ts
  *
  * The Host is the operator's own when one answers (the service); otherwise the
  * test starts `system host` for the profile and stops it after.

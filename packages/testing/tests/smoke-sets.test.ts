@@ -1,14 +1,14 @@
-/** Item ckt-3 (ADR-0021 decision 2): every packages/test/smoke/*.test.ts runs in exactly one set. */
+/** Item ckt-3 (ADR-0021 decision 2): every packages/testing/smoke/*.test.ts runs in exactly one set. */
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { set, tags } from '../../../scripts/test-sets.ts'
 
-const SMOKE = 'packages/test/smoke/'
+const SMOKE = 'packages/testing/smoke/'
 const scripts: Record<string, string> = JSON.parse(readFileSync('package.json', 'utf8')).scripts
 const checks = readFileSync('.system/checks.yaml', 'utf8')
 
-const filesOf = (text: string) => [...text.matchAll(/packages\/test\/smoke\/([\w-]+\.test\.ts)/g)].map((m) => m[1] as string)
+const filesOf = (text: string) => [...text.matchAll(/packages\/testing\/smoke\/([\w-]+\.test\.ts)/g)].map((m) => m[1] as string)
 const smokeOf = (names: string[]) => names.filter((f) => f.startsWith(SMOKE)).map((f) => f.slice(SMOKE.length))
 const installGuide = filesOf(checks.slice(checks.indexOf('name: install-guide'), checks.indexOf('name: web')))
   .filter((f, i, a) => a.indexOf(f) === i)

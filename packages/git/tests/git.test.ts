@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { git as sh, makeRepo } from '../../test/support/repo.ts'
+import { git as sh, makeRepo } from '../../testing/support/repo.ts'
 import { addWorktree, captureTree, git, GitError, gitSync, isAncestor, listTree, readAt, readAtSync, removeWorktree, resolve, toplevel, toplevelSync } from '@system/git'
 
 function repo() {

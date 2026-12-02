@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { memoryWorkTable } from '../../test/support/memory.ts'
+import { memoryWorkTable } from '../../testing/support/memory.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
 import { Capabilities, type WorkerPort, type WorkerRequest } from '../src/registry.ts'

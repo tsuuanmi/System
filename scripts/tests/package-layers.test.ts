@@ -1,7 +1,7 @@
 /**
  * ADR-0025: the packages' layer table, enforced. A package depends only on packages of a lower layer, in its package.json and in
  * every import of its files, by name or by a relative path into another package; the one same-layer edge is listed in SAME_LAYER.
- * Tests may also use the shared stand-ins of @system/test (packages/test/support). Code that runs (not a test) declares in its
+ * Tests may also use the shared stand-ins of @system/testing (packages/testing/support). Code that runs (not a test) declares in its
  * package.json every package it imports. A new package fails here until the ADR and this table give it a layer.
  * Imports are read with the TypeScript compiler's own preprocessor (static, dynamic and type imports), not a pattern.
  */
@@ -21,13 +21,13 @@ const LAYERS: Record<string, number> = {
   work: 1,
   host: 2, attempt: 2,
   'runtime-cli': 3, 'runtime-web': 3, verifiers: 3, effects: 3, doctor: 3, bootstrap: 3, install: 3,
-  'host-process': 4, 'mcp-server': 4, schedule: 4,
+  'host-server': 4, mcp: 4, schedule: 4,
   cli: 5,
-  bundle: 6, test: 6,
+  bundle: 6, testing: 6,
 }
 
 /** Same-layer edges the ADR allows: the bundle loads the smoke suite's fake-workers plugin (ADR-0024 decision 3). */
-const SAME_LAYER = new Set(['bundle -> test'])
+const SAME_LAYER = new Set(['bundle -> testing'])
 
 const allowed = (from: string, to: string): boolean => LAYERS[to]! < LAYERS[from]! || SAME_LAYER.has(`${from} -> ${to}`)
 
@@ -50,8 +50,8 @@ function sourcesOf(dir: string): string[] {
   })
 }
 
-/** Whether a file is a test (or test support): it may use @system/test's stand-ins and need not declare what it imports. */
-const isTest = (file: string): boolean => relative(PACKAGES, file).split(sep).some((part) => part === 'tests' || part === 'smoke') || relative(PACKAGES, file).startsWith(`test${sep}`)
+/** Whether a file is a test (or test support): it may use @system/testing's stand-ins and need not declare what it imports. */
+const isTest = (file: string): boolean => relative(PACKAGES, file).split(sep).some((part) => part === 'tests' || part === 'smoke') || relative(PACKAGES, file).startsWith(`testing${sep}`)
 
 /** The other package an import specifier reaches, if any: `@system/<name>/...` or a relative path into `packages/<name>/`. */
 function targetOf(file: string, specifier: string): string | undefined {
@@ -86,7 +86,7 @@ test('every import into another package reaches a lower layer, and code that run
         const target = targetOf(file, specifier)
         if (target === undefined || target === name) continue
         const where = `${relative(ROOT, file)} -> ${specifier}`
-        if (isTest(file) && target === 'test') continue
+        if (isTest(file) && target === 'testing') continue
         if (LAYERS[target] === undefined || !allowed(name, target)) upward.push(`${where} (${name} ${LAYERS[name]} -> ${target} ${LAYERS[target]})`)
         else if (!isTest(file) && !declared.has(target)) undeclared.push(where)
       }

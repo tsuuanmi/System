@@ -82,7 +82,7 @@ checks:
     timeoutSeconds: 300
     paths: [packages/**, patches/**, .system/**, scripts/**/*.ts, scripts/**/*.mjs, '*.js', biome.json, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, '!**/*.md', docs/requirements/purpose.md]
   # Item ckt-11 (ADR-0021 decision 1): one `unit` check; scripts/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
-  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/test/support file, the packages whose tests reach it:
+  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/testing/support file, the packages whose tests reach it:
   # scripts/affected.ts, which the `lint` check shares), prints them and runs their tests in one `node --test` with the
   # import, env and exclusions of the `test` script. 12 checks one after another took 227 s where this one takes 82 s. `corepack pnpm test` still runs every package.
   - name: unit
@@ -110,7 +110,7 @@ checks:
     paths: *code
   - name: smoke-full
     on: [merge_group, release]
-    # The other offline smoke files (packages/test/smoke/README.md says which file runs where): on the merge into dev and on release.
+    # The other offline smoke files (packages/testing/smoke/README.md says which file runs where): on the merge into dev and on release.
     run: corepack pnpm smoke:full
     timeoutSeconds: 1800
     paths: *code
@@ -123,16 +123,16 @@ checks:
     run: node --test --test-timeout=2350000 packages/install/tests/upgrade-rehearsal.test.ts
     reads: [base, release]
     timeoutSeconds: 2400
-    paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
+    paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
     # the commands of the runbook's "Install and start" page (the `sh install` block: scripts/install.sh), registers the fake Worker,
-    # starts the Host without systemd and runs one Work to `succeeded`; packages/test/smoke/install-guide.test.ts also shows a broken command fails.
+    # starts the Host without systemd and runs one Work to `succeeded`; packages/testing/smoke/install-guide.test.ts also shows a broken command fails.
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
-    run: node --test --test-timeout=2340000 packages/test/smoke/install-guide.test.ts
+    run: node --test --test-timeout=2340000 packages/testing/smoke/install-guide.test.ts
     timeoutSeconds: 2400
-    paths: [packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, scripts/install.sh, packages/test/smoke/install-guide.test.ts, .system/checks.yaml]
+    paths: [packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, scripts/install.sh, packages/testing/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb
@@ -145,7 +145,7 @@ checks:
     # only when one of these paths differs between the two.
     run: corepack pnpm test:web
     timeoutSeconds: 1800
-    paths: [packages/runtime-web/**, packages/web-driver/**, packages/test/smoke/chatgpt-web.test.ts, packages/test/support/headed.ts, '!**/*.md']
+    paths: [packages/runtime-web/**, packages/web-driver/**, packages/testing/smoke/chatgpt-web.test.ts, packages/testing/support/headed.ts, '!**/*.md']
 
 # Item fl-6: what `system update` runs on the installed release (Item fl-5, `release.install-check`), one check per
 # user-visible surface that broke only on the install (2026-11-14/15). Each is read-only. The command runs in a

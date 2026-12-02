@@ -14,7 +14,7 @@ import { CLOCKS, GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { codeRoot } from '@system/host'
 import type { Services } from '@system/host/operations'
-import { exitWithin, serveHost } from '@system/host/process'
+import { exitWithin, serveHost } from './serve.ts'
 import { completePendingInstallCheck, upgradeHoldFollower } from '@system/install'
 
 export * from './contract.ts'

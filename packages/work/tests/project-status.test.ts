@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkRecord } from '../src/record.ts'
-import { mergedWork } from '../../test/support/records.ts'
+import { mergedWork } from '../../testing/support/records.ts'
 import { projectStatus } from '../src/project-status.ts'
 import { parseStatus, cyclic } from '../src/status-parse.ts'
 

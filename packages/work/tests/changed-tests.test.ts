@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { git, makeRepo } from '../../test/support/repo.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
 import { NO_REASON, changedTests, isTestPath, withReasons } from '../src/changed-tests.ts'
 
 /** A repository with `files` committed; `change` edits it and returns the new commit. */
@@ -16,7 +16,7 @@ function repo(files: Record<string, string>, change: (write: (path: string, text
 }
 
 test('which paths are tests', () => {
-  for (const path of ['tests/a.ts', 'packages/work/tests/a.ts', 'packages/work/tests/deep/a.ts', 'test-support/memory.ts', 'packages/test/support/memory.ts', 'packages/test/smoke/a.ts', 'src/a.test.ts', 'src/a_test.go', 'src/test_a.py']) assert.equal(isTestPath(path), true, path)
+  for (const path of ['tests/a.ts', 'packages/work/tests/a.ts', 'packages/work/tests/deep/a.ts', 'test-support/memory.ts', 'packages/testing/support/memory.ts', 'packages/testing/smoke/a.ts', 'src/a.test.ts', 'src/a_test.go', 'src/test_a.py']) assert.equal(isTestPath(path), true, path)
   for (const path of ['src/a.ts', 'packages/work/src/tests.ts', 'docs/tests/a.md', 'packages/tests/a.ts', 'src/contest.ts', 'attest/a.ts']) assert.equal(isTestPath(path), false, path)
 })
 
@@ -71,7 +71,7 @@ test('the Worker\'s reason is shown; a test without one shows "no reason given"'
 /** tr-1 escaped defect: the list is against the Task's base, whatever attempt produced the change. */
 async function reopened(edit: (write: (path: string, text: string) => void) => void) {
   const { Artifacts } = await import('@system/artifacts')
-  const { memoryBlobStore, memoryRecordTable } = await import('../../test/support/memory.ts')
+  const { memoryBlobStore, memoryRecordTable } = await import('../../testing/support/memory.ts')
   const { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } = await import('../src/kinds.ts')
   const { specStore } = await import('../src/index.ts')
   const r = repo({ 'tests/old.test.ts': 'one\n', 'src/a.ts': 'x\n' }, (write) => write('README', 'r\n'))

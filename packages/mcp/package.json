@@ -1,5 +1,5 @@
 {
-  "name": "@system/mcp-server",
+  "name": "@system/mcp",
   "version": "0.0.0",
   "private": true,
   "description": "`system mcp`: the stdio MCP server, a client of the Host, and its front (a library, no DSH boot)",

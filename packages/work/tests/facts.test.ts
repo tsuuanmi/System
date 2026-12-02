@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { factsOf } from '../src/facts.ts'
-import { mergedWork, workRecord } from '../../test/support/records.ts'
+import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
 const verdictId = `sha256:${'c'.repeat(64)}`
 

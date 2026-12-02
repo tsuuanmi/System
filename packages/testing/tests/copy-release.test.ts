@@ -1,4 +1,4 @@
-/** copyRelease (packages/test/support/cli.ts), which three smoke tests use to lay out releases: it must work where /tmp is another device. */
+/** copyRelease (packages/testing/support/cli.ts), which three smoke tests use to lay out releases: it must work where /tmp is another device. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { copyRelease, repo } from '../support/cli.ts'
 
-const from = join(repo, 'packages', 'test')
+const from = join(repo, 'packages', 'testing')
 
 test('copyRelease copies a tree to a directory on another device than the checkout (a Sandbox /tmp is a tmpfs)', (t) => {
   const other = [tmpdir(), '/dev/shm'].find((dir) => existsSync(dir) && statSync(dir).dev !== statSync(from).dev)

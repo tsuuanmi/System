@@ -4,7 +4,7 @@
  * in a throwaway home whose only account is that one. Skipped unless
  * SYSTEM_REAL_WEB=1. Opens a real chat on chatgpt.com.
  *
- *   SYSTEM_REAL_WEB=1 node --test packages/test/smoke/real-web.test.ts
+ *   SYSTEM_REAL_WEB=1 node --test packages/testing/smoke/real-web.test.ts
  *
  * The profile is $SYSTEM_WEB_PROFILE, else $DSH_HOME/system/web/chatgpt/default
  * of the operator's home (~/.dsh unless DSH_HOME is set).

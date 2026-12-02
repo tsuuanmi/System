@@ -1,5 +1,5 @@
 {
-  "name": "@system/test",
+  "name": "@system/testing",
   "version": "0.0.0",
   "private": true,
   "description": "The System work mechanism tests: the smoke suite, the scripted Worker and verifier (fakes) and the shared test stand-ins; no row of it is enabled in the System bundle",
@@ -33,8 +33,8 @@
     "@system/doctor": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/host": "workspace:*",
-    "@system/host-process": "workspace:*",
-    "@system/mcp-server": "workspace:*",
+    "@system/host-server": "workspace:*",
+    "@system/mcp": "workspace:*",
     "@system/attempt": "workspace:*",
     "@system/runtime-cli": "workspace:*",
     "@system/runtime-web": "workspace:*",

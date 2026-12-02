@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { socketPath } from '@system/host/process'
+import { socketPath } from '@system/host/socket'
 import { probeHost } from '../src/row.ts'
 
 // A socket path is limited to about 100 bytes.

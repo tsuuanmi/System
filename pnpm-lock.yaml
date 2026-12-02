@@ -295,18 +295,18 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
+        version: link:../host-server
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
       '@system/runtime-web':
         specifier: workspace:*
         version: link:../runtime-web
-      '@system/test':
+      '@system/testing':
         specifier: workspace:*
-        version: link:../test
+        version: link:../testing
       '@system/verifiers':
         specifier: workspace:*
         version: link:../verifiers
@@ -337,15 +337,15 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
+        version: link:../host-server
       '@system/install':
         specifier: workspace:*
         version: link:../install
-      '@system/mcp-server':
+      '@system/mcp':
         specifier: workspace:*
-        version: link:../mcp-server
+        version: link:../mcp
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -414,15 +414,15 @@ importers:
 
   packages/host:
     dependencies:
-      '@deepseek-ai/dsh-atomic-write':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@system/work':
         specifier: workspace:*
         version: link:../work
 
-  packages/host-process:
+  packages/host-server:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-credentials':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
@@ -464,7 +464,7 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/mcp-server:
+  packages/mcp:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
@@ -577,7 +577,7 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/test:
+  packages/testing:
     dependencies:
       '@system/artifacts':
         specifier: workspace:*
@@ -619,12 +619,12 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
-      '@system/mcp-server':
+        version: link:../host-server
+      '@system/mcp':
         specifier: workspace:*
-        version: link:../mcp-server
+        version: link:../mcp
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli

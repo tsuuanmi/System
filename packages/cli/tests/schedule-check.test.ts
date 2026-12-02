@@ -10,7 +10,7 @@ import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host/client'
 import { fakeHost } from './status-fixture.ts'
 import type { FailureFields } from '@system/work/contract'
-import { failedWork, heldWork } from '../../test/support/records.ts'
+import { failedWork, heldWork } from '../../testing/support/records.ts'
 
 async function system(args: string[], host: HostClient) {
   let out = ''

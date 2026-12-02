@@ -1,4 +1,4 @@
-/** The git-repository builder (packages/test/support/repo.ts): it works, and a developer's git config (signing, identity, default branch) does not reach it. */
+/** The git-repository builder (packages/testing/support/repo.ts): it works, and a developer's git config (signing, identity, default branch) does not reach it. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

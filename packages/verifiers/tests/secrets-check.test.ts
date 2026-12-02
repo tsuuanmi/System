@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 import { checksFileSchema } from '@system/work/contract'
-import { git, makeRepo } from '../../test/support/repo.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
 
 const script = new URL('../../../scripts/secrets-check.sh', import.meta.url).pathname
 // Built from two parts so that this file is not itself a finding of the check it tests.

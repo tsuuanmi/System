@@ -1,7 +1,7 @@
 /** `.system/repository.yaml` names the integration branch, release branch, Batch prefix and remote; absent, the defaults are what System always used. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { readStatus } from '../src/gate.ts'
 import { branchRef, parseRepositoryConfig, repositoryConfig } from '../src/repository.ts'
 import { parseStatus } from '../src/status-parse.ts'

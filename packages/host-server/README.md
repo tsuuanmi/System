@@ -1,4 +1,4 @@
-# @system/host-process
+# @system/host-server
 
 The `system-host` row ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)):
 provides the `hostProcess` service that `system host` (the argv parsing stays in
@@ -15,4 +15,4 @@ what is missing: `work`, `artifacts` and `capabilities` (needed to serve), `cred
   Workflow file not in the input's base commit comes from [`packages/workflows`](../workflows).
 
 [tests](tests) run them without a booted profile; `system host` as a process is covered by the
-[smoke tests](../test/smoke/README.md) (`host-process.test.ts`).
+[smoke tests](../testing/smoke/README.md) (`host-process.test.ts`).

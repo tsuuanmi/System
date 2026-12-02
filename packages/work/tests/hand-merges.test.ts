@@ -1,7 +1,7 @@
 /** meas-2: merges on `dev` and `m/*` that no Work recorded are read from git and assist their Item. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { makeRepo } from '../../test/support/repo.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { handMerges } from '../src/hand-merges.ts'
 
 test('handMerges lists first-parent merges of dev and m/* in the range that no Work recorded, with the Item their commits name', async () => {

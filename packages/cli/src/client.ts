@@ -6,11 +6,11 @@
 import type { Caller } from '@system/work'
 import { VERSION, connectHello, type Client } from '@system/host'
 import { CONNECT_RETRY, errorLine, explain, hostClient, openCurrent, type Code } from '@system/host/client'
-import { operatorSocketPath, socketPath } from '@system/host/process'
+import { operatorSocketPath, socketPath } from '@system/host/socket'
 import { buildProgram, type Extension, type Run } from './cli.ts'
 import { confirmHuman, readSecret } from './io.ts'
 
-/** `system mcp`'s runner, given by `system` (the MCP server is `@system/mcp-server`'s). */
+/** `system mcp`'s runner, given by `system` (the MCP server is `@system/mcp`'s). */
 type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
 
 /** A test-only override in milliseconds (SYSTEM_WAIT_RECONNECT_MS, SYSTEM_WAIT_RETRY_MS, SYSTEM_CALL_TIMEOUT_MS, SYSTEM_CONNECT_RETRY_MS); unset or not a positive number is none. */

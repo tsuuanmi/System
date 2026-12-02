@@ -3,18 +3,18 @@
  * (ADR-0021 decision 1). Run from the repository root; every path is relative to it. Each caller names its own root files.
  *
  * A package is affected when a file under it changed, when a package it depends on is (transitively), or when its tests reach a changed
- * file of packages/test/support. Its dependencies are the `@system/*` ones of its package.json plus those its tests reach through
- * packages/test/support: a relative import into `packages/<dir>/` (cli.ts imports host/src) or a `@system/<name>` string (an import, or the
- * profile row `@system/test` of fakes.ts). A package's own test files do not add dependencies: their names of other packages are mostly
+ * file of packages/testing/support. Its dependencies are the `@system/*` ones of its package.json plus those its tests reach through
+ * packages/testing/support: a relative import into `packages/<dir>/` (cli.ts imports host/src) or a `@system/<name>` string (an import, or the
+ * profile row `@system/testing` of fakes.ts). A package's own test files do not add dependencies: their names of other packages are mostly
  * test data (`'@system/cli'` in a schema test), and their real ones are in its package.json.
- * The scan reads packages/test/support, `packages/<dir>/tests` and `packages/<dir>/smoke`, and scripts/. A file reaches another by a static
+ * The scan reads packages/testing/support, `packages/<dir>/tests` and `packages/<dir>/smoke`, and scripts/. A file reaches another by a static
  * import, a literal `import()`, a relative path string inside a computed `import()`, or a string with its bare name (`join(here, 'x.mjs')`,
- * a helper started by path). A changed packages/test/support file selects only the packages whose tests or smoke files reach it. The scan cannot tell,
+ * a helper started by path). A changed packages/testing/support file selects only the packages whose tests or smoke files reach it. The scan cannot tell,
  * and every package is selected, when a relative import does not resolve, when nothing reaches the changed file, or when a script of
- * package.json names it (clean-git-env.mjs is the `--import` of every run). A file that mentions test/support and has an `import()` with no
- * string in it (`import(path)`) is taken to reach every packages/test/support file.
+ * package.json names it (clean-git-env.mjs is the `--import` of every run). A file that mentions testing/support and has an `import()` with no
+ * string in it (`import(path)`) is taken to reach every packages/testing/support file.
  * Standards considered: pnpm `--filter "...[<base>]"` (the same dependents closure, from package.json alone, so it cannot see the test-only
- * imports of packages/test/support, which no package declares), Nx and Turborepo `affected` (a project graph built from imports, of which
+ * imports of packages/testing/support, which no package declares), Nx and Turborepo `affected` (a project graph built from imports, of which
  * this is a small case, without adopting either build system).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -23,8 +23,8 @@ import { gitSync } from '../packages/git/src/index.ts'
 
 export type Manifest = { name: string; dir: string; deps: string[] }
 
-/** The shared test stand-ins: a folder of the package `test`, which is a package of its own for everything else. */
-const SUPPORT = 'packages/test/support'
+/** The shared test stand-ins: a folder of the package `testing`, which is a package of its own for everything else. */
+const SUPPORT = 'packages/testing/support'
 const isSupport = (file: string) => file.startsWith(`${SUPPORT}/`)
 
 export function packages(): Manifest[] {
@@ -91,12 +91,12 @@ function scan(all: Manifest[]): Scan {
     }
     const specifier = (spec: string) => {
       if (spec.startsWith('./') || spec.startsWith('../')) add(normalize(join(dirname(file), spec)))
-      else if (spec.startsWith('@system/test/support/')) add(`${SUPPORT}/${spec.slice('@system/test/support/'.length)}`)
+      else if (spec.startsWith('@system/testing/support/')) add(`${SUPPORT}/${spec.slice('@system/testing/support/'.length)}`)
     }
     for (const m of text.matchAll(IMPORT)) specifier(m[2]!)
     for (const m of text.matchAll(DYNAMIC)) {
       const strings = [...m[1]!.matchAll(STRING)].map((x) => x[2]!).filter((x) => !x.includes('${'))
-      if (strings.length) { for (const x of strings) specifier(x) } else if (!m[1]!.includes('${') && text.includes('test/support')) s.wild.add(file)
+      if (strings.length) { for (const x of strings) specifier(x) } else if (!m[1]!.includes('${') && text.includes('testing/support')) s.wild.add(file)
     }
     for (const m of text.matchAll(SYSTEM)) names.add(`@system/${m[1]}`)
     s.text.set(file, text)
@@ -106,7 +106,7 @@ function scan(all: Manifest[]): Scan {
   return s
 }
 
-/** Whether `file` names `target` in a string: its bare name (`join(repo, 'packages', 'test', 'support', 'x.mjs')`) or a relative path to it (`new URL('./x.mjs', import.meta.url)`). */
+/** Whether `file` names `target` in a string: its bare name (`join(repo, 'packages', 'testing', 'support', 'x.mjs')`) or a relative path to it (`new URL('./x.mjs', import.meta.url)`). */
 function names(s: Scan, file: string, target: string): boolean {
   const quoted = new RegExp(`['"\`]([^'"\`\\s]*?)${basename(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g')
   for (const [, prefix] of s.text.get(file)!.matchAll(quoted)) {
@@ -126,7 +126,7 @@ function users(s: Scan, target: string): Set<string> {
   return seen
 }
 
-/** The packages (names) a scanned file reaches through the packages/test/support files it imports (and by its own imports and strings when `own`). */
+/** The packages (names) a scanned file reaches through the packages/testing/support files it imports (and by its own imports and strings when `own`). */
 function reachedPackages(s: Scan, file: string, own: boolean): Set<string> {
   const out = new Set<string>()
   const seen = new Set<string>()
@@ -145,7 +145,7 @@ export type Selection = { all: true; reason: string } | { all: false; dirs: stri
 /**
  * What `touched` (undefined: no base) affects: the package directories, sorted, and the scanned files outside packages/ (scripts/) that reach a
  * changed file or a selected package. `roots`: globs whose change selects everything. `kinds`: the folders of a package whose files, when they
- * reach a changed packages/test/support file, select it (`tests` for unit; `tests` and `smoke` for lint).
+ * reach a changed packages/testing/support file, select it (`tests` for unit; `tests` and `smoke` for lint).
  */
 export function affected(all: Manifest[], touched: string[] | undefined, roots: string[], kinds: string[]): Selection {
   if (!touched) return { all: true, reason: 'no base' }
@@ -161,7 +161,7 @@ export function affected(all: Manifest[], touched: string[] | undefined, roots: 
     grew = false
     for (const p of all) if (!seen.has(p.name) && p.deps.some((d) => seen.has(d))) { seen.add(p.name); grew = true }
   }
-  // 2. Only their tests changed: the packages whose tests (`kinds`) reach a changed test file, or a package of step 1 through packages/test/support.
+  // 2. Only their tests changed: the packages whose tests (`kinds`) reach a changed test file, or a package of step 1 through packages/testing/support.
   // Their code did not change, so they select no dependents.
   const tested = new Set<string>()
   const outside = new Set<string>()
