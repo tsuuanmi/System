@@ -103,10 +103,16 @@ async function rfb(url: string) {
   ws.binaryType = 'arraybuffer'
   let buffer = Buffer.alloc(0)
   const waiting: (() => void)[] = []
+  let closed = false
   ws.onmessage = (m) => { buffer = Buffer.concat([buffer, Buffer.from(m.data as ArrayBuffer)]); waiting.splice(0).forEach((w) => w()) }
   await new Promise<void>((ok, fail) => { ws.onopen = () => ok(); ws.onerror = () => fail(new Error('the WebSocket was refused')) })
+  // A VNC server that exits (one the Sandbox cannot run, 2026-12-02) closes the WebSocket: fail now, not at the test's timeout with the session left running.
+  ws.onclose = () => { closed = true; waiting.splice(0).forEach((w) => w()) }
   const take = async (n: number) => {
-    while (buffer.length < n) await new Promise<void>((w) => waiting.push(w))
+    while (buffer.length < n) {
+      if (closed) throw new Error(`the WebSocket closed after ${buffer.length} of ${n} bytes: the VNC server ended the connection`)
+      await new Promise<void>((w) => waiting.push(w))
+    }
     const out = buffer.subarray(0, n)
     buffer = buffer.subarray(n)
     return out

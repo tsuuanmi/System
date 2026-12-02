@@ -7,7 +7,8 @@
  *  - the attempt's own directory, read-write;
  *  - the repository's git data read-write with its `config` and `hooks/` read-only over it (the attempt can commit, and cannot plant a hook the Host would run);
  *  - read-only, from under the passwd home or `/tmp`: each PATH entry itself, plus what its own files need (`needsOf`: the directory of the real path of a link that
- *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory), and the Runtime's
+ *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory, and the real
+ *    directory of an executable a `#!` script names with the `lib` beside it when the script names a path in it), and the Runtime's
  *    binary by its real path's directory and no wider; never a PATH entry's parent as such;
  *  - read-only, the cache of the base's built `node_modules` that the attempt's worktree links (dependencies.ts);
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
@@ -104,7 +105,8 @@ const MAX_ENTRIES = 500
  *  - a link that leaves the entry needs the directory of its real path, and no wider;
  *  - a link into `<prefix>/lib`, or a binary naming `$ORIGIN/../lib`, where `<prefix>` is the directory above the entry's real path, needs
  *    that `lib` (nvm's `bin/npm` is a link into `../lib/node_modules`, a JDK's `java` finds `../lib`);
- *  - a `#!` interpreter needs the directory of its real path.
+ *  - a `#!` interpreter needs the directory of its real path;
+ *  - a `#!` script needs the real directory of each executable it names, and the `lib` beside it when it names a path in that `lib` (`scriptNeeds`).
  * Only paths under `home` are returned: the rest of the machine is visible already.
  */
 export function needsOf(entry: string, home: string, real: (path: string) => string = realpathOrSelf): string[] {
@@ -122,9 +124,22 @@ export function needsOf(entry: string, home: string, real: (path: string) => str
     if (head.startsWith('#!')) {
       const interpreter = head.slice(2).split('\n')[0]!.trim().split(/\s+/)[0]
       if (interpreter && isAbsolute(interpreter)) out.add(dirname(real(interpreter)))
+      for (const need of scriptNeeds(head, real)) out.add(need)
     } else if (head.includes('$ORIGIN/../lib')) out.add(lib)
   }
   return [...out].filter((d) => hidden(home, d) && existsSync(d))
+}
+
+/**
+ * What a `#!` script needs by the absolute paths it names (a wrapper such as x11vnc unpacked without root, which sets `LD_LIBRARY_PATH`
+ * and execs its binary): each that is an executable file, by its real directory; and the `lib` beside that directory when the script names
+ * a path within it. A file it names that is not executable (a token, a config) is not a need.
+ */
+function scriptNeeds(text: string, real: (path: string) => string): string[] {
+  const named = [...new Set(text.match(/(?<![\w.~$}-])\/[^\s"'`:;|&<>(){}$]+/g) ?? [])]
+  const bins = named.map(real).filter((p) => { try { const s = statSync(p); return s.isFile() && (s.mode & 0o111) !== 0 } catch { return false } }).map(dirname)
+  const libs = bins.map((bin) => join(dirname(bin), 'lib')).filter((lib) => named.some((p) => within(lib, real(p))))
+  return [...bins, ...libs]
 }
 
 const realpathOrSelf = (path: string) => { try { return realpathSync(path) } catch { return path } }
