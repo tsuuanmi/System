@@ -309,6 +309,12 @@ Approval (a Gate path change) is no failure; `work report` counts it apart
 (`approvalHolds`).
 _Avoid_: repeat, regression
 
+**Flaky check**:
+A check that both fails and passes on the same tree. Two kinds of evidence
+show it: the Verifier's one re-run passes after a fail, or another Work
+passes the same check on the same tree.
+_Avoid_: intermittent, unstable test, flake
+
 **Guardrail**:
 An enforced check (a test, a type, a lint rule, an API or a verifier) added
 because a defect escaped or a failure recurred, shown to block that defect.
