@@ -34,30 +34,30 @@ checks:
   - name: docs
     # Item dc-1: the covered-path impact check against the base the checks were pinned from (SYSTEM_CHECK_BASE, set by the verifier);
     # a `Docs-Unchanged: <path> — <reason>` trailer of a commit in the range waives a doc (ADR-0019). Unset (a local run), it is skipped.
-    run: python3 tools/docs.py check && python3 tools/docs.py sync --check && bash tools/smoke_bootstrap.sh && { [ -z "$SYSTEM_CHECK_BASE" ] || python3 tools/docs.py impact "$SYSTEM_CHECK_BASE"; }
+    run: python3 scripts/docs.py check && python3 scripts/docs.py sync --check && bash scripts/smoke_bootstrap.sh && { [ -z "$SYSTEM_CHECK_BASE" ] || python3 scripts/docs.py impact "$SYSTEM_CHECK_BASE"; }
     timeoutSeconds: 600
   - name: statusmd
     # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). No install needed: it
     # imports only the parser file, so a change to STATUS.md alone runs it.
-    run: node tools/check-status.ts STATUS.md
+    run: node packages/work/bin/check-status.ts STATUS.md
     timeoutSeconds: 300
-    paths: [STATUS.md, tools/check-status.ts, packages/work/src/status-parse.ts, .system/checks.yaml]
+    paths: [STATUS.md, packages/work/bin/check-status.ts, packages/work/src/status-parse.ts, .system/checks.yaml]
   - name: ratchets
-    # Item ratchet-1: `as unknown as` casts in packages/*/src may only fall (tools/check-ratchets.ts; baseline .system/ratchets/unknown-casts.txt,
+    # Item ratchet-1: `as unknown as` casts in packages/*/src may only fall (scripts/check-ratchets.ts; baseline .system/ratchets/unknown-casts.txt,
     # lowered with `--prune`). Needs git only, no install.
-    run: node tools/check-ratchets.ts
+    run: node scripts/check-ratchets.ts
     timeoutSeconds: 300
-    paths: [packages/*/src/**, tools/check-ratchets.ts, .system/ratchets/**, .system/checks.yaml, '!**/*.md']
+    paths: [packages/*/src/**, scripts/check-ratchets.ts, .system/ratchets/**, .system/checks.yaml, '!**/*.md']
   - name: secrets
     on: [pull_request, release]
     # Item rb-5: gitleaks on what the change adds to its base (`$SYSTEM_CHECK_BASE..HEAD`, never the whole history), values redacted. No `paths`:
     # a secret can be added anywhere. The binary is the operator's (docs/operations/install-and-update.md, "Install gitleaks"): a machine without it fails closed.
-    run: sh tools/secrets-check.sh
+    run: sh scripts/secrets-check.sh
     timeoutSeconds: 300
   - name: install
     run: corepack pnpm install --frozen-lockfile
     timeoutSeconds: 1200
-    paths: &code [packages/**, bin, workflows, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
+    paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
   - name: build
     run: corepack pnpm build
     timeoutSeconds: 1200
@@ -69,32 +69,32 @@ checks:
   - name: lint
     on: [pull_request, release]
     # Item fl-10 (Escaped defect 4): only `@typescript-eslint/no-floating-promises` and `@typescript-eslint/return-await` ('in-try-catch'), over the sources and tests.
-    run: node tools/lint-affected.ts
+    run: node scripts/lint-affected.ts
     timeoutSeconds: 900
     paths: *code
-  # Item ckt-11 (ADR-0021 decision 1): one `unit` check; tools/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
-  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/test-support file, the packages whose tests reach it:
-  # tools/affected.ts, which the `lint` check shares), prints them and runs their tests in one `node --test` with the
+  # Item ckt-11 (ADR-0021 decision 1): one `unit` check; scripts/unit-affected.ts selects the packages whose files or `@system/*` dependencies changed
+  # since $SYSTEM_CHECK_BASE (every package when it is unset or a root file changed; for a packages/test/support file, the packages whose tests reach it:
+  # scripts/affected.ts, which the `lint` check shares), prints them and runs their tests in one `node --test` with the
   # import, env and exclusions of the `test` script. 12 checks one after another took 227 s where this one takes 82 s. `corepack pnpm test` still runs every package.
   - name: unit
-    run: node tools/unit-affected.ts
+    run: node scripts/unit-affected.ts
     timeoutSeconds: 1800
     paths: *code
   - name: tools
-    # Item tt-1: the tools/tests/ tests that need no booted profile.
+    # Item tt-1: the scripts/tests/ tests that need no booted profile.
     run: corepack pnpm test:tools
     timeoutSeconds: 900
-    paths: [tools/**, tools/tests/fixtures/**, packages/test-support/layer-gate.ts, package.json, .system/checks.yaml, '!**/*.md']
+    paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
   - name: smoke
     on: [pull_request, release]
-    # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (bin/system against throwaway DSH homes,
+    # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (`system` against throwaway DSH homes,
     # test files in parallel): init, Host start, work to merge, verify, MCP front, authority. The rest is `smoke-full`.
     run: corepack pnpm smoke
     timeoutSeconds: 1800
     paths: *code
   - name: smoke-full
     on: [merge_group, release]
-    # The other offline smoke files (packages/app/smoke/README.md says which file runs where): on the merge into dev and on release.
+    # The other offline smoke files (packages/test/smoke/README.md says which file runs where): on the merge into dev and on release.
     run: corepack pnpm smoke:full
     timeoutSeconds: 1800
     paths: *code
@@ -102,20 +102,20 @@ checks:
     on: [merge_group, release]
     # Item rb-1: rehearse the release. An install of the last release (`origin/main`) in temporary homes runs ITS `system update` to this
     # commit and must keep it, with its afterInstall Verdict passed (Escaped defects 3, 7, 8 and fl-6 showed only on such an update).
-    # Offline; tools/upgrade-rehearsal.mjs says what it replaces (each check's `run`, so the update does not run the suite and itself).
-    # tools/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
-    run: node --test --test-timeout=2350000 tools/tests/upgrade-rehearsal.test.ts
+    # Offline; packages/install/bin/upgrade-rehearsal.mjs says what it replaces (each check's `run`, so the update does not run the suite and itself).
+    # packages/install/tests/upgrade-rehearsal.test.ts runs it twice at the same time, sharing one `--release-cache` (the last release is built once, Item ckt-5): this commit, and the shape of Escaped defect 7 (a key main refuses), which must fail.
+    run: node --test --test-timeout=2350000 packages/install/tests/upgrade-rehearsal.test.ts
     timeoutSeconds: 2400
-    paths: [bin, workflows, packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/app/**, '!packages/app/smoke/**', packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
+    paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp-server/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
-    # the commands of the runbook's "Install and start" page (the `sh install` block: tools/install.sh), registers the fake Worker,
-    # starts the Host without systemd and runs one Work to `succeeded`; packages/app/smoke/install-guide.test.ts also shows a broken command fails.
+    # the commands of the runbook's "Install and start" page (the `sh install` block: scripts/install.sh), registers the fake Worker,
+    # starts the Host without systemd and runs one Work to `succeeded`; packages/test/smoke/install-guide.test.ts also shows a broken command fails.
     # (Named `install-guide`: `install` is the dependency step the later checks reuse, packages/verifiers SETUP_CHECKS.)
-    run: node --test --test-timeout=2340000 packages/app/smoke/install-guide.test.ts
+    run: node --test --test-timeout=2340000 packages/test/smoke/install-guide.test.ts
     timeoutSeconds: 2400
-    paths: [bin, packages/app/bin/**, packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, tools/install.sh, packages/app/smoke/install-guide.test.ts, .system/checks.yaml]
+    paths: [packages/cli/**, packages/install/**, packages/bundle/**, docs/operations/install-and-update.md, scripts/install.sh, packages/test/smoke/install-guide.test.ts, .system/checks.yaml]
   - name: web
     on: [pull_request, release]
     # The Website Worker's tests, which drive a real headed Chrome on Xvfb
@@ -128,7 +128,7 @@ checks:
     # only when one of these paths differs between the two.
     run: corepack pnpm test:web
     timeoutSeconds: 1800
-    paths: [packages/runtime-web/**, packages/web-driver/**, packages/app/smoke/chatgpt-web.test.ts, packages/test-support/headed.ts, '!**/*.md']
+    paths: [packages/runtime-web/**, packages/web-driver/**, packages/test/smoke/chatgpt-web.test.ts, packages/test/support/headed.ts, '!**/*.md']
 
 # Item fl-6: what `system update` runs on the installed release (Item fl-5, `release.install-check`), one check per
 # user-visible surface that broke only on the install (2026-11-14/15). Each is read-only. The command runs in a
@@ -164,6 +164,6 @@ afterInstall:
       system bootstrap check --repo "$PWD"
     timeoutSeconds: 300
   - name: mcp
-    # Starts the installed `system mcp` over stdio; tools/mcp-probe.mjs times out by itself.
-    run: node tools/mcp-probe.mjs --timeout 30 -- system mcp
+    # Starts the installed `system mcp` over stdio; scripts/mcp-probe.mjs times out by itself.
+    run: node scripts/mcp-probe.mjs --timeout 30 -- system mcp
     timeoutSeconds: 300

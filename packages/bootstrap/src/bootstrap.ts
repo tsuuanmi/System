@@ -1,6 +1,6 @@
 /**
  * `system bootstrap check --repo <path>` (Item bs-2): whether a repository is ready for System, read from git only.
- * It needs no Host and writes nothing, not even to the working tree; the one thing it runs, `tools/docs.py check`,
+ * It needs no Host and writes nothing, not even to the working tree; the one thing it runs, `scripts/docs.py check`,
  * runs in a temporary worktree of dev.
  */
 import { execFile } from 'node:child_process'
@@ -77,18 +77,22 @@ export async function bootstrapCheck(path: string): Promise<BootstrapResult[]> {
     }
   })
 
-  const hasDocs = ref ? await git(top, ['cat-file', '-e', `${ref}:tools/docs.py`]).then(() => true, () => false) : false
-  await item('docs', async () => (hasDocs ? docsCheck(top, ref!) : undefined))
+  // N-1: a repository that has not moved its scripts yet (DNA) still has tools/docs.py. Remove the fallback with the change that moves DNA's tools/ to scripts/.
+  let script: string | undefined
+  for (const file of ref ? ['scripts/docs.py', 'tools/docs.py'] : []) {
+    if (await git(top, ['cat-file', '-e', `${ref}:${file}`]).then(() => true, () => false)) { script = file; break }
+  }
+  await item('docs', async () => (script ? docsCheck(top, ref!, script) : undefined))
   return results
 }
 
-/** `python3 tools/docs.py check` in a temporary worktree of `ref`; the problem is the end of its output. */
-async function docsCheck(top: string, ref: string): Promise<string | undefined> {
+/** `python3 <script> check` (the repository's `docs.py`) in a temporary worktree of `ref`; the problem is the end of its output. */
+async function docsCheck(top: string, ref: string, script: string): Promise<string | undefined> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-bootstrap-'))
   const worktree = join(scratch, 'tree')
   try {
     await addWorktree(top, worktree, (await git(top, ['rev-parse', `${ref}^{commit}`])).trim())
-    await promisify(execFile)('python3', ['tools/docs.py', 'check'], {
+    await promisify(execFile)('python3', [script, 'check'], {
       cwd: worktree, timeout: DOCS_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024,
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? '/' },
     })
@@ -96,9 +100,9 @@ async function docsCheck(top: string, ref: string): Promise<string | undefined> 
   } catch (error) {
     const e = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string; killed?: boolean }
     if (e.code === 'ENOENT') return 'python3 is not installed'
-    if (e.killed) return `python3 tools/docs.py check took longer than ${DOCS_MS / 1000} s`
+    if (e.killed) return `python3 ${script} check took longer than ${DOCS_MS / 1000} s`
     const tail = `${e.stdout ?? ''}${e.stderr ?? ''}`.trim().split('\n').slice(-8).join(' | ')
-    return `python3 tools/docs.py check failed${tail ? `: ${tail}` : `: ${e.message}`}`
+    return `python3 ${script} check failed${tail ? `: ${tail}` : `: ${e.message}`}`
   } finally {
     await removeWorktree(top, worktree)
     rmSync(scratch, { recursive: true, force: true })

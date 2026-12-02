@@ -23,7 +23,9 @@ test('inst-3: the Host runs --finish-pending only for an Install record of its o
   ]
   for (const [label, record, started] of cases) {
     const install = join(dir, label.replace(/\W+/g, '-'))
-    mkdirSync(join(install, 'releases', SHA), { recursive: true })
+    mkdirSync(join(install, 'releases', SHA, 'packages', 'cli', 'lib'), { recursive: true })
+    writeFileSync(join(install, 'releases', SHA, 'packages', 'cli', 'package.json'), '{"bin":{"system":"./lib/bin.js"}}')
+    writeFileSync(join(install, 'releases', SHA, 'packages', 'cli', 'lib', 'bin.js'), '')
     symlinkSync(`releases/${SHA}`, join(install, 'current'))
     if (record) writeFileSync(join(install, 'pending-install-check.json'), JSON.stringify(record))
     let spawned = false
@@ -31,4 +33,15 @@ test('inst-3: the Host runs --finish-pending only for an Install record of its o
     assert.equal(completePendingInstallCheck(join(install, 'current'), () => {}, start), started, label)
     assert.equal(spawned, started, label)
   }
+})
+
+test('ADR-0024 release B: a pending release without a bin entry is not run, and the Host says why', () => {
+  const install = join(dir, 'no-bin')
+  mkdirSync(join(install, 'releases', SHA), { recursive: true })
+  symlinkSync(`releases/${SHA}`, join(install, 'current'))
+  writeFileSync(join(install, 'pending-install-check.json'), JSON.stringify({ commit: SHA, previous: `releases/${OLD}`, installCheck: 'pending' }))
+  const lines: string[] = []
+  const start = (() => { throw new Error('must not start') }) as unknown as typeof spawn
+  assert.equal(completePendingInstallCheck(join(install, 'current'), (line) => lines.push(line), start), false)
+  assert.ok(lines.some((line) => line.includes(`releases/${SHA}`) && line.includes('declares no `bin`')), lines.join('\n'))
 })

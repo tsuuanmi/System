@@ -1,5 +1,0 @@
-#!/usr/bin/env node
-// Deleted in release B of ADR-0024. The entry of `system` is the `bin` field of packages/cli/package.json (lib/bin.js of @system/cli).
-// This forwarder stays for one release only because the running release's `system update` looks for `packages/app/bin/system` of the
-// release it installs (the N-1 rule of docs/operations/releases.md); it runs the same code, in this process.
-await import('../../cli/lib/bin.js')

@@ -27,7 +27,7 @@ The checks of `code.required-checks` and `release.install-check` run through `ct
 
 ## `release.install-check` (version 1)
 
-Item fl-5. Runs the `afterInstall` list of `.system/checks.yaml` at a release commit (criteria `install-check-v1`, pinned from that commit as `checks@1`) with the install's current release `packages/app/bin` (else its root `bin`) first on PATH, in a worktree of the commit. `pass` when every command exits 0, `fail` naming each failed check, `error` when the commit cannot be checked out; evidence is one `check-run@1` per command. Used by `system update` (bin/update.mjs), which writes the Workflow itself: no file under `workflows/` pins it (Q0). This repository's own list is Item fl-6 (doctor, workers, status, bootstrap, mcp; the last runs `tools/mcp-probe.mjs`).
+Item fl-5. Runs the `afterInstall` list of `.system/checks.yaml` at a release commit (criteria `install-check-v1`, pinned from that commit as `checks@1`) with the install's current release `packages/app/bin` (else its root `bin`) first on PATH, in a worktree of the commit. `pass` when every command exits 0, `fail` naming each failed check, `error` when the commit cannot be checked out; evidence is one `check-run@1` per command. Used by `system update` (bin/update.mjs), which writes the Workflow itself: no file under `workflows/` pins it (Q0). This repository's own list is Item fl-6 (doctor, workers, status, bootstrap, mcp; the last runs `scripts/mcp-probe.mjs`).
 
 ## `code.required-checks` (version 1)
 
@@ -84,7 +84,7 @@ checks:
 - **Node** (`nodeBin` in [agents/src/node.ts](../runtime-cli/src/node.ts), PROP-0007 decision 3; a Worker's `PATH` gets it too, fl-3): when the
   commit's `package.json` has `engines.node`, a Node that satisfies it goes
   first on the checks' `PATH`: the Host's own, else the newest under
-  `~/.nvm/versions/node`, as `bin/system` looks; none is an `error` verdict.
+  `~/.nvm/versions/node`, as `system` looks; none is an `error` verdict.
   Whatever Node the Host's `PATH` starts with no longer decides.
 - **Reasons** (decision 4): a check that failed under Node's test runner is
   one line, `<check>: <file> "<test>": <first error line>`, read from the
@@ -187,7 +187,7 @@ checks:
     is not one) is in `sources`, every source is cited at least once, and
     every source has a claim. Otherwise `fail`, naming the ids.
   - **Fetch:** User-Agent `System-citation-check/1.0 (+https://github.com/tsuuanmi/System)`.
-  - **Internal addresses** (Item cite-1; no new criteria version, since what passes is unchanged for public pages): `fetchText` follows redirects itself (at most 10) and, before each request, refuses a URL whose scheme is not http or https or whose host resolves (`dns.lookup`, every address) to a loopback, private, link-local, unique-local or unspecified address (IPv4, IPv6, IPv4-mapped). That citation is unreachable (`fetch failed: internal address`), not counted. The `verifiers` row's Config `citationInternalHosts` (host names or addresses, empty by default, never set in the Operator's profile) lists hosts that may be fetched anyway; `packages/app/smoke/verify.test.ts` sets it for its 127.0.0.1 site. Unit tests hand `citationCheck(artifacts, { internalHosts, resolve })` a resolver. Not covered: a host that changes its answer between the lookup and the request (DNS rebinding).
+  - **Internal addresses** (Item cite-1; no new criteria version, since what passes is unchanged for public pages): `fetchText` follows redirects itself (at most 10) and, before each request, refuses a URL whose scheme is not http or https or whose host resolves (`dns.lookup`, every address) to a loopback, private, link-local, unique-local or unspecified address (IPv4, IPv6, IPv4-mapped). That citation is unreachable (`fetch failed: internal address`), not counted. The `verifiers` row's Config `citationInternalHosts` (host names or addresses, empty by default, never set in the Operator's profile) lists hosts that may be fetched anyway; `packages/test/smoke/verify.test.ts` sets it for its 127.0.0.1 site. Unit tests hand `citationCheck(artifacts, { internalHosts, resolve })` a resolver. Not covered: a host that changes its answer between the lookup and the request (DNS rebinding).
 - **`citations-v3`** (verifier version 5; v2 is unchanged; the Research
   Workflows use v3): v2, except that completeness ignores text inside inline
   code and fenced code blocks when it collects the report's `[id]`s (`?.[1]` in

@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
 import type { BrowserContext, Page } from 'patchright-core'
-import { CHROME, skipHeaded } from '../../test-support/headed.ts'
+import { CHROME, skipHeaded } from '../../test/support/headed.ts'
 import { launch, webDefaults } from '../../runtime-web/src/chatgpt.ts'
-import { realSubprocess } from '../../test-support/process.ts'
+import { realSubprocess } from '../../test/support/process.ts'
 import { startXvfb, type Display } from '../../runtime-web/src/display.ts'
 
 export const starts = { xvfb: 0, chrome: 0 }

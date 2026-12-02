@@ -19,7 +19,7 @@ source and tests are the authority for implementation behavior.
 | What external evidence or open tests inform the MVP? | [Research](research/README.md) | Exploratory, non-normative |
 | What is finished, and what is open? | [STATUS.md](../STATUS.md), [PLAN.md](../PLAN.md) | STATUS.md: open Items; PLAN.md: finished milestones, standing decisions, future triggers |
 | What do System's terms mean? | [GLOSSARY.md](../GLOSSARY.md) | The vocabulary |
-| How does Brainstorm reuse Workers? | [Brainstorm architecture](architecture/brainstorm-composition.md) | Implemented; `workflows/brainstorm.yaml` |
+| How does Brainstorm reuse Workers? | [Brainstorm architecture](architecture/brainstorm-composition.md) | Implemented; `packages/workflows/brainstorm.yaml` |
 | How do I start, stop and diagnose the Host? | [Operations runbook](operations/README.md) | Current procedure |
 | How is documentation organized and retired? | [Governance](governance/README.md) | Local documentation policy |
 | How can another repo bootstrap governance? | [Portable bootstrap](governance/bootstrap.md) | Reusable, product-agnostic |

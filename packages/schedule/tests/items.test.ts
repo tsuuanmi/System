@@ -1362,7 +1362,7 @@ async function taskInstructions(repo: string, line: string): Promise<string> {
 const DOCS_STUB = `import sys\nprint({'packages/app/src/cli.ts': 'docs/operations/recovery.md [X]\\ndocs/a.md'}.get(sys.argv[2], ''))\n`
 
 test('brief-1: an Item naming a tracked path gets the docs covering it in its Task, and not for untracked words', async () => {
-  const repo = gitRepoWith({ 'tools/docs.py': DOCS_STUB, 'packages/app/src/cli.ts': 'x', 'packages/app/src/other.ts': 'y' })
+  const repo = gitRepoWith({ 'scripts/docs.py': DOCS_STUB, 'packages/app/src/cli.ts': 'x', 'packages/app/src/other.ts': 'y' })
   try {
     const line = '[ ] b-1 Change `packages/app/src/cli.ts`, not packages/app/src/missing.ts (intent: abc) - todo: nobody'
     const instructions = await taskInstructions(repo, line)
@@ -1377,9 +1377,18 @@ test('brief-1: an Item naming a tracked path gets the docs covering it in its Ta
   }
 })
 
-test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothing', async () => {
+test('brief-1: a repository that still has tools/docs.py (N-1) gets the docs covering the path too', async () => {
+  const repo = gitRepoWith({ 'tools/docs.py': DOCS_STUB, 'packages/app/src/cli.ts': 'x' })
+  try {
+    assert.match(await taskInstructions(repo, '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'), /docs\/operations\/recovery\.md/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('brief-1: a repository without scripts/docs.py, or a failing tool, adds nothing', async () => {
   const noTool = gitRepoWith({ 'packages/app/src/cli.ts': 'x' })
-  const failing = gitRepoWith({ 'tools/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
+  const failing = gitRepoWith({ 'scripts/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
   try {
     const line = '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'
     assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of STATUS.md: ${line}`)
@@ -1390,7 +1399,7 @@ test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothi
   }
 })
 
-test('tmo-3: a path tools/docs.py does not know adds nothing for that path only, keeping the lines of other paths', async () => {
+test('tmo-3: a path scripts/docs.py does not know adds nothing for that path only, keeping the lines of other paths', async () => {
   const stub = [
     'import sys',
     'p = sys.argv[2]',
@@ -1401,7 +1410,7 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
     '  print("docs/operations/recovery.md [X]")',
   ].join('\n') + '\n'
   const repo = gitRepoWith({
-    'tools/docs.py': stub,
+    'scripts/docs.py': stub,
     'packages/verifiers/src/checks.ts': 'x',
     'packages/app/src/cli.ts': 'y',
   })
@@ -1414,7 +1423,7 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
   }
 })
 
-test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
+test('tmo-3: scripts/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
   const stub = [
     'import os, sys, time',
     'p = sys.argv[2]',
@@ -1428,7 +1437,7 @@ test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines 
     'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, "") if both else "")',
   ].join('\n') + '\n'
   const repo = gitRepoWith({
-    'tools/docs.py': stub,
+    'scripts/docs.py': stub,
     'packages/a.ts': 'x',
     'packages/b.ts': 'y',
   })
@@ -1514,7 +1523,7 @@ test('w1: a Pass and carry decide from the structured status, whatever wording t
   }
 })
 
-test('w1: tools/docs.py exit code 3 means an unknown path (silent); another failure is said, whatever its wording', async () => {
+test('w1: scripts/docs.py exit code 3 means an unknown path (silent); another failure is said, whatever its wording', async () => {
   const stub = [
     'import sys',
     'p = sys.argv[2]',
@@ -1524,7 +1533,7 @@ test('w1: tools/docs.py exit code 3 means an unknown path (silent); another fail
     'print("Unknown document or ID: " + p, file=sys.stderr)',
     'sys.exit(1)',
   ].join('\n') + '\n'
-  const repo = gitRepoWith({ 'tools/docs.py': stub, 'packages/a.ts': 'x', 'packages/b.ts': 'y' })
+  const repo = gitRepoWith({ 'scripts/docs.py': stub, 'packages/a.ts': 'x', 'packages/b.ts': 'y' })
   const written: string[] = []
   const original = process.stderr.write
   process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true }) as typeof process.stderr.write

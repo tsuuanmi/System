@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
-import { memoryArtifacts } from '../../test-support/memory.ts'
+import { memoryArtifacts } from '../../test/support/memory.ts'
 import { workflowFile } from '../src/index.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-wf-'))

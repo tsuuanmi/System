@@ -8,4 +8,4 @@ and no DSH boot; the behaviour (tools, resources, instructions, recovery on newe
 - `bin/mcp-front.mjs`: the front. It imports no release code but `releaseEntry` of the app's `bin/service.mjs` (Item split-7 moves that);
   `bin.ts` of [`@system/cli`](../cli/README.md) loads the front and `lib/mcp.js` from this package.
 
-Tests: [tests](tests) (`mcp.test.ts`, `schema.test.ts`, `workers-mcp-quota.test.ts`); the front through a real Host is `packages/app/smoke/mcp-front.test.ts`.
+Tests: [tests](tests) (`mcp.test.ts`, `schema.test.ts`, `workers-mcp-quota.test.ts`); the front through a real Host is `packages/test/smoke/mcp-front.test.ts`.

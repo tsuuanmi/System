@@ -39,7 +39,7 @@ or engineering knowledge actually exists.
 
 Typed IDs: `PROP-NNNN` for proposals, `RES-NNNN` for research and
 `ADR-NNNN` for decisions. Never reuse IDs. The local `source-roots` are
-`packages` (the root `bin` and `workflows` are links into `packages/app`): every directory
+`packages`: every directory
 under them that holds files git does not ignore needs an ownership README, and relevant documents declare
 `covers` edges to the source they describe. Use wikilinks for typed
 document references and normal Markdown links in routers and for source files.
@@ -50,12 +50,12 @@ From the root, using Python 3.8+ and no third-party packages:
 
 | Command | Purpose |
 |---|---|
-| `python3 tools/docs.py check` | Structure, identity, local paths and supported graph checks |
-| `python3 tools/docs.py sync` | Generate supported index blocks |
-| `python3 tools/docs.py sync --check` | Verify indexes have no drift |
-| `python3 tools/docs.py trace <path-or-ID>` | Trace declared document edges and inverses; for a source path, the docs whose `covers:` includes it; exit code 3 when no document knows the path or ID (other failures exit 1) |
-| `python3 tools/docs.py impact <base-ref>` | Check changed, covered paths and explicit PR waivers |
-| `python3 tools/bootstrap_docs.py --out <target> --name <name>` | Create a different project's governance skeleton without overwriting files |
+| `python3 scripts/docs.py check` | Structure, identity, local paths and supported graph checks |
+| `python3 scripts/docs.py sync` | Generate supported index blocks |
+| `python3 scripts/docs.py sync --check` | Verify indexes have no drift |
+| `python3 scripts/docs.py trace <path-or-ID>` | Trace declared document edges and inverses; for a source path, the docs whose `covers:` includes it; exit code 3 when no document knows the path or ID (other failures exit 1) |
+| `python3 scripts/docs.py impact <base-ref>` | Check changed, covered paths and explicit PR waivers |
+| `python3 scripts/bootstrap_docs.py --out <target> --name <name>` | Create a different project's governance skeleton without overwriting files |
 
 CI runs check, sync --check and impact (PR only), plus a bootstrap smoke test.
 System's `docs` check also runs impact against the change's base (`SYSTEM_CHECK_BASE`), so a stale

@@ -233,7 +233,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         io.out(`registered: ${registered.join(', ') || 'none'}\n`)
         for (const a of accounts) {
           io.out(`${a.ref.padEnd(22)} ${a.available ? 'available  ' : 'unavailable'} ${a.version ?? ''} ${a.available ? '' : `- ${a.reason}`}${identityOf(a)} (${a.runtime})\n`)
-          // Their own lines, after the account's: tools/web-canary reads the line that ends in the runtime.
+          // Their own lines, after the account's: packages/runtime-web/bin/web-canary reads the line that ends in the runtime.
           if (a.capabilities?.length) io.out(`  capabilities: ${a.capabilities.join(', ')}\n`)
           const models = Object.entries(a.models ?? {})
           if (models.length) io.out(`  models: ${models.map(([tier, model]) => `${tier}=${model}`).join(', ')}\n`)

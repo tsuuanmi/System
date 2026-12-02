@@ -1,5 +1,5 @@
 // The front of `system mcp` (Item mcp-2): it owns the session's stdio and runs the MCP server of the release the install's
-// `current` link points to as a child (`bin/system mcp` with SYSTEM_MCP_CHILD=1). When the link moves (a `system update`), or the
+// `current` link points to as a child (`system mcp` with SYSTEM_MCP_CHILD=1). When the link moves (a `system update`), or the
 // child exits, it starts the child again from `current`, replays the session's `initialize` and `notifications/initialized`,
 // sends `notifications/tools/list_changed`, and forwards the requests still unanswered and the new ones. Client fixes of a new
 // release therefore reach a session that began days earlier. It knows no MCP method but those three and imports nothing of a
@@ -40,7 +40,9 @@ export function front({ install, args = [], env = process.env, stdin = process.s
       if (release === undefined) { stderr.write('system mcp: the install has no current release\n'); finish(1); return }
       starts = [...starts.filter((at) => Date.now() - at < 10_000), Date.now()]
       if (starts.length > 5) { stderr.write('system mcp: the server keeps exiting; giving up\n'); finish(1); return }
-      const spawned = spawn(node, [releaseEntry(release, existsSync), 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
+      let entry
+      try { entry = releaseEntry(release, existsSync) } catch (error) { stderr.write(`system mcp: ${error.message}\n`); finish(1); return }
+      const spawned = spawn(node, [entry, 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
       child = spawned
       spawned.stdin.on('error', () => {})
       createInterface({ input: spawned.stdout }).on('line', (line) => {

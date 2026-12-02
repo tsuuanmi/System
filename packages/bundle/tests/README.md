@@ -4,3 +4,6 @@
   changes the bundle's config through DSH's `composeEntries`: an account
   changed, added or removed by `ref`, a scalar replaced, a field removed by
   `null`, `$patch: replace`, and other rows untouched.
+- [bundle-deps.test.ts](bundle-deps.test.ts) — the bundle may depend on `@system/test`
+  (a DSH profile resolves plugins only from its bundle's dependencies), but none of
+  its rows is on in the shipped composition.

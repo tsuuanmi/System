@@ -27,10 +27,10 @@ agent loop, model adapter, web server or telemetry row is mounted
 | `system-host` | `@system/host-process` | `hostProcess` | yes | the Host `system host` runs: the lock, the operation table on its sockets, signals and the upgrade exit; its `credentials.*` operations are served only while `credentials` is mounted |
 | `system-app` | `@system/cli/row` | — | yes | the CLI (`doctor` and `host`; the `./row` entry of `@system/cli`) |
 
-The test-only `fakes` plugin (`@system/fake-workers`) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test-support/fakes.ts`](../test-support/fakes.ts).
+The test-only `fakes` plugin (`@system/test`, which the bundle depends on because a DSH profile resolves plugins only from its bundle's dependencies) is not a row: a test inserts it through its own profile patch, `withFakes` in [`packages/test/support/fakes.ts`](../test/support/fakes.ts).
 
 Each row is mounted because a System contract needs it; adding a row adds a
-line here and to `EXPECTED_ROWS` in the [smoke test](../app/smoke/smoke.test.ts).
+line here and to `EXPECTED_ROWS` in the [smoke test](../test/smoke/smoke.test.ts).
 `system doctor` reads the mounted rows from the Loader, so it needs no line.
 
 Row ids are configuration identity: `runtime-cli` and `runtime-web` replaced `agents` and `web-worker` in rt-4 (ADR-0018), and a profile that still patches the old ids is refused at start ([how to move](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web)).
@@ -39,7 +39,7 @@ Row ids are configuration identity: `runtime-cli` and `runtime-web` replaced `ag
 
 [`system-web-canary.service`](system-web-canary.service) and
 [`.timer`](system-web-canary.timer) are templates (`@NODE@`, `@REPO@`, `@PATH@`)
-for a systemd user timer that runs [`tools/web-canary`](../../tools/web-canary)
+for a systemd user timer that runs [`packages/runtime-web/bin/web-canary`](../../packages/runtime-web/bin/web-canary)
 every six hours, with a random delay and a catch-up after downtime. They are not
 part of the profile and `system init` does not install them; the
 [runbook](../../docs/operations/accounts-and-workers.md#the-web-canary) says how.
@@ -88,7 +88,7 @@ the runtime. Install scripts of DSH dependencies are denied in
 
 DSH's SQLite backend sets `journal_mode` (WAL) but not `synchronous`. The
 effective level on a booted profile's `state.sqlite` is FULL (2), the default
-of the bundled SQLite (`DEFAULT_WAL_SYNCHRONOUS=2`); `packages/app/smoke/work.test.ts`
+of the bundled SQLite (`DEFAULT_WAL_SYNCHRONOUS=2`); `packages/test/smoke/work.test.ts`
 reads it from that file.
 
 ## Known limitations

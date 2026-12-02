@@ -32,6 +32,6 @@
     "@system/verifiers": "workspace:*",
     "@system/runtime-web": "workspace:*",
     "@system/work": "workspace:*",
-    "@system/fake-workers": "workspace:*"
+    "@system/test": "workspace:*"
   }
 }

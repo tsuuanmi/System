@@ -20,7 +20,7 @@ export const LAYER_TEST_FILES = [
   'packages/bundle/tests/sandbox-patch.test.ts',
   'packages/runtime-cli/tests/sandbox.test.ts',
   'packages/verifiers/tests/sandbox.test.ts',
-  'tools/tests/layer-gate.test.ts',
+  'packages/test/tests/layer-gate.test.ts',
 ]
 
 const broken = mkdtempSync(join(tmpdir(), 'system-nobwrap-'))
@@ -51,7 +51,7 @@ const hosts = {
 const children = new Map<string, Promise<{ code: number; stdout: string; stderr: string }>>()
 for (const file of LAYER_TEST_FILES) {
   for (const [name, env] of Object.entries(hosts)) {
-    const args = ['--import', './packages/test-support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
+    const args = ['--import', './packages/test/support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
     children.set(`${file}\0${name}`, run(process.execPath, args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 }).then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code as number, stdout: String(e.stdout), stderr: String(e.stderr) })))
   }
 }
@@ -76,6 +76,6 @@ test('the list holds every test file that mentions bwrap', () => {
       else if (/\.test\.ts$/.test(e.name) && path !== self && /bwrap/.test(readFileSync(join(repo, path), 'utf8'))) found.push(path)
     }
   }
-  for (const dir of ['tests', 'tools/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
+  for (const dir of ['tests', 'scripts/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
   assert.deepEqual([...found].sort(), [...LAYER_TEST_FILES].sort(), `${relative(repo, self)} lists the layer test files`)
 })

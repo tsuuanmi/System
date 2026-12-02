@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { DEFECT_KIND, WITHDRAWAL_KIND, addDefect, defectSchema, storedDefects, storedWithdrawals, withdrawDefect, withdrawalSchema } from '../src/defect.ts'
 import { TASK_KIND, taskSchema } from '../src/kinds.ts'
 

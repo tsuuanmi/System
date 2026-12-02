@@ -18,7 +18,7 @@ is the basic durable unit. A Workflow is a versioned **config file** interpreted
 by a single generic Work Controller; it is not a code module per use case.
 The decision is [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md).
 The Scheduled session ([ADR-0020](../decisions/ADR-0020-the-scheduled-session-is-a-deterministic-caller.md))
-never runs `workflows/plan.yaml`; only the Operator's caller session does.
+never runs `packages/workflows/plan.yaml`; only the Operator's caller session does.
 
 ## Ownership and lifecycle
 
@@ -109,8 +109,8 @@ gives to one account each. Research's `investigate` has `prefer: web.browse`, an
 different stances (pragmatist and skeptic) through their step instructions;
 the one-shared-prompt variant and `review-replay.yaml` were removed on 2026-12-01.
 The `implement` instructions of `develop.yaml` and `maintain.yaml` also tell the Worker to run the
-repository's cheap docs checks (`tools/docs.py check`, `sync --check`, `impact <base>`) before
-finishing, only when the repository has `tools/docs.py`, so Workflows stay generic, and to waive a
+repository's cheap docs checks (`scripts/docs.py check`, `sync --check`, `impact <base>`) before
+finishing, only when the repository has `scripts/docs.py`, so Workflows stay generic, and to waive a
 docs finding with a `Docs-Unchanged: <path> — <reason>` git trailer of its commit (ADR-0019), not a
 waivers file.
 Compared with the earlier

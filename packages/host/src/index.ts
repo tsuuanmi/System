@@ -49,7 +49,7 @@ export function codeVersion(libs: Record<string, string> = Object.fromEntries(SY
 
 export const VERSION: string = codeVersion()
 
-/** The code a Host watches for an upgrade: `SYSTEM_CODE` (an install's `current` link, set by `bin/system`), else this checkout. */
+/** The code a Host watches for an upgrade: `SYSTEM_CODE` (an install's `current` link, set by `system`), else this checkout. */
 export const codeRoot = (env: Record<string, string | undefined> = process.env): string =>
   env.SYSTEM_CODE ?? fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '')
 

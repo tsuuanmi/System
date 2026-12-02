@@ -27,7 +27,7 @@ test('with no Node 24.9 or newer installed, the choice is none', () => {
   assert.deepEqual(nodeChoice('22.20.0', []), { use: 'none' })
 })
 
-test('the unit runs this Node on `bin/system host`, with the home and the PATH of init, and restarts on failure', () => {
+test('the unit runs this Node on `system host`, with the home and the PATH of init, and restarts on failure', () => {
   const text = unitText({ node: '/opt/node/bin/node', entry: '/src/system/bin/system', home: '/home/tan/.dsh', path: '/usr/bin:/home/tan/.nvm/bin' })
   assert.match(text, /^\[Unit\]\nDescription=.*\n/)
   assert.match(text, /^ExecStart=\/opt\/node\/bin\/node \/src\/system\/bin\/system host$/m)
@@ -117,10 +117,10 @@ test('a release under <install>/releases runs as the install, through its curren
   assert.equal(installRoot('/other/releases/0123abc', exists), '/other/releases/0123abc')
 })
 
-test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own packages/app/bin/system', () => {
+test('a release runs under the install-owned entry <install>/bin/system; a checkout keeps its own bin-field entry', () => {
   const exists = (path: string) => path === '/home/tan/.system/current'
   assert.equal(installEntry('/home/tan/.system/releases/0123abc', exists), '/home/tan/.system/bin/system')
-  assert.equal(installEntry('/home/tan/workspaces/System', exists, () => undefined), '/home/tan/workspaces/System/packages/app/bin/system', 'a checkout without a bin field')
+  assert.equal(installEntry('/home/tan/workspaces/System', exists, () => undefined), '/home/tan/workspaces/System/packages/cli/lib/bin.js', 'a checkout without a bin field')
 })
 
 test('with a profile file, the unit runs the Host with it as a patch', () => {
@@ -194,17 +194,8 @@ test('safeup-1: unitOverlays reads --patch overlay paths from ExecStart, unquoti
   assert.deepEqual(unitOverlays(none), [])
 })
 
-test('a release is run through packages/app/bin/system, else its root bin/system (lay-3)', () => {
-  const has = (...paths: string[]) => (path: string) => paths.includes(path)
-  assert.equal(releaseEntry('/i/releases/a', has('/i/releases/a/packages/app/bin/system', '/i/releases/a/bin/system')), '/i/releases/a/packages/app/bin/system')
-  assert.equal(releaseEntry('/i/releases/a', has('/i/releases/a/bin/system')), '/i/releases/a/bin/system')
-})
-
-test('a release Workflow is packages/workflows/<name>, else packages/app/workflows/<name>, else the root workflows/<name> (lay-3)', () => {
-  const has = (...paths: string[]) => (path: string) => paths.includes(path)
-  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/workflows/x.yaml', '/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/workflows/x.yaml')
-  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/packages/app/workflows/x.yaml', '/r/workflows/x.yaml')), '/r/packages/app/workflows/x.yaml')
-  assert.equal(releaseWorkflow('/r', 'x.yaml', has('/r/workflows/x.yaml')), '/r/workflows/x.yaml')
+test('a release Workflow is packages/workflows/<name> (lay-3)', () => {
+  assert.equal(releaseWorkflow('/r', 'x.yaml'), '/r/packages/workflows/x.yaml')
 })
 
 // ADR-0024 (release A): the entry is the `bin` field of packages/cli/package.json, wherever it is looked for.
@@ -219,15 +210,16 @@ test('binField resolves npm\'s bin field (a string or { system }) against the pa
   assert.equal(binField('not json', '/p/cli'), undefined)
 })
 
-test('the entry of a release is its bin field when the file is there, before the old paths', () => {
+test('the entry of a release is its bin field when the file is there', () => {
   const has = (...paths: string[]) => (path: string) => paths.includes(path)
-  const all = has('/r/packages/cli/lib/bin.js', '/r/packages/app/bin/system', '/r/bin/system')
-  assert.equal(releaseEntry('/r', all, manifests('/r')), '/r/packages/cli/lib/bin.js')
-  assert.equal(cliEntry('/r', all, manifests('/r')), '/r/packages/cli/lib/bin.js')
-  // A release with only the old path still runs through it (the N-1 rule: no field, or a field whose file is not there).
-  assert.equal(releaseEntry('/r', has('/r/packages/app/bin/system'), () => undefined), '/r/packages/app/bin/system')
-  assert.equal(releaseEntry('/r', has('/r/packages/app/bin/system'), manifests('/r')), '/r/packages/app/bin/system')
-  assert.equal(releaseEntry('/r', has('/r/bin/system'), () => undefined), '/r/bin/system')
+  assert.equal(releaseEntry('/r', has('/r/packages/cli/lib/bin.js'), manifests('/r')), '/r/packages/cli/lib/bin.js')
+  assert.equal(cliEntry('/r', has('/r/packages/cli/lib/bin.js'), manifests('/r')), '/r/packages/cli/lib/bin.js')
+})
+
+test('a release without a bin field, or whose entry is not built, is refused with a message that names it (ADR-0024 release B)', () => {
+  const has = (...paths: string[]) => (path: string) => paths.includes(path)
+  assert.throws(() => releaseEntry('/i/releases/old', has('/i/releases/old/packages/app/bin/system', '/i/releases/old/bin/system'), () => undefined), /release \/i\/releases\/old declares no `bin`/)
+  assert.throws(() => releaseEntry('/i/releases/old', has('/i/releases/old/packages/app/bin/system'), manifests('/i/releases/old')), /\/i\/releases\/old/)
   assert.equal(cliEntry('/r', has('/r/packages/app/bin/system'), () => undefined), undefined)
 })
 
@@ -235,6 +227,6 @@ test('a checkout runs its own bin-field entry; a release of an install runs the 
   const exists = (path: string) => path === '/i/current'
   assert.equal(installEntry('/w/System', exists, manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
   assert.equal(checkoutEntry('/w/System', manifests('/w/System')), '/w/System/packages/cli/lib/bin.js')
-  assert.equal(checkoutEntry('/w/System', () => undefined), '/w/System/packages/app/bin/system')
+  assert.equal(checkoutEntry('/w/System', () => undefined), '/w/System/packages/cli/lib/bin.js')
   assert.equal(installEntry('/i/releases/abc', exists, manifests('/i/releases/abc')), '/i/bin/system')
 })

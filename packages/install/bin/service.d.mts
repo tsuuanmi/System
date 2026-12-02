@@ -8,7 +8,7 @@ export function cliEntry(root: string, exists?: (path: string) => boolean, read?
 export function checkoutEntry(repo: string, read?: (path: string) => string | undefined): string
 export function installEntry(repo: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseEntry(release: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
-export function releaseWorkflow(release: string, name: string, exists: (path: string) => boolean): string
+export function releaseWorkflow(release: string, name: string): string
 export function launcherText(): string
 export function installRoot(repo: string, exists: (path: string) => boolean): string
 export function serviceMode(options: { home: string; homedir: string; platform: NodeJS.Platform; args: string[]; env: Record<string, string | undefined> }): 'install' | 'skip' | 'foreground'

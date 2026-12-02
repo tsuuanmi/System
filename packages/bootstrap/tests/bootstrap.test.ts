@@ -47,7 +47,7 @@ function repository(fixture: Fixture = {}): string {
 const failures = async (dir: string) => (await bootstrapCheck(dir)).filter((r) => r.problem !== undefined)
 
 test('a passing repository passes every item, one line each', async () => {
-  const dir = repository({ files: { 'tools/docs.py': 'import sys\nsys.exit(0)\n' } })
+  const dir = repository({ files: { 'scripts/docs.py': 'import sys\nsys.exit(0)\n' } })
   const results = await bootstrapCheck(dir)
   assert.equal(results.length, 6)
   assert.deepEqual(results.filter((r) => r.problem), [])
@@ -109,8 +109,8 @@ test('item 5: a STATUS.md with a problem, or none, fails', async () => {
   }
 })
 
-test('item 6: a failing tools/docs.py fails; a repository without it skips the item', async () => {
-  const failed = await failures(repository({ files: { 'tools/docs.py': 'import sys\nprint("broken link")\nsys.exit(1)\n' } }))
+test('item 6: a failing scripts/docs.py fails; a repository without it skips the item', async () => {
+  const failed = await failures(repository({ files: { 'scripts/docs.py': 'import sys\nprint("broken link")\nsys.exit(1)\n' } }))
   assert.deepEqual(failed.map((r) => r.name), ['docs'])
   assert.match(failed[0]!.problem!, /broken link/)
   const results = await bootstrapCheck(repository())
@@ -118,9 +118,14 @@ test('item 6: a failing tools/docs.py fails; a repository without it skips the i
   assert.equal(results.find((r) => r.name === 'docs')!.problem, undefined)
 })
 
+test('item 6: a repository that still has tools/docs.py (N-1) is checked with it', async () => {
+  const failed = await failures(repository({ files: { 'tools/docs.py': 'import sys\nprint("broken link")\nsys.exit(1)\n' } }))
+  assert.deepEqual(failed.map((r) => r.name), ['docs'])
+})
+
 test('item 6 runs `docs.py check` on dev in a temporary worktree and leaves the repository as it was', async () => {
   const script = 'import os, sys\nopen(os.path.join(os.getcwd(), "ran-" + " ".join(sys.argv[1:])), "w").close()\nsys.exit(0 if os.path.exists("STATUS.md") else 1)\n'
-  const dir = repository({ files: { 'tools/docs.py': script } })
+  const dir = repository({ files: { 'scripts/docs.py': script } })
   writeFileSync(join(dir, 'untracked.txt'), 'mine')
   const before = git(dir, 'status', '--porcelain') + git(dir, 'worktree', 'list') + git(dir, 'for-each-ref')
   assert.deepEqual(await failures(dir), [])

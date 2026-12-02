@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const tool = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'tools', 'check-status.ts')
+const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'check-status.ts')
 const dir = mkdtempSync(join(tmpdir(), 'check-status-'))
 const sha = (hex: string) => `sha256:${hex.padEnd(64, '0')}`
 const file = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p }
@@ -58,7 +58,7 @@ test('itemlint-1: warns on stderr for open Items missing a tracked path or red f
   assert.match(warnLines[0]!, /^warning: bad-1: /)
   assert.match(warnLines[1]!, /^warning: bad-1: /)
 
-  const okRedFirst = run(STATUS('- [ ] ok-1 Update `tools/check-status.ts`; red first: fixture warns'))
+  const okRedFirst = run(STATUS('- [ ] ok-1 Update `packages/work/bin/check-status.ts`; red first: fixture warns'))
   assert.equal(okRedFirst.status, 0, okRedFirst.stderr)
   assert.equal(okRedFirst.stderr, '')
 
@@ -71,7 +71,7 @@ test('itemlint-1: warns on stderr for open Items missing a tracked path or red f
   assert.equal(onlyPathMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyPathMissing.stderr)
   assert.match(onlyPathMissing.stderr, /^warning: miss-1: /)
 
-  const onlyTestMissing = run(STATUS('- [ ] miss-2 Update tools/check-status.ts'))
+  const onlyTestMissing = run(STATUS('- [ ] miss-2 Update packages/work/bin/check-status.ts'))
   assert.equal(onlyTestMissing.status, 0, onlyTestMissing.stderr)
   assert.equal(onlyTestMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyTestMissing.stderr)
   assert.match(onlyTestMissing.stderr, /^warning: miss-2: /)
@@ -95,7 +95,7 @@ test('itemlint-1: uses git ls-files of the STATUS file repository when checking 
   writeFileSync(statusFile, [
     'Aim: other repo',
     '- [ ] other-1 Change src/app.ts; red first: fails on base',
-    '- [ ] foreign-1 Change tools/check-status.ts; red first: fails on base',
+    '- [ ] foreign-1 Change packages/work/bin/check-status.ts; red first: fails on base',
     '',
   ].join('\n'))
 

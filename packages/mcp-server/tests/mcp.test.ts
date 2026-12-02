@@ -1,6 +1,6 @@
 /**
  * `system mcp`: the SDK's MCP client spawns
- * `bin/system mcp` against a Host served in this process, over a fixture with
+ * `system mcp` against a Host served in this process, over a fixture with
  * fake Workers.
  */
 import assert from 'node:assert/strict'
@@ -12,9 +12,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { TASK_KIND, taskSchema } from '@system/work'
-import { entryOf, repo } from '../../test-support/cli.ts'
-import { fixture } from '../../test-support/fixture.ts'
-import { memoryArtifacts } from '../../test-support/memory.ts'
+import { entryOf, repo } from '../../test/support/cli.ts'
+import { fixture } from '../../test/support/fixture.ts'
+import { memoryArtifacts } from '../../test/support/memory.ts'
 import { VERSION, connect, serve, tableOf } from '../../host/src/index.ts'
 import { operations, type Services } from '../../host/src/operations.ts'
 
@@ -54,7 +54,7 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
-/** An MCP client on a `bin/system mcp` child of this Host. */
+/** An MCP client on a `system mcp` child of this Host. */
 async function mcp(env: Record<string, string> = {}): Promise<Client> {
   const transport = new StdioClientTransport({ command: process.execPath, args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1', ...env } as Record<string, string> })
   const client = new Client({ name: 'test', version: '0' })

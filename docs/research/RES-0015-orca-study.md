@@ -143,7 +143,7 @@ against Orca's mechanisms (`sha256:da5af11f1b928f8bbbbc0b913757558c53d51e69a975a
 ## Docs and review
 
 From the docs study (`sha256:199a9f1e3f409fa1e6d620c5dd4687e59405340c95910386145a75973365fe84`, unverified).
-System's `tools/docs.py` already covers broken links, reachability and typed edges, so those are not proposed.
+System's `scripts/docs.py` already covers broken links, reachability and typed edges, so those are not proposed.
 
 - **Reviews pin what they read.** Orca's design reviews (`docs/*-review.md`) open with the verdict, name the
   reviewed head commit, grade findings P0 to P2 and list what was not verified. LEARN: the same header fits a review

@@ -1,7 +1,7 @@
 # Agent instructions
 
 System is a DSH-hosted **durable work control plane**, not a new agent runtime.
-The source is in [packages](packages/README.md); [test-support](packages/test-support/README.md)
+The source is in [packages](packages/README.md); [test support](packages/test/support/README.md)
 holds the shared test stand-ins. Finished milestones and open work are in
 [PLAN.md](PLAN.md) and [STATUS.md](STATUS.md); [GLOSSARY.md](GLOSSARY.md) is the
 vocabulary. Changes to this repository are checked by
@@ -17,7 +17,7 @@ vocabulary. Changes to this repository are checked by
 3. Read relevant [control-plane architecture](docs/architecture/control-plane.md),
    research and proposals. Research is evidence, not a
    production promise.
-4. Run `python3 tools/docs.py trace <path-or-ID>` on existing affected
+4. Run `python3 scripts/docs.py trace <path-or-ID>` on existing affected
    documents/IDs. Read the nearest README, implementation and tests of the
    source you change.
 5. A change to a package's plugin shape (its entry `apply`/`inject`/`Config`, services, or `packages/bundle/cordis.patch.yml`) follows [.agents/skills/dsh-doc/SKILL.md](.agents/skills/dsh-doc/SKILL.md).
@@ -110,7 +110,7 @@ System implementation truth.
 
 ## Required verification
 
-Run `python3 tools/docs.py check` and
-`python3 tools/docs.py sync --check`. On a PR with covered paths run
-`python3 tools/docs.py impact <base-ref>`. Also run `corepack pnpm check` and the checks of
+Run `python3 scripts/docs.py check` and
+`python3 scripts/docs.py sync --check`. On a PR with covered paths run
+`python3 scripts/docs.py impact <base-ref>`. Also run `corepack pnpm check` and the checks of
 [`.system/checks.yaml`](.system/checks.yaml). Report what was not verified.

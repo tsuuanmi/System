@@ -9,11 +9,11 @@
   "scripts": {
     "build": "touch .building && tsc -b packages/*/tsconfig.build.json && rm -f .building",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "SYSTEM_NO_BROWSER=1 node --import ./packages/test-support/clean-git-env.mjs --test $(node tools/test-sets.ts unit)",
-    "test:web": "node --import ./packages/test-support/clean-git-env.mjs --test $(node tools/test-sets.ts web)",
-    "test:tools": "SYSTEM_NO_BROWSER=1 node --import ./packages/test-support/clean-git-env.mjs --test $(ls tools/tests/*.test.ts | grep -Ev '/upgrade-rehearsal\\.test\\.ts$')",
-    "smoke": "SYSTEM_NO_BROWSER=1 node --import ./packages/test-support/clean-git-env.mjs --test $(node tools/test-sets.ts smoke)",
-    "smoke:full": "SYSTEM_NO_BROWSER=1 node --import ./packages/test-support/clean-git-env.mjs --test $(node tools/test-sets.ts smoke-full)",
+    "test": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts unit)",
+    "test:web": "node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts web)",
+    "test:tools": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(ls scripts/tests/*.test.ts)",
+    "smoke": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts smoke)",
+    "smoke:full": "SYSTEM_NO_BROWSER=1 node --import ./packages/test/support/clean-git-env.mjs --test $(node scripts/test-sets.ts smoke-full)",
     "lint": "eslint .",
     "check": "\"$npm_execpath\" run build && \"$npm_execpath\" run typecheck && \"$npm_execpath\" run lint && \"$npm_execpath\" run test && \"$npm_execpath\" run test:tools && \"$npm_execpath\" run smoke && \"$npm_execpath\" run smoke:full && \"$npm_execpath\" run test:web"
   },

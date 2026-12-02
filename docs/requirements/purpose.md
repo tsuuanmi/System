@@ -137,7 +137,7 @@ evade policy.
 Each criterion names the test that pins it today (`file`: "test name").
 
 - **Work continuity:** a Work survives a killed Host and a Workflow file edit;
-  done steps never re-run. `packages/app/smoke/work.test.ts`: "the pinned spec survives a
+  done steps never re-run. `packages/test/smoke/work.test.ts`: "the pinned spec survives a
   Workflow file edit and a killed host; done steps never re-run".
 - **Workers change without losing Work:** the controller and Workflow compiler name no domain,
   Worker or verifier; a retry hands a cancelled attempt's partial output on.
@@ -149,9 +149,9 @@ Each criterion names the test that pins it today (`file`: "test name").
   `packages/work/tests/effects.test.ts`: "a host lost after the remote applied
   the effect but before it was recorded: reconcile records it, nothing is
   applied again"; "an outcome reconciliation cannot establish holds the Work
-  and applies nothing"; `packages/app/smoke/publish-crash.test.ts`: all three crash points.
+  and applies nothing"; `packages/test/smoke/publish-crash.test.ts`: all three crash points.
 - **Authority:** only a human at a terminal approves; a denial fails the Work.
-  `packages/app/smoke/publish-approval.test.ts`: "marking the pull request ready waits for a
+  `packages/test/smoke/publish-approval.test.ts`: "marking the pull request ready waits for a
   human at a terminal; an agent or a pipe cannot approve".
   `packages/runtime-cli/tests/runtimes.test.ts`: "an attempt's git over ssh is refused by GIT_SSH_COMMAND, without a
   network" (a Guardrail against accident, not a sandbox: an agent that unsets the variable gets past it). Egress limits:
@@ -164,21 +164,21 @@ Each criterion names the test that pins it today (`file`: "test name").
   new subject; the old verdict never counts".
 - **Two domains, one core:** Software Engineering and Research reach verified
   outcomes through the same controller, with a code-tree checker and a
-  citation checker. `packages/app/smoke/work.test.ts`: "a direct Task, Software Engineering
-  and Research all succeed through one controller"; `packages/app/smoke/verify.test.ts`:
+  citation checker. `packages/test/smoke/work.test.ts`: "a direct Task, Software Engineering
+  and Research all succeed through one controller"; `packages/test/smoke/verify.test.ts`:
   "Research: cited quotes found at their URLs pass, through the same
   controller".
 - **Config-defined workflows:** invalid Workflows (duplicates, cycles, missing
   outputs, unavailable capabilities) are refused before any Worker runs, and
   the admitted spec is pinned. `packages/work/tests/workflow.test.ts`: "cycles
   are refused with their path"; "capabilities no enabled Worker or verifier
-  provides are refused before any Worker runs"; `packages/app/smoke/work.test.ts`: "an
+  provides are refused before any Worker runs"; `packages/test/smoke/work.test.ts`: "an
   invalid Workflow is refused before any Worker runs, and no Work is created".
 - **Artifact handoff:** an attempt keeps the Artifacts it reports and replay
   matches. `packages/work/tests/controller.test.ts`: "a succeeded attempt keeps
   the Artifacts it reports beside its outputs, and replay matches".
 - **Optional plugins stay optional:** a disabled row is unavailable without
-  breaking the rest. `packages/app/smoke/web-worker-off.test.ts`: "the runtime-web row is off
+  breaking the rest. `packages/test/smoke/web-worker-off.test.ts`: "the runtime-web row is off
   in the bundle". Disabling a plugin with in-flight work: not pinned.
 - **Accounting and operator touches:** usage the Worker does not report is
   unknown, never zero; decisions, retries and cancels count as touches.

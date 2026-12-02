@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { readStatus } from '../src/gate.ts'
 import { WorkService } from '../src/index.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
@@ -141,7 +141,7 @@ test('the DNA incident: dev 22 commits behind origin/dev is refused by task.new,
 test('b684f18 broke `system update`: status\'s fetch must reach the same origin as the afterInstall `git fetch origin dev:refs/remotes/origin/dev` (ssh settings kept), which then still succeeds', async () => {
   const s = setup()
   const standIn = join(s.root, 'ssh.sh')
-  // A stand-in for ssh as tools/upgrade-rehearsal.mjs has it: `git@github.com:...` reaches the local bare origin.
+  // A stand-in for ssh as packages/install/bin/upgrade-rehearsal.mjs has it: `git@github.com:...` reaches the local bare origin.
   writeFileSync(standIn, `#!/bin/sh\ncmd=$(printf '%s' "$2" | sed "s|'[^']*'|'${s.origin}'|")\nexec /bin/sh -c "$cmd"\n`, { mode: 0o755 })
   const saved = { ssh: process.env.GIT_SSH_COMMAND, variant: process.env.GIT_SSH_VARIANT }
   try {
