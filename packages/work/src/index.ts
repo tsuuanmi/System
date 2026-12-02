@@ -103,9 +103,9 @@ export interface HostStorage {
 }
 
 /** What the Host serves besides Works: inputs for Tasks, and the Host core itself. */
-/** What task.new may spend on one call to the origin: a few of them (status, ls-remote, fetch) stay below the 10 s of the MCP/CLI client (packages/app/src/remote.ts). */
+/** What task.new may spend on one call to the origin: kept short for an interactive call, well inside the client's 10-minute CALL_TIMEOUT. */
 const TASK_NEW_FETCH_MS = 2500
-/** What a task.new whose base ref is stale may spend waiting for its fetch, after status's own bound: still inside the client's 10 s. */
+/** What a task.new whose base ref is stale may spend waiting for its fetch, after status's own bound: still well inside the client's 10-minute CALL_TIMEOUT. */
 const TASK_NEW_WAIT_MS = 6500
 
 export class WorkService {

@@ -216,6 +216,32 @@ test('a call times out against a server that never answers', async () => {
   client.close()
 })
 
+test('a call whose Host answers after 11 s gets its answer', async (t) => {
+  let entered!: () => void
+  const inHandler = new Promise<void>((resolve) => { entered = resolve })
+  const { path } = await served({
+    'workers.list': {
+      authority: 'caller',
+      handler: () => {
+        entered()
+        return new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 11_000))
+      },
+    },
+  })
+  const client = await connect(path)
+  await client.call('host.hello', { version: VERSION, caller: human })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const pending = client.call('workers.list')
+    await inHandler
+    t.mock.timers.tick(11_000)
+    assert.deepEqual(await pending, { ok: true })
+  } finally {
+    t.mock.timers.reset()
+    client.close()
+  }
+})
+
 test('close lets an admitted call finish, then drops an idle client without waiting for it', async () => {
   let release!: () => void
   const slow = new Promise<void>((resolve) => { release = resolve })

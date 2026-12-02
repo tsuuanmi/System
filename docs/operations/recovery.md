@@ -61,7 +61,7 @@ system: the System Host is not running for <home>: systemctl --user start system
 The message `system: the System Host for <home> is not answering (...)` points to a
 section of the runbook; it is this one, on this page.
 
-The socket accepts connections but a call got no answer in 10 seconds. A call
+The socket accepts connections but a call got no answer in 10 minutes. A call
 that changes something (every write: `submit`, `run`, `retry`, `cancel`,
 `approve`, `task new`, `milestone merge`, `intent new`, `claim`, ...) carries a fresh
 `commandId` and is sent once more with the same one, so the Host does it once:

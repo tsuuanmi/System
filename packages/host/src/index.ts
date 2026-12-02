@@ -62,7 +62,7 @@ export const MAX_FRAME = 1024 * 1024
 /** Whether base64 text leaves room in a frame for the rest of its message. */
 export const fitsFrame = (base64: string): boolean => base64.length <= MAX_FRAME - 1024
 /** How long a call waits for its answer, in milliseconds. */
-export const CALL_TIMEOUT = 10_000
+export const CALL_TIMEOUT = 10 * 60_000
 
 /** The line is not JSON; the connection stays open. */
 export const PARSE_ERROR = -32700
