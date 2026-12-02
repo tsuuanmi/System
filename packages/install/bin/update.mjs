@@ -4,7 +4,8 @@
 // The install (`~/.system`): `release/`, a clone of the origin; `releases/<commit>/`, one worktree of it per
 // commit, installed and built, never edited by hand; `current`, the link to the release the Host runs.
 // The steps, each stopping the update when it fails, with `current` left where it was:
-//   1. fetch `main`; the commit already current is nothing to do;
+//   1. fetch `main`; the commit already current is nothing to do; else ask the Host to start no new Worker attempt until the update
+//      ends (`HOLD`, Item inst-2), so the drain of step 5 overlaps the build and the check;
 //   2. add its release and build it (`pnpm install --frozen-lockfile`, `pnpm build`);
 //   3. check it by a System Work: `workflows/checks.yaml` on a task whose base is that commit, so
 //      the evidence is a Work bound to the exact commit (the Host's `code.required-checks`). With a
@@ -54,6 +55,14 @@ steps:
       subject: $work.input
       criteria: repo-checks-release-v1
 `
+
+/**
+ * The hold an update asks of the Host from its first step until it ends (Item inst-2): `{ commit, pid, since }`. The Host that runs
+ * `current` starts no new Worker attempt while it is there, its writer lives and it names another commit than the Host's own
+ * (packages/install/src/upgrade-hold.ts); verify and effect attempts still start, so the release check, a verify attempt of that
+ * Host, is not held. The drain at the switch then waits only for the Worker attempts that were running when the update began.
+ */
+export const HOLD = 'upgrade-hold.json'
 
 /** The record a switch leaves while its afterInstall check has no passed verdict (Item upd-1). */
 export const PENDING = 'pending-install-check.json'
@@ -245,6 +254,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     if (result.status !== 0) throw new Error(`${what} failed with status ${result.status}`)
     return result.stdout
   }
+  let since
   try {
     if (!exists(repo)) await must('git clone', run('git', ['clone', '--no-checkout', origin, repo]))
     await must('git fetch', git('fetch', '--quiet', 'origin', 'main'))
@@ -254,6 +264,9 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       log(`${commit.slice(0, 12)} is already current`)
       return 0
     }
+    since = new Date(now()).toISOString()
+    write(join(install, HOLD), JSON.stringify({ commit, pid: process.pid, since }))
+    log(`asked the Host to start no new Worker attempt from ${since} while this update builds and checks ${commit.slice(0, 12)} (verify and effect attempts still start); the hold ends with the update`)
     const release = join(install, 'releases', commit)
     if (!exists(release)) await must('git worktree add', git('worktree', 'add', '--detach', release, commit))
     log(`building ${commit.slice(0, 12)} in ${release}`)
@@ -312,6 +325,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       return 0
     }
     log(`current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
+    const switched = now()
     const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
     if (down) {
       switchLink(link, before)
@@ -320,7 +334,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       log(`the Host did not come up on ${commit.slice(0, 12)} (${down.failed ? `the unit failed:\n${down.journal}` : `not within ${Math.round(waitMs / 60_000)} min`}); switched back to ${before}`)
       return 1
     }
-    log(`the Host runs ${commit.slice(0, 12)}`)
+    log(`the Host runs ${commit.slice(0, 12)}: the drain waited ${Math.round((now() - switched) / 1000)} s after the switch; the hold began at ${since}, ${Math.round((switched - Date.parse(since)) / 1000)} s before it`)
 
     if (pending) {
       if (!(await finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep, now, waitMs }))) {
@@ -337,5 +351,8 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
   } catch (error) {
     log(`${error.message}; current stays where it was`)
     return 1
+  } finally {
+    // However the update ends, the hold ends with it; a killed update leaves the file, which the Host ignores once its pid is gone.
+    if (since !== undefined) remove(join(install, HOLD))
   }
 }

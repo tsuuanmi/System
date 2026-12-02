@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
-import { PENDING, finishPending, update } from '../bin/update.mjs'
+import { HOLD, PENDING, finishPending, update } from '../bin/update.mjs'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
@@ -533,4 +533,42 @@ test('a release that has packages/app/bin/system is run through it, and its work
   assert.equal(await update(m.deps), 0)
   assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/checks.yaml`)))
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`)))
+})
+
+// Item inst-2: the update asks the Host to start no new Worker attempt from its first step, so the drain overlaps the build and the check.
+test('inst-2: a running update holds new Worker attempts before its build starts, lifts the hold when the check fails, and logs when it began', async () => {
+  const m = machine({ current: OLD, checks: 1 })
+  const timeline: string[] = []
+  let held: unknown
+  const { write, remove, run } = m.deps
+  m.deps.write = (path: string, text: string, mode?: number) => {
+    timeline.push(`write ${path}`)
+    if (path === `/i/${HOLD}`) held = JSON.parse(text)
+    write(path, text, mode)
+  }
+  m.deps.remove = (path: string) => { timeline.push(`remove ${path}`); remove(path) }
+  m.deps.run = async (command: string, args: string[], cwd?: string) => { timeline.push(`run ${args.slice(0, 2).join(' ')}`); return run(command, args, cwd) }
+  assert.equal(await update(m.deps), 1)
+  const hold = timeline.indexOf(`write /i/${HOLD}`)
+  const build = timeline.indexOf('run pnpm build')
+  assert.ok(hold >= 0 && hold < build, `the hold is asked before the build: ${timeline.join(', ')}`)
+  assert.deepEqual(held, { commit: SHA, pid: process.pid, since: new Date(0).toISOString() })
+  assert.ok(timeline.lastIndexOf(`remove /i/${HOLD}`) > timeline.indexOf('run work show'), 'the failed check lifts the hold')
+  assert.equal(m.written.has(`/i/${HOLD}`), false)
+  assert.ok(m.log.some((line) => line.includes('no new Worker attempt') && line.includes(new Date(0).toISOString())), m.log.join('\n'))
+})
+
+test('inst-2: a failed build lifts the hold; a passed update lifts it and logs how long the drain waited; nothing to install holds nothing', async () => {
+  const failed = machine({ current: OLD, build: 2 })
+  assert.equal(await update(failed.deps), 1)
+  assert.equal(failed.written.has(`/i/${HOLD}`), false)
+  const ok = machine({ current: OLD })
+  let probes = 0
+  ok.deps.probe = async () => ++probes > 2
+  assert.equal(await update(ok.deps), 0)
+  assert.equal(ok.written.has(`/i/${HOLD}`), false)
+  assert.ok(ok.log.some((line) => /the drain waited 10 s/.test(line) && /hold began at/.test(line)), ok.log.join('\n'))
+  const same = machine({ current: SHA })
+  assert.equal(await update(same.deps), 0)
+  assert.equal(same.written.size, 0)
 })

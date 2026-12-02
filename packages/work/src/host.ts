@@ -60,8 +60,8 @@ interface Seen {
 
 export class Host {
   private readonly controller: WorkController
-  /** Reads, `onChange`, `drain` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
-  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'onChange' | 'drain' | 'held'> & { claims(): Claim[] }
+  /** Reads, `onChange`, `drain`, `holdWorkers` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
+  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'onChange' | 'drain' | 'holdWorkers' | 'held'> & { claims(): Claim[] }
   /** Whether an Item may get a Task, a Claim or a Work. */
   readonly gate: ItemGate
   private readonly lock: HostLock
@@ -90,7 +90,7 @@ export class Host {
     this.controller = new WorkController(options.table, options.specs, options.capabilities, this.lane, this.slots, options.stallMinutes, undefined, { read: options.cpuPressure ?? readCpuPressure, ...(options.maxCpuPressure !== undefined ? { max: options.maxCpuPressure } : {}) })
     const c = this.controller
     this.gate = new ItemGate({ records: () => c.list(), claims: options.claims, readStatus: options.readStatus, commitOf: options.specs.commitOf?.bind(options.specs), releaseHolds: options.releaseHolds })
-    this.view = { get: c.get.bind(c), list: c.list.bind(c), live: c.live.bind(c), replay: c.replay.bind(c), onChange: c.onChange.bind(c), drain: c.drain.bind(c), held: c.held.bind(c), claims: () => this.gate.claims() }
+    this.view = { get: c.get.bind(c), list: c.list.bind(c), live: c.live.bind(c), replay: c.replay.bind(c), onChange: c.onChange.bind(c), drain: c.drain.bind(c), holdWorkers: c.holdWorkers.bind(c), held: c.held.bind(c), claims: () => this.gate.claims() }
   }
 
   /** Take the lock for `options.home`, then recover, then accept operations. Refuses when another Host holds the home. */

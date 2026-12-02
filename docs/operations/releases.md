@@ -15,8 +15,18 @@ Part of the [runbook](runbook.md).
 `system update [--wait <minutes>] [--to <release>]` moves the install to the newest commit of
 `main`, and only to code that passed its own checks on this machine:
 
-- it fetches `main` (the commit already current is nothing to do), adds
-  `releases/<commit>` and runs `corepack pnpm install --frozen-lockfile` and
+- it fetches `main` (the commit already current is nothing to do); for a new
+  commit it first asks the Host to start no new Worker attempt until the update
+  ends, by the file `~/.system/upgrade-hold.json` (the commit, the update's pid,
+  since when), and logs when the hold began. Verify and effect attempts still
+  start, since the release check is a verify attempt of that Host; Worker
+  attempts already running go on. So the drain at the switch overlaps the build
+  and the release check, and waits only for the Worker attempts that were running
+  when the update began. The update removes the file however it ends (a failed
+  build, profile trial or check lifts the hold, and Worker attempts start
+  again); the Host ignores a file whose update is gone or that names the commit
+  it runs, and logs the hold's start and how long it lasted;
+- it adds `releases/<commit>` and runs `corepack pnpm install --frozen-lockfile` and
   `corepack pnpm build` there;
 - when the Host's systemd user unit exists, it runs the new release's own
   composition with the overlays read from the unit `system init` wrote
@@ -44,6 +54,8 @@ Part of the [runbook](runbook.md).
 - it writes the install's launcher `~/.system/bin/system` (see [Install and start](install-and-update.md)),
   switches `current` (a new link renamed over it), then asks the Host as a
   client of the new code, which makes the Host drain and restart on it (below);
+- once the Host runs the new code it logs how long the drain waited after the
+  switch, and when the hold began;
 - if the Host does not run the new code within `--wait` (default 75 minutes,
   more than one attempt's time limit), it switches `current` back, and the
   unit's next start runs the code before. While it waits it reads the unit

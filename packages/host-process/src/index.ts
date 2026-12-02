@@ -16,7 +16,7 @@ import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credent
 import { codeRoot } from '@system/host'
 import type { Services } from '@system/host/operations'
 import { exitWithin, serveHost } from '@system/host/process'
-import { completePendingInstallCheck } from '@system/install'
+import { completePendingInstallCheck, upgradeHoldFollower } from '@system/install'
 
 export * from './contract.ts'
 
@@ -114,6 +114,9 @@ export async function releaseHolds(repository: string, commit: string): Promise<
   }
 }
 
+/** How often the Host looks for the update hold (Item inst-2), in milliseconds. */
+const HOLD_POLL = 2000
+
 /** Be the Host of this home (`HostProcessService.run`). */
 async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   const { work, artifacts, capabilities } = mounted.need('work', 'artifacts', 'capabilities')
@@ -167,7 +170,16 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     throw error
   })
   if (stopAsked) void serving.stop()
-  else completePendingInstallCheck(codeRoot(), (line) => { process.stderr.write(`system host: ${line}\n`) })
+  else {
+    const log = (line: string) => { process.stderr.write(`system host: ${line}\n`) }
+    completePendingInstallCheck(codeRoot(), log)
+    // Item inst-2: the hold `system update` asks while it builds and checks a release; only Worker attempts wait.
+    const followHold = upgradeHoldFollower(codeRoot(), { hold: (on) => { host.view.holdWorkers(on) }, log })
+    followHold()
+    const holdTimer = setInterval(followHold, Math.min(upgradePoll ?? HOLD_POLL, HOLD_POLL))
+    holdTimer.unref()
+    void serving.exited.then(() => { clearInterval(holdTimer) })
+  }
   const status = await serving.exited
   exitWithin(status, { log: (line) => { process.stderr.write(`system host: ${line}\n`) } })
   return status

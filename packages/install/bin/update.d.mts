@@ -22,6 +22,8 @@ export interface UpdateDeps {
 }
 export function update(deps: UpdateDeps): Promise<number>
 export const PENDING: string
+/** The hold an update asks of the Host from its first step until it ends (Item inst-2). */
+export const HOLD: string
 export interface FinishDeps {
   run: UpdateDeps['run']
   read: UpdateDeps['read']
