@@ -11,6 +11,9 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   Workflow compiler and the Work Controller.
 - [git](git/README.md) — `@system/git`, a library: the safe `git` call, detached
   worktrees and exact capture of a worktree; no Cordis entry.
+- [attempt](attempt/README.md) — `@system/attempt`, a library: what runs one attempt of an external
+  process (lifecycle, workspace, Sandbox policy, spawner, process questions, redaction, Node
+  discovery); no Cordis entry. runtime-cli, runtime-web and verifiers import it.
 - [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
 - [test](test/README.md) — `@system/test`, the System work mechanism tests: the

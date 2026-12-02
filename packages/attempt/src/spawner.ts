@@ -1,6 +1,6 @@
 /** The DSH subprocess service as the Spawner the agents use, and the lazy `--version` ask (ADR-0017: part of the `./contract`). */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { DRAIN_MS, recordingPid, type Spawner } from './agent.ts'
+import { DRAIN_MS, recordingPid, type Spawner } from './process.ts'
 
 const MAX_CAPTURE_BYTES = 64 * 1024 * 1024
 export const CAPTURE_CUT_MARKER = '[… truncated at 64 MiB spawner capture limit …]'

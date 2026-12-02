@@ -6,7 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { subprocessSpawner, type Confiner } from '@system/runtime-cli/contract'
+import { subprocessSpawner, type Confiner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Capabilities } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'

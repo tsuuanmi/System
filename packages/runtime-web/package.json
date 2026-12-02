@@ -22,7 +22,7 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@novnc/novnc": "1.7.0",
     "@puppeteer/browsers": "3.2.3",
-    "@system/runtime-cli": "workspace:*",
+    "@system/attempt": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/web-driver": "workspace:*",
     "@system/work": "workspace:*",

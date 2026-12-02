@@ -10,8 +10,8 @@ import { after, test } from 'node:test'
 import { memoryArtifacts } from '../../test/support/memory.ts'
 import { makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
-import { sandboxPolicy, attemptPolicy } from '../src/adapters/sandbox.ts'
-import { cleanup, prepare } from '../src/workspace.ts'
+import { sandboxPolicy, attemptPolicy } from '../src/index.ts'
+import { cleanup, prepare } from '../src/index.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-deps-'))
 after(() => rmSync(root, { recursive: true, force: true }))

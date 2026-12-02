@@ -35,6 +35,7 @@
     "@system/host": "workspace:*",
     "@system/host-process": "workspace:*",
     "@system/mcp-server": "workspace:*",
+    "@system/attempt": "workspace:*",
     "@system/runtime-cli": "workspace:*",
     "@system/runtime-web": "workspace:*",
     "@system/schedule": "workspace:*",

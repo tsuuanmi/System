@@ -12,7 +12,7 @@
  */
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Spawner } from '@system/runtime-cli/contract'
+import type { Spawner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { CHECKS_FILE, TASK_KIND, installDir, type VerifierPort } from '@system/work/contract'

@@ -5,7 +5,7 @@ import type { AttemptSummary, Progress, Tier } from '@system/work'
 import type { Account } from '../agent.ts'
 import type { Observed, QuotaCache, QuotaEvent } from '../quota.ts'
 import type { Invocation, Parsed, Runtime } from '../runtimes.ts'
-import type { Workspace } from '../workspace.ts'
+import type { Workspace } from '@system/attempt'
 
 export interface InvocationInput {
   command: string

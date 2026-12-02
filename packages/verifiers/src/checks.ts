@@ -18,7 +18,7 @@
  */
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Spawner } from '@system/runtime-cli/contract'
+import type { Spawner } from '@system/attempt'
 import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import { addWorktree, git, readAt, removeWorktree, resolve } from '@system/git'
 import { CHECKS_FILE, REPO_CHECKS, REPO_CHECKS_RELEASE, REPO_CHECKS_V2, checksFileSchema, isSetup, parseChecksFile, withSetup, TASK_KIND, GIT_TREE_KIND, type CheckEvent, type VerifierPort } from '@system/work/contract'

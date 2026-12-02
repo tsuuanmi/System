@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { memoryArtifacts } from '../../test/support/memory.ts'
-import { runAttempt, type Turn, type TurnContext } from '../src/lifecycle.ts'
+import { runAttempt, type Turn, type TurnContext } from '../src/index.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-lifecycle-'))
 after(() => rmSync(root, { recursive: true, force: true }))

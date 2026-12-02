@@ -12,51 +12,14 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
 import { requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
 import { adapterFor } from './adapters/index.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, type AttemptPolicy, type SandboxHost } from './adapters/sandbox.ts'
+import { DRAIN_MS, SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
-import { runAttempt } from './lifecycle.ts'
 import { vendorFailure } from './vendor-text.ts'
-import { prompt } from './workspace.ts'
 
 const GRACE_MS = 30_000
-/** After the agent exits, its output is read for this long and its process range is given this long to empty; then both are closed (never waited for: a process it left holding the pipes would hold the attempt). */
-export const DRAIN_MS = 5000
 /** How often a running agent's stdout is read for its progress. */
 const PROGRESS_MS = 500
-
-interface SpawnSpec {
-  argv: string[]
-  cwd: string
-  env: Record<string, string | undefined>
-  signal: AbortSignal
-  graceMs: number
-  /** After the process exits: how long its output may still be read and its group may still empty before the pipes are closed and what is left is killed (default `DRAIN_MS`). */
-  drainMs?: number
-  /** Where the process writes its own ID before it starts the CLI (see `recordingPid`), for a later Host to find. */
-  pidFile?: string
-}
-
-/**
- * The command a spawner runs for `spec`: the CLI itself, started by a shell that first writes its identity to `spec.pidFile`
- * (see `readIdentity`): its process ID and its own `/proc/<pid>/stat` after the command name. `exec` keeps the process, so the
- * identity is the CLI's; the shell's own `PWD` is not passed on.
- */
-export function recordingPid(spec: SpawnSpec): string[] {
-  return spec.pidFile
-    ? ['/bin/sh', '-c', 'echo "$$ $(sed \'s/^.*) //\' /proc/$$/stat 2>/dev/null)" > "$1.tmp" && mv "$1.tmp" "$1" && shift && unset PWD && exec "$@"', 'sh', spec.pidFile, ...spec.argv]
-    : spec.argv
-}
-
-interface Spawned {
-  done: Promise<{ exitCode: number | null; signal: string | null }>
-  stdout(): string
-  stderr(): string
-}
-
-export interface Spawner {
-  spawn(spec: SpawnSpec): Spawned
-}
 
 export interface Account {
   ref: string
@@ -102,48 +65,6 @@ export interface AttemptBudget {
 
 /** Where the CLI's process ID is kept while an attempt runs, so a later Host can tell whether it is gone. */
 const pidFile = (attemptsDir: string, attemptId: string) => join(attemptsDir, `${attemptId.replace(/[^a-z0-9-]/gi, '_')}.pid`)
-
-/** The identity a pid file records: undefined when it has no pid; `pgid` and `start` are absent when the shell could not read /proc, so it cannot be verified. */
-function readIdentity(text: string): { pid: number; pgid?: number; start?: string } | undefined {
-  const tokens = text.trim().split(/\s+/)
-  const pid = Number(tokens[0])
-  if (!Number.isInteger(pid) || pid <= 0) return undefined
-  // After the pid come stat fields 3...: field n is tokens[n - 2].
-  const pgid = Number(tokens[3])
-  const start = tokens[20]
-  return Number.isInteger(pgid) && pgid > 0 && start && /^\d+$/.test(start) ? { pid, pgid, start } : { pid }
-}
-
-/** The start time of a live process, or undefined when there is none (`'gone'`) or /proc cannot say (`'unknown'`). */
-function startOf(pid: number): string | 'gone' | 'unknown' {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    const start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]
-    return start && /^\d+$/.test(start) ? start : 'unknown'
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : 'unknown'
-  }
-}
-
-/** Whether a process is gone: no such process, or (with a recorded start time) a different process under the reused ID. Unknown is not gone. */
-export function exited(pid: number, start?: string): boolean {
-  if (start !== undefined) {
-    const now = startOf(pid)
-    if (now === 'gone') return true
-    if (now !== 'unknown') return now !== start
-  }
-  try {
-    process.kill(pid, 0)
-    return false
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH'
-  }
-}
-
-/** DSH's Sandbox (`ctx.sandbox`) as far as System uses it: the wrapped argv and how completely it is enforced. */
-export interface Confiner {
-  confine(argv: readonly string[], policy: AttemptPolicy, signal?: AbortSignal): Promise<{ argv: string[]; enforcement: string }>
-}
 
 export interface AgentWorkerOptions {
   /** How long a stopped attempt's process gets to end before it is killed; default `GRACE_MS`. */

@@ -52,7 +52,7 @@ adapter: the `runtime-web` row serves it and owns its Accounts.
 ### Abilities and grants
 
 A Runtime's **abilities** are declared in code (`RUNTIME_ABILITIES` in `src/runtimes.ts`), not in the profile: Claude Code `repo.read`,
-`repo.write`, `web.search`; Codex `repo.read`, `repo.write`; web `web.search`, `web.browse`. An Account's capabilities are its Runtime's
+`repo.write`, `web.search`; Codex `repo.read`, `repo.write`; the web Runtime's (`web.search`, `web.browse`) are declared by runtime-web. An Account's capabilities are its Runtime's
 abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and `workers.list` show that one list
 (`capabilities:`), the one a step is matched against.
 
@@ -360,7 +360,7 @@ The `web` Accounts are not this row's: the optional [`runtime-web` row](../runti
 
 No egress control (ADR-0004 decision 14). Unless the Account sets `sandbox`, the agent runs as the
 operator and could read the operator's files, including the credential store; with it, the process runs inside the
-bubblewrap layer of [adapters/sandbox.ts](src/adapters/sandbox.ts) ([ADR-0016](../../docs/decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)).
+bubblewrap layer of [sandbox.ts](../attempt/src/sandbox.ts) of `@system/attempt` ([ADR-0016](../../docs/decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)).
 No retries, and no time limit beyond the attempt's. `--allowedTools Bash` lets Claude Code
 run any shell command except `git push` and `gh`.
 

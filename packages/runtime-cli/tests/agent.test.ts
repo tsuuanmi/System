@@ -18,9 +18,7 @@ import { git, gitRaw, makeRepo } from '../../test/support/repo.ts'
 import { CONVERSATION_KIND, Capabilities, VERDICT_KIND, verdictSchema, GIT_TREE_KIND, NOTICE, TASK_KIND, addConversation, conversationSchema, directTask, WorkController, resolvedSpecSchema, gitTreeSchema, parseWorkflow, resolve, snapshot, taskSchema, type GitTreeContent, type ResolvedSpec, type SpecStore, type WorkerRequest } from '@system/work'
 import { CHECK_RUN_KIND, checkRunSchema } from '../../verifiers/src/checks.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { lazyVersion } from '../src/spawner.ts'
-import { CAPTURE_CUT_MARKER, subprocessSpawner } from '../src/spawner.ts'
-import { cleanup, prepare, prompt } from '../src/workspace.ts'
+import { CAPTURE_CUT_MARKER, cleanup, lazyVersion, prepare, prompt, subprocessSpawner } from '@system/attempt'
 
 const fake = join(dirname(fileURLToPath(import.meta.url)), 'fake-agent.mjs')
 const root = mkdtempSync(join(tmpdir(), 'system-agents-'))

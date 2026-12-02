@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { nodeBin, satisfies } from '../src/node.ts'
+import { nodeBin, satisfies } from '../src/index.ts'
 
 test('satisfies reads the ranges a repository writes', () => {
   const yes: [string, string][] = [

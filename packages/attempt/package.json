@@ -1,0 +1,21 @@
+{
+  "name": "@system/attempt",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What runs one attempt of an external process: the attempt lifecycle and workspace, the Sandbox policy, the spawner over the DSH subprocess service, process questions by ID, secret redaction and Node discovery (ADR-0017); a library, no Cordis entry",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
+    "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
+    "@system/work": "workspace:*"
+  }
+}

@@ -11,12 +11,12 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier } from '@system/work'
 import { TIERS, systemPath, z, tierCapability, type Capabilities } from '@system/work/contract'
-import { agentWorker, type Account, type AttemptBudget, type Confiner } from './agent.ts'
+import { subprocessSpawner, lazyVersion, type Confiner } from '@system/attempt'
+import { agentWorker, type Account, type AttemptBudget } from './agent.ts'
 import { adapterFor } from './adapters/index.ts'
 import type { QuotaCache, QuotaReport } from './quota.ts'
 import { RUNTIME_ABILITIES, type Runtime } from './runtimes.ts'
 import { REGISTERING, SIGNED_OUT_REASON, type AccountRuntime, type AccountStatus } from './service.ts'
-import { lazyVersion, subprocessSpawner } from './spawner.ts'
 
 /** What a Runtime can do, declared in code; none for a runtime that is refused. */
 /** An attempt whose output has not grown for this long is stalled and stopped; wide, since a model turn can be slow. The row's `attemptStallMinutes` overrides it. */

@@ -19,7 +19,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, real
 import { userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { gitSync } from '@system/git'
-import type { Workspace } from '../workspace.ts'
+import type { Workspace } from './workspace.ts'
 
 /** What the host says; a test injects it. */
 export interface SandboxHost {

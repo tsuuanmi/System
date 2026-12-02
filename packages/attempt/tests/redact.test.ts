@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { maskValues, redactLog, redactString } from '../src/redact.ts'
+import { maskValues, redactLog, redactString } from '../src/index.ts'
 
 test('provider keys, Bearer tokens, URL user-info and .env lines are redacted; other text is not', () => {
   assert.equal(redactString('key sk-ant-' + 'a'.repeat(50) + ' end'), 'key [redacted:anthropic-key] end')

@@ -21,7 +21,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { chromium, errors, type BrowserContext, type Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, shippedMap, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
-import { exited, mediaTypeOf, runAttempt, type TurnContext, type Workspace } from '@system/runtime-cli/contract'
+import { exited, mediaTypeOf, parentOf, processAlive, runAttempt, type TurnContext, type Workspace } from '@system/attempt'
 import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
 import type { FailureFields, WorkerRequest, WorkerResult } from '@system/work'
 import { ensureChrome } from './chrome.ts'
@@ -310,16 +310,6 @@ export const CHROME_ARGS = [
 /** Keep the sandbox and the OS keyring; never advertise automation (System 1's IGNORED_DEFAULT_ARGS). */
 export const IGNORED_DEFAULT_ARGS = ['--no-sandbox', '--password-store=basic', '--use-mock-keychain', '--enable-automation']
 
-/** Whether `pid` is a live process. */
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
 /**
  * Keep Chrome from reopening old tabs, before it starts (WW1; measured 2026-11-07: a profile with 17
  * restored tabs held Playwright's launch for the full 60 s, so cleaning up after launch is too late):
@@ -331,7 +321,7 @@ const alive = (pid: number): boolean => {
  */
 export async function prepareProfile(dir: string): Promise<void> {
   const pid = profileLockPid(dir)
-  if (pid !== undefined && alive(pid)) return
+  if (pid !== undefined && processAlive(pid)) return
   const file = join(dir, 'Default', 'Preferences')
   let prefs: Record<string, Record<string, unknown>> | undefined
   try {
@@ -356,7 +346,7 @@ export const launch = async (web: WebConfig, display: Display): Promise<BrowserC
   refuseBrowser()
   // Another live Chrome on the profile: nothing is prepared and nothing is launched (it would hand the start to that Chrome).
   const holder = profileLockPid(web.profileDir)
-  if (holder !== undefined && alive(holder)) throw new Error(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); not launching on it`)
+  if (holder !== undefined && processAlive(holder)) throw new Error(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); not launching on it`)
   ensureProfile(web.profileDir)
   await prepareProfile(web.profileDir)
   const chrome = await ensureChrome(web.executablePath, web.managedDir)
@@ -609,18 +599,8 @@ async function within<T>(ms: number, run: Promise<T>): Promise<T> {
 
 /** Whether `pid` is gone within `ms`. */
 async function gone(pid: number, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; alive(pid); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
+  for (const end = Date.now() + ms; processAlive(pid); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
   return true
-}
-
-/** The parent of process `pid` (Linux `/proc`); undefined when it cannot be read. */
-function parentOf(pid: number): number | undefined {
-  try {
-    const parent = Number(readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(' ')[1])
-    return Number.isInteger(parent) ? parent : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /** Kill the process group of the Chrome `pid` (Playwright starts it as a group of its own); the process alone when that fails. */
@@ -651,7 +631,7 @@ async function launchBounded(launcher: typeof launch, web: WebConfig, display: D
     return await Promise.race([started, gaveUp])
   } catch (error) {
     const pid = profileLockPid(web.profileDir)
-    if (pid !== undefined && pid !== before && alive(pid) && parentOf(pid) === process.pid) killChrome(pid)
+    if (pid !== undefined && pid !== before && processAlive(pid) && parentOf(pid) === process.pid) killChrome(pid)
     void started.then((late) => late.close(), () => {})
     throw error
   } finally {
