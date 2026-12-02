@@ -761,3 +761,35 @@ test('the log says the skipped checks are not recorded when the verdict has no `
   assert.equal(await update(m.deps), 0)
   assert.ok(m.log.some((line) => line.includes('passed') && line.includes('skipped: not recorded')))
 })
+
+test('a check Work that keeps adding events is waited for past the --wait window; only a Work that goes quiet for the window is given up on', async () => {
+  const m = machine({ current: OLD })
+  const run = m.deps.run
+  let shown = 0
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') {
+      shown++
+      // 50 looks, 5 s apart, is 250 s: past the 60 s window, and each look finds one more event.
+      const events = Array.from({ length: shown }, (_, i) => ({ type: 'attempt', n: i }))
+      return { status: 0, stdout: JSON.stringify({ events, state: { status: shown < 50 ? 'running' : 'succeeded' } }) }
+    }
+    return run(command, args, cwd)
+  }
+  assert.equal(await update(m.deps), 0, m.log.join('\n'))
+  assert.equal(shown, 50)
+})
+
+test('a check Work whose record stops changing for the --wait window is given up on', async () => {
+  const m = machine({ current: OLD })
+  const run = m.deps.run
+  let shown = 0
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:checked') {
+      shown++
+      return { status: 0, stdout: JSON.stringify({ events: [{ type: 'created' }], state: { status: 'running' } }) }
+    }
+    return run(command, args, cwd)
+  }
+  assert.equal(await update(m.deps), 1)
+  assert.ok(shown > 1 && shown < 30, `${shown} looks`)
+})

@@ -78,10 +78,12 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'held'])
 
 /**
  * Wait for `workId` by polling `work show` until it reaches a terminal state (`succeeded`, `failed`, `cancelled`, `held`)
- * or `waitMs` elapses. Fails closed (no terminal status, with `error`) when the Work cannot be read or times out.
+ * or its record has not changed for `waitMs`: a Work that keeps adding events is progressing and is waited for, however long it
+ * takes (AGENTS.md, "No petty failures"). Fails closed (no terminal status, with `error`) when the Work cannot be read or goes quiet.
  */
 async function waitForWork({ show, workId, sleep, now, waitMs }) {
-  const until = now() + waitMs
+  let until = now() + waitMs
+  let seen = -1
   for (;;) {
     const shown = await show()
     if (shown.status !== 0) {
@@ -100,8 +102,10 @@ async function waitForWork({ show, workId, sleep, now, waitMs }) {
     if (TERMINAL.has(status)) {
       return { status, record, stdout: shown.stdout, reason: typeof record.state.reason === 'string' ? record.state.reason : undefined }
     }
+    const events = Array.isArray(record.events) ? record.events.length : 0
+    if (events !== seen) { seen = events; until = now() + waitMs }
     if (now() >= until) {
-      return { status: undefined, stdout: shown.stdout, error: `timed out waiting for ${workId} (${status})` }
+      return { status: undefined, stdout: shown.stdout, error: `timed out waiting for ${workId} (${status}): no new event for ${Math.round(waitMs / 60_000)} min` }
     }
     await sleep(5000)
   }
