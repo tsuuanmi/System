@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { bootstrapCheck, formatBootstrap } from '../src/bootstrap.ts'
+import { git, makeRepo } from '../../test/support/repo.ts'
 
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
@@ -19,21 +19,12 @@ interface Fixture {
   files?: Record<string, string | null>
 }
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-
 /** A repository that passes every item, with the parts `fixture` changes. */
 function repository(fixture: Fixture = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), 'bootstrap-'))
-  roots.push(dir)
-  git(dir, 'init', '-q', '-b', fixture.dev === 'origin' ? 'main' : 'dev')
   const files: Record<string, string | null> = { '.system/checks.yaml': CHECKS, 'STATUS.md': STATUS, ...fixture.files }
-  for (const [path, text] of Object.entries(files)) {
-    if (text === null) continue
-    mkdirSync(dirname(join(dir, path)), { recursive: true })
-    writeFileSync(join(dir, path), text)
-  }
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', 'x')
+  const made = makeRepo({ branch: fixture.dev === 'origin' ? 'main' : 'dev', files: Object.fromEntries(Object.entries(files).filter((e): e is [string, string] => e[1] !== null)) })
+  roots.push(made.root)
+  const dir = made.dir
   if (fixture.origin !== null) git(dir, 'remote', 'add', 'origin', fixture.origin ?? 'https://github.com/o/r.git')
   if (fixture.dev === 'origin') {
     git(dir, 'update-ref', 'refs/remotes/origin/dev', 'HEAD')
