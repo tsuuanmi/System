@@ -363,6 +363,12 @@ test('the code version covers every workspace package, the Workflows and the bun
   assert.notEqual(flows, withPackages, 'a Workflow file is read at run time')
   writeFileSync(join(dir, 'packages', 'workflows', 'develop.yaml'), 'a: 2\n')
   assert.notEqual(codeVersionAt(dir), flows)
+  // The unbuilt scripts the Host runs too (install's service.mjs, through the pending install check).
+  mkdirSync(join(dir, 'packages', 'install', 'bin'), { recursive: true })
+  writeFileSync(join(dir, 'packages', 'install', 'bin', 'service.mjs'), 'a\n')
+  const scripts = codeVersionAt(dir)
+  writeFileSync(join(dir, 'packages', 'install', 'bin', 'service.mjs'), 'b\n')
+  assert.notEqual(codeVersionAt(dir), scripts, 'a change in an unbuilt bin script is an upgrade')
 })
 
 test('the code root is SYSTEM_CODE when set (an install\'s current link), else this checkout', () => {

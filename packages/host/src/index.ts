@@ -28,11 +28,19 @@ const libsOf = (root: string): Record<string, string> => {
 const jsFiles = (dir: string, at = ''): string[] =>
   readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsFiles(dir, join(at, e.name)) : e.name.endsWith('.js') ? [join(at, e.name)] : []))
 
-/** Files besides the built code that change what the Host does: the bundle's Cordis patch and the Workflows read at run time. */
+/** The unbuilt scripts of a package (every `.mjs` under its `bin`): run as they are, such as install's service.mjs through the pending install check. */
+const mjsFiles = (dir: string, at = ''): string[] =>
+  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? mjsFiles(dir, join(at, e.name)) : e.name.endsWith('.mjs') ? [join(at, e.name)] : []))
+
+/** Files besides the built code that change what the Host does: the bundle's Cordis patch, the Workflows read at run time and the packages' unbuilt scripts. */
 const behaviourFilesOf = (root: string): string[] => {
   let workflows: string[] = []
   try { workflows = readdirSync(join(root, 'packages', 'workflows')).filter((f) => f.endsWith('.yaml')).sort().map((f) => join(root, 'packages', 'workflows', f)) } catch { /* none */ }
-  return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), ...workflows]
+  const scripts = Object.keys(libsOf(root)).sort().flatMap((name) => {
+    const bin = join(root, 'packages', name, 'bin')
+    try { return mjsFiles(bin).sort().map((file) => join(bin, file)) } catch { return [] }
+  })
+  return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), ...workflows, ...scripts]
 }
 
 /** The checkout this module sits in. */
