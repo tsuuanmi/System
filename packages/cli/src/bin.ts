@@ -265,11 +265,12 @@ async function runUpdate(args: string[]): Promise<number> {
 /** `system update --finish-pending`: what a Host started on a release with a pending install check runs (Item upd-1); see update.mjs. */
 async function finishPendingCheck(): Promise<number> {
   const { finishPending } = await import('@system/install/update')
+  const { isAlive } = await import('@system/install/records')
   const base = process.env.SYSTEM_INSTALL || join(homedir(), '.system')
   return finishPending({
     install: base,
     commit: basename(realpathSync(repo)),
-    alive: (pid) => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } },
+    alive: isAlive,
     run: (command, args) => new Promise((done) => {
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'inherit'], env: process.env })
       let stdout = ''
