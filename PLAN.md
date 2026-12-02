@@ -112,6 +112,8 @@ The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` base
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
 
+`Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
+
 ## 3. Open work
 
 Items are in [STATUS.md](STATUS.md); this section keeps only the decisions that still bind. Left to the operator (BS):
