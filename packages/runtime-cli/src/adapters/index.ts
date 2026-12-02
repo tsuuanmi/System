@@ -6,7 +6,6 @@ import type { Runtime } from '../runtimes.ts'
 import { antigravity } from './antigravity.ts'
 import { claudeCode } from './claude-code.ts'
 import { codex, keepRefreshedAuth } from './codex.ts'
-import { parseSandbox, type SandboxOption } from './sandbox.ts'
 import type { CliAdapter } from './types.ts'
 
 export type { CliAdapter, InvocationInput, Preflight, RegisterInput, Staged } from './types.ts'
@@ -18,12 +17,3 @@ export const ADAPTERS: Record<Runtime, CliAdapter> = { 'claude-code': claudeCode
 export function adapterFor(runtime: string): CliAdapter | undefined {
   return (ADAPTERS as Record<string, CliAdapter | undefined>)[runtime]
 }
-
-/** The Account's `sandbox` option, checked: refused on a Runtime with no process of its own (web), or when it is not `true`. */
-export function checkSandbox(runtime: string, value: unknown): SandboxOption | undefined {
-  if (value === undefined) return undefined
-  if (!adapterFor(runtime)) throw new Error(SANDBOX_WEB)
-  return parseSandbox(value)
-}
-
-const SANDBOX_WEB = 'the sandbox option wraps a CLI Runtime\'s process; a web account has none'

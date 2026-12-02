@@ -85,7 +85,7 @@ async function setup(host: (home: string) => SandboxHost, sandbox = true, runtim
   const account: Account = { ref: `${runtime}/default`, runtime, ...(runtime === 'antigravity' ? { agyHome } : {}), capabilities: ['repo.write'], command, version: async () => 'fake', token: async () => 't', ...(sandbox ? { sandbox: true as const } : {}) }
   const request: WorkerRequest = { workId: 'work:t', attemptId: `attempt:${Math.random().toString(16).slice(2)}`, stepId: 'implement', capabilities: ['repo.write'], inputs: { task: input }, outputs: ['change'], signal: new AbortController().signal }
   const attempts = join(state, 'attempts')
-  const worker = agentWorker(account, artifacts, processSpawner, attempts, undefined, undefined, confiner, host(home))
+  const worker = agentWorker(account, artifacts, processSpawner, attempts, { sandbox: confiner, host: host(home) })
   return { worker, request, repository, close: () => { socket.close(); web.close() }, home, state }
 }
 

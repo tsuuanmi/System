@@ -12,7 +12,7 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
 import { requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
 import { adapterFor } from './adapters/index.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, type AttemptPolicy, type SandboxHost, type SandboxOption } from './adapters/sandbox.ts'
+import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, startCommand, type AttemptPolicy, type SandboxHost } from './adapters/sandbox.ts'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { runAttempt } from './lifecycle.ts'
@@ -83,7 +83,7 @@ export interface Account {
   /** What one attempt may spend before it is stopped and fails "over budget" (PROP-0007 decision 2). */
   attemptBudget?: AttemptBudget
   /** Off by default: run the Runtime's process through `ctx.sandbox.confine` (adapters/sandbox.ts, ADR-0016). */
-  sandbox?: SandboxOption
+  sandbox?: boolean
   /** How many attempts of this account run at once (the Host's slots); default 1. */
   maxConcurrentAttempts?: number
   /** From this share of a quota window used the account is not chosen (the row's `quotaCeilingPercent`; routing's default is 80). */
@@ -145,8 +145,19 @@ export interface Confiner {
   confine(argv: readonly string[], policy: AttemptPolicy, signal?: AbortSignal): Promise<{ argv: string[]; enforcement: string }>
 }
 
+export interface AgentWorkerOptions {
+  /** How long a stopped attempt's process gets to end before it is killed; default `GRACE_MS`. */
+  graceMs?: number
+  /** How long the Worker waits for the process group to drain after the kill; default `DRAIN_MS`. */
+  drainMs?: number
+  /** DSH's Sandbox, asked for at each attempt of an Account whose `sandbox` is set; default none. */
+  sandbox?: () => Confiner | undefined
+  /** The host's facts the Sandbox policy needs; a test injects them. */
+  host?: SandboxHost
+}
+
 /** The Host's slots limit how many attempts of an account run at once, so none queues here. */
-export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, graceMs = GRACE_MS, drainMs = DRAIN_MS, sandbox: () => Confiner | undefined = () => undefined, host: SandboxHost = realHost()): WorkerPort {
+export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, options: AgentWorkerOptions = {}): WorkerPort {
   return {
     ref: account.ref,
     capabilities: account.capabilities,
@@ -154,7 +165,7 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
     slotKey: adapterFor(account.runtime)?.slotKey?.(account),
     quotaCeilingPercent: account.quotaCeilingPercent,
     quota: account.quota,
-    run: (request) => attempt(account, artifacts, spawner, attemptsDir, request, graceMs, drainMs, sandbox, host),
+    run: (request) => attempt(account, artifacts, spawner, attemptsDir, request, options),
     async gone(attemptId) {
       const file = pidFile(attemptsDir, attemptId)
       if (!existsSync(file)) return true
@@ -184,7 +195,7 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
   }
 }
 
-async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, request: WorkerRequest, graceMs: number, drainMs: number, sandbox: () => Confiner | undefined, host: SandboxHost): Promise<WorkerResult> {
+async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner, attemptsDir: string, request: WorkerRequest, { graceMs = GRACE_MS, drainMs = DRAIN_MS, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions): Promise<WorkerResult> {
   const tier = requestedTier(request.capabilities)
   const model = tier ? account.models?.[tier] : account.models?.standard
   const executor: NonNullable<WorkerResult['executor']> = {

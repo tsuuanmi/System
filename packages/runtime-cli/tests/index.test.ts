@@ -11,7 +11,8 @@ import { nodeSubprocess } from '../../test/support/process.ts'
 import { TASK_KIND, taskSchema, type WorkerPort } from '@system/work'
 import { test } from 'node:test'
 import { fakeClaudeHome, fakeCodexHome, tempDir } from '../../test/support/accounts.ts'
-import { REGISTERING, apply } from '../src/index.ts'
+import { apply } from '../src/index.ts'
+import { REGISTERING } from '../src/service.ts'
 
 /** The quota readers' own processes (pipe stdout) are really spawned; the agent's are the stubs below. */
 const quotaReads = nodeSubprocess()
@@ -21,18 +22,15 @@ import { observed, viewOf } from '../../test/support/accounts-view.ts'
 /** The fake context's `ctx.inject`: the declared services are the ones in `services`, mounted at once. */
 const injecting = (services: Record<string, unknown>) => (_names: string[], callback: (ctx: { get(key: string): unknown }) => void): void => { callback({ get: (key) => services[key] }) }
 
-/** `provide` for a bare context: the `agents` service plus the Accounts read from the `capabilities` registry in `services`, as the Host reads them (ADR-0018). */
-const providing = (provided: Record<string, any>, services: Record<string, unknown>) => (key: string, value: unknown) => { provided[key] = key === 'agents' ? { ...(value as object), ...viewOf(services.capabilities as never) } : value }
-
 test('an account reports the model of each tier it configures, in tier order, from the first moment', async () => {
   const { before } = await cliMount([claude('claude-code/a', { models: { frontier: 'f', economy: 'e' }, claudeHome: tempDir() }), claude('claude-code/b', { claudeHome: tempDir() })], true)
   assert.deepEqual((before as any[]).map((a) => a.models), [{ economy: 'e', frontier: 'f' }, {}])
 })
 
-test('an Account of the web Runtime under this row is refused with the row it belongs to', async () => {
+test('an Account of a Runtime this row has no adapter for (web belongs to the runtime-web row, which the profile check enforces) is refused as unknown', async () => {
   const { accounts, registered } = await cliMount([{ ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research'] }])
   assert.deepEqual([accounts[0].available, registered], [false, []])
-  assert.match(accounts[0].reason, /runtime-web row/)
+  assert.match(accounts[0].reason, /unknown runtime web/)
 })
 
 test('a CLI account inherits the row\'s slots, and its own wins', async () => {
@@ -45,19 +43,18 @@ test('a CLI account inherits the row\'s slots, and its own wins', async () => {
 // Account identity (sc-1): CLI accounts over fake homes.
 const cliMount = async (accounts: object[], hold = false, row: object = {}, onWorker: (w: WorkerPort) => void = () => {}): Promise<{ registered: string[]; accounts: any[]; before: any[]; started: Promise<void> }> => {
   const registered: string[] = []
-  const provided: Record<string, any> = {}
   const services = {
     storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     capabilities: observed((w) => { registered.push(w.ref); onWorker(w) }),
     artifacts: {}, credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'TOKEN-VALUE' }) },
     subprocess: { resolveExecutable: async (c: string) => c, spawn: () => ({ done: Promise.resolve({}), collected: {} }) },
   } as Record<string, unknown>
-  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, provide: providing(provided, services), baseDir: tempDir('base-') }
+  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, baseDir: tempDir('base-') }
   const started = apply(ctx as never, { ...row, accounts: accounts as never })
-  const before = await provided.agents.accounts() as any[]
+  const before = await viewOf(services.capabilities as never).accounts() as any[]
   if (hold) return { registered, before, accounts: before, started }
   await started
-  return { registered, before, accounts: await provided.agents.accounts() as any[], started }
+  return { registered, before, accounts: await viewOf(services.capabilities as never).accounts() as any[], started }
 }
 const claude = (ref: string, own: object = {}) => ({ ref, runtime: 'claude-code', capabilities: ['repo.write'], ...own })
 const codex = (ref: string, home: string, own: object = {}) => ({ ref, runtime: 'codex', capabilities: ['repo.write'], codexHome: home, ...own })
@@ -131,7 +128,6 @@ test('a Claude account reads the last rate_limit_event after the Host restarts',
   ].map((event) => JSON.stringify(event)).join('\n')
   const mountAgain = async () => {
     let worker!: WorkerPort
-    let agents: any
     const effects: (() => () => void)[] = []
     const services: Record<string, unknown> = {
       storageDomain, artifacts, dshHomePath: (...parts: string[]) => join(dir, ...parts),
@@ -142,9 +138,9 @@ test('a Claude account reads the last rate_limit_event after the Host restarts',
         collected: { stdout: { readFrom: () => ({ text: spec.argv.includes('--version') ? '2.1.322 (Claude Code)' : stream }) } },
       }) },
     }
-    await apply({ get: (key: string) => services[key], inject: injecting(services), provide: (_key: string, value: unknown) => { agents = { ...(value as object), ...viewOf(services.capabilities as never) } }, effect: (fn: () => () => void) => { effects.push(fn) } } as never,
+    await apply({ get: (key: string) => services[key], inject: injecting(services), effect: (fn: () => () => void) => { effects.push(fn) } } as never,
       { accounts: [claude('claude-code/restart', { command: fake.command, claudeHome: join(dir, 'home') })] } as never)
-    return { worker, agents, unload: () => effects.forEach((fn) => fn()()) }
+    return { worker, agents: viewOf(services.capabilities as never) as any, unload: () => effects.forEach((fn) => fn()()) }
   }
   const first = await mountAgain()
   const result = await first.worker.run({ workId: 'work:restart', attemptId: 'attempt:restart', stepId: 'task', capabilities: ['research'], inputs: { task: task.id }, outputs: [], signal: new AbortController().signal })
@@ -177,7 +173,6 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
   ].map((event) => JSON.stringify(event)).join('\n')
   const mountAgain = async () => {
     let worker!: WorkerPort
-    let agents: any
     const effects: (() => () => void)[] = []
     const services: Record<string, unknown> = {
       storageDomain, artifacts, dshHomePath: (...parts: string[]) => join(dir, ...parts),
@@ -188,9 +183,9 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
         collected: { stdout: { readFrom: () => ({ text: spec.argv.includes('--version') ? '2.1.325 (Claude Code)' : stream }) } },
       }) },
     }
-    await apply({ get: (key: string) => services[key], inject: injecting(services), provide: (_key: string, value: unknown) => { agents = { ...(value as object), ...viewOf(services.capabilities as never) } }, effect: (fn: () => () => void) => { effects.push(fn) } } as never,
+    await apply({ get: (key: string) => services[key], inject: injecting(services), effect: (fn: () => () => void) => { effects.push(fn) } } as never,
       { accounts: [claude('claude-code/newer', { command: fake.command, claudeHome: join(dir, 'home') })] } as never)
-    return { worker, agents, unload: () => effects.forEach((fn) => fn()()) }
+    return { worker, agents: viewOf(services.capabilities as never) as any, unload: () => effects.forEach((fn) => fn()()) }
   }
   const first = await mountAgain()
   const result = await first.worker.run({ workId: 'work:newer', attemptId: 'attempt:newer', stepId: 'task', capabilities: ['research'], inputs: { task: task.id }, outputs: [], signal: new AbortController().signal })
@@ -211,14 +206,13 @@ test('each Runtime declares its abilities: Claude Code repo.read, repo.write, we
 
 test('a CLI Account registers with its Runtime abilities and what its profile grants; status lists the one set dispatch matches', async () => {
   const ports: WorkerPort[] = []
-  const provided: Record<string, any> = {}
   const services = {
     storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     capabilities: observed((w) => { ports.push(w) }),
     artifacts: {}, credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'TOKEN-VALUE' }) },
     subprocess: { resolveExecutable: async (c: string) => c, spawn: () => ({ done: Promise.resolve({}), collected: {} }) },
   } as Record<string, unknown>
-  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, provide: providing(provided, services), baseDir: tempDir('base-') }
+  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, baseDir: tempDir('base-') }
   await apply(ctx as never, { accounts: [
     claude('claude-code/a', { claudeHome: tempDir(), capabilities: ['develop.implement', 'research'], models: { standard: 'm' } }),
     codex('codex/b', fakeCodexHome(undefined, 'acct-b'), { capabilities: ['research'] }),
@@ -228,7 +222,7 @@ test('a CLI Account registers with its Runtime abilities and what its profile gr
   assert.ok(b!.capabilities.includes('repo.write') && b!.capabilities.includes('research'))
   assert.ok(!b!.capabilities.includes('web.search'), 'codex has no web.search')
   // One canonical list: what `workers.list` shows is what a step is matched against (the 2026-12-01 pass found no Account for repo.write).
-  const status = await provided.agents.accounts() as { ref: string; abilities?: string[]; capabilities: string[] }[]
+  const status = await viewOf(services.capabilities as never).accounts() as { ref: string; abilities?: string[]; capabilities: string[] }[]
   assert.deepEqual(status.map((s) => [s.ref, s.abilities, s.capabilities]), [
     ['claude-code/a', undefined, ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard']],
     ['codex/b', undefined, ['repo.read', 'repo.write', 'research']],
@@ -236,7 +230,3 @@ test('a CLI Account registers with its Runtime abilities and what its profile gr
   assert.deepEqual([...status[0]!.capabilities].sort(), [...a!.capabilities].sort())
 })
 
-test('the sandbox option is refused unless it is true, a shape of sb-1', async () => {
-  const old = await cliMount([claude('claude-code/x', { claudeHome: tempDir(), sandbox: { allowRead: ['/x'] } })])
-  assert.match(old.accounts[0].reason, /sandbox must be true/)
-})
