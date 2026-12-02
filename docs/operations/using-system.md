@@ -94,6 +94,27 @@ stderr). `task new --item` is refused when the Item has no line in
 `STATUS.md` on `dev`; it and `work submit` are refused for a Blocked Item unless
 `--force`. Works do not edit `STATUS.md`: done is derived.
 
+## The branches of a repository
+
+A repository may have `.system/repository.yaml` naming its branches. Every key is
+optional and an absent file means the defaults, which are what System used before
+the file existed:
+
+```yaml
+integrationBranch: dev   # Works merge here; STATUS.md is read from <remote>/<integrationBranch>
+releaseBranch: main      # the operator releases here
+batchPrefix: m/          # a Batch branch is <batchPrefix><name>; ends in "/"
+remote: origin
+```
+
+An unknown key or an invalid name refuses the command that read it. The file is read
+from the commit the checkout is at (`HEAD`), not from the integration branch, whose
+name it holds. Where this page and the Host's tool summaries say `dev`, `main`, `m/<name>` and
+`origin`, those are the defaults. The code reads the file in one place
+(`packages/work/src/repository.ts`); the shell and plain `.mjs` parts that run before
+the Host (`tools/hooks/pre-push`, `tools/secrets-check.sh`, `system update`) still
+spell the defaults.
+
 ## Using System from an agent
 
 `system mcp` lets an agent session such as Claude Code use System's agent
