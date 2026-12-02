@@ -45,8 +45,6 @@ export interface AccountConfig {
   tokenRef?: string
   /** Free text for people (an email, a name); shown in `system workers`. */
   label?: string
-  /** Ignored since ro-7 (routing goes by quota headroom); `system workers` notes it. N-1 compatibility: ~/.system/profile.yml still sets it, so the key stays; remove it, its note and its test once the profile no longer sets it. */
-  priority?: unknown
   /** claude-code: the directory holding the account's `.claude.json` (its provider account ID), relative to $DSH_HOME/system unless absolute; default `claude/<name>`. */
   claudeHome?: string
   /** codex: CODEX_HOME, relative to $DSH_HOME/system unless absolute. */
@@ -95,7 +93,6 @@ const accountSchema = Schema.object({
   command: Schema.string(),
   tokenRef: Schema.string(),
   label: Schema.string(),
-  priority: Schema.any(),
   claudeHome: Schema.string(),
   codexHome: Schema.string(),
   agyHome: Schema.string(),
@@ -159,7 +156,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const dispose: (() => void)[] = []
   // Every account is listed from the start, as registering: the Host serves while this loop is still going (WW6e).
   const entries = (config.accounts ?? []).map((account) => {
-    const status: AccountStatus = { ref: account.ref, runtime: account.runtime, capabilities: [...new Set([...abilitiesOf(account.runtime), ...account.capabilities])], models: modelsOf(account.models), ...(account.label ? { label: account.label } : {}), ...(account.priority !== undefined ? { note: 'priority is ignored: routing goes by quota headroom' } : {}), available: false, reason: REGISTERING }
+    const status: AccountStatus = { ref: account.ref, runtime: account.runtime, capabilities: [...new Set([...abilitiesOf(account.runtime), ...account.capabilities])], models: modelsOf(account.models), ...(account.label ? { label: account.label } : {}), available: false, reason: REGISTERING }
     statuses.push(status)
     // Listed from the start: `system workers` shows the accounts still registering, and one that is refused; its Worker, once registered, supplies the same view.
     dispose.push(capabilities.registerListing({ ref: account.ref, status: () => statusOf(status), quota: (fresh) => quota(account.ref, { fresh }), version: async () => (await versions.get(account.ref)?.()) as string }))

@@ -59,16 +59,6 @@ const cliMount = async (accounts: object[], hold = false, row: object = {}, onWo
 const claude = (ref: string, own: object = {}) => ({ ref, runtime: 'claude-code', capabilities: ['repo.write'], ...own })
 const codex = (ref: string, home: string, own: object = {}) => ({ ref, runtime: 'codex', capabilities: ['repo.write'], codexHome: home, ...own })
 
-test('any priority registers and carries a note, including multiple old primaries', async () => {
-  const { accounts, registered } = await cliMount(['primary', 'primary', 'secondary', 'anything'].map((priority, i) => claude(`claude-code/c${i}`, { priority, claudeHome: tempDir() })))
-  assert.deepEqual(accounts.map((a) => a.available), [true, true, true, true])
-  assert.deepEqual(registered, accounts.map((a) => a.ref))
-  for (const account of accounts) {
-    assert.match(account.note ?? '', /priority is ignored/)
-    assert.equal(account.priority, undefined)
-  }
-})
-
 test('a duplicate provider account is refused for the later account with the first ref in the reason', async () => {
   const one = fakeCodexHome(undefined, 'acct-1')
   const two = fakeCodexHome(undefined, 'acct-1')
@@ -96,19 +86,19 @@ test('an unreadable ID leaves the account registered with the ID unknown', async
   assert.equal(registered.length, 4)
 })
 
-test('the listing shows label, ignored-priority note and provider account from the first moment, and no secret', async () => {
-  const specs = [claude('claude-code/c1', { label: 'me@example.com', priority: 'primary', claudeHome: fakeClaudeHome(undefined, { accountUuid: 'u-1' }) }), codex('codex/x1', fakeCodexHome(undefined, 'acct-1'))]
+test('the listing shows label and provider account from the first moment, and no secret', async () => {
+  const specs = [claude('claude-code/c1', { label: 'me@example.com', claudeHome: fakeClaudeHome(undefined, { accountUuid: 'u-1' }) }), codex('codex/x1', fakeCodexHome(undefined, 'acct-1'))]
   const { before, started } = await cliMount(specs, true)
-  assert.deepEqual(before.map((a) => [a.label, a.note]), [['me@example.com', 'priority is ignored: routing goes by quota headroom'], [undefined, undefined]])
+  assert.deepEqual(before.map((a) => [a.label, a.note]), [['me@example.com', undefined], [undefined, undefined]])
   await started
   const { accounts } = await cliMount(specs)
-  assert.deepEqual(accounts.map((a) => [a.label, a.note, a.providerAccount]), [['me@example.com', 'priority is ignored: routing goes by quota headroom', 'u-1'], [undefined, undefined, 'acct-1']])
+  assert.deepEqual(accounts.map((a) => [a.label, a.note, a.providerAccount]), [['me@example.com', undefined, 'u-1'], [undefined, undefined, 'acct-1']])
   assert.doesNotMatch(JSON.stringify(accounts), /SECRET-|TOKEN-VALUE/)
 })
 
 test('a ref without a rename stays valid', async () => {
   const { accounts } = await cliMount([claude('claude-code/default')])
-  assert.deepEqual([accounts[0].available, accounts[0].priority], [true, undefined])
+  assert.equal(accounts[0].available, true)
 })
 
 test('a Claude account reads the last rate_limit_event after the Host restarts', async (t) => {

@@ -43,7 +43,6 @@ before(async () => {
       - ref: claude-code/default
         runtime: claude-code
         label: main Claude
-        priority: primary
         capabilities: [repo.write]
         command: ${fakeAgent}
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
@@ -205,11 +204,10 @@ test('system workers shows free when idle and busy while a Work is running', { t
   }
 })
 
-test('a profile with priority: primary loads, and workers notes that it is ignored', () => {
+test('workers lists an Account with its label and provider account, and no secret', () => {
   const out = system(['workers'])
   assert.match(out.stdout, /claude-code\/default[^\n]*main Claude/)
   assert.equal(out.status, 0, out.stderr)
-  assert.match(out.stdout, /claude-code\/default[^\n]*priority is ignored/)
   assert.doesNotMatch(out.stdout, /\[[^\]\n]*\bprimary\b/)
   assert.match(out.stdout, /codex\/default[^\n]*provider account/i)
   assert.doesNotMatch(out.stdout, /fake-token/)
