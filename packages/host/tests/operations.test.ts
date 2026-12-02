@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -9,6 +8,7 @@ import type { Artifacts } from '@system/artifacts/contract'
 import { TASK_KIND, taskSchema } from '@system/work'
 import { fixture, workflowFile, type Fixture } from '../../test/support/fixture.ts'
 import { memoryArtifacts } from '../../test/support/memory.ts'
+import { makeRepo } from '../../test/support/repo.ts'
 import { NOT_ALLOWED, VERSION, connect, serve, tableOf, type Client, type Methods } from '../src/index.ts'
 import { operations, type Services } from '../src/operations.ts'
 
@@ -153,12 +153,7 @@ test('every method of the table round-trips over the socket', async () => {
   assert.deepEqual((await call('workers.list') as { registered: string[] }).registered, ['fake/claude', 'fake/codex'])
   // The room line's data: both fake Accounts have a free slot and no readable quota.
   assert.deepEqual((await call('workers.list') as { room: unknown }).room, { accounts: 2, free: 2, unknown: ['fake/claude', 'fake/codex'], ready: [] })
-  const statusRepo = mkdtempSync(join(dir, 'status-'))
-  const sgit = (...args: string[]) => execFileSync('git', ['-C', statusRepo, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  sgit('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(statusRepo, 'STATUS.md'), '# S\n\nAim: x\n\n## Items\n\n- [ ] rm-1 Ready\n- [ ] rm-2 Blocked (after: rm-1)\n- [x] rm-3 Done\n')
-  sgit('add', '.')
-  sgit('commit', '--quiet', '-m', 'status')
+  const statusRepo = makeRepo({ tmp: dir, branch: 'dev', files: { 'STATUS.md': '# S\n\nAim: x\n\n## Items\n\n- [ ] rm-1 Ready\n- [ ] rm-2 Blocked (after: rm-1)\n- [x] rm-3 Done\n' } }).dir
   assert.deepEqual((await call('workers.list', { repository: statusRepo }) as { room: { ready: unknown } }).room.ready, [{ repository: realpathSync(statusRepo), count: 1 }])
   const both = (await call('workers.list', { repository: [statusRepo, join(dir, 'nowhere')] }) as { room: { ready: { count?: number; error?: string }[] } }).room.ready
   assert.equal(both[0]!.count, 1)
@@ -167,10 +162,9 @@ test('every method of the table round-trips over the socket', async () => {
   // A claimed Item is `doing` (as `item.list` shows it), so it is not Ready; a dev without STATUS.md is an error, not 0.
   await call('item.claim', { repository: statusRepo, item: 'rm-1', commandId: 'c-ready' })
   assert.deepEqual((await call('workers.list', { repository: statusRepo }) as { room: { ready: unknown } }).room.ready, [{ repository: realpathSync(statusRepo), count: 0 }])
-  const bare = mkdtempSync(join(dir, 'bare-'))
-  const bgit = (...args: string[]) => execFileSync('git', ['-C', bare, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  bgit('init', '--quiet', '-b', 'dev')
-  bgit('commit', '--quiet', '--allow-empty', '-m', 'empty')
+  const emptyDev = makeRepo({ tmp: dir, branch: 'dev' })
+  emptyDev.commit('empty')
+  const bare = emptyDev.dir
   const none = (await call('workers.list', { repository: bare }) as { room: { ready: { count?: number; error?: string }[] } }).room.ready
   assert.equal(none[0]!.count, undefined)
   assert.match(none[0]!.error!, /no STATUS\.md/)
@@ -183,12 +177,7 @@ test('every method of the table round-trips over the socket', async () => {
   await call('credentials.set', { name: 'known', value: 's3cret' })
   assert.deepEqual(await call('credentials.status', { names: ['known', 'other'] }), [{ name: 'known', configured: true, source: 'store' }, { name: 'other', configured: false }])
   // The status of a project: its Items from STATUS.md on dev; no Work names one here, so each is todo.
-  const project = realpathSync(mkdtempSync(join(dir, 'project-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
-  git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- broken\n- [ ] p-3 Third (after: p-2)\n')
-  git('add', '.')
-  git('commit', '-qm', 'status')
+  const project = makeRepo({ tmp: dir, branch: 'dev', files: { 'STATUS.md': 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- broken\n- [ ] p-3 Third (after: p-2)\n' } }).dir
   const lines = (await call('status', { repository: project })) as string[]
   assert.deepEqual(lines.slice(0, 3), ['[x] p-1 First - done', '[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
   assert.match(lines[3]!, /^note: read dev \(/)
