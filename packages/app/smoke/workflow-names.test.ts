@@ -1,6 +1,6 @@
 /**
- * Item wf-1: the bundled Workflow `maintain` (once `hygiene`) is admitted through a real Host by its new name and,
- * for one release, by the old one, which says `<old> is now <new>`.
+ * Items wf-1 and wf-4: the bundled Workflow `maintain` (once `hygiene`) is admitted through a real Host by its new name;
+ * the old name is refused, naming the new one.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -51,11 +51,12 @@ const specOf = async (name: string) => {
   return system(['work', 'submit', '--workflow', name, '--input', task])
 }
 
-test('`--workflow maintain` admits maintain.yaml; `--workflow hygiene` admits it too and says hygiene is now maintain', async () => {
+test('`--workflow maintain` admits maintain.yaml; `--workflow hygiene` is refused naming maintain', async () => {
   const fresh = await specOf('maintain')
   assert.match(fresh.stdout, /^work:/m, fresh.stderr)
   assert.doesNotMatch(fresh.stderr, /is now/)
   const old = await specOf('hygiene')
-  assert.match(old.stdout, /^work:/m, old.stderr)
-  assert.match(old.stderr, /hygiene is now maintain/)
+  assert.notEqual(old.status, 0, old.stdout)
+  assert.doesNotMatch(old.stdout, /^work:/m)
+  assert.match(old.stderr, /workflow "hygiene" is now "maintain"/)
 })
