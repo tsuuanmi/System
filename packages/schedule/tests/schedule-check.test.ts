@@ -21,6 +21,8 @@ async function system(args: string[], host: HostClient) {
   return { code: await run!(), out, err }
 }
 
+/** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
+const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? { kind: 'quota' } : reason.includes('restart') ? { kind: 'restart' } : reason.includes('v10') ? { kind: 'toolchain' } : reason.includes('model selection') ? { kind: 'adapter' } : { kind: 'check', check: 'unit' } })
 const NOW = Date.parse('2026-11-28T00:00:00.000Z')
 const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString()
 const account = (ref: string, extra: Record<string, unknown> = {}) => ({ ref, runtime: 'claude', available: true, reason: 'ready', ...extra })
@@ -123,7 +125,7 @@ test('pass-3: --check names a Ready Item with two recent failed Works of the cha
     id,
     events: [
       { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:s', item: { id: item, repository: '/w/A' }, source: { kind: 'workflow-file' } },
-      { type: 'observed', seq: 2, at, stepId: 'implement', attemptId: 'a', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+      { type: 'observed', seq: 2, at, stepId: 'implement', attemptId: 'a', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
       { type: 'terminal', seq: 3, at, outcome: 'failed', reason, results: {} },
     ],
     state: { status: 'failed', specId: 'sha256:s', reason, steps: {}, results: {}, effects: {} },

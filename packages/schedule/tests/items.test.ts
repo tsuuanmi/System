@@ -33,6 +33,8 @@ function makeRepo(workflows: Record<string, string> = {}) {
 }
 
 /** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
+/** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
+const fieldsFor = (reason: string) => ({ failure: reason.includes('credits') ? { kind: 'quota' } : reason.includes('restart') ? { kind: 'restart' } : reason.includes('v10') ? { kind: 'toolchain' } : reason.includes('model selection') ? { kind: 'adapter' } : { kind: 'check', check: 'unit' } })
 const RECENT = new Date(Date.now() - 3_600_000).toISOString()
 const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
 
@@ -253,7 +255,7 @@ test('agyf-1: toolchain and adapter failed Works do not count toward the two-fai
       events: [
         { type: 'admitted', seq: 1, at: RECENT, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'a-2', repository: repo }, source: { kind: 'workflow-file' } },
         { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'antigravity/a1', candidates: [], inputs: {} },
-        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+        { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
         { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'failed', reason, results: {} },
       ],
       state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
@@ -1259,7 +1261,7 @@ const failedWorkAt = (id: string, repo: string, at: string, reason: string) => (
   events: [
     { type: 'admitted', seq: 1, at, caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:spec', item: { id: 'p-3', repository: repo }, source: { kind: 'workflow-file' } },
     { type: 'dispatched', seq: 2, at, stepId: 'implement', attemptId: 'att1', executor: 'worker', capability: 'repo.write', selected: 'claude/a', candidates: [], inputs: {} },
-    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' } },
+    { type: 'observed', seq: 3, at, stepId: 'implement', attemptId: 'att1', status: 'failed', outputs: {}, reason, usage: { state: 'unknown' }, ...fieldsFor(reason) },
     { type: 'terminal', seq: 4, at, outcome: 'failed', reason, results: {} },
   ],
   state: { status: 'failed', specId: 'sha256:spec', reason, steps: {}, results: {}, effects: {} },
