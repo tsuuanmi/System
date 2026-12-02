@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { codexRateLimits, object } from '../../test/support/quota.ts'
+import { codexRateLimits, object } from '../../testing/support/quota.ts'
 import { quotaFromRateLimits } from '../src/quota/codex.ts'
 
 const OBS = Date.parse('2026-11-10T12:00:00.000Z')

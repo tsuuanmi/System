@@ -1,7 +1,7 @@
 /** Claude Code's quota parsers: synthetic `get_usage` answers and `rate_limit_event`s, no CLI or account access. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claudeUsage, object } from '../../test/support/quota.ts'
+import { claudeUsage, object } from '../../testing/support/quota.ts'
 import type { QuotaEvent } from '../src/quota.ts'
 import { quotaFromRateLimitEvent, quotaFromUsage } from '../src/quota/claude-code.ts'
 
