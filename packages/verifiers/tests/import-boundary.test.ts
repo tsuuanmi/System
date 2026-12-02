@@ -53,7 +53,7 @@ test('a value import through ./contract or from a library package passes lint', 
   assert.doesNotMatch(result.stdout, /no-restricted-imports/, result.stdout)
 })
 
-test('packages/bootstrap imports @system/verifiers through its exports and lints clean unbaselined', () => {
+test('packages/bootstrap/src/bootstrap.ts lints clean unbaselined, and a relative import into another package added to it fails', () => {
   const file = 'packages/bootstrap/src/bootstrap.ts'
   const source = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8')
   assert.doesNotMatch(source, /verifiers\/lib/)
