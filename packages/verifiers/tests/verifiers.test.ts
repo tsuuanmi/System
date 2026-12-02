@@ -16,7 +16,9 @@ import { processSpawner } from '../../test/support/process.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks, stopLeftovers } from '../src/checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
+import { inDependencyOrder, stopLeftovers } from '../src/check-run.ts'
+import { parseChecksFile } from '@system/work/contract'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
@@ -108,7 +110,7 @@ const CHECKS = 'checks:\n  - name: value-is-good\n    run: grep -qx good value.t
 
 test('criteria are pinned from .system/checks.yaml at the base commit, refused when absent or invalid', async () => {
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pinned = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo(CHECKS))).task, operatorId: 't' })
   const read = artifacts.get(pinned)
   assert.equal(read.state === 'stored' && read.envelope.kind, 'checks')
@@ -120,7 +122,7 @@ test('criteria are pinned from .system/checks.yaml at the base commit, refused w
 
 test('an unknown criteria name refuses admission, naming the known ones: a typo never means "every check passes"', async () => {
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const { task } = await taskOn(artifacts, repo(CHECKS))
   for (const name of ['v1', 'red-vl', 'repo-checks-v3', 'red-v1', 'tests-frozen-v1']) {
     await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' }), /unknown criteria .*known: repo-checks-v1, repo-checks-v2, repo-checks-release-v1, satisfied-tests-v1$/, name)
@@ -130,7 +132,7 @@ test('an unknown criteria name refuses admission, naming the known ones: a typo 
 
 test('a change given as the input pins the checks from its parent commit, not from its own tree; a tree with no parent is refused', async () => {
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const repository = repo(CHECKS)
   const { tree, treeId } = await taskOn(artifacts, repository)
   await assert.rejects(verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: treeId, operatorId: 't' }), /no parent commit/)
@@ -144,7 +146,7 @@ test('checks run on the exact subject commit: a good change passes with one evid
   const artifacts = store()
   const repository = repo(CHECKS)
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const subject = await change(artifacts, repository, tree.commit, { 'NOTES.md': 'added\n' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
@@ -159,7 +161,7 @@ test('a change that breaks a check fails; a Worker editing checks.yaml cannot we
   const artifacts = store()
   const repository = repo(CHECKS)
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const subject = await change(artifacts, repository, tree.commit, { 'value.txt': 'bad\n', '.system/checks.yaml': 'checks:\n  - name: nothing\n    run: "true"\n' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
@@ -171,7 +173,7 @@ async function verifyChange(yaml: string, files: Record<string, string>, subject
   const artifacts = store()
   const repository = repo(yaml)
   const { task, tree, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const subject = subjectIsBase ? treeId : await change(artifacts, repository, tree.commit, files)
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
@@ -304,7 +306,7 @@ test('a check over its timeout fails', async () => {
   const artifacts = store()
   const repository = repo('checks:\n  - name: slow\n    run: sleep 30\n    timeoutSeconds: 1\n')
   const { task, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
   assert.equal(result.verdict, 'fail')
@@ -624,7 +626,7 @@ test('a check that leaves an Xvfb or Chrome behind fails, naming it; the leftove
   const artifacts = store()
   const repository = repo('checks:\n  - name: leaky\n    run: ln -s "$(command -v sleep)" Xvfb && setsid ./Xvfb 120 >/dev/null 2>&1 & until [ "$(cat /proc/$!/comm 2>/dev/null)" = Xvfb ]; do sleep 0.05; done\n  - name: clean\n    run: echo fine\n')
   const { task, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   // The leftover is known by the pid the verifier names, never by its name: this machine is shared.
   let leftover = 0
@@ -656,7 +658,7 @@ async function verdictOf(checks: string, files: Record<string, string>, added: R
   execFileSync('git', ['-C', repository, 'add', '.'])
   if (Object.keys(files).length) execFileSync('git', ['-C', repository, 'commit', '--quiet', '-m', 'files'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, spawner)
+  const verifier = requiredChecks({ artifacts, spawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const subject = await change(artifacts, repository, tree.commit, { 'NOTES.md': 'added\n', ...added })
   return verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
@@ -744,7 +746,7 @@ test('repo-checks-v2: no check ran because every one is limited by paths the cha
   const artifacts = store()
   const repository = repo('checks:\n  - name: packages\n    run: "true"\n    paths: ["packages/**"]\n  - name: docs\n    run: "true"\n    paths: ["docs/**"]\n')
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pin = (name: string) => verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' })
   const verify = (subject: string, criteria: string) => verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
   const untouched = await change(artifacts, repository, tree.commit, { 'README.md': 'x\n' })
@@ -763,7 +765,7 @@ test('a check with paths runs only when the change touches one of them, and the 
   const artifacts = store()
   const repository = repo('checks:\n  - name: always\n    run: "true"\n  - name: packages\n    run: "true"\n    paths: ["packages/**"]\n')
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const verify = (subject: string) => verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject, criteria })
 
@@ -788,7 +790,7 @@ test('a reopened step\'s change is checked by the files that differ from the Tas
   assert.ok(firstRead.state === 'stored')
   const firstCommit = (firstRead.envelope.content as GitTreeContent).commit
   const second = await change(artifacts, repository, firstCommit, { 'docs/note.md': 'n\n' })
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: second, criteria })
   assert.equal(result.verdict, 'pass', result.reason)
@@ -802,7 +804,7 @@ test('a check that failed earlier in the Work runs again whatever the diff selec
   execFileSync('git', ['-C', repository, 'add', 'ok.txt'])
   execFileSync('git', ['-C', repository, 'commit', '--quiet', '-m', 'add gate fixture'], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const bad = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: await change(artifacts, repository, tree.commit, { 'src/a.ts': 'x\n', 'ok.txt': null }), criteria })
   assert.equal(bad.verdict, 'fail')
@@ -854,7 +856,7 @@ test('release boundary: the previous release\'s verifier (a glob match, no `!` m
 test('System\'s own checks: a change to docs alone runs only docs; code, tests or the Charter run the main checks; the web Runtime adds web', async () => {
   const { readFileSync } = await import('node:fs')
   const { parse } = await import('yaml')
-  const { checksFileSchema } = await import('../src/checks.ts')
+  const { checksFileSchema } = await import('../../work/src/checks-file.ts')
   const { checkSelected: selected } = await import('@system/work/contract')
   const own = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
   // The secrets check (Item rb-5) has no `paths`: a secret can be added anywhere, so it runs for every change and is left out of the lists below.
@@ -895,7 +897,7 @@ test('a commit checked as it is (checks.yaml on its own) runs every check, paths
   const artifacts = store()
   const repository = repo('checks:\n  - name: always\n    run: "true"\n  - name: packages\n    run: "true"\n    paths: ["packages/**"]\n')
   const { task } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: task, criteria })
   assert.equal(result.verdict, 'pass', result.reason)
@@ -918,7 +920,7 @@ test('a release is checked as a change from the running one: the web check runs 
   }
   const docs = commit('docs/note.md')
   const worker = commit('packages/runtime-web/a.ts')
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const reason = async (commitId: string, parent?: string) => {
     const tree = { ...(await snapshot(repository, commitId)), ...(parent ? { parent } : {}) }
     const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
@@ -944,7 +946,7 @@ test('a release is checked against the running one: SYSTEM_CHECK_BASE is the par
   git('add', '.')
   git('commit', '--quiet', '-m', 'a')
   const release = git('rev-parse', 'HEAD')
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const baseSeen = async (parent?: string) => {
     const tree = { ...(await snapshot(repository, release)), ...(parent ? { parent } : {}) }
     const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
@@ -964,7 +966,7 @@ async function withCheckEnv(run: string, checkEnv: Record<string, string>) {
   const artifacts = store()
   const repository = repo(`checks:\n  - name: env\n    run: ${run}\n`)
   const { task, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner, Date.now, checkEnv)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner, checkEnv })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
   const read = result.evidence[0] ? artifacts.get(result.evidence[0]) : undefined
@@ -1012,15 +1014,15 @@ test('nodever-1: a *_HOME or *_DIR checkEnv path that does not exist fails at on
 test('checkEnv: HOME, PATH, CI and malformed names are refused', () => {
   for (const bad of ['HOME', 'PATH', 'CI', 'lower', '1X', 'A-B']) {
     assert.equal(checkEnvSchema.safeParse({ [bad]: 'x' }).success, false, bad)
-    assert.throws(() => requiredChecks(store(), processSpawner, Date.now, { [bad]: 'x' }), /checkEnv/, bad)
+    assert.throws(() => requiredChecks({ artifacts: store(), spawner: processSpawner, checkEnv: { [bad]: 'x' } }), /checkEnv/, bad)
   }
   assert.equal(checkEnvSchema.safeParse({ RUSTUP_HOME: '/x', _A1: 'y' }).success, true)
 })
 
 test('a check run is gone when no process has its throwaway HOME; the limit is the verifier\'s maxConcurrentChecks', async () => {
-  const limited = requiredChecks(store(), processSpawner, Date.now, {}, 2)
+  const limited = requiredChecks({ artifacts: store(), spawner: processSpawner, maxConcurrentChecks: 2 })
   assert.equal(limited.maxConcurrentChecks, 2)
-  assert.equal(requiredChecks(store(), processSpawner).maxConcurrentChecks, undefined)
+  assert.equal(requiredChecks({ artifacts: store(), spawner: processSpawner }).maxConcurrentChecks, undefined)
   assert.equal(await limited.gone!('attempt:never-ran'), true)
 })
 
@@ -1034,7 +1036,7 @@ async function verifySatisfied(lines: string) {
   const artifacts = store()
   const repository = repo(SATISFIED_CHECKS, TESTED)
   const { task } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'satisfied-tests-v1', input: task, operatorId: 't' })
   const tests = (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(lines), mediaType: 'text/plain', classification: 'local-private', producer })).id
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-s${Math.random().toString(36).slice(2)}`, stepId: 'satisfied-check', capability: 'code.required-checks', subject: task, criteria, inputs: { tests } })
@@ -1088,7 +1090,7 @@ async function eventWorld(yaml: string) {
   const artifacts = store()
   const repository = repo(yaml)
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pin = (name: string) => verifier.criteria({ capability: 'code.required-checks', name, input: task, operatorId: 't' })
   let n = 0
   const verify = async (subject: string, criteria: string, extra: { event?: 'pull_request' | 'merge_group' | 'release'; earlier?: string[] } = {}) =>
@@ -1130,7 +1132,7 @@ test('on: combines with paths, and a check that failed earlier in the Work runs 
   const artifacts = store()
   const repository = repo(yaml, { 'ok.txt': 'ok\n' })
   const { task, tree } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   let n = 0
   const w = {
     artifacts, repository, tree,
@@ -1203,7 +1205,7 @@ test('a docs-only change reuses unit and smoke from its base\'s pass, naming the
   const artifacts = store()
   const repository = reuseRepo()
   const { task, tree, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const first = await verified(artifacts, verifier, criteria, treeId, 'r1')
   assert.equal(first.verdict, 'pass', first.reason)
@@ -1220,7 +1222,7 @@ test('a changed lockfile or a changed selected file does not reuse', async () =>
   const artifacts = store()
   const repository = reuseRepo()
   const { task, tree, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   await verified(artifacts, verifier, criteria, treeId, 'l1')
   for (const [n, files] of [['l2', { 'pnpm-lock.yaml': 'lock: 2\n' }], ['l3', { 'src/a.ts': 'x\n' }]] as const) {
@@ -1235,7 +1237,7 @@ test('a failed verdict is not reused; a pass is, on the release event too', asyn
   const artifacts = store()
   const repository = repo(REUSE, { 'package.json': '{}\n' })
   const { task, tree, treeId } = await taskOn(artifacts, repository)
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const failed = await verified(artifacts, verifier, criteria, treeId, 'f1')
   assert.equal(failed.verdict, 'fail')
@@ -1288,7 +1290,7 @@ test('a pass recorded for merge_group on one commit is reused by a release run o
   const yaml = `${REUSE}  - name: smoke-full\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n    on: [merge_group, release]\n  - name: upgrade\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n    on: [release]\n`
   const { repository, running, a, b } = releaseWorld(yaml, { 'pnpm-lock.yaml': 'lock: 1\n' })
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const merged = await verifiedAt(artifacts, verifier, repository, a, 'i1', 'merge_group')
   assert.equal(merged.verdict, 'pass', merged.reason)
   assert.deepEqual(ranOf(merged.reason), ['install', 'unit', 'smoke', 'smoke-full'])
@@ -1302,7 +1304,7 @@ test('a check that reads SYSTEM_CHECK_BASE (in its run, or in a file its run nam
   const yaml = 'checks:\n  - name: impact\n    run: echo "$SYSTEM_CHECK_BASE"\n  - name: affected\n    run: sh tools/affected.sh\n  - name: plain\n    run: test -f ok.txt\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/affected.sh': 'git diff --name-only "${SYSTEM_CHECK_BASE}" HEAD\n' })
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const merged = await verifiedAt(artifacts, verifier, repository, a, 'b1', 'merge_group')
   assert.equal(merged.verdict, 'pass', merged.reason)
   // Another base (the running release) and another commit: only `plain` is reused.
@@ -1319,7 +1321,7 @@ test('inst-1: a check that reads the last release (origin/main, else main) is no
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse --verify -q origin/main || git rev-parse main\n' })
   execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'r1', 'merge_group')).verdict, 'pass')
   // The same last release: the pass is reused by the release run.
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'r2', 'release', running)).reason, /rehearse pass \(reused [^)]+\)$/)
@@ -1332,7 +1334,7 @@ test('w1: a check named deps with `setup: true` runs first and once, and is neve
   const yaml = 'checks:\n  - name: deps\n    setup: true\n    run: touch "$HOME/deps.done"\n  - name: later\n    run: test -f "$HOME/deps.done"\n    paths: ["**", "!**/*.md"]\n'
   const { repository, running, a, b } = releaseWorld(yaml)
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const merged = await verifiedAt(artifacts, verifier, repository, a, 's1', 'merge_group')
   assert.equal(merged.verdict, 'pass', merged.reason)
   assert.deepEqual(ranOf(merged.reason), ['deps', 'later'])
@@ -1355,7 +1357,7 @@ test('w1: `reads: [release]` keys on the release commit without the text being i
   const { repository, running, a, b } = releaseWorld(yaml, { 'tools/rehearse.sh': 'git rev-parse HEAD\n' })
   execFileSync('git', ['-C', repository, 'branch', '-f', 'main', running])
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   assert.equal((await verifiedAt(artifacts, verifier, repository, a, 'x1', 'merge_group')).verdict, 'pass')
   // Another base and commit: `impact` runs again; `rehearse` (same last release) and `unaware` (declares nothing) are reused.
   assert.match((await verifiedAt(artifacts, verifier, repository, b, 'x2', 'release', running)).reason, /run: rehearse pass \(reused [^)]+\), impact [\d.]+ s, unaware pass \(reused [^)]+\)$/)
@@ -1482,7 +1484,7 @@ test('parallel: an integer from 1 to 16, pinned in checks@1 only when the file s
   const parsed = parseChecksFile('parallel: 4\nchecks:\n  - name: a\n    run: x\n')
   assert.ok(!('problem' in parsed) && parsed.parallel === 4)
   const artifacts = store()
-  const verifier = requiredChecks(artifacts, processSpawner)
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
   const pinnedOf = async (yaml: string) => {
     const read = artifacts.get(await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: (await taskOn(artifacts, repo(yaml))).task, operatorId: 't' }))
     return read.state === 'stored' ? read.envelope.content as { parallel?: number } : undefined

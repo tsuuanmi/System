@@ -14,6 +14,7 @@ import { installCheck } from './install-check.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationCheckSchema, citationCriteriaSchema } from './citations.ts'
 
 export * from './checks.ts'
+export { inDependencyOrder, outputTail, stopLeftovers } from './check-run.ts'
 export * from './citations.ts'
 export * from './draft-checks.ts'
 export * from './install-check.ts'
@@ -50,7 +51,7 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
-    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox, config.namedTestTimeoutSeconds)),
+    capabilities.registerVerifier(requiredChecks({ artifacts, spawner: subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), checkEnv: config.checkEnv, maxConcurrentChecks: config.maxConcurrentChecks, sandbox, namedTestTimeoutSeconds: config.namedTestTimeoutSeconds })),
     capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]

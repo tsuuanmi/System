@@ -37,6 +37,14 @@ export function unknownPins(pins: Record<string, string[]>, known: Set<string>):
   return Object.entries(pins).flatMap(([file, names]) => names.filter((n) => !known.has(n)).map((n) => `${file} pins ${n}, unknown to the previous release's verifiers; ${Q0_REASON}`))
 }
 
+/** `git` that gives '' when it fails (a path the release does not have). */
+const gitIfPresent = (...args: string[]): string => {
+  try {
+    return git(...args)
+  } catch {
+    return ''
+  }
+}
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
 
 /** The last release: `origin/main` when it exists (a local `main` can be stale), else `main`; undefined in a clone without either. */
@@ -68,7 +76,8 @@ test('Workflows pin only criteria versions the last release knows (Q0 rule)', (t
   const pins: Record<string, string[]> = {}
   for (const file of files) pins[file] = pinnedCriteria(parse(readFileSync(join(repo, file), 'utf8')))
   const known = new Set<string>()
-  for (const file of git('ls-tree', '--name-only', ref, 'packages/verifiers/src/').split('\n').filter((f) => f.endsWith('.ts'))) {
+  // The criteria names are in verifiers' sources, and in work's checks-file.ts from the release that moved the checks format there.
+  for (const file of [...git('ls-tree', '--name-only', ref, 'packages/verifiers/src/').split('\n').filter((f) => f.endsWith('.ts')), ...gitIfPresent('ls-tree', '--name-only', ref, 'packages/work/src/checks-file.ts').split('\n').filter(Boolean)]) {
     for (const name of knownCriteria(git('show', `${ref}:${file}`))) known.add(name)
   }
   assert.deepEqual(unknownPins(pins, known), [], `criteria unknown to ${ref}`)
@@ -133,12 +142,14 @@ test('knownKeys reads a release before the constants from its schema', () => {
 test('this repository\'s .system/checks.yaml uses only keys the last release knows (Escaped defect 7)', (t) => {
   const ref = releaseRef()
   if (ref === undefined) return t.skip('no main branch in this clone (shallow clone?): cannot read the last release')
-  const known = knownKeys(git('show', `${ref}:packages/verifiers/src/checks.ts`))
+  // The keys are in work's checks-file.ts from the release that moved the format there, before that in verifiers' checks.ts.
+  const moved = gitIfPresent('show', `${ref}:packages/work/src/checks-file.ts`)
+  const known = knownKeys(moved || git('show', `${ref}:packages/verifiers/src/checks.ts`))
   assert.deepEqual(unknownKeys('.system/checks.yaml', parse(readFileSync(join(repo, '.system/checks.yaml'), 'utf8')), known), [], `keys unknown to ${ref}`)
 })
 
 test('the schema and the exported key constants list the same keys', async () => {
-  const { checksFileSchema, CHECKS_FILE_KEYS, CHECK_KEYS } = await import('../src/checks.ts')
+  const { checksFileSchema, CHECKS_FILE_KEYS, CHECK_KEYS } = await import('../../work/src/checks-file.ts')
   assert.deepEqual(Object.keys(checksFileSchema.shape).sort(), [...CHECKS_FILE_KEYS].sort())
   assert.deepEqual(Object.keys(checksFileSchema.shape.checks.element.shape).sort(), [...CHECK_KEYS].sort())
 })

@@ -9,7 +9,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { checksFileSchema } from '../src/checks.ts'
+import { checksFileSchema } from '@system/work/contract'
 
 const script = new URL('../../../scripts/secrets-check.sh', import.meta.url).pathname
 // Built from two parts so that this file is not itself a finding of the check it tests.
