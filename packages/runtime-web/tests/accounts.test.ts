@@ -30,8 +30,9 @@ test('every Account of the row is listed from its own config, its capabilities t
   const { listings } = mount([{ label: 'main' }, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
   assert.deepEqual(listings.map((l) => l.ref), ['web/chatgpt/default', 'web/chatgpt/second'])
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities, first!.label], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'])
-  // The second registers, so its list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
+  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities.slice(0, 3), first!.label], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'])
+  // Both register, so each list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
+  assert.ok(first!.capabilities.slice(3).every((c) => c.startsWith('tier.')), first!.capabilities.join(', '))
   assert.equal(second!.abilities, undefined)
   assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
   assert.ok(second!.capabilities.slice(3).every((c) => c.startsWith('tier.')), second!.capabilities.join(', '))
