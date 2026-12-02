@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
@@ -82,8 +83,15 @@ test('a new commit of main is built, checked by a System Work on that commit, th
     'git -C /i/source fetch',
     'git -C /i/source rev-parse',
     `git -C /i/source worktree`,
+    // The lockfile names the build cache entry (inst-5); this build is kept there.
+    'git -C /i/source show',
     'corepack pnpm install --frozen-lockfile',
     'corepack pnpm build @/i/releases/' + SHA,
+    'rm -rf /i/build-cache',
+    `mkdir -p /i/build-cache/${SHA}-e3b0c44298fc1c14.partial`,
+    `cp -al /i/releases/${SHA}/node_modules /i/build-cache/${SHA}-e3b0c44298fc1c14.partial/`,
+    `cp -a /i/releases/${SHA}/packages /i/build-cache/${SHA}-e3b0c44298fc1c14.partial/`,
+    `mv /i/build-cache/${SHA}-e3b0c44298fc1c14.partial /i/build-cache/${SHA}-e3b0c44298fc1c14`,
     '/cli/bin/system task new --text',
     '/cli/bin/system work submit --workflow',
     '/cli/bin/system work show work:checked',
@@ -642,4 +650,58 @@ test('inst-3: a different commit starts a new record', async () => {
   assert.equal(record.commit, SHA)
   assert.equal(record.releaseCheck.work, 'work:checked')
   assert.ok(m.ran.some((line) => line.includes('pnpm build')))
+})
+
+// Item inst-5: the build of a commit is cached as a source to copy from.
+const LOCK = 'lockfile: 9\n'
+const CACHE = `/i/build-cache/${SHA}-${createHash('sha256').update(LOCK).digest('hex').slice(0, 16)}`
+
+/** A machine whose `cp`, `mv` and `rm` change its directories, and whose `cp -al` may fail (another device). */
+function cachingMachine(options: { linkFails?: boolean } = {}) {
+  const m = machine({ current: OLD })
+  const run = m.deps.run
+  m.deps.run = async (command: string, args: string[], cwd?: string) => {
+    if (command === 'git' && args.includes('show') && args.includes(`${SHA}:pnpm-lock.yaml`)) { m.ran.push(['git', ...args].join(' ')); return { status: 0, stdout: LOCK } }
+    if (command === 'cp' || command === 'mv' || command === 'rm' || command === 'mkdir') {
+      m.ran.push([command, ...args].join(' '))
+      if (command === 'cp' && args[0] === '-al' && options.linkFails) return { status: 1, stdout: '' }
+      if (command === 'mv') m.dirs.add(args[1]!)
+      if (command === 'rm') for (const dir of [...m.dirs]) if (dir.startsWith(args.at(-1)!)) m.dirs.delete(dir)
+      return { status: 0, stdout: '' }
+    }
+    return run(command, args, cwd)
+  }
+  return m
+}
+
+test('inst-5: a second Install of the same commit copies its release from the build cache and runs no pnpm build', async () => {
+  const m = cachingMachine()
+  assert.equal(await update(m.deps), 0)
+  const first = m.ran.slice()
+  const build = first.findIndex((line) => line.includes('pnpm build'))
+  assert.ok(build >= 0)
+  // Only the last build is kept, and it is written whole before it counts.
+  assert.ok(first.slice(build).some((line) => line === 'rm -rf /i/build-cache'), first.join('\n'))
+  assert.ok(first.some((line) => line === `cp -al /i/releases/${SHA}/node_modules ${CACHE}.partial/`), first.join('\n'))
+  assert.ok(first.some((line) => line === `cp -a /i/releases/${SHA}/packages ${CACHE}.partial/`), first.join('\n'))
+  assert.ok(first.some((line) => line === `mv ${CACHE}.partial ${CACHE}`))
+
+  // The same commit installed again in a release directory of its own (here: after it was removed).
+  m.links.set('/i/current', `releases/${OLD}`)
+  m.dirs.delete(`/i/releases/${SHA}`)
+  const before = m.ran.length
+  assert.equal(await update(m.deps), 0)
+  const again = m.ran.slice(before)
+  assert.ok(!again.some((line) => line.includes('pnpm build')), again.join('\n'))
+  assert.ok(again.some((line) => line.startsWith('git -C /i/source worktree add')), 'the release is its own worktree')
+  assert.ok(again.some((line) => line === `cp -al ${CACHE}/node_modules /i/releases/${SHA}/`), again.join('\n'))
+  assert.ok(again.some((line) => line === `cp -a ${CACHE}/packages /i/releases/${SHA}/`), again.join('\n'))
+  assert.ok(again.some((line) => line === `corepack pnpm install --frozen-lockfile --offline @/i/releases/${SHA}`), again.join('\n'))
+  assert.ok(m.log.some((line) => line.includes('build cache')))
+})
+
+test('inst-5: where hardlinks fail (another device), node_modules is copied', async () => {
+  const m = cachingMachine({ linkFails: true })
+  assert.equal(await update(m.deps), 0)
+  assert.ok(m.ran.some((line) => line === `cp -a /i/releases/${SHA}/node_modules ${CACHE}.partial/`), m.ran.join('\n'))
 })

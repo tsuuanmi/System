@@ -21,11 +21,12 @@
 //      as a Work of the verifier `release.install-check` (the Host runs the new code, so it knows the verifier; its workflow
 //      is written here, not pinned by a file of the repository, the Q0 rule), bound to the commit. A failed check switches
 //      `current` back and the Host is asked to run the release before; the failed check is named.
+// Step 2 copies from `build-cache/<commit>-<lockfile hash>`, the last build, when it is there (Item inst-5).
 // Each step passed is kept in the Install record (`PENDING`, Item inst-3), so `system update` run again for the same commit goes on
 // from the first step not yet passed. The releases other than the current one and the one before are removed.
 // `system update --to <release>` (Item revert-1) is the way back: it switches `current` to a kept release through steps 4-6 only.
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
 /** The Work of the install check: a verify step of `release.install-check`, its input the release commit's task. */
@@ -193,6 +194,60 @@ async function waitForHost({ unit, run, probe, release, sleep, now, waitMs }) {
   }
 }
 
+/**
+ * Copy `from` into the directory `to` with hardlinks (`cp -al`), else, across devices, as a copy: for `node_modules`, whose files
+ * pnpm already links from its store and nothing changes in place. Resolves the copy's result.
+ */
+async function linkInto(run, from, to) {
+  const linked = await run('cp', ['-al', from, `${to}/`])
+  if (linked.status === 0) return linked
+  await run('rm', ['-rf', join(to, basename(from))])
+  return run('cp', ['-a', from, `${to}/`])
+}
+
+/**
+ * Item inst-5: fill a new release from the build cache: `node_modules` linked, `packages` (with each package's `lib/` and
+ * `*.tsbuildinfo`) copied, so the release shares no file it builds; `pnpm install --frozen-lockfile --offline` confirms the
+ * dependencies. Resolves false when a step fails, and the release is then built as before.
+ */
+async function fromCache({ run, corepack, cache, release, commit, log }) {
+  log(`copying the build of ${commit.slice(0, 12)} from the build cache ${cache} into ${release}; no pnpm build`)
+  for (const step of [
+    () => linkInto(run, join(cache, 'node_modules'), release),
+    () => run('cp', ['-a', join(cache, 'packages'), `${release}/`]),
+    () => run(corepack, ['pnpm', 'install', '--frozen-lockfile', '--offline'], release),
+  ]) {
+    const result = await step()
+    if (result.status !== 0) {
+      log(`the copy from the build cache failed (status ${result.status}); building instead`)
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Keep this build as the cache (Item inst-5): only the last build is kept, so `build-cache/` is removed first; the entry is written
+ * as `<entry>.partial` and renamed when whole, so a half-written one is never used. A failure is logged, never the update's.
+ */
+async function keepBuild({ run, cache, release, log }) {
+  const partial = `${cache}.partial`
+  for (const step of [
+    () => run('rm', ['-rf', dirname(cache)]),
+    () => run('mkdir', ['-p', partial]),
+    () => linkInto(run, join(release, 'node_modules'), partial),
+    () => run('cp', ['-a', join(release, 'packages'), `${partial}/`]),
+    () => run('mv', [partial, cache]),
+  ]) {
+    const result = await step()
+    if (result.status !== 0) {
+      await run('rm', ['-rf', partial])
+      log(`could not keep the build in the build cache (status ${result.status}); the next Install of this commit builds again`)
+      return
+    }
+  }
+}
+
 /** The last line of a command's output. */
 const lastLine = (text) => text.trim().split('\n').at(-1) ?? ''
 
@@ -303,9 +358,15 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     if (record.built === true && exists(release)) log(`${commit.slice(0, 12)} is built in ${release} (the Install record)`)
     else {
       if (!exists(release)) await must('git worktree add', git('worktree', 'add', '--detach', release, commit))
-      log(`building ${commit.slice(0, 12)} in ${release}`)
-      await must('pnpm install', run(corepack, ['pnpm', 'install', '--frozen-lockfile'], release))
-      await must('pnpm build', run(corepack, ['pnpm', 'build'], release))
+      // Item inst-5: the last build, by commit and lockfile, is a source to copy from; the release stays a directory of its own.
+      const locked = await git('show', `${commit}:pnpm-lock.yaml`)
+      const cache = locked.status === 0 ? join(install, 'build-cache', `${commit}-${createHash('sha256').update(locked.stdout).digest('hex').slice(0, 16)}`) : undefined
+      if (!(cache && exists(cache) && (await fromCache({ run, corepack, cache, release, commit, log })))) {
+        log(`building ${commit.slice(0, 12)} in ${release}`)
+        await must('pnpm install', run(corepack, ['pnpm', 'install', '--frozen-lockfile'], release))
+        await must('pnpm build', run(corepack, ['pnpm', 'build'], release))
+        if (cache) await keepBuild({ run, cache, release, log })
+      }
       save({ built: true })
     }
 
@@ -338,28 +399,28 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     const passed = record.releaseCheck?.verdict === 'succeeded' && JSON.stringify(record.releaseCheck.criteria) === JSON.stringify(criteria) && typeof task === 'string'
     if (passed) log(`the checks of ${commit.slice(0, 12)} passed before: ${record.releaseCheck.work}, the stored verdict for the same criteria (${criteria.event}${running ? `, compared with ${running.slice(0, 12)}` : ''}); no second release check`)
     else {
-    log(`checking ${commit.slice(0, 12)} with its required checks, as a System Work${running ? `, as a change from the running release ${running.slice(0, 12)}` : ' (the first install: the whole commit)'}`)
-    task = (await must('system task new', run(cli, ['task', 'new', '--text', `Release check of ${commit} for the install`, '--repo', repo, '--ref', commit, ...(running ? ['--against', running] : [])]))).trim()
-    save({ task, releaseCheck: undefined })
-    if (knowsRelease) write(join(install, 'release-check.yaml'), RELEASE_CHECK_WORKFLOW)
-    const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml', exists), '--input', task])
-    const work = checked.stdout.split('\n').find((line) => line.startsWith('work:'))?.trim()
-    if (!work) {
-      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: none` : 'whole commit, none skipped'
-      log(`the checks of ${commit.slice(0, 12)} failed (no Work ID printed; ${compared}); current stays ${before ?? 'unset'}`)
-      return 1
-    }
-    const result = await waitForWork({ show: () => run(cli, ['work', 'show', work]), workId: work, sleep, now, waitMs })
-    // The verdict names the checks it skipped; the Work record carries it.
-    const skipped = /skipped: ([\w.-]+(?:, [\w.-]+)*)/.exec(result.stdout)?.[1]
-    const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped ?? 'none'}` : 'whole commit, none skipped'
-    // An unreadable Work is no verdict to store.
-    if (result.status !== undefined) save({ releaseCheck: { work, verdict: result.status, criteria } })
-    if (result.status !== 'succeeded') {
-      log(`the checks of ${commit.slice(0, 12)} failed (${work}${result.error ? `: ${result.error}` : ''}; ${compared}); current stays ${before ?? 'unset'}`)
-      return 1
-    }
-    log(`the checks of ${commit.slice(0, 12)} passed: ${work} (${compared})`)
+      log(`checking ${commit.slice(0, 12)} with its required checks, as a System Work${running ? `, as a change from the running release ${running.slice(0, 12)}` : ' (the first install: the whole commit)'}`)
+      task = (await must('system task new', run(cli, ['task', 'new', '--text', `Release check of ${commit} for the install`, '--repo', repo, '--ref', commit, ...(running ? ['--against', running] : [])]))).trim()
+      save({ task, releaseCheck: undefined })
+      if (knowsRelease) write(join(install, 'release-check.yaml'), RELEASE_CHECK_WORKFLOW)
+      const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml', exists), '--input', task])
+      const work = checked.stdout.split('\n').find((line) => line.startsWith('work:'))?.trim()
+      if (!work) {
+        const compared = running ? `compared with ${running.slice(0, 12)}; skipped: none` : 'whole commit, none skipped'
+        log(`the checks of ${commit.slice(0, 12)} failed (no Work ID printed; ${compared}); current stays ${before ?? 'unset'}`)
+        return 1
+      }
+      const result = await waitForWork({ show: () => run(cli, ['work', 'show', work]), workId: work, sleep, now, waitMs })
+      // The verdict names the checks it skipped; the Work record carries it.
+      const skipped = /skipped: ([\w.-]+(?:, [\w.-]+)*)/.exec(result.stdout)?.[1]
+      const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped ?? 'none'}` : 'whole commit, none skipped'
+      // An unreadable Work is no verdict to store.
+      if (result.status !== undefined) save({ releaseCheck: { work, verdict: result.status, criteria } })
+      if (result.status !== 'succeeded') {
+        log(`the checks of ${commit.slice(0, 12)} failed (${work}${result.error ? `: ${result.error}` : ''}; ${compared}); current stays ${before ?? 'unset'}`)
+        return 1
+      }
+      log(`the checks of ${commit.slice(0, 12)} passed: ${work} (${compared})`)
     }
 
     // The afterInstall checks of this commit, run against the installed release (not the checkout). When there are any, the switch

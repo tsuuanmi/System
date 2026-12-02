@@ -37,6 +37,9 @@ place), apart from any checkout you develop in:
 ~/.system/
   source/                        the clone of the origin that releases are built from
   releases/<commit>/             one built install per commit of main; never edit one
+  build-cache/<commit>-<lock>/   the last build (`node_modules`, `packages`), copied into a new release of that commit
+  pending-install-check.json     the Install record: the steps the commit being installed has passed
+  upgrade-hold.json              while `system update` runs: the Host starts no new Worker attempt
   bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs
                                  current/packages/app/bin/system, else current/bin/system (a rollback to an older release); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`, else `packages/app/workflows/<name>`, else `workflows/<name>`)
   current -> releases/<commit>   the code the Host runs

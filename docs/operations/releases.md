@@ -26,8 +26,18 @@ Part of the [runbook](runbook.md).
   build, profile trial or check lifts the hold, and Worker attempts start
   again); the Host ignores a file whose update is gone or that names the commit
   it runs, and logs the hold's start and how long it lasted;
-- it adds `releases/<commit>` and runs `corepack pnpm install --frozen-lockfile` and
-  `corepack pnpm build` there;
+- it adds `releases/<commit>`, a worktree of its own, and runs
+  `corepack pnpm install --frozen-lockfile` and `corepack pnpm build` there.
+  The last build is kept as `~/.system/build-cache/<commit>-<lockfile hash>`
+  (its `node_modules` hardlinked, a copy where links fail across devices, and
+  its `packages` with their `lib/` and `*.tsbuildinfo` copied); only the last
+  build is kept, written whole before it is renamed into place. A new release of
+  a commit whose entry is there is filled from it instead (`node_modules`
+  hardlinked, as pnpm already links them from its store, and `packages` copied,
+  so no file a build writes is shared) and confirmed
+  by `corepack pnpm install --frozen-lockfile --offline`, with no `pnpm build`;
+  a failed copy builds as before. A release is a directory of its own, never a
+  link to another, and nothing changes it after its checks;
 - when the Host's systemd user unit exists, it runs the new release's own
   composition with the overlays read from the unit `system init` wrote
   (`node <release>/packages/app/bin/system --patch <overlay> --dump-config`, else the
