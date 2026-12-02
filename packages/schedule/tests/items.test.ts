@@ -1414,10 +1414,16 @@ test('tmo-3: a path tools/docs.py does not know adds nothing for that path only,
 
 test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
   const stub = [
-    'import sys, time',
+    'import os, sys, time',
     'p = sys.argv[2]',
-    'time.sleep(1.1 if p == "packages/a.ts" else 1.0)',
-    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, ""))',
+    '# each run marks that it started, then waits until both runs have: they overlap only when run in parallel',
+    'here = os.path.dirname(os.path.abspath(__file__))',
+    'open(os.path.join(here, "started-" + os.path.basename(p)), "w").close()',
+    'deadline = time.time() + 10',
+    'while time.time() < deadline and not all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts")):',
+    '    time.sleep(0.02)',
+    'both = all(os.path.exists(os.path.join(here, "started-" + n)) for n in ("a.ts", "b.ts"))',
+    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, "") if both else "")',
   ].join('\n') + '\n'
   const repo = gitRepoWith({
     'tools/docs.py': stub,
@@ -1426,10 +1432,7 @@ test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines 
   })
   try {
     const line = '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody'
-    const start = Date.now()
     const instructions = await taskInstructions(repo, line)
-    const elapsedMs = Date.now() - start
-    assert.ok(elapsedMs < 2000, `expected parallel trace under 2000 ms, took ${elapsedMs} ms`)
     assert.deepEqual(instructions.split('\n').slice(1), [
       'Keep docs/a.md in step: it covers packages/a.ts',
       'Keep docs/b.md in step: it covers packages/b.ts',
