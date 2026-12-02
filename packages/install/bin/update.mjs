@@ -471,10 +471,23 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     }
     // The Install is done: no step is left to resume.
     remove(join(install, PENDING))
+    // A release is a registered worktree while its `.git` file names a gitdir that still exists; one the repository no longer
+    // registers (pruned, or made by an older layout) is only a directory. Asking `git worktree list` would print into the update's output.
+    const registered = (dir) => {
+      const link = read(join(dir, '.git'))
+      const gitdir = typeof link === 'string' && link.startsWith('gitdir: ') ? link.slice('gitdir: '.length).trim() : undefined
+      return gitdir !== undefined && exists(gitdir)
+    }
+    let stale = false
     for (const old of releases()) {
       if (`releases/${old}` === before || old === commit) continue
-      await git('worktree', 'remove', '--force', join(install, 'releases', old))
+      const dir = join(install, 'releases', old)
+      const tree = registered(dir)
+      stale ||= !tree
+      const done = tree ? await git('worktree', 'remove', '--force', dir) : await run('rm', ['-rf', dir])
+      if (done.status !== 0) log(`release ${old} was not removed (status ${done.status}): ${String(done.stdout ?? '').trim()}`)
     }
+    if (stale) await git('worktree', 'prune')
     return 0
   } catch (error) {
     log(`${error.message}; current stays where it was`)
