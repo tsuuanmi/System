@@ -21,7 +21,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { chromium, errors, type BrowserContext, type Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { bindsPower, ChatGptWebDriver, Procedures, ProviderError, shippedMap, type PageDiagnostics, type PowerTier, type ProviderErrorKind, type Result, type UiMap } from '@system/web-driver'
-import { exited, mediaTypeOf, parentOf, processAlive, runAttempt, type TurnContext, type Workspace } from '@system/attempt'
+import { exited, mediaTypeOf, minutesToMs, parentOf, processAlive, runAttempt, type TurnContext, type Workspace } from '@system/attempt'
 import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
 import type { FailureFields, WorkerRequest, WorkerResult } from '@system/work'
 import { ensureChrome } from './chrome.ts'
@@ -703,7 +703,7 @@ export async function webAttempt(account: WebAccount, artifacts: Artifacts, atte
   }
   return runAttempt({
     artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
-    timeoutMinutes: account.attemptTimeoutMinutes, cancelReason: 'cancelled; the browser was closed', outputNoun: 'block', files: false,
+    timeoutMs: minutesToMs(account.attemptTimeoutMinutes), cancelReason: 'cancelled; the browser was closed', outputNoun: 'block', files: false,
     inputs: Object.values(request.inputs), log: () => `${log.join('\n')}\n`, logMediaType: 'text/plain',
     // The browser is ended, and that recorded, before the evidence is stored; kept whatever the status (the controller records `partial` for it too).
     settle: async (result) => {

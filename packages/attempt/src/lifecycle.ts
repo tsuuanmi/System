@@ -59,10 +59,10 @@ interface AttemptOptions {
   request: WorkerRequest
   /** The workspace directory. */
   dir: string
-  /** An optional wall-clock backstop, in minutes; none when absent (duration depends on load, so no fixed default). */
-  timeoutMinutes?: number
-  /** Stop the turn when it reports no `activity` for this many minutes; none when absent. */
-  stallMinutes?: number
+  /** An optional wall-clock backstop, in milliseconds; none when absent (duration depends on load, so no fixed default). */
+  timeoutMs?: number
+  /** Stop the turn when it reports no `activity` for this many milliseconds; none when absent. */
+  stallMs?: number
   /** What a cancel says ("cancelled; the agent was stopped"). */
   cancelReason: string
   /** What a declared output is called in the missing-output reason; `file` by default. */
@@ -87,22 +87,25 @@ interface AttemptOptions {
   turn: Turn
 }
 
+/** An account's profile value in minutes (`attemptTimeoutMinutes`, `attemptStallMinutes`) as the lifecycle's milliseconds; none stays none. */
+export const minutesToMs = (minutes: number | undefined): number | undefined => (minutes === undefined ? undefined : minutes * 60_000)
+
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request } = o
-  const limit = o.timeoutMinutes
+  const limit = o.timeoutMs
   const stopper = new AbortController()
   const forward = () => stopper.abort()
   if (request.signal.aborted) forward()
   request.signal.addEventListener('abort', forward, { once: true })
   let timedOut = false
   let stoppedFor: string | undefined
-  const timer = limit === undefined ? undefined : setTimeout(() => { timedOut = true; forward() }, limit * 60_000)
+  const timer = limit === undefined ? undefined : setTimeout(() => { timedOut = true; forward() }, limit)
   let stalled = false
   let stallTimer: NodeJS.Timeout | undefined
   const activity = () => {
-    if (o.stallMinutes === undefined || stalled || stopper.signal.aborted) return
+    if (o.stallMs === undefined || stalled || stopper.signal.aborted) return
     clearTimeout(stallTimer)
-    stallTimer = setTimeout(() => { stalled = true; forward() }, o.stallMinutes * 60_000)
+    stallTimer = setTimeout(() => { stalled = true; forward() }, o.stallMs)
   }
   const producer = { type: 'worker' as const, ref: o.ref }
   const put = async (data: Uint8Array, mediaType: string) => (await o.artifacts.putBytes({
@@ -123,8 +126,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     let result: Omit<WorkerResult, 'executor' | 'log' | 'prompt'>
     if (request.signal.aborted) result = stopped(o.cancelReason, 'cancelled')
     else if (stoppedFor) result = stopped(stoppedFor, 'failed')
-    else if (stalled) result = { ...stopped(`attempt stalled: no output for ${o.stallMinutes} minutes`, 'failed'), failure: { kind: 'timeout' } }
-    else if (timedOut) result = { ...stopped(`attempt exceeded its time limit of ${limit} minutes`, 'failed'), failure: { kind: 'timeout' } }
+    else if (stalled) result = { ...stopped(`attempt stalled: no output for ${o.stallMs! / 60_000} minutes`, 'failed'), failure: { kind: 'timeout' } }
+    else if (timedOut) result = { ...stopped(`attempt exceeded its time limit of ${limit! / 60_000} minutes`, 'failed'), failure: { kind: 'timeout' } }
     else {
       const common = { ...(outcome.summary ? { summary: outcome.summary } : {}), ...(outcome.finalResult ? { finalResult: outcome.finalResult } : {}), ...(outcome.usage ? { usage: outcome.usage } : outcome.usageGap ? { usageGap: outcome.usageGap } : {}) }
       if (outcome.failure !== undefined) result = { status: 'failed', outputs: {}, ...kept, reason: outcome.failure, ...(outcome.fields ? { failure: outcome.fields } : {}), ...(outcome.cause ? { cause: outcome.cause } : {}), ...common }

@@ -12,7 +12,7 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
 import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@system/work/contract'
 import { adapterFor } from './adapters/index.ts'
-import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
+import { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, exited, minutesToMs, prompt, readIdentity, realHost, runAttempt, startCommand, startOf, type Confiner, type SandboxHost, type Spawner } from '@system/attempt'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
 import { vendorFailure } from './vendor-text.ts'
@@ -129,7 +129,7 @@ async function attempt(account: Account, artifacts: Artifacts, spawner: Spawner,
     secrets,
     ...(account.sandbox ? { dependencies: { cache: join(dirname(attemptsDir), 'node-modules-cache') } } : {}),
     artifacts, ref: account.ref, executor, request, dir: join(attemptsDir, request.attemptId.replace(/[^a-z0-9-]/gi, '_')),
-    timeoutMinutes: account.attemptTimeoutMinutes, stallMinutes: account.attemptStallMinutes, cancelReason: 'cancelled; the agent was stopped',
+    timeoutMs: minutesToMs(account.attemptTimeoutMinutes), stallMs: minutesToMs(account.attemptStallMinutes), cancelReason: 'cancelled; the agent was stopped',
     log: () => stdout(),
     prompt: () => promptText,
     turn: async (ctx) => {

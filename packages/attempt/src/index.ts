@@ -9,5 +9,5 @@ export { exited, parentOf, processAlive, readIdentity, recordingPid, startOf, ty
 export { maskValues, redactLog, redactString, redactValue } from './redact.ts'
 export { SANDBOX_LAYER_UNAVAILABLE, attemptPolicy, realHost, sandboxPolicy, startCommand, type AttemptPolicy, type SandboxHost } from './sandbox.ts'
 export { CAPTURE_CUT_MARKER, lazyVersion, subprocessSpawner } from './spawner.ts'
-export { runAttempt, type Turn, type TurnContext } from './lifecycle.ts'
+export { minutesToMs, runAttempt, type Turn, type TurnContext } from './lifecycle.ts'
 export { capture, cleanup, mediaTypeOf, prepare, prompt, type Workspace } from './workspace.ts'

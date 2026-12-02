@@ -22,7 +22,7 @@ const aborted = (ctx: TurnContext) => new Promise<void>((resolve) => { if (ctx.s
 
 function run(req: WorkerRequest, turn: Turn, extra: Partial<Parameters<typeof runAttempt>[0]> = {}) {
   const { artifacts } = memoryArtifacts()
-  return runAttempt({ artifacts, ref: 'x/y', executor, request: req, dir: join(root, req.attemptId.replace(/[^a-z0-9-]/gi, '_')), timeoutMinutes: 5, cancelReason: 'cancelled; stopped', log: () => 'log\n', turn, ...extra }).then((result) => ({ result, artifacts }))
+  return runAttempt({ artifacts, ref: 'x/y', executor, request: req, dir: join(root, req.attemptId.replace(/[^a-z0-9-]/gi, '_')), timeoutMs: 5 * 60_000, cancelReason: 'cancelled; stopped', log: () => 'log\n', turn, ...extra }).then((result) => ({ result, artifacts }))
 }
 
 test('the time limit stops the turn through its signal and fails with the limit named, keeping the partial outputs', async () => {
@@ -30,7 +30,7 @@ test('the time limit stops the turn through its signal and fails with the limit 
     writeFileSync(join(ctx.ws.outputs, 'report'), 'half')
     await aborted(ctx)
     return {}
-  }, { timeoutMinutes: 0.0005 })
+  }, { timeoutMs: 30 })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'attempt exceeded its time limit of 0.0005 minutes')
   assert.deepEqual(result.failure, { kind: 'timeout' }, 'the limit is a field, not only words')
@@ -54,7 +54,7 @@ test('a stall limit stops a turn that reports no activity for that long, and nam
     ctx.activity()
     await aborted(ctx)
     return {}
-  }, { timeoutMinutes: undefined, stallMinutes: 0.0005 })
+  }, { timeoutMs: undefined, stallMs: 30 })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'attempt stalled: no output for 0.0005 minutes')
   assert.deepEqual(result.failure, { kind: 'timeout' })
@@ -64,12 +64,12 @@ test('activity restarts the stall clock, so a turn that keeps reporting is never
   const { result } = await run(request([]), async (ctx) => {
     for (let i = 0; i < 8; i++) { ctx.activity(); await new Promise((resolve) => setTimeout(resolve, 10)) }
     return {}
-  }, { timeoutMinutes: undefined, stallMinutes: 0.0015 })
+  }, { timeoutMs: undefined, stallMs: 90 })
   assert.equal(result.status, 'succeeded', result.reason)
 })
 
 test('a turn that never reports activity is not stall-limited', async () => {
-  const { result } = await run(request([]), async () => { await new Promise((resolve) => setTimeout(resolve, 150)); return {} }, { timeoutMinutes: undefined, stallMinutes: 0.0005 })
+  const { result } = await run(request([]), async () => { await new Promise((resolve) => setTimeout(resolve, 150)); return {} }, { timeoutMs: undefined, stallMs: 30 })
   assert.equal(result.status, 'succeeded', result.reason)
 })
 
