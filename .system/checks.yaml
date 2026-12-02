@@ -88,11 +88,11 @@ checks:
     timeoutSeconds: 900
     paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
   - name: layers
-    # ADR-0025: every package depends only on a lower layer, in its package.json and its imports (TypeScript's preprocessor, no install
-    # needed beyond typescript). Selected by any package's manifest or source, not by Markdown.
+    # ADR-0025: every package depends only on a lower layer, in its package.json and its imports (TypeScript's preprocessor). The code's
+    # paths select it; a change to the test file alone runs it through `tools` (test:tools runs every scripts/tests file).
     run: node --test scripts/tests/package-layers.test.ts
     timeoutSeconds: 300
-    paths: [packages/**, scripts/tests/package-layers.test.ts, .system/checks.yaml, '!**/*.md']
+    paths: *code
   - name: smoke
     on: [pull_request, release]
     # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (`system` against throwaway DSH homes,
