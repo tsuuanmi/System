@@ -80,7 +80,9 @@ system status [--repo <path>] [--state todo|doing|done] [--item <id>] [--json]
 ```
 
 `status` derives each Item's state from git and the Work records ([app
-README](../../packages/app/README.md)). A program reads `status --json` (and `workers --json`, `doctor --json`), never the lines: each Item is `{ id, state, blocked?, claimedBy?, workId?, since?, line }`. While a Work for an Item runs or is held,
+README](../../packages/app/README.md)). A program reads `status --json` (and `workers --json`,
+`doctor --json`), never the lines: each Item is `{ id, state, blocked?, claimedBy?, workId?, since?, line }`.
+While a Work for an Item runs or is held,
 `work submit` for it is refused, naming that Work; `--force` allows parallel
 work on purpose. `status` fetches `origin dev` first when the last fetch of the
 repository is more than 3 minutes old (bounded to 20 s; a failed fetch is no
