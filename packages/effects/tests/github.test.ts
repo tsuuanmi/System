@@ -3,7 +3,6 @@
  * REST/GraphQL API recording every call.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
 import { memoryArtifacts } from '../../test/support/memory.ts'
+import { git, gitIn, makeRepo } from '../../test/support/repo.ts'
 import { GIT_TREE_KIND, gitTreeSchema, pin, snapshot, type EffectIntent, type EffectOutcome } from '@system/work'
 import { githubPublisher, type PublishConfig } from '../src/github.ts'
 
@@ -31,7 +31,7 @@ before(async () => {
       const url = new URL(req.url!, 'http://x')
       const send = (status: number, value: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
       const headSha = (branch: string) => {
-        try { return execFileSync('git', ['-C', bareOf, 'rev-parse', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
+        try { return git(bareOf, 'rev-parse', `refs/heads/${branch}`) } catch { return '' }
       }
       const view = (p: Pull) => ({ ...p, html_url: `https://github.example/pull/${p.number}`, base: { ref: p.base }, head: { ref: p.head, sha: headSha(p.head) }, merged_at: p.merged ? '2026-11-06T00:00:00Z' : null, merge_commit_sha: p.mergeCommit ?? null })
       if (req.method === 'GET' && url.pathname === '/repos/tester/scratch/pulls') {
@@ -64,27 +64,19 @@ after(() => {
 
 const store = () => memoryArtifacts({ ...GIT_TREE_KIND, content: gitTreeSchema }).artifacts
 
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-
 /** A working repository whose `origin` is a fresh bare repository, and a commit to publish. */
 function setup(text = 'change\n') {
-  const bare = mkdtempSync(join(root, 'remote-'))
-  execFileSync('git', ['init', '--bare', '--quiet', bare])
+  const bare = makeRepo({ tmp: root, bare: true }).dir
   // `hooks/` comes from git's template directory, which a check in the Sandbox cannot see when git is installed under the hidden home.
   mkdirSync(join(bare, 'hooks'), { recursive: true })
-  const work = mkdtempSync(join(root, 'work-'))
-  const run = (...args: string[]) => execFileSync('git', ['-C', work, ...args], { env, encoding: 'utf8' }).trim()
-  run('init', '--quiet', '-b', 'main')
-  writeFileSync(join(work, 'README.md'), 'base\n')
-  run('add', '.')
-  run('commit', '--quiet', '-m', 'base')
+  const made = makeRepo({ tmp: root, files: { 'README.md': 'base\n' } })
+  const work = made.dir
+  const run = made.git
   run('remote', 'add', 'origin', `file://${bare}`)
   run('push', '--quiet', 'origin', 'main')
-  writeFileSync(join(work, 'CHANGE.md'), text)
-  run('add', '.')
-  run('commit', '--quiet', '-m', 'change')
+  made.commit('change', { 'CHANGE.md': text })
   bareOf = bare
-  return { bare, work, run, remoteRef: (branch: string) => execFileSync('git', ['-C', bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { encoding: 'utf8' }).trim() }
+  return { bare, work, run, remoteRef: (branch: string) => git(bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`) }
 }
 
 /** The HEAD commit as an attempt's capture leaves it: a git-tree Artifact, pinned. */
@@ -274,7 +266,7 @@ function queue(artifacts: Artifacts, verdicts: { verdict: 'pass' | 'fail' | 'hol
   }, mergeConfig())
   return { publisher, checked }
 }
-const parents = (bare: string, commit: string) => execFileSync('git', ['-C', bare, 'rev-list', '--parents', '-n', '1', commit], { encoding: 'utf8' }).trim().split(' ').slice(1)
+const parents = (bare: string, commit: string) => git(bare, 'rev-list', '--parents', '-n', '1', commit).split(' ').slice(1)
 
 test('merge: a change that already contains the tip moves main to it, with no merge call and no check again', async () => {
   fresh()
@@ -557,10 +549,10 @@ test('merge: main moving while the merge is checked is caught by the lease; the 
   const mine = await subjectOf(artifacts, work)
   // main is ahead of the change's base, so the change needs a merge; then someone merges by hand once while System checks it.
   const other = mkdtempSync(join(root, 'other-'))
-  execFileSync('git', ['clone', '--quiet', '-b', 'main', `file://${bare}`, other], { env })
+  gitIn(root, ['clone', '--quiet', '-b', 'main', `file://${bare}`, other])
   const commitOther = (file: string) => {
     writeFileSync(join(other, file), `${file}\n`)
-    for (const args of [['add', '.'], ['commit', '--quiet', '-m', file], ['push', '--quiet', 'origin', 'HEAD:main']]) execFileSync('git', ['-C', other, ...args], { env })
+    for (const args of [['add', '.'], ['commit', '--quiet', '-m', file], ['push', '--quiet', 'origin', 'HEAD:main']]) git(other, ...args)
   }
   commitOther('AHEAD.md')
   let moved = false
@@ -569,7 +561,7 @@ test('merge: main moving while the merge is checked is caught by the lease; the 
   const outcome = await publisher.apply(intent(mine, merging))
   assert.equal(outcome.state, 'applied', outcome.reason)
   assert.equal(checked.length, 2, 'checked again on the tip that moved')
-  assert.equal(checked[1]!.parent, execFileSync('git', ['-C', other, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim())
+  assert.equal(checked[1]!.parent, git(other, 'rev-parse', 'HEAD').trim())
   assert.equal(remoteRef('main'), outcome.detail.mergeCommit)
 })
 
@@ -613,8 +605,8 @@ test('merge: the system branch is deleted after the merge; without merge, or whe
   const first = await queued.apply(intent(await subjectOf(artifacts, clash.work), merging, 'work:1111-aaaa'))
   assert.equal(first.state, 'applied', first.reason)
   const other = mkdtempSync(join(root, 'other-'))
-  execFileSync('git', ['clone', '--quiet', '-b', 'main', `file://${clash.bare}`, other])
-  const o = (...args: string[]) => execFileSync('git', ['-C', other, ...args], { env, encoding: 'utf8' })
+  gitIn(root, ['clone', '--quiet', '-b', 'main', `file://${clash.bare}`, other])
+  const o = (...args: string[]) => git(other, ...args)
   o('checkout', '--quiet', '-b', 'x', 'HEAD~1')
   writeFileSync(join(other, 'CHANGE.md'), 'two\n')
   o('add', '.'); o('commit', '--quiet', '-m', 'two')
