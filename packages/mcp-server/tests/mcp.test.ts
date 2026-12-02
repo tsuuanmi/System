@@ -4,8 +4,8 @@
  * fake Workers.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -15,6 +15,7 @@ import { TASK_KIND, taskSchema } from '@system/work'
 import { entryOf, repo } from '../../test/support/cli.ts'
 import { fixture } from '../../test/support/fixture.ts'
 import { memoryArtifacts } from '../../test/support/memory.ts'
+import { makeRepo } from '../../test/support/repo.ts'
 import { VERSION, connect, serve, tableOf } from '../../host/src/index.ts'
 import { operations, type Services } from '../../host/src/operations.ts'
 
@@ -204,11 +205,7 @@ test('toolsOf derives from the operation table so a new operator or worker opera
 })
 
 test('item_claim accepts commandId through MCP and status reports the claim', { timeout: 120_000 }, async () => {
-  const project = realpathSync(mkdtempSync(join(home, 'mcp-claim-')))
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'pipe' })
-  git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second\n')
-  git('add', '.'); git('commit', '-qm', 'status')
+  const project = makeRepo({ tmp: home, branch: 'dev', files: { 'STATUS.md': 'Aim: a project\n- [ ] p-2 Second\n' } }).dir
   const client = await mcp()
   const claimed = await call(client, 'item.claim', { repository: project, item: 'p-2', commandId: 'c-mcp' })
   assert.equal(claimed.error, undefined, claimed.error)
