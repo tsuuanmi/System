@@ -183,17 +183,20 @@ const LEAKED = /^(Xvfb|chrome|chromium|chrome-headless-shell)$/
  * The Xvfb and Chrome processes a check left running: those of this user whose environment carries the check's own
  * throwaway HOME (children keep it, and a leaked process is reparented, so its ancestry is no help). Each is killed.
  * With `check`, only those whose environment also names that check (`SYSTEM_CHECK_NAME`): checks that run at once share the HOME.
+ * `stopped` holds the pids a sweep of the same verify already killed: a killed process can still be in /proc while it exits,
+ * so a later sweep (the last one, with no check) does not name it again.
  */
-function stopLeftovers(home: string, check?: string): string[] {
+export function stopLeftovers(home: string, check?: string, stopped: Set<number> = new Set(), kill: (pid: number) => void = (pid) => process.kill(pid, 'SIGKILL')): string[] {
   const found: string[] = []
   for (const entry of readdirSync('/proc')) {
-    if (!/^\d+$/.test(entry)) continue
+    if (!/^\d+$/.test(entry) || stopped.has(Number(entry))) continue
     try {
       const name = readFileSync(`/proc/${entry}/comm`, 'utf8').trim()
       if (!LEAKED.test(name)) continue
       const environ = readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0')
       if (!environ.includes(`HOME=${home}`) || (check !== undefined && !environ.includes(`SYSTEM_CHECK_NAME=${check}`))) continue
-      process.kill(Number(entry), 'SIGKILL')
+      kill(Number(entry))
+      stopped.add(Number(entry))
       found.push(`${name} pid ${entry}`)
     } catch {
       // Gone already, another user's, or no /proc (not Linux): nothing to name.
@@ -473,6 +476,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
       const skipped: string[] = []
       /** Leftovers no check could be named for (a process of a check run alongside others that dropped `SYSTEM_CHECK_NAME`): they fail the verdict. */
       const strays: string[] = []
+      const stopped = new Set<number>()
       let flaky = ''
       /** reopen-1: per failed check, whether the base fails it too or the change broke it; set when the base was run. */
       let baseNote = ''
@@ -517,7 +521,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
           const argv = ['timeout', '-s', 'INT', '-k', String(KILL_AFTER_SECONDS), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
           const spawned = spawner.spawn({ argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv, cwd, signal: backstop, graceMs: 5000, env })
           const outcome = await spawned.done
-          const leftovers = stopLeftovers(home, alongside ? check.name : undefined)
+          const leftovers = stopLeftovers(home, alongside ? check.name : undefined, stopped)
           const output = `${spawned.stdout()}\n${spawned.stderr()}`
           const run = {
             name: check.name, run: check.run, commit, exitCode: outcome.exitCode, signal: outcome.signal,
@@ -561,7 +565,7 @@ export function requiredChecks(artifacts: Artifacts, spawner: Spawner, now: () =
             const id = (await artifacts.put({ ...CHECK_RUN_KIND, content: run, inputs: [request.subject, request.criteria], classification: 'local-private', producer })).id
             results.push({ id, ...(failed ? { failed } : {}), ms: run.durationMs })
           }
-          if (alongside) strays.push(...stopLeftovers(home))
+          if (alongside) strays.push(...stopLeftovers(home, undefined, stopped))
           return results
         }
         const runCheck = async (check: Checks['checks'][number], cwd: string, commit: string): Promise<{ id: string; failed?: string; ms: number }> => (await runChecks([check], cwd, commit, scratch, 1))[0]!

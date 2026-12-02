@@ -3,9 +3,9 @@
  * real Artifact store over in-memory tables.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -16,7 +16,7 @@ import { processSpawner } from '../../test/support/process.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks } from '../src/checks.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, inDependencyOrder, parseChecksFile, requiredChecks, stopLeftovers } from '../src/checks.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, type CitationOptions, citationCheckSchema, citationCriteriaSchema, normalize } from '../src/citations.ts'
 
 /** The test listener is on 127.0.0.1, an internal address: the verifier may fetch it only when told so. */
@@ -1437,6 +1437,24 @@ test('parallel: a failing check cancels nothing, and the base re-run keeps its o
   assert.equal(failing.result.verdict, 'fail')
   assert.match(failing.result.reason, /^failed: first \(exit 1\); second \(exit 3\)/)
   assert.deepEqual(failing.runs.map((run) => run.name), ['first', 'second', 'third'])
+})
+
+test('parallel: a leftover already stopped by its check is not named again by the last sweep (it may still be exiting)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'leftover-'))
+  const xvfb = join(home, 'Xvfb')
+  symlinkSync(execFileSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).trim(), xvfb)
+  const child = spawn(xvfb, ['120'], { env: { ...process.env, HOME: home, SYSTEM_CHECK_NAME: 'leaky' }, stdio: 'ignore' })
+  try {
+    while (!existsSync(`/proc/${child.pid}/comm`) || readFileSync(`/proc/${child.pid}/comm`, 'utf8').trim() !== 'Xvfb') await new Promise((done) => setImmediate(done))
+    const stopped = new Set<number>()
+    // A kill that has not taken effect yet: the process is still there when the last sweep looks.
+    const slowKill = () => {}
+    assert.deepEqual(stopLeftovers(home, 'leaky', stopped, slowKill), [`Xvfb pid ${child.pid}`])
+    assert.deepEqual(stopLeftovers(home, undefined, stopped, slowKill), [])
+  } finally {
+    child.kill('SIGKILL')
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('parallel: a leftover is named for the check that started it, not for one that finished while it ran', async () => {
