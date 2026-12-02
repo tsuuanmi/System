@@ -9,4 +9,4 @@
 - `src/schedule.ts`: `parseSchedule`, `readSchedule` (the Schedule file);
 - `src/command.ts`: `itemsCommand`, an `Extension` of [`@system/cli`](../cli/README.md); `bin.ts` of [`@system/cli`](../cli/README.md) hands it to the client's `main`.
 
-Tests: [tests](tests) over fake hosts (`items.test.ts`, `schedule*.test.ts`); a Pass through a real Host is `packages/app/smoke/schedule-carry.test.ts`.
+Tests: [tests](tests) over fake hosts (`items.test.ts`, `schedule*.test.ts`); a Pass through a real Host is `packages/test/smoke/schedule-carry.test.ts`.

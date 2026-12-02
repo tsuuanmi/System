@@ -8,7 +8,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { memoryArtifacts } from '../../test-support/memory.ts'
+import { memoryArtifacts } from '../../test/support/memory.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import { sandboxPolicy, attemptPolicy } from '../src/adapters/sandbox.ts'
 import { cleanup, prepare } from '../src/workspace.ts'

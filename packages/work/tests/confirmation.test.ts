@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { CONFIRMATION_KIND, addConfirmation, confirmationSchema, storedConfirmations } from '../src/confirmation.ts'
 import { INTENT_KIND, addIntent, intentSchema } from '../src/intent.ts'
 

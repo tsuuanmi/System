@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { nodeSubprocess } from '../../test-support/process.ts'
+import { nodeSubprocess } from '../../test/support/process.ts'
 import { findXvfb, startXvfb } from '../src/display.ts'
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')

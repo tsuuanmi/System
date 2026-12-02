@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { repo } from '../../packages/test-support/cli.ts'
+import { repo } from '../../packages/test/support/cli.ts'
 
 // Item ckt-5: both cases share one release cache and run at the same time: one builds the last release, the other reuses it.
 const cache = mkdtempSync(join(tmpdir(), 'upg-cache-'))

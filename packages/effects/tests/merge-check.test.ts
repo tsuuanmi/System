@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { memoryArtifacts } from '../../test-support/memory.ts'
+import { memoryArtifacts } from '../../test/support/memory.ts'
 import { Capabilities, VERDICT_KIND, verdictSchema, type EffectIntent, type VerifierPort, type VerifyRequest, type VerifyResult } from '@system/work'
 import { mergeCheck } from '../src/index.ts'
 

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/tests", "packages/app/smoke", "packages/test-support", "tools/*.ts", "tools/tests"]
+  "include": ["packages/*/src", "packages/*/tests", "packages/test/smoke", "packages/test/support", "tools/*.ts", "tools/tests"]
 }

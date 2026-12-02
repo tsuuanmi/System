@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test-support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
 import { CONVERSATION_KIND, NOTICE, addConversation, conversationSchema, type ConversationParts } from '../src/conversation.ts'
 import { TASK_KIND, taskSchema } from '../src/kinds.ts'
 

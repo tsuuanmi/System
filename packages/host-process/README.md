@@ -15,4 +15,4 @@ what is missing: `work`, `artifacts` and `capabilities` (needed to serve), `cred
   Workflow file not in the input's base commit comes from [`packages/workflows`](../workflows).
 
 [tests](tests) run them without a booted profile; `system host` as a process is covered by the
-[smoke tests](../app/smoke/README.md) (`host-process.test.ts`).
+[smoke tests](../test/smoke/README.md) (`host-process.test.ts`).

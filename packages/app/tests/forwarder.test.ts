@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
-import { entryOf, repo } from '../../test-support/cli.ts'
+import { entryOf, repo } from '../../test/support/cli.ts'
 import { join } from 'node:path'
 
 test('the old entry path runs the same code as the bin-field entry', () => {

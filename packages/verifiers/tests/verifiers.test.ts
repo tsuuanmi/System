@@ -11,8 +11,8 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Spawner } from '@system/runtime-cli/contract'
 import type { Artifacts } from '@system/artifacts/contract'
-import { memoryArtifacts } from '../../test-support/memory.ts'
-import { processSpawner } from '../../test-support/process.ts'
+import { memoryArtifacts } from '../../test/support/memory.ts'
+import { processSpawner } from '../../test/support/process.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
@@ -884,12 +884,12 @@ test('System\'s own checks: a change to docs alone runs only docs; code, tests o
   assert.deepEqual(run(['tools/tests/docs-impact.test.ts', 'tools/tests/fixtures/review-evalset/README.md']), ['docs', 'tools'])
   for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/app/src/update.ts', 'packages/verifiers/src/checks.ts']) assert.deepEqual(run([file]), withUpgrade(main), file)
   assert.deepEqual(run(['packages/workflows/checks.yaml']), noRatchets(withUpgrade(main)))
-  for (const file of ['packages/app/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), noRatchets(main), file)
+  for (const file of ['packages/test/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), noRatchets(main), file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
   for (const file of ['packages/web-driver/src/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
-  for (const file of ['packages/app/smoke/chatgpt-web.test.ts', 'packages/test-support/headed.ts']) assert.deepEqual(run([file]), [...noRatchets(main), 'web'], file)
+  for (const file of ['packages/test/smoke/chatgpt-web.test.ts', 'packages/test/support/headed.ts']) assert.deepEqual(run([file]), [...noRatchets(main), 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
-  for (const file of ['packages/test-support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), noRatchets(main), file)
+  for (const file of ['packages/test/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), noRatchets(main), file)
   assert.deepEqual(run(['package.json']), withTools(noRatchets(main)))
 })
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { z } from 'zod'
 import type { WorkRecord } from '@system/work'
-import { memoryArtifacts, memoryWorkTable } from '../../test-support/memory.ts'
+import { memoryArtifacts, memoryWorkTable } from '../../test/support/memory.ts'
 import { checkStore, formatStoreReport } from '../src/store-check.ts'
 
 const operator = { type: 'operator', ref: 'tester' } as const

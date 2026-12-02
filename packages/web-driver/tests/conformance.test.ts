@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { after } from 'node:test'
-import { skipHeaded } from '../../test-support/headed.ts'
+import { skipHeaded } from '../../test/support/headed.ts'
 import { page, release } from './shared-chrome.ts'
 import { shippedMap } from '../src/index.ts'
 import { loadUiMap } from '../src/ui-ops/index.ts'

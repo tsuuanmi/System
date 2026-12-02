@@ -1,12 +1,12 @@
-/** Reader protocols exercised only through private test-support CLIs and synthetic homes. */
+/** Reader protocols exercised only through private test CLIs and synthetic homes. */
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { tempDir } from '../../test-support/accounts.ts'
-import { until } from '../../test-support/memory.ts'
-import { nodeSubprocess } from '../../test-support/process.ts'
-import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test-support/quota.ts'
+import { tempDir } from '../../test/support/accounts.ts'
+import { until } from '../../test/support/memory.ts'
+import { nodeSubprocess } from '../../test/support/process.ts'
+import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../test/support/quota.ts'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { probeClaudeQuota, readClaudeQuota, readCodexQuota } from '../src/quota.ts'
 

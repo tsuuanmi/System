@@ -3,18 +3,18 @@
  * (ADR-0021 decision 1). Run from the repository root; every path is relative to it. Each caller names its own root files.
  *
  * A package is affected when a file under it changed, when a package it depends on is (transitively), or when its tests reach a changed
- * file of packages/test-support. Its dependencies are the `@system/*` ones of its package.json plus those its tests reach through
- * packages/test-support: a relative import into `packages/<dir>/` (cli.ts imports host/src) or a `@system/<name>` string (an import, or the
- * profile row `@system/fake-workers` of fakes.ts). A package's own test files do not add dependencies: their names of other packages are mostly
+ * file of packages/test/support. Its dependencies are the `@system/*` ones of its package.json plus those its tests reach through
+ * packages/test/support: a relative import into `packages/<dir>/` (cli.ts imports host/src) or a `@system/<name>` string (an import, or the
+ * profile row `@system/test` of fakes.ts). A package's own test files do not add dependencies: their names of other packages are mostly
  * test data (`'@system/app'` in a schema test), and their real ones are in its package.json.
- * The scan reads packages/test-support, `packages/<dir>/tests` and `packages/<dir>/smoke`, and tools/. A file reaches another by a static
+ * The scan reads packages/test/support, `packages/<dir>/tests` and `packages/<dir>/smoke`, and tools/. A file reaches another by a static
  * import, a literal `import()`, a relative path string inside a computed `import()`, or a string with its bare name (`join(here, 'x.mjs')`,
- * a helper started by path). A changed test-support file selects only the packages whose tests or smoke files reach it. The scan cannot tell,
+ * a helper started by path). A changed packages/test/support file selects only the packages whose tests or smoke files reach it. The scan cannot tell,
  * and every package is selected, when a relative import does not resolve, when nothing reaches the changed file, or when a script of
- * package.json names it (clean-git-env.mjs is the `--import` of every run). A file that mentions test-support and has an `import()` with no
- * string in it (`import(path)`) is taken to reach every test-support file.
+ * package.json names it (clean-git-env.mjs is the `--import` of every run). A file that mentions test/support and has an `import()` with no
+ * string in it (`import(path)`) is taken to reach every packages/test/support file.
  * Standards considered: pnpm `--filter "...[<base>]"` (the same dependents closure, from package.json alone, so it cannot see the test-only
- * imports of packages/test-support, which no package declares), Nx and Turborepo `affected` (a project graph built from imports, of which
+ * imports of packages/test/support, which no package declares), Nx and Turborepo `affected` (a project graph built from imports, of which
  * this is a small case, without adopting either build system).
  */
 import { execFileSync } from 'node:child_process'
@@ -23,7 +23,9 @@ import { basename, dirname, join, matchesGlob, normalize } from 'node:path'
 
 export type Manifest = { name: string; dir: string; deps: string[] }
 
-const TEST_SUPPORT = 'test-support'
+/** The shared test stand-ins: a folder of the package `test`, which is a package of its own for everything else. */
+const SUPPORT = 'packages/test/support'
+const isSupport = (file: string) => file.startsWith(`${SUPPORT}/`)
 
 export function packages(): Manifest[] {
   const found = readdirSync('packages', { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(`packages/${e.name}/package.json`)).map((e) => e.name).sort()
@@ -73,7 +75,7 @@ const SYSTEM = /['"`]@system\/([\w.-]+)/g
 type Scan = { files: string[]; text: Map<string, string>; reaches: Map<string, Set<string>>; packages: Map<string, Set<string>>; wild: Set<string>; unresolved: string[] }
 
 function scan(all: Manifest[]): Scan {
-  const files = [...walk(`packages/${TEST_SUPPORT}`), ...all.flatMap((p) => [...walk(`packages/${p.dir}/tests`), ...walk(`packages/${p.dir}/smoke`)]), ...walk('tools')]
+  const files = [...walk(SUPPORT), ...all.flatMap((p) => [...walk(`packages/${p.dir}/tests`), ...walk(`packages/${p.dir}/smoke`)]), ...walk('tools')]
   const byDir = new Map(all.map((p) => [p.dir, p.name]))
   const s: Scan = { files, text: new Map(), reaches: new Map(), packages: new Map(), wild: new Set(), unresolved: [] }
   for (const file of files) {
@@ -85,18 +87,18 @@ function scan(all: Manifest[]): Scan {
       if (!to) { s.unresolved.push(`${file}: ${target}`); return }
       reach.add(to)
       const dir = owner(to)
-      if (dir && dir !== TEST_SUPPORT && byDir.has(dir)) names.add(byDir.get(dir)!)
+      if (dir && !isSupport(to) && byDir.has(dir)) names.add(byDir.get(dir)!)
     }
     const specifier = (spec: string) => {
       if (spec.startsWith('./') || spec.startsWith('../')) add(normalize(join(dirname(file), spec)))
-      else if (spec.startsWith(`@system/${TEST_SUPPORT}/`)) add(`packages/${TEST_SUPPORT}/${spec.slice(`@system/${TEST_SUPPORT}/`.length)}`)
+      else if (spec.startsWith('@system/test/support/')) add(`${SUPPORT}/${spec.slice('@system/test/support/'.length)}`)
     }
     for (const m of text.matchAll(IMPORT)) specifier(m[2]!)
     for (const m of text.matchAll(DYNAMIC)) {
       const strings = [...m[1]!.matchAll(STRING)].map((x) => x[2]!).filter((x) => !x.includes('${'))
-      if (strings.length) { for (const x of strings) specifier(x) } else if (!m[1]!.includes('${') && text.includes(TEST_SUPPORT)) s.wild.add(file)
+      if (strings.length) { for (const x of strings) specifier(x) } else if (!m[1]!.includes('${') && text.includes('test/support')) s.wild.add(file)
     }
-    for (const m of text.matchAll(SYSTEM)) if (m[1] !== TEST_SUPPORT) names.add(`@system/${m[1]}`)
+    for (const m of text.matchAll(SYSTEM)) names.add(`@system/${m[1]}`)
     s.text.set(file, text)
     s.reaches.set(file, reach)
     s.packages.set(file, names)
@@ -104,7 +106,7 @@ function scan(all: Manifest[]): Scan {
   return s
 }
 
-/** Whether `file` names `target` in a string: its bare name (`join(repo, 'packages', 'test-support', 'x.mjs')`) or a relative path to it (`new URL('./x.mjs', import.meta.url)`). */
+/** Whether `file` names `target` in a string: its bare name (`join(repo, 'packages', 'test', 'support', 'x.mjs')`) or a relative path to it (`new URL('./x.mjs', import.meta.url)`). */
 function names(s: Scan, file: string, target: string): boolean {
   const quoted = new RegExp(`['"\`]([^'"\`\\s]*?)${basename(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g')
   for (const [, prefix] of s.text.get(file)!.matchAll(quoted)) {
@@ -116,7 +118,7 @@ function names(s: Scan, file: string, target: string): boolean {
 /** The scanned files that reach `target`, directly or through other scanned files (empty when nothing does). */
 function users(s: Scan, target: string): Set<string> {
   const seen = new Set(s.files.filter((f) => f !== target && (s.reaches.get(f)!.has(target) || names(s, f, target))))
-  if (seen.size && owner(target) === TEST_SUPPORT) for (const f of s.wild) seen.add(f)
+  if (seen.size && isSupport(target)) for (const f of s.wild) seen.add(f)
   for (let grew = true; grew;) {
     grew = false
     for (const f of s.files) if (!seen.has(f) && f !== target && [...s.reaches.get(f)!].some((t) => seen.has(t))) { seen.add(f); grew = true }
@@ -124,7 +126,7 @@ function users(s: Scan, target: string): Set<string> {
   return seen
 }
 
-/** The packages (names) a scanned file reaches through the packages/test-support files it imports (and by its own imports and strings when `own`). */
+/** The packages (names) a scanned file reaches through the packages/test/support files it imports (and by its own imports and strings when `own`). */
 function reachedPackages(s: Scan, file: string, own: boolean): Set<string> {
   const out = new Set<string>()
   const seen = new Set<string>()
@@ -132,7 +134,7 @@ function reachedPackages(s: Scan, file: string, own: boolean): Set<string> {
     const f = stack.pop()!
     if (seen.has(f)) continue
     seen.add(f)
-    if (owner(f) === TEST_SUPPORT || (own && f === file)) for (const n of s.packages.get(f) ?? []) out.add(n)
+    if (isSupport(f) || (own && f === file)) for (const n of s.packages.get(f) ?? []) out.add(n)
     for (const t of s.reaches.get(f) ?? []) if (s.reaches.has(t)) stack.push(t)
   }
   return out
@@ -143,7 +145,7 @@ export type Selection = { all: true; reason: string } | { all: false; dirs: stri
 /**
  * What `touched` (undefined: no base) affects: the package directories, sorted, and the scanned files outside packages/ (tools/) that reach a
  * changed file or a selected package. `roots`: globs whose change selects everything. `kinds`: the folders of a package whose files, when they
- * reach a changed test-support file, select it (`tests` for unit; `tests` and `smoke` for lint).
+ * reach a changed packages/test/support file, select it (`tests` for unit; `tests` and `smoke` for lint).
  */
 export function affected(all: Manifest[], touched: string[] | undefined, roots: string[], kinds: string[]): Selection {
   if (!touched) return { all: true, reason: 'no base' }
@@ -154,34 +156,34 @@ export function affected(all: Manifest[], touched: string[] | undefined, roots: 
   const scripts = Object.values((JSON.parse(readFileSync('package.json', 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}).join('\n')
   const name = (dir: string) => all.find((p) => p.dir === dir)?.name
   // 1. The packages a changed file is in, and those that depend on them by package.json (transitively): their code changed.
-  const seen = new Set(touched.map(owner).filter((dir) => dir && dir !== TEST_SUPPORT).map((dir) => name(dir!)).filter((n) => n !== undefined))
+  const seen = new Set(touched.filter((file) => !isSupport(file)).map(owner).map((dir) => name(dir ?? '')).filter((n) => n !== undefined))
   for (let grew = true; grew;) {
     grew = false
     for (const p of all) if (!seen.has(p.name) && p.deps.some((d) => seen.has(d))) { seen.add(p.name); grew = true }
   }
-  // 2. Only their tests changed: the packages whose tests (`kinds`) reach a changed test file, or a package of step 1 through packages/test-support.
+  // 2. Only their tests changed: the packages whose tests (`kinds`) reach a changed test file, or a package of step 1 through packages/test/support.
   // Their code did not change, so they select no dependents.
   const tested = new Set<string>()
   const outside = new Set<string>()
   for (const file of touched) {
     const dir = owner(file)
     if (!dir && s.reaches.has(file)) for (const user of users(s, file)) if (!owner(user)) outside.add(user) // a tools/ file: the tools files that import it
-    if (!dir || !name(dir) || (dir !== TEST_SUPPORT && !kind(file))) continue
-    if (dir === TEST_SUPPORT) {
+    if (!dir || !name(dir) || (!isSupport(file) && !kind(file))) continue
+    if (isSupport(file)) {
       if (scripts.includes(file)) return { all: true, reason: `${file} is named by a script of package.json` }
       tested.add(name(dir)!)
     }
     const found = existsSync(file) ? users(s, file) : new Set<string>()
-    if (dir === TEST_SUPPORT && found.size === 0) return { all: true, reason: `the scan cannot tell what uses ${file}` }
+    if (isSupport(file) && found.size === 0) return { all: true, reason: `the scan cannot tell what uses ${file}` }
     for (const user of found) {
       const by = owner(user)
       if (!by) outside.add(user)
-      else if (by !== TEST_SUPPORT && kinds.includes(kind(user) ?? '')) tested.add(name(by)!)
+      else if (!isSupport(user) && kinds.includes(kind(user) ?? '')) tested.add(name(by)!)
     }
   }
   for (const file of s.files) {
     const dir = owner(file)
-    if (dir && dir !== TEST_SUPPORT && name(dir) && kinds.includes(kind(file) ?? '') && [...reachedPackages(s, file, false)].some((n) => seen.has(n))) tested.add(name(dir)!)
+    if (dir && !isSupport(file) && name(dir) && kinds.includes(kind(file) ?? '') && [...reachedPackages(s, file, false)].some((n) => seen.has(n))) tested.add(name(dir)!)
     if (!dir && [...reachedPackages(s, file, true)].some((n) => seen.has(n))) outside.add(file)
   }
   for (const n of tested) seen.add(n)

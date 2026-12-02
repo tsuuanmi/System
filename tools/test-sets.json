@@ -1,13 +1,13 @@
 {
   "smoke": [
-    "packages/app/smoke/smoke.test.ts",
-    "packages/app/smoke/work.test.ts",
-    "packages/app/smoke/verify.test.ts",
-    "packages/app/smoke/cli-host.test.ts",
-    "packages/app/smoke/intent.test.ts",
-    "packages/app/smoke/authority.test.ts",
-    "packages/app/smoke/mcp-front.test.ts",
-    "packages/app/smoke/publish.test.ts"
+    "packages/test/smoke/smoke.test.ts",
+    "packages/test/smoke/work.test.ts",
+    "packages/test/smoke/verify.test.ts",
+    "packages/test/smoke/cli-host.test.ts",
+    "packages/test/smoke/intent.test.ts",
+    "packages/test/smoke/authority.test.ts",
+    "packages/test/smoke/mcp-front.test.ts",
+    "packages/test/smoke/publish.test.ts"
   ],
   "web": [
     "packages/runtime-web/tests/chatgpt-a.test.ts",
@@ -18,9 +18,9 @@
     "packages/runtime-web/tests/remote-login.test.ts",
     "packages/web-driver/tests/driver.test.ts",
     "packages/web-driver/tests/conformance.test.ts",
-    "packages/app/smoke/chatgpt-web.test.ts"
+    "packages/test/smoke/chatgpt-web.test.ts"
   ],
   "install-guide": [
-    "packages/app/smoke/install-guide.test.ts"
+    "packages/test/smoke/install-guide.test.ts"
   ]
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { claudeUsage, codexRateLimits, object } from '../../test-support/quota.ts'
+import { claudeUsage, codexRateLimits, object } from '../../test/support/quota.ts'
 import type { QuotaEvent } from '../src/quota.ts'
 import { quotaFromUsage, quotaFromRateLimits, quotaFromRateLimitEvent, createQuotaCache, NO_PLAN_LIMITS } from '../src/quota.ts'
 

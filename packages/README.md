@@ -13,10 +13,9 @@ only when lifecycle or configuration demands it (package guidance of the [MVP-0 
   worktrees and exact capture of a worktree; no Cordis entry.
 - [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
-- [fake-workers](fake-workers/README.md) — `@system/fake-workers`, a scripted Worker and verifier,
-  test-only and not in the shipped bundle.
-- [test-support](test-support/README.md) — `@system/test-support`, the
-  helpers and stand-ins shared by the tests; never shipped.
+- [test](test/README.md) — `@system/test`, the System work mechanism tests: the
+  smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not
+  enabled in the shipped bundle) and the stand-ins shared by the tests (`support/`).
 - [web-driver](web-driver/README.md) — `@system/web-driver`, System 1's ChatGPT
   web driver, its UI map and its UI engine, ported whole; the page logic of the
   `web` Runtime (used by runtime-web).
