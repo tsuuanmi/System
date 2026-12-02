@@ -6,13 +6,17 @@
 import { matchesGlob } from 'node:path'
 import { parseChecksFile } from './checks-file.ts'
 
-/** The `gates:` globs of a `.system/checks.yaml` text (`!` excludes, the last pattern matching a file decides, as `paths` of a check); empty when it has none or the format's parser refuses the file (so a file admission refuses yields no gates). */
-export function gatesOf(text: string): string[] {
+/**
+ * The `gates:` globs of a `.system/checks.yaml` text (`!` excludes, the last pattern matching a file decides, as `paths` of a check):
+ * empty when the file has none; undefined when the text is not a checks file the format's parser accepts, so a caller that gates
+ * a merge holds it (fail closed) rather than reading "no gates".
+ */
+export function gatesOf(text: string): string[] | undefined {
   try {
     const parsed = parseChecksFile(text)
-    return 'problem' in parsed ? [] : parsed.gates ?? []
+    return 'problem' in parsed ? undefined : parsed.gates ?? []
   } catch {
-    return []
+    return undefined
   }
 }
 

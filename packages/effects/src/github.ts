@@ -41,7 +41,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit, GitError } from '@system/git'
+import { git as runGit, GitError, readAt } from '@system/git'
 import { batchPattern, BATCH_SHAPE, CHECKS_FILE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
@@ -300,12 +300,17 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       const content = read.state === 'stored' && read.envelope.kind === GIT_TREE_KIND.kind ? read.envelope.content as { commit: string; parent?: string } : undefined
       return content?.parent === tip ? content.commit : undefined
     }
-    /** The files the change touches (against the tip) that the `gates:` of `gatesAt` select. */
-    const gatedPaths = async (t2: typeof t, tip: string, commit: string, gatesAt = tip): Promise<string[]> => {
-      const file = await git(t2.tree.repository, ['show', `${gatesAt}:${CHECKS_FILE}`]).catch(() => '')
-      const gates = gatesOf(file)
-      if (!gates.length) return []
-      return gatedFiles((await git(t2.tree.repository, ['diff', '--name-only', '-z', `${tip}...${commit}`])).split('\0').filter(Boolean), gates)
+    /**
+     * The files the change touches (against the tip) that the `gates:` of `gatesAt` select. When that file cannot be read for its
+     * gates (refused by the format's parser, or git failing to read it), every file of the change is gated: a merge is held, never let through (fail closed).
+     */
+    const gatedPaths = async (t2: typeof t, tip: string, commit: string, gatesAt = tip): Promise<{ files: string[]; unreadable: boolean }> => {
+      // No file at all is no gates (admission refuses a repository without one); a file the format refuses, or a git failure, is unreadable.
+      const file = await readAt(t2.tree.repository, gatesAt, CHECKS_FILE).catch(() => '')
+      const gates = file === undefined ? [] : gatesOf(file)
+      if (gates !== undefined && !gates.length) return { files: [], unreadable: false }
+      const changed = (await git(t2.tree.repository, ['diff', '--name-only', '-z', `${tip}...${commit}`])).split('\0').filter(Boolean)
+      return gates === undefined ? { files: changed, unreadable: true } : { files: gatedFiles(changed, gates), unreadable: false }
     }
     /** Item gate-3: the gate paths of `change` that an Approval already covers. It is of the change's own commit (the merge's second parent, or the commit itself), under the gate list at the base tip it was given on. */
     const approvedGated = async (subject: string | undefined, tip: string, change: string): Promise<string[]> => {
@@ -314,7 +319,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       if (!content?.parent) return []
       const commits = (await git(t.tree.repository, ['rev-list', '--parents', '-n', '1', content.commit]).catch(() => '')).trim().split(' ')
       if ((commits[2] ?? commits[0]) !== change) return []
-      return gatedPaths(t, tip, change, content.parent).catch(() => [])
+      return gatedPaths(t, tip, change, content.parent).then((g) => g.files, () => [])
     }
     /** ckt-6: the checks that select the Work's files when none selects both them and a file the target changed since the Work's base (pinned checks read from the intent's criteria); else undefined. */
     const disjoint = async (tip: string): Promise<string[] | undefined> => {
@@ -378,7 +383,8 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       } else if (approved === change) approvedMerge = true
       // Item gate-1: a change touching a gate path (the base's list, never the change's own) waits for the Operator's Approval of the commit that would go in.
       // The Approval is of the change's commit, so main moving on does not ask again (the merge checks above still ran); a gate list widened since covers more of it and does.
-      let gated = approvedMerge ? [] : await gatedPaths(t, tip, change)
+      const gates = approvedMerge ? { files: [], unreadable: false } : await gatedPaths(t, tip, change)
+      let gated = gates.files
       if (gated.length) {
         const covered = await approvedGated(intent.approvedMerge, tip, change)
         gated = gated.filter((file) => !covered.includes(file))
@@ -388,7 +394,9 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
           ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: (await git(t.tree.repository, ['rev-parse', `${commit}^{tree}`])).trim(), parent: tip }, subject: { type: 'git-commit', ref: commit },
           classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
         })).id
-        const why = `the change touches gate paths ${gated.join(', ')} (gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
+        const why = gates.unreadable
+          ? `cannot read the gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}, so every file of the change is held: ${gated.join(', ')}; \`system approve ${intent.workId}\` approves commit ${commit}`
+          : `the change touches gate paths ${gated.join(', ')} (gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
         return { ...failed(why), held: mergeSubject, detail: { ...failed(why).detail, mergeCommit: commit, gated: gated.join(',') } }
       }
       const { pull } = await publishBranch(t, intent, commit, open, true)

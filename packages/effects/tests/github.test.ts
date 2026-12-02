@@ -433,6 +433,18 @@ async function gatedChange(artifacts: Artifacts, files: Record<string, string>, 
   return { ...w, tip, subject: await subjectOf(artifacts, w.work) }
 }
 
+test('gate-1: when the tip\'s .system/checks.yaml cannot be read for its gates, every file of the change is held for approval (fail closed)', async () => {
+  fresh()
+  const artifacts = store()
+  const { subject, tip, remoteRef } = await gatedChange(artifacts, { 'src/any.ts': 'x\n' }, '["docs/**"]\nbogus: 1')
+  const { publisher } = queue(artifacts)
+  const held: EffectOutcome & { held?: string } = await publisher.apply(intent(subject, merging, 'work:2222-bbbb'))
+  assert.equal(held.state, 'failed')
+  assert.ok(held.held, 'held for an approval')
+  assert.match(held.reason, /cannot read the gates/)
+  assert.equal(remoteRef('main'), tip, 'nothing merged')
+})
+
 test('gate-1: a change to a gate path is held after its checks pass, naming the paths and the approval; approving that commit merges it without a check', async () => {
   fresh()
   const artifacts = store()
