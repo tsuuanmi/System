@@ -50,7 +50,7 @@ export { handMerges } from './hand-merges.ts'
 export { activeCoreLines } from './core-lines.ts'
 export { roomOf } from './headroom.ts'
 export { z } from 'zod'
-export { CLASSIFICATIONS, contentIdSchema } from '@system/artifacts/contract'
+export { CLASSIFICATIONS, contentIdSchema, describeIssues } from '@system/artifacts/contract'
 export type { Capabilities, WorkService }
 
 declare module '@deepseek-ai/cordis' {

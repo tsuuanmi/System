@@ -190,31 +190,31 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
       })
       return envelope.id
     },
-    getSpec: (specId) => stored(specId, SPEC_KIND)?.content as ResolvedSpec | undefined,
+    getSpec: (specId) => artifacts.content<ResolvedSpec>(specId, SPEC_KIND),
     exists: (id) => artifacts.get(id).state === 'stored',
     kindOf: (id) => stored(id)?.kind,
     unchangedBase(id) {
-      const tree = stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined
+      const tree = artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)
       return tree && tree.commit === tree.parent ? tree.commit : undefined
     },
     async changedTests(id, taskId) {
-      const tree = stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined
+      const tree = artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)
       if (!tree) return undefined
       // tr-1: against the Task's base, whatever attempt produced the change; without one, the attempt's start.
-      const task = taskId ? (stored(taskId, TASK_KIND.kind)?.content as Task | undefined) : undefined
-      const taskBase = task?.base ? (stored(task.base, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined) : undefined
+      const task = taskId ? artifacts.content<Task>(taskId, TASK_KIND.kind) : undefined
+      const taskBase = task?.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
       const from = taskBase?.repository === tree.repository ? taskBase.commit : tree.parent
       return from ? changedTests(tree.repository, from, tree.commit) : undefined
     },
-    commitOf: (id) => (stored(id, GIT_TREE_KIND.kind)?.content as GitTreeContent | undefined)?.commit,
+    commitOf: (id) => artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)?.commit,
     taskOf(id) {
-      const task = stored(id, TASK_KIND.kind)?.content as Task | undefined
+      const task = artifacts.content<Task>(id, TASK_KIND.kind)
       if (!task) return undefined
-      const base = task.base ? stored(task.base) : undefined
-      return { task, ...(base ? { repository: (base.content as GitTreeContent).repository } : {}) }
+      const base = task.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
+      return { task, ...(base ? { repository: base.repository } : {}) }
     },
     async withNote(id, note, caller) {
-      const task = stored(id)!.content as Task
+      const task = artifacts.requireContent<Task>(id, TASK_KIND.kind)
       const producer = { type: 'operator' as const, ref: caller.operatorId }
       const text = await artifacts.putBytes({ kind: 'file', schemaVersion: 1, data: Buffer.from(note), mediaType: 'text/markdown', classification: 'local-private', producer })
       const context = [...(task.context ?? []), text.id]

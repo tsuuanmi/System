@@ -5,9 +5,8 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
-import { realpathSync } from 'node:fs'
 import { WorkError } from './errors.ts'
-import { git } from '@system/git'
+import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
@@ -64,7 +63,7 @@ interface ReadStatusOptions {
  * ref it has is read and the note says the fetch failed and how old the ref is.
  */
 export async function readStatus(path: string, options: ReadStatusOptions = {}): Promise<StatusFile> {
-  const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const top = await toplevel(path)
   const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
   const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
@@ -74,16 +73,13 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
     const result = await fetchOrigin(top, integrationBranch)
     if (result.state === 'fetched') { lastFetch.set(top, Date.now()); fetched = 'fetched just now' } else if (result.state === 'failed') failed = result.error
   }
-  const remote = await git(top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${integrationBranch}^{commit}`]).then(() => true, () => false)
+  const remote = (await resolve(top, `refs/remotes/${origin}/${integrationBranch}`)) !== undefined
   const ref = remote ? `${origin}/${integrationBranch}` : integrationBranch
   const { repository, commit } = await snapshot(top, remote ? `refs/remotes/${ref}` : integrationBranch)
   const age = remote && !fetched ? await refAge(repository, ref) : undefined
   const how = fetched ?? (failed ? `fetch failed (${failed}), not fetched: ${age ?? 'age unknown'}` : `not fetched: ${age ?? 'age unknown'}`)
   const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : `, no ${origin}/${integrationBranch} here`}`
-  let text: string | undefined
-  try {
-    text = await git(repository, ['show', `${commit}:STATUS.md`])
-  } catch { /* none at that commit */ }
+  const text = await readAt(repository, commit, 'STATUS.md')
   const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text, { batchPrefix })
   return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
 }

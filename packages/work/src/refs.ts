@@ -3,7 +3,7 @@
  * release branch and Batch branches on its remote, spelled in one place (`remoteRef`, in `branch-names.ts`). Nothing here is cached across
  * requests: the file can change, so each request resolves again and passes the `RepoRef` down.
  */
-import { git } from '@system/git'
+import { resolve, toplevel } from '@system/git'
 import { remoteRef } from './branch-names.ts'
 import { repositoryConfig, type RepositoryConfig } from './repository.ts'
 
@@ -23,7 +23,7 @@ export interface RepoRef {
 
 /** Resolve the repository that contains `path`: its root and configuration (the defaults when its commit has no file; throws when the file is invalid). */
 export async function repoRef(path: string): Promise<RepoRef> {
-  const top = await git(path, ['rev-parse', '--show-toplevel']).then((out) => out.trim() || path, () => path)
+  const top = await toplevel(path)
   const config = await repositoryConfig(top)
   return {
     top, config,
@@ -35,11 +35,11 @@ export async function repoRef(path: string): Promise<RepoRef> {
 
 /** Whether `ref` names a commit in the repository. */
 export function exists(repo: Pick<RepoRef, 'top'>, ref: string): Promise<boolean> {
-  return git(repo.top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(() => true, () => false)
+  return resolve(repo.top, ref).then((oid) => oid !== undefined)
 }
 
 /** The commit the remote-tracking ref of a role points at (as last fetched); undefined when the repository has none. A Batch branch is named without its prefix. */
 export async function tip(repo: RepoRef, role: 'integration' | 'release' | { batch: string }): Promise<string | undefined> {
   const ref = role === 'integration' ? repo.integrationRef() : role === 'release' ? repo.releaseRef() : repo.batchRef(role.batch)
-  return git(repo.top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((out) => out.trim(), () => undefined)
+  return resolve(repo.top, ref)
 }

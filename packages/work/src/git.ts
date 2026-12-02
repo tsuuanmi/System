@@ -2,9 +2,8 @@
  * The git operations that need System's kinds and errors: snapshot a commit, pin it, and the
  * fetch checks of a branch. The git call itself, worktrees and capture are `@system/git`.
  */
-import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { git } from '@system/git'
+import { git, isAncestor, resolve as resolveRev, toplevel } from '@system/git'
 import { WorkError } from './errors.ts'
 import type { GitTreeContent } from './kinds.ts'
 import { exists, localRef, remoteRef, repoRef, type RepoRef } from './refs.ts'
@@ -102,13 +101,13 @@ export async function freshBranch(repo: RepoRef, ref: string | undefined): Promi
     return fetched.state === 'failed' ? `fetch of ${origin} ${explicit} failed (${fetched.error}); ${ref} was taken as last fetched` : undefined
   }
   const top = repo.top
-  const resolve = (full: string) => git(top, ['rev-parse', '--verify', '--quiet', `${full}^{commit}`]).then((out) => out.trim(), () => undefined)
+  const resolve = (full: string) => resolveRev(top, full)
   if (!(await resolve(localRef(ref)))) return undefined
   const fetched = await fetchOrigin(repo, ref)
   if (fetched.state === 'skipped') return undefined
   const local = await resolve(localRef(ref))
   const remote = await resolve(remoteRef(repo.config, ref))
-  if (local && remote && local !== remote && !(await git(top, ['merge-base', '--is-ancestor', remote, local]).then(() => true, () => false))) {
+  if (local && remote && local !== remote && !(await isAncestor(top, remote, local))) {
     throw new WorkError(`${ref} (${local.slice(0, 12)}) lacks commits of ${origin}/${ref} (${remote.slice(0, 12)})${fetched.state === 'failed' ? ' as last fetched' : ''}; use ${origin}/${ref} as the ref, or update ${ref}`)
   }
   return fetched.state === 'failed' ? `fetch of ${origin} ${ref} failed (${fetched.error}); ${ref} was taken as the local branch has it` : undefined
@@ -116,10 +115,10 @@ export async function freshBranch(repo: RepoRef, ref: string | undefined): Promi
 
 /** Resolve `ref` in the repository that contains `path`. */
 export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTreeContent> {
-  const repository = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
-  const commit = (await git(repository, ['rev-parse', '--verify', `${ref}^{commit}`])).trim()
-  const tree = (await git(repository, ['rev-parse', `${commit}^{tree}`])).trim()
-  if (!SHA.test(commit) || !SHA.test(tree)) throw new Error(`could not resolve ${ref} in ${repository}`)
+  const repository = await toplevel(path)
+  const commit = await resolveRev(repository, ref)
+  const tree = commit && await resolveRev(repository, commit, 'tree')
+  if (!commit || !tree || !SHA.test(commit) || !SHA.test(tree)) throw new Error(`could not resolve ${ref} in ${repository}`)
   return { repository, commit, tree }
 }
 

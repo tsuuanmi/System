@@ -14,7 +14,8 @@
  */
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { git } from '@system/git'
+import { describeIssues } from '@system/artifacts/contract'
+import { readAt, resolve } from '@system/git'
 import { BRANCH_NAME, DEFAULTS, localRef, remoteRef } from './branch-names.ts'
 
 export { BATCH_SHAPE, BRANCH_NAME, DEFAULTS, batchPattern } from './branch-names.ts'
@@ -34,21 +35,20 @@ export type RepositoryConfig = z.infer<typeof repositorySchema>
 /** The configuration in `text` (the file's contents); throws, naming every problem, when it is not valid. */
 export function parseRepositoryConfig(text: string): RepositoryConfig {
   const result = repositorySchema.safeParse(parse(text) ?? {})
-  if (!result.success) throw new Error(`${REPOSITORY_FILE}: ${result.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}`)
+  if (!result.success) throw new Error(`${REPOSITORY_FILE}: ${describeIssues(result.error, 'file')}`)
   return result.data
 }
 
 /** The configuration of the repository that contains `path`; the defaults when the commit it is at has no file. Throws when the file is invalid. */
 export async function repositoryConfig(path: string): Promise<RepositoryConfig> {
-  let text: string
-  try { text = await git(path, ['show', `HEAD:${REPOSITORY_FILE}`]) } catch { return { ...DEFAULTS } }
-  return parseRepositoryConfig(text)
+  const text = await readAt(path, 'HEAD', REPOSITORY_FILE)
+  return text === undefined ? { ...DEFAULTS } : parseRepositoryConfig(text)
 }
 
 /** The first of the remote-tracking ref and the local ref of `branch` that names a commit. */
 export async function branchRef(repository: string, branch: string, remote: string = DEFAULTS.remote): Promise<string | undefined> {
   for (const ref of [remoteRef({ remote }, branch), localRef(branch)]) {
-    if (await git(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(() => true, () => false)) return ref
+    if (await resolve(repository, ref)) return ref
   }
   return undefined
 }

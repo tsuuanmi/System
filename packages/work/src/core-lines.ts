@@ -25,8 +25,12 @@ async function linesAt(repository: string, dev: string, before?: string): Promis
 /** The first repository that has a `dev` and core files at either end counts (a repository without them is not System's); `unknown` when git is unavailable or none does. */
 export async function activeCoreLines(repositories: readonly string[], since: string, until?: string): Promise<CoreLines> {
   for (const repository of repositories) {
-    const { top, config: { integrationBranch, remote } } = await repoRef(repository)
-    const dev = await branchRef(top, integrationBranch, remote)
+    // A trend, never a gate (ADR-0015): a path that is not a readable repository, or a git that fails on it, is `unknown`, not an error of the report.
+    let dev: string | undefined
+    try {
+      const { top, config: { integrationBranch, remote } } = await repoRef(repository)
+      dev = await branchRef(top, integrationBranch, remote)
+    } catch { continue }
     if (!dev) continue
     const lines = { start: await linesAt(repository, dev, since), end: await linesAt(repository, dev, until) }
     if (lines.start || lines.end) return lines.start === 'unknown' && lines.end === 'unknown' ? 'unknown' : lines
