@@ -133,6 +133,8 @@ test('a timeout retries once with the same commandId: one Work', { timeout: 120_
       for (let at = upstream.indexOf('\n'); at >= 0; at = upstream.indexOf('\n')) {
         const request = JSON.parse(upstream.slice(0, at)) as { id: number; method: string; params?: { commandId?: string } }
         upstream = upstream.slice(at + 1)
+        // The Host also stays silent to the client's keepalive: a Host that shows a sign of life is never timed out.
+        if (request.method === 'host.alive') continue
         if (request.method === 'work.submit') {
           seen.push(request.params!.commandId!)
           // The first submit reaches the Host, but its answer never comes back.
