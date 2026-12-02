@@ -178,7 +178,7 @@ export async function acquirePassLock(home: string, repositories: string[]): Pro
 
 const run = (file: string, args: string[], cwd: string) =>
   new Promise<string>((done, refuse) => {
-    execFile(file, args, { cwd, timeout: 30_000, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
+    execFile(file, args, { cwd, maxBuffer: 8 << 20 }, (error, stdout, stderr) => {
       if (error) refuse(new Error(stderr.trim() || error.message))
       else done(stdout)
     })
@@ -187,7 +187,8 @@ const run = (file: string, args: string[], cwd: string) =>
 /**
  * Lines naming the docs to keep in step: for each word of the Item's line that is a tracked path
  * at the repository's HEAD, the docs `tools/docs.py trace` lists for it (those whose `covers:` has
- * it). No model. A repository without tools/docs.py adds nothing; a failing tool adds nothing and is said on stderr.
+ * it). No model. A repository without tools/docs.py adds nothing; a path the tool does not know
+ * adds nothing for that path only; a failing tool adds nothing for it and is said on stderr.
  */
 async function docsToKeepInStep(repository: string, itemLine: string): Promise<string[]> {
   if (!existsSync(join(repository, 'tools', 'docs.py'))) return []
@@ -195,9 +196,23 @@ async function docsToKeepInStep(repository: string, itemLine: string): Promise<s
   try {
     const tracked = new Set((await run('git', ['ls-tree', '-r', '--name-only', 'HEAD'], repository)).split('\n'))
     const paths = [...new Set(itemLine.split(/\s+/).map((word) => word.replace(/^[`'"(]+|[`'",.;:)]+$/g, '')).filter((word) => tracked.has(word)))]
+    const outputs = await Promise.all(
+      paths.map(async (path) => {
+        try {
+          return await run('python3', ['tools/docs.py', 'trace', path], repository)
+        } catch (error) {
+          const message = (error as Error).message
+          if (!message.includes('Unknown document or ID')) {
+            process.stderr.write(`docs to keep in step not added for ${repository} (${path}): ${message}\n`)
+          }
+          return ''
+        }
+      }),
+    )
     const seen = new Set<string>()
-    for (const path of paths) {
-      const out = await run('python3', ['tools/docs.py', 'trace', path], repository)
+    for (let i = 0; i < paths.length; i += 1) {
+      const path = paths[i]!
+      const out = outputs[i]!
       for (const doc of out.split('\n').map((line) => line.trim().split(/\s+/)[0]!).filter(Boolean)) {
         if (seen.has(doc)) continue
         seen.add(doc)

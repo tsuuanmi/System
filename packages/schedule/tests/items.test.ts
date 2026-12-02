@@ -1388,6 +1388,57 @@ test('brief-1: a repository without tools/docs.py, or a failing tool, adds nothi
   }
 })
 
+test('tmo-3: a path tools/docs.py does not know adds nothing for that path only, keeping the lines of other paths', async () => {
+  const stub = [
+    'import sys',
+    'p = sys.argv[2]',
+    'if p == "packages/verifiers/src/checks.ts":',
+    '  print(f"Unknown document or ID: {p}", file=sys.stderr)',
+    '  sys.exit(1)',
+    'if p == "packages/app/src/cli.ts":',
+    '  print("docs/operations/recovery.md [X]")',
+  ].join('\n') + '\n'
+  const repo = gitRepoWith({
+    'tools/docs.py': stub,
+    'packages/verifiers/src/checks.ts': 'x',
+    'packages/app/src/cli.ts': 'y',
+  })
+  try {
+    const line = '[ ] b-1 Change packages/verifiers/src/checks.ts and packages/app/src/cli.ts - todo: nobody'
+    const instructions = await taskInstructions(repo, line)
+    assert.match(instructions, /Keep docs\/operations\/recovery\.md in step: it covers packages\/app\/src\/cli\.ts/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('tmo-3: tools/docs.py trace runs in parallel for each path and keeps lines in path order', async () => {
+  const stub = [
+    'import sys, time',
+    'p = sys.argv[2]',
+    'time.sleep(1.1 if p == "packages/a.ts" else 1.0)',
+    'print({"packages/a.ts": "docs/a.md", "packages/b.ts": "docs/b.md"}.get(p, ""))',
+  ].join('\n') + '\n'
+  const repo = gitRepoWith({
+    'tools/docs.py': stub,
+    'packages/a.ts': 'x',
+    'packages/b.ts': 'y',
+  })
+  try {
+    const line = '[ ] b-1 Change packages/a.ts and packages/b.ts - todo: nobody'
+    const start = Date.now()
+    const instructions = await taskInstructions(repo, line)
+    const elapsedMs = Date.now() - start
+    assert.ok(elapsedMs < 2000, `expected parallel trace under 2000 ms, took ${elapsedMs} ms`)
+    assert.deepEqual(instructions.split('\n').slice(1), [
+      'Keep docs/a.md in step: it covers packages/a.ts',
+      'Keep docs/b.md in step: it covers packages/b.ts',
+    ])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
 test('relmark-1: a Pass skips an Item whose (released: a-1) is done but not in the running release, and carries it once released', async () => {
   const { itemLines, parseStatus } = await import('@system/work/contract')
   const home = mkdtempSync(join(tmpdir(), 'system-relmark-home-'))
