@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { parseChecksFile } from '@system/verifiers/checks'
+import { parseChecksFile } from '@system/work/contract'
 import { bootstrapPlan } from '../src/bootstrap-plan.ts'
 
 const roots: string[] = []

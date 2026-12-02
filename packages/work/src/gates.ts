@@ -4,13 +4,13 @@
  * (like the checks), so a list the Work itself changes does not apply to it.
  */
 import { matchesGlob } from 'node:path'
-import { parse } from 'yaml'
+import { parseChecksFile } from './checks-file.ts'
 
-/** The `gates:` globs of a `.system/checks.yaml` text (`!` excludes, the last pattern matching a file decides, as `paths` of a check); empty when it has none or is not readable. */
+/** The `gates:` globs of a `.system/checks.yaml` text (`!` excludes, the last pattern matching a file decides, as `paths` of a check); empty when it has none or the format's parser refuses the file (so a file admission refuses yields no gates). */
 export function gatesOf(text: string): string[] {
   try {
-    const gates = (parse(text) as { gates?: unknown } | null)?.gates
-    return Array.isArray(gates) ? gates.filter((g): g is string => typeof g === 'string' && g.length > 0) : []
+    const parsed = parseChecksFile(text)
+    return 'problem' in parsed ? [] : parsed.gates ?? []
   } catch {
     return []
   }

@@ -10,8 +10,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Command } from 'commander'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import { branchRef, parseStatus, repositoryConfig } from '@system/work/contract'
-import { CHECKS_FILE, parseChecksFile } from '@system/verifiers/checks'
+import { branchRef, CHECKS_FILE, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
 
 interface BootstrapResult {
   name: string

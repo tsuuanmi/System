@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import { git as runGit, GitError } from '@system/git'
-import { batchPattern, BATCH_SHAPE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
+import { batchPattern, BATCH_SHAPE, CHECKS_FILE, disjointChecks, gatedFiles, gatesOf, GIT_TREE_KIND, localRef, pin, remoteRef, repositoryConfig, type EffectPort } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
@@ -77,9 +77,6 @@ interface PublishDeps {
 
 /** How many times the merge queue follows a base that keeps moving before it gives up. */
 const MERGE_ROUNDS = 3
-
-/** The file whose `gates:` list names the paths that hold a change for the Operator's Approval. */
-const GATES_FILE = '.system/checks.yaml'
 
 /** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
 async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
@@ -305,7 +302,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     }
     /** The files the change touches (against the tip) that the `gates:` of `gatesAt` select. */
     const gatedPaths = async (t2: typeof t, tip: string, commit: string, gatesAt = tip): Promise<string[]> => {
-      const file = await git(t2.tree.repository, ['show', `${gatesAt}:${GATES_FILE}`]).catch(() => '')
+      const file = await git(t2.tree.repository, ['show', `${gatesAt}:${CHECKS_FILE}`]).catch(() => '')
       const gates = gatesOf(file)
       if (!gates.length) return []
       return gatedFiles((await git(t2.tree.repository, ['diff', '--name-only', '-z', `${tip}...${commit}`])).split('\0').filter(Boolean), gates)
@@ -391,7 +388,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
           ...GIT_TREE_KIND, content: { repository: t.tree.repository, commit, tree: (await git(t.tree.repository, ['rev-parse', `${commit}^{tree}`])).trim(), parent: tip }, subject: { type: 'git-commit', ref: commit },
           classification: 'local-private', producer: { type: 'system', ref: 'git.publish' },
         })).id
-        const why = `the change touches gate paths ${gated.join(', ')} (gates of ${GATES_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
+        const why = `the change touches gate paths ${gated.join(', ')} (gates of ${CHECKS_FILE} at ${tip.slice(0, 12)}); \`system approve ${intent.workId}\` approves commit ${commit}`
         return { ...failed(why), held: mergeSubject, detail: { ...failed(why).detail, mergeCommit: commit, gated: gated.join(',') } }
       }
       const { pull } = await publishBranch(t, intent, commit, open, true)

@@ -9,8 +9,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { git } from '@system/git'
-// By path, as bootstrap.ts does.
-import { CHECKS_FILE } from '@system/verifiers/checks'
+import { CHECKS_FILE } from '@system/work/contract'
 import { draftChecks, type DraftChecks } from '@system/verifiers/draft-checks'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
 
