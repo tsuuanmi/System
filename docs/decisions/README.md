@@ -81,9 +81,9 @@ acceptance does not imply its code exists.
   branches](ADR-0021-checks-by-affected-package-and-milestone-branches.md) — accepted — One unit check runs the packages
   selected by their files, their transitive @system dependencies and the root files, in one process; smoke on
   pull_request runs a fixed core set of 5 to 10 files and smoke-full the rest on the merge into dev and on release; the
-  pre-push hook runs only the unit tests of the packages affected since origin/dev; a Batch has a Batch branch m/<name>
-  whose Works merge without re-check when the target moved only in paths their checks do not select, and one integration
-  Work merges it into dev with the full tier.
+  pre-push hook runs only the unit tests and lint of the packages affected since origin/dev; a Batch has a Batch branch
+  m/<name> whose Works merge without re-check when the target moved only in paths their checks do not select, and one
+  integration Work merges it into dev with the full tier.
 - [ADR-0022 — `@system/app` splits into purpose-named
   packages](ADR-0022-system-app-splits-into-purpose-named-packages.md) — proposed — `@system/app` splits into
   purpose-named packages after DSH's layout (a seam apart from its backends, a thin client apart from the server, data

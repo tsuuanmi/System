@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the fast checks before a hand push to `dev` (Items rb-2, ckt-4: docs, STATUS, typecheck and the unit tests of the packages the push affects). Enable with
+# Runs the fast checks before a hand push to `dev` (Items rb-2, ckt-4: docs, STATUS, typecheck, and the unit tests and lint of the packages the push affects). Enable with
 # `git config core.hooksPath tools/hooks`. Skip once with `git push --no-verify`.
 # Only a hand push to the real `origin` is checked (Escaped defect 01d80c6a): a push to another remote name, or to a local path or
 # file URL (a stand-in origin, as tools/upgrade-rehearsal.mjs pushes to), does nothing.
@@ -33,5 +33,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   check 'corepack pnpm typecheck' "$bin/corepack" pnpm typecheck
   # Only the packages the push affects since origin/dev (Items ckt-4, ckt-11), every package when origin/dev is missing. `corepack pnpm test` runs in the checks step.
   check 'unit-affected' "$bin/node" "$here/../unit-affected.ts" --base origin/dev --head "$local_sha" </dev/null
+  # eslint on the same selection: a hand push skips the pull_request tier, where the `lint` check runs, so a lint failure would show first at release.
+  check 'lint-affected' "$bin/node" "$here/../lint-affected.ts" --base origin/dev --head "$local_sha" </dev/null
 done
 exit 0
