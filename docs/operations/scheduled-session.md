@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: The scheduled session: the deterministic caller, Schedules, the check before a pass and the notifier.
-covers: [packages/schedule/src/items.ts, packages/schedule/src/schedule.ts]
+covers: [packages/schedule/src/candidates.ts, packages/schedule/src/carry.ts, packages/schedule/src/check.ts, packages/schedule/src/docs-in-step.ts, packages/schedule/src/held.ts, packages/schedule/src/io.ts, packages/schedule/src/lock.ts, packages/schedule/src/notify.ts, packages/schedule/src/pass.ts, packages/schedule/src/report.ts, packages/schedule/src/repository.ts, packages/schedule/src/schedule.ts, packages/schedule/src/scheduled.ts, packages/schedule/src/workflow-choice.ts]
 ---
 
 # The scheduled session
