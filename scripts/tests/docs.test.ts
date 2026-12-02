@@ -5,6 +5,7 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { git } from '../../packages/test/support/repo.ts'
 
   // Item dc-1: `scripts/docs.py impact <base>` (what the `docs` check runs against SYSTEM_CHECK_BASE) fails a change
   // that edits a covered path without its doc (DOC-IMP-001), passes when a commit of `<base>..HEAD` carries a `Docs-Unchanged:` trailer
@@ -12,12 +13,6 @@ import { describe, test } from 'node:test'
 describe('docs.py impact', () => {
   const COVERED = 'packages/bundle/cordis.patch.yml'
   const DOC = 'docs/architecture/control-plane.md'
-
-  function git(cwd: string, ...args: string[]): string {
-    const run = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
-    assert.equal(run.status, 0, run.stderr)
-    return run.stdout.trim()
-  }
 
   /** scripts/, docs/ and the covered file as a one-commit repository, then `change` (committed by default); returns the impact run. */
   function impact(change: (root: string) => void, waivers?: string, commit = true, trailer?: string, prBody?: string): { status: number | null; stderr: string } {

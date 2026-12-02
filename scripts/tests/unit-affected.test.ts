@@ -4,14 +4,15 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
+import { makeRepo } from '../../packages/test/support/repo.ts'
 
 const tool = resolve('scripts/unit-affected.ts')
-const dir = mkdtempSync(join(tmpdir(), 'unit-affected-'))
-const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
+const made = makeRepo({ branch: 'main' })
+const dir = made.dir
+const git = made.git
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true })
   writeFileSync(join(dir, path), text)
@@ -35,7 +36,6 @@ const change = (files: Record<string, string>) => {
 const EVERY = ['a', 'b', 'bundle', 'c', 'd', 'test']
 
 before(() => {
-  git('init', '--quiet', '-b', 'main')
   for (const [name, deps] of [['a', []], ['b', ['a']], ['c', ['b']], ['d', []]] as const) {
     pkg(name, [...deps])
     write(`packages/${name}/tests/x.test.ts`, "import { test } from 'node:test'\ntest('x', () => {})\n")
@@ -57,7 +57,7 @@ before(() => {
   git('commit', '--quiet', '-m', 'base')
   git('tag', 'base')
 })
-after(() => rmSync(dir, { recursive: true, force: true }))
+after(made.cleanup)
 
 test('a change under a selects a, b and c; a change under c selects only c', () => {
   change({ 'packages/a/src/x.ts': 'x' })

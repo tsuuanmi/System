@@ -1,11 +1,12 @@
 /** in-2: the `statusmd` check and the Item's `(intent: ...)` marker. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { makeRepo } from '../../test/support/repo.ts'
 
 const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'check-status.ts')
 const dir = mkdtempSync(join(tmpdir(), 'check-status-'))
@@ -82,15 +83,7 @@ test('itemlint-1: warns on stderr for open Items missing a tracked path or red f
 })
 
 test('itemlint-1: uses git ls-files of the STATUS file repository when checking another repo', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'check-status-repo-'))
-  const git = (...args: string[]) => {
-    const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' })
-    assert.equal(r.status, 0, r.stderr)
-  }
-  git('init', '-q')
-  mkdirSync(join(repo, 'src'), { recursive: true })
-  writeFileSync(join(repo, 'src', 'app.ts'), 'export const x = 1\n')
-  git('add', 'src/app.ts')
+  const repo = makeRepo({ files: { 'src/app.ts': 'export const x = 1\n' } }).dir
   const statusFile = join(repo, 'STATUS.md')
   writeFileSync(statusFile, [
     'Aim: other repo',

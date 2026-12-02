@@ -27,18 +27,24 @@ export const GIT_ENV: Readonly<Record<string, string>> = {
   GIT_CONFIG_KEY_3: 'protocol.file.allow', GIT_CONFIG_VALUE_3: 'always',
 }
 
-/** `git -C dir ...args` under {@link GIT_ENV} (plus `env`), its stdout trimmed; a failure throws with git's stderr in the message. */
-export function gitIn(dir: string, args: readonly string[], env: Record<string, string> = {}): string {
+/** `git -C dir ...args` under {@link GIT_ENV} (plus `env`), stdout as git wrote it; a failure throws with git's stderr in the message. */
+export function gitInRaw(dir: string, args: readonly string[], env: Record<string, string> = {}): string {
   try {
-    return execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, ...GIT_ENV, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    return execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, ...GIT_ENV, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   } catch (error) {
     const stderr = String((error as { stderr?: unknown }).stderr ?? '').trim()
     throw new Error(`git ${args.join(' ')} (in ${dir}) failed: ${stderr || (error as Error).message}`)
   }
 }
 
+/** {@link gitInRaw} with the output trimmed. */
+export const gitIn = (dir: string, args: readonly string[], env: Record<string, string> = {}): string => gitInRaw(dir, args, env).trim()
+
 /** `gitIn` with the directory first and the arguments spread: `git(dir, 'rev-parse', 'HEAD')`. */
 export const git = (dir: string, ...args: string[]): string => gitIn(dir, args)
+
+/** `git` with the output as git wrote it (a `show` of a file keeps its final newline). */
+export const gitRaw = (dir: string, ...args: string[]): string => gitInRaw(dir, args)
 
 export interface Repo {
   /** The work tree (the bare repository itself when `bare`). */
