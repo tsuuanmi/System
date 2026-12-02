@@ -226,15 +226,22 @@ export function itemStates(
 /** The window in which a failed Work counts toward the two-failed-Works rule (ADR-0020 decision 4). */
 const FAILED_WORKS_WINDOW_MS = 7 * 86_400_000
 
+/** A failed Work with a failure of the change itself: not one whose failures (the touch ones aside) are all Outside failures (outside.ts; agyf-1, pass-3). */
+export function failedForTheChange(record: WorkRecord): boolean {
+  if (record.state.status !== 'failed') return false
+  const nonTouch = summarize(record).failures.filter((f) => f.kind !== 'touch')
+  return nonTouch.length === 0 || !nonTouch.every((f) => f.outside !== undefined)
+}
+
 /**
- * The two-failed-Works rule, the one copy: the Works of one Item admitted in the last 7 days that failed for a cause of the change
- * itself (not an Outside failure). Two or more, and a Pass skips the Item; `readyCount` leaves it out too.
+ * The two-failed-Works rule, the one copy: the Works admitted in the last 7 days (at `now`) that failed for a cause of the change
+ * itself. Two or more of one Item, and a Pass skips the Item; `readyCount` leaves it out too.
  */
-const recentFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
-  works.filter((r) => r.state.status === 'failed' && now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && !summarize(r).failures.at(-1)?.outside)
+export const countedFailedWorks = (works: WorkRecord[], now: number = Date.now()): WorkRecord[] =>
+  works.filter((r) => now - Date.parse(admittedAt(r)) <= FAILED_WORKS_WINDOW_MS && failedForTheChange(r))
 
 /** Whether a Pass skips the Item by the two-failed-Works rule. */
-const skippedByFailures = (works: WorkRecord[], now?: number): boolean => recentFailedWorks(works, now).length >= 2
+const skippedByFailures = (works: WorkRecord[], now?: number): boolean => countedFailedWorks(works, now).length >= 2
 
 /**
  * How many Items of the repository's STATUS.md are Ready: todo, with nobody on them, not Blocked (the `todo: nobody` lines of

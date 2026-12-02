@@ -11,7 +11,7 @@ import type { Task } from '../src/kinds.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerRequest } from '../src/registry.ts'
 import { ItemGate, readStatus } from '../src/gate.ts'
-import { itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
+import { countedFailedWorks, failedForTheChange, itemLines, itemStates, parseStatus, readyCount, workStatus } from '../src/status.ts'
 import type { LiveAttempt } from '../src/live.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
@@ -803,4 +803,26 @@ test('itemStates gives each Item as data: state, blocked reason, claim, and the 
   ])
   assert.deepEqual(states.map((s) => s.line), itemLines(parsed, '/r', [], undefined, {}, claims))
   assert.equal(readyCount(parsed, '/r', []), 2)
+})
+
+test('the two-failed-Works rule is one rule: a Work with a failure of the change counts even when its last failure is Outside', async () => {
+  const dir = repository(STATUS)
+  const { table, task, admit } = setup()
+  const status = await readStatus(dir)
+  const now = new Date().toISOString()
+  const fail = async (label: string, failures: { kind: string; check?: string }[]) => {
+    const w = await admit(task(dir, 'df-3', label))
+    const events = [
+      ...w.events.map((e, i) => (i === 0 ? { ...e, at: now } : e)),
+      ...failures.map((failure, i) => ({ type: 'observed', seq: i + 1, at: now, stepId: 'task', attemptId: `a:${label}:${i}`, status: 'failed', outputs: {}, reason: label, usage: { state: 'unknown' }, failure })),
+      { type: 'terminal', seq: failures.length + 1, at: now, outcome: 'failed', reason: 'step task failed', results: {} },
+    ] as WorkEvent[]
+    const record = { ...w, events, state: fold(['task'], events) }
+    await table.put(w.id, record)
+    return record
+  }
+  const mixed = [await fail('one', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }]), await fail('two', [{ kind: 'check', check: 'unit' }, { kind: 'quota' }])]
+  assert.equal(failedForTheChange(mixed[0]!), true)
+  assert.equal(countedFailedWorks(mixed, Date.now()).length, 2)
+  assert.equal(readyCount(status, dir, mixed), 1, 'df-4 only: both Works failed for the change at least once')
 })
