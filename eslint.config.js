@@ -30,7 +30,7 @@ const BASELINE = []
 
 export default [
   // The fixture is a deliberate violation: lint.test.ts lints it with --no-ignore.
-  { ignores: ['**/lib/', '**/dist/', '**/node_modules/', 'packages/verifiers/tests/fixtures/'] },
+  { ignores: ['**/lib/', '**/dist/', '**/node_modules/', 'packages/verifiers/tests/fixtures/', '.claude/'] },
   {
     files: ['packages/*/src/**/*.ts', 'packages/*/tests/**/*.ts', 'packages/app/smoke/**/*.ts', 'packages/test-support/**/*.ts', 'tools/**/*.ts'],
     languageOptions: {
