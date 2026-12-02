@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { prepareRelease, type ReleaseHost } from '../src/release.ts'
+import { git } from '../../test/support/repo.ts'
 
 /** A Host that answers each method from its handler; an unlisted one is a test bug. */
 const fakeHost = (handlers: Record<string, (params: any) => unknown>): ReleaseHost => ({
   call: (async (method: string, params: unknown) => { const h = handlers[method]; if (!h) throw new Error(`unexpected ${method}`); return h(params) }) as ReleaseHost['call'],
 })
-
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
 
 /** A repository with origin, `main`, and `dev` with two Work merges after it (one touching a non-delegated path). */
 function fixture() {
