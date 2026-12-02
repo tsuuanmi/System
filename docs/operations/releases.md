@@ -69,13 +69,26 @@ Part of the [runbook](runbook.md).
   it switches `current` back to the release before, asks the Host to run it, and
   names the failed check. Releases other than the current one and the one
   before are removed;
-- the switch first writes `~/.system/pending-install-check.json` (the commit,
-  the release before, the task, the workflow), removed once the check passes or
-  `current` is switched back. When `system update` is killed after the switch
-  (the Host may wait a long time for a running attempt), the Host that starts on
-  that release finds the record and runs `system update --finish-pending`
-  itself: the same check and the same switch back, with no session. A live
-  `system update` completes its own check.
+- `~/.system/pending-install-check.json` is the Install record
+  ([GLOSSARY](../../GLOSSARY.md)): from the first step it names the commit and
+  each step it passed (`built`; `profile`, a hash of the unit and its overlays;
+  `task` and `releaseCheck`, the Work, its verdict and its criteria: the event
+  and the release it was compared with). `system update` for the same commit
+  skips each step already passed: the build while `releases/<commit>` is there,
+  the profile trial while the unit and overlays are unchanged, and the release
+  check by its stored verdict only when it succeeded with the same criteria (the
+  same running release and event), so an update killed after its release check
+  passed starts no second release check Work. Another commit's record is
+  replaced, and an Install that finishes removes it;
+- the switch first adds to the record the release before, the workflow and
+  `installCheck: pending`; a passed check removes the record, and a failed one
+  or a Host that does not come up switches `current` back and keeps the record
+  without them. When `system update` is killed after the switch (the Host may
+  wait a long time for a running attempt), the Host that starts on that release
+  finds the pending check for its own commit and runs
+  `system update --finish-pending` itself: the same check and the same switch
+  back, with no session. A live `system update` completes its own check, and
+  one run again on the commit already current leaves the check to the Host.
 
 While it upgrades the Host starts no new attempt and lets the running ones
 finish; Works can still be submitted and wait. The log lines, exit status,

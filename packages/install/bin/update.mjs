@@ -21,8 +21,10 @@
 //      as a Work of the verifier `release.install-check` (the Host runs the new code, so it knows the verifier; its workflow
 //      is written here, not pinned by a file of the repository, the Q0 rule), bound to the commit. A failed check switches
 //      `current` back and the Host is asked to run the release before; the failed check is named.
-// The releases other than the current one and the one before are removed.
+// Each step passed is kept in the Install record (`PENDING`, Item inst-3), so `system update` run again for the same commit goes on
+// from the first step not yet passed. The releases other than the current one and the one before are removed.
 // `system update --to <release>` (Item revert-1) is the way back: it switches `current` to a kept release through steps 4-6 only.
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
@@ -64,8 +66,26 @@ steps:
  */
 export const HOLD = 'upgrade-hold.json'
 
-/** The record a switch leaves while its afterInstall check has no passed verdict (Item upd-1). */
+/**
+ * The Install record (Item inst-3; upd-1 before it): the commit being installed and each step it passed: `built`, `profile` (the
+ * hash of the Host unit and overlays it composed with), `task` and `releaseCheck` (`{ work, verdict, criteria }`), then at the switch
+ * `previous`, `workflow` and `installCheck: 'pending'`. A rerun for the same commit skips the steps passed; a finished Install removes
+ * it. The name stays, so a Host of an older release still finds a pending install check (its existence makes the Host look).
+ */
 export const PENDING = 'pending-install-check.json'
+
+/** The Install record, or undefined when there is none or it does not parse. */
+function readRecord(read, install) {
+  try {
+    const record = JSON.parse(read(join(install, PENDING)) ?? 'null')
+    return record && typeof record.commit === 'string' ? record : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether the record's install check waits: the switch is done (or about to be) and its afterInstall verdict is not in. A record of upd-1 has no `installCheck`. */
+const pendingCheck = (record) => typeof record.previous === 'string' && (record.installCheck === undefined || record.installCheck === 'pending')
 
 const DEFAULT_WAIT_MS = 75 * 60_000
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -109,9 +129,11 @@ async function waitForWork({ show, workId, sleep, now, waitMs }) {
  * when the update was killed (`system update --finish-pending`). Resolves whether the check passed (true when no record).
  */
 export async function finishInstallCheck({ install, run, read, write, remove, exists, switchLink, log, sleep = defaultSleep, now = Date.now, waitMs = DEFAULT_WAIT_MS }) {
-  const text = read(join(install, PENDING))
-  if (!text) return true
-  const { commit, previous, task, workflow } = JSON.parse(text)
+  const record = readRecord(read, install)
+  if (!record || !pendingCheck(record)) return true
+  const { commit, previous, task, workflow } = record
+  // A failed check switches back; the record keeps the steps that passed, so the Install of this commit can resume (Item inst-3).
+  const failed = (work) => write(join(install, PENDING), JSON.stringify({ ...record, previous: undefined, workflow: undefined, installCheck: { work, verdict: 'failed' } }, null, 2))
   const newCli = releaseEntry(join(install, 'releases', commit), exists)
   // The workflow file is written by the update; a killed one may not have left it intact, so write it again.
   write(workflow, INSTALL_CHECK_WORKFLOW)
@@ -121,7 +143,7 @@ export async function finishInstallCheck({ install, run, read, write, remove, ex
   if (!installWork) {
     const reason = lastLine(installed.stdout) || 'no Work ID printed'
     switchLink(join(install, 'current'), previous)
-    remove(join(install, PENDING))
+    failed(null)
     log(`the install checks of ${commit.slice(0, 12)} failed (no Work ID printed): ${reason}; switched back to ${previous}, asking the Host to run it`)
     return false
   }
@@ -129,7 +151,7 @@ export async function finishInstallCheck({ install, run, read, write, remove, ex
   if (result.status !== 'succeeded') {
     const reason = result.error ?? result.reason ?? (/"reason":\s*"((?:[^"\\]|\\.)*)"/.exec(result.stdout)?.[1] ?? (lastLine(result.stdout) || result.status))
     switchLink(join(install, 'current'), previous)
-    remove(join(install, PENDING))
+    failed(installWork)
     log(`the install checks of ${commit.slice(0, 12)} failed (${installWork}): ${reason}; switched back to ${previous}, asking the Host to run it`)
     return false
   }
@@ -143,9 +165,8 @@ export async function finishInstallCheck({ install, run, read, write, remove, ex
  * when the record is for that commit and the `system update` that wrote it is gone (a live one completes it itself).
  */
 export async function finishPending({ install, commit, alive, ...deps }) {
-  const text = deps.read(join(install, PENDING))
-  if (!text) return 0
-  const record = JSON.parse(text)
+  const record = readRecord(deps.read, install)
+  if (!record || !pendingCheck(record)) return 0
   if (record.commit !== commit) return 0
   if (record.updatePid && alive(record.updatePid)) return 0
   return (await finishInstallCheck({ install, ...deps })) ? 0 : 1
@@ -260,38 +281,66 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     await must('git fetch', git('fetch', '--quiet', 'origin', 'main'))
     const commit = lastLine(await must('git rev-parse', git('rev-parse', 'FETCH_HEAD')))
     const before = readlink(link)
+    const stored = readRecord(read, install)
     if (before === `releases/${commit}`) {
-      log(`${commit.slice(0, 12)} is already current`)
+      const waiting = stored?.commit === commit && pendingCheck(stored)
+      log(`${commit.slice(0, 12)} is already current${waiting ? '; its install check is pending, and the Host that runs it finishes it (`system update --finish-pending`)' : ''}`)
       return 0
     }
+    // The Install record (Item inst-3): the steps this commit has passed; another commit's record is replaced.
+    let record = stored?.commit === commit ? stored : { commit }
+    const save = (fields) => {
+      record = { ...record, ...fields, updatePid: process.pid }
+      write(join(install, PENDING), JSON.stringify(record, null, 2))
+    }
+    if (stored && stored.commit !== commit) log(`a new Install of ${commit.slice(0, 12)}: the record of ${String(stored.commit).slice(0, 12)} is replaced`)
+    else if (stored) log(`resuming the Install of ${commit.slice(0, 12)}: ${['built', 'profile', 'releaseCheck'].filter((step) => record[step] !== undefined).join(', ') || 'no step'} recorded`)
+    save({})
     since = new Date(now()).toISOString()
     write(join(install, HOLD), JSON.stringify({ commit, pid: process.pid, since }))
     log(`asked the Host to start no new Worker attempt from ${since} while this update builds and checks ${commit.slice(0, 12)} (verify and effect attempts still start); the hold ends with the update`)
     const release = join(install, 'releases', commit)
-    if (!exists(release)) await must('git worktree add', git('worktree', 'add', '--detach', release, commit))
-    log(`building ${commit.slice(0, 12)} in ${release}`)
-    await must('pnpm install', run(corepack, ['pnpm', 'install', '--frozen-lockfile'], release))
-    await must('pnpm build', run(corepack, ['pnpm', 'build'], release))
+    if (record.built === true && exists(release)) log(`${commit.slice(0, 12)} is built in ${release} (the Install record)`)
+    else {
+      if (!exists(release)) await must('git worktree add', git('worktree', 'add', '--detach', release, commit))
+      log(`building ${commit.slice(0, 12)} in ${release}`)
+      await must('pnpm install', run(corepack, ['pnpm', 'install', '--frozen-lockfile'], release))
+      await must('pnpm build', run(corepack, ['pnpm', 'build'], release))
+      save({ built: true })
+    }
 
     // Item safeup-1: prove the new release composes with the installed Host unit's overlays before checking or switching.
     const installedUnit = unit ? read(unit) : undefined
     if (installedUnit !== undefined) {
-      const patchArgs = unitOverlays(installedUnit).flatMap((overlay) => ['--patch', overlay])
-      log(`checking ${commit.slice(0, 12)} against the Host unit's profile`)
-      const composed = await run(process.execPath, [releaseEntry(release, exists), ...patchArgs, '--dump-config'])
-      if (composed.status !== 0) {
-        const output = composed.stdout.trim()
-        log(`the new release ${commit.slice(0, 12)} failed to compose with the Host unit's profile (status ${composed.status})${output ? `:\n${output}` : ''}; current stays ${before ?? 'unset'}`)
-        return 1
+      const overlays = unitOverlays(installedUnit)
+      // The trial passed for this unit and these overlays as they are now; any change tries again.
+      const profile = createHash('sha256').update(JSON.stringify([installedUnit, ...overlays.map((overlay) => read(overlay) ?? null)])).digest('hex')
+      if (record.profile === profile) log(`${commit.slice(0, 12)} composed with this Host unit's profile before (the Install record)`)
+      else {
+        log(`checking ${commit.slice(0, 12)} against the Host unit's profile`)
+        const composed = await run(process.execPath, [releaseEntry(release, exists), ...overlays.flatMap((overlay) => ['--patch', overlay]), '--dump-config'])
+        if (composed.status !== 0) {
+          const output = composed.stdout.trim()
+          log(`the new release ${commit.slice(0, 12)} failed to compose with the Host unit's profile (status ${composed.status})${output ? `:\n${output}` : ''}; current stays ${before ?? 'unset'}`)
+          return 1
+        }
+        save({ profile })
       }
     }
 
     // The commit `current` points to, when it is a release of this install; the new commit is checked as a change from it.
     const running = before?.startsWith('releases/') ? before.slice('releases/'.length) : undefined
-    log(`checking ${commit.slice(0, 12)} with its required checks, as a System Work${running ? `, as a change from the running release ${running.slice(0, 12)}` : ' (the first install: the whole commit)'}`)
-    const task = (await must('system task new', run(cli, ['task', 'new', '--text', `Release check of ${commit} for the install`, '--repo', repo, '--ref', commit, ...(running ? ['--against', running] : [])]))).trim()
     // The release event (ct-1) only when the Host that runs now knows its criteria: its checks.ts names it.
     const knowsRelease = running !== undefined && (read(join(install, 'releases', running, 'packages', 'verifiers', 'src', 'checks.ts')) ?? '').includes('repo-checks-release-v1')
+    // What the verdict depends on besides the commit: the event its checks are selected for and the release it is a change from.
+    const criteria = { event: knowsRelease ? 'release' : 'pull_request', against: running ?? null }
+    let task = record.task
+    const passed = record.releaseCheck?.verdict === 'succeeded' && JSON.stringify(record.releaseCheck.criteria) === JSON.stringify(criteria) && typeof task === 'string'
+    if (passed) log(`the checks of ${commit.slice(0, 12)} passed before: ${record.releaseCheck.work}, the stored verdict for the same criteria (${criteria.event}${running ? `, compared with ${running.slice(0, 12)}` : ''}); no second release check`)
+    else {
+    log(`checking ${commit.slice(0, 12)} with its required checks, as a System Work${running ? `, as a change from the running release ${running.slice(0, 12)}` : ' (the first install: the whole commit)'}`)
+    task = (await must('system task new', run(cli, ['task', 'new', '--text', `Release check of ${commit} for the install`, '--repo', repo, '--ref', commit, ...(running ? ['--against', running] : [])]))).trim()
+    save({ task, releaseCheck: undefined })
     if (knowsRelease) write(join(install, 'release-check.yaml'), RELEASE_CHECK_WORKFLOW)
     const checked = await run(cli, ['work', 'submit', '--workflow', knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml', exists), '--input', task])
     const work = checked.stdout.split('\n').find((line) => line.startsWith('work:'))?.trim()
@@ -304,11 +353,14 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     // The verdict names the checks it skipped; the Work record carries it.
     const skipped = /skipped: ([\w.-]+(?:, [\w.-]+)*)/.exec(result.stdout)?.[1]
     const compared = running ? `compared with ${running.slice(0, 12)}; skipped: ${skipped ?? 'none'}` : 'whole commit, none skipped'
+    // An unreadable Work is no verdict to store.
+    if (result.status !== undefined) save({ releaseCheck: { work, verdict: result.status, criteria } })
     if (result.status !== 'succeeded') {
       log(`the checks of ${commit.slice(0, 12)} failed (${work}${result.error ? `: ${result.error}` : ''}; ${compared}); current stays ${before ?? 'unset'}`)
       return 1
     }
     log(`the checks of ${commit.slice(0, 12)} passed: ${work} (${compared})`)
+    }
 
     // The afterInstall checks of this commit, run against the installed release (not the checkout). When there are any, the switch
     // leaves a record (Item upd-1): a killed update, or a Host that restarts, still finds the check to complete.
@@ -316,11 +368,12 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     const pending = /^afterInstall:/m.test(listed) && before !== undefined
     if (pending) {
       write(join(install, 'install-check.yaml'), INSTALL_CHECK_WORKFLOW)
-      write(join(install, PENDING), JSON.stringify({ commit, previous: before, task, releaseCheck: work, workflow: join(install, 'install-check.yaml'), updatePid: process.pid }, null, 2))
+      save({ previous: before, workflow: join(install, 'install-check.yaml'), installCheck: 'pending' })
     }
     writeLauncher(write, install)
     switchLink(link, `releases/${commit}`)
     if (!before) {
+      remove(join(install, PENDING))
       log(`current is ${commit.slice(0, 12)}, the first install: link \`${join(install, 'bin', 'system')}\` as \`system\` on PATH, run \`system init\` and \`systemctl --user enable --now system\` (docs/operations/install-and-update.md, "Install and start")`)
       return 0
     }
@@ -329,7 +382,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
     if (down) {
       switchLink(link, before)
-      remove(join(install, PENDING))
+      save({ previous: undefined, workflow: undefined, installCheck: undefined })
       if (down.failed) await run('systemctl', ['--user', 'reset-failed', 'system']).then(() => run('systemctl', ['--user', 'start', 'system']))
       log(`the Host did not come up on ${commit.slice(0, 12)} (${down.failed ? `the unit failed:\n${down.journal}` : `not within ${Math.round(waitMs / 60_000)} min`}); switched back to ${before}`)
       return 1
@@ -343,6 +396,8 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
         return 1
       }
     }
+    // The Install is done: no step is left to resume.
+    remove(join(install, PENDING))
     for (const old of releases()) {
       if (`releases/${old}` === before || old === commit) continue
       await git('worktree', 'remove', '--force', join(install, 'releases', old))

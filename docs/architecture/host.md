@@ -278,10 +278,11 @@ attempt to do it.
   check is a verify attempt of this Host, and holding it would hold the update
   itself. The full drain above begins only at the switch. The Host logs when the
   hold begins and how long it lasted.
-- **Pending install check (upd-1).** `system update` leaves
-  `<install>/pending-install-check.json` from its switch of `current` until the
-  release's afterInstall Verdict passes (or it switches back). A Host that
-  starts on `current` finds the record for its own commit and runs
+- **Pending install check (upd-1).** `system update` keeps the Install record
+  `<install>/pending-install-check.json` (inst-3); from its switch of `current`
+  the record names an install check, until the release's afterInstall Verdict
+  passes (or it switches back). A Host that starts on `current` finds a pending
+  check for its own commit and runs
   `system update --finish-pending` of its release; the Host knows nothing more
   of the update. That command submits the install-check Work and, on a failure,
   switches `current` back, which the Host then upgrades to as to any new code.
