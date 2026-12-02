@@ -27,7 +27,7 @@ test('with no Node 24.9 or newer installed, the choice is none', () => {
   assert.deepEqual(nodeChoice('22.20.0', []), { use: 'none' })
 })
 
-test('the unit runs this Node on `bin/system host`, with the home and the PATH of init, and restarts on failure', () => {
+test('the unit runs this Node on `system host`, with the home and the PATH of init, and restarts on failure', () => {
   const text = unitText({ node: '/opt/node/bin/node', entry: '/src/system/bin/system', home: '/home/tan/.dsh', path: '/usr/bin:/home/tan/.nvm/bin' })
   assert.match(text, /^\[Unit\]\nDescription=.*\n/)
   assert.match(text, /^ExecStart=\/opt\/node\/bin\/node \/src\/system\/bin\/system host$/m)

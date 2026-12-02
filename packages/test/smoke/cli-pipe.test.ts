@@ -20,7 +20,7 @@ const system = (...args: string[]) => cli.run(args)
 /** cat-1: the Attempt log each fake attempt stores, 2 MiB: over the 1 MiB frame, so one `artifact.cat` call cannot carry it. */
 const LOG_BYTES = 2 * 1024 * 1024
 const logBytes = (from: number, to: number) => Buffer.from(Uint8Array.from({ length: to - from }, (_, i) => (from + i) % 251))
-/** `bin/system artifact cat <args>`, its stdout as bytes (`cli.run` decodes it as UTF-8). */
+/** `system artifact cat <args>`, its stdout as bytes (`cli.run` decodes it as UTF-8). */
 const cat = (...args: string[]) => {
   const ran = spawnSync(process.execPath, [entry, 'artifact', 'cat', ...args], { env: cli.env, maxBuffer: 16 * LOG_BYTES, timeout: 120_000 })
   assert.equal(ran.status, 0, ran.stderr.toString())
@@ -39,7 +39,7 @@ after(async () => {
 })
 
 /**
- * Run `bin/system <args>` with stdout a pipe nobody reads for `delayMs`; resolves what then arrives and the status.
+ * Run `system <args>` with stdout a pipe nobody reads for `delayMs`; resolves what then arrives and the status.
  * The reader is a process of its own, as in `system ... | slow-tool`: when this process held the read end, Node drained
  * and dropped what the command had left in the pipe as soon as the command exited, so an output that fitted the pipe
  * was lost whenever the command finished before the reader looked.

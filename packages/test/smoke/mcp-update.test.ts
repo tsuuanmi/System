@@ -14,7 +14,7 @@ test('a running system mcp calls tools through the current release after two rea
   const home = join(base, 'home')
   const current = join(base, 'current')
   const cli = systemCli('mcp-update', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' }, join(home, '.dsh'), entryOf(current))
-  // Let bin/system infer SYSTEM_CODE from the install, regardless of the test runner's environment.
+  // Let `system` infer SYSTEM_CODE from the install, regardless of the test runner's environment.
   delete cli.env.SYSTEM_CODE
   const client = new Client({ name: 'update-smoke', version: '0' })
   const move = (n: number) => {

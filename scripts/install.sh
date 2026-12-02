@@ -2,7 +2,7 @@
 # The one script of a new machine (docs/operations/install-and-update.md, "Install and start", Item install-1): from a clone of System, build the install
 # `system update` would leave (`$SYSTEM_INSTALL`, default ~/.system: release/, releases/<commit>/, current) for the commit this
 # clone has checked out, and write the profile with `system init`. It never enables or starts the Host. Needs git, corepack and
-# the Node that package.json asks for (`engines.node`; a Node on PATH that does not fit is replaced by the newest one under ~/.nvm that does, as bin/system does).
+# the Node that package.json asks for (`engines.node`; a Node on PATH that does not fit is replaced by the newest one under ~/.nvm that does, as `system` does).
 # Set INSTALL_WEB=1 to also require Xvfb (the web Worker only).
 set -euo pipefail
 

@@ -1,5 +1,5 @@
 // The front of `system mcp` (Item mcp-2): it owns the session's stdio and runs the MCP server of the release the install's
-// `current` link points to as a child (`bin/system mcp` with SYSTEM_MCP_CHILD=1). When the link moves (a `system update`), or the
+// `current` link points to as a child (`system mcp` with SYSTEM_MCP_CHILD=1). When the link moves (a `system update`), or the
 // child exits, it starts the child again from `current`, replays the session's `initialize` and `notifications/initialized`,
 // sends `notifications/tools/list_changed`, and forwards the requests still unanswered and the new ones. Client fixes of a new
 // release therefore reach a session that began days earlier. It knows no MCP method but those three and imports nothing of a

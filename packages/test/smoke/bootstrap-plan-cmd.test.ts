@@ -1,4 +1,4 @@
-/** `system bootstrap plan` through the real `bin/system` (no Host): prints the plan, writes nothing. */
+/** `system bootstrap plan` through the real `system` (no Host): prints the plan, writes nothing. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'

@@ -1,5 +1,5 @@
 /**
- * `system bootstrap check` through the real `bin/system`, against a temporary git repository, with no Host and no
+ * `system bootstrap check` through the real `system`, against a temporary git repository, with no Host and no
  * profile: it reads git only, so a throwaway DSH home with nothing in it is enough.
  */
 import assert from 'node:assert/strict'

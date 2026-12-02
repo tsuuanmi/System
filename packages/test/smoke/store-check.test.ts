@@ -1,5 +1,5 @@
 /**
- * `system doctor --store` through the real `bin/system` on a throwaway home: a Work run by the fake Worker, then
+ * `system doctor --store` through the real `system` on a throwaway home: a Work run by the fake Worker, then
  * blobs damaged on disk. The Host stays running throughout (the walk is read-only beside it).
  */
 import assert from 'node:assert/strict'

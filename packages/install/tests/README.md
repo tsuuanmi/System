@@ -4,4 +4,3 @@
   it, `releaseEntry`, and the supervisor loop (restarts only on exit 75);
 - `update.test.ts`: `system update` over fakes: the switch, the checks, revert, the pending install check;
 - `release.test.ts`: `prepareRelease` over a temporary repository and a fake Host.
-- `copy-release.test.ts`: `copyRelease` (test-support), which the update smoke tests use, works when `/tmp` is on another device than the checkout, as in the Sandbox.

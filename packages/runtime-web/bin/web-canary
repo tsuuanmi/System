@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Website Worker canary (PLAN milestone WW, step 4): the same fixed Research
 // question on each registered web Account, and a report read from System's
-// own Work records. It uses only `bin/system` (SYSTEM_BIN overrides it, for tests)
+// own Work records. It uses only `system` (SYSTEM_BIN overrides it, for tests)
 // and stores nothing of its own.
 //
 //   packages/runtime-web/bin/web-canary                       run it on every web Account, one at a time
@@ -30,7 +30,7 @@ const OLDER_QUESTIONS = ['What is the capital of France? Cite one page that says
 // is told by the target the run chose (its evidence's `powerTarget`, else the tier its step was dispatched with):
 // runs at another target, or before there was one, are an older series.
 const SERIES_TARGET = 'standard'
-// The Worker step of workflows/research.yaml; the verifier step is `citations`.
+// The Worker step of packages/workflows/research.yaml; the verifier step is `citations`.
 const WORKER_STEP = 'investigate'
 const VERIFIER_STEP = 'citations'
 // The WW gate: at least this many runs over both Accounts, at least this share accepted.

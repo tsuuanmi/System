@@ -1,5 +1,5 @@
 // Guardrail (Item ns-2, fl-3's recurring cause): a spawn of `node`, `corepack` or `pnpm` by bare name takes whichever Node is first on
-// PATH, which may be too old for `bin/system`. Spawns take `nodeBin(...)` or `process.execPath` (and corepack next to it) instead.
+// PATH, which may be too old for `system`. Spawns take `nodeBin(...)` or `process.execPath` (and corepack next to it) instead.
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -31,7 +31,6 @@ export function bareSpawns(): string[] {
       if (pattern.test(line)) found.push(`${relative(root, path)}:${i + 1}: ${line.trim()}`)
     })
   const js = [
-    ...files(join(root, 'packages', 'app', 'bin'), (n) => n === 'system' || n.endsWith('.mjs')),
     ...readdirSync(join(root, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => d.name).flatMap((p) => files(join(root, 'packages', p, 'src'), (n) => /\.(ts|mjs|js)$/.test(n))),
     ...files(join(root, 'scripts'), (n) => /\.(mjs|ts)$/.test(n)),
     // The scripts that moved into their packages (check-status.ts, upgrade-rehearsal.mjs, service.mjs ...).
@@ -42,6 +41,6 @@ export function bareSpawns(): string[] {
   return found
 }
 
-test('no spawn in bin/, packages/*/src, packages/*/bin, scripts/ or scripts/hooks names node, corepack or pnpm bare', () => {
+test('no spawn in packages/*/src, packages/*/bin, scripts/ or scripts/hooks names node, corepack or pnpm bare', () => {
   assert.deepEqual(bareSpawns(), [], 'a bare command takes the PATH\'s Node; use nodeBin(...) or process.execPath (corepack beside it)')
 })

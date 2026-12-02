@@ -1,7 +1,7 @@
 # Smoke tests
 
 Profile integration tests only: the booted-profile smoke tests, run by `corepack pnpm smoke` and `corepack pnpm smoke:full`. Each test file
-creates a throwaway `DSH_HOME`, runs `bin/system init`, starts `bin/system host`
+creates a throwaway `DSH_HOME`, runs `system init`, starts `system host`
 for it ([test support](../support/README.md) `start()`; the Host reads its
 profile and credentials when it starts, so a test restarts it after changing
 them), and drives the real CLI, which is a thin client of that Host. They need
@@ -9,7 +9,7 @@ no model or GitHub credentials. The unit tests of each package are in
 `packages/*/tests` and run by `corepack pnpm test`; tests of `scripts/` that need
 no booted profile are in [`scripts/tests/`](../../../scripts/tests) and run by
 `corepack pnpm test:tools`. A test belongs here only when it needs the booted
-profile and `bin/system`.
+profile and `system`.
 
 Run them after `corepack pnpm install` and `corepack pnpm build`. The files run
 in parallel (`node --test`'s default, as many as the machine has cores less one), which is safe because each file owns its

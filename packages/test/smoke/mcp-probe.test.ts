@@ -1,4 +1,4 @@
-/** `scripts/mcp-probe.mjs` (Item fl-6): the `mcp` afterInstall check, against fake servers and the real `bin/system mcp`. */
+/** `scripts/mcp-probe.mjs` (Item fl-6): the `mcp` afterInstall check, against fake servers and the real `system mcp`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -50,7 +50,7 @@ test('a command that is not there fails', () => {
   assert.match(r.stderr, /could not start|exited/)
 })
 
-test('the real bin/system mcp answers initialize and tools/list', () => {
+test('the real `system` mcp answers initialize and tools/list', () => {
   const cli = systemCli('mcp-probe')
   const r = run(['--', process.execPath, entryOf(repo), 'mcp'], cli.env)
   assert.equal(r.status, 0, r.stderr)

@@ -1,6 +1,6 @@
 /**
  * Driving the real `system` entry from smoke tests: one throwaway DSH home per
- * test file, a runner bound to it, and the Host (`bin/system host`) that every
+ * test file, a runner bound to it, and the Host (`system host`) that every
  * Work command talks to.
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -42,7 +42,7 @@ export interface Ran {
   stderr: string
 }
 
-/** A `bin/system host` child process serving one home. */
+/** A `system host` child process serving one home. */
 export interface RunningHost {
   child: ChildProcess
   stderr(): string
@@ -51,7 +51,7 @@ export interface RunningHost {
   stop(): Promise<void>
 }
 
-/** A `bin/system` command running beside the test. */
+/** A `system` command running beside the test. */
 export interface Running {
   child: ChildProcess
   stdout(): string
@@ -64,9 +64,9 @@ export interface SystemCli {
   env: NodeJS.ProcessEnv
   /** `$DSH_HOME/system/host.sock`. */
   socket: string
-  /** Run `bin/system <args>`; `input` is piped to stdin, or with `terminal` typed at a pseudo-terminal (script(1)), the only way to be a human (ADR-0011). */
+  /** Run `system <args>`; `input` is piped to stdin, or with `terminal` typed at a pseudo-terminal (script(1)), the only way to be a human (ADR-0011). */
   run(args: string[], options?: { input?: string; env?: Record<string, string>; timeoutMs?: number; terminal?: boolean }): Ran
-  /** Run `bin/system <args>` without waiting for it; with `terminal` on a pseudo-terminal, as a human (stdin stays open). */
+  /** Run `system <args>` without waiting for it; with `terminal` on a pseudo-terminal, as a human (stdin stays open). */
   runAsync(args: string[], options?: { env?: Record<string, string>; terminal?: boolean }): Running
   /**
    * Start the Host of this home, with `env` added, and wait for its socket.

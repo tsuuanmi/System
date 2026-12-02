@@ -58,7 +58,7 @@
     # Agent CLI accounts as Workers (ADR-0004, ADR-0005). An account whose CLI
     # or credential is missing is skipped with its reason (`system workers`).
     # One entry per account; routing takes the first capable one. Brainstorm
-    # roles (workflows/brainstorm.yaml) are capabilities too: the two
+    # roles (packages/workflows/brainstorm.yaml) are capabilities too: the two
     # independent proposals go to different providers.
     - id: runtime-cli
       name: '@system/runtime-cli'

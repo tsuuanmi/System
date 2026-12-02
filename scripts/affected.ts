@@ -6,7 +6,7 @@
  * file of packages/test/support. Its dependencies are the `@system/*` ones of its package.json plus those its tests reach through
  * packages/test/support: a relative import into `packages/<dir>/` (cli.ts imports host/src) or a `@system/<name>` string (an import, or the
  * profile row `@system/test` of fakes.ts). A package's own test files do not add dependencies: their names of other packages are mostly
- * test data (`'@system/app'` in a schema test), and their real ones are in its package.json.
+ * test data (`'@system/cli'` in a schema test), and their real ones are in its package.json.
  * The scan reads packages/test/support, `packages/<dir>/tests` and `packages/<dir>/smoke`, and scripts/. A file reaches another by a static
  * import, a literal `import()`, a relative path string inside a computed `import()`, or a string with its bare name (`join(here, 'x.mjs')`,
  * a helper started by path). A changed packages/test/support file selects only the packages whose tests or smoke files reach it. The scan cannot tell,

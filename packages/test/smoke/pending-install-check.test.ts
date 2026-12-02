@@ -55,7 +55,7 @@ async function scenario(afterInstall: string, check: (s: { base: string; stderr:
     renameSync(join(base, 'current.tmp'), current)
     assert.equal(cli.run(['init']).status, 0)
     const oldHost = await cli.start()
-    const driver = spawn(process.execPath, [join(repo, 'packages', 'test', 'support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'app', 'bin', 'system'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const driver = spawn(process.execPath, [join(repo, 'packages', 'test', 'support', 'update-driver.mjs'), base, join(base, 'repo'), c2, join(base, 'releases', c1, 'packages', 'cli', 'lib', 'bin.js'), '3000000'], { env: cli.env, stdio: ['ignore', 'ignore', 'pipe'] })
     let logged = ''
     driver.stderr.on('data', (d) => { logged += d })
     await until('the update to wait for the Host', () => /waiting for the Host to drain/.test(logged))

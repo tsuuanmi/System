@@ -26,7 +26,7 @@ const accounts = bundle[0]!.insert.find((row) => row.id === 'runtime-cli')!.conf
 type Event = { type: string; seq: number; at: string; stepId?: string; selected?: string; inputs?: Record<string, string>; status?: string; outputs?: Record<string, string> }
 type WorkView = { events: Event[]; state: { status: string; reason?: string; specId: string; steps: Record<string, { state: string; outputs: Record<string, string> }> } }
 const show = (workId: string) => JSON.parse(system(['work', 'show', workId]).stdout) as WorkView
-/** Fast read of a Work over the Host socket, for polling loops (avoids spawning `bin/system` every 100 ms). */
+/** Fast read of a Work over the Host socket, for polling loops (avoids spawning `system` every 100 ms). */
 async function showRpc(workId: string): Promise<WorkView> {
   const client = await connectHello(cli.socket, { version: VERSION, caller: { type: 'human', operatorId: 'tester' }, retry: 5_000 })
   try {

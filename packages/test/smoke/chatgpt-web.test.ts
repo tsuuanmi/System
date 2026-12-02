@@ -1,5 +1,5 @@
 /**
- * The web Runtime (Site chatgpt) through the real Host and `bin/system`, against the
+ * The web Runtime (Site chatgpt) through the real Host and `system`, against the
  * local fake ChatGPT site of packages/web-driver/tests/fake-chatgpt.ts: login by
  * cookie file, then a Work whose answer fills the output slot and is stored as
  * a conversation. No network and no account. A headed Chrome that cannot start fails it (packages/test/support/headed.ts).

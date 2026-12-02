@@ -2,7 +2,7 @@
  * M3 on the real profile with the `agents` row pointed at a fake CLI
  * (packages/runtime-cli/tests/fake-agent.mjs) by a profile patch: per-attempt
  * worktrees, cross-process cancel, and a Codex takeover of cancelled Claude
- * work, all through `bin/system`. No model credentials are used.
+ * work, all through `system`. No model credentials are used.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'

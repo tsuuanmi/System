@@ -1,6 +1,6 @@
 // Driver of packages/test/smoke/pending-install-check.test.ts: the real `update()` of install/bin/update.mjs with the real client, Host, probe and link switch,
 // except the steps that need the network or a build: fetch, worktree add, `pnpm install/build` and the release check Work (checks.yaml)
-// are answered here. Args: <install> <repo> <new commit> <old release's bin/system> <wait ms>.
+// are answered here. Args: <install> <repo> <new commit> <old release's entry, run as node <entry>> <wait ms>.
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
@@ -26,6 +26,8 @@ process.exitCode = await update({
     if (/corepack$/.test(command)) return answer
     if (args[0] === 'work' && args.some((a) => a.endsWith('checks.yaml'))) return { status: 0, stdout: 'work:release-check\n' }
     if (args[0] === 'work' && args[1] === 'show' && args[2] === 'work:release-check') return { status: 0, stdout: JSON.stringify({ state: { status: 'succeeded' } }) }
+    // The entry of a release is a file for node (the bin field), not an executable.
+    if (command === cli) return capture(process.execPath, [cli, ...args], cwd)
     return capture(command, args, cwd)
   },
   write: (path, text) => writeFileSync(path, text),

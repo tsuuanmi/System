@@ -7,7 +7,7 @@
 //   1. fetch `main`; the commit already current is nothing to do; else ask the Host to start no new Worker attempt until the update
 //      ends (`HOLD`, Item inst-2), so the drain of step 5 overlaps the build and the check;
 //   2. add its release and build it (`pnpm install --frozen-lockfile`, `pnpm build`);
-//   3. check it by a System Work: `workflows/checks.yaml` on a task whose base is that commit, so
+//   3. check it by a System Work: `packages/workflows/checks.yaml` on a task whose base is that commit, so
 //      the evidence is a Work bound to the exact commit (the Host's `code.required-checks`). With a
 //      `current`, the commit is a change from it (`task new --against`, the base's `parent`): the
 //      verifier runs the checks `paths` selects for the files that differ between the two releases, from
