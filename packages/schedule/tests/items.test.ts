@@ -26,6 +26,8 @@ async function system(args: string[], host: HostClient, home?: string) {
 
 function makeRepo(workflows: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-items-test-'))
+  // A repository: the Pass reads its tracked files, and a git failure is no longer taken as "no files".
+  execFileSync('git', ['init', '-q', dir], { stdio: 'pipe' })
   if (Object.keys(workflows).length) {
     mkdirSync(join(dir, 'workflows'), { recursive: true })
     for (const [name, content] of Object.entries(workflows)) writeFileSync(join(dir, 'workflows', name), content)
@@ -350,6 +352,38 @@ test('sch-2: pass reads repos in order, carries Ready Items, and picks up Items 
   } finally {
     rmSync(repoA, { recursive: true, force: true })
     rmSync(repoB, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('perf-1: a terminal Work of an Item that stays a candidate is shown once across the Pass\'s iterations', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-pass-home-'))
+  const repo = makeRepo()
+  try {
+    const merged = new Set<string>()
+    const started: string[] = []
+    const shown: string[] = []
+    let workSeq = 0
+    const workMeta = new Map<string, string>()
+    const host = fakeHost({
+      status: () => ['a-1', 'a-2'].map((id) => (merged.has(id) ? `[x] ${id} Item - done; last work:9` : `[ ] ${id} Item - todo: nobody`)),
+      // One Account at a time: a-2 stays a candidate while a-1 runs, so the second iteration reads it again.
+      'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+      'work.list': () => [{ id: 'work:old', status: 'failed', specId: 'sha256:spec', item: 'a-2' }],
+      'work.show': ({ workId }) => { shown.push(workId); return workRecord(workId, repo, 'a-2', 'failed') },
+      'item.claim': () => ({ who: 'tan', at: 'T' }),
+      'task.new': (p) => { started.push(p.item!); return { task: `sha256:t${started.length}` } },
+      'work.submit': () => { const id = `work:${++workSeq}`; workMeta.set(id, started.at(-1)!); return { id } },
+      'artifact.put': () => ({ id: 'sha256:report-pass' }),
+    }, {
+      run: async (id) => { const item = workMeta.get(id)!; merged.add(item); return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' }) },
+    })
+    const res = await system(['items', 'carry', '--repo', repo], host, home)
+    assert.equal(res.code, 0, res.err)
+    assert.deepEqual(started, ['a-1', 'a-2'])
+    assert.deepEqual(shown, ['work:old'])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
   }
 })
@@ -1212,6 +1246,7 @@ test('pass-1: uncaught error on --schedule sends one notifier line with cause an
 
 test('pass-1: --schedule pass that finds an earlier pass still running exits 0 and sends nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'system-pass1-lock-'))
+  execFileSync('git', ['init', '-q', dir], { stdio: 'pipe' })
   const home = mkdtempSync(join(tmpdir(), 'system-pass1-home-'))
   const listener = await startNotifyListener()
   try {
