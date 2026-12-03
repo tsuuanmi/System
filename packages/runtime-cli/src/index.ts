@@ -83,34 +83,51 @@ export interface Config {
 }
 
 /** Optional composites default to `undefined`: Schemastery would otherwise fill an unset list or object with `[]`/`{}`, which `apply` reads as a value. */
-const budgetSchema = Schema.object({ inputTokens: Schema.number(), minutes: Schema.number() }).default(undefined as never)
+const budgetSchema = Schema.object({
+  inputTokens: Schema.number().description('Maximum total input tokens (including cache reads) one attempt may spend before it is stopped as over budget.'),
+  minutes: Schema.number().description('Maximum wall-clock minutes one attempt may run before it is stopped as over budget.'),
+}).default(undefined as never)
 /** Types only: range and enum checks (tiers, runtimes, whole-number slots) stay in `apply`, whose messages name the account. */
 const accountSchema = Schema.object({
-  ref: Schema.string().required(),
-  runtime: Schema.string().required(),
-  capabilities: Schema.array(Schema.string()).required(),
-  command: Schema.string(),
-  tokenRef: Schema.string(),
-  label: Schema.string(),
-  claudeHome: Schema.string(),
-  codexHome: Schema.string(),
-  agyHome: Schema.string(),
-  quotaGroup: Schema.string(),
-  models: Schema.dict(Schema.string()).default(undefined as never),
-  attemptTimeoutMinutes: Schema.number(),
-  attemptStallMinutes: Schema.number(),
-  maxConcurrentAttempts: Schema.number(),
-  attemptBudget: budgetSchema,
-  sandbox: Schema.boolean(),
+  ref: Schema.string().required().description('Unique account identifier in <runtime>/<name> form.'),
+  runtime: Schema.string().required().description('CLI runtime adapter name for this account (such as claude-code, codex, or antigravity).'),
+  capabilities: Schema.array(Schema.string())
+    .required()
+    .description('Workflow roles and capabilities granted to this account beyond its runtime abilities and model tiers.'),
+  command: Schema.string().description('CLI executable path or name on PATH that overrides the runtime default.'),
+  tokenRef: Schema.string().description("Credential-store key name holding this account's authentication token."),
+  label: Schema.string().description('Human-readable label (such as an email or alias) shown in system workers.'),
+  claudeHome: Schema.string().description('Directory holding the Claude Code account .claude.json, relative to $DSH_HOME/system unless absolute.'),
+  codexHome: Schema.string().description('CODEX_HOME directory for a Codex account, relative to $DSH_HOME/system unless absolute.'),
+  agyHome: Schema.string().description('HOME directory holding an Antigravity account login, relative to $DSH_HOME/system unless absolute.'),
+  quotaGroup: Schema.string().description('Antigravity model quota group this account draws on (gemini or 3p).'),
+  models: Schema.dict(Schema.string())
+    .default(undefined as never)
+    .description('Map of tier name (economy, standard, frontier) to model identifier, adding each tier.<name> capability.'),
+  attemptTimeoutMinutes: Schema.number().description('Optional wall-clock backstop in minutes for one attempt on this account, overriding the row default.'),
+  attemptStallMinutes: Schema.number().description(
+    'Minutes without output growth before an attempt on this account is stopped as stalled, overriding the row default.',
+  ),
+  maxConcurrentAttempts: Schema.number().description('Maximum number of attempts this account may run concurrently, overriding the row default.'),
+  attemptBudget: budgetSchema.description('Per-attempt token and time budget for this account, overriding the row default.'),
+  sandbox: Schema.boolean().description('When true, confines the CLI process through ctx.sandbox.confine instead of running unconfined.'),
 })
 export const Config: Schema<Config> = Schema.object({
-  attemptTimeoutMinutes: Schema.number(),
-  attemptStallMinutes: Schema.number(),
-  maxConcurrentAttempts: Schema.number(),
-  attemptBudget: budgetSchema,
-  quotaCeilingPercent: Schema.number(),
-  accounts: Schema.array(accountSchema).default([]),
-  quota: Schema.object({ ttlMs: Schema.number(), readIdleMs: Schema.number(), now: Schema.function() }).default(undefined as never),
+  attemptTimeoutMinutes: Schema.number().description('Optional row-wide wall-clock backstop in minutes for one attempt (none by default).'),
+  attemptStallMinutes: Schema.number().description('Row-wide minutes without output growth before an attempt is stopped as stalled (default 60).'),
+  maxConcurrentAttempts: Schema.number().description('Row-wide maximum number of concurrent attempts per account (default 1).'),
+  attemptBudget: budgetSchema.description('Row-wide per-attempt token and time budget before an attempt is stopped as over budget.'),
+  quotaCeilingPercent: Schema.number().description(
+    'Quota usage percentage (1 to 100, default 80) at or above which an account is not chosen while another is below it.',
+  ),
+  accounts: Schema.array(accountSchema).default([]).description('Configured CLI worker accounts registered by this row.'),
+  quota: Schema.object({
+    ttlMs: Schema.number().description('Lifetime in milliseconds of a cached quota reading before it is refreshed (default 600000).'),
+    readIdleMs: Schema.number().description('Silence timeout in milliseconds before a quota reader or probe without output is treated as unreadable.'),
+    now: Schema.function().description('Clock function returning the current Unix timestamp in milliseconds for quota cache expiry.'),
+  })
+    .default(undefined as never)
+    .description('Quota reader cache and timing settings (primarily for testing).'),
 }) as Schema<Config>
 
 /** The configured models in tier order; a tier that is not a tier is left for the registration to refuse. */

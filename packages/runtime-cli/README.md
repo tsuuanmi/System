@@ -16,29 +16,30 @@ The `runtime-cli` row: each configured agent CLI account becomes a System Worker
   reused and records keep it; existing refs such as `claude-code/default` stay
   valid. Renaming an Account: see the [runbook](../../docs/operations/accounts-and-workers.md).
 
+Every config field, its unit and default are described on `Config` in [src/index.ts](src/index.ts). Example row:
+
 ```yaml
 - id: runtime-cli
   config:
-    attemptStallMinutes: 60             # stop an attempt whose output has not grown for this long (default 60); an account may set its own
-    # attemptTimeoutMinutes: 480        # optional wall-clock backstop (none by default); an account may set its own
-    maxConcurrentAttempts: 1            # row-wide default (1); an account may set its own
-    attemptBudget: {inputTokens: 30000000, minutes: 45}  # row-wide default (none); an account may set its own
-    quotaCeilingPercent: 80             # 1-100; a window at or above this share used is over (see Routing by headroom)
+    attemptStallMinutes: 60
+    # attemptTimeoutMinutes: 480
+    maxConcurrentAttempts: 1
+    attemptBudget: {inputTokens: 30000000, minutes: 45}
+    quotaCeilingPercent: 80
     accounts:
-      - ref: claude-code/default        # <runtime>/<account>
+      - ref: claude-code/default
         runtime: claude-code
-        label: me@example.com           # free text for people
-        claudeHome: claude/default      # holds .claude.json (provider account ID); under $DSH_HOME/system unless absolute; this is the default (claude/<name>)
+        label: me@example.com
+        claudeHome: claude/default
         capabilities: [develop.implement, research]
-        tokenRef: CLAUDE_CODE_OAUTH_TOKEN  # system credentials set <name>
-        models: {economy: haiku, standard: sonnet, frontier: opus}  # adds tier.* capabilities
-        maxConcurrentAttempts: 2        # attempts of this account at once; default 1
-        # sandbox: true                 # off by default: the Runtime's process runs in one bubblewrap layer (adapters/README.md)
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN
+        models: {economy: haiku, standard: sonnet, frontier: opus}
+        maxConcurrentAttempts: 2
+        # sandbox: true
       - ref: codex/default
         runtime: codex
         capabilities: [code.tests]
-        codexHome: codex/default        # under $DSH_HOME/system unless absolute
-      # A second account is another entry with its own ref and credential.
+        codexHome: codex/default
 ```
 
 ### Runtime adapters

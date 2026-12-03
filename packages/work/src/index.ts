@@ -88,8 +88,18 @@ export interface Config {
   }
 }
 export const Config: Schema<Config> = Schema.object({
-  stallMinutes: Schema.number().min(0).default(DEFAULT_STALL_MINUTES),
-  admission: Schema.object({ maxCpuPressure: Schema.number().min(0).default(DEFAULT_MAX_CPU_PRESSURE) }).default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE }),
+  stallMinutes: Schema.number()
+    .min(0)
+    .default(DEFAULT_STALL_MINUTES)
+    .description('Minutes a running attempt may produce no activity before the Host emits a stall notice.'),
+  admission: Schema.object({
+    maxCpuPressure: Schema.number()
+      .min(0)
+      .default(DEFAULT_MAX_CPU_PRESSURE)
+      .description('Maximum /proc/pressure/cpu some avg60 percentage above which the Host holds new attempts.'),
+  })
+    .default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE })
+    .description('Admission controls that decide whether the Host may start a new attempt.'),
 })
 
 /** What the Host core is built over: the row's own table and specs. */
