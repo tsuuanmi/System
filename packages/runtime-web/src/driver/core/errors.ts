@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/provider-core/src/errors.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/provider-core/src/errors.ts. Changes: packages/runtime-web/README.md.
 /** Retry disposition per failure class (docs/design/workflow-engine.md#recovery). */
 type Disposition = 'IMMEDIATE' | 'BACKOFF' | 'RECREATE_SESSION' | 'USER_ACTION' | 'CODE_FIX' | 'CONFIG_FIX' | 'NONE'
 

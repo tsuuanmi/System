@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/locate.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/locate.ts. Changes: packages/runtime-web/README.md.
 /** Compile UI map candidates to engine locators. */
 import type { Frame, Locator, Page } from 'patchright-core'
 import type { Candidate, Localized } from './map.ts'

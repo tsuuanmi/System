@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/fixtures/fake-chatgpt.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/fixtures/fake-chatgpt.ts. Changes: packages/runtime-web/README.md.
 /**
  * A local stand-in for chatgpt.com, built from the live accessibility tree recorded on
  * 2026-10-11 (a research note, now in Git history).

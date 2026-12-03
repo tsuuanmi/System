@@ -72,7 +72,7 @@ const behaviourFilesOf = (root: string): string[] => {
 const CHECKOUT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '')
 
 /** The shipped UI maps and their schema: data, but part of what the runtime-web row runs, so changing one is an upgrade (WW6f). */
-const uiOf = (root: string): string => join(root, 'packages', 'web-driver', 'ui')
+const uiOf = (root: string): string => join(root, 'packages', 'runtime-web', 'ui')
 
 /**
  * What identifies the code: a short sha256 over the built `.js` files of the

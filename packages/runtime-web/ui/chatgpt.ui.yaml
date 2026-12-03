@@ -1,4 +1,4 @@
-# Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/ui/chatgpt-web.ui.yaml. Changes: packages/web-driver/README.md.
+# Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/ui/chatgpt-web.ui.yaml. Changes: packages/runtime-web/README.md.
 # ChatGPT Web UI map (ui-map@1.0, ADR-0021). Checked against the live site on 2026-10-11
 # (a research note, now in Git history).
 # When the site changes, edit this file (and the fixture), not the driver code.

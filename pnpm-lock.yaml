@@ -539,18 +539,21 @@ importers:
       '@system/attempt':
         specifier: workspace:*
         version: link:../attempt
-      '@system/web-driver':
-        specifier: workspace:*
-        version: link:../web-driver
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       patchright-core:
         specifier: 1.63.0
         version: 1.63.0
       ws:
         specifier: 8.22.0
         version: 8.22.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
@@ -677,18 +680,6 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-
-  packages/web-driver:
-    dependencies:
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-      patchright-core:
-        specifier: 1.63.0
-        version: 1.63.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
 
   packages/work:
     dependencies:

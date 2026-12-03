@@ -9,7 +9,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext, Cookie } from 'patchright-core'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { startXvfb, type Display } from './display.ts'
-import { shippedMap } from '@system/web-driver'
+import { shippedMap } from './driver/index.ts'
 import { authState, chatGptDriver, clockMs, launch, navigationMs, type WebConfig } from './chatgpt.ts'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

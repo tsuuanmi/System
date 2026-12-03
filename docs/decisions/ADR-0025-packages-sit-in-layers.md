@@ -27,7 +27,7 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
 
    | Layer | Packages |
    |---|---|
-   | 0 | artifacts, git, web-driver, workflows |
+   | 0 | artifacts, git, workflows |
    | 1 | work |
    | 2 | host-protocol, attempt |
    | 3 | runtime-cli, runtime-web, verifiers, effects, doctor, bootstrap, install |
@@ -103,3 +103,9 @@ takes the bare domain term.
 Merging the two into one package was rejected: it breaks the layer rule. `install` (layer 3) imports the operation
 table and the client to ask a running Host to stop, and it may not depend on layer 4, where the process sits. For one
 release the updater still probes a release that holds the client in `packages/host` (`loadHostApi`).
+
+## Amended 2026-12-03: web-driver folded into runtime-web
+
+`@system/web-driver` is folded into `@system/runtime-web` (operator): runtime-web was its only importer, so the layer-0
+row had no other reader. Its source is `packages/runtime-web/src/driver/`, its UI maps `packages/runtime-web/ui/`. The
+layer table above no longer lists it.

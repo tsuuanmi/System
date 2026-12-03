@@ -51,7 +51,7 @@ test('an import type of @system/work passes lint', () => {
 test('a value import through ./contract or from a library package passes lint', () => {
   const result = lint(
     CLEAN,
-    "import { a } from '@system/work/contract'\nimport { b } from '@system/host-protocol'\nimport { c } from '@system/web-driver'\nimport { d } from '@system/git'\nexport const all = [a, b, c, d]\n",
+    "import { a } from '@system/work/contract'\nimport { b } from '@system/host-protocol'\nimport { c } from '@system/attempt'\nimport { d } from '@system/git'\nexport const all = [a, b, c, d]\n",
   )
   assert.doesNotMatch(result.stdout, /no-restricted-imports/, result.stdout)
 })

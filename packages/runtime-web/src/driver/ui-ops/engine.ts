@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/engine.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/engine.ts. Changes: packages/runtime-web/README.md.
 /**
  * The UI engine (docs/design/ui-operations.md): resolves map elements to unique,
  * visible elements, runs actions and verifies their postconditions, evaluates states

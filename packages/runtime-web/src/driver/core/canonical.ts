@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/libs/src/canonical.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/libs/src/canonical.ts. Changes: packages/runtime-web/README.md.
 import { createHash } from 'node:crypto'
 
 /** A content address: `sha256:` followed by 64 lowercase hex characters (schemas/common.v1.json). */

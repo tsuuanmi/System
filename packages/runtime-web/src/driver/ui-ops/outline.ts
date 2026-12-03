@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/outline.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/outline.ts. Changes: packages/runtime-web/README.md.
 /**
  * Drift evidence (docs/design/ui-operations.md#drift-evidence): a bounded structural outline of
  * a page region, so a stale map element can be fixed without opening the operator's browser. It

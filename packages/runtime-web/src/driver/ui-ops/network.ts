@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/network.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/network.ts. Changes: packages/runtime-web/README.md.
 /**
  * Passive network observation (docs/design/ui-operations.md#network-observation): the
  * engine watches what the page itself requests and never sends requests of its own.

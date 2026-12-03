@@ -7,8 +7,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Page } from 'patchright-core'
-import { type Baseline, Procedures, type Result } from '../src/procedures.ts'
-import type { UiMap } from '../src/ui-ops/map.ts'
+import { type Baseline, Procedures, type Result } from '../src/driver/procedures.ts'
+import type { UiMap } from '../src/driver/ui-ops/map.ts'
 
 export type Case =
   | 'happy'

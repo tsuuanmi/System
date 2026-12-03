@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { shippedMap } from '@system/web-driver'
+import { shippedMap } from '../src/driver/index.ts'
 import { offeredTiers } from '../src/chatgpt.ts'
 import { apply, type AccountConfig } from '../src/index.ts'
 
