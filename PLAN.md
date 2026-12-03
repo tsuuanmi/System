@@ -8,6 +8,16 @@
 
 ## 0. Read and align
 
+**Stable-use focus (operator direction, 2026-12-03):** MVP completion is
+not a reason to update indefinitely. The two primary workflows are
+**Software Development** and **Scientific Research**. The product's
+[Stable Version definition](docs/requirements/stability.md) sets
+real-use, domain-verification and release gates. Until those gates
+are evaluated, prioritize using the existing System on actual tasks
+and fixing defects they reveal; speculative planner/graph/new-plugin
+ideas remain future research, not automatic open Items. This note
+does not declare a stable release or authorize new Work.
+
 - [Product Charter](docs/requirements/purpose.md) (which holds the MVP scope), [accepted ADRs](docs/decisions/README.md)
   and [GLOSSARY.md](GLOSSARY.md) define product and architecture truth. Recheck the current state before changing code.
 - **Deferred MVP-1 items** (operator, 2026-11-08): sandbox, egress denial, and a plugin unload with Work in flight
