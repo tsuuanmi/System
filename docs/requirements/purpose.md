@@ -48,11 +48,11 @@ measure (`headline`): distinct Items merged, the operator acts in the range
 (`parts`, and `operatorActs`, their sum) and their ratio (`itemsPerAct`, `no
 acts` when there are none). An operator act is:
 
-- an `intent@1` the operator settled (`settledBy: operator`, set by `system
-  intent new --settled-by-operator` or the MCP `settledByOperator`, only when the
+- an `intent@1` the operator settled (`settledBy: operator`, set by the MCP
+  `intent_new` with `settledByOperator`, only when the
   operator said so in that session; an Intent without it is not counted);
 - a `confirmation@1` the operator stored for an Artifact they confirmed, such as
-  a dataset or a set of labels (`system confirm`, MCP `artifact.confirm`);
+  a dataset or a set of labels (MCP `artifact_confirm`);
 - a release: a merge of `dev` into `main` seen in the repository (a first-parent
   merge of `main` that merges `dev`), for each repository the Host knows Items for,
   unless a caller made it under the delegation of [PLAN](../../PLAN.md) (merge

@@ -1,7 +1,6 @@
-/** in-1: `system intent new` and MCP `intent_new` store an `intent@1` Artifact through a real Host. */
+/** in-1: MCP `intent_new` stores an `intent@1` Artifact through a real Host. */
 import assert from 'node:assert/strict'
-import { rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { rmSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
@@ -24,30 +23,36 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
+const call = async (name: string, args: Record<string, unknown>) => {
+  const result = await client.callTool({ name, arguments: args })
+  const text = (result.content as { text: string }[])[0]!.text
+  return { failed: result.isError === true, text }
+}
+/** A tool call that must succeed: its JSON result. */
+const ok = async (name: string, args: Record<string, unknown>) => {
+  const done = await call(name, args)
+  assert.equal(done.failed, false, done.text)
+  return JSON.parse(done.text)
+}
+
 const shown = (id: string) => {
   const ran = cli.run(['artifact', 'show', id])
   assert.equal(ran.status, 0, ran.stderr)
   return JSON.parse(ran.stdout)
 }
 
-test('system intent new (--body-file and --body) prints an ID that artifact show reads as intent@1', () => {
-  const file = join(home, 'intent.md')
-  writeFileSync(file, BODY)
-  const ran = cli.run(['intent', 'new', '--title', 'First', '--body-file', file])
-  assert.equal(ran.status, 0, ran.stderr)
-  const id = ran.stdout.trim()
+test('intent.new returns an ID that artifact show reads as intent@1; supersedes is checked and a body is required', async () => {
+  const id = (await ok('intent.new', { title: 'First', body: BODY })).intent as string
   const envelope = shown(id).envelope ?? shown(id)
   assert.equal(envelope.kind, 'intent')
   assert.equal(envelope.schemaVersion, 1)
   assert.deepEqual(envelope.content, { title: 'First', body: BODY })
 
-  const second = cli.run(['intent', 'new', '--title', 'Second', '--body', 'Short.', '--supersedes', id])
-  assert.equal(second.status, 0, second.stderr)
-  assert.equal((shown(second.stdout.trim()).envelope ?? shown(second.stdout.trim())).content.supersedes, id)
+  const second = (await ok('intent.new', { title: 'Second', body: 'Short.', supersedes: id })).intent as string
+  assert.equal((shown(second).envelope ?? shown(second)).content.supersedes, id)
 
-  const bad = cli.run(['intent', 'new', '--title', 'Bad', '--body', 'x', '--supersedes', `sha256:${'0'.repeat(64)}`])
-  assert.notEqual(bad.status, 0)
-  assert.equal(cli.run(['intent', 'new', '--title', 'Bad']).status === 0, false, 'a body is required')
+  assert.equal((await call('intent.new', { title: 'Bad', body: 'x', supersedes: `sha256:${'0'.repeat(64)}` })).failed, true)
+  assert.equal((await call('intent.new', { title: 'Bad' })).failed, true, 'a body is required')
 })
 
 test('MCP intent_new (the tool intent.new) returns an ID that artifact show reads as intent@1', async () => {
