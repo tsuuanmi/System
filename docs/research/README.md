@@ -48,4 +48,18 @@ The generated index below is the authoritative list of current research.
 - [RES-0027 — Evaluate before replacing: orchestration adoption
   experiments](RES-0027-orchestration-adoption-experiments.md) — active — Reproducible adoption gates, fault cases,
   evidence metrics and rollback for candidate agent orchestrators.
+- [RES-0028 — Beads vs System: what is the work and who owns it?](RES-0028-beads-vs-system-work.md) — active — Compare
+  Beads issue graphs, Dolt persistence, readiness and molecules with System Items, Claims, Works and Artifacts.
+- [RES-0029 — Inside one Work: a typed graph, not an assumed sequential
+  pipeline](RES-0029-typed-graph-work-execution.md) — active — Compare System's existing step DAG with Zeroshot typed
+  graph control, Gas City formula v2 and Beads molecules.
+- [RES-0030 — Actively maintained orchestration projects: Orchestration Atlas
+  screening](RES-0030-active-orchestrator-maintenance-screen.md) — active — Activity-filtered project discovery from
+  Orchestration Atlas, with signals and maintenance risk.
+- [RES-0031 — Verification first: define Done before executing](RES-0031-definition-of-done-evidence-assurance.md) —
+  active — Definition-of-Done assurance and evidence-oriented autonomous verification without weakening System
+  acceptance.
+- [RES-0032 — Intent, Artifacts and Status: should System still manage Items in
+  Markdown?](RES-0032-intent-artifact-status-ownership-alternatives.md) — active — Evaluate Intent, Item, Work, Artifact
+  and status ownership beyond PLAN.md and STATUS.md, with Beads/Paperclip alternatives.
 <!-- docs:end index:research -->
