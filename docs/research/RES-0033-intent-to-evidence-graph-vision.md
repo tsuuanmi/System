@@ -9,6 +9,12 @@ related: [RES-0025, RES-0028, RES-0029, RES-0030, RES-0031, RES-0032, ADR-0002, 
 
 # Intent to evidence: the long-term System product vision
 
+The future user-facing direction now lives in the **draft**
+[Vision](../requirements/vision.md), and the capability boundary
+philosophy in [Everything Is A Plugin](../architecture/plugin-composition-principles.md).
+This research document retains the detailed design hypotheses and
+failure cases, not a second authoritative Product Charter.
+
 **Operator direction recorded 2026-12-03. Research / future-facing architecture
 hypothesis, not an approved ADR, a new package, a replacement mandate, or
 an assertion of current capabilities.** The purpose of studying Beads,
