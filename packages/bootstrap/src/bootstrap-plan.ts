@@ -9,7 +9,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { toplevel } from '@system/git'
-import { CHECKS_FILE } from '@system/work/contract'
+import { CHECKS_FILE, repositoryConfig } from '@system/work/contract'
 import { draftChecks, type DraftChecks } from './draft-checks.ts'
 import { bootstrapCheck, formatBootstrap } from './bootstrap.ts'
 
@@ -45,21 +45,24 @@ export async function bootstrapPlan(path: string): Promise<BootstrapPlan> {
   const draft = draftChecks(workflows)
 
   const repo = shell(top)
+  // The names come from the repository's .system/repository.yaml (the defaults dev, main and origin when it has none).
+  const { integrationBranch, releaseBranch, remote } = await repositoryConfig(top)
+  const [integration, release] = [shell(integrationBranch), shell(releaseBranch)]
   const draftText = draft.draft ?? `(no draft: ${draft.note ?? 'nothing to translate'})\n`
   const skipped = [...draft.setup, ...draft.notTranslated].map((l) => l + '\n').join('')
   const commands =
     [
-      '# 1. Create dev from main (ask the owner first; skip if dev already exists):',
-      `git -C ${repo} branch dev main`,
-      `git -C ${repo} switch dev`,
-      `# 2. Review the draft above, save it as ${CHECKS_FILE}, and commit it directly on dev:`,
+      `# 1. Create ${integrationBranch} from ${releaseBranch} (ask the owner first; skip if ${integrationBranch} already exists):`,
+      `git -C ${repo} branch ${integration} ${release}`,
+      `git -C ${repo} switch ${integration}`,
+      `# 2. Review the draft above, save it as ${CHECKS_FILE}, and commit it directly on ${integrationBranch}:`,
       `git -C ${repo} add ${CHECKS_FILE}`,
       `git -C ${repo} commit -m ${shell('Add System checks')}`,
-      '# 3. Write STATUS.md (an `Aim:` line, then Items as `- [ ] <id> <title>`) and commit it on dev:',
+      `# 3. Write STATUS.md (an \`Aim:\` line, then Items as \`- [ ] <id> <title>\`) and commit it on ${integrationBranch}:`,
       `git -C ${repo} add STATUS.md`,
       `git -C ${repo} commit -m ${shell('Add STATUS.md')}`,
       '# 4. Push:',
-      `git -C ${repo} push -u origin dev`,
+      `git -C ${repo} push -u ${shell(remote)} ${integration}`,
       '# 5. Check the result:',
       `system bootstrap check --repo ${repo}`,
     ].join('\n') + '\n'
