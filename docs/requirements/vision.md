@@ -16,6 +16,25 @@ and [RES-0032](../research/RES-0032-intent-artifact-status-ownership-alternative
 
 > Intent drives the work. Evidence determines completion. Humans govern exceptions.
 
+## Two primary applications and a stable stopping point
+
+System is intended to be the operator's primary working system for
+**Software Development** and **Scientific Research**. Both share one
+durable Work/Artifact/Verifier control plane but use different
+domain-specific acceptance evidence. Development must prove the
+requested code behavior on the exact result; Scientific Research must
+preserve question, sources or dataset provenance, method,
+reproducibility where applicable, uncertainty and limitations.
+Neither a green test nor a citation alone proves an entire outcome.
+
+The long-term planner, structured Intent schema and multi-project graph
+are **not** blockers for the initial stable release. The
+[stable-version qualification](stability.md) sets a fixed,
+usage-first gate following the completed MVP: use the supported
+workflows, record actual results, repair demonstrated blockers,
+release a pinned version, then iterate based on evidence.
+Continuous architecture updates without real use are not progress.
+
 ## Desired experience
 
 The user delegates an **outcome**, not a list of shell commands or a
@@ -186,4 +205,5 @@ contract tests, measured benefit and rollback.
    plugins, not mandatory new Cordis rows or replacement engines.
 
 This sequence is **proposed research prioritization**, not accepted
-implementation Items or a revision of the shipped MVP criteria.
+implementation Items or a revision of the shipped MVP criteria. It
+must not delay the usage-based [Stable Version gate](stability.md).
