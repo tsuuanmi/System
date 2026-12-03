@@ -7,13 +7,15 @@ summary: Reproducible adoption gates, fault cases, evidence metrics and rollback
 related: [RES-0025, RES-0026, RES-0019, RES-0020, ADR-0003, ADR-0016, ADR-0017, ADR-0023, ADR-0025]
 ---
 
-# Evaluate before replacing: orchestration adoption experiments
+# Learn before adopting: orchestration evaluation experiments
 
 **2026-12-03; research protocol, not an approved implementation plan.**
 Source catalog: [RES-0025](RES-0025-agent-orchestration-landscape-20261203.md).
 Package-level candidates: [RES-0026](RES-0026-orchestration-package-integration-map.md).
-This note defines how to answer *whether* to adopt, not a blanket instruction
-to replace native System code. Baseline: dev 123741c094c1; refresh first.
+This note defines how to decide *whether a learned mechanism improves System*,
+not an instruction to adopt or replace existing code. The product-level
+[Intent-to-evidence vision](RES-0033-intent-to-evidence-graph-vision.md)
+is the guiding research question. Baseline: dev 123741c094c1; refresh first.
 
 ## Step zero: choose the actual bottleneck
 
