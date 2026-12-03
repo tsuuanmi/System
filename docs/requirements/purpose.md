@@ -39,10 +39,10 @@ evidence into a Batch the operator accepts in one act is done by a caller's
 Workflows and the product repository's checks, outside the Host (ADR-0012: the
 Host never picks).
 
-After the MVP the next aim is use, not more features (philosophy 15): the
-[draft stable-version qualification](stability.md) proposes how a release
-earns the word stable. Where the product goes after that is the
-[draft Vision](vision.md); neither page describes a shipped capability.
+After the MVP the next aim is use, not more features (philosophy 14): the
+[stable release gate](stability.md) says how a release earns the word
+stable. Where the product goes after that is the
+[draft Vision](vision.md), which describes no shipped capability.
 
 ## Headline measure
 
@@ -107,9 +107,10 @@ change or a stored report). **Software Development** and
 ([GLOSSARY](../../GLOSSARY.md)), not variations of one coding template.
 The Workflows and tests that serve them today keep their names, Software
 Engineering (`develop`) and Research (`research`, `research-source`).
-Today's Research answers a question from cited sources: its verifier
-checks that quotations are at their URLs, not that a claim follows from
-them or that a result can be reproduced.
+The `research` Workflows answer a question from cited sources: their
+verifier checks that quotations are at their URLs, not that a claim
+follows from them. An analysis is a `develop` Work in a repository whose
+required checks re-run it.
 
 **P3 — Bounded autonomy.** Authorized routine work advances without an
 approval for every command; privileged or uncertain effects are subject to
@@ -124,7 +125,8 @@ evade policy.
    Work/Task state, immutable Artifact IDs and decisions remain under System control.
 3. **Outcome over activity:** success means accepted, evidenced work, not a
    Worker declaring itself complete. Verification is a **capability contract**
-   selected per workflow, not a fixed multi-agent review ritual.
+   selected per workflow, not a fixed multi-agent review ritual. What is
+   unproved is said to be unproved.
 4. **Deterministic handoff, not deterministic generation:** Workers exchange
    immutable Artifact IDs; the controller replays recorded events and
    decisions. Model text may differ between attempts.
@@ -167,17 +169,12 @@ evade policy.
    govern the concrete boundaries; the
    [draft principles](../architecture/plugin-composition-principles.md)
    elaborate.
-14. **Intent to evidence, not status theater:** progress is what
-   verified subjects and their evidence show against the declared
-   goal, never an agent's own report or a count of finished steps.
-   What is unproved is said to be unproved.
-15. **Use before expansion; stable is a measured product state:**
+14. **Use before expansion; stable is a measured product state:**
    after the MVP, real Software Development and Scientific Research
    outcomes, and the defects they reveal, come before new features. A
    release scope is frozen, used and released when its declared gate
    passes; a feature without a real blocking use case belongs to a
-   later version. The gate itself is [proposed](stability.md) and
-   awaits the operator's approval.
+   later version. The gate is the [stable release page](stability.md).
 
 ## Success means
 
@@ -242,8 +239,8 @@ System results or automatically adopted release thresholds.
 
 The test-backed criteria above describe the **implemented MVP core**;
 they do not by themselves establish a stable product for the two
-primary use cases. The [draft Stable System page](stability.md)
-proposes that separate qualification. No structured-Intent planner or
+primary use cases. The [stable release gate](stability.md) is that
+separate qualification. No structured-Intent planner or
 graph expansion is required for the first stable release unless real
 use shows it is a blocker.
 

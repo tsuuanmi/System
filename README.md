@@ -6,7 +6,7 @@
 
 **Primary use cases:** Software Development and Scientific Research.
 After the MVP the aim is to use System for real work in both, not to
-keep extending it ([Charter](docs/requirements/purpose.md), philosophy 15).
+keep extending it ([Charter](docs/requirements/purpose.md), philosophy 14).
 
 System manages work continuity, authorization and verifiable outcomes across
 different Worker runtimes. It runs on a **DSH/Cordis host and plugin foundation**:
@@ -33,8 +33,8 @@ original MVP-0 plan is kept at
 - [Future Vision](docs/requirements/vision.md) — draft: "Intent drives the
   work. Evidence determines completion. Humans govern exceptions." Not
   implemented.
-- [Stable Version](docs/requirements/stability.md) — draft: the proposed
-  usage-first gate a release passes before it is called stable.
+- [Stable release](docs/requirements/stability.md) — the usage-first gate a
+  release passes before it is called stable, and the scope frozen for it.
 - [Everything Is A Plugin](docs/architecture/plugin-composition-principles.md)
   — draft composable-capability contracts, testing and lifecycle boundaries.
 - [Control-plane architecture](docs/architecture/control-plane.md) —

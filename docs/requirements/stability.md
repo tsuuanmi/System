@@ -1,292 +1,207 @@
 ---
 type: requirement
-status: draft
+status: active
 reviewed: 2026-12-03
-related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-0012, ADR-0019, ADR-0020, ADR-0025, RES-0031, RES-0033, RES-0034, RES-0035]
+related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-0012, ADR-0013, ADR-0019, ADR-0020, ADR-0025, RES-0031, RES-0033, RES-0034, RES-0035]
 ---
 
-# Stable System: definition, scope and usage gates
+# Stable release: definition, scope and usage gate
 
-**Draft. A proposed definition for evaluating a future stable release;
-no version meets it today, and nothing below has been measured against
-it.** Two parts have different standing:
+**The gate a release of System passes before it is called a stable
+release. No release has passed it, and nothing below has been measured
+against it.** The operator settled it on 2026-12-03 (Intent
+`4068279a5e6d`, "Stable release gate v1"); a change to it is a new Intent.
 
-- The **stopping rule** (use before expansion; a stable release is a
-  bounded, measured state) is the operator's direction of 2026-12-03,
-  recorded as philosophy 15 of the [Charter](purpose.md#philosophy).
-- The **gate S0 to S4**, with its numbers, is a proposal. It binds
-  nothing until the operator approves it, and this page's status changes
-  to `active` in that same change. The
-  [decisions the operator still has to make](#decisions-the-operator-still-has-to-make)
-  are listed below.
-
-This does not change the release and approval mechanism of
+It does not change the release and approval mechanism of
 [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md) or the
 [release runbook](../operations/releases.md). The test-backed MVP stays
 documented in the [Charter](purpose.md).
 
-## The purpose of a stable version
+## Why a stable release
 
 The goal is not to keep updating System. The goal is to **use System
-reliably for actual Software Development and Scientific Research**.
-A stable System is a small, known, repeatable product that turns an
-authorized task into verifiable results in both domains, preserves
-work and evidence across failures, and does not need constant
-operator supervision of ordinary execution.
+reliably for real Software Development and Scientific Research**
+(Charter, philosophy 14). The MVP proves chosen technical contracts with
+smoke tests; a stable release adds real use, evidence that fits each use
+case, recovery in operation, and a stated boundary of what is supported.
 
-**MVP complete != stable release attained.**
-MVP proves selected technical contracts and smoke tests; stable adds
-representative **real use, domain-appropriate verification, operational
-recovery and an explicit support/maintenance boundary**. An unattended
-session running is not by itself success, nor is a green research
-citation checker enough to prove a scientific claim.
+A stable release is a qualification of one pinned commit. It is not a
+promise of no bugs, of true science, of autonomous planning, or of a
+feature freeze for later versions.
 
-A specific release is *stable* only when:
+## The two use cases
 
-1. Its scope is frozen and published;
-2. Both primary use cases have real, reproducible acceptance evidence;
-3. Essential reliability/authority and upgrade/rollback checks pass;
-4. Unresolved critical defects are absent and known limitations are
-   disclosed; and
-5. The Operator explicitly approves the pinned release commit.
+A Work counts for one use case, by what is accepted
+([GLOSSARY](../../GLOSSARY.md)): a statement about the world is
+Scientific Research, the behaviour of software is Software Development.
 
-"Stable" is a release qualification, **not** a promise of no bugs,
-infallible science, fully autonomous Intent planning or feature freeze
-for all future versions.
-
-## Exactly two primary workflows
-
-| Use case | Input and deliverable | What constitutes acceptable evidence |
+| Use case | What is delivered | Evidence that counts |
 |---|---|---|
-| **Software Development** | An authorized bugfix, feature or maintenance request against a real repository → reviewed code/commit/PR plus change explanation | Relevant tests including the failure/negative scenario where possible; exact-commit required checks; reproducible build or integration checks as applicable; authorized publication; no unexplained regressions |
-| **Scientific Research** | A scientific question, hypothesis, literature synthesis or data-analysis task → reproducible research report and source/data/method Artifacts | Traceable primary sources and citations; explicit data provenance/license when data are used; transparent methods, assumptions, units and statistical uncertainty; reproducible calculations/analysis or explicit limits; no unsupported scientific conclusion |
+| **Software Development** | A merged change that fixes a bug, adds a feature or maintains a repository | The repository's required checks on the exact commit, a test of the failing or negative case where one can be written, the merge re-check, an authorized publication |
+| **Scientific Research**, from sources | A report that answers a question, with its sources (`research`, `research-source`) | Quotations found at their URLs, and the operator's confirmation of what the report establishes |
+| **Scientific Research**, an analysis | A change in a repository: the code, the result and the text that states the finding (`develop`) | The repository's required checks re-running the analysis from an input identified by a hash in the repository |
 
-Both must use the same Work/Attempt/Artifact/Verifier ownership and
-DSH composition principles, with **different task-specific
-verification capabilities**. A citation verifier can show that a quote
-exists; it **cannot by itself** establish reproducibility, causal
-validity, correct statistical inference or that a hypothesis is true.
-Likewise, a successful code build does not prove the feature meets
-the intended requirement. Any such gap must be shown as **unproved**,
-not declared done.
+No analysis Workflow exists and none is added: an analysis is a change
+whose checks re-run it. An analysis and a report need no link to each
+other.
 
-Use [DoD evidence research](../research/RES-0031-definition-of-done-evidence-assurance.md),
-[source-level verification audit](../research/RES-0034-verification-production-readiness-audit.md)
-and [evaluation protocol](../research/RES-0035-verification-evaluation-protocol.md)
-for what the current verifiers do and do not establish. Those research
-plans add no blocker to the first stable qualification, and none of them
-is a universal acceptance oracle.
+## Frozen scope
 
-## Decisions the operator still has to make
+- **Runtimes qualified:** `claude-code` and `codex`. Antigravity and the
+  web Runtime stay available and are not qualified: a defect of theirs
+  does not block the release.
+- **Workflows qualified:** `develop` (with `checks`, `ship` and `merge`),
+  `research` and `research-source`. `plan`, `brainstorm` and `maintain`
+  stay available and are not qualified.
+- **Unattended execution:** in scope for Software Development, out of
+  scope for Scientific Research.
+- **Outside the scope:** a structured Intent schema, a planner that admits
+  Work, a graph across Items or repositories, a new UI, a new plugin.
 
-Each line is a value or a scope choice this page proposes and no record
-approves. The gate is not usable until they are settled.
+## The gate
 
-| Decision | Proposed here | Why it needs a decision |
-|---|---|---|
-| Tasks per domain | Three (S1, S2) | No measurement supports three over another number. The Host's records of 2026-11-01 to 2026-12-03 already hold 479 succeeded `develop` Works and 197 succeeded `research` Works ([RES-0035](../research/RES-0035-verification-evaluation-protocol.md), section 2), so a count alone separates nothing: what S1 and S2 add is the frozen scope and the acceptance evidence per task. |
-| Dogfooding window | 14 calendar days (S3) | Chosen without data. |
-| Repository contexts | Two when available (S1) | The Host's records hold Works for this repository and for DNA; whether both count is the operator's call. |
-| What "Scientific Research" covers at the first stable release | A reproducible analysis is required (S2) | **The supported surface cannot meet it today.** The only Research Workflows, `research.yaml` and `research-source.yaml`, produce a report and its sources, and the only Research verifier checks quotations. No supported Workflow runs or re-runs an analysis, and stability mode below forbids adding one after the freeze. The choices are: (a) qualify the first release for source-backed literature research and record analysis as outside its scope; (b) add one analysis Workflow as a named scope decision before the freeze; (c) label the release stable for Software Development only. |
-| Unattended execution | In scope unless recorded otherwise (S3) | The scheduled session exists; whether a stable release promises it is a product choice. |
+### S0 Scope and repeatability
 
-## Proposed initial stable-release qualification: "Stable v1" gate
+- [ ] The candidate is one pinned release commit, named by the Intent of
+      the qualification (below). Documentation and code describe that
+      commit, not moving `dev`.
+- [ ] It is installed and updated by the documented path, from a clean
+      checkout, with pinned dependencies.
+- [ ] The instructions for both use cases say how to give a task, read its
+      Artifacts and its Verdicts, diagnose a failure and approve.
 
-This section proposes a **concrete acceptance policy for the next
-candidate release**. The name or semantic version number is chosen
-only at release time; no 1.0.0 tag, stable claim or release date
-is inferred from this policy. Preserve the exact commits, Work IDs
-and evidence in the release review.
+### S1 Software Development
 
-### S0 — Scope and repeatability
+- [ ] At least **three counted tasks**, with at least one bugfix and one
+      feature or maintenance change.
+- [ ] They are in **DNA and T2D, both present**. System's own Items do not
+      count here: during the freeze System takes only blocking fixes.
+- [ ] One real failure or failing check is seen through its repair, hold
+      or recovery, with the operator's acts recorded. A blocking fix in
+      System counts for this line only.
+- [ ] At least one Item is carried to its merge by the Scheduled session
+      with no operator act but an Approval.
+- [ ] No Work is credited because its Worker said it was done.
 
-- [ ] Publish one frozen list of supported features, Workflows,
-      Worker runtimes and repository/environment assumptions. New
-      graph/planner/Intent-v2 features are explicitly outside scope.
-- [ ] Build and run from a clean checkout using the documented
-      install/update path, with version-pinned dependencies and no
-      hand-edited private workspace required.
-- [ ] Document user-facing instructions for both domains, including
-      input, artifact retrieval, verification, failure diagnosis and
-      authorization.
-- [ ] A specific release commit and changelog/release evidence index
-      identify what was checked. Documentation and code describe
-      that **exact** release, not moving `dev`.
+### S2 Scientific Research
 
-### S1 — Real Software Development usage
+- [ ] At least **three counted tasks**: at least two answered from cited
+      sources, and at least one analysis.
+- [ ] **An analysis counts** only when the required checks re-run it on
+      the machine where System's checks run, with its input identified by
+      a hash kept in the repository. Otherwise it is recorded as
+      "reproducibility not shown" and this line is not met.
+- [ ] **Scientific acceptance:** for each counted task answered from
+      sources, the operator reads the report and stores a `confirmation@1`
+      on that exact report Artifact, with a note of what the evidence
+      establishes and what it does not. A citation pass alone is never
+      that acceptance.
 
-In the same recorded evaluation window:
+### S3 Reliability and release
 
-- [ ] Complete **at least three non-toy development tasks**
-      from real use, covering at least one bugfix and one feature
-      or maintenance change. Each has an Intent/Task reference,
-      a Work ID, an exact commit and acceptance evidence.
-- [ ] Exercise at least two distinct repository contexts when
-      available. If only one is available, explicitly record
-      the narrower supported scope rather than imply
-      multi-repository qualification.
-- [ ] Include a realistic failure or failing check and observe
-      repair/hold/recovery; record outcome and operator action.
-- [ ] Changes that are accepted into a repository pass that
-      repository's applicable exact-commit checks and effect
-      authority gate. No successful Work is credited solely
-      because its Worker reported "done".
+- [ ] System is the primary tool for both use cases through the window.
+- [ ] A restart or crash loses no Work, Artifact, criteria or Approval;
+      no effect is applied twice after an unknown outcome; no Verdict for
+      another subject counts as a pass.
+- [ ] One update and one rollback or failed update are exercised.
+- [ ] The checks of `.system/checks.yaml` pass on the release commit for
+      the `release` event. A skipped check is named and weighed, not
+      silently green.
+- [ ] No release-blocking defect is open: lost data or evidence, an
+      unauthorized effect, a pass for the wrong subject, an unsafe
+      recovery, a broken qualified Workflow, an install that cannot be
+      rolled back. Lesser defects are listed with impact and workaround.
 
-### S2 — Real Scientific Research usage
+### S4 Evidence and the operator's decision
 
-In the same recorded evaluation window:
+- [ ] The **evidence ledger**: at the end of the window a caller session
+      builds it from the records (`work report`, `work trace`) for the
+      counted Works, with the operator's confirmations. It is stored as an
+      Artifact and cited in the release pull request; the repository gains
+      no new kind of document.
+- [ ] It reports verified success, Escaped defects, recurring failures,
+      time to verified resolution and operator acts, each with its
+      numerator and denominator; unknown cost is written as unknown.
+- [ ] The [known limits](#known-limits-disclosed-not-fixed) are cited.
+- [ ] The operator reads it and approves the pinned commit as the stable
+      release. A gate line not met means the commit is a candidate; the
+      scope narrows only by a recorded decision.
 
-- [ ] Complete **at least three real scientific tasks**, including
-      a source-backed literature/knowledge question and at least
-      one reproducible analysis involving a dataset, calculation,
-      simulation or equivalent inspectable method. A third task
-      must independently exercise a distinct scientific question
-      or a reproduction of an earlier result. (The analysis task
-      depends on the scope decision above: no supported Workflow
-      runs one today.)
-- [ ] Store research question/hypothesis, assumptions, source/data
-      provenance, methods, result and limitations as inspectable
-      Artifacts, not only a conversation transcript.
-- [ ] Check source attribution against actual material. For
-      quantitative claims, re-run calculations or inspect the
-      exact method and report uncertainty; when validation is
-      unavailable, label the finding unproved or inconclusive.
-- [ ] A domain-appropriate scientific acceptance review names
-      what the evidence establishes and what it **cannot**
-      establish. It must not mistake well-formed citations for
-      scientifically correct conclusions.
-- [ ] Record any human scientific judgment as an authorized
-      decision instead of an implicit verifier pass.
+When Scientific Research does not pass S2, the release may be called
+stable for Software Development only. A narrower name is more accurate
+than a relaxed line.
 
-### S3 — Operational reliability, safety and release
+## Counted tasks and the window
 
-- [ ] Run System as the **primary tool** for both domains during
-      a **14-calendar-day dogfooding window**, retaining dated
-      Works and operator acts. The three tasks per domain may
-      occur inside this window; no artificial daily activity
-      quota is implied.
-- [ ] Complete at least one unattended or automatically
-      continued Work in each domain, or explicitly record
-      that unattended execution is not part of the proposed
-      stable scope. "Unattended" excludes authorized human
-      approval or scientific decisions at named gates.
-- [ ] Demonstrate restart/crash recovery and no loss of
-      Work/Artifact/criteria/approval identity. No duplicate
-      remote side effect after an unknown outcome; no
-      unauthorized action or false exact-subject PASS.
-- [ ] Exercise at least one upgrade and rollback/failed-upgrade
-      path appropriate to the documented installation.
-- [ ] Current-head unit, contract, package-layer, docs,
-      real-Host and relevant smoke/security checks pass
-      on the release commit. Any skipped check is disclosed
-      and evaluated as a qualification risk, not silently green.
-- [ ] No unresolved release-blocking defect is known:
-      data/evidence loss, unauthorized side effect, wrong-subject
-      acceptance, unsafe recovery, broken core workflow or
-      unrecoverable installation/rollback. Lesser defects
-      are documented with impact, workaround and owner.
+- **A task is counted** only when its Task carries the Intent of the
+  qualification at admission (an Item's `(intent: ...)`, or the Intent in
+  the Task's context). None is added after its result is known.
+- **The window starts** on the day the operator settles that Intent, which
+  names the candidate release commit. It is a second Intent, not the one
+  that settled this page, and it is not settled before the current
+  restructuring is released and Works run through System again.
+- **The window lasts** at least 14 calendar days, with no daily quota. It
+  ends when the counted tasks are complete and at least 7 consecutive days
+  of use have followed the last blocking fix.
+- **A blocking fix** enters the candidate and does not restart the window.
 
-### S4 — Measured usefulness and operator release decision
+## Stability mode
 
-- [ ] Publish a short evidence ledger for the six or more
-      real tasks: requested outcome, exact Work/Artifact links,
-      verification coverage, duration, failed/held states,
-      retries, operator interventions and costs where known.
-- [ ] Record: verified success and escaped defects,
-      recurring failures, time to verified resolution,
-      operator minutes/touches, and unknown quota/cost values.
-      **Do not fabricate a numeric performance win** without
-      baseline and denominator.
-- [ ] The Operator can complete meaningful tasks through
-      System **without returning to manual agent orchestration
-      for the normal path**; exceptional approvals and scientific
-      decisions are counted transparently.
-- [ ] Operator reviews limitations, waivers and metrics and
-      explicitly approves the pinned commit as "stable".
-      If any required check fails, call it a candidate,
-      not stable; narrow scope only with an explicit
-      documented product decision.
+Once the window has started:
 
-The thresholds above are release qualification criteria,
-not claims of test results already observed. When insufficient
-real scientific evidence exists, the result may be
-"stable for Software Development only", **not** stable
-for the two-domain product. A narrower label is more
-accurate than relaxing Research criteria without a decision.
+1. **The scope is frozen.** A new plugin, graph, planner, dashboard or
+   integration is not a prerequisite because research discussed it.
+2. **Use comes before expansion.** The window is spent on real tasks,
+   recording missing evidence, defects and the operator's time.
+3. **Three kinds of change enter the candidate:** a fix of a blocking
+   correctness, security or recovery defect; a fix of a broken qualified
+   Workflow; documentation or tests that make a supported use
+   reproducible and honest.
+4. **Later ideas wait** on `dev` for a later version. They do not reset
+   the gate unless they fix a blocker seen in use.
+5. **Stop when the gate passes.** Cut, review and use the stable release.
+6. **Protect the stable release.** Maintenance fixes come with tests and
+   a rollback; a change of contract, migration or authority belongs to a
+   later, separately reviewed release. System has one release branch and
+   no separate stable channel; this rule asks for none.
 
-## Stability mode: how to stop endless updates
+## Known limits, disclosed not fixed
 
-When the stable candidate is chosen:
+Each is by design, none has caused a recorded Escaped defect of its kind
+unless said, and each is looked at again on the first one
+([RES-0034](../research/RES-0034-verification-production-readiness-audit.md),
+section 3):
 
-1. **Freeze feature scope.** The MVP contracts and the two
-   domain workflows are the supported surface. A new plugin,
-   graph form, planner, dashboard, tracker or provider
-   integration is not a stable-release prerequisite just
-   because it was discussed in research.
-2. **Prefer use over expansion.** Spend the qualification window
-   on real Software Development and Scientific Research work,
-   capturing missing evidence, defects and operator time.
-   Research ideas stay in research until an observed case
-   justifies promotion.
-3. **Only three classes may enter the release candidate:**
-   a blocking correctness/security/recovery defect; a
-   broken supported Development or Scientific Research
-   workflow; or documentation/test changes necessary to
-   make a supported use case reproducible and honest.
-4. **Maintain a separate future queue.** Graph orchestration,
-   structured Intent v2, broader pluginization, integrations
-   and UI can be candidates for later iterations. They
-   do not reset the current stable gate unless they fix
-   a demonstrated blocker.
-5. **Stop when the gate passes.** Cut, review and use a stable
-   release. Do not postpone it solely to implement the
-   next attractive upstream feature. Continue improving
-   later on `dev` with explicit versioning and changelogs.
-6. **Protect the stable release.** Apply targeted maintenance
-   fixes with tests and a clear rollback path. Breaking
-   contract, migration or authority changes belong in
-   separately reviewed future releases. (System has one release
-   branch and no separate stable channel; this rule asks for none.)
+- A pinned check runs scripts the change may rewrite (V-01).
+- A weakened or deleted test is disclosed, not judged (V-02).
+- Satisfied rests on tests the implementing Worker names (V-03).
+- Selection and reuse trust a check's `paths` (V-04; one recorded defect).
+- A citation pass says the quotations are at their URLs, not that a claim
+  follows from them, and sources that cannot be read are not counted
+  (V-06).
 
-This is a **usage-first release process**, not an arbitrary
-date-based freeze. It explicitly discourages building features
-that have not been exercised on real tasks.
+## What "done" means for a release
 
-## Definition of Done at release level
+Not "every planned Item is checked", but:
 
-A release's own DoD is **not** "all planned Items checked".
-It is:
+> The pinned release reliably carries out real Software Development and
+> Scientific Research in the frozen scope; says which outcomes were
+> proved and what remains uncertain; keeps evidence, authority and
+> recovery; and is the operator's primary tool for both, without constant
+> supervision.
 
-> The pinned version can reliably carry out meaningful Software
-> Development and Scientific Research work using documented
-> inputs and supported environments; accurately report which
-> outcomes have been proved and what remains uncertain; preserve
-> evidence, authority and recovery; and be used by its operator
-> as the primary tool for both workflows without constant
-> manual supervision.
+## Sources
 
-Once satisfied, **use the stable version**, measure actual
-results, and refine the next version only from real needs.
-
-## Sources and authority
-
-- [Charter](purpose.md): current purpose, existing technical
-  acceptance tests and product philosophy.
-- [Vision](vision.md): future Intent/planning/milestone ambition,
-  **not required to call the initial stable release stable**.
+- [Charter](purpose.md): purpose, the MVP's tests, philosophy.
+- [Vision](vision.md): the later direction; nothing in it is required
+  here.
 - [Release runbook](../operations/releases.md) and
-  [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md):
-  current release/upgrade/rollback mechanism.
-- [Verification contracts](../architecture/artifact-verification.md):
-  exact subject and criteria; current domain-specific verifiers.
-- [Workflows](../../packages/workflows/README.md):
-  current executable Development and Research Workflows.
-- [What the verifiers establish today](../research/RES-0034-verification-production-readiness-audit.md)
-  and the [evaluation protocol](../research/RES-0035-verification-evaluation-protocol.md):
-  the observed baseline and the limits of the Research verifier; no
-  automatic scientific truth oracle is asserted.
+  [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md): the
+  release mechanism.
+- [RES-0034](../research/RES-0034-verification-production-readiness-audit.md)
+  and [RES-0035](../research/RES-0035-verification-evaluation-protocol.md):
+  what a pass proves today, the observed baseline, and the experiments
+  that run inside the window.
 
-This page is a **draft policy**. A stable release stays unqualified
-until the operator approves the gate, the evidence is produced, and
-the operator approves that release. The page admits no Item, alters
-no Host behaviour and grants no Worker a new Effect privilege.
+This page admits no Item, alters no Host behaviour and grants no Worker a
+new Effect privilege.

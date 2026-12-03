@@ -90,8 +90,12 @@ _Avoid_: user, admin, team
 **Software Development** and **Scientific Research**:
 The two primary use cases of the product (Charter, P2). The Workflows and
 tests that serve them keep their own names: Software Engineering (`develop`)
-and Research (`research`, `research-source`). Today's Research answers a
-question from cited sources; it runs and reproduces no analysis.
+and Research (`research`, `research-source`). A Work counts for one of the
+two by what is accepted: a statement about the world (a number, a
+conclusion, a synthesis of sources) is Scientific Research, the behaviour
+of software is Software Development. So an analysis carried by `develop`
+is Scientific Research, and a change that adds the check re-running it is
+Software Development.
 _Avoid_: domain as a controller branch, coding and non-coding
 
 **Intent**:
@@ -133,6 +137,12 @@ An immutable record of what to do: instructions, optionally the repository
 commit to start from, and Artifacts to read as context. A Task does not run;
 the Task of an Item is the Item's line; several Works can take the same Task.
 _Avoid_: job, ticket, Work (for the request)
+
+**Obligation**:
+One outcome a Task states that can be shown true or false, such as one
+part of its "Done when". System maps no Obligation to a check: only a
+Verifier's criteria decide a Verdict.
+_Avoid_: criterion (criteria are a Verifier's), requirement, acceptance test
 
 **Work**:
 One durable carrying-out of a Task through a pinned Workflow, with its

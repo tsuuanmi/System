@@ -29,7 +29,7 @@ Neither a green test nor a citation alone proves an entire outcome.
 
 The long-term planner, structured Intent schema and multi-project graph
 are **not** blockers for the initial stable release. The
-[stable-version qualification](stability.md) sets a fixed,
+[stable release gate](stability.md) sets a fixed,
 usage-first gate following the completed MVP: use the supported
 workflows, record actual results, repair demonstrated blockers,
 release a pinned version, then iterate based on evidence.
@@ -193,4 +193,4 @@ This page sets no implementation order. The next step is research, in
 [RES-0035](../research/RES-0035-verification-evaluation-protocol.md)
 (what a pass proves today, and the first experiment); the later ideas
 are in [RES-0033](../research/RES-0033-intent-to-evidence-graph-vision.md).
-None of it may delay the usage-based [Stable Version gate](stability.md).
+None of it may delay the usage-based [stable release gate](stability.md).

@@ -11,8 +11,8 @@ covers: [packages/install/bin/update.mjs]
 Part of the [runbook](runbook.md).
 
 This page is the mechanism of a release. Whether a release may be called
-*stable* is a product question, proposed in the
-[draft Stable Version page](../requirements/stability.md).
+a *stable release* is a product question, answered by the
+[stable release gate](../requirements/stability.md).
 
 ## Upgrading
 
