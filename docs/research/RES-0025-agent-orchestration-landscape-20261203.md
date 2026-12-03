@@ -13,8 +13,10 @@ related: [RES-0015, RES-0016, RES-0017, RES-0021, RES-0022, ADR-0017, ADR-0018, 
 This inventory expands the earlier [Orca studies](RES-0015-orca-study.md),
 [Paseo/Paradev study](RES-0017-paseo-paradev-study.md), and
 [DSH/runtime study](RES-0022-dsh-plugins-cli-driving-and-the-scheduled-session.md).
-It is specifically about mechanisms that could be *reused, adapted, replaced, or tested*
-in System. Companion notes: [package map](RES-0026-orchestration-package-integration-map.md)
+It is specifically about **learning mechanisms and testing ideas against System**, not
+endorsing replacement of existing packages. The long-term goal is described in
+[Intent-to-evidence vision](RES-0033-intent-to-evidence-graph-vision.md).
+Companion notes: [package map](RES-0026-orchestration-package-integration-map.md)
 and [evaluation protocol](RES-0027-orchestration-adoption-experiments.md).
 
 ## Evidence discipline
