@@ -5,55 +5,77 @@
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { git } from '@system/git'
-import { branchRef, mergeCommitOf, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
+import { git, resolve } from '@system/git'
+import { branchRef, factsOf, localRef, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host/operations'
 
 type Table = ReturnType<typeof operations>
 type Method = keyof Table & string
 type Params<M extends Method> = Omit<z.input<NonNullable<Table[M]['params']>>, 'commandId'>
 type Result<M extends Method> = Awaited<ReturnType<Table[M]['handler']>>
-/** The one call of the Host client that the report reads with (`HostClient` of `@system/cli` satisfies it). */
-export interface ReleaseHost { call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> }
+/** The one call of the Host client that the report reads with (`HostClient` of `@system/host/client` satisfies it). */
+export interface ReleaseHost {
+  call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>>
+}
 
 /** The commit `current` (`$SYSTEM_CODE`, else `~/.system/current`) runs: the name of the release directory it links to. */
 function runningCommit(): string | undefined {
-  try { return basename(realpathSync(process.env.SYSTEM_CODE ?? join(homedir(), '.system', 'current'))) } catch { return undefined }
+  try {
+    return basename(realpathSync(process.env.SYSTEM_CODE ?? join(homedir(), '.system', 'current')))
+  } catch {
+    return undefined
+  }
 }
 
-const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean)
+const lines = (text: string): string[] =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
 
 /** Create and push the release branch, and return the report. */
 export async function prepareRelease(host: ReleaseHost, repository: string, given: string): Promise<string> {
   if (!/^[0-9a-fA-F]{7,40}$/.test(given)) throw new Error('give the commit as 7 to 40 hex characters')
-  const commit = lines(await git(repository, ['rev-parse', '--verify', `${given}^{commit}`]))[0]!
+  const commit = await resolve(repository, given)
+  if (!commit) throw new Error(`${given} is not a commit of ${repository}`)
   const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
   const main = await branchRef(repository, releaseBranch, remote)
   const dev = await branchRef(repository, integrationBranch, remote)
   if (!main || !dev) throw new Error(`the repository needs a ${releaseBranch} and a ${integrationBranch} branch`)
-  if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit)) throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
+  if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit))
+    throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
   const branch = `release/${commit.slice(0, 7)}`
   await git(repository, ['branch', '--force', branch, commit])
-  await git(repository, ['push', remote, `${branch}:refs/heads/${branch}`])
+  await git(repository, ['push', remote, `${branch}:${localRef(branch)}`])
 
   const inRange = new Set(lines(await git(repository, ['rev-list', `${main}..${commit}`])))
   const merged: { id: string; item?: string; commit: string; accounts: string[]; cost: string }[] = []
   for (const listed of await host.call('work.list', {})) {
     const record = await host.call('work.show', { workId: listed.id })
     if (!record) continue
-    const at = mergeCommitOf(record)
+    const at = factsOf(record).mergeCommit
     if (!at || !inRange.has(at)) continue
-    const accounts = [...new Set(record.events.flatMap((e) => (e.type === 'dispatched' && e.executor === 'worker' ? [e.selected] : [])))]
-    const usage = (await host.call('work.report', { workId: listed.id }) as { usage?: { costUsdEstimate?: number } }).usage
-    merged.push({ id: listed.id, ...(listed.item ? { item: listed.item } : {}), commit: at, accounts, cost: usage?.costUsdEstimate === undefined ? 'unknown' : `$${usage.costUsdEstimate.toFixed(2)}` })
+    const { accounts } = factsOf(record)
+    const usage = ((await host.call('work.report', { workId: listed.id })) as { usage?: { costUsdEstimate?: number } }).usage
+    merged.push({
+      id: listed.id,
+      ...(listed.item ? { item: listed.item } : {}),
+      commit: at,
+      accounts,
+      cost: usage?.costUsdEstimate === undefined ? 'unknown' : `$${usage.costUsdEstimate.toFixed(2)}`,
+    })
   }
   const items = new Set(merged.flatMap((m) => (m.item ? [m.item] : [])))
 
   const { defects, withdrawals } = await host.call('defect.list', {})
   const gone = new Set<string>([...defects.flatMap((d) => (d.supersedes ? [d.supersedes] : [])), ...withdrawals.map((w) => w.withdraws)])
-  const escaped = defects.filter((d) => !gone.has(d.id) && ((d.item !== undefined && items.has(d.item)) || (d.commit !== undefined && merged.some((m) => m.commit.startsWith(d.commit!)))))
+  const escaped = defects.filter(
+    (d) => !gone.has(d.id) && ((d.item !== undefined && items.has(d.item)) || (d.commit !== undefined && merged.some((m) => m.commit.startsWith(d.commit!)))),
+  )
 
-  const waivers = lines(await git(repository, ['log', `${main}..${commit}`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)'])).map((l) => `Docs-Unchanged: ${l}`)
+  const waivers = lines(await git(repository, ['log', `${main}..${commit}`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)'])).map(
+    (l) => `Docs-Unchanged: ${l}`,
+  )
 
   const notDelegated = releaseViolationPaths(lines(await git(repository, ['diff', '--name-status', '--find-renames=100%', `${main}...${commit}`])), true)
   const running = runningCommit()
@@ -84,7 +106,9 @@ export async function prepareRelease(host: ReleaseHost, repository: string, give
     '',
     '## How to revert',
     '',
-    running ? `\`system update --to ${running}\` (the commit the install runs now).` : 'The install runs no release now (`~/.system/current` is not set): there is nothing to revert to.',
+    running
+      ? `\`system update --to ${running}\` (the commit the install runs now).`
+      : 'The install runs no release now (`~/.system/current` is not set): there is nothing to revert to.',
     'A revert does not undo a record schema change (`git diff <commit>..<later> -- packages/work/src/record.ts packages/artifacts/src` shows it).',
     '',
   ].join('\n')

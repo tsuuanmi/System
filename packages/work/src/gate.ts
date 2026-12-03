@@ -5,14 +5,16 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
-import { realpathSync } from 'node:fs'
+import { CLOCKS } from './clocks.ts'
 import { WorkError } from './errors.ts'
-import { git } from '@system/git'
+import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
 import { parseStatus, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
-import { activeWork, blockedText, itemBlockedBy, itemNote, itemOf, mergeCommitOf, whoHas, type ItemRef } from './status.ts'
+import { releaseMap } from './release-map.ts'
+import { factsOf, type ItemRef } from './facts.ts'
+import { activeWork, blockedText, itemBlockedBy, itemNote } from './status.ts'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -22,7 +24,7 @@ export interface ClaimTable {
   keys(): IterableIterator<string>
 }
 
-interface StatusFile extends ParsedStatus {
+export interface StatusFile extends ParsedStatus {
   /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
   missing?: true
   /** The repository's top level, as a Work's Task records it. */
@@ -43,15 +45,16 @@ async function refAge(repository: string, ref: string): Promise<string | undefin
     if (!at || Number.isNaN(ms)) return undefined
     const hours = Math.max(0, Math.floor(ms / 3_600_000))
     return `updated ${hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`} ago, ${at}`
-  } catch { return undefined }
+  } catch {
+    return undefined
+  }
 }
 
-/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than this. */
-const STATUS_FETCH_MAX_AGE_MS = 3 * 60_000
+/** `status` fetches `origin dev` when the last fetch of the repository (by this process) is older than `CLOCKS.statusFetchMaxAgeMs`. */
 const lastFetch = new Map<string, number>()
 
 interface ReadStatusOptions {
-  /** Fetch again when the last fetch is older than this (default `STATUS_FETCH_MAX_AGE_MS`); 0 always fetches. */
+  /** Fetch again when the last fetch is older than this (default `CLOCKS.statusFetchMaxAgeMs`); 0 always fetches. */
   fetchAfterMs?: number
 }
 
@@ -63,27 +66,30 @@ interface ReadStatusOptions {
  * ref it has is read and the note says the fetch failed and how old the ref is.
  */
 export async function readStatus(path: string, options: ReadStatusOptions = {}): Promise<StatusFile> {
-  const top = realpathSync((await git(path, ['rev-parse', '--show-toplevel'])).trim())
+  const top = await toplevel(path)
   const { integrationBranch, remote: origin, batchPrefix } = await repositoryConfig(top)
   const was = lastFetch.get(top)
-  const maxAge = options.fetchAfterMs ?? STATUS_FETCH_MAX_AGE_MS
+  const maxAge = options.fetchAfterMs ?? CLOCKS.statusFetchMaxAgeMs
   let fetched = was !== undefined && Date.now() - was < maxAge ? `fetched ${Math.round((Date.now() - was) / 1000)} s ago` : undefined
   let failed: string | undefined
   if (!fetched) {
     const result = await fetchOrigin(top, integrationBranch)
-    if (result.state === 'fetched') { lastFetch.set(top, Date.now()); fetched = 'fetched just now' } else if (result.state === 'failed') failed = result.error
+    if (result.state === 'fetched') {
+      lastFetch.set(top, Date.now())
+      fetched = 'fetched just now'
+    } else if (result.state === 'failed') failed = result.error
   }
-  const remote = await git(top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${origin}/${integrationBranch}^{commit}`]).then(() => true, () => false)
+  const remote = (await resolve(top, `refs/remotes/${origin}/${integrationBranch}`)) !== undefined
   const ref = remote ? `${origin}/${integrationBranch}` : integrationBranch
   const { repository, commit } = await snapshot(top, remote ? `refs/remotes/${ref}` : integrationBranch)
   const age = remote && !fetched ? await refAge(repository, ref) : undefined
   const how = fetched ?? (failed ? `fetch failed (${failed}), not fetched: ${age ?? 'age unknown'}` : `not fetched: ${age ?? 'age unknown'}`)
   const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : `, no ${origin}/${integrationBranch} here`}`
-  let text: string | undefined
-  try {
-    text = await git(repository, ['show', `${commit}:STATUS.md`])
-  } catch { /* none at that commit */ }
-  const parsed = text === undefined ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] } : parseStatus(text, { batchPrefix })
+  const text = await readAt(repository, commit, 'STATUS.md')
+  const parsed =
+    text === undefined
+      ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] }
+      : parseStatus(text, { batchPrefix })
   return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
 }
 
@@ -95,11 +101,23 @@ const claimKey = (repository: string, item: string): string => `${repository}\n$
 /** A claim table in memory, for a gate built without one. */
 function memoryClaims(): ClaimTable {
   const rows = new Map<string, Claim>()
-  return { get: (key) => rows.get(key), put: async (key, value) => { rows.set(key, value) }, delete: async (key) => rows.delete(key), keys: () => rows.keys() }
+  return {
+    get: (key) => rows.get(key),
+    put: async (key, value) => {
+      rows.set(key, value)
+    },
+    delete: async (key) => rows.delete(key),
+    keys: () => rows.keys(),
+  }
 }
 
 /** A STATUS.md read for an Item's repository: the file, or why there is none (never thrown, so the decision can word it). */
-interface Reading { repository?: string; status?: StatusFile; error?: unknown; released?: (mergeCommit: string) => boolean | undefined }
+interface Reading {
+  repository?: string
+  status?: StatusFile
+  error?: unknown
+  released?: (mergeCommit: string) => boolean | undefined
+}
 
 /** What deciding an Item for a Work gives the controller: the note for its Task, and what to do once the Work's record is written. */
 export interface Decision {
@@ -139,29 +157,14 @@ export class ItemGate {
     this.read = options.readStatus ?? readStatus
   }
 
-  private async releaseMap(status: StatusFile, item?: string): Promise<((mergeCommit: string) => boolean | undefined) | undefined> {
-    if (!this.options.releaseHolds) return undefined
-    const target = item ? status.items.find((i) => i.id === item) : undefined
-    const needed = target?.released ?? []
-    if (!needed.length) return undefined
-    const wanted = new Set(needed)
-    const commits = new Set(
-      this.options.records()
-        .filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) })
-        .flatMap((r) => mergeCommitOf(r) ?? []),
-    )
-    if (!commits.size) return undefined
-    const held = new Map<string, boolean | undefined>()
-    for (const commit of commits) held.set(commit, await this.options.releaseHolds(status.repository, commit).catch(() => undefined))
-    return (commit) => held.get(commit)
-  }
-
   private async reading(repository: string, item?: string): Promise<Reading> {
     try {
       const status = await this.read(repository)
-      const released = await this.releaseMap(status, item)
+      const released = await releaseMap(status, this.options.records(), this.options.releaseHolds, { of: item ? [item] : [] })
       return { repository, status, released }
-    } catch (error) { return { repository, error } }
+    } catch (error) {
+      return { repository, error }
+    }
   }
 
   /** The line check for an Item of a repository: STATUS.md readable, a line for the Item, not Blocked. */
@@ -187,12 +190,17 @@ export class ItemGate {
     return (named) => {
       if (!force) {
         const busy = this.busy(named)
-        if (busy) throw new WorkError(`Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`)
+        if (busy)
+          throw new WorkError(
+            `Item ${named.id} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'}); to run another on purpose, give force (--force)`,
+          )
         if (named.repository) this.refuse(named.id, reading, 'to run it on purpose, give force (--force)')
       }
       return {
         note: itemNote(named, this.options.records(), this.options.commitOf, reading.status, reading.released),
-        taken: async () => { if (named.repository) await this.claimed.delete(claimKey(named.repository, named.id)) },
+        taken: async () => {
+          if (named.repository) await this.claimed.delete(claimKey(named.repository, named.id))
+        },
       }
     }
   }
@@ -225,9 +233,10 @@ export class ItemGate {
     if (who !== undefined && !SCHEDULED_WHO.test(who)) throw new WorkError(`who must be scheduled/<name>, not ${who}`)
     const holder = who ?? caller.operatorId
     const busy = this.busy({ id: item, repository })
-    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${whoHas(busy).account ?? 'no Worker yet'})`)
+    if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'})`)
     const held = this.claimed.get(claimKey(repository, item))
-    if (held && held.who !== holder && !force) throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
+    if (held && held.who !== holder && !force)
+      throw new WorkError(`Item ${item} is claimed by ${held.who} since ${held.at}; to take it over on purpose, give force (--force)`)
     const claim: Claim = { repository, item, who: holder, at: new Date().toISOString() }
     await this.claimed.put(claimKey(repository, item), claim)
     return claim

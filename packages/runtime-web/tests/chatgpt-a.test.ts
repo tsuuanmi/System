@@ -10,14 +10,32 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
 import { FakeChatGpt, type FakeOptions } from '../../web-driver/tests/fake-chatgpt.ts'
-import { CHROME, skipHeaded } from '../../test/support/headed.ts'
-import { realSubprocess } from '../../test/support/process.ts'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { CONVERSATION_KIND, TASK_KIND, conversationSchema, taskSchema, type Conversation, type WorkerRequest, type WorkerResult } from '@system/work'
-import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, chromeTmpdir, launch, launchTimeoutMs, parseBlocks, prepareProfile, stripLanguageLabel, stripLeaked, unblocked, profileLockPid, singleTab, webAttempt, webDefaults, webPrompt, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
+import {
+  CHROME_ARGS,
+  IGNORED_DEFAULT_ARGS,
+  chromeTmpdir,
+  launch,
+  launchTimeoutMs,
+  parseBlocks,
+  prepareProfile,
+  stripLanguageLabel,
+  stripLeaked,
+  unblocked,
+  profileLockPid,
+  singleTab,
+  webAttempt,
+  webDefaults,
+  webPrompt,
+  webWorker,
+  type WebAccount,
+  type WebConfig,
+} from '../src/chatgpt.ts'
 import { parseCookies, webLogin } from '../src/chatgpt-login.ts'
 import { sharedDisplay, skip, root, site, blocks, memory, web, account, request, task, run, text, conversationOf, evidenceOf } from './chatgpt-support.ts'
-
 
 test('Chrome starts when TMPDIR is too deep for its profile socket', { skip, timeout: 60_000 }, async () => {
   // Chrome puts SingletonSocket under TMPDIR and aborts ("Socket path too long") past 107 bytes: a throwaway HOME is that deep.
@@ -38,10 +56,16 @@ test('Chrome starts when TMPDIR is too deep for its profile socket', { skip, tim
   }
 })
 
-test('one prompt is sent in a temporary chat in Chat mode, the answer is awaited, each labelled block fills its slot, and the exchange is stored as a conversation with its links and a small input kept in one part', { skip, timeout: 60_000 }, async () => {
+test('one prompt is sent in a temporary chat in Chat mode, the answer is awaited, each labelled block fills its slot, and the exchange is stored as a conversation with its links and a small input kept in one part', {
+  skip,
+  timeout: 60_000,
+}, async () => {
   // One flow, one browser: the former "one prompt", "stored as a conversation", "links inside the answer" and "no inputs or small ones stay one part" tests (web-4).
   const answer = `${blocks('report', 'sources')}\nSee [source A](https://example.org/a) and [source B](https://example.org/b?x=1).`
-  const { artifacts, result, fake } = await run({ answer, attachOver: 1000 }, ['report', 'sources'], { instructions: 'Explain the fake topic.', note: 'a short note' })
+  const { artifacts, result, fake } = await run({ answer, attachOver: 1000 }, ['report', 'sources'], {
+    instructions: 'Explain the fake topic.',
+    note: 'a short note',
+  })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(await text(artifacts, result.outputs.report!), 'content of report\nsecond line')
   assert.equal(await text(artifacts, result.outputs.sources!), 'content of sources\nsecond line')
@@ -58,9 +82,12 @@ test('one prompt is sent in a temporary chat in Chat mode, the answer is awaited
   assert.ok(!evidence.stages.some((stage: { stage: string }) => stage.stage === 'attach'))
   assert.equal(evidence.attach, undefined)
   const { occurrences, content } = conversationOf(artifacts, result)
-  assert.deepEqual(occurrences.map((o) => o.producer), [{ type: 'worker', ref: 'web/chatgpt/default' }])
+  assert.deepEqual(
+    occurrences.map((o) => o.producer),
+    [{ type: 'worker', ref: 'web/chatgpt/default' }],
+  )
   assert.equal(content.asserted.provider, 'ChatGPT')
-  assert.match(content.asserted.url!, /^http:\/\/127\.0\.0\.1:\d+\/c\/[0-9a-f-]{36}\?temporary-chat=true$/, 'the site\'s own address of a temporary chat')
+  assert.match(content.asserted.url!, /^http:\/\/127\.0\.0\.1:\d+\/c\/[0-9a-f-]{36}\?temporary-chat=true$/, "the site's own address of a temporary chat")
   // The Procedures read no model into the conversation: its record has none, never a guess.
   assert.equal(content.asserted.model, undefined, 'the model the page read back as selected')
   assert.deepEqual(content.asserted.context, ['ui-map:2026-10-11', 'temporary-chat'])
@@ -80,8 +107,14 @@ test('one prompt is sent in a temporary chat in Chat mode, the answer is awaited
 // WW1g: a prompt with inputs is a header typed in the composer and a body pasted after it, which the site may turn into an attachment.
 const NOTE = `Notes of the review:\n${Array.from({ length: 200 }, (_, i) => `note ${i}: the quick brown fox jumps over the lazy dog`).join('\n')}`
 
-test('a prompt with inputs is a header and a body: the body is accepted as a chip or as text, and the evidence says which', { skip, timeout: 120_000 }, async () => {
-  for (const [options, outcome, chips] of [[{ attachOver: 1000 }, 'attachment', 1], [{ attachOver: 0 }, 'text', 0]] as const) {
+test('a prompt with inputs is a header and a body: the body is accepted as a chip or as text, and the evidence says which', {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  for (const [options, outcome, chips] of [
+    [{ attachOver: 1000 }, 'attachment', 1],
+    [{ attachOver: 0 }, 'text', 0],
+  ] as const) {
     const { artifacts, result, fake } = await run(options, ['report'], { note: NOTE })
     assert.equal(result.status, 'succeeded', result.reason)
     const sent = fake.sent[0]!.prompt
@@ -90,13 +123,19 @@ test('a prompt with inputs is a header and a body: the body is accepted as a chi
     assert.ok(sent.indexOf('Complete this one step') < sent.indexOf('note 0:'), 'the header comes before the body')
     const line = (await text(artifacts, result.log!)).trim().split('\n').at(-1)!
     const evidence = JSON.parse(line.slice(line.indexOf('{')))
-    assert.deepEqual(evidence.stages.map((stage: { stage: string }) => stage.stage), ['launch', 'open', 'auth', 'mode', 'observe', 'power', 'insert', 'attach', 'send', 'wait', 'read', 'close'])
+    assert.deepEqual(
+      evidence.stages.map((stage: { stage: string }) => stage.stage),
+      ['launch', 'open', 'auth', 'mode', 'observe', 'power', 'insert', 'attach', 'send', 'wait', 'read', 'close'],
+    )
     assert.deepEqual(evidence.attach, { outcome, chips })
   }
 })
 
 test('a chip that is not the body fails in the attach stage before the send, with the page as evidence', { skip, timeout: 60_000 }, async () => {
-  const { artifacts, result, fake } = await run({ attachOver: 1000, attachWrongLabel: true }, ['report'], { note: NOTE, config: { timeouts: { load: 10, answer: 20, stable: 0.5, attach: 1.5 } } })
+  const { artifacts, result, fake } = await run({ attachOver: 1000, attachWrongLabel: true }, ['report'], {
+    note: NOTE,
+    config: { timeouts: { load: 10, answer: 20, stable: 0.5, attach: 1.5 } },
+  })
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /attach text failed/)
   assert.deepEqual(result.failure, { kind: 'attach' })
@@ -110,7 +149,10 @@ test('a chip that is not the body fails in the attach stage before the send, wit
 // nm-4 (work:9dda9b91): the site kept "Adding pasted text" for a 44 KB input; that is the site's, and the reason says what to change.
 test('an input the site never finishes adding fails with its size and what to change, before the send', { skip, timeout: 60_000 }, async () => {
   const big = `Notes:\n${Array.from({ length: 800 }, (_, i) => `note ${i}: the quick brown fox jumps over the lazy dog`).join('\n')}`
-  const { result, fake } = await run({ attachOver: 1000, attachAddingMs: 60_000 }, ['report'], { note: big, config: { timeouts: { load: 10, answer: 20, stable: 0.5, attach: 1.5 } } })
+  const { result, fake } = await run({ attachOver: 1000, attachAddingMs: 60_000 }, ['report'], {
+    note: big,
+    config: { timeouts: { load: 10, answer: 20, stable: 0.5, attach: 1.5 } },
+  })
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /attach text failed: the attachment was still being added after 1500 ms/)
   assert.match(result.reason!, /input of \d+ KB/)
@@ -158,13 +200,16 @@ test('a logged-out home that stays without a composer counts as signed out, afte
   assert.ok(Date.now() - started >= 3000, 'decided before the hold')
 })
 
-test('the site\'s own error page is loaded once more before anything is typed', { skip, timeout: 60_000 }, async () => {
+test("the site's own error page is loaded once more before anything is typed", { skip, timeout: 60_000 }, async () => {
   const { result, fake } = await run({ errorPages: 1 })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(fake.errorPagesShown, 1)
 })
 
-test('Work is never used: a switch that stays on Work, or a composer that names Work, ends the attempt before anything is sent', { skip, timeout: 60_000 }, async () => {
+test('Work is never used: a switch that stays on Work, or a composer that names Work, ends the attempt before anything is sent', {
+  skip,
+  timeout: 60_000,
+}, async () => {
   for (const [options, reason] of [
     [{ chatToggleBroken: true }, /a forbidden mode holds \(mode\.work-selected\)/],
     [{ startOnWork: false, workComposer: true }, /a forbidden mode holds \(mode\.work-composer\)/],
@@ -206,7 +251,10 @@ test('a missing output block fails the attempt and keeps what was found as parti
   assert.equal(conversationOf(artifacts, result, 'partial').content.parts.length, 2)
 })
 
-for (const [name, answer] of [['instead of streaming', ''], ['after some streamed text', 'The answer begins here and then ']] as const) {
+for (const [name, answer] of [
+  ['instead of streaming', ''],
+  ['after some streamed text', 'The answer begins here and then '],
+] as const) {
   test(`the site's own error answer fails the attempt at once, as a retryable site error (${name})`, { skip, timeout: 60_000 }, async () => {
     const started = Date.now()
     // A long answer clock: failing fast must not be a timeout.
@@ -268,7 +316,10 @@ test('login imports cookies into the profile, checks the signed-in state and nev
   const worker = webWorker(account(config), artifacts, join(root, 'attempts'))
   const result = await worker.run(request({ task: await task(artifacts, 'x') }, ['report']))
   assert.equal(result.status, 'succeeded', result.reason)
-  const anonymous = await webLogin(realSubprocess(), web(fake), { cookies: JSON.stringify([{ name: 'other', value: 'z', domain: '127.0.0.1', path: '/' }]), cookieDomains: ['127.0.0.1'] })
+  const anonymous = await webLogin(realSubprocess(), web(fake), {
+    cookies: JSON.stringify([{ name: 'other', value: 'z', domain: '127.0.0.1', path: '/' }]),
+    cookieDomains: ['127.0.0.1'],
+  })
   assert.equal(anonymous.signedIn, false)
   assert.match(anonymous.detail, /sign-in wall/)
 })
@@ -277,4 +328,3 @@ test('manual login needs a display', async () => {
   const fake = await site()
   await assert.rejects(webLogin(realSubprocess(), web(fake), { display: undefined }), /no display.*--cookies/)
 })
-

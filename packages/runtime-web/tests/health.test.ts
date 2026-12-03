@@ -82,7 +82,10 @@ test('a sign-in wall quarantines at once: unavailable with the action, and nothi
   const { health: h, clock, notices } = health()
   h.failure(failed('reauth_required', 'auth'))
   assert.equal(h.record.state, 'needs-sign-in')
-  assert.equal(h.unavailable(), `needs sign-in since ${hhmm(START)}: run \`system workers login web/chatgpt/second --remote\`, then \`system workers recheck web/chatgpt/second\``)
+  assert.equal(
+    h.unavailable(),
+    `needs sign-in since ${hhmm(START)}: run \`system workers login web/chatgpt/second --remote\`, then \`system workers recheck web/chatgpt/second\``,
+  )
   clock.now += 24 * 3600_000
   assert.match(h.unavailable()!, new RegExp(`^needs sign-in since ${hhmm(START)}`))
   h.success()
@@ -97,7 +100,10 @@ test('a challenge quarantines at once, with its own action', () => {
   const { health: h } = health()
   h.failure(failed('challenge', 'auth'))
   assert.equal(h.record.state, 'challenged')
-  assert.match(h.unavailable()!, new RegExp(`^challenged since ${hhmm(START)}: .*system workers login web/chatgpt/second --remote.*system workers recheck web/chatgpt/second`))
+  assert.match(
+    h.unavailable()!,
+    new RegExp(`^challenged since ${hhmm(START)}: .*system workers login web/chatgpt/second --remote.*system workers recheck web/chatgpt/second`),
+  )
 })
 
 test('a site error cools down 2 minutes, then 5 after a consecutive one, and a success clears it; the cooldown ends by itself', () => {
@@ -208,7 +214,17 @@ test('a cooldown survives a restart, and a corrupt or foreign file is a fresh re
 test('routing skips an Account in quarantine and uses the other; it is back when the Account is ready', () => {
   const a = health()
   const b = health()
-  const port = (ref: string, h: AccountHealth): WorkerPort => healthWorker({ ref, capabilities: ['research'], run: async () => { throw new Error('not run') } }, h)
+  const port = (ref: string, h: AccountHealth): WorkerPort =>
+    healthWorker(
+      {
+        ref,
+        capabilities: ['research'],
+        run: async () => {
+          throw new Error('not run')
+        },
+      },
+      h,
+    )
   const capabilities = new Capabilities()
   capabilities.registerWorker(port('web/chatgpt/default', a.health))
   capabilities.registerWorker(port('web/chatgpt/second', b.health))

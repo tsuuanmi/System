@@ -33,8 +33,14 @@ function problems(yaml: string, caps: AvailableCapabilities = available): string
 test('both repository Workflow files parse and resolve with the same schema', () => {
   const se = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const research = resolve(parseWorkflow(fixture('research.yaml')), available)
-  assert.deepEqual(se.steps.map((s) => s.id), ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'])
-  assert.deepEqual(research.steps.map((s) => s.id), ['investigate', 'citations', 'accept'])
+  assert.deepEqual(
+    se.steps.map((s) => s.id),
+    ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'],
+  )
+  assert.deepEqual(
+    research.steps.map((s) => s.id),
+    ['investigate', 'citations', 'accept'],
+  )
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
 })
@@ -44,20 +50,31 @@ test('research-source.yaml compiles like research.yaml, has no prefer, and reads
   const web = load('research.yaml')
   const source = load('research-source.yaml')
   assert.equal(source.workflow.id, 'research-source')
-  assert.deepEqual(source.steps.map((s) => s.id), web.steps.map((s) => s.id))
-  const investigate = (spec: typeof web) => spec.steps.find((s) => s.id === 'investigate') as { prefer?: string; instructions?: string; capabilities: string[]; outputs: string[] }
+  assert.deepEqual(
+    source.steps.map((s) => s.id),
+    web.steps.map((s) => s.id),
+  )
+  const investigate = (spec: typeof web) =>
+    spec.steps.find((s) => s.id === 'investigate') as { prefer?: string; instructions?: string; capabilities: string[]; outputs: string[] }
   assert.equal(investigate(web).prefer, 'web.browse', 'ro-12')
   assert.equal(investigate(source).prefer, undefined)
   assert.ok(!/^\s*prefer:/m.test(fixture('research-source.yaml')))
   assert.deepEqual(investigate(source).capabilities, ['web.search', 'repo.read', 'tier.standard'])
   assert.deepEqual(investigate(source).outputs, investigate(web).outputs)
   assert.match(investigate(source).instructions ?? '', /raw\.githubusercontent\.com\/<owner>\/<repo>\/<commit>\/<path>/)
-  assert.deepEqual(source.steps.filter((s) => s.id !== 'investigate'), web.steps.filter((s) => s.id !== 'investigate'), 'verifier and criteria unchanged')
+  assert.deepEqual(
+    source.steps.filter((s) => s.id !== 'investigate'),
+    web.steps.filter((s) => s.id !== 'investigate'),
+    'verifier and criteria unchanged',
+  )
 })
 
 test('plan.yaml compiles to one read-only Worker step writing items', () => {
   const spec = resolve(parseWorkflow(fixture('plan.yaml')), available)
-  assert.deepEqual(spec.steps.map((s) => s.id), ['propose'])
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['propose'],
+  )
   const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[]; instructions?: string }
   assert.ok(step.capabilities.includes('repo.read'))
   assert.ok(!step.capabilities.includes('repo.write'))
@@ -69,29 +86,71 @@ test('plan.yaml compiles to one read-only Worker step writing items', () => {
   assert.match(step.instructions ?? '', /Done when/)
 })
 
-test('the bundled Workflows directory holds exactly the canonical Workflow files and no subdirectory', () => {
+test("the bundled Workflows directory holds exactly the canonical Workflow files, and no subdirectory but the reader's own", () => {
   const dir = join(repo, 'packages', 'workflows')
-  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'land.yaml', 'maintain.yaml', 'merge.yaml', 'package.json', 'plan.yaml', 'research-source.yaml', 'research.yaml', 'ship.yaml'])
+  const entries = readdirSync(dir, { withFileTypes: true })
+  assert.deepEqual(
+    entries
+      .filter((e) => e.name.endsWith('.yaml'))
+      .map((e) => e.name)
+      .sort(),
+    [
+      'brainstorm.yaml',
+      'checks.yaml',
+      'develop.yaml',
+      'land.yaml',
+      'maintain.yaml',
+      'merge.yaml',
+      'plan.yaml',
+      'research-source.yaml',
+      'research.yaml',
+      'ship.yaml',
+    ],
+  )
+  assert.deepEqual(
+    entries
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .filter((n) => !['lib', 'src', 'tests'].includes(n)),
+    [],
+  )
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
   const roles: AvailableCapabilities = { ...available, workers: new Set(['brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']) }
   const spec = resolve(parseWorkflow(fixture('brainstorm.yaml')), roles)
-  const step = (id: string) => spec.steps.find((s) => s.id === id) as { capabilities: string[]; inputs: Record<string, string>; dependsOn?: string[]; outputs: string[]; instructions?: string }
-  assert.deepEqual(spec.steps.map((s) => s.id), ['idea-a', 'idea-b', 'synthesis'])
+  const step = (id: string) =>
+    spec.steps.find((s) => s.id === id) as {
+      capabilities: string[]
+      inputs: Record<string, string>
+      dependsOn?: string[]
+      outputs: string[]
+      instructions?: string
+    }
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['idea-a', 'idea-b', 'synthesis'],
+  )
   assert.deepEqual([step('idea-a').inputs, step('idea-b').inputs], [{ brief: '$work.input' }, { brief: '$work.input' }])
   assert.deepEqual(step('idea-b').dependsOn ?? [], [])
   assert.deepEqual(step('synthesis').dependsOn, ['idea-a', 'idea-b'])
   assert.deepEqual(step('synthesis').inputs, { brief: '$work.input', 'proposal-a': '$steps.idea-a.proposal', 'proposal-b': '$steps.idea-b.proposal' })
-  assert.deepEqual(['idea-a', 'idea-b', 'synthesis'].map((id) => step(id).capabilities), [['brainstorm.idea-a'], ['brainstorm.idea-b'], ['brainstorm.synthesis']])
+  assert.deepEqual(
+    ['idea-a', 'idea-b', 'synthesis'].map((id) => step(id).capabilities),
+    [['brainstorm.idea-a'], ['brainstorm.idea-b'], ['brainstorm.synthesis']],
+  )
   assert.notEqual(step('idea-a').instructions, step('idea-b').instructions, 'a stance per proposal')
-  assert.ok(spec.steps.every((s) => 'capabilities' in s), 'no verify, effect or accept step')
+  assert.ok(
+    spec.steps.every((s) => 'capabilities' in s),
+    'no verify, effect or accept step',
+  )
   const noCodex = { ...roles, workers: new Set(['brainstorm.idea-a', 'brainstorm.synthesis']) }
   assert.deepEqual(problems(fixture('brainstorm.yaml'), noCodex), ['step idea-b needs Worker capability brainstorm.idea-b, which no enabled Worker provides'])
 })
 
 test('steps resolve in dependency order, file order among ready steps, with sorted dependsOn', () => {
-  const spec = resolve(parseWorkflow(`${base}  - id: c
+  const spec = resolve(
+    parseWorkflow(`${base}  - id: c
     dependsOn: [b, a]
     capabilities: [web.search]
     outputs: [x]
@@ -101,8 +160,13 @@ test('steps resolve in dependency order, file order among ready steps, with sort
   - id: b
     capabilities: [web.search]
     outputs: [x]
-`), available)
-  assert.deepEqual(spec.steps.map((s) => s.id), ['a', 'b', 'c'])
+`),
+    available,
+  )
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['a', 'b', 'c'],
+  )
   assert.deepEqual(spec.steps[2]!.dependsOn, ['a', 'b'])
 })
 
@@ -128,18 +192,26 @@ test('unknown fields, versions and step forms are refused', () => {
 })
 
 test('duplicate steps, unknown and self dependencies are refused', () => {
-  assert.deepEqual(problems(`${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n`), ['duplicate step a'])
-  assert.deepEqual(problems(`${base}  - id: a\n    dependsOn: [ghost]\n    capabilities: [web.search]\n    outputs: [x]\n`), ['step a depends on unknown step ghost'])
+  assert.deepEqual(
+    problems(`${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n`),
+    ['duplicate step a'],
+  )
+  assert.deepEqual(problems(`${base}  - id: a\n    dependsOn: [ghost]\n    capabilities: [web.search]\n    outputs: [x]\n`), [
+    'step a depends on unknown step ghost',
+  ])
   assert.deepEqual(problems(`${base}  - id: a\n    dependsOn: [a]\n    capabilities: [web.search]\n    outputs: [x]\n`), ['step a depends on itself'])
 })
 
 test('cycles are refused with their path', () => {
-  const found = problems(`${base}  - id: a\n    dependsOn: [b]\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    dependsOn: [a]\n    capabilities: [web.search]\n    outputs: [x]\n`)
+  const found = problems(
+    `${base}  - id: a\n    dependsOn: [b]\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    dependsOn: [a]\n    capabilities: [web.search]\n    outputs: [x]\n`,
+  )
   assert.deepEqual(found, ['cycle: a -> b -> a'])
 })
 
 test('a reference must name an output of a step this step depends on', () => {
-  const two = (ref: string, dependsOn = '[a]') => `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    dependsOn: ${dependsOn}\n    capabilities: [web.search]\n    inputs:\n      in: ${ref}\n    outputs: [y]\n`
+  const two = (ref: string, dependsOn = '[a]') =>
+    `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    dependsOn: ${dependsOn}\n    capabilities: [web.search]\n    inputs:\n      in: ${ref}\n    outputs: [y]\n`
   assert.match(problems(two('$steps.a.missing'))[0]!, /step a has no output missing/)
   assert.match(problems(two('$steps.a.x', '[]'))[0]!, /does not depend on a/)
   assert.match(problems(two('$steps.ghost.x'))[0]!, /no step ghost/)
@@ -163,18 +235,29 @@ test('accept must require verify steps it depends on, appear once, and come last
   const head = `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: v\n    dependsOn: [a]\n    verify:\n      capability: research.citation-check\n      subject: $steps.a.x\n      criteria: c1\n`
   assert.match(problems(`${head}  - id: ok\n    dependsOn: [v]\n    accept:\n      requires: [a]\n`)[0]!, /a, which is not a verify step/)
   assert.match(problems(`${head}  - id: ok\n    dependsOn: [a]\n    accept:\n      requires: [v]\n`)[0]!, /does not depend on it/)
-  assert.match(problems(`${head}  - id: ok\n    dependsOn: [v]\n    accept:\n      requires: [v]\n  - id: ok2\n    dependsOn: [v]\n    accept:\n      requires: [v]\n`)[0]!, /at most one accept step/)
-  assert.match(problems(`${head}  - id: ok\n    dependsOn: [v]\n    accept:\n      requires: [v]\n  - id: after\n    dependsOn: [ok]\n    capabilities: [web.search]\n    outputs: [z]\n`).join(';'), /must be last/)
+  assert.match(
+    problems(
+      `${head}  - id: ok\n    dependsOn: [v]\n    accept:\n      requires: [v]\n  - id: ok2\n    dependsOn: [v]\n    accept:\n      requires: [v]\n`,
+    )[0]!,
+    /at most one accept step/,
+  )
+  assert.match(
+    problems(
+      `${head}  - id: ok\n    dependsOn: [v]\n    accept:\n      requires: [v]\n  - id: after\n    dependsOn: [ok]\n    capabilities: [web.search]\n    outputs: [z]\n`,
+    ).join(';'),
+    /must be last/,
+  )
 })
 
-test('a verify step\'s inputs are checked like a Worker step\'s: the slot must exist and its step be depended on', () => {
+test("a verify step's inputs are checked like a Worker step's: the slot must exist and its step be depended on", () => {
   const head = `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: v\n    dependsOn: [a]\n    verify:\n      capability: research.citation-check\n      subject: $steps.a.x\n      criteria: c1\n`
   assert.doesNotThrow(() => resolve(parseWorkflow(`${head}      inputs:\n        report: $steps.a.x\n`), available))
   assert.match(problems(`${head}      inputs:\n        report: $steps.a.nope\n`).join(';'), /input report uses \$steps\.a\.nope: step a has no output nope/)
 })
 
 test('how dependsOn is written never changes the resolved spec', () => {
-  const steps = (deps: string) => `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    capabilities: [web.search]\n    outputs: [x]\n  - id: c\n    dependsOn: ${deps}\n    capabilities: [web.search]\n    outputs: [x]\n`
+  const steps = (deps: string) =>
+    `${base}  - id: a\n    capabilities: [web.search]\n    outputs: [x]\n  - id: b\n    capabilities: [web.search]\n    outputs: [x]\n  - id: c\n    dependsOn: ${deps}\n    capabilities: [web.search]\n    outputs: [x]\n`
   assert.deepEqual(resolve(parseWorkflow(steps('[b, a]')), available), resolve(parseWorkflow(steps('[a, b, a]')), available))
 })
 
@@ -195,17 +278,32 @@ ${effect}
 `
 
 test('an effect step names its capability, exact subject and the verify steps that must pass first', () => {
-  const spec = resolve(parseWorkflow(publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]\n      params:\n        ready: false')), withEffects)
-  assert.deepEqual(spec.steps.map((s) => s.id), ['implement', 'checks', 'publish'])
+  const spec = resolve(
+    parseWorkflow(
+      publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]\n      params:\n        ready: false'),
+    ),
+    withEffects,
+  )
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['implement', 'checks', 'publish'],
+  )
 })
 
 test('an effect step is refused when its provider is missing, its requirements are not verify steps it depends on, or it would publish another subject than was verified', () => {
   const ok = '      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]'
-  assert.deepEqual(problems(publishing(ok), { ...available, effects: new Set() }), ['step publish needs effect git.publish, which no enabled effect provider offers'])
-  assert.match(problems(publishing(ok.replace('requires: [checks]', 'requires: [implement]')), withEffects).join(';'), /publish requires implement, which is not a verify step/)
+  assert.deepEqual(problems(publishing(ok), { ...available, effects: new Set() }), [
+    'step publish needs effect git.publish, which no enabled effect provider offers',
+  ])
+  assert.match(
+    problems(publishing(ok.replace('requires: [checks]', 'requires: [implement]')), withEffects).join(';'),
+    /publish requires implement, which is not a verify step/,
+  )
   assert.match(problems(publishing(ok, '[implement]'), withEffects).join(';'), /publish requires checks, but does not depend on it/)
   assert.match(problems(publishing(ok.replace('requires: [checks]', 'requires: []')), withEffects).join(';'), /requires|too_small|>=1/i)
-  const twoOutputs = publishing(ok).replace('outputs: [change]', 'outputs: [change, notes]').replace('subject: $steps.implement.change\n      requires', 'subject: $steps.implement.notes\n      requires')
+  const twoOutputs = publishing(ok)
+    .replace('outputs: [change]', 'outputs: [change, notes]')
+    .replace('subject: $steps.implement.change\n      requires', 'subject: $steps.implement.notes\n      requires')
   assert.match(problems(twoOutputs, withEffects).join(';'), /publish publishes \$steps\.implement\.notes, but checks verified \$steps\.implement\.change/)
 })
 
@@ -247,10 +345,27 @@ test('a step that uses another Workflow is expanded in place, with namespaced st
     accept: { requires: [second.check] }
 `
   const spec = resolve(parseWorkflow(outer), available, files({ 'review.yaml': review }))
-  assert.deepEqual(spec.steps.map((s) => s.id), ['implement', 'second.write', 'second.check', 'publish', 'accept'])
-  assert.deepEqual(spec.steps[1], { id: 'second.write', dependsOn: ['implement'], capabilities: ['web.search'], inputs: { task: '$steps.implement.change' }, outputs: ['report'] })
-  assert.deepEqual(spec.steps[2], { id: 'second.check', dependsOn: ['second.write'], verify: { capability: 'research.citation-check', subject: '$steps.second.write.report', criteria: 'c1' } })
-  assert.deepEqual(spec.steps[3], { id: 'publish', dependsOn: ['second.check', 'second.write'], effect: { capability: 'git.publish', subject: '$steps.second.write.report', requires: ['second.check'] } })
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['implement', 'second.write', 'second.check', 'publish', 'accept'],
+  )
+  assert.deepEqual(spec.steps[1], {
+    id: 'second.write',
+    dependsOn: ['implement'],
+    capabilities: ['web.search'],
+    inputs: { task: '$steps.implement.change' },
+    outputs: ['report'],
+  })
+  assert.deepEqual(spec.steps[2], {
+    id: 'second.check',
+    dependsOn: ['second.write'],
+    verify: { capability: 'research.citation-check', subject: '$steps.second.write.report', criteria: 'c1' },
+  })
+  assert.deepEqual(spec.steps[3], {
+    id: 'publish',
+    dependsOn: ['second.check', 'second.write'],
+    effect: { capability: 'git.publish', subject: '$steps.second.write.report', requires: ['second.check'] },
+  })
   // The same files give the same spec; a Workflow without `uses` resolves as before.
   assert.deepEqual(resolve(parseWorkflow(outer), available, files({ 'review.yaml': review })), spec)
   assert.deepEqual(resolve(parseWorkflow(review), available), resolve(parseWorkflow(review), available, files({})))
@@ -277,10 +392,16 @@ steps:
   assert.match(refused(using('a', 'a.yaml'), { 'a.yaml': using('a', 'a.yaml') }), /recursion: a -> a/)
   // Three levels of uses are allowed; the fourth is refused.
   const chain = { 'l1.yaml': using('l1', 'l2.yaml'), 'l2.yaml': using('l2', 'l3.yaml'), 'l3.yaml': review }
-  assert.deepEqual(resolve(parseWorkflow(using('top', 'l1.yaml')), available, files(chain)).steps.map((s) => s.id), ['inner.inner.inner.write', 'inner.inner.inner.check'])
+  assert.deepEqual(
+    resolve(parseWorkflow(using('top', 'l1.yaml')), available, files(chain)).steps.map((s) => s.id),
+    ['inner.inner.inner.write', 'inner.inner.inner.check'],
+  )
   assert.match(refused(using('top', 'l1.yaml'), { ...chain, 'l3.yaml': using('l3', 'l4.yaml'), 'l4.yaml': review }), /deeper than 3/)
   assert.match(refused(using('top', 'nope.yaml'), {}), /nope\.yaml/)
-  assert.match(refused(using('top', 'acc.yaml'), { 'acc.yaml': `${review}  - id: accept\n    dependsOn: [check]\n    accept: { requires: [check] }\n` }), /accept step/)
+  assert.match(
+    refused(using('top', 'acc.yaml'), { 'acc.yaml': `${review}  - id: accept\n    dependsOn: [check]\n    accept: { requires: [check] }\n` }),
+    /accept step/,
+  )
   assert.match(refused(`${base}  - id: a.b\n    capabilities: [web.search]\n    outputs: [x]\n`, {}), /a\.b/)
   assert.match(refused(`${base}  - id: s\n    uses: ../escape.yaml\n`, {}), /uses/)
 })
@@ -357,7 +478,9 @@ test('maintain.yaml declares the retry with rerunUnchanged on its implement step
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
-  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'))) {
+  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter(
+    (f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'),
+  )) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
       const checks = steps.filter((s) => s.id.endsWith('ship.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
@@ -370,13 +493,17 @@ test('every shipped Workflow with a repo.write step judged by checks declares th
 })
 
 test('retry.onFail may name an effect step that follows the Worker', () => {
-  const yaml = publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]')
-    .replace('outputs: [change]', 'outputs: [change]\n    retry: { onFail: [publish], max: 1 }')
+  const yaml = publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]').replace(
+    'outputs: [change]',
+    'outputs: [change]\n    retry: { onFail: [publish], max: 1 }',
+  )
   assert.doesNotThrow(() => resolve(parseWorkflow(yaml), available))
 })
 
 test('retry.onFail refuses an effect that does not follow the Worker', () => {
-  const yaml = publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]') + `  - id: unrelated
+  const yaml =
+    publishing('      capability: git.publish\n      subject: $steps.implement.change\n      requires: [checks]') +
+    `  - id: unrelated
     capabilities: [repo.write]
     outputs: [change]
     retry: { onFail: [publish], max: 1 }
@@ -393,7 +520,6 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
     assert.ok(implement && 'retry' in implement && implement.retry?.onFail.includes('ship.publish'))
   })
 }
-
 
 test('prefer rejects an invalid capability string', () => {
   const yaml = `${base}  - id: a
@@ -412,7 +538,9 @@ test('an unknown prefer capability is optional at resolution and carried into th
 `
   assert.equal(available.workers.has('research.web'), false)
   let spec: ReturnType<typeof resolve> | undefined
-  assert.doesNotThrow(() => { spec = resolve(parseWorkflow(yaml), available) })
+  assert.doesNotThrow(() => {
+    spec = resolve(parseWorkflow(yaml), available)
+  })
   assert.equal(Reflect.get(spec!.steps[0]!, 'prefer'), 'research.web')
 })
 
@@ -427,20 +555,40 @@ const OPTIONAL = `${base}  - id: implement
 `
 
 test('an optional output is read only by a step that runs only when it exists; `when` and `unless` name one', () => {
-  assert.deepEqual(resolve(parseWorkflow(OPTIONAL), available).steps.map((s) => s.id), ['implement', 'only'])
-  assert.deepEqual(problems(OPTIONAL.replace('    when: $steps.implement.satisfied\n', '')), ['step only input tests uses $steps.implement.satisfied: an optional output is read only by a step with `when` naming it'])
-  assert.deepEqual(problems(OPTIONAL.replace('when: $steps.implement.satisfied', 'when: $steps.implement.change')), ['step only when $steps.implement.change: step implement has no optional output change', 'step only input tests uses $steps.implement.satisfied: an optional output is read only by a step with `when` naming it'])
-  assert.deepEqual(problems(OPTIONAL.replace('    when: $steps.implement.satisfied\n', '    when: $steps.implement.satisfied\n    unless: $steps.implement.satisfied\n')), ['step only has both when and unless'])
-  assert.deepEqual(problems(OPTIONAL.replace('    dependsOn: [implement]\n', '')), ['step only when $steps.implement.satisfied, but does not depend on implement', 'step only input tests uses $steps.implement.satisfied, but does not depend on implement'])
+  assert.deepEqual(
+    resolve(parseWorkflow(OPTIONAL), available).steps.map((s) => s.id),
+    ['implement', 'only'],
+  )
+  assert.deepEqual(problems(OPTIONAL.replace('    when: $steps.implement.satisfied\n', '')), [
+    'step only input tests uses $steps.implement.satisfied: an optional output is read only by a step with `when` naming it',
+  ])
+  assert.deepEqual(problems(OPTIONAL.replace('when: $steps.implement.satisfied', 'when: $steps.implement.change')), [
+    'step only when $steps.implement.change: step implement has no optional output change',
+    'step only input tests uses $steps.implement.satisfied: an optional output is read only by a step with `when` naming it',
+  ])
+  assert.deepEqual(
+    problems(OPTIONAL.replace('    when: $steps.implement.satisfied\n', '    when: $steps.implement.satisfied\n    unless: $steps.implement.satisfied\n')),
+    ['step only has both when and unless'],
+  )
+  assert.deepEqual(problems(OPTIONAL.replace('    dependsOn: [implement]\n', '')), [
+    'step only when $steps.implement.satisfied, but does not depend on implement',
+    'step only input tests uses $steps.implement.satisfied, but does not depend on implement',
+  ])
   assert.ok(problems(OPTIONAL.replace('optionalOutputs: [satisfied]', 'optionalOutputs: [change]')).includes('step implement names an output twice'))
 })
 
-test('a using step\'s `when` or `unless` applies to every step of its Sub-workflow; develop.yaml names satisfied once', () => {
+test("a using step's `when` or `unless` applies to every step of its Sub-workflow; develop.yaml names satisfied once", () => {
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const by = (id: string) => spec.steps.find((s) => s.id === id) as { when?: string; unless?: string }
-  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish', 'accept'].map((id) => [by(id).when, by(id).unless]), [
-    ['$steps.implement.satisfied', undefined], [undefined, '$steps.implement.satisfied'], [undefined, '$steps.implement.satisfied'], [undefined, '$steps.implement.satisfied'],
-  ])
+  assert.deepEqual(
+    ['satisfied-check', 'ship.checks', 'ship.publish', 'accept'].map((id) => [by(id).when, by(id).unless]),
+    [
+      ['$steps.implement.satisfied', undefined],
+      [undefined, '$steps.implement.satisfied'],
+      [undefined, '$steps.implement.satisfied'],
+      [undefined, '$steps.implement.satisfied'],
+    ],
+  )
   const implement = spec.steps.find((s) => s.id === 'implement') as { outputs: string[]; optionalOutputs?: string[] }
   assert.deepEqual([implement.outputs, implement.optionalOutputs], [['change'], ['satisfied']])
 })
@@ -454,7 +602,14 @@ test('develop.yaml implement instructions carry the review, bug-fix, risk, refac
   const implement = spec.steps.find((s) => s.id === 'implement') as { instructions?: string }
   const text = (implement.instructions ?? '').replace(/\s+/g, ' ')
   assert.ok(Buffer.byteLength(text) < 8 * 1024, 'under the 8 KiB limit')
-  for (const part of [/read the whole diff/i, /__pycache__/, /bug fix starts with a test that reproduces/i, /reopened step.*Host restart.*second repository/is, /maintain\.yaml/, /compatibility layer only when the Task asks.*removes it/is]) {
+  for (const part of [
+    /read the whole diff/i,
+    /__pycache__/,
+    /bug fix starts with a test that reproduces/i,
+    /reopened step.*Host restart.*second repository/is,
+    /maintain\.yaml/,
+    /compatibility layer only when the Task asks.*removes it/is,
+  ]) {
     assert.match(text, part)
   }
   assert.match(text, /tests of the files you change and the tests you write.*build.*typecheck.*checks step/i, 'focused tests, build and typecheck')
@@ -518,7 +673,15 @@ test('a uses step passes `with` values that the Sub-workflow reads as $with.<nam
 })
 
 test('an unknown $with name, an unused `with` key and a bad event are refused naming both', () => {
-  const run = (using: string, text = tail) => { try { resolve(parseWorkflow(withTail(using)), available, files({ 'tail.yaml': text })) } catch (e) { assert.ok(e instanceof WorkflowError); return e.problems.join(';') } return '' }
+  const run = (using: string, text = tail) => {
+    try {
+      resolve(parseWorkflow(withTail(using)), available, files({ 'tail.yaml': text }))
+    } catch (e) {
+      assert.ok(e instanceof WorkflowError)
+      return e.problems.join(';')
+    }
+    return ''
+  }
   assert.match(run('    with: { event: merge_group }\n'), /ship uses tail\.yaml: \$with\.merge is not given by the using step/)
   assert.match(run('    with: { event: merge_group, merge: true, extra: 1 }\n'), /ship passes with\.extra, which tail\.yaml does not read/)
   assert.match(run('    with: { event: nope, merge: true }\n'), /ship\.checks|event/)
@@ -526,5 +689,8 @@ test('an unknown $with name, an unused `with` key and a bad event are refused na
 })
 
 test('a top-level Workflow cannot read $with', () => {
-  assert.match(problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: c, event: $with.event }\n`).join(';'), /\$with\.event/)
+  assert.match(
+    problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: c, event: $with.event }\n`).join(';'),
+    /\$with\.event/,
+  )
 })

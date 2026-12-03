@@ -10,7 +10,11 @@ import { shippedMap } from '@system/web-driver'
 import { offeredTiers } from '../src/chatgpt.ts'
 import { apply, type AccountConfig } from '../src/index.ts'
 
-interface Listing { ref: string; status(): { runtime: string; available: boolean; reason: string; abilities?: string[]; capabilities: string[]; label?: string; note?: string }; quota?(fresh?: boolean): Promise<unknown> }
+interface Listing {
+  ref: string
+  status(): { runtime: string; available: boolean; reason: string; abilities?: string[]; capabilities: string[]; label?: string; note?: string }
+  quota?(fresh?: boolean): Promise<unknown>
+}
 
 /** Mount the row on a bare context with these Accounts; what it listed, which Workers it registered, and whether it read a service of another Runtime. */
 function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?: number } = {}, home = '/nonexistent') {
@@ -18,24 +22,55 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
   const workers: string[] = []
   const read: string[] = []
   const services: Record<string, unknown> = {
-    capabilities: { registerListing: (listing: Listing) => { listings.push(listing); return () => {} }, registerWorker: (worker: { ref: string }) => { workers.push(worker.ref); return () => {} } },
-    artifacts: {}, subprocess: {}, dshHomePath: (...segments: string[]) => join(home, ...segments),
+    capabilities: {
+      registerListing: (listing: Listing) => {
+        listings.push(listing)
+        return () => {}
+      },
+      registerWorker: (worker: { ref: string }) => {
+        workers.push(worker.ref)
+        return () => {}
+      },
+    },
+    artifacts: {},
+    subprocess: {},
+    dshHomePath: (...segments: string[]) => join(home, ...segments),
   }
-  const ctx = { get: (key: string) => { read.push(key); return services[key] }, registry: { values: () => [] }, effect: () => {}, provide: () => {} }
+  const ctx = {
+    get: (key: string) => {
+      read.push(key)
+      return services[key]
+    },
+    registry: { values: () => [] },
+    effect: () => {},
+    provide: () => {},
+  }
   apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })
   return { listings, workers, read }
 }
 
 test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
   const { listings } = mount([{ label: 'main' }, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
-  assert.deepEqual(listings.map((l) => l.ref), ['web/chatgpt/default', 'web/chatgpt/second'])
+  assert.deepEqual(
+    listings.map((l) => l.ref),
+    ['web/chatgpt/default', 'web/chatgpt/second'],
+  )
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual([first!.runtime, first!.abilities, first!.capabilities.slice(0, 3), first!.label], ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'])
+  assert.deepEqual(
+    [first!.runtime, first!.abilities, first!.capabilities.slice(0, 3), first!.label],
+    ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'],
+  )
   // Both register, so each list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
-  assert.ok(first!.capabilities.slice(3).every((c) => c.startsWith('tier.')), first!.capabilities.join(', '))
+  assert.ok(
+    first!.capabilities.slice(3).every((c) => c.startsWith('tier.')),
+    first!.capabilities.join(', '),
+  )
   assert.equal(second!.abilities, undefined)
   assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
-  assert.ok(second!.capabilities.slice(3).every((c) => c.startsWith('tier.')), second!.capabilities.join(', '))
+  assert.ok(
+    second!.capabilities.slice(3).every((c) => c.startsWith('tier.')),
+    second!.capabilities.join(', '),
+  )
 })
 
 test('a web Account has no quota reader', async () => {
@@ -43,7 +78,7 @@ test('a web Account has no quota reader', async () => {
   assert.deepEqual(await listings[0]!.quota!(), { unreadable: 'a web account has no quota reader' })
 })
 
-test('the row reads only the services it injects, never another Runtime\'s', () => {
+test("the row reads only the services it injects, never another Runtime's", () => {
   const { read } = mount([{}])
   assert.deepEqual([...new Set(read)].sort(), ['artifacts', 'capabilities', 'dshHomePath', 'subprocess'].sort())
 })

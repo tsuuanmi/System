@@ -22,7 +22,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseEntry } from './service.mjs'
 import { parse, stringify } from 'yaml'
-import { PENDING } from './update.mjs'
+import { PENDING } from './records.mjs'
+import { releaseLock, takeLock } from './build-lock.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const argv = process.argv.slice(2)
@@ -34,13 +35,14 @@ class Failed extends Error {}
 // The install's origin must look like GitHub (`system bootstrap check` refuses another), yet nothing may touch the network: git reaches
 // `git@github.com:...` through this ssh stand-in, which runs the remote command (`git-upload-pack '<path>'`) on the local bare origin.
 const ORIGIN_URL = 'git@github.com:rehearsal/system.git' // a stand-in: the rehearsal's own origin, named for no real owner
-const SSH_STANDIN = (origin) => [
-  "import { spawnSync } from 'node:child_process'",
-  `const origin = ${JSON.stringify(origin)}`,
-  "const command = process.argv.at(-1).replace(/'[^']*'/, () => `'${origin}'`)",
-  "process.exit(spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' }).status ?? 1)",
-  '',
-].join('\n')
+const SSH_STANDIN = (origin) =>
+  [
+    "import { spawnSync } from 'node:child_process'",
+    `const origin = ${JSON.stringify(origin)}`,
+    "const command = process.argv.at(-1).replace(/'[^']*'/, () => `'${origin}'`)",
+    "process.exit(spawnSync('/bin/sh', ['-c', command], { stdio: 'inherit' }).status ?? 1)",
+    '',
+  ].join('\n')
 
 const sh = (command, args, { cwd = repo, env = process.env, input } = {}) => {
   const ran = spawnSync(command, args, { cwd, env, input, encoding: 'utf8', maxBuffer: 1 << 28 })
@@ -72,7 +74,13 @@ function rehearsalCommit(scratch) {
   const blob = sh('git', ['hash-object', '-w', '--stdin'], { input: stringify(file) })
   gitIn(repo, index, 'update-index', '--cacheinfo', `100644,${blob},.system/checks.yaml`)
   const tree = gitIn(repo, index, 'write-tree')
-  const env = { ...process.env, GIT_AUTHOR_NAME: 'rehearsal', GIT_AUTHOR_EMAIL: 'rehearsal@localhost', GIT_COMMITTER_NAME: 'rehearsal', GIT_COMMITTER_EMAIL: 'rehearsal@localhost' }
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'rehearsal',
+    GIT_AUTHOR_EMAIL: 'rehearsal@localhost',
+    GIT_COMMITTER_NAME: 'rehearsal',
+    GIT_COMMITTER_EMAIL: 'rehearsal@localhost',
+  }
   return gitIn(repo, env, 'commit-tree', tree, '-p', named ?? head, '-m', 'upgrade rehearsal: the commit under check')
 }
 
@@ -82,10 +90,22 @@ function startHost(cli, env) {
   let stderr = ''
   const exited = new Promise((done) => child.on('exit', (code) => done(code)))
   const listening = new Promise((ok, no) => {
-    child.stderr.on('data', (data) => { stderr += data; if (/listening on /.test(stderr)) ok() })
+    child.stderr.on('data', (data) => {
+      stderr += data
+      if (/listening on /.test(stderr)) ok()
+    })
     void exited.then(() => no(new Error(`the Host exited before answering: ${stderr}`)))
   })
-  return { listening, stderr: () => stderr, stop: async () => { child.kill('SIGTERM'); const force = setTimeout(() => child.kill('SIGKILL'), 10_000); await exited; clearTimeout(force) } }
+  return {
+    listening,
+    stderr: () => stderr,
+    stop: async () => {
+      child.kill('SIGTERM')
+      const force = setTimeout(() => child.kill('SIGKILL'), 10_000)
+      await exited
+      clearTimeout(force)
+    },
+  }
 }
 
 async function rehearse(scratch) {
@@ -121,31 +141,27 @@ async function rehearse(scratch) {
     const entry = join(cache, old)
     const lock = `${entry}.lock`
     mkdirSync(cache, { recursive: true })
-    const deadline = Date.now() + 700_000
     for (;;) {
-      if (existsSync(join(entry, 'tree'))) {
+      const taken = await takeLock(lock, { ready: () => existsSync(join(entry, 'tree')) })
+      if (taken === 'ready') {
         log(`reusing the built last release ${old.slice(0, 12)}`)
         sh('cp', ['-a', '--reflink=auto', `${join(entry, 'tree')}/.`, release])
         if (existsSync(join(entry, 'store'))) sh('cp', ['-a', '--reflink=auto', join(entry, 'store'), store])
         break
       }
-      let mine = false
-      try { mkdirSync(lock); mine = true } catch { /* another rehearsal is building it */ }
-      if (mine) {
-        try {
-          build()
-          const partial = `${entry}.partial-${process.pid}`
-          rmSync(partial, { recursive: true, force: true })
-          mkdirSync(partial, { recursive: true })
-          sh('cp', ['-a', '--reflink=auto', release, join(partial, 'tree')])
-          rmSync(join(partial, 'tree', '.git'), { force: true })
-          if (existsSync(store)) sh('cp', ['-a', '--reflink=auto', store, join(partial, 'store')])
-          renameSync(partial, entry)
-        } finally { rmSync(lock, { recursive: true, force: true }) }
-        break
+      try {
+        build()
+        const partial = `${entry}.partial-${process.pid}`
+        rmSync(partial, { recursive: true, force: true })
+        mkdirSync(partial, { recursive: true })
+        sh('cp', ['-a', '--reflink=auto', release, join(partial, 'tree')])
+        rmSync(join(partial, 'tree', '.git'), { force: true })
+        if (existsSync(store)) sh('cp', ['-a', '--reflink=auto', store, join(partial, 'store')])
+        renameSync(partial, entry)
+      } finally {
+        releaseLock(lock)
       }
-      if (Date.now() > deadline) throw new Error(`waited too long for another rehearsal to build the last release in ${cache}`)
-      await new Promise((again) => setTimeout(again, 1000))
+      break
     }
   }
   sh('ln', ['-s', `releases/${old}`, join(install, 'current')])
@@ -153,42 +169,83 @@ async function rehearse(scratch) {
   // may be from before the field; the old paths go with release B of ADR-0024). It is asked again after the update, which changes `current`.
   const cliNow = () => releaseEntry(join(install, 'current'), existsSync)
   const cli = cliNow()
-  const env = { ...process.env, DSH_HOME: home, SYSTEM_INSTALL: install, SYSTEM_NO_SERVICE: '1', SYSTEM_OPERATOR_ID: 'rehearsal', npm_config_store_dir: store, ...gitEnv }
+  const env = {
+    ...process.env,
+    DSH_HOME: home,
+    SYSTEM_INSTALL: install,
+    SYSTEM_NO_SERVICE: '1',
+    SYSTEM_OPERATOR_ID: 'rehearsal',
+    npm_config_store_dir: store,
+    ...gitEnv,
+  }
   delete env.SYSTEM_CODE
   sh(process.execPath, [cli, 'init'], { env })
   const host = startHost(cli, env)
   try {
     await host.listening
-    log('the last release\'s Host is up; publishing the commit under check as main (and dev) of the local origin')
+    log("the last release's Host is up; publishing the commit under check as main (and dev) of the local origin")
     git('-c', 'core.hooksPath=/dev/null', 'push', '-q', '--force', origin, `${next}:refs/heads/main`, `${next}:refs/heads/dev`)
-    const updateWith = (extra) => new Promise((done) => {
-      const child = spawn(process.execPath, [cliNow(), 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-      let output = ''
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output += data; process.stdout.write(data) })
-      child.on('exit', (code) => done({ code, output }))
-    })
+    const updateWith = (extra) =>
+      new Promise((done) => {
+        const child = spawn(process.execPath, [cliNow(), 'update', ...extra, '--wait', '5'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+        let output = ''
+        for (const stream of [child.stdout, child.stderr])
+          stream.on('data', (data) => {
+            output += data
+            process.stdout.write(data)
+          })
+        child.on('exit', (code) => done({ code, output }))
+      })
     const updateTo = (commit) => updateWith(['--to', commit])
     const updated = await updateWith([])
-    const current = (() => { try { return readlinkSync(join(install, 'current')) } catch { return undefined } })()
+    const current = (() => {
+      try {
+        return readlinkSync(join(install, 'current'))
+      } catch {
+        return undefined
+      }
+    })()
     if (updated.code !== 0 || current !== `releases/${next}`) {
-      const named = updated.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|Unrecognized|error/i.test(line)).slice(-6).join('\n')
-      throw new Failed(`\`system update\` of the last release exited ${updated.code} with current ${current ?? 'unset'} (wanted releases/${next}):\n${named || updated.output.trim().split('\n').slice(-6).join('\n')}`)
+      const named = updated.output
+        .trim()
+        .split('\n')
+        .filter((line) => /failed|invalid|refus|unknown|Unrecognized|error/i.test(line))
+        .slice(-6)
+        .join('\n')
+      throw new Failed(
+        `\`system update\` of the last release exited ${updated.code} with current ${current ?? 'unset'} (wanted releases/${next}):\n${named || updated.output.trim().split('\n').slice(-6).join('\n')}`,
+      )
     }
     // A passed install check removes the Install record; a failed one switches back and leaves `installCheck: { verdict: 'failed' }` in it.
-    if (existsSync(join(install, PENDING))) throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (the Install record is still there)')
+    if (existsSync(join(install, PENDING)))
+      throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: current is ${next.slice(0, 12)} and its afterInstall checks passed`)
 
     // Item revert-1: the way back. The new release's `system update --to` (cli follows `current`) switches to the previous release
     // through the same drain and afterInstall check; the supervisor starts the old code again.
     log(`reverting to the previous release ${old.slice(0, 12)} with \`system update --to\``)
     const reverted = await updateTo(old)
-    const back = (() => { try { return readlinkSync(join(install, 'current')) } catch { return undefined } })()
+    const back = (() => {
+      try {
+        return readlinkSync(join(install, 'current'))
+      } catch {
+        return undefined
+      }
+    })()
     if (reverted.code !== 0 || back !== `releases/${old}`) {
-      const named = reverted.output.trim().split('\n').filter((line) => /failed|invalid|refus|unknown|not in|error/i.test(line)).slice(-6).join('\n')
-      throw new Failed(`\`system update --to ${old.slice(0, 12)}\` exited ${reverted.code} with current ${back ?? 'unset'} (wanted releases/${old}):\n${named || reverted.output.trim().split('\n').slice(-6).join('\n')}`)
+      const named = reverted.output
+        .trim()
+        .split('\n')
+        .filter((line) => /failed|invalid|refus|unknown|not in|error/i.test(line))
+        .slice(-6)
+        .join('\n')
+      throw new Failed(
+        `\`system update --to ${old.slice(0, 12)}\` exited ${reverted.code} with current ${back ?? 'unset'} (wanted releases/${old}):\n${named || reverted.output.trim().split('\n').slice(-6).join('\n')}`,
+      )
     }
     const hadChecks = Object.hasOwn(parse(git('show', `${old}:.system/checks.yaml`)) ?? {}, 'afterInstall')
-    if (hadChecks && existsSync(join(install, PENDING))) throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (the Install record is still there)')
+    if (hadChecks && existsSync(join(install, PENDING)))
+      throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: reverted to ${old.slice(0, 12)}${hadChecks ? ' and its afterInstall checks passed' : ''}`)
   } finally {
     await host.stop()
@@ -200,7 +257,7 @@ try {
   await rehearse(scratch)
   console.log('upgrade rehearsal passed')
 } catch (error) {
-  console.log(`upgrade rehearsal failed: ${error instanceof Failed ? error.message : error.stack ?? error}`)
+  console.log(`upgrade rehearsal failed: ${error instanceof Failed ? error.message : (error.stack ?? error)}`)
   process.exitCode = 1
 } finally {
   if (keep) log(`kept ${scratch}`)

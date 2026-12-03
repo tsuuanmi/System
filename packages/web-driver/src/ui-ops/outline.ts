@@ -56,87 +56,129 @@ const REDACTED = '[redacted]'
  * kept as one node without its contents: a site's side navigation (its chats, its projects) never
  * spends the node budget the page's content needs (live 2026-10-18).
  */
-export async function outlineOf(root: Page | Locator, name: string, limits = OUTLINE_LIMITS, redact: readonly string[] = [], options: { foldNavigation?: boolean } = {}): Promise<UiOutline> {
+export async function outlineOf(
+  root: Page | Locator,
+  name: string,
+  limits = OUTLINE_LIMITS,
+  redact: readonly string[] = [],
+  options: { foldNavigation?: boolean } = {},
+): Promise<UiOutline> {
   const handle = 'mainFrame' in root ? root.locator('body') : root
-  const walked = await handle.first().evaluate((el, { max, fold }) => {
-    const INTERESTING = new Set(['button', 'a', 'input', 'textarea', 'select', 'form', 'main', 'nav', 'header', 'footer', 'aside', 'dialog', 'menu', 'h1', 'h2', 'h3', 'label', 'pre', 'code', 'img', 'svg'])
-    const STATES = ['aria-pressed', 'aria-checked', 'aria-expanded', 'aria-selected', 'aria-disabled', 'aria-current', 'aria-hidden']
-    const out: Array<Record<string, unknown>> = []
-    // The last kept node at each depth under the current parent: like siblings fold into it.
-    const lastAt: Array<Record<string, unknown> | undefined> = []
-    let truncated = false
-    const visible = (e: Element): boolean => {
-      const box = (e as HTMLElement).getBoundingClientRect?.()
-      const style = getComputedStyle(e)
-      return !!box && box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-    }
-    const describe = (e: Element, depth: number): Record<string, unknown> => {
-      const tag = e.tagName.toLowerCase()
-      const node: Record<string, unknown> = { depth, tag, text: visible(e) ? ((e as HTMLElement).innerText ?? '').trim().length : 0 }
-      const role = e.getAttribute('role')
-      if (role) node.role = role
-      const label = e.getAttribute('aria-label')
-      if (label && tag !== 'a') node.label = label.slice(0, 40)
-      const states = Object.fromEntries(STATES.filter((s) => e.hasAttribute(s)).map((s) => [s.slice(5), (e.getAttribute(s) ?? '').slice(0, 20)]))
-      if (Object.keys(states).length) node.states = states
-      const testid = e.getAttribute('data-testid') ?? e.getAttribute('data-test-id')
-      if (testid) node.testid = testid.slice(0, 80)
-      const data = [...e.attributes].map((a) => a.name).filter((n) => n.startsWith('data-') && n !== 'data-testid' && n !== 'data-test-id').slice(0, 8)
-      if (data.length) node.data = data
-      if (e.id) node.id = e.id.slice(0, 40)
-      const classes = [...e.classList].slice(0, 5).map((c) => c.slice(0, 30))
-      if (classes.length) node.classes = classes
-      if ((e as HTMLElement).isContentEditable && e.getAttribute('contenteditable') !== null) node.editable = true
-      if (tag === 'a') {
-        const href = e.getAttribute('href')
-        let target = 'none'
-        try {
-          const url = href ? new URL(href, location.href) : undefined
-          if (url && (url.protocol === 'http:' || url.protocol === 'https:')) target = url.origin === location.origin ? 'site' : 'external'
-        } catch {
-          target = 'none'
-        }
-        node.link = target
+  const walked = await handle.first().evaluate(
+    (el, { max, fold }) => {
+      const INTERESTING = new Set([
+        'button',
+        'a',
+        'input',
+        'textarea',
+        'select',
+        'form',
+        'main',
+        'nav',
+        'header',
+        'footer',
+        'aside',
+        'dialog',
+        'menu',
+        'h1',
+        'h2',
+        'h3',
+        'label',
+        'pre',
+        'code',
+        'img',
+        'svg',
+      ])
+      const STATES = ['aria-pressed', 'aria-checked', 'aria-expanded', 'aria-selected', 'aria-disabled', 'aria-current', 'aria-hidden']
+      const out: Array<Record<string, unknown>> = []
+      // The last kept node at each depth under the current parent: like siblings fold into it.
+      const lastAt: Array<Record<string, unknown> | undefined> = []
+      let truncated = false
+      const visible = (e: Element): boolean => {
+        const box = (e as HTMLElement).getBoundingClientRect?.()
+        const style = getComputedStyle(e)
+        return !!box && box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
       }
-      return node
-    }
-    const shown = (e: Element): boolean => {
-      const tag = e.tagName.toLowerCase()
-      return INTERESTING.has(tag) || tag.includes('-') || e.hasAttribute('role') || e.hasAttribute('aria-label') || e.hasAttribute('data-testid')
-        || e.hasAttribute('data-test-id') || e.getAttribute('contenteditable') !== null || STATES.some((s) => e.hasAttribute(s))
-    }
-    const signature = (n: Record<string, unknown>): string => JSON.stringify({ ...n, depth: 0, text: 0, label: undefined, id: undefined, repeat: undefined })
-    const walk = (e: Element, depth: number): void => {
-      if (truncated) return
-      if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(e.tagName)) return
-      const keep = depth === 0 || shown(e)
-      let next = depth
-      if (keep) {
-        const node = describe(e, depth)
-        const last = lastAt[depth]
-        // A run of like siblings (a list of chats, of messages) is one node with a count.
-        if (last && signature(last) === signature(node) && depth > 0) {
-          last.repeat = ((last.repeat as number | undefined) ?? 0) + 1
-          return
+      const describe = (e: Element, depth: number): Record<string, unknown> => {
+        const tag = e.tagName.toLowerCase()
+        const node: Record<string, unknown> = { depth, tag, text: visible(e) ? ((e as HTMLElement).innerText ?? '').trim().length : 0 }
+        const role = e.getAttribute('role')
+        if (role) node.role = role
+        const label = e.getAttribute('aria-label')
+        if (label && tag !== 'a') node.label = label.slice(0, 40)
+        const states = Object.fromEntries(STATES.filter((s) => e.hasAttribute(s)).map((s) => [s.slice(5), (e.getAttribute(s) ?? '').slice(0, 20)]))
+        if (Object.keys(states).length) node.states = states
+        const testid = e.getAttribute('data-testid') ?? e.getAttribute('data-test-id')
+        if (testid) node.testid = testid.slice(0, 80)
+        const data = [...e.attributes]
+          .map((a) => a.name)
+          .filter((n) => n.startsWith('data-') && n !== 'data-testid' && n !== 'data-test-id')
+          .slice(0, 8)
+        if (data.length) node.data = data
+        if (e.id) node.id = e.id.slice(0, 40)
+        const classes = [...e.classList].slice(0, 5).map((c) => c.slice(0, 30))
+        if (classes.length) node.classes = classes
+        if ((e as HTMLElement).isContentEditable && e.getAttribute('contenteditable') !== null) node.editable = true
+        if (tag === 'a') {
+          const href = e.getAttribute('href')
+          let target = 'none'
+          try {
+            const url = href ? new URL(href, location.href) : undefined
+            if (url && (url.protocol === 'http:' || url.protocol === 'https:')) target = url.origin === location.origin ? 'site' : 'external'
+          } catch {
+            target = 'none'
+          }
+          node.link = target
         }
-        if (out.length >= max.nodes) {
-          truncated = true
-          return
-        }
-        out.push(node)
-        lastAt.length = depth
-        lastAt[depth] = node
-        next = depth + 1
+        return node
       }
-      if (next > max.depth) return
-      // Side navigation, folded: the node stands, its contents are left out.
-      if (fold && depth > 0 && e.getAttribute('role') === 'navigation') return
-      for (const child of e.children) walk(child, next)
-      if (e.shadowRoot) for (const child of e.shadowRoot.children) walk(child, next)
-    }
-    walk(el, 0)
-    return { nodes: out, truncated }
-  }, { max: limits, fold: options.foldNavigation === true })
+      const shown = (e: Element): boolean => {
+        const tag = e.tagName.toLowerCase()
+        return (
+          INTERESTING.has(tag) ||
+          tag.includes('-') ||
+          e.hasAttribute('role') ||
+          e.hasAttribute('aria-label') ||
+          e.hasAttribute('data-testid') ||
+          e.hasAttribute('data-test-id') ||
+          e.getAttribute('contenteditable') !== null ||
+          STATES.some((s) => e.hasAttribute(s))
+        )
+      }
+      const signature = (n: Record<string, unknown>): string => JSON.stringify({ ...n, depth: 0, text: 0, label: undefined, id: undefined, repeat: undefined })
+      const walk = (e: Element, depth: number): void => {
+        if (truncated) return
+        if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(e.tagName)) return
+        const keep = depth === 0 || shown(e)
+        let next = depth
+        if (keep) {
+          const node = describe(e, depth)
+          const last = lastAt[depth]
+          // A run of like siblings (a list of chats, of messages) is one node with a count.
+          if (last && signature(last) === signature(node) && depth > 0) {
+            last.repeat = ((last.repeat as number | undefined) ?? 0) + 1
+            return
+          }
+          if (out.length >= max.nodes) {
+            truncated = true
+            return
+          }
+          out.push(node)
+          lastAt.length = depth
+          lastAt[depth] = node
+          next = depth + 1
+        }
+        if (next > max.depth) return
+        // Side navigation, folded: the node stands, its contents are left out.
+        if (fold && depth > 0 && e.getAttribute('role') === 'navigation') return
+        for (const child of e.children) walk(child, next)
+        if (e.shadowRoot) for (const child of e.shadowRoot.children) walk(child, next)
+      }
+      walk(el, 0)
+      return { nodes: out, truncated }
+    },
+    { max: limits, fold: options.foldNavigation === true },
+  )
   const terms = redact.map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3)
   const mask = (value: string): string => (EMAIL.test(value) || terms.some((t) => value.toLowerCase().includes(t)) ? REDACTED : value)
   const nodes = (walked.nodes as unknown as OutlineNode[]).map((n) => ({

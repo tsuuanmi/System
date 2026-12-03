@@ -1,0 +1,56 @@
+/**
+ * "Clocks, one unit, one defaults table" (operator, 2026-12-02): every default of a timing value of the built packages is in
+ * `packages/work/src/clocks.ts`, in milliseconds, with its class and why; a package reads it from there. This test holds the table to its
+ * shape and finds a module that declares a timing constant of its own.
+ */
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { CLOCK_TABLE, CLOCKS } from '../../packages/work/src/clocks.ts'
+
+test('every clock has a whole, positive number of milliseconds, a class and a reason', () => {
+  for (const [name, clock] of Object.entries(CLOCK_TABLE)) {
+    assert.ok(Number.isInteger(clock.ms) && clock.ms > 0, `${name}: ${clock.ms}`)
+    assert.ok(['poll', 'stall', 'backstop'].includes(clock.kind), `${name}: ${clock.kind}`)
+    assert.ok(clock.why.length >= 20 && !clock.why.endsWith('.'), `${name} says why in a line`)
+    assert.ok(/Ms$/.test(name), `${name} is named in milliseconds`)
+    assert.equal((CLOCKS as Record<string, number>)[name], clock.ms)
+  }
+})
+
+/** Durations that are a domain rule (product behaviour, not a clock of the machinery), and so keep their value where the rule is. */
+const DOMAIN = new Set(['DAY_MS', 'SIGN_IN_WARNING_MS', 'FAILED_WORKS_WINDOW_MS', 'HELD_FINDING_MS', 'PLAUSIBLE_MS'])
+/** The web driver is layer 0 and cannot read the table; its settings are the `settings` of its UI map. */
+const OUTSIDE = /^packages\/web-driver\//
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry)
+    if (entry === 'node_modules' || entry === 'lib') return []
+    if (statSync(path).isDirectory()) return sources(path)
+    return path.endsWith('.ts') ? [path] : []
+  })
+}
+
+test('no module of the built packages declares a timing constant of its own', () => {
+  const declared = /^\s*(?:export )?const ([A-Za-z_]*(?:_MS|_SECONDS|_MINUTES|POLL|GRACE|RETRY|EVERY|TIMEOUT)[A-Za-z_]*) = [0-9_ *+/()]+\s*$/
+  const found: string[] = []
+  const src = (p: string) => {
+    try {
+      return sources(join('packages', p, 'src'))
+    } catch {
+      return []
+    }
+  }
+  for (const package_ of readdirSync('packages').filter((p) => statSync(join('packages', p)).isDirectory())) {
+    for (const file of src(package_)) {
+      if (OUTSIDE.test(file) || file.endsWith('clocks.ts')) continue
+      for (const [index, line] of readFileSync(file, 'utf8').split('\n').entries()) {
+        const name = declared.exec(line)?.[1]
+        if (name && !DOMAIN.has(name)) found.push(`${file}:${index + 1} ${name}`)
+      }
+    }
+  }
+  assert.deepEqual(found, [], 'move the default to packages/work/src/clocks.ts and read it from CLOCKS')
+})

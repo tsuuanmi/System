@@ -1,26 +1,46 @@
 /**
  * meas-2: merges no Work made. The first-parent merges of the repository's integration branch and Batch branches in a report's range
- * whose commit no Work recorded (`mergeCommitOf`) are a person's: each assists the Item its commits name (`<item>: ...`
+ * whose commit no Work recorded (`factsOf`'s `mergeCommit`) are a person's: each assists the Item its commits name (`<item>: ...`
  * at the start of a subject on the merged side). A merge naming no Item is left out.
  */
 import { git } from '@system/git'
-import { repositoryConfig } from './repository.ts'
+import { localRef, remoteRef, repoRef } from './refs.ts'
 import { ITEM_ID } from './status-parse.ts'
 
-interface HandMerge { item: string; commit: string; at: string }
+interface HandMerge {
+  item: string
+  commit: string
+  at: string
+}
 
 const SUBJECT_ITEM = /^([a-z][a-z0-9-]*-[0-9]+):/
 
 async function refs(repository: string): Promise<string[]> {
-  const { integrationBranch, batchPrefix, remote } = await repositoryConfig(repository)
-  const out = await git(repository, ['for-each-ref', '--format=%(refname)', `refs/heads/${integrationBranch}`, `refs/remotes/${remote}/${integrationBranch}`, `refs/heads/${batchPrefix}`, `refs/remotes/${remote}/${batchPrefix}`])
-  const names = out.split('\n').map((l) => l.trim()).filter(Boolean)
+  const { top, config } = await repoRef(repository)
+  const { integrationBranch, batchPrefix } = config
+  const out = await git(top, [
+    'for-each-ref',
+    '--format=%(refname)',
+    localRef(integrationBranch),
+    remoteRef(config, integrationBranch),
+    localRef(batchPrefix),
+    remoteRef(config, batchPrefix),
+  ])
+  const names = out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
   // Prefer the remote ref of a branch when both exist: it is the published one.
-  return names.filter((n) => !n.startsWith('refs/heads/') || !names.includes(`refs/remotes/${remote}/${n.slice('refs/heads/'.length)}`))
+  return names.filter((n) => !n.startsWith(localRef('')) || !names.includes(remoteRef(config, n.slice(localRef('').length))))
 }
 
 /** The hand merges of `repositories` at or after `since` and before `until`, those whose commit is not in `recorded` (full hashes). */
-export async function handMerges(repositories: readonly string[], since: string, until: string | undefined, recorded: ReadonlySet<string>): Promise<HandMerge[]> {
+export async function handMerges(
+  repositories: readonly string[],
+  since: string,
+  until: string | undefined,
+  recorded: ReadonlySet<string>,
+): Promise<HandMerge[]> {
   const found: HandMerge[] = []
   for (const repository of repositories) {
     try {
@@ -39,7 +59,9 @@ export async function handMerges(repositories: readonly string[], since: string,
           if (item) found.push({ item, commit, at })
         }
       }
-    } catch { /* not a repository: no merges known */ }
+    } catch {
+      /* not a repository: no merges known */
+    }
   }
   return found
 }

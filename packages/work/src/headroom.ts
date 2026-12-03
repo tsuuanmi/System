@@ -14,7 +14,7 @@ interface QuotaWindowReading {
 /** A reading, or why there is none (structurally `QuotaReport`). */
 export type QuotaReading =
   | { windows: { five_hour?: QuotaWindowReading; seven_day?: QuotaWindowReading } }
-  | { unreadable: string; /** An authentication error: the Account is signed out (authgate-1). */ signedOut?: true }
+  | { unreadable: string /** An authentication error: the Account is signed out (authgate-1). */; signedOut?: true }
 
 export const DEFAULT_QUOTA_CEILING_PERCENT = 80
 
@@ -49,7 +49,10 @@ export function rankByHeadroom(candidates: readonly Candidate[]): Ranking {
   const under: { ref: string; headroom: number; attempts: number }[] = []
   const waits: { resetsAt?: string; at?: number }[] = []
   for (const { ref, attempts, reading, ceiling } of candidates) {
-    const windows = reading && 'windows' in reading ? (Object.entries(reading.windows) as [keyof typeof NAMES, QuotaWindowReading | undefined][]).filter((w): w is Window => !!w[1]) : []
+    const windows =
+      reading && 'windows' in reading
+        ? (Object.entries(reading.windows) as [keyof typeof NAMES, QuotaWindowReading | undefined][]).filter((w): w is Window => !!w[1])
+        : []
     // Signed out (authgate-1): takes no step until a later read succeeds; the step waits when no other Account is left.
     if (reading && 'unreadable' in reading && reading.signedOut) {
       reasons[ref] = 'unavailable: signed out'
@@ -76,7 +79,10 @@ export function rankByHeadroom(candidates: readonly Candidate[]): Ranking {
     under.push({ ref, headroom, attempts })
   }
   // Most headroom, then fewest attempts that day, then registration order (strict comparisons keep the first).
-  const best = under.reduce<(typeof under)[number] | undefined>((top, a) => (!top || a.headroom > top.headroom || (a.headroom === top.headroom && a.attempts < top.attempts) ? a : top), undefined)
+  const best = under.reduce<(typeof under)[number] | undefined>(
+    (top, a) => (!top || a.headroom > top.headroom || (a.headroom === top.headroom && a.attempts < top.attempts) ? a : top),
+    undefined,
+  )
   const selected = best?.ref ?? blind.reduce<(typeof blind)[number] | undefined>((top, a) => (!top || a.attempts < top.attempts ? a : top), undefined)?.ref
   if (selected) return { selected, reasons }
   if (!waits.length) return { reasons }

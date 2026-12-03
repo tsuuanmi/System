@@ -102,7 +102,18 @@ function typedText(locator: Locator): Promise<string> {
   })
 }
 
-const charClass = (c: string | undefined): string => (c === undefined ? 'end' : /\p{L}/u.test(c) ? 'letter' : /\p{N}/u.test(c) ? 'digit' : /\s/.test(c) ? 'space' : /[!-/:-@[-`{-~]/.test(c) ? `punctuation ${c}` : 'other')
+const charClass = (c: string | undefined): string =>
+  c === undefined
+    ? 'end'
+    : /\p{L}/u.test(c)
+      ? 'letter'
+      : /\p{N}/u.test(c)
+        ? 'digit'
+        : /\s/.test(c)
+          ? 'space'
+          : /[!-/:-@[-`{-~]/.test(c)
+            ? `punctuation ${c}`
+            : 'other'
 
 /** The first difference between an inserted text and what the composer shows, structure only. */
 export function readbackDiff(inserted: string, read: string): ReadbackDiff {
@@ -117,8 +128,15 @@ export function readbackDiff(inserted: string, read: string): ReadbackDiff {
   let offset = 0
   while (offset < x.length && offset < y.length && x[offset] === y[offset]) offset++
   return {
-    insertedChars: inserted.length, readChars: read.length, insertedLines: a ? al.length : 0, readLines: b ? bl.length : 0,
-    line, offset, inserted: charClass(x[offset]), read: charClass(y[offset]), truncated: b.length < a.length && a.startsWith(b),
+    insertedChars: inserted.length,
+    readChars: read.length,
+    insertedLines: a ? al.length : 0,
+    readLines: b ? bl.length : 0,
+    line,
+    offset,
+    inserted: charClass(x[offset]),
+    read: charClass(y[offset]),
+    truncated: b.length < a.length && a.startsWith(b),
   }
 }
 
@@ -159,7 +177,12 @@ const TICK_MS = 100
  */
 const SETTLE_MS = 250
 /** Lines with inner spacing collapsed and blank lines dropped: what an editor must preserve. */
-const lineText = (s: string | null): string => (s ?? '').split('\n').map((l) => l.replace(/[\s\u00a0]+/g, ' ').trim()).filter(Boolean).join('\n')
+const lineText = (s: string | null): string =>
+  (s ?? '')
+    .split('\n')
+    .map((l) => l.replace(/[\s\u00a0]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
 const normalizeText = (s: string | null): string => (s ?? '').replace(/ /g, ' ').trim()
 const drift = (message: string): ProviderError => new ProviderError('ui_drift', message)
 
@@ -192,7 +215,8 @@ export class UiEngine {
     for (;;) {
       const found = await this.tryResolve(id)
       if (found) return found
-      if (Date.now() >= deadline) throw drift(`${this.map.provider}: no candidate of ${id} matched ${this.element(id).cardinality === 'many' ? 'any' : 'exactly one'} visible element`)
+      if (Date.now() >= deadline)
+        throw drift(`${this.map.provider}: no candidate of ${id} matched ${this.element(id).cardinality === 'many' ? 'any' : 'exactly one'} visible element`)
       await sleep(TICK_MS)
     }
   }
@@ -235,7 +259,11 @@ export class UiEngine {
       const adding = (await this.count(addingId)) > 0
       const composer = lineText(await typedText(input))
       const chips = await this.tryResolve(chip)
-      const labels = chips ? await chips.locator.filter({ visible: true }).evaluateAll((els, from) => els.map((el) => (from === 'text' ? (el as HTMLElement).innerText : el.getAttribute('aria-label')) ?? ''), labelFrom) : []
+      const labels = chips
+        ? await chips.locator
+            .filter({ visible: true })
+            .evaluateAll((els, from) => els.map((el) => (from === 'text' ? (el as HTMLElement).innerText : el.getAttribute('aria-label')) ?? ''), labelFrom)
+        : []
       const added = labels.length - before
       const named = labels.filter((label) => collapse(label).startsWith(start)).length
       if (!adding) {
@@ -248,7 +276,11 @@ export class UiEngine {
     }
     // The site's own failure (nm-4): say how much was pasted and what to change, counts only.
     const kb = Math.max(1, Math.round(Buffer.byteLength(body) / 1024))
-    throw new ProviderError('ui_drift', `${this.map.provider}: attach text failed: ${stuck ? 'the attachment was still being added' : 'neither the text nor one named attachment was found'} after ${attachWaitMs} ms (${seen}). The site did not finish taking an input of ${kb} KB as pasted text: ${stuck ? 'shorten the input, or raise timeouts.attach if the site is only slow' : 'shorten the input'}`, { attach: true })
+    throw new ProviderError(
+      'ui_drift',
+      `${this.map.provider}: attach text failed: ${stuck ? 'the attachment was still being added' : 'neither the text nor one named attachment was found'} after ${attachWaitMs} ms (${seen}). The site did not finish taking an input of ${kb} KB as pasted text: ${stuck ? 'shorten the input, or raise timeouts.attach if the site is only slow' : 'shorten the input'}`,
+      { attach: true },
+    )
   }
 
   /** Number of visible matches of a `many` element (or 0/1 for a `one` element). */
@@ -306,14 +338,24 @@ export class UiEngine {
    * Poll a condition until it holds; a timeout is a typed failure. `timeoutMs` is how long nothing may move: with `progress`,
    * every poll that reports progress (a page still loading) restarts it, and only `backstopMs` ends the wait regardless.
    */
-  async waitFor(condition: Condition, timeoutMs: number, baselines: Baselines = new Map(), progress?: { active: () => Promise<boolean>; backstopMs: number }): Promise<void> {
+  async waitFor(
+    condition: Condition,
+    timeoutMs: number,
+    baselines: Baselines = new Map(),
+    progress?: { active: () => Promise<boolean>; backstopMs: number },
+  ): Promise<void> {
     const start = Date.now()
     let deadline = start + timeoutMs
     for (;;) {
       if (await this.evaluate(condition, baselines)) return
       const now = Date.now()
-      if (progress && now < start + progress.backstopMs && (await progress.active().catch(() => true))) deadline = Math.max(deadline, Math.min(Date.now() + timeoutMs, start + progress.backstopMs))
-      if (Date.now() >= deadline) throw new ProviderError('timeout', `${this.map.provider}: condition not met within ${timeoutMs} ms${progress ? ' without progress' : ''}: ${JSON.stringify(condition)}`)
+      if (progress && now < start + progress.backstopMs && (await progress.active().catch(() => true)))
+        deadline = Math.max(deadline, Math.min(Date.now() + timeoutMs, start + progress.backstopMs))
+      if (Date.now() >= deadline)
+        throw new ProviderError(
+          'timeout',
+          `${this.map.provider}: condition not met within ${timeoutMs} ms${progress ? ' without progress' : ''}: ${JSON.stringify(condition)}`,
+        )
       await sleep(TICK_MS)
     }
   }
@@ -414,19 +456,36 @@ export class UiEngine {
    * body, its side navigation folded. It names the page's path, and for an unresolved element what
    * each candidate found. Evidence that cannot be read is left out; it never fails the turn.
    */
-  private async reportDrift(element: string, kind: DriftEvent['kind'], candidate: number, source?: 'shipped' | 'overlay', found?: Locator, readback?: ReadbackDiff): Promise<void> {
+  private async reportDrift(
+    element: string,
+    kind: DriftEvent['kind'],
+    candidate: number,
+    source?: 'shipped' | 'overlay',
+    found?: Locator,
+    readback?: ReadbackDiff,
+  ): Promise<void> {
     if (!this.options.onDrift || this.drifted.has(`${kind}\0${element}`)) return
     this.drifted.add(`${kind}\0${element}`)
     const spec = this.map.elements[element]
     const scope = kind === 'unresolved' && spec?.scope ? await this.tryResolve(spec.scope).catch(() => undefined) : undefined
     const root = found ? found.first().locator('xpath=..') : scope?.locator
-    const redact = await this.options.redact?.().catch(() => []) ?? []
-    const outline = await outlineOf(root ?? this.page, found ? `parent of ${element}` : scope ? spec!.scope! : 'body', undefined, redact, { foldNavigation: !root }).catch(() => undefined)
+    const redact = (await this.options.redact?.().catch(() => [])) ?? []
+    const outline = await outlineOf(root ?? this.page, found ? `parent of ${element}` : scope ? spec!.scope! : 'body', undefined, redact, {
+      foldNavigation: !root,
+    }).catch(() => undefined)
     const matches = kind === 'unresolved' && spec ? await this.matches(element).catch(() => undefined) : undefined
     const url = this.path()
     this.options.onDrift({
-      provider: this.map.provider, element, kind, candidate, ...(source ? { source } : {}), mapHash: this.map.hash, ...(url ? { url } : {}),
-      ...(matches ? { matches } : {}), ...(outline ? { outline } : {}), ...(readback ? { readback } : {}),
+      provider: this.map.provider,
+      element,
+      kind,
+      candidate,
+      ...(source ? { source } : {}),
+      mapHash: this.map.hash,
+      ...(url ? { url } : {}),
+      ...(matches ? { matches } : {}),
+      ...(outline ? { outline } : {}),
+      ...(readback ? { readback } : {}),
     })
   }
 
@@ -458,7 +517,11 @@ export class UiEngine {
     for (const rule of this.map.errors) {
       if ((rule.on ?? 'act') !== on) continue
       if (await this.evaluate(rule.when, new Map(), root)) {
-        throw new ProviderError(rule.kind, rule.message ?? `${this.map.provider}: ${rule.kind} (${JSON.stringify(rule.when)})`, rule.feature ? { feature: rule.feature } : undefined)
+        throw new ProviderError(
+          rule.kind,
+          rule.message ?? `${this.map.provider}: ${rule.kind} (${JSON.stringify(rule.when)})`,
+          rule.feature ? { feature: rule.feature } : undefined,
+        )
       }
     }
   }
@@ -499,7 +562,10 @@ export class UiEngine {
         if (lineText(value)) {
           const diff = readbackDiff('', value)
           await this.reportDrift(spec.target, 'readback', -1, undefined, locator, diff)
-          throw new ProviderError('ui_drift', `${this.map.provider}: ${spec.target} could not be cleared (${diff.readChars} characters, ${diff.readLines} lines still there)`)
+          throw new ProviderError(
+            'ui_drift',
+            `${this.map.provider}: ${spec.target} could not be cleared (${diff.readChars} characters, ${diff.readLines} lines still there)`,
+          )
         }
         return
       }
@@ -512,13 +578,15 @@ export class UiEngine {
         await locator.press('ControlOrMeta+End')
         // A paste is one event the editor handles as one insertion (typing a 66 KB prompt into the live editor took 5.5 min);
         // an editor that does not handle it leaves it unprevented, and the text is typed instead.
-        const pasted = spec.do !== 'insertText' && (await locator.evaluate((el, pasting) => {
-          const data = new DataTransfer()
-          data.setData('text/plain', pasting)
-          const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
-          el.dispatchEvent(event)
-          return event.defaultPrevented
-        }, text))
+        const pasted =
+          spec.do !== 'insertText' &&
+          (await locator.evaluate((el, pasting) => {
+            const data = new DataTransfer()
+            data.setData('text/plain', pasting)
+            const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+            el.dispatchEvent(event)
+            return event.defaultPrevented
+          }, text))
         // Insert as text (no key events), so editor shortcuts never fire; then read back.
         if (!pasted) await this.page.keyboard.insertText(text)
         // What the site made of the paste is the Procedure's to judge (`attachText`), not a read-back of one text.
@@ -530,7 +598,10 @@ export class UiEngine {
           // Outlined with where it differs (never the text), so a composer that rewrites a paste can be read.
           const diff = readbackDiff(text, value)
           await this.reportDrift(spec.target, 'readback', -1, undefined, locator, diff)
-          throw new ProviderError('ui_drift', `${this.map.provider}: ${spec.target} readback differs from the inserted text (${diff.insertedChars} characters inserted, ${diff.readChars} read back; ${diff.insertedLines} lines against ${diff.readLines}; first difference at line ${diff.line}, offset ${diff.offset}: ${diff.inserted} against ${diff.read}${diff.truncated ? '; cut short' : ''})`)
+          throw new ProviderError(
+            'ui_drift',
+            `${this.map.provider}: ${spec.target} readback differs from the inserted text (${diff.insertedChars} characters inserted, ${diff.readChars} read back; ${diff.insertedLines} lines against ${diff.readLines}; first difference at line ${diff.line}, offset ${diff.offset}: ${diff.inserted} against ${diff.read}${diff.truncated ? '; cut short' : ''})`,
+          )
         }
       }
     }

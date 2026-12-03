@@ -51,7 +51,8 @@ Part of the [runbook](runbook.md).
   commit. Both the release check and the `afterInstall` check below are judged
   by the Work's recorded terminal state (`succeeded` passes; `failed`,
   `cancelled`, `held`, a missing Work ID or an unreadable Work fails closed; a
-  still-running Work is followed within `--wait`), not by the `work submit`
+  still-running Work is followed while its record keeps changing, and given up on
+  after `--wait` without a new event), not by the `work submit`
   client's exit status. A failed build or check leaves `current` where it was. With a
   `current`, the commit is checked as a change from the release that runs now,
   so `paths` selects the checks by the files that differ between the two

@@ -72,7 +72,11 @@ export interface Evidence {
   settled(): Promise<void>
 }
 
-export function createEvidence(file: string, initial: Omit<EvidenceData, 'schema' | 'promptSendAttempted' | 'promptSubmitted' | 'stages'>, now: () => number = Date.now): Evidence {
+export function createEvidence(
+  file: string,
+  initial: Omit<EvidenceData, 'schema' | 'promptSendAttempted' | 'promptSubmitted' | 'stages'>,
+  now: () => number = Date.now,
+): Evidence {
   const origin = now()
   const data: EvidenceData = { schema: 'chatgpt-web-evidence@1', ...initial, promptSendAttempted: false, promptSubmitted: false, stages: [] }
   let writing: Promise<void> = Promise.resolve()

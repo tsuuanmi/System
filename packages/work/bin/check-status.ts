@@ -12,17 +12,24 @@
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { gitSync } from '../../git/src/index.ts'
+import { gitSync, toplevelSync } from '../../git/src/index.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
 const HAS_TEST_CUE = /\b(?:red first|tests)\b/i
 
 function trackedPaths(statusPath: string): Set<string> | undefined {
   for (const cwd of [dirname(resolve(statusPath)), process.cwd()]) {
+    let top: string
     try {
-      const top = gitSync(cwd, ['rev-parse', '--show-toplevel']).trim()
-      return new Set(gitSync(top, ['ls-files', '-z'], {}, { maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean))
-    } catch { continue }
+      top = toplevelSync(cwd)
+    } catch {
+      continue // not inside a repository (git says exit 128 for that and for a real failure alike); the warnings are advisory, so try the next directory
+    }
+    return new Set(
+      gitSync(top, ['ls-files', '-z'], {}, { maxBuffer: 64 * 1024 * 1024 })
+        .split('\0')
+        .filter(Boolean),
+    )
   }
   return undefined
 }
@@ -47,17 +54,24 @@ try {
   const problems: string[] = []
   let note = ''
   if (intentsFile) {
-    const stored = readFileSync(intentsFile, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean)
+    const stored = readFileSync(intentsFile, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
     const lines = text.split('\n')
     for (const item of withIntent) {
       const found = new Set(stored.filter((id) => id.startsWith(`sha256:${item.intent}`)))
       const at = lines.findIndex((line) => new RegExp(`^[-*] \\[[ xX]\\] ${item.id}(\\s|$)`).test(line)) + 1
-      if (found.size !== 1) problems.push(`line ${at}: Item ${item.id} names intent ${item.intent}, ${found.size ? `which matches ${found.size} stored Artifacts` : 'which is not a stored intent@1 Artifact'}`)
+      if (found.size !== 1)
+        problems.push(
+          `line ${at}: Item ${item.id} names intent ${item.intent}, ${found.size ? `which matches ${found.size} stored Artifacts` : 'which is not a stored intent@1 Artifact'}`,
+        )
     }
   } else if (withIntent.length) {
     note = `\nnote: ${withIntent.length} intent prefix${withIntent.length === 1 ? '' : 'es'} not checked: no Artifact store is reachable from this check (pass --intents <file> of stored intent@1 IDs)`
   }
-  if (problems.length) throw new Error(`STATUS.md has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
+  if (problems.length)
+    throw new Error(`STATUS.md has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
   const tracked = trackedPaths(path)
   for (const item of items) {
     if (item.done) continue

@@ -5,13 +5,16 @@ C5 and C17, [architecture](../../docs/architecture/host.md#commands)): the
 socket in front of the in-process `Host` of `@system/work`, and the table of
 operations it serves. Node built-ins only, and the zod `@system/work` exports.
 
+`@system/host/client` (`src/client.ts`) is the Host client the callers use (the CLI, `system mcp`, `system items`): `hostClient` over an `open` of a connection, one `call(method, params)` per row of the table with one call policy (reads over the session or a read-only one, writes with a `commandId` sent again once after `NotAnswering`), `openCurrent`, `caller`, `explain` and `errorLine`.
+
 ```ts
 const server = await serve(host, { path, methods: operations(services) })  // Unix socket
 const client = await connect(path, { timeout })     // { call(method, params), close() }
 await client.call('host.hello', { version, caller: { type: 'human', operatorId } })
 await client.call('host.status')
 
-// as a process (`system host`): lock taken, then the sockets at $DSH_HOME/system/host.sock and $DSH_HOME/system/operator/host.sock (ADR-0016: `operator` rows only answer on the second)
+// the sockets of a home are `socketPath(home)` and `operatorSocketPath(home)` of `@system/host/socket`: $DSH_HOME/system/host.sock and $DSH_HOME/system/operator/host.sock (ADR-0016: `operator` rows only answer on the second)
+// as a process (`system host`, `@system/host-server`): lock taken, then both sockets
 const serving = await serveHost({ host, home, services, log })
 await serving.stop()                                // server, then the Host core and its lock
 // `served.close()` stops accepting, lets admitted calls finish for `grace` (2 s), then drops every connection

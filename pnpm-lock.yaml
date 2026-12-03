@@ -177,6 +177,9 @@ importers:
 
   .:
     devDependencies:
+      '@biomejs/biome':
+        specifier: 2.6.9
+        version: 2.6.9
       '@deepseek-ai/dsh':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(patch_hash=1a5c745a94e90f2759306f2620aeb36c95488e78b90e456315e5f025cfe450a1)(2cc433834883d18177b96a434bd989b1)
@@ -227,20 +230,35 @@ importers:
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
 
+  packages/attempt:
+    dependencies:
+      '@deepseek-ai/dsh-subprocess':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-http-proxy@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
   packages/bootstrap:
     dependencies:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/verifiers':
-        specifier: workspace:*
-        version: link:../verifiers
       '@system/work':
         specifier: workspace:*
         version: link:../work
       commander:
         specifier: 15.0.0
         version: 15.0.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/bundle:
     dependencies:
@@ -277,18 +295,18 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
+        version: link:../host-server
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
       '@system/runtime-web':
         specifier: workspace:*
         version: link:../runtime-web
-      '@system/test':
+      '@system/testing':
         specifier: workspace:*
-        version: link:../test
+        version: link:../testing
       '@system/verifiers':
         specifier: workspace:*
         version: link:../verifiers
@@ -319,15 +337,21 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
+        version: link:../host-server
       '@system/install':
         specifier: workspace:*
         version: link:../install
+      '@system/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -390,15 +414,15 @@ importers:
 
   packages/host:
     dependencies:
-      '@deepseek-ai/dsh-atomic-write':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@system/work':
         specifier: workspace:*
         version: link:../work
 
-  packages/host-process:
+  packages/host-server:
     dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-credentials':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
@@ -440,20 +464,23 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/mcp-server:
+  packages/mcp:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/host':
         specifier: workspace:*
         version: link:../host
+      '@system/install':
+        specifier: workspace:*
+        version: link:../install
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
 
   packages/runtime-cli:
     dependencies:
@@ -475,9 +502,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/git':
+      '@system/attempt':
         specifier: workspace:*
-        version: link:../git
+        version: link:../attempt
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -509,9 +536,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
-      '@system/runtime-cli':
+      '@system/attempt':
         specifier: workspace:*
-        version: link:../runtime-cli
+        version: link:../attempt
       '@system/web-driver':
         specifier: workspace:*
         version: link:../web-driver
@@ -534,9 +561,6 @@ importers:
 
   packages/schedule:
     dependencies:
-      '@system/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@system/git':
         specifier: workspace:*
         version: link:../git
@@ -546,11 +570,14 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/test:
+  packages/testing:
     dependencies:
       '@system/artifacts':
         specifier: workspace:*
@@ -565,6 +592,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: 1.1.0
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)(node-addon-require-builtin@0.1.9)
       '@deepseek-ai/dsh-cmdline':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
@@ -574,30 +604,45 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
+      '@system/attempt':
+        specifier: workspace:*
+        version: link:../attempt
       '@system/cli':
         specifier: workspace:*
         version: link:../cli
       '@system/doctor':
         specifier: workspace:*
         version: link:../doctor
+      '@system/effects':
+        specifier: workspace:*
+        version: link:../effects
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-process':
+      '@system/host-server':
         specifier: workspace:*
-        version: link:../host-process
-      '@system/mcp-server':
+        version: link:../host-server
+      '@system/mcp':
         specifier: workspace:*
-        version: link:../mcp-server
+        version: link:../mcp
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
+      '@system/runtime-web':
+        specifier: workspace:*
+        version: link:../runtime-web
       '@system/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@system/verifiers':
+        specifier: workspace:*
+        version: link:../verifiers
       commander:
         specifier: 15.0.0
         version: 15.0.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/verifiers:
     dependencies:
@@ -613,12 +658,12 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/attempt':
+        specifier: workspace:*
+        version: link:../attempt
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/runtime-cli':
-        specifier: workspace:*
-        version: link:../runtime-cli
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -659,6 +704,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -782,6 +830,75 @@ packages:
   '@babel/runtime@7.29.10':
     resolution: {integrity: sha512-NpugTzbKgGrNe45Ui32cN8vCFFMxVtP/9rtfwv0nP5FRDAjvYBxJcLVpYA9mr1jxP6cnIT7x9LUzuDTbWYYNRA==}
     engines: {node: '>=6.9.0'}
+
+  '@biomejs/biome@2.6.9':
+    resolution: {integrity: sha512-RelCBDzTXu4DBU8c35P4iMrDO80SUjW0OgjDA7CT1z3UcCU5IclWTZ2XnMelI4frQL//xg2K2BQxAhcOKxdPQA==}
+    engines: {node: '>=14.21.3'}
+    hasBin: true
+
+  '@biomejs/cli-android-arm64@2.6.9':
+    resolution: {integrity: sha512-/3Aj5aiG+Iz8yDBJJb/GFDsptr9ONk3n1wZUIERuU+pVXMIslBaOnrTYJI5QVVXZ9jE494myQHiIvFrjQCBYeQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [android]
+
+  '@biomejs/cli-android-x64@2.6.9':
+    resolution: {integrity: sha512-erjbUpD9KJhzTsGHY9oStJ1bSiUJ1ikUXgdr0iOFoIAMiKqW+GdVdEqAlEyqiZA6CBiFqf2fV+g0AVl3hYOuYg==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [android]
+
+  '@biomejs/cli-darwin-arm64@2.6.9':
+    resolution: {integrity: sha512-fO67s0SF+lKGhNPQ7jUXiz0yXGl/1Qm3XTIn/4Hd2Z2z3ewQMrotWIMVdIPxZAgLJdQtRLBOzgsTRzTl981yWA==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@biomejs/cli-darwin-x64@2.6.9':
+    resolution: {integrity: sha512-RdjT3Z6dLlii0x6EroncTp9jg38FMx2R1aeaaU4BbZ4//3TJ2mA2R39KMIrZYxHdHXcfv9X2V5hwKkXhg08w/g==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@biomejs/cli-linux-arm64-musl@2.6.9':
+    resolution: {integrity: sha512-qoG0R5MhJ8VFozVFZQC42V3qCI1TInDhL/YcPPg0oTzfv3vuh0ZDXj+2nNahq8gboHUMv7MWpGjRDLhpQatJ+A==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@biomejs/cli-linux-arm64@2.6.9':
+    resolution: {integrity: sha512-x73OpQSuQLuvNfzXWEjf0mK95NxlJQX4eG/jmuSrGWOz+/jcLUE4N/21yBu3n0X+wa8bJ3NsWNvmNacLnyc2CQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@biomejs/cli-linux-x64-musl@2.6.9':
+    resolution: {integrity: sha512-o73Sk1hCbGOFOrDlxtpHGIubnLwMXscT32+ujMwUyq9o0f4onxO7OznzkFgcZGbwKy1R3ohroOkqZDXqj1u29g==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@biomejs/cli-linux-x64@2.6.9':
+    resolution: {integrity: sha512-uVrqS0HDjRzFlx88ZpfmlZvJ+xIwTU+110vunzrYvZQ5OqXl/1ugMTNvAs61hejH7jh7iequKJwagRVarrYcSQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@biomejs/cli-win32-arm64@2.6.9':
+    resolution: {integrity: sha512-4yvNG4nQGJsJA/PTVAt8IBFXvY6hXk4UdjtPlTf4QTMIjH7ysOwBew78bKThkRv1eyRwH2mGLIk4lAZp8tfAdw==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@biomejs/cli-win32-x64@2.6.9':
+    resolution: {integrity: sha512-mwarNc4GEg5JknsRaJDyJDFr4kICD7snsGM8yYFOoIHimSU1ekWNbcZ44QDa6/30fUZC9077wbBpXE8fp03aug==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [win32]
 
   '@cacheable/memory@2.2.0':
     resolution: {integrity: sha512-CTLKqLItRCEixEAewD3/j9DB3/o96gpTPD4eJ1v+DGOlxZRZncRQkGYqqnAGCscYd6RNeXfGeiuCphsPtqyIfQ==}
@@ -5794,6 +5911,49 @@ snapshots:
   '@babel/helper-validator-identifier@7.29.7': {}
 
   '@babel/runtime@7.29.10': {}
+
+  '@biomejs/biome@2.6.9':
+    optionalDependencies:
+      '@biomejs/cli-android-arm64': 2.6.9
+      '@biomejs/cli-android-x64': 2.6.9
+      '@biomejs/cli-darwin-arm64': 2.6.9
+      '@biomejs/cli-darwin-x64': 2.6.9
+      '@biomejs/cli-linux-arm64': 2.6.9
+      '@biomejs/cli-linux-arm64-musl': 2.6.9
+      '@biomejs/cli-linux-x64': 2.6.9
+      '@biomejs/cli-linux-x64-musl': 2.6.9
+      '@biomejs/cli-win32-arm64': 2.6.9
+      '@biomejs/cli-win32-x64': 2.6.9
+
+  '@biomejs/cli-android-arm64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-android-x64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-darwin-arm64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-darwin-x64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-linux-arm64-musl@2.6.9':
+    optional: true
+
+  '@biomejs/cli-linux-arm64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-linux-x64-musl@2.6.9':
+    optional: true
+
+  '@biomejs/cli-linux-x64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-win32-arm64@2.6.9':
+    optional: true
+
+  '@biomejs/cli-win32-x64@2.6.9':
+    optional: true
 
   '@cacheable/memory@2.2.0':
     dependencies:

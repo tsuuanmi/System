@@ -22,9 +22,27 @@ function run(view: unknown) {
 }
 
 test('the workers check accepts Accounts that each have capabilities', () => {
-  assert.equal(run({ registered: ['a', 'b'], accounts: [{ ref: 'a', capabilities: ['x'] }, { ref: 'b', capabilities: ['y'] }] }), 0)
+  assert.equal(
+    run({
+      registered: ['a', 'b'],
+      accounts: [
+        { ref: 'a', capabilities: ['x'] },
+        { ref: 'b', capabilities: ['y'] },
+      ],
+    }),
+    0,
+  )
 })
 test('the workers check rejects an Account without capabilities, and no Account', () => {
-  assert.equal(run({ registered: ['a', 'b'], accounts: [{ ref: 'a', capabilities: ['x'] }, { ref: 'b', capabilities: [] }] }), 1)
+  assert.equal(
+    run({
+      registered: ['a', 'b'],
+      accounts: [
+        { ref: 'a', capabilities: ['x'] },
+        { ref: 'b', capabilities: [] },
+      ],
+    }),
+    1,
+  )
   assert.equal(run({ registered: [], accounts: [] }), 1)
 })

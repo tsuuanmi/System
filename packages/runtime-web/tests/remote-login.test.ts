@@ -4,7 +4,7 @@
  * server (x11vnc or x0vncserver; skipped, with that as the reason, where there
  * is none), the WebSocket reaches the VNC socket, real pointer input arrives
  * in the page, Save, Cancel and expiry; an attempt runs headed on its own Xvfb.
- * No network and no account. A headed Chrome that cannot start fails it (packages/test/support/headed.ts). Every test stops what it starts.
+ * No network and no account. A headed Chrome that cannot start fails it (packages/testing/support/headed.ts). Every test stops what it starts.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -16,9 +16,9 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { FakeChatGpt } from '../../web-driver/tests/fake-chatgpt.ts'
-import { CHROME, skipHeaded } from '../../test/support/headed.ts'
-import { realSubprocess } from '../../test/support/process.ts'
-import { memoryArtifacts } from '../../test/support/memory.ts'
+import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { TASK_KIND, CONVERSATION_KIND, conversationSchema, taskSchema, type WorkerRequest } from '@system/work'
 import { profileLockPid, webDefaults, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
 import { apply } from '../src/index.ts'
@@ -35,8 +35,13 @@ before(async () => {
   server = createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/event') {
       let body = ''
-      req.on('data', (d) => { body += d })
-      req.on('end', () => { events.push(JSON.parse(body)); res.end() })
+      req.on('data', (d) => {
+        body += d
+      })
+      req.on('end', () => {
+        events.push(JSON.parse(body))
+        res.end()
+      })
       return
     }
     const file = req.url?.startsWith('/chat.js') ? 'chat.js' : 'index.html'
@@ -54,11 +59,24 @@ after(() => {
 
 let count = 0
 function web(query: string, extra: Partial<WebConfig> = {}): WebConfig {
-  return { ...webDefaults(join(root, `profile-${count++}`)), url: `${base}?${query}`, executablePath: CHROME, timeouts: { load: 10, answer: 20, stable: 0.5 }, ...extra }
+  return {
+    ...webDefaults(join(root, `profile-${count++}`)),
+    url: `${base}?${query}`,
+    executablePath: CHROME,
+    timeouts: { load: 10, answer: 20, stable: 0.5 },
+    ...extra,
+  }
 }
-const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end;) {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
     if (await check()) return
     await new Promise((r) => setTimeout(r, 50))
   }
@@ -90,12 +108,34 @@ const gone = (session: RemoteSession, chrome: number) => {
 
 /** The TCP ports the processes listen on, read from their sockets and the kernel's tables. */
 function listening(pids: number[]): string[] {
-  const inodes = new Set(pids.flatMap((pid) => readdirSync(`/proc/${pid}/fd`).map((fd) => readlinkSync(`/proc/${pid}/fd/${fd}`)).map((l) => /^socket:\[(\d+)\]$/.exec(l)?.[1]).filter(Boolean)))
-  return ['tcp', 'tcp6'].flatMap((table) => readFileSync(`/proc/net/${table}`, 'utf8').split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((f) => f[3] === '0A' && inodes.has(f[9])).map((f) => `${table} ${f[1]}`))
+  const inodes = new Set(
+    pids.flatMap((pid) =>
+      readdirSync(`/proc/${pid}/fd`)
+        .map((fd) => readlinkSync(`/proc/${pid}/fd/${fd}`))
+        .map((l) => /^socket:\[(\d+)\]$/.exec(l)?.[1])
+        .filter(Boolean),
+    ),
+  )
+  return ['tcp', 'tcp6'].flatMap((table) =>
+    readFileSync(`/proc/net/${table}`, 'utf8')
+      .split('\n')
+      .slice(1)
+      .map((l) => l.trim().split(/\s+/))
+      .filter((f) => f[3] === '0A' && inodes.has(f[9]))
+      .map((f) => `${table} ${f[1]}`),
+  )
 }
 
 /** The status of a GET with a given Host header (fetch will not send one). */
-const statusWithHost = (url: string, host: string) => new Promise<number | undefined>((done, fail) => httpRequest(url, { headers: { host } }, (res) => { res.resume(); done(res.statusCode) }).on('error', fail).end())
+const statusWithHost = (url: string, host: string) =>
+  new Promise<number | undefined>((done, fail) =>
+    httpRequest(url, { headers: { host } }, (res) => {
+      res.resume()
+      done(res.statusCode)
+    })
+      .on('error', fail)
+      .end(),
+  )
 
 /** A minimal RFB 3.8 client over the WebSocket the page gets: the handshake with no security, then pointer events, which the X server sees as real input. */
 async function rfb(url: string) {
@@ -104,10 +144,19 @@ async function rfb(url: string) {
   let buffer = Buffer.alloc(0)
   const waiting: (() => void)[] = []
   let closed = false
-  ws.onmessage = (m) => { buffer = Buffer.concat([buffer, Buffer.from(m.data as ArrayBuffer)]); waiting.splice(0).forEach((w) => w()) }
-  await new Promise<void>((ok, fail) => { ws.onopen = () => ok(); ws.onerror = () => fail(new Error('the WebSocket was refused')) })
+  ws.onmessage = (m) => {
+    buffer = Buffer.concat([buffer, Buffer.from(m.data as ArrayBuffer)])
+    waiting.splice(0).forEach((w) => w())
+  }
+  await new Promise<void>((ok, fail) => {
+    ws.onopen = () => ok()
+    ws.onerror = () => fail(new Error('the WebSocket was refused'))
+  })
   // A VNC server that exits (one the Sandbox cannot run, 2026-12-02) closes the WebSocket: fail now, not at the test's timeout with the session left running.
-  ws.onclose = () => { closed = true; waiting.splice(0).forEach((w) => w()) }
+  ws.onclose = () => {
+    closed = true
+    waiting.splice(0).forEach((w) => w())
+  }
   const take = async (n: number) => {
     while (buffer.length < n) {
       if (closed) throw new Error(`the WebSocket closed after ${buffer.length} of ${n} bytes: the VNC server ended the connection`)
@@ -129,7 +178,9 @@ async function rfb(url: string) {
   ws.send(Buffer.from([2, 0, 0, 1, 0, 0, 0, 0]))
   ws.send(Buffer.from([3, 0, 0, 0, 0, 0, init.readUInt16BE(0) >> 8, init.readUInt16BE(0) & 255, init.readUInt16BE(2) >> 8, init.readUInt16BE(2) & 255]))
   return {
-    banner, width: init.readUInt16BE(0), height: init.readUInt16BE(2),
+    banner,
+    width: init.readUInt16BE(0),
+    height: init.readUInt16BE(2),
     pointer: (x: number, y: number, buttons: number) => ws.send(Buffer.from([5, buttons, x >> 8, x & 255, y >> 8, y & 255])),
     close: () => ws.close(),
   }
@@ -199,7 +250,10 @@ test('the WebSocket reaches the VNC socket of the whole screen, and only behind 
   })
 })
 
-test('Save refuses a POST from another origin, then closes the browser, keeps the session and reports the signed-in state', { skip: skipVnc, timeout: 90_000 }, async () => {
+test('Save refuses a POST from another origin, then closes the browser, keeps the session and reports the signed-in state', {
+  skip: skipVnc,
+  timeout: 90_000,
+}, async () => {
   events.length = 0
   const config = web('scenario=remote')
   const session = await startRemoteLogin(realSubprocess(), config)
@@ -266,8 +320,15 @@ test('the session expires after its time, and Xvfb, the VNC server, the browser 
 /** The Xvfb processes this process started, with their displays. */
 function xvfbChildren(): { pid: number; display: string }[] {
   let out = ''
-  try { out = execFileSync('pgrep', ['-a', '-P', String(process.pid), '-x', 'Xvfb'], { encoding: 'utf8' }) } catch { /* none: pgrep exits 1 */ }
-  return out.split('\n').flatMap((line) => { const m = /^(\d+) \S*Xvfb (:\d+)/.exec(line); return m ? [{ pid: Number(m[1]), display: m[2]! }] : [] })
+  try {
+    out = execFileSync('pgrep', ['-a', '-P', String(process.pid), '-x', 'Xvfb'], { encoding: 'utf8' })
+  } catch {
+    /* none: pgrep exits 1 */
+  }
+  return out.split('\n').flatMap((line) => {
+    const m = /^(\d+) \S*Xvfb (:\d+)/.exec(line)
+    return m ? [{ pid: Number(m[1]), display: m[2]! }] : []
+  })
 }
 
 test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards', { skip, timeout: 60_000 }, async () => {
@@ -280,11 +341,28 @@ test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards'
   const before = xvfbChildren()
   try {
     const config = { ...web(''), url: `${fake.origin}/` }
-    const account: WebAccount = { ref: 'web/chatgpt/default', capabilities: ['research'], command: CHROME, version: async () => 'fake', web: config, subprocess: realSubprocess() }
+    const account: WebAccount = {
+      ref: 'web/chatgpt/default',
+      capabilities: ['research'],
+      command: CHROME,
+      version: async () => 'fake',
+      web: config,
+      subprocess: realSubprocess(),
+    }
     const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
-    const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x' }, classification: 'local-private', producer: { type: 'operator', ref: 'tester' } })).id
+    const task = (
+      await artifacts.put({ ...TASK_KIND, content: { instructions: 'x' }, classification: 'local-private', producer: { type: 'operator', ref: 'tester' } })
+    ).id
     const stop = new AbortController()
-    const request: WorkerRequest = { workId: 'work:test', attemptId: 'attempt:display', stepId: 'research', capabilities: ['research'], inputs: { task }, outputs: ['report'], signal: stop.signal }
+    const request: WorkerRequest = {
+      workId: 'work:test',
+      attemptId: 'attempt:display',
+      stepId: 'research',
+      capabilities: ['research'],
+      inputs: { task },
+      outputs: ['report'],
+      signal: stop.signal,
+    }
     const running = webWorker(account, artifacts, join(root, 'attempts')).run(request)
     await until('the prompt to be sent', () => fake.sent.length === 1)
     const chrome = profileLockPid(config.profileDir)!
@@ -296,7 +374,9 @@ test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards'
     assert.match(display, /^:\d+$/, 'the browser runs on a private display')
     assert.ok(existsSync(`/tmp/.X11-unix/X${display.slice(1)}`), 'the display is up')
     assert.doesNotMatch(readFileSync(`/proc/${chrome}/cmdline`, 'utf8'), /--headless/)
-    const xvfb = xvfbChildren().filter((x) => x.display === display).map((x) => x.pid)
+    const xvfb = xvfbChildren()
+      .filter((x) => x.display === display)
+      .map((x) => x.pid)
     assert.equal(xvfb.length, 1)
     stop.abort()
     assert.equal((await running).status, 'cancelled')
@@ -309,13 +389,19 @@ test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards'
   }
 })
 
-test('Xvfbs that start together from the same display number each get their own display', { skip: findXvfb() ? false : 'Xvfb is not installed', timeout: 60_000 }, async () => {
+test('Xvfbs that start together from the same display number each get their own display', {
+  skip: findXvfb() ? false : 'Xvfb is not installed',
+  timeout: 60_000,
+}, async () => {
   const random = Math.random
   Math.random = () => 0.5
   const displays = await Promise.allSettled(Array.from({ length: 4 }, () => startXvfb(realSubprocess())))
   Math.random = random
   try {
-    const up = displays.map((d) => { assert.equal(d.status, 'fulfilled'); return (d as PromiseFulfilledResult<Awaited<ReturnType<typeof startXvfb>>>).value })
+    const up = displays.map((d) => {
+      assert.equal(d.status, 'fulfilled')
+      return (d as PromiseFulfilledResult<Awaited<ReturnType<typeof startXvfb>>>).value
+    })
     assert.equal(new Set(up.map((d) => d.display)).size, up.length, 'one display each')
     for (const d of up) {
       assert.equal(Number(readFileSync(`/tmp/.X${d.display.slice(1)}-lock`, 'utf8')), d.pid, `${d.display} belongs to the Xvfb that was started for it`)
@@ -329,7 +415,20 @@ test('Xvfbs that start together from the same display number each get their own 
 async function accountsOf(account: Record<string, unknown>, path?: string) {
   let registered = 0
   const listings: { status(): { available: boolean; reason: string } }[] = []
-  const services: Record<string, unknown> = { capabilities: { registerWorker: () => { registered += 1; return () => {} }, registerListing: (listing: { status(): { available: boolean; reason: string } }) => { listings.push(listing); return () => {} } }, artifacts: {}, subprocess: { resolveExecutable: async (command: string) => command } }
+  const services: Record<string, unknown> = {
+    capabilities: {
+      registerWorker: () => {
+        registered += 1
+        return () => {}
+      },
+      registerListing: (listing: { status(): { available: boolean; reason: string } }) => {
+        listings.push(listing)
+        return () => {}
+      },
+    },
+    artifacts: {},
+    subprocess: { resolveExecutable: async (command: string) => command },
+  }
   const ctx = { get: (key: string) => services[key], effect() {}, provide() {} }
   const was = process.env.PATH
   if (path !== undefined) process.env.PATH = path

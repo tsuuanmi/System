@@ -12,26 +12,37 @@ import { probeStorage } from '../src/index.ts'
 function sharedStore() {
   const rows = new Map<string, { at: string }>()
   const context = () => ({
-    get: (name: string) => name === 'storage'
-      ? { backend: { get: () => ({}) } }
-      : { open: async () => ({
-          table: () => ({
-            put: async (key: string, value: { at: string }) => { await new Promise((r) => setImmediate(r)); rows.set(key, value) },
-            get: (key: string) => rows.get(key),
-            delete: async (key: string) => rows.delete(key),
-          }),
-          close: async () => undefined,
-        }) },
+    get: (name: string) =>
+      name === 'storage'
+        ? { backend: { get: () => ({}) } }
+        : {
+            open: async () => ({
+              table: () => ({
+                put: async (key: string, value: { at: string }) => {
+                  await new Promise((r) => setImmediate(r))
+                  rows.set(key, value)
+                },
+                get: (key: string) => rows.get(key),
+                delete: async (key: string) => rows.delete(key),
+              }),
+              close: async () => undefined,
+            }),
+          },
   })
   return { rows, context }
 }
 
 test('probes of one store running together all read back what they wrote', async () => {
   const { rows, context } = sharedStore()
-  const results = await Promise.all(Array.from({ length: 8 }, async (_, i) => {
-    await new Promise((r) => setTimeout(r, i)) // different timestamps
-    return probeStorage(context() as never)
-  }))
-  assert.deepEqual(results.map((r) => r.detail), results.map(() => 'durable write and read back'))
+  const results = await Promise.all(
+    Array.from({ length: 8 }, async (_, i) => {
+      await new Promise((r) => setTimeout(r, i)) // different timestamps
+      return probeStorage(context() as never)
+    }),
+  )
+  assert.deepEqual(
+    results.map((r) => r.detail),
+    results.map(() => 'durable write and read back'),
+  )
   assert.equal(rows.size, 0, 'a probe leaves no record behind')
 })

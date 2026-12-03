@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib",
+    "noEmit": false,
+    "composite": true
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../host/tsconfig.build.json" },
+    { "path": "../work/tsconfig.build.json" },
+    { "path": "../workflows/tsconfig.build.json" }
+  ]
+}

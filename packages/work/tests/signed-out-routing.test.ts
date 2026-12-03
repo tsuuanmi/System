@@ -34,14 +34,36 @@ test('a later successful read makes the Account chosen again', () => {
 test('routeWorker skips the signed-out Account and names why', () => {
   const caps = new Capabilities()
   for (const ref of ['agy/1', 'agy/2']) caps.registerWorker({ ref, capabilities: ['code'], run: async () => ({ status: 'succeeded', outputs: {} }) })
-  const route = caps.routeWorker(['code'], undefined, undefined, new Map<string, QuotaReading>([['agy/1', signedOut], ['agy/2', ok]]))
+  const route = caps.routeWorker(
+    ['code'],
+    undefined,
+    undefined,
+    new Map<string, QuotaReading>([
+      ['agy/1', signedOut],
+      ['agy/2', ok],
+    ]),
+  )
   assert.equal(route.selected?.ref, 'agy/2')
   assert.equal(route.candidates.find((c) => c.ref === 'agy/1')?.reason, 'unavailable: signed out')
-  const none = caps.routeWorker(['code'], undefined, undefined, new Map<string, QuotaReading>([['agy/1', signedOut], ['agy/2', signedOut]]))
+  const none = caps.routeWorker(
+    ['code'],
+    undefined,
+    undefined,
+    new Map<string, QuotaReading>([
+      ['agy/1', signedOut],
+      ['agy/2', signedOut],
+    ]),
+  )
   assert.equal(none.selected, undefined)
   assert.deepEqual(none.quotaWait, {})
 })
 
 test('a signed-out Account is not room', () => {
-  assert.deepEqual(roomOf([{ ref: 'a', slot: true, reading: signedOut, ceiling: 80 }, { ref: 'b', slot: true, reading: unknown, ceiling: 80 }]), { accounts: 2, free: 1, unknown: ['b'] })
+  assert.deepEqual(
+    roomOf([
+      { ref: 'a', slot: true, reading: signedOut, ceiling: 80 },
+      { ref: 'b', slot: true, reading: unknown, ceiling: 80 },
+    ]),
+    { accounts: 2, free: 1, unknown: ['b'] },
+  )
 })

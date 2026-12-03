@@ -68,10 +68,46 @@ test('traceWork records attempts, logs across all three runtimes, failed checks,
   ].join('\n')
 
   const agyLog = [
-    JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: '/repo/c.ts' } } } }),
-    JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'tool', tool_name: 'read_file', tool_info: { name: 'read_file', parameters: { Path: '/repo/c.ts' } } } }),
-    JSON.stringify({ event: 'step_update', step_update: { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'write_file', tool_info: { name: 'write_file', parameters: { Path: '/repo/d.ts' } } } }),
-    JSON.stringify({ event: 'step_update', step_update: { step_index: 3, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'git status' } } } }),
+    JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_index: 1,
+        state: 'ACTIVE',
+        step_type: 'tool',
+        tool_name: 'read_file',
+        tool_info: { name: 'read_file', parameters: { Path: '/repo/c.ts' } },
+      },
+    }),
+    JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_index: 1,
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'read_file',
+        tool_info: { name: 'read_file', parameters: { Path: '/repo/c.ts' } },
+      },
+    }),
+    JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'write_file',
+        tool_info: { name: 'write_file', parameters: { Path: '/repo/d.ts' } },
+      },
+    }),
+    JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_index: 3,
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'run_command',
+        tool_info: { name: 'run_command', parameters: { CommandLine: 'git status' } },
+      },
+    }),
     JSON.stringify({ event: 'step_update', step_update: { step_index: 4, state: 'DONE', step_type: 'agent_response', text_delta: 'all good' } }),
     JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: JSON.stringify({ status: 'done', reason: 'verified agy' }) } }),
   ].join('\n')
@@ -79,24 +115,164 @@ test('traceWork records attempts, logs across all three runtimes, failed checks,
   const plainLog = 'plain stdout line without structured events\n'
 
   const events: WorkEvent[] = [
-    { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'op' }, specId: HASH_A, input: HASH_B, item: { id: 'trace-1', repository: '/repo' }, source: { kind: 'workflow-file' } },
-    { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'implement', attemptId: 'att-1', executor: 'worker', capability: 'repo.write', selected: 'claude-code/a', candidates: [{ ref: 'claude-code/a', selected: true, reason: 'ok' }], inputs: { task: HASH_B } },
-    { type: 'observed', seq: 3, at: '2026-11-28T00:00:06.000Z', stepId: 'implement', attemptId: 'att-1', status: 'succeeded', outputs: { change: HASH_C }, usage: { state: 'observed', inputTokens: 100, cacheReadTokens: 80, cacheWriteTokens: 10, outputTokens: 20, costUsd: 0.01, source: 's' }, log: HASH_1, worker: { ref: 'claude-code/a', model: 'sonnet', servedModels: ['claude-sonnet-4'] } },
-    { type: 'dispatched', seq: 4, at: '2026-11-28T00:00:07.000Z', stepId: 'checks', attemptId: 'att-v1', executor: 'verifier', capability: 'code.required-checks', selected: 'checks', candidates: [{ ref: 'checks', selected: true, reason: 'ok' }], inputs: { subject: HASH_C } },
-    { type: 'verified', seq: 5, at: '2026-11-28T00:00:10.000Z', stepId: 'checks', attemptId: 'att-v1', subject: HASH_C, criteria: HASH_D, verdict: 'fail', reason: 'unit failed', verdictId: HASH_E, evidence: [HASH_2] },
-    { type: 'reopened', seq: 6, at: '2026-11-28T00:00:11.000Z', automatic: true, stepId: 'implement', reason: 'unit failed', previous: HASH_C, failure: HASH_E, reset: ['implement', 'checks'] },
-    { type: 'dispatched', seq: 7, at: '2026-11-28T00:00:12.000Z', stepId: 'implement', attemptId: 'att-2', executor: 'worker', capability: 'repo.write', selected: 'codex/a', candidates: [{ ref: 'codex/a', selected: true, reason: 'ok' }], inputs: { task: HASH_B, previous: HASH_C, failure: HASH_E } },
-    { type: 'observed', seq: 8, at: '2026-11-28T00:00:15.000Z', stepId: 'implement', attemptId: 'att-2', status: 'succeeded', outputs: { change: HASH_F }, usage: { state: 'observed', inputTokens: 50, cacheReadTokens: 20, outputTokens: 10, source: 's' }, log: HASH_3, worker: { ref: 'codex/a', model: 'gpt-5' } },
-    { type: 'dispatched', seq: 9, at: '2026-11-28T00:00:16.000Z', stepId: 'review', attemptId: 'att-3', executor: 'worker', capability: 'review', selected: 'antigravity/a', candidates: [{ ref: 'antigravity/a', selected: true, reason: 'ok' }], inputs: { change: HASH_F } },
-    { type: 'observed', seq: 10, at: '2026-11-28T00:00:20.000Z', stepId: 'review', attemptId: 'att-3', status: 'succeeded', outputs: { report: HASH_F }, usage: { state: 'unknown' }, log: HASH_4, worker: { ref: 'antigravity/a', model: 'gemini' } },
-    { type: 'effect-intended', seq: 11, at: '2026-11-28T00:00:21.000Z', stepId: 'publish', operationId: 'op-1', capability: 'repo.publish', subject: HASH_F, params: {}, provider: { ref: 'github', version: '1' } },
-    { type: 'effect-observed', seq: 12, at: '2026-11-28T00:00:22.000Z', stepId: 'publish', operationId: 'op-1', state: 'applied', reason: 'merged into dev', detail: { mergeCommit: 'abc1234' } },
+    {
+      type: 'admitted',
+      seq: 1,
+      at: '2026-11-28T00:00:00.000Z',
+      caller: { type: 'agent', operatorId: 'op' },
+      specId: HASH_A,
+      input: HASH_B,
+      item: { id: 'trace-1', repository: '/repo' },
+      source: { kind: 'workflow-file' },
+    },
+    {
+      type: 'dispatched',
+      seq: 2,
+      at: '2026-11-28T00:00:01.000Z',
+      stepId: 'implement',
+      attemptId: 'att-1',
+      executor: 'worker',
+      capability: 'repo.write',
+      selected: 'claude-code/a',
+      candidates: [{ ref: 'claude-code/a', selected: true, reason: 'ok' }],
+      inputs: { task: HASH_B },
+    },
+    {
+      type: 'observed',
+      seq: 3,
+      at: '2026-11-28T00:00:06.000Z',
+      stepId: 'implement',
+      attemptId: 'att-1',
+      status: 'succeeded',
+      outputs: { change: HASH_C },
+      usage: { state: 'observed', inputTokens: 100, cacheReadTokens: 80, cacheWriteTokens: 10, outputTokens: 20, costUsd: 0.01, source: 's' },
+      log: HASH_1,
+      worker: { ref: 'claude-code/a', model: 'sonnet', servedModels: ['claude-sonnet-4'] },
+    },
+    {
+      type: 'dispatched',
+      seq: 4,
+      at: '2026-11-28T00:00:07.000Z',
+      stepId: 'checks',
+      attemptId: 'att-v1',
+      executor: 'verifier',
+      capability: 'code.required-checks',
+      selected: 'checks',
+      candidates: [{ ref: 'checks', selected: true, reason: 'ok' }],
+      inputs: { subject: HASH_C },
+    },
+    {
+      type: 'verified',
+      seq: 5,
+      at: '2026-11-28T00:00:10.000Z',
+      stepId: 'checks',
+      attemptId: 'att-v1',
+      subject: HASH_C,
+      criteria: HASH_D,
+      verdict: 'fail',
+      reason: 'unit failed',
+      verdictId: HASH_E,
+      evidence: [HASH_2],
+    },
+    {
+      type: 'reopened',
+      seq: 6,
+      at: '2026-11-28T00:00:11.000Z',
+      automatic: true,
+      stepId: 'implement',
+      reason: 'unit failed',
+      previous: HASH_C,
+      failure: HASH_E,
+      reset: ['implement', 'checks'],
+    },
+    {
+      type: 'dispatched',
+      seq: 7,
+      at: '2026-11-28T00:00:12.000Z',
+      stepId: 'implement',
+      attemptId: 'att-2',
+      executor: 'worker',
+      capability: 'repo.write',
+      selected: 'codex/a',
+      candidates: [{ ref: 'codex/a', selected: true, reason: 'ok' }],
+      inputs: { task: HASH_B, previous: HASH_C, failure: HASH_E },
+    },
+    {
+      type: 'observed',
+      seq: 8,
+      at: '2026-11-28T00:00:15.000Z',
+      stepId: 'implement',
+      attemptId: 'att-2',
+      status: 'succeeded',
+      outputs: { change: HASH_F },
+      usage: { state: 'observed', inputTokens: 50, cacheReadTokens: 20, outputTokens: 10, source: 's' },
+      log: HASH_3,
+      worker: { ref: 'codex/a', model: 'gpt-5' },
+    },
+    {
+      type: 'dispatched',
+      seq: 9,
+      at: '2026-11-28T00:00:16.000Z',
+      stepId: 'review',
+      attemptId: 'att-3',
+      executor: 'worker',
+      capability: 'review',
+      selected: 'antigravity/a',
+      candidates: [{ ref: 'antigravity/a', selected: true, reason: 'ok' }],
+      inputs: { change: HASH_F },
+    },
+    {
+      type: 'observed',
+      seq: 10,
+      at: '2026-11-28T00:00:20.000Z',
+      stepId: 'review',
+      attemptId: 'att-3',
+      status: 'succeeded',
+      outputs: { report: HASH_F },
+      usage: { state: 'unknown' },
+      log: HASH_4,
+      worker: { ref: 'antigravity/a', model: 'gemini' },
+    },
+    {
+      type: 'effect-intended',
+      seq: 11,
+      at: '2026-11-28T00:00:21.000Z',
+      stepId: 'publish',
+      operationId: 'op-1',
+      capability: 'repo.publish',
+      subject: HASH_F,
+      params: {},
+      provider: { ref: 'github', version: '1' },
+    },
+    {
+      type: 'effect-observed',
+      seq: 12,
+      at: '2026-11-28T00:00:22.000Z',
+      stepId: 'publish',
+      operationId: 'op-1',
+      state: 'applied',
+      reason: 'merged into dev',
+      detail: { mergeCommit: 'abc1234' },
+    },
     { type: 'terminal', seq: 13, at: '2026-11-28T00:00:23.000Z', outcome: 'succeeded', reason: 'done', results: { change: HASH_F } },
   ]
 
   const store = storeOf({
     [HASH_1]: { kind: 'file', bytes: claudeLog },
-    [HASH_2]: { kind: 'check-run', content: { name: 'unit', run: 'pnpm test', commit: 'abc', exitCode: 1, signal: null, timedOut: false, durationMs: 100, stdoutTail: 'fail line 1', stderrTail: 'err line 1' } },
+    [HASH_2]: {
+      kind: 'check-run',
+      content: {
+        name: 'unit',
+        run: 'pnpm test',
+        commit: 'abc',
+        exitCode: 1,
+        signal: null,
+        timedOut: false,
+        durationMs: 100,
+        stdoutTail: 'fail line 1',
+        stderrTail: 'err line 1',
+      },
+    },
     [HASH_3]: { kind: 'file', bytes: codexLog },
     [HASH_4]: { kind: 'file', bytes: agyLog },
   })
@@ -104,7 +280,10 @@ test('traceWork records attempts, logs across all three runtimes, failed checks,
   const trace = await traceWork(recordOf(events), store)
   assert.equal(trace.id, 'work:trace-1')
   assert.equal(trace.status, 'succeeded')
-  assert.deepEqual(trace.timeline.map((e) => e.kind), ['attempt', 'verdict', 'reopened', 'attempt', 'attempt', 'effect', 'terminal'])
+  assert.deepEqual(
+    trace.timeline.map((e) => e.kind),
+    ['attempt', 'verdict', 'reopened', 'attempt', 'attempt', 'effect', 'terminal'],
+  )
 
   const a1 = trace.timeline[0]!
   assert.equal(a1.kind, 'attempt')
@@ -154,8 +333,29 @@ test('traceWork records attempts, logs across all three runtimes, failed checks,
   // An Attempt whose log has no recognized events keeps only the log's ID and size.
   const plainEvents: WorkEvent[] = [
     { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'op' }, specId: HASH_A, source: { kind: 'direct-task' } },
-    { type: 'dispatched', seq: 2, at: '2026-11-28T00:00:01.000Z', stepId: 'task', attemptId: 'att-p', executor: 'worker', capability: 'c', selected: 'w/1', candidates: [{ ref: 'w/1', selected: true, reason: 'ok' }], inputs: {} },
-    { type: 'observed', seq: 3, at: '2026-11-28T00:00:02.000Z', stepId: 'task', attemptId: 'att-p', status: 'succeeded', outputs: {}, usage: { state: 'unknown' }, log: HASH_1 },
+    {
+      type: 'dispatched',
+      seq: 2,
+      at: '2026-11-28T00:00:01.000Z',
+      stepId: 'task',
+      attemptId: 'att-p',
+      executor: 'worker',
+      capability: 'c',
+      selected: 'w/1',
+      candidates: [{ ref: 'w/1', selected: true, reason: 'ok' }],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      seq: 3,
+      at: '2026-11-28T00:00:02.000Z',
+      stepId: 'task',
+      attemptId: 'att-p',
+      status: 'succeeded',
+      outputs: {},
+      usage: { state: 'unknown' },
+      log: HASH_1,
+    },
     { type: 'terminal', seq: 4, at: '2026-11-28T00:00:03.000Z', outcome: 'succeeded', reason: 'ok', results: {} },
   ]
   const plainTrace = await traceWork(recordOf(plainEvents), storeOf({ [HASH_1]: { kind: 'file', bytes: plainLog } }))
@@ -172,14 +372,35 @@ test('citationSupport tells how many sources a research verdict confirmed, did n
   ]
   const events: WorkEvent[] = [
     { type: 'admitted', seq: 1, at: '2026-11-28T00:00:00.000Z', caller: { type: 'agent', operatorId: 'op' }, specId: HASH_A, source: { kind: 'direct-task' } },
-    { type: 'verified', seq: 2, at: '2026-11-28T00:00:10.000Z', stepId: 'citations', attemptId: 'att-v', subject: HASH_C, criteria: HASH_D, verdict: 'pass', reason: '20 of 33 readable confirmed', verdictId: HASH_E, evidence: [HASH_1] },
+    {
+      type: 'verified',
+      seq: 2,
+      at: '2026-11-28T00:00:10.000Z',
+      stepId: 'citations',
+      attemptId: 'att-v',
+      subject: HASH_C,
+      criteria: HASH_D,
+      verdict: 'pass',
+      reason: '20 of 33 readable confirmed',
+      verdictId: HASH_E,
+      evidence: [HASH_1],
+    },
     { type: 'terminal', seq: 3, at: '2026-11-28T00:00:11.000Z', outcome: 'succeeded', reason: 'ok', results: {} },
   ]
   const store = storeOf({ [HASH_1]: { kind: 'citation-check', content: { problems: [], minConfirmedRatio: 0.5, confirmedRatio: 20 / 33, results } } })
-  const want = [{ stepId: 'citations', verdict: 'pass', evidence: HASH_1, confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 }]
+  const want = [
+    { stepId: 'citations', verdict: 'pass', evidence: HASH_1, confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 },
+  ]
   assert.deepEqual(citationSupport(recordOf(events), store), want)
   const verdict = (await traceWork(recordOf(events), store)).timeline.find((e) => e.kind === 'verdict')
-  assert.deepEqual(verdict?.kind === 'verdict' && verdict.citations, { evidence: HASH_1, confirmed: 20, notConfirmed: 13, unreadable: 1, confirmedRatio: 20 / 33, minConfirmedRatio: 0.5 })
+  assert.deepEqual(verdict?.kind === 'verdict' && verdict.citations, {
+    evidence: HASH_1,
+    confirmed: 20,
+    notConfirmed: 13,
+    unreadable: 1,
+    confirmedRatio: 20 / 33,
+    minConfirmedRatio: 0.5,
+  })
   // A verdict with no citation-check evidence has none.
   assert.deepEqual(citationSupport(recordOf(events), storeOf({})), [])
 })

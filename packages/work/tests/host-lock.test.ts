@@ -9,7 +9,11 @@ import { acquireHostLock } from '../src/host-lock.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'system-host-lock-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
-const home = (name: string) => { const path = join(dir, name); mkdirSync(path); return path }
+const home = (name: string) => {
+  const path = join(dir, name)
+  mkdirSync(path)
+  return path
+}
 
 test('a second lock on the same home is refused, naming the home', async () => {
   const first = await acquireHostLock(home('a'))
@@ -48,7 +52,10 @@ test('a killed process releases the home by itself', async () => {
   await new Promise<void>((ready, fail) => {
     child.once('error', fail)
     child.once('exit', (code) => fail(new Error(`the child exited early with ${code}`)))
-    child.stdout.once('data', () => { child.removeAllListeners('exit'); ready() })
+    child.stdout.once('data', () => {
+      child.removeAllListeners('exit')
+      ready()
+    })
   })
   await assert.rejects(acquireHostLock(path), /another Host already runs/)
   const exited = new Promise((done) => child.once('exit', done))

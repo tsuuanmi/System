@@ -6,7 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { subprocessSpawner, type Confiner } from '@system/runtime-cli/contract'
+import { subprocessSpawner, type Confiner } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Capabilities } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
@@ -14,8 +14,8 @@ import { installCheck } from './install-check.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationCheckSchema, citationCriteriaSchema } from './citations.ts'
 
 export * from './checks.ts'
+export { inDependencyOrder, outputTail, stopLeftovers } from './check-run.ts'
 export * from './citations.ts'
-export * from './draft-checks.ts'
 export * from './install-check.ts'
 
 export const name = 'system-verifiers'
@@ -50,10 +50,24 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
-    capabilities.registerVerifier(requiredChecks(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime), Date.now, config.checkEnv, config.maxConcurrentChecks, sandbox, config.namedTestTimeoutSeconds)),
+    capabilities.registerVerifier(
+      requiredChecks({
+        artifacts,
+        spawner: subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime),
+        checkEnv: config.checkEnv,
+        maxConcurrentChecks: config.maxConcurrentChecks,
+        sandbox,
+        namedTestTimeoutSeconds: config.namedTestTimeoutSeconds,
+      }),
+    ),
     capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
   ]
-  ctx.effect(() => () => { for (const d of dispose) d() }, 'verifier registrations')
+  ctx.effect(
+    () => () => {
+      for (const d of dispose) d()
+    },
+    'verifier registrations',
+  )
   ctx.provide('verifiers', { refs: ['code.required-checks', 'release.install-check', 'research.citation-check'] })
 }

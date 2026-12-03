@@ -3,14 +3,38 @@ import { test } from 'node:test'
 import { eventSchema, fold, workRecordSchema, type WorkEvent } from '../src/record.ts'
 
 const prefix: WorkEvent[] = [
-  { type: 'admitted', seq: 0, at: '2026-11-10T00:00:00Z', caller: { type: 'human', operatorId: 'quota-test' }, specId: `sha256:${'a'.repeat(64)}`, source: { kind: 'direct-task' } },
-  { type: 'dispatched', seq: 1, at: '2026-11-10T00:00:01Z', stepId: 'task', attemptId: 'attempt:1', executor: 'worker', capability: 'research', selected: 'P', candidates: [], inputs: {} },
+  {
+    type: 'admitted',
+    seq: 0,
+    at: '2026-11-10T00:00:00Z',
+    caller: { type: 'human', operatorId: 'quota-test' },
+    specId: `sha256:${'a'.repeat(64)}`,
+    source: { kind: 'direct-task' },
+  },
+  {
+    type: 'dispatched',
+    seq: 1,
+    at: '2026-11-10T00:00:01Z',
+    stepId: 'task',
+    attemptId: 'attempt:1',
+    executor: 'worker',
+    capability: 'research',
+    selected: 'P',
+    candidates: [],
+    inputs: {},
+  },
 ]
 
 test('a limited observation keeps the attempt and folds to pending; plain and old rateLimited failures stay failed', () => {
   const observed = {
-    type: 'observed' as const, seq: 2, at: '2026-11-10T00:00:02Z', stepId: 'task', attemptId: 'attempt:1',
-    status: 'failed' as const, outputs: {}, usage: { state: 'unknown' as const },
+    type: 'observed' as const,
+    seq: 2,
+    at: '2026-11-10T00:00:02Z',
+    stepId: 'task',
+    attemptId: 'attempt:1',
+    status: 'failed' as const,
+    outputs: {},
+    usage: { state: 'unknown' as const },
     reason: 'codex/default exit 1: Your workspace is out of credits. Add credits to continue.',
   }
   // Structural extension compiles against the old event union as well.
@@ -32,7 +56,15 @@ const id = (c: string) => `sha256:${c.repeat(64)}`
 const at = '2026-11-10T00:00:00Z'
 const admitted = (extra: object = {}): WorkEvent => ({ ...(prefix[0] as object), ...extra }) as WorkEvent
 const at1 = (events: object[]): WorkEvent[] => events.map((e, i) => ({ seq: i, at, ...e }) as WorkEvent)
-const observed = (seq: number, stepId: string, rest: object = {}): object => ({ type: 'observed', stepId, attemptId: `attempt:${seq}`, status: 'succeeded', outputs: {}, usage: { state: 'unknown' }, ...rest })
+const observed = (seq: number, stepId: string, rest: object = {}): object => ({
+  type: 'observed',
+  stepId,
+  attemptId: `attempt:${seq}`,
+  status: 'succeeded',
+  outputs: {},
+  usage: { state: 'unknown' },
+  ...rest,
+})
 
 test('the verifiers pinned at admission are in the state; a record admitted without them has none', () => {
   const pinned = { check: { ref: 'v/default', version: '1' } }
@@ -42,7 +74,12 @@ test('the verifiers pinned at admission are in the state; a record admitted with
 
 test('a step keeps its latest reopening, and a reset dependent keeps its own earlier one', () => {
   const reopened = (stepId: string, rest: object): object => ({ type: 'reopened', stepId, reason: 'again', reset: ['a', 'b'], ...rest })
-  const events = at1([admitted(), reopened('a', { automatic: true, failure: id('f'), previous: id('1') }), reopened('b', { worker: 'W' }), reopened('a', { previous: id('2') })])
+  const events = at1([
+    admitted(),
+    reopened('a', { automatic: true, failure: id('f'), previous: id('1') }),
+    reopened('b', { worker: 'W' }),
+    reopened('a', { previous: id('2') }),
+  ])
   const { steps } = fold(['a', 'b'], events)
   assert.equal(steps.a!.reopening?.previous, id('2'))
   assert.equal(steps.a!.reopening?.automatic, undefined)
@@ -53,7 +90,13 @@ test('a step keeps its latest reopening, and a reset dependent keeps its own ear
 
 test('the changed tests of a subject come from its latest observation that names them, else are empty', () => {
   const tests = [{ path: 't.test.ts', change: 'modified', reason: 'why' }]
-  const events = at1([admitted(), observed(1, 'task', { outputs: { change: id('c') }, changedTests: tests }), observed(2, 'task', { outputs: { change: id('c') } }), observed(3, 'task', { outputs: { change: id('d') } }), observed(4, 'task', { status: 'failed', outputs: { change: id('e') } })])
+  const events = at1([
+    admitted(),
+    observed(1, 'task', { outputs: { change: id('c') }, changedTests: tests }),
+    observed(2, 'task', { outputs: { change: id('c') } }),
+    observed(3, 'task', { outputs: { change: id('d') } }),
+    observed(4, 'task', { status: 'failed', outputs: { change: id('e') } }),
+  ])
   const state = fold(['task'], events)
   assert.deepEqual(state.changedTests?.[id('c')], tests)
   assert.deepEqual(state.changedTests?.[id('d')], [])
@@ -62,7 +105,15 @@ test('the changed tests of a subject come from its latest observation that names
 
 test('an effect held for an Approval is approved only by a decision after the hold', () => {
   const effect = (rest: object): object => ({ type: 'effect-observed', stepId: 'publish', operationId: 'op', state: 'absent', reason: 'held', ...rest })
-  const intended = { type: 'effect-intended', stepId: 'publish', operationId: 'op', capability: 'c', subject: id('s'), params: {}, provider: { ref: 'p', version: '1' } }
+  const intended = {
+    type: 'effect-intended',
+    stepId: 'publish',
+    operationId: 'op',
+    capability: 'c',
+    subject: id('s'),
+    params: {},
+    provider: { ref: 'p', version: '1' },
+  }
   const decided = (decision: string): object => ({ type: 'decided', caller: { type: 'human', operatorId: 'o' }, stepId: 'publish', decision, reason: 'r' })
   const run = (...rest: object[]) => fold(['publish'], at1([admitted(), intended, ...rest])).effects.op!
   assert.equal(run(effect({ held: id('m') })).approvedMerge, undefined)
@@ -85,7 +136,18 @@ test('the Outside run of a step is in its state: counted by cause, reset by an a
 
 test('a record stored before these facts parses with them derived from its events', () => {
   const events = at1([admitted({ verifiers: { check: { ref: 'v', version: '1' } } }), observed(1, 'task', { outputs: { change: id('c') } })])
-  const old = { id: 'work:old', events, state: { status: 'running', specId: prefix[0]!.type === 'admitted' ? prefix[0].specId : '', criteria: {}, steps: { task: { state: 'succeeded', attempts: [], outputs: { change: id('c') } }, check: { state: 'pending', attempts: [], outputs: {} } }, effects: {}, results: {} } }
+  const old = {
+    id: 'work:old',
+    events,
+    state: {
+      status: 'running',
+      specId: prefix[0]!.type === 'admitted' ? prefix[0].specId : '',
+      criteria: {},
+      steps: { task: { state: 'succeeded', attempts: [], outputs: { change: id('c') } }, check: { state: 'pending', attempts: [], outputs: {} } },
+      effects: {},
+      results: {},
+    },
+  }
   const parsed = workRecordSchema.parse(old)
   assert.deepEqual(parsed.state, fold(['task', 'check'], events))
   assert.deepEqual(parsed.state.verifiers, { check: { ref: 'v', version: '1' } })
@@ -107,7 +169,11 @@ test('a waiting event marks the step until its dispatch; it is not a failure and
 
 test('observed worker.scope validates and folds identically to records without it', () => {
   const withoutScope = { seq: 2, at, ...observed(2, 'task', { worker: { ref: 'codex/default', version: '0.1' } }) } as WorkEvent
-  const withScope = { seq: 2, at, ...observed(2, 'task', { worker: { ref: 'codex/default', version: '0.1', scope: { sandbox: 'workspace-write' } } }) } as WorkEvent
+  const withScope = {
+    seq: 2,
+    at,
+    ...observed(2, 'task', { worker: { ref: 'codex/default', version: '0.1', scope: { sandbox: 'workspace-write' } } }),
+  } as WorkEvent
   assert.equal(eventSchema.safeParse(withoutScope).success, true)
   assert.equal(eventSchema.safeParse(withScope).success, true)
   assert.deepEqual(fold(['task'], [...prefix, withScope]), fold(['task'], [...prefix, withoutScope]))
@@ -128,11 +194,40 @@ test('a record stored before the failure schema still loads and folds: its cause
     id: 'work:old',
     events: [
       ...prefix,
-      { type: 'observed', seq: 2, at, stepId: 'task', attemptId: 'attempt:1', status: 'failed', outputs: {}, usage: { state: 'unknown' }, reason: 'the site did not take the paste', cause: 'attach', rateLimited: true },
-      { type: 'verified', seq: 3, at, stepId: 'task', attemptId: 'attempt:2', subject: `sha256:${'b'.repeat(64)}`, criteria: 'c', verdict: 'inconclusive', reason: 'the base fails it too (base abc)', cause: 'load' },
+      {
+        type: 'observed',
+        seq: 2,
+        at,
+        stepId: 'task',
+        attemptId: 'attempt:1',
+        status: 'failed',
+        outputs: {},
+        usage: { state: 'unknown' },
+        reason: 'the site did not take the paste',
+        cause: 'attach',
+        rateLimited: true,
+      },
+      {
+        type: 'verified',
+        seq: 3,
+        at,
+        stepId: 'task',
+        attemptId: 'attempt:2',
+        subject: `sha256:${'b'.repeat(64)}`,
+        criteria: 'c',
+        verdict: 'inconclusive',
+        reason: 'the base fails it too (base abc)',
+        cause: 'load',
+      },
     ],
     state: fold(['task'], prefix),
   }
   const parsed = workRecordSchema.parse(old)
-  assert.deepEqual(summarize(parsed).failures.map((f) => [f.kind, f.unknown, f.outside]), [['attempt', true, undefined], ['verdict', true, undefined]])
+  assert.deepEqual(
+    summarize(parsed).failures.map((f) => [f.kind, f.unknown, f.outside]),
+    [
+      ['attempt', true, undefined],
+      ['verdict', true, undefined],
+    ],
+  )
 })

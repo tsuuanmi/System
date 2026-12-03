@@ -41,85 +41,107 @@ const retry = z.object({ onFail: z.array(id).min(1), max: z.number().int().min(1
  */
 const condition = { when: ref.optional(), unless: ref.optional() }
 
-const workerStep = z.object({
-  id,
-  dependsOn: z.array(id).optional(),
-  capabilities: z.array(capability).min(1),
-  /** A capability that ranks first: of the Accounts that can take the step now, those that also have it are chosen from alone, if any (ro-12). Not required: a Host with none still runs the step. */
-  prefer: capability.optional(),
-  inputs: z.record(slot, ref).optional(),
-  outputs: z.array(slot).min(1),
-  /** Outputs the Worker may write or leave out; a step that reads one has `when` naming it (Satisfied, ro-15). */
-  optionalOutputs: z.array(slot).min(1).optional(),
-  /** What this step's Worker is told besides the task, such as an output format. */
-  instructions: z.string().min(1).max(8 * 1024).optional(),
-  retry: retry.optional(),
-  /** The step's change may equal its base (a docs step with nothing stale): passed on instead of failing with "no change". */
-  mayBeEmpty: z.boolean().optional(),
-}).strict()
+const workerStep = z
+  .object({
+    id,
+    dependsOn: z.array(id).optional(),
+    capabilities: z.array(capability).min(1),
+    /** A capability that ranks first: of the Accounts that can take the step now, those that also have it are chosen from alone, if any (ro-12). Not required: a Host with none still runs the step. */
+    prefer: capability.optional(),
+    inputs: z.record(slot, ref).optional(),
+    outputs: z.array(slot).min(1),
+    /** Outputs the Worker may write or leave out; a step that reads one has `when` naming it (Satisfied, ro-15). */
+    optionalOutputs: z.array(slot).min(1).optional(),
+    /** What this step's Worker is told besides the task, such as an output format. */
+    instructions: z
+      .string()
+      .min(1)
+      .max(8 * 1024)
+      .optional(),
+    retry: retry.optional(),
+    /** The step's change may equal its base (a docs step with nothing stale): passed on instead of failing with "no change". */
+    mayBeEmpty: z.boolean().optional(),
+  })
+  .strict()
 
 /** `$with.<name>`: a parameter a using step passes in its `with`. */
 const WITH = /\$with\.([a-z][a-z0-9-]*)/g
 const EVENTS = ['pull_request', 'merge_group', 'release'] as const
 const withRef = z.string().regex(/^\$with\.[a-z][a-z0-9-]*$/)
 
-const verifyStepOf = <E extends z.ZodType>(event: E) => z.object({
-  id,
-  dependsOn: z.array(id).optional(),
-  ...condition,
-  /** A pass of this step ends the Work succeeded with this result, and the steps after it do not matter: the Item already holds (GLOSSARY: Satisfied). */
-  result: z.literal('satisfied').optional(),
-  /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
-  /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
-  verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: event.optional() }).strict(),
-}).strict()
+const verifyStepOf = <E extends z.ZodType>(event: E) =>
+  z
+    .object({
+      id,
+      dependsOn: z.array(id).optional(),
+      ...condition,
+      /** A pass of this step ends the Work succeeded with this result, and the steps after it do not matter: the Item already holds (GLOSSARY: Satisfied). */
+      result: z.literal('satisfied').optional(),
+      /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
+      /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
+      verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: event.optional() }).strict(),
+    })
+    .strict()
 const verifyStep = verifyStepOf(z.enum(EVENTS))
 /** In a Workflow file the event may be a `$with.<name>` a using step fills in. */
 const fileVerifyStep = verifyStepOf(z.union([z.enum(EVENTS), withRef]))
 
-const acceptStep = z.object({
-  id,
-  dependsOn: z.array(id).optional(),
-  ...condition,
-  accept: z.object({ requires: z.array(id).min(1), approval: z.literal('operator').optional() }).strict(),
-}).strict()
+const acceptStep = z
+  .object({
+    id,
+    dependsOn: z.array(id).optional(),
+    ...condition,
+    accept: z.object({ requires: z.array(id).min(1), approval: z.literal('operator').optional() }).strict(),
+  })
+  .strict()
 
-const effectStep = z.object({
-  id,
-  dependsOn: z.array(id).optional(),
-  ...condition,
-  effect: z.object({
-    capability,
-    subject: ref,
-    /** Verify steps whose verdict on this exact subject must be `pass` before the effect runs. */
-    requires: z.array(id).min(1),
-    /** Provider parameters, validated by the provider at admission. */
-    params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
-  }).strict(),
-}).strict()
+const effectStep = z
+  .object({
+    id,
+    dependsOn: z.array(id).optional(),
+    ...condition,
+    effect: z
+      .object({
+        capability,
+        subject: ref,
+        /** Verify steps whose verdict on this exact subject must be `pass` before the effect runs. */
+        requires: z.array(id).min(1),
+        /** Provider parameters, validated by the provider at admission. */
+        params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      })
+      .strict(),
+  })
+  .strict()
 
-const usesStep = z.object({
-  id,
-  dependsOn: z.array(id).optional(),
-  ...condition,
-  uses: z.string().regex(FILE, 'uses names a Workflow file beside this one, such as checks.yaml'),
-  /** What the Sub-workflow reads as `$work.input`; without it, this Workflow's own input. */
-  inputs: z.object({ input: ref }).strict().optional(),
-  /** Slot -> a `$steps.<step>.<slot>` of the Sub-workflow, read by this Workflow as `$steps.<this step>.<slot>`. */
-  outputs: z.record(slot, ref).optional(),
-  /** Parameters the Sub-workflow reads as `$with.<name>` in a verify step's `event` and `criteria` and an effect's `params`. */
-  with: z.record(slot, z.union([z.string(), z.number(), z.boolean()])).optional(),
-}).strict()
+const usesStep = z
+  .object({
+    id,
+    dependsOn: z.array(id).optional(),
+    ...condition,
+    uses: z.string().regex(FILE, 'uses names a Workflow file beside this one, such as checks.yaml'),
+    /** What the Sub-workflow reads as `$work.input`; without it, this Workflow's own input. */
+    inputs: z.object({ input: ref }).strict().optional(),
+    /** Slot -> a `$steps.<step>.<slot>` of the Sub-workflow, read by this Workflow as `$steps.<this step>.<slot>`. */
+    outputs: z.record(slot, ref).optional(),
+    /** Parameters the Sub-workflow reads as `$with.<name>` in a verify step's `event` and `criteria` and an effect's `params`. */
+    with: z.record(slot, z.union([z.string(), z.number(), z.boolean()])).optional(),
+  })
+  .strict()
 
 /** A step of a resolved spec: every Sub-workflow joined. */
 export const stepSchema = z.union([workerStep, verifyStep, effectStep, acceptStep])
 
-const workflowSchema = z.object({
-  schema: z.literal(WORKFLOW_SCHEMA),
-  id: z.string().regex(ID),
-  version: z.number().int().positive(),
-  steps: z.array(z.union([workerStep, fileVerifyStep, effectStep, acceptStep, usesStep])).min(1).max(MAX_STEPS),
-}).strict()
+const workflowSchema = z
+  .object({
+    schema: z.literal(WORKFLOW_SCHEMA),
+    id: z.string().regex(ID),
+    version: z.number().int().positive(),
+    steps: z
+      .array(z.union([workerStep, fileVerifyStep, effectStep, acceptStep, usesStep]))
+      .min(1)
+      .max(MAX_STEPS),
+  })
+  .strict()
 
 export type Workflow = z.infer<typeof workflowSchema>
 export type Step = z.infer<typeof stepSchema>
@@ -236,33 +258,48 @@ export function preflight(workflow: { steps: Step[] }, available: AvailableCapab
     if (!producer) problems.push(`step ${s.id} ${where} ${value}: no step ${from}`)
     else if (!before.get(s.id)!.has(from)) problems.push(`step ${s.id} ${where} ${value}, but does not depend on ${from}`)
     else if (isWorkerStep(producer) && producer.optionalOutputs?.includes(slot)) {
-      if ((s as { when?: string }).when !== value) problems.push(`step ${s.id} ${where} ${value}: an optional output is read only by a step with \`when\` naming it`)
+      if ((s as { when?: string }).when !== value)
+        problems.push(`step ${s.id} ${where} ${value}: an optional output is read only by a step with \`when\` naming it`)
     } else if (!isWorkerStep(producer) || !producer.outputs.includes(slot)) problems.push(`step ${s.id} ${where} ${value}: step ${from} has no output ${slot}`)
   }
   const checkCondition = (s: Step): void => {
     const { when, unless } = s as { when?: string; unless?: string }
     if (when && unless) problems.push(`step ${s.id} has both when and unless`)
-    for (const [where, value] of [['when', when], ['unless', unless]] as const) {
+    for (const [where, value] of [
+      ['when', when],
+      ['unless', unless],
+    ] as const) {
       if (!value) continue
       const match = REF.exec(value)!
-      if (match[1] === 'work.input') { problems.push(`step ${s.id} ${where} ${value}: name an optional output, $steps.<step>.<slot>`); continue }
+      if (match[1] === 'work.input') {
+        problems.push(`step ${s.id} ${where} ${value}: name an optional output, $steps.<step>.<slot>`)
+        continue
+      }
       const [from, slot] = [match[2]!, match[3]!]
       const producer = byId.get(from)
       if (!producer) problems.push(`step ${s.id} ${where} ${value}: no step ${from}`)
       else if (!before.get(s.id)!.has(from)) problems.push(`step ${s.id} ${where} ${value}, but does not depend on ${from}`)
-      else if (!isWorkerStep(producer) || !producer.optionalOutputs?.includes(slot)) problems.push(`step ${s.id} ${where} ${value}: step ${from} has no optional output ${slot}`)
+      else if (!isWorkerStep(producer) || !producer.optionalOutputs?.includes(slot))
+        problems.push(`step ${s.id} ${where} ${value}: step ${from} has no optional output ${slot}`)
     }
   }
   for (const s of workflow.steps) {
     if (!isWorkerStep(s)) checkCondition(s)
     if (isWorkerStep(s)) {
-      if (new Set([...s.outputs, ...(s.optionalOutputs ?? [])]).size !== s.outputs.length + (s.optionalOutputs ?? []).length) problems.push(`step ${s.id} names an output twice`)
+      if (new Set([...s.outputs, ...(s.optionalOutputs ?? [])]).size !== s.outputs.length + (s.optionalOutputs ?? []).length)
+        problems.push(`step ${s.id} names an output twice`)
       for (const [name, value] of Object.entries(s.inputs ?? {})) checkRef(s, value, `input ${name} uses`)
-      for (const c of s.capabilities) if (!available.workers.has(c)) problems.push(`step ${s.id} needs Worker capability ${c}, which no enabled Worker provides`)
+      for (const c of s.capabilities)
+        if (!available.workers.has(c)) problems.push(`step ${s.id} needs Worker capability ${c}, which no enabled Worker provides`)
       for (const failing of s.retry?.onFail ?? []) {
         const target = byId.get(failing)
         if (!target) problems.push(`step ${s.id} retry.onFail names ${failing}, which is not a step`)
-        else if (failing !== s.id && !(isEffectStep(target) && before.get(failing)!.has(s.id)) && !(isVerifyStep(target) && (s.outputs.some((slot) => target.verify.subject === `$steps.${s.id}.${slot}`) || before.get(failing)!.has(s.id)))) problems.push(`step ${s.id} retry.onFail names ${failing}, which neither judges nor follows ${s.id}`)
+        else if (
+          failing !== s.id &&
+          !(isEffectStep(target) && before.get(failing)!.has(s.id)) &&
+          !(isVerifyStep(target) && (s.outputs.some((slot) => target.verify.subject === `$steps.${s.id}.${slot}`) || before.get(failing)!.has(s.id)))
+        )
+          problems.push(`step ${s.id} retry.onFail names ${failing}, which neither judges nor follows ${s.id}`)
       }
     } else if (isVerifyStep(s)) {
       checkRef(s, s.verify.subject, 'verifies')
@@ -270,12 +307,14 @@ export function preflight(workflow: { steps: Step[] }, available: AvailableCapab
       if (!available.verifiers.has(s.verify.capability)) problems.push(`step ${s.id} needs verifier ${s.verify.capability}, which no enabled verifier provides`)
     } else if (isEffectStep(s)) {
       checkRef(s, s.effect.subject, 'publishes')
-      if (!available.effects.has(s.effect.capability)) problems.push(`step ${s.id} needs effect ${s.effect.capability}, which no enabled effect provider offers`)
+      if (!available.effects.has(s.effect.capability))
+        problems.push(`step ${s.id} needs effect ${s.effect.capability}, which no enabled effect provider offers`)
       for (const required of s.effect.requires) {
         const target = byId.get(required)
         if (!target || !isVerifyStep(target)) problems.push(`step ${s.id} requires ${required}, which is not a verify step`)
         else if (!before.get(s.id)!.has(required)) problems.push(`step ${s.id} requires ${required}, but does not depend on it`)
-        else if (target.verify.subject !== s.effect.subject) problems.push(`step ${s.id} publishes ${s.effect.subject}, but ${required} verified ${target.verify.subject}`)
+        else if (target.verify.subject !== s.effect.subject)
+          problems.push(`step ${s.id} publishes ${s.effect.subject}, but ${required} verified ${target.verify.subject}`)
       }
     } else {
       for (const required of s.accept.requires) {
@@ -311,8 +350,23 @@ function rename(s: Step, id: (stepId: string) => string, ref: (value: string) =>
   const { when, unless } = s as { when?: string; unless?: string }
   if (when || unless) s = { ...s, ...(when ? { when: ref(when) } : {}), ...(unless ? { unless: ref(unless) } : {}) } as Step
   const ids = { id: id(s.id), ...(s.dependsOn ? { dependsOn: s.dependsOn.map(id) } : {}) }
-  if (isWorkerStep(s)) return { ...s, ...ids, ...(s.retry ? { retry: { ...s.retry, onFail: s.retry.onFail.map(id) } } : {}), ...(s.inputs ? { inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, ref(v)])) } : {}) }
-  if (isVerifyStep(s)) return { ...s, ...ids, verify: { ...s.verify, subject: ref(s.verify.subject), ...(s.verify.inputs ? { inputs: Object.fromEntries(Object.entries(s.verify.inputs).map(([k, v]) => [k, ref(v)])) } : {}) } }
+  if (isWorkerStep(s))
+    return {
+      ...s,
+      ...ids,
+      ...(s.retry ? { retry: { ...s.retry, onFail: s.retry.onFail.map(id) } } : {}),
+      ...(s.inputs ? { inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, ref(v)])) } : {}),
+    }
+  if (isVerifyStep(s))
+    return {
+      ...s,
+      ...ids,
+      verify: {
+        ...s.verify,
+        subject: ref(s.verify.subject),
+        ...(s.verify.inputs ? { inputs: Object.fromEntries(Object.entries(s.verify.inputs).map(([k, v]) => [k, ref(v)])) } : {}),
+      },
+    }
   if (isEffectStep(s)) return { ...s, ...ids, effect: { ...s.effect, subject: ref(s.effect.subject), requires: s.effect.requires.map(id) } }
   return { ...s, ...ids, accept: { ...s.accept, requires: s.accept.requires.map(id) } }
 }
@@ -326,13 +380,31 @@ function fill(steps: FileStep[], values: Record<string, Scalar>): { steps: FileS
   const one = (v: Scalar, inText: boolean): Scalar => {
     if (typeof v !== 'string') return v
     const whole = /^\$with\.([a-z][a-z0-9-]*)$/.exec(v)
-    const get = (name: string) => { read.add(name); if (name in values) return values[name]!; unknown.add(name); return undefined }
+    const get = (name: string) => {
+      read.add(name)
+      if (name in values) return values[name]!
+      unknown.add(name)
+      return undefined
+    }
     if (whole) return get(whole[1]!) ?? v
-    return inText ? v.replace(WITH, (m, name: string) => { const got = get(name); return got === undefined ? m : String(got) }) : v
+    return inText
+      ? v.replace(WITH, (m, name: string) => {
+          const got = get(name)
+          return got === undefined ? m : String(got)
+        })
+      : v
   }
   const out = steps.map((t): FileStep => {
-    if ('verify' in t) return { ...t, verify: { ...t.verify, criteria: one(t.verify.criteria, true) as string, ...(t.verify.event ? { event: one(t.verify.event, false) as string } : {}) } } as FileStep
-    if ('effect' in t) return { ...t, effect: { ...t.effect, ...(t.effect.params ? { params: Object.fromEntries(Object.entries(t.effect.params).map(([k, v]) => [k, one(v, true)])) } : {}) } } as FileStep
+    if ('verify' in t)
+      return {
+        ...t,
+        verify: { ...t.verify, criteria: one(t.verify.criteria, true) as string, ...(t.verify.event ? { event: one(t.verify.event, false) as string } : {}) },
+      } as FileStep
+    if ('effect' in t)
+      return {
+        ...t,
+        effect: { ...t.effect, ...(t.effect.params ? { params: Object.fromEntries(Object.entries(t.effect.params).map(([k, v]) => [k, one(v, true)])) } : {}) },
+      } as FileStep
     if ('uses' in t && t.with) return { ...t, with: Object.fromEntries(Object.entries(t.with).map(([k, v]) => [k, one(v, true)])) } as FileStep
     return t
   })
@@ -347,9 +419,18 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
   const used = new Map<string, { ids: string[]; outputs: Record<string, string> }>()
   for (const s of workflow.steps) {
     if (s.id.includes('.')) problems.push(`step ${s.id}: a step ID has no "." (IDs under a step come from its uses)`)
-    if (!('uses' in s)) { joined.push(s as Step); continue }
-    if (chain.length > MAX_DEPTH) { problems.push(`step ${s.id} uses ${s.uses}: Sub-workflows go no deeper than ${MAX_DEPTH} levels`); continue }
-    if (!files) { problems.push(`step ${s.id} uses ${s.uses}, but no Workflow files were given`); continue }
+    if (!('uses' in s)) {
+      joined.push(s as Step)
+      continue
+    }
+    if (chain.length > MAX_DEPTH) {
+      problems.push(`step ${s.id} uses ${s.uses}: Sub-workflows go no deeper than ${MAX_DEPTH} levels`)
+      continue
+    }
+    if (!files) {
+      problems.push(`step ${s.id} uses ${s.uses}, but no Workflow files were given`)
+      continue
+    }
     let inner: Workflow
     try {
       inner = parseWorkflow(files(s.uses))
@@ -358,19 +439,26 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
       problems.push(...error.problems.map((problem) => `step ${s.id} uses ${s.uses}: ${problem}`))
       continue
     }
-    if (chain.includes(inner.id)) { problems.push(`recursion: ${[...chain, inner.id].join(' -> ')}`); continue }
+    if (chain.includes(inner.id)) {
+      problems.push(`recursion: ${[...chain, inner.id].join(' -> ')}`)
+      continue
+    }
     const given = s.with ?? {}
     const filled = fill(inner.steps, given)
     for (const name of filled.unknown) problems.push(`step ${s.id} uses ${s.uses}: $with.${name} is not given by the using step`)
     for (const name of Object.keys(given)) if (!filled.read.has(name)) problems.push(`step ${s.id} passes with.${name}, which ${s.uses} does not read`)
     for (const t of filled.steps) {
       const event = 'verify' in t ? t.verify.event : undefined
-      if (event && !(EVENTS as readonly string[]).includes(event) && !event.startsWith('$with.')) problems.push(`step ${s.id} uses ${s.uses}: step ${t.id} verify.event is ${event}; one of ${EVENTS.join(', ')}`)
+      if (event && !(EVENTS as readonly string[]).includes(event) && !event.startsWith('$with.'))
+        problems.push(`step ${s.id} uses ${s.uses}: step ${t.id} verify.event is ${event}; one of ${EVENTS.join(', ')}`)
     }
     if (problems.length) continue
     const steps = join({ ...inner, steps: filled.steps }, files, [...chain, inner.id])
     const accept = steps.find(isAcceptStep)
-    if (accept) { problems.push(`step ${s.id} uses ${s.uses}, which has an accept step (${accept.id}); the using Workflow accepts`); continue }
+    if (accept) {
+      problems.push(`step ${s.id} uses ${s.uses}, which has an accept step (${accept.id}); the using Workflow accepts`)
+      continue
+    }
     const ids = new Set(steps.map((t) => t.id))
     const under = (stepId: string) => (ids.has(stepId) ? `${s.id}.${stepId}` : stepId)
     const ref = (value: string): string => {
@@ -382,15 +470,17 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
     const conditional = s.when || s.unless ? { ...(s.when ? { when: s.when } : {}), ...(s.unless ? { unless: s.unless } : {}) } : undefined
     if (conditional) {
       for (const t of steps) {
-        if (isWorkerStep(t)) problems.push(`step ${s.id} uses ${s.uses} under when/unless, but its step ${t.id} is a Worker step: only a verify, effect or accept step is skipped`)
-        else if ((t as { when?: string; unless?: string }).when || (t as { unless?: string }).unless) problems.push(`step ${s.id} uses ${s.uses} under when/unless, but its step ${t.id} has a condition of its own`)
+        if (isWorkerStep(t))
+          problems.push(`step ${s.id} uses ${s.uses} under when/unless, but its step ${t.id} is a Worker step: only a verify, effect or accept step is skipped`)
+        else if ((t as { when?: string; unless?: string }).when || (t as { unless?: string }).unless)
+          problems.push(`step ${s.id} uses ${s.uses} under when/unless, but its step ${t.id} has a condition of its own`)
       }
       if (problems.length) continue
     }
     for (const t of steps) {
       const renamed = { ...rename(t, under, ref), ...conditional } as Step
       // A step with no dependency inside starts after what the using step depends on.
-      joined.push(t.dependsOn?.length ? renamed : { ...renamed, ...(s.dependsOn ? { dependsOn: [...s.dependsOn] } : {}) } as Step)
+      joined.push(t.dependsOn?.length ? renamed : ({ ...renamed, ...(s.dependsOn ? { dependsOn: [...s.dependsOn] } : {}) } as Step))
     }
     used.set(s.id, { ids: names, outputs: Object.fromEntries(Object.entries(s.outputs ?? {}).map(([name, value]) => [name, ref(value)])) })
   }
@@ -404,13 +494,14 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
   const deps = (stepId: string): string[] => used.get(stepId)?.ids ?? [stepId]
   return joined.map((t) => {
     const renamed = rename(t, (stepId) => stepId, ref)
-    return renamed.dependsOn ? { ...renamed, dependsOn: renamed.dependsOn.flatMap(deps) } as Step : renamed
+    return renamed.dependsOn ? ({ ...renamed, dependsOn: renamed.dependsOn.flatMap(deps) } as Step) : renamed
   })
 }
 
 export function resolve(workflow: Workflow, available: AvailableCapabilities, files?: WorkflowFiles): ResolvedSpec {
   const unread = fill(workflow.steps, {}).unknown
-  if (unread.size) throw new WorkflowError([...unread].map((name) => `$with.${name}: only a Sub-workflow reads \`with\` values, and this Workflow is not used by a step`))
+  if (unread.size)
+    throw new WorkflowError([...unread].map((name) => `$with.${name}: only a Sub-workflow reads \`with\` values, and this Workflow is not used by a step`))
   const steps = join(workflow, files, [workflow.id])
   if (steps.length > MAX_STEPS) throw new WorkflowError([`with its Sub-workflows the workflow has ${steps.length} steps; at most ${MAX_STEPS}`])
   const order = preflight({ steps }, available)
@@ -426,10 +517,13 @@ export function resolve(workflow: Workflow, available: AvailableCapabilities, fi
 
 /** A single Task with no Workflow file: one implicit Worker step (ADR-0002 decision 1). */
 export function directTask(capabilities: string[], hasInput: boolean, available: AvailableCapabilities): ResolvedSpec {
-  return resolve({
-    schema: WORKFLOW_SCHEMA,
-    id: 'task',
-    version: 1,
-    steps: [{ id: 'task', capabilities, ...(hasInput ? { inputs: { input: '$work.input' } } : {}), outputs: ['result'] }],
-  }, available)
+  return resolve(
+    {
+      schema: WORKFLOW_SCHEMA,
+      id: 'task',
+      version: 1,
+      steps: [{ id: 'task', capabilities, ...(hasInput ? { inputs: { input: '$work.input' } } : {}), outputs: ['result'] }],
+    },
+    available,
+  )
 }

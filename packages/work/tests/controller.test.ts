@@ -4,12 +4,20 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { memoryWorkTable } from '../../test/support/memory.ts'
+import { memoryWorkTable } from '../../testing/support/memory.ts'
 import { WorkController, type SpecStore, type WorkTable } from '../src/controller.ts'
 import { WorkError } from '../src/errors.ts'
 import { fold, type WorkRecord } from '../src/record.ts'
 import type { Verdict } from '../src/kinds.ts'
-import { Capabilities, type EffectIntent, type VerifierPort, type VerifyResult, type WorkerPort, type WorkerRequest, type WorkerResult } from '../src/registry.ts'
+import {
+  Capabilities,
+  type EffectIntent,
+  type VerifierPort,
+  type VerifyResult,
+  type WorkerPort,
+  type WorkerRequest,
+  type WorkerResult,
+} from '../src/registry.ts'
 import { WorkflowError, directTask, parseWorkflow, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -17,7 +25,12 @@ const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows
 const caller = { type: 'human', operatorId: 'tan' } as const
 const id = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`
 
-function memorySpecs(): SpecStore & { stored: Set<string>; verdicts: Map<string, Verdict>; unchanged: Map<string, string>; tests: Map<string, { path: string; change: 'modified' | 'deleted' }[]> } {
+function memorySpecs(): SpecStore & {
+  stored: Set<string>
+  verdicts: Map<string, Verdict>
+  unchanged: Map<string, string>
+  tests: Map<string, { path: string; change: 'modified' | 'deleted' }[]>
+} {
   const unchanged = new Map<string, string>()
   const tests = new Map<string, { path: string; change: 'modified' | 'deleted' }[]>()
   const specs = new Map<string, ResolvedSpec>()
@@ -28,7 +41,9 @@ function memorySpecs(): SpecStore & { stored: Set<string>; verdicts: Map<string,
     verdicts,
     unchanged,
     tests,
-    async changedTests(artifactId) { return tests.get(artifactId) },
+    async changedTests(artifactId) {
+      return tests.get(artifactId)
+    },
     unchangedBase: (artifactId) => unchanged.get(artifactId),
     kindOf: (artifactId) => (verdicts.has(artifactId) ? 'verdict' : specs.has(artifactId) ? 'workflow-spec' : stored.has(artifactId) ? 'output' : undefined),
     async putVerdict(verdict) {
@@ -46,7 +61,9 @@ function memorySpecs(): SpecStore & { stored: Set<string>; verdicts: Map<string,
     getSpec: (specId) => structuredClone(specs.get(specId)),
     exists: (artifactId) => stored.has(artifactId),
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item in this test') },
+    withNote: async () => {
+      throw new Error('no Item in this test')
+    },
   }
 }
 
@@ -59,7 +76,15 @@ interface Harness {
   specs: ReturnType<typeof memorySpecs>
 }
 
-function harness(options: { verdict?: VerifyResult['verdict']; worker?: Partial<WorkerPort>; verifier?: Partial<VerifierPort>; table?: WorkTable; specs?: ReturnType<typeof memorySpecs> } = {}): Harness {
+function harness(
+  options: {
+    verdict?: VerifyResult['verdict']
+    worker?: Partial<WorkerPort>
+    verifier?: Partial<VerifierPort>
+    table?: WorkTable
+    specs?: ReturnType<typeof memorySpecs>
+  } = {},
+): Harness {
   // Tests that read `table.rows` pass no table; the snapshot tests read their own `disk`.
   const table = (options.table ?? memoryWorkTable()) as ReturnType<typeof memoryWorkTable>
   const specs = options.specs ?? memorySpecs()
@@ -71,11 +96,13 @@ function harness(options: { verdict?: VerifyResult['verdict']; worker?: Partial<
     capabilities: ['repo.write', 'develop.implement', 'research', 'web.search', 'tier.standard', 'tier.economy'],
     async run(request) {
       calls.push(request)
-      const outputs = Object.fromEntries(request.outputs.map((slot) => {
-        const out = id(`${request.attemptId}/${slot}`)
-        specs.stored.add(out)
-        return [slot, out]
-      }))
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
       return { status: 'succeeded', outputs }
     },
     ...options.worker,
@@ -99,10 +126,18 @@ function harness(options: { verdict?: VerifyResult['verdict']; worker?: Partial<
     ...options.verifier,
   })
   capabilities.registerEffect({
-    ref: 'fake-publisher', version: '1', capabilities: ['git.publish'], accepts: ['output'],
-    validate: () => undefined, approval: () => undefined,
-    async apply(intent) { return { state: 'applied', reason: 'published', detail: { subject: intent.subject } } },
-    async reconcile() { return { state: 'absent', reason: 'nothing published' } },
+    ref: 'fake-publisher',
+    version: '1',
+    capabilities: ['git.publish'],
+    accepts: ['output'],
+    validate: () => undefined,
+    approval: () => undefined,
+    async apply(intent) {
+      return { state: 'applied', reason: 'published', detail: { subject: intent.subject } }
+    },
+    async reconcile() {
+      return { state: 'absent', reason: 'nothing published' }
+    },
   })
   return { controller: new WorkController(table, specs, capabilities), capabilities, calls, verdicts, table, specs }
 }
@@ -119,29 +154,37 @@ async function runFixture(h: Harness, name: string) {
   return h.controller.run(admitted.id)
 }
 
-test('a verify step\'s further inputs reach the verifier as exact Artifact IDs (the report beside the sources)', async () => {
+test("a verify step's further inputs reach the verifier as exact Artifact IDs (the report beside the sources)", async () => {
   const seen: Record<string, string>[] = []
-  const h = harness({ verifier: { async verify(request) {
-    seen.push(request.inputs ?? {})
-    const evidence = id(`evidence/${request.attemptId}`)
-    h.specs.stored.add(evidence)
-    return { verdict: 'pass', reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
-  } } })
+  const h = harness({
+    verifier: {
+      async verify(request) {
+        seen.push(request.inputs ?? {})
+        const evidence = id(`evidence/${request.attemptId}`)
+        h.specs.stored.add(evidence)
+        return { verdict: 'pass', reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+      },
+    },
+  })
   const done = await runFixture(h, 'research.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.deepEqual(seen, [{ report: done.state.steps.investigate!.outputs.report! }])
 })
 
-test('a verify step\'s `event` (ckt-8) reaches the verifier in its request; without it the request names none', async () => {
+test("a verify step's `event` (ckt-8) reaches the verifier in its request; without it the request names none", async () => {
   const seen: (string | undefined)[] = []
   const run = async (event?: string) => {
     seen.length = 0
-    const h = harness({ verifier: { async verify(request) {
-      seen.push(request.event)
-      const evidence = id(`evidence/${request.attemptId}`)
-      h.specs.stored.add(evidence)
-      return { verdict: 'pass', reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
-    } } })
+    const h = harness({
+      verifier: {
+        async verify(request) {
+          seen.push(request.event)
+          const evidence = id(`evidence/${request.attemptId}`)
+          h.specs.stored.add(evidence)
+          return { verdict: 'pass', reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+        },
+      },
+    })
     const text = fixture('research.yaml').replace(/(\n\s+)criteria: (\S+)/, `$1criteria: $2${event ? `$1event: ${event}` : ''}`)
     const spec = resolve(parseWorkflow(text), h.capabilities.available())
     const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
@@ -156,31 +199,47 @@ test('a verify step\'s `event` (ckt-8) reaches the verifier in its request; with
 function treeWorker(h: () => Harness, same: (slot: string) => boolean, message?: string): Partial<WorkerPort> {
   return {
     async run(request) {
-      const outputs = Object.fromEntries(request.outputs.map((slot) => {
-        const out = id(`${request.attemptId}/${slot}`)
-        h().specs.stored.add(out)
-        if (same(slot)) h().specs.unchanged.set(out, 'abcdef0123456789')
-        return [slot, out]
-      }))
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          h().specs.stored.add(out)
+          if (same(slot)) h().specs.unchanged.set(out, 'abcdef0123456789')
+          return [slot, out]
+        }),
+      )
       return { status: 'succeeded', outputs, ...(message ? { message } : {}) }
     },
   }
 }
 
 test('a repo.write step whose change is its base tree fails with "no change", quoting the Worker\'s message', async () => {
-  const h: Harness = harness({ worker: treeWorker(() => h, () => true, `I looked\nand found  nothing to do ${'x'.repeat(400)}`) })
+  const h: Harness = harness({
+    worker: treeWorker(
+      () => h,
+      () => true,
+      `I looked\nand found  nothing to do ${'x'.repeat(400)}`,
+    ),
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'failed')
   assert.equal(done.state.steps.implement!.state, 'failed')
   const reason = done.events.findLast((e) => e.type === 'observed')
-  assert.ok(reason?.type === 'observed' && reason.reason?.startsWith('no change: the working tree is the same as the base commit abcdef0. The Worker said: I looked and found nothing to do x'))
+  assert.ok(
+    reason?.type === 'observed' &&
+      reason.reason?.startsWith('no change: the working tree is the same as the base commit abcdef0. The Worker said: I looked and found nothing to do x'),
+  )
   assert.ok(reason.reason!.length < 400)
   assert.equal(reason.noChange, true, 'the controller marks its own no-change failure')
   assert.equal(h.verdicts.length, 0)
 })
 
 test('a step declared mayBeEmpty passes an unchanged tree on instead of failing', async () => {
-  const h: Harness = harness({ worker: treeWorker(() => h, () => true) })
+  const h: Harness = harness({
+    worker: treeWorker(
+      () => h,
+      () => true,
+    ),
+  })
   const text = fixture('develop.yaml').replace('    outputs: [change]\n', '    outputs: [change]\n    mayBeEmpty: true\n')
   assert.notEqual(text, fixture('develop.yaml'))
   const spec = resolve(parseWorkflow(text), h.capabilities.available(), fixture)
@@ -190,9 +249,19 @@ test('a step declared mayBeEmpty passes an unchanged tree on instead of failing'
 })
 
 test('a changed tree still passes, and a read-only scout with an unchanged checkout still succeeds', async () => {
-  const changed: Harness = harness({ worker: treeWorker(() => changed, () => false) })
+  const changed: Harness = harness({
+    worker: treeWorker(
+      () => changed,
+      () => false,
+    ),
+  })
   assert.equal((await runFixture(changed, 'develop.yaml')).state.status, 'succeeded')
-  const scouts: Harness = harness({ worker: treeWorker(() => scouts, (slot) => slot === 'checkout') })
+  const scouts: Harness = harness({
+    worker: treeWorker(
+      () => scouts,
+      (slot) => slot === 'checkout',
+    ),
+  })
   const spec = resolve(parseWorkflow(fixture('maintain.yaml')), scouts.capabilities.available(), fixture)
   const scouting = spec.steps.filter((s) => 'outputs' in s && s.outputs[0] === 'checkout')
   assert.ok(scouting.length >= 4)
@@ -206,7 +275,10 @@ test('plan.yaml run by a read-only Worker produces an items output', async () =>
   const done = await runFixture(h, 'plan.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.ok(done.state.steps.propose!.outputs.items)
-  assert.deepEqual(h.calls.map((c) => c.outputs), [['items']])
+  assert.deepEqual(
+    h.calls.map((c) => c.outputs),
+    [['items']],
+  )
 })
 
 const GATED = `schema: system.workflow/v1
@@ -262,7 +334,10 @@ test('accept with operator approval holds the Work after verification passes', a
   const done = await h.controller.run(admitted.id)
   assert.equal(done.state.status, 'held')
   assert.match(done.state.reason!, /awaiting operator approval/)
-  assert.equal(done.events.findLast((e) => e.type === 'terminal')?.type === 'terminal' && (done.events.findLast((e) => e.type === 'terminal') as { hold?: string }).hold, 'approval')
+  assert.equal(
+    done.events.findLast((e) => e.type === 'terminal')?.type === 'terminal' && (done.events.findLast((e) => e.type === 'terminal') as { hold?: string }).hold,
+    'approval',
+  )
 })
 
 test("a Worker's claim of success without stored outputs fails the step", async () => {
@@ -274,7 +349,16 @@ test("a Worker's claim of success without stored outputs fails the step", async 
 })
 
 test('a Worker that throws or reports failure fails the Work with the reason', async () => {
-  const threw = await runFixture(harness({ worker: { run: async () => { throw new Error('boom') } } }), 'research.yaml')
+  const threw = await runFixture(
+    harness({
+      worker: {
+        run: async () => {
+          throw new Error('boom')
+        },
+      },
+    }),
+    'research.yaml',
+  )
   assert.equal(threw.state.status, 'failed')
   const reported = await runFixture(harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason: 'tests red' }) } }), 'research.yaml')
   assert.equal(reported.state.status, 'failed')
@@ -294,17 +378,51 @@ test('a Worker that disappears after admission fails the Work with a missing-cap
 test('usage a Worker does not report is recorded as unavailable with a reason, never zero', async () => {
   const done = await runFixture(harness(), 'research.yaml')
   const observed = done.events.find((e) => e.type === 'observed')
-  assert.deepEqual(observed && 'usage' in observed && observed.usage, { state: 'unknown', outcome: 'unavailable', reason: 'the Worker reported no usage', origin: 'none' })
+  assert.deepEqual(observed && 'usage' in observed && observed.usage, {
+    state: 'unknown',
+    outcome: 'unavailable',
+    reason: 'the Worker reported no usage',
+    origin: 'none',
+  })
 })
 
 test('the attempt summary a Worker computed is recorded with the observed event, and absent when it gave none', async () => {
-  const summary = { runtime: 'claude-code' as const, toolCalls: { Bash: 2 }, filesRead: [], filesEdited: [], longest: [{ tool: 'Bash', seconds: 30, command: 'pnpm test' }], toolSeconds: 30, toolShare: 0.3, durationMs: 100_000, numTurns: 4 }
-  const h = harness({ worker: { async run(request) { return { status: 'succeeded', outputs: Object.fromEntries(request.outputs.map((slot) => { const out = id(`${request.attemptId}/${slot}`); h.specs.stored.add(out); return [slot, out] })), summary } } } })
+  const summary = {
+    runtime: 'claude-code' as const,
+    toolCalls: { Bash: 2 },
+    filesRead: [],
+    filesEdited: [],
+    longest: [{ tool: 'Bash', seconds: 30, command: 'pnpm test' }],
+    toolSeconds: 30,
+    toolShare: 0.3,
+    durationMs: 100_000,
+    numTurns: 4,
+  }
+  const h = harness({
+    worker: {
+      async run(request) {
+        return {
+          status: 'succeeded',
+          outputs: Object.fromEntries(
+            request.outputs.map((slot) => {
+              const out = id(`${request.attemptId}/${slot}`)
+              h.specs.stored.add(out)
+              return [slot, out]
+            }),
+          ),
+          summary,
+        }
+      },
+    },
+  })
   const done = await runFixture(h, 'research.yaml')
   const observed = done.events.find((e) => e.type === 'observed')
   assert.deepEqual(observed?.type === 'observed' && observed.summary, summary)
   const bare = await runFixture(harness(), 'research.yaml')
-  assert.equal(bare.events.find((e) => e.type === 'observed' && e.summary), undefined)
+  assert.equal(
+    bare.events.find((e) => e.type === 'observed' && e.summary),
+    undefined,
+  )
 })
 
 test('routing records every candidate and why it was or was not chosen', async () => {
@@ -343,15 +461,17 @@ test('retry is refused for running or succeeded Work and for an unknown Worker',
 test('a Work submitted for one Worker runs its Worker steps only there, and is refused for one that cannot', async () => {
   const h = harness()
   const ran: string[] = []
-  const register = (ref: string, capabilities: string[]) => h.capabilities.registerWorker({
-    ref, capabilities,
-    async run(request) {
-      ran.push(ref)
-      const out = id(`${ref}/${request.attemptId}`)
-      h.specs.stored.add(out)
-      return { status: 'succeeded', outputs: Object.fromEntries(request.outputs.map((slot) => [slot, out])) }
-    },
-  })
+  const register = (ref: string, capabilities: string[]) =>
+    h.capabilities.registerWorker({
+      ref,
+      capabilities,
+      async run(request) {
+        ran.push(ref)
+        const out = id(`${ref}/${request.attemptId}`)
+        h.specs.stored.add(out)
+        return { status: 'succeeded', outputs: Object.fromEntries(request.outputs.map((slot) => [slot, out])) }
+      },
+    })
   register('first', ['research', 'web.search', 'tier.standard'])
   register('plain', ['repo.write'])
   const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
@@ -386,7 +506,9 @@ test('an unpinned Work is refused at admit when no registered Account provides a
       specs.stored.add(c)
       return c
     },
-    async verify(request) { return { verdict: 'pass', reason: 'ok', subject: request.subject, criteria: request.criteria, evidence: [] } },
+    async verify(request) {
+      return { verdict: 'pass', reason: 'ok', subject: request.subject, criteria: request.criteria, evidence: [] }
+    },
   })
   const controller = new WorkController(table, specs, capabilities)
   const spec = resolve(parseWorkflow(fixture('research.yaml')), capabilities.available(), fixture)
@@ -451,7 +573,7 @@ test('a cancel during an attempt keeps its partial output, and retry hands it on
   assert.equal(done.state.status, 'succeeded')
   const second = done.events.filter((e) => e.type === 'dispatched')[1]
   assert.equal(second?.type === 'dispatched' && second.inputs.previous, id('partial'))
-  assert.deepEqual(reasons, [undefined, 'again'], 'the reason of a caller\'s retry reaches the Worker request (sysfix-8)')
+  assert.deepEqual(reasons, [undefined, 'again'], "the reason of a caller's retry reaches the Worker request (sysfix-8)")
   assert.equal(h.controller.replay(admitted.id).matches, true)
 })
 
@@ -481,10 +603,18 @@ test('a succeeded attempt keeps the Artifacts it reports beside its outputs, and
 
 test('a tier is a capability: a step asking for a tier no Worker offers is refused at preflight', () => {
   const capabilities = new Capabilities()
-  capabilities.registerWorker({ ref: 'claude', capabilities: ['repo.write', 'tier.standard', 'tier.frontier'], run: async () => ({ status: 'failed', outputs: {} }) })
-  const workflow = (tier: string) => `schema: system.workflow/v1\nid: t\nversion: 1\nsteps:\n  - id: a\n    capabilities: [repo.write, ${tier}]\n    outputs: [x]\n`
+  capabilities.registerWorker({
+    ref: 'claude',
+    capabilities: ['repo.write', 'tier.standard', 'tier.frontier'],
+    run: async () => ({ status: 'failed', outputs: {} }),
+  })
+  const workflow = (tier: string) =>
+    `schema: system.workflow/v1\nid: t\nversion: 1\nsteps:\n  - id: a\n    capabilities: [repo.write, ${tier}]\n    outputs: [x]\n`
   assert.doesNotThrow(() => resolve(parseWorkflow(workflow('tier.frontier')), capabilities.available(), fixture))
-  assert.throws(() => resolve(parseWorkflow(workflow('tier.economy')), capabilities.available(), fixture), /needs Worker capability tier.economy, which no enabled Worker provides/)
+  assert.throws(
+    () => resolve(parseWorkflow(workflow('tier.economy')), capabilities.available(), fixture),
+    /needs Worker capability tier.economy, which no enabled Worker provides/,
+  )
   assert.equal(capabilities.routeWorker(['repo.write', 'tier.frontier']).selected?.ref, 'claude')
 })
 
@@ -497,10 +627,42 @@ async function verdictOf(h: Harness, verifier: Partial<VerifierPort>) {
 
 test('a verdict about another subject, other criteria, or without stored evidence is an error, never a pass', async () => {
   const cases: [string, Partial<VerifierPort>, RegExp][] = [
-    ['wrong subject', { async verify(r) { return { verdict: 'pass', reason: 'ok', subject: id('another tree'), criteria: r.criteria, evidence: [r.subject] } } }, /it judged .* not the subject/],
-    ['other criteria', { async verify(r) { return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: id('laxer criteria'), evidence: [r.subject] } } }, /not the pinned/],
-    ['no evidence', { async verify(r) { return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: r.criteria, evidence: [] } } }, /a pass needs evidence/],
-    ['unstored evidence', { async verify(r) { return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: r.criteria, evidence: [id('nowhere')] } } }, /is not stored/],
+    [
+      'wrong subject',
+      {
+        async verify(r) {
+          return { verdict: 'pass', reason: 'ok', subject: id('another tree'), criteria: r.criteria, evidence: [r.subject] }
+        },
+      },
+      /it judged .* not the subject/,
+    ],
+    [
+      'other criteria',
+      {
+        async verify(r) {
+          return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: id('laxer criteria'), evidence: [r.subject] }
+        },
+      },
+      /not the pinned/,
+    ],
+    [
+      'no evidence',
+      {
+        async verify(r) {
+          return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: r.criteria, evidence: [] }
+        },
+      },
+      /a pass needs evidence/,
+    ],
+    [
+      'unstored evidence',
+      {
+        async verify(r) {
+          return { verdict: 'pass', reason: 'ok', subject: r.subject, criteria: r.criteria, evidence: [id('nowhere')] }
+        },
+      },
+      /is not stored/,
+    ],
     ['subject kind not accepted', { accepts: ['git-tree'] }, /judges git-tree, not output/],
   ]
   for (const [name, verifier, reason] of cases) {
@@ -514,30 +676,51 @@ test('a verdict about another subject, other criteria, or without stored evidenc
 test('a step whose subject changed after its pass is stale: never published, never accepted', async () => {
   const specs = memorySpecs()
   let published = 0
-  const h: Harness = harness({ specs, verifier: { async verify(r) {
-    const evidence = id(`evidence/${r.attemptId}`)
-    specs.stored.add(evidence)
-    // The verifier passes the subject it was given; then the implement step's recorded change becomes another one.
-    const row = h.table.rows.get([...h.table.rows.keys()][0]!)!
-    const observed = row.events.find((e) => e.type === 'observed' && e.stepId === 'implement')
-    if (observed?.type === 'observed') observed.outputs = { ...observed.outputs, change: id('a later change') }
-    return { verdict: 'pass', reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
-  } } })
-  h.capabilities.routeEffect('git.publish').selected!.apply = async () => { published++; return { state: 'applied', reason: 'published', detail: {} } }
+  const h: Harness = harness({
+    specs,
+    verifier: {
+      async verify(r) {
+        const evidence = id(`evidence/${r.attemptId}`)
+        specs.stored.add(evidence)
+        // The verifier passes the subject it was given; then the implement step's recorded change becomes another one.
+        const row = h.table.rows.get([...h.table.rows.keys()][0]!)!
+        const observed = row.events.find((e) => e.type === 'observed' && e.stepId === 'implement')
+        if (observed?.type === 'observed') observed.outputs = { ...observed.outputs, change: id('a later change') }
+        return { verdict: 'pass', reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
+      },
+    },
+  })
+  h.capabilities.routeEffect('git.publish').selected!.apply = async () => {
+    published++
+    return { state: 'applied', reason: 'published', detail: {} }
+  }
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(published, 0, 'nothing stale is published')
   assert.notEqual(done.state.status, 'succeeded')
-  assert.equal(done.events.some((e) => e.type === 'terminal' && e.outcome === 'succeeded'), false)
-  assert.ok(done.events.some((e) => e.type === 'verified' && e.verdict === 'pass'), 'the verdict itself was a pass')
+  assert.equal(
+    done.events.some((e) => e.type === 'terminal' && e.outcome === 'succeeded'),
+    false,
+  )
+  assert.ok(
+    done.events.some((e) => e.type === 'verified' && e.verdict === 'pass'),
+    'the verdict itself was a pass',
+  )
   assert.match(JSON.stringify(done.events.filter((e) => e.type === 'terminal' || e.type === 'effect-observed')), /stale/)
 })
 
 test('a verifier that throws gives an error verdict, never a pass, and the Work fails', async () => {
-  const { done, verified } = await verdictOf(harness(), { async verify() { throw new Error('the checker crashed') } })
+  const { done, verified } = await verdictOf(harness(), {
+    async verify() {
+      throw new Error('the checker crashed')
+    },
+  })
   assert.equal(verified?.verdict, 'error')
   assert.match(verified!.reason, /the verifier threw: the checker crashed/)
   assert.equal(done.state.status, 'failed')
-  assert.equal(done.events.some((e) => e.type === 'verified' && e.verdict === 'pass'), false)
+  assert.equal(
+    done.events.some((e) => e.type === 'verified' && e.verdict === 'pass'),
+    false,
+  )
 })
 
 test('the controller stores the verdict Artifact bound to the exact subject and pinned criteria', async () => {
@@ -546,26 +729,43 @@ test('the controller stores the verdict Artifact bound to the exact subject and 
   const verified = done.events.find((e) => e.type === 'verified')
   assert.ok(verified?.type === 'verified' && verified.verdictId)
   const stored = h.specs.verdicts.get(verified.verdictId!)!
-  assert.deepEqual([stored.subject, stored.criteria, stored.verdict, stored.verifier], [done.state.steps.implement!.outputs.change, done.state.criteria['ship.checks'], 'pass', { ref: 'fake-verifier', version: '1' }])
+  assert.deepEqual(
+    [stored.subject, stored.criteria, stored.verdict, stored.verifier],
+    [done.state.steps.implement!.outputs.change, done.state.criteria['ship.checks'], 'pass', { ref: 'fake-verifier', version: '1' }],
+  )
   assert.equal(stored.evidence.length, 1)
 })
 
 test('criteria a verifier cannot pin refuse admission, and no Work is created', async () => {
-  const h = harness({ verifier: { async criteria() { throw new Error('no .system/checks.yaml at the base commit') } } })
+  const h = harness({
+    verifier: {
+      async criteria() {
+        throw new Error('no .system/checks.yaml at the base commit')
+      },
+    },
+  })
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), h.capabilities.available(), fixture)
   const task = await input(h)
-  await assert.rejects(() => h.controller.admit({ spec, input: task, caller, source: { kind: 'workflow-file' } }), /cannot pin criteria satisfied-tests-v1: no .system\/checks.yaml/)
+  await assert.rejects(
+    () => h.controller.admit({ spec, input: task, caller, source: { kind: 'workflow-file' } }),
+    /cannot pin criteria satisfied-tests-v1: no .system\/checks.yaml/,
+  )
   assert.equal(h.table.rows.size, 0)
 })
 
 test('retry --step after failed checks reruns the Worker and re-verifies the new subject; the old verdict never counts', async () => {
   let verdict: VerifyResult['verdict'] = 'fail'
   const specs = memorySpecs()
-  const h = harness({ specs, verifier: { async verify(r) {
-    const evidence = id(`evidence/${r.attemptId}`)
-    specs.stored.add(evidence)
-    return { verdict, reason: verdict, subject: r.subject, criteria: r.criteria, evidence: [evidence] }
-  } } })
+  const h = harness({
+    specs,
+    verifier: {
+      async verify(r) {
+        const evidence = id(`evidence/${r.attemptId}`)
+        specs.stored.add(evidence)
+        return { verdict, reason: verdict, subject: r.subject, criteria: r.criteria, evidence: [evidence] }
+      },
+    },
+  })
   const failed = await runFixture(h, 'develop.yaml')
   assert.equal(failed.state.status, 'failed')
   // The Workflow's one automatic further attempt failed too: the operator's retry is a third.
@@ -603,11 +803,39 @@ test('a Work record written before M4 (no criteria, no new event fields) still p
     id: 'work:old',
     events: [
       { type: 'admitted', seq: 0, at: 't', caller: { type: 'agent', operatorId: 'tan' }, specId: spec, input, source: { kind: 'direct-task' } },
-      { type: 'dispatched', seq: 1, at: 't', stepId: 'task', attemptId: 'attempt:1', executor: 'worker', capability: 'code-write', selected: 'claude-code/default', candidates: [], inputs: { input } },
-      { type: 'observed', seq: 2, at: 't', stepId: 'task', attemptId: 'attempt:1', status: 'succeeded', outputs: { result: out }, usage: { state: 'unknown' }, worker: { ref: 'claude-code/default', account: 'default', command: '/x/claude', version: '2.1.311' } },
+      {
+        type: 'dispatched',
+        seq: 1,
+        at: 't',
+        stepId: 'task',
+        attemptId: 'attempt:1',
+        executor: 'worker',
+        capability: 'code-write',
+        selected: 'claude-code/default',
+        candidates: [],
+        inputs: { input },
+      },
+      {
+        type: 'observed',
+        seq: 2,
+        at: 't',
+        stepId: 'task',
+        attemptId: 'attempt:1',
+        status: 'succeeded',
+        outputs: { result: out },
+        usage: { state: 'unknown' },
+        worker: { ref: 'claude-code/default', account: 'default', command: '/x/claude', version: '2.1.311' },
+      },
       { type: 'terminal', seq: 3, at: 't', outcome: 'succeeded', reason: 'every step succeeded', results: { 'task.result': out } },
     ],
-    state: { status: 'succeeded', specId: spec, input, steps: { task: { state: 'succeeded', attempts: ['attempt:1'], outputs: { result: out } } }, reason: 'every step succeeded', results: { 'task.result': out } },
+    state: {
+      status: 'succeeded',
+      specId: spec,
+      input,
+      steps: { task: { state: 'succeeded', attempts: ['attempt:1'], outputs: { result: out } } },
+      reason: 'every step succeeded',
+      results: { 'task.result': out },
+    },
   }
   const parsed = workRecordSchema.parse(old)
   assert.deepEqual(parsed.state.criteria, {})
@@ -623,12 +851,39 @@ test('a record whose admitted event has a Goal and an orchestrator caller (writt
   const old = {
     id: 'work:goal',
     events: [
-      { type: 'admitted', seq: 0, at: 't', caller: { type: 'orchestrator', operatorId: 'tan', goal }, specId: spec, input, goal, source: { kind: 'direct-task' } },
-      { type: 'dispatched', seq: 1, at: 't', stepId: 'task', attemptId: 'attempt:1', executor: 'worker', capability: 'code-write', selected: 'claude-code/default', candidates: [], inputs: { input } },
+      {
+        type: 'admitted',
+        seq: 0,
+        at: 't',
+        caller: { type: 'orchestrator', operatorId: 'tan', goal },
+        specId: spec,
+        input,
+        goal,
+        source: { kind: 'direct-task' },
+      },
+      {
+        type: 'dispatched',
+        seq: 1,
+        at: 't',
+        stepId: 'task',
+        attemptId: 'attempt:1',
+        executor: 'worker',
+        capability: 'code-write',
+        selected: 'claude-code/default',
+        candidates: [],
+        inputs: { input },
+      },
       { type: 'observed', seq: 2, at: 't', stepId: 'task', attemptId: 'attempt:1', status: 'succeeded', outputs: { result: out }, usage: { state: 'unknown' } },
       { type: 'terminal', seq: 3, at: 't', outcome: 'succeeded', reason: 'every step succeeded', results: { 'task.result': out } },
     ],
-    state: { status: 'succeeded', specId: spec, input, steps: { task: { state: 'succeeded', attempts: ['attempt:1'], outputs: { result: out } } }, reason: 'every step succeeded', results: { 'task.result': out } },
+    state: {
+      status: 'succeeded',
+      specId: spec,
+      input,
+      steps: { task: { state: 'succeeded', attempts: ['attempt:1'], outputs: { result: out } } },
+      reason: 'every step succeeded',
+      results: { 'task.result': out },
+    },
   }
   const parsed = workRecordSchema.parse(old)
   assert.deepEqual(fold(['task'], parsed.events), parsed.state)
@@ -636,7 +891,9 @@ test('a record whose admitted event has a Goal and an orchestrator caller (writt
 
 test('a host lost during admission, after the spec was pinned and before the Work record, leaves no Work and runs nothing', async () => {
   const h = harness()
-  h.table.put = async () => { throw new Error('host lost') }
+  h.table.put = async () => {
+    throw new Error('host lost')
+  }
   const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
   const task = await input(h)
   await assert.rejects(() => h.controller.admit({ spec, input: task, caller, source: { kind: 'workflow-file' } }), /host lost/)
@@ -662,14 +919,19 @@ test('the verifier is pinned at admission with its version: another version at r
 })
 
 test('an attempt that failed on a quota limit is recorded as limited and leaves the step pending; another failure fails the Work', async () => {
-  for (const [reason, limited] of [['fake: 429 Too Many Requests', true], ['claude usage limit reached; rate limit resets at 5pm', true], ['tests red', false]] as const) {
+  for (const [reason, limited] of [
+    ['fake: 429 Too Many Requests', true],
+    ['claude usage limit reached; rate limit resets at 5pm', true],
+    ['tests red', false],
+  ] as const) {
     // The quota is the Runtime's field: a reason that only reads like one, with no field, is a plain failure.
     const h = harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason, ...(limited ? { failure: { kind: 'quota' as const } } : {}) }) } })
     const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
     const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
     const running = h.controller.run(admitted.id)
     // A limited step waits on quota with its only Account, so the run does not end by itself.
-    for (let n = 0; n < 200 && !h.table.rows.get(admitted.id)?.events.some((e) => e.type === 'observed'); n++) await new Promise((resolve) => setTimeout(resolve, 5))
+    for (let n = 0; n < 200 && !h.table.rows.get(admitted.id)?.events.some((e) => e.type === 'observed'); n++)
+      await new Promise((resolve) => setTimeout(resolve, 5))
     const observed = h.table.rows.get(admitted.id)?.events.find((e) => e.type === 'observed')
     assert.ok(observed?.type === 'observed')
     assert.equal(observed.limited, limited ? true : undefined, reason)
@@ -739,29 +1001,31 @@ steps:
 /** A verifier whose verdicts are taken from `verdicts` in turn (the last one repeats). */
 function scripted(specs: ReturnType<typeof memorySpecs>, verdicts: VerifyResult['verdict'][]): Partial<VerifierPort> {
   let n = 0
-  return { async verify(r) {
-    const evidence = id(`evidence/${r.attemptId}`)
-    specs.stored.add(evidence)
-    return { verdict: verdicts[Math.min(n++, verdicts.length - 1)]!, reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
-  } }
+  return {
+    async verify(r) {
+      const evidence = id(`evidence/${r.attemptId}`)
+      specs.stored.add(evidence)
+      return { verdict: verdicts[Math.min(n++, verdicts.length - 1)]!, reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
+    },
+  }
 }
 
 /** The nth and later calls leave the tree unchanged; keep the harness's call history. */
 function nthUnchanged(h: () => Harness, n: number): Partial<WorkerPort> {
   let calls = 0
-  return { async run(request) {
-    h().calls.push(request)
-    calls++
-    return treeWorker(h, () => calls >= n).run!(request)
-  } }
+  return {
+    async run(request) {
+      h().calls.push(request)
+      calls++
+      return treeWorker(h, () => calls >= n).run!(request)
+    },
+  }
 }
 
 /** Exercise the controller with a declared pinned spec; YAML admission is tested separately. */
 async function runRerunUnchanged(h: Harness) {
   const spec = resolve(parseWorkflow(RETRY), h.capabilities.available())
-  spec.steps = spec.steps.map((s) => 'retry' in s && s.retry
-    ? { ...s, retry: { ...s.retry, rerunUnchanged: true as const } }
-    : s)
+  spec.steps = spec.steps.map((s) => ('retry' in s && s.retry ? { ...s, retry: { ...s.retry, rerunUnchanged: true as const } } : s))
   const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'retrying.yaml' } })
   return h.controller.run(admitted.id)
 }
@@ -769,10 +1033,16 @@ async function runRerunUnchanged(h: Harness) {
 test('a check that fails, then implement changing nothing, runs the check again on the same change; a pass goes on and is noted as flaky', async () => {
   const specs = memorySpecs()
   const verifier = scripted(specs, ['fail', 'pass'])
-  const h: Harness = harness({ specs, worker: nthUnchanged(() => h, 2), verifier: { async verify(request) {
-    h.verdicts.push(request.subject)
-    return verifier.verify!(request)
-  } } })
+  const h: Harness = harness({
+    specs,
+    worker: nthUnchanged(() => h, 2),
+    verifier: {
+      async verify(request) {
+        h.verdicts.push(request.subject)
+        return verifier.verify!(request)
+      },
+    },
+  })
   const done = await runRerunUnchanged(h)
   assert.equal(done.state.status, 'succeeded')
   assert.equal(h.calls.length, 2)
@@ -801,12 +1071,18 @@ for (const decision of ['approved', 'denied'] as const) {
     const specs = memorySpecs()
     const verifier = scripted(specs, ['fail'])
     const evidence: string[][] = []
-    const h: Harness = harness({ specs, worker: nthUnchanged(() => h, 2), verifier: { async verify(request) {
-      h.verdicts.push(request.subject)
-      const result = await verifier.verify!(request)
-      evidence.push(result.evidence ?? [])
-      return result
-    } } })
+    const h: Harness = harness({
+      specs,
+      worker: nthUnchanged(() => h, 2),
+      verifier: {
+        async verify(request) {
+          h.verdicts.push(request.subject)
+          const result = await verifier.verify!(request)
+          evidence.push(result.evidence ?? [])
+          return result
+        },
+      },
+    })
     const held = await runRerunUnchanged(h)
     assert.equal(held.state.status, 'held')
     assert.equal(held.state.awaiting, 'accept')
@@ -838,7 +1114,12 @@ for (const decision of ['approved', 'denied'] as const) {
 }
 
 test('a no-change implement that no check reopened keeps failing with "no change" even when rerunUnchanged is declared', async () => {
-  const h: Harness = harness({ worker: treeWorker(() => h, () => true) })
+  const h: Harness = harness({
+    worker: treeWorker(
+      () => h,
+      () => true,
+    ),
+  })
   const done = await runRerunUnchanged(h)
   assert.equal(done.state.status, 'failed')
   const observed = done.events.findLast((e) => e.type === 'observed')
@@ -863,7 +1144,7 @@ test('a manual reopen of implement given a previous change that the Attempt leav
   assert.equal(observed.status, 'succeeded')
   assert.equal(observed.outputs.change, first, 'the carried change is the change')
   assert.match(observed.reason ?? '', /^no change: .*carried change/)
-  assert.equal('unchangedAfter' in observed, false, 'only a check\'s rerun settles against the first run')
+  assert.equal('unchangedAfter' in observed, false, "only a check's rerun settles against the first run")
   assert.equal(h.calls.length, 2)
   assert.equal(h.verdicts.length, 2)
   assert.equal(h.verdicts[1], h.verdicts[0], 'the checks ran on the carried change')
@@ -873,10 +1154,16 @@ test('a manual reopen of implement given a previous change that the Attempt leav
 test('without rerunUnchanged a failing check followed by no change runs the checks on the carried change (sysfix-9)', async () => {
   const specs = memorySpecs()
   const verifier = scripted(specs, ['fail', 'pass'])
-  const h: Harness = harness({ specs, worker: nthUnchanged(() => h, 2), verifier: { async verify(request) {
-    h.verdicts.push(request.subject)
-    return verifier.verify!(request)
-  } } })
+  const h: Harness = harness({
+    specs,
+    worker: nthUnchanged(() => h, 2),
+    verifier: {
+      async verify(request) {
+        h.verdicts.push(request.subject)
+        return verifier.verify!(request)
+      },
+    },
+  })
   const done = await runRetrying(h)
   assert.equal(done.state.status, 'succeeded')
   const observed = done.events.findLast((e) => e.type === 'observed')
@@ -889,14 +1176,16 @@ test('without rerunUnchanged a failing check followed by no change runs the chec
 
 function byStep(specs: ReturnType<typeof memorySpecs>, verdicts: Record<string, VerifyResult['verdict'][]>): Partial<VerifierPort> {
   const calls = new Map<string, number>()
-  return { async verify(r) {
-    const n = calls.get(r.stepId) ?? 0
-    calls.set(r.stepId, n + 1)
-    const sequence = verdicts[r.stepId] ?? ['pass']
-    const evidence = id(`evidence/${r.attemptId}`)
-    specs.stored.add(evidence)
-    return { verdict: sequence[Math.min(n, sequence.length - 1)]!, reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
-  } }
+  return {
+    async verify(r) {
+      const n = calls.get(r.stepId) ?? 0
+      calls.set(r.stepId, n + 1)
+      const sequence = verdicts[r.stepId] ?? ['pass']
+      const evidence = id(`evidence/${r.attemptId}`)
+      specs.stored.add(evidence)
+      return { verdict: sequence[Math.min(n, sequence.length - 1)]!, reason: 'scripted', subject: r.subject, criteria: r.criteria, evidence: [evidence] }
+    },
+  }
 }
 
 function autoReopens(w: WorkRecord) {
@@ -909,9 +1198,15 @@ test('budget is per verify step: frozen then checks each reopen implement once',
   const done = await runWith(RETRY_TWO, h)
   assert.equal(done.state.status, 'succeeded')
   const reopened = autoReopens(done)
-  assert.deepEqual(reopened.map((e) => e.stepId), ['implement', 'implement'])
+  assert.deepEqual(
+    reopened.map((e) => e.stepId),
+    ['implement', 'implement'],
+  )
   const failedVerdicts = done.events.flatMap((e) => (e.type === 'verified' && e.verdict === 'fail' ? [e.verdictId] : []))
-  assert.deepEqual(reopened.map((e) => e.failure), failedVerdicts)
+  assert.deepEqual(
+    reopened.map((e) => e.failure),
+    failedVerdicts,
+  )
 })
 
 test('a failing checks verdict reopens the nearest step that has budget: tests when implement is spent', async () => {
@@ -920,7 +1215,10 @@ test('a failing checks verdict reopens the nearest step that has budget: tests w
   const done = await runWith(RETRY_TWO, h)
   assert.equal(done.state.status, 'succeeded')
   const reopened = autoReopens(done)
-  assert.deepEqual(reopened.map((e) => e.stepId), ['implement', 'implement', 'tests'])
+  assert.deepEqual(
+    reopened.map((e) => e.stepId),
+    ['implement', 'implement', 'tests'],
+  )
   const last = reopened[2]!
   assert.deepEqual(last.reset, ['tests', 'red', 'implement', 'frozen', 'checks', 'accept'])
   const priorTests = done.events.find((e) => e.type === 'observed' && e.stepId === 'tests')
@@ -939,7 +1237,10 @@ test('the nearest step is reopened first: with budget on both, implement and not
   const h = harness({ specs, verifier: byStep(specs, { red: ['pass'], frozen: ['pass'], checks: ['fail', 'pass'] }) })
   const done = await runWith(RETRY_TWO, h)
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(autoReopens(done).map((e) => e.stepId), ['implement'])
+  assert.deepEqual(
+    autoReopens(done).map((e) => e.stepId),
+    ['implement'],
+  )
   assert.equal(h.calls.filter((c) => c.stepId === 'tests').length, 1)
 })
 
@@ -948,20 +1249,26 @@ test('when no candidate has budget left, the Work does not succeed', async () =>
   const h = harness({ specs, verifier: byStep(specs, { red: ['pass'], frozen: ['pass'], checks: ['fail'] }) })
   const done = await runWith(RETRY_TWO, h)
   assert.notEqual(done.state.status, 'succeeded')
-  assert.deepEqual(autoReopens(done).map((e) => e.stepId), ['implement', 'tests'])
+  assert.deepEqual(
+    autoReopens(done).map((e) => e.stepId),
+    ['implement', 'tests'],
+  )
 })
 
 test('a failing verdict named in retry.onFail reopens the step once, automatically, with the verdict and the change as input', async () => {
   const specs = memorySpecs()
   const requests: Array<{ stepId: string; earlier?: string[] }> = []
   const scriptedVerifier = scripted(specs, ['fail', 'pass'])
-  const h = harness({ specs, verifier: {
-    ...scriptedVerifier,
-    async verify(request) {
-      requests.push({ stepId: request.stepId, ...('earlier' in request && Array.isArray(request.earlier) ? { earlier: request.earlier } : {}) })
-      return scriptedVerifier.verify!(request)
+  const h = harness({
+    specs,
+    verifier: {
+      ...scriptedVerifier,
+      async verify(request) {
+        requests.push({ stepId: request.stepId, ...('earlier' in request && Array.isArray(request.earlier) ? { earlier: request.earlier } : {}) })
+        return scriptedVerifier.verify!(request)
+      },
     },
-  } })
+  })
   const done = await runRetrying(h)
   assert.equal(done.state.status, 'succeeded')
   assert.equal(h.calls.length, 2)
@@ -1017,12 +1324,16 @@ test('an inconclusive verdict named in retry.onFail does not reopen: the Work is
 test('a Worker failure is tried afresh only when the Worker says so, and with no previous output or failure input', async () => {
   for (const retryable of [true, false]) {
     let n = 0
-    const h = harness({ worker: { async run(r) {
-      if (n++ === 0) return { status: 'failed', outputs: {}, reason: 'no output block', ...(retryable ? { retryable: true as const } : {}) }
-      const outputs = Object.fromEntries(r.outputs.map((slot) => [slot, id(`${r.attemptId}/${slot}`)]))
-      for (const out of Object.values(outputs)) h.specs.stored.add(out)
-      return { status: 'succeeded', outputs }
-    } } })
+    const h = harness({
+      worker: {
+        async run(r) {
+          if (n++ === 0) return { status: 'failed', outputs: {}, reason: 'no output block', ...(retryable ? { retryable: true as const } : {}) }
+          const outputs = Object.fromEntries(r.outputs.map((slot) => [slot, id(`${r.attemptId}/${slot}`)]))
+          for (const out of Object.values(outputs)) h.specs.stored.add(out)
+          return { status: 'succeeded', outputs }
+        },
+      },
+    })
     const done = await runRetrying(h)
     assert.equal(done.state.status, retryable ? 'succeeded' : 'failed', String(retryable))
     assert.equal(n, retryable ? 2 : 1)
@@ -1037,12 +1348,16 @@ test('a missing-output failure marked retryable is tried once more, and the Work
   const reason = 'web/chatgpt/default wrote no output block for sources'
   for (const secondMisses of [false, true]) {
     let n = 0
-    const h = harness({ worker: { async run(r) {
-      if (n++ === 0 || secondMisses) return { status: 'failed', outputs: {}, reason, retryable: true as const }
-      const outputs = Object.fromEntries(r.outputs.map((slot) => [slot, id(`${r.attemptId}/${slot}`)]))
-      for (const out of Object.values(outputs)) h.specs.stored.add(out)
-      return { status: 'succeeded', outputs }
-    } } })
+    const h = harness({
+      worker: {
+        async run(r) {
+          if (n++ === 0 || secondMisses) return { status: 'failed', outputs: {}, reason, retryable: true as const }
+          const outputs = Object.fromEntries(r.outputs.map((slot) => [slot, id(`${r.attemptId}/${slot}`)]))
+          for (const out of Object.values(outputs)) h.specs.stored.add(out)
+          return { status: 'succeeded', outputs }
+        },
+      },
+    })
     const done = await runRetrying(h)
     assert.equal(done.state.status, secondMisses ? 'failed' : 'succeeded', String(secondMisses))
     assert.equal(n, 2)
@@ -1058,17 +1373,18 @@ test('a step with no retry declared is never tried again by itself', async () =>
   assert.equal(h.calls.length, 1)
 })
 
-
 /** A Worker that writes the optional output `satisfied` (the tests already holding at the base) when the step declares it, with an unchanged tree. */
 function satisfiedWorker(h: () => Harness, write: boolean): Partial<WorkerPort> {
   return {
     async run(request) {
-      const outputs = Object.fromEntries([...request.outputs, ...(write ? (request.optionalOutputs ?? []) : [])].map((slot) => {
-        const out = id(`${request.attemptId}/${slot}`)
-        h().specs.stored.add(out)
-        if (slot === 'change') h().specs.unchanged.set(out, 'abcdef0123456789')
-        return [slot, out]
-      }))
+      const outputs = Object.fromEntries(
+        [...request.outputs, ...(write ? (request.optionalOutputs ?? []) : [])].map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          h().specs.stored.add(out)
+          if (slot === 'change') h().specs.unchanged.set(out, 'abcdef0123456789')
+          return [slot, out]
+        }),
+      )
       return { status: 'succeeded', outputs }
     },
   }
@@ -1076,12 +1392,17 @@ function satisfiedWorker(h: () => Harness, write: boolean): Partial<WorkerPort> 
 
 test('Satisfied: an implement step that writes `satisfied` runs those tests on the base, publishes nothing and ends succeeded with the result "satisfied"', async () => {
   const seen: { stepId: string; subject: string; inputs?: Record<string, string> }[] = []
-  const h: Harness = harness({ worker: satisfiedWorker(() => h, true), verifier: { async verify(request) {
-    seen.push({ stepId: request.stepId, subject: request.subject, inputs: request.inputs })
-    const evidence = id(`evidence/${request.attemptId}`)
-    h.specs.stored.add(evidence)
-    return { verdict: 'pass', reason: 'the named tests passed', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
-  } } })
+  const h: Harness = harness({
+    worker: satisfiedWorker(() => h, true),
+    verifier: {
+      async verify(request) {
+        seen.push({ stepId: request.stepId, subject: request.subject, inputs: request.inputs })
+        const evidence = id(`evidence/${request.attemptId}`)
+        h.specs.stored.add(evidence)
+        return { verdict: 'pass', reason: 'the named tests passed', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+      },
+    },
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, 'satisfied')
@@ -1089,9 +1410,16 @@ test('Satisfied: an implement step that writes `satisfied` runs those tests on t
   assert.ok(written)
   // The tests run on the Task's base (the Work's input) with the named tests as a further input; the Work's own checks never run.
   assert.deepEqual(seen, [{ stepId: 'satisfied-check', subject: done.state.input!, inputs: { tests: written } }])
-  assert.deepEqual(['ship.checks', 'ship.publish', 'accept'].map((s) => done.state.steps[s]!.state), ['skipped', 'skipped', 'skipped'])
+  assert.deepEqual(
+    ['ship.checks', 'ship.publish', 'accept'].map((s) => done.state.steps[s]!.state),
+    ['skipped', 'skipped', 'skipped'],
+  )
   assert.equal(done.state.steps['satisfied-check']!.verdict, 'pass')
-  assert.deepEqual(done.events.filter((e) => e.type === 'effect-intended'), [], 'nothing is published')
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'effect-intended'),
+    [],
+    'nothing is published',
+  )
   const verified = done.events.findLast((e) => e.type === 'verified')
   assert.ok(verified?.type === 'verified' && verified.verdictId)
   assert.equal(done.state.results['satisfied-check.verdict'], verified.verdictId)
@@ -1101,32 +1429,46 @@ test('Satisfied: an implement step that writes `satisfied` runs those tests on t
 /** A Worker that always writes `satisfied` as well; `changed(n)` says whether attempt n (from 1) changes the tree, and a reopened attempt hands back its `previous` change. */
 function satisfiedAlways(h: () => Harness, changed: (n: number) => boolean): Partial<WorkerPort> {
   let n = 0
-  return { async run(request) {
-    n++
-    h().calls.push(request)
-    const outputs: Record<string, string> = {}
-    for (const slot of [...request.outputs, ...(request.optionalOutputs ?? [])]) {
-      const out = id(`${request.attemptId}/${slot}`)
-      h().specs.stored.add(out)
-      if (slot === 'change' && !changed(n)) h().specs.unchanged.set(out, 'abcdef0123456789')
-      outputs[slot] = out
-    }
-    return { status: 'succeeded', outputs }
-  } }
+  return {
+    async run(request) {
+      n++
+      h().calls.push(request)
+      const outputs: Record<string, string> = {}
+      for (const slot of [...request.outputs, ...(request.optionalOutputs ?? [])]) {
+        const out = id(`${request.attemptId}/${slot}`)
+        h().specs.stored.add(out)
+        if (slot === 'change' && !changed(n)) h().specs.unchanged.set(out, 'abcdef0123456789')
+        outputs[slot] = out
+      }
+      return { status: 'succeeded', outputs }
+    },
+  }
 }
 
 test('Satisfied: a reopened attempt that returns the same change and writes `satisfied` has it dropped; the check runs again on that change and the Work publishes it', async () => {
   const specs = memorySpecs()
   const verifier = scripted(specs, ['fail', 'pass'])
-  const h: Harness = harness({ specs, worker: satisfiedAlways(() => h, (n) => n === 1), verifier: { async verify(request) {
-    h.verdicts.push(`${request.stepId}:${request.subject}`)
-    return verifier.verify!(request)
-  } } })
+  const h: Harness = harness({
+    specs,
+    worker: satisfiedAlways(
+      () => h,
+      (n) => n === 1,
+    ),
+    verifier: {
+      async verify(request) {
+        h.verdicts.push(`${request.stepId}:${request.subject}`)
+        return verifier.verify!(request)
+      },
+    },
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
   assert.equal(done.state.steps['satisfied-check']!.state, 'skipped')
-  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['ship.checks', 'ship.checks'])
+  assert.deepEqual(
+    h.verdicts.map((v) => v.split(':')[0]),
+    ['ship.checks', 'ship.checks'],
+  )
   const observed = done.events.filter((e) => e.type === 'observed' && e.stepId === 'implement')
   assert.equal(observed.length, 2)
   const second = observed[1]!
@@ -1140,11 +1482,19 @@ test('Satisfied: a reopened attempt that returns the same change and writes `sat
 })
 
 test('Satisfied: a first attempt that changes files and writes `satisfied` has it dropped; the change is checked and published as a normal change', async () => {
-  const h: Harness = harness({ worker: satisfiedAlways(() => h, () => true) })
+  const h: Harness = harness({
+    worker: satisfiedAlways(
+      () => h,
+      () => true,
+    ),
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
-  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
+  assert.deepEqual(
+    ['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state),
+    ['skipped', 'succeeded', 'succeeded'],
+  )
   assert.equal(done.state.steps.implement!.outputs.satisfied, undefined)
   const observed = done.events.findLast((e) => e.type === 'observed')
   assert.ok(observed?.type === 'observed')
@@ -1158,17 +1508,31 @@ test('Satisfied: tests that do not pass on the base fail the Work, and nothing i
   assert.equal(done.state.status, 'failed')
   assert.equal(done.state.result, undefined)
   assert.match(done.state.reason!, /satisfied-check=fail/)
-  assert.deepEqual(done.events.filter((e) => e.type === 'effect-intended'), [])
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'effect-intended'),
+    [],
+  )
 })
 
 test('Satisfied: without the optional output the Work goes on as before: the checks and the publish run, the satisfied check is skipped', async () => {
-  const h: Harness = harness({ worker: treeWorker(() => h, () => false) })
+  const h: Harness = harness({
+    worker: treeWorker(
+      () => h,
+      () => false,
+    ),
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
   assert.equal(done.state.result, undefined)
-  assert.deepEqual(['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state), ['skipped', 'succeeded', 'succeeded'])
+  assert.deepEqual(
+    ['satisfied-check', 'ship.checks', 'ship.publish'].map((s) => done.state.steps[s]!.state),
+    ['skipped', 'succeeded', 'succeeded'],
+  )
   assert.equal(done.state.reason, 'accepted on ship.checks')
-  assert.deepEqual(h.verdicts.map((v) => v.split(':')[0]), ['ship.checks'])
+  assert.deepEqual(
+    h.verdicts.map((v) => v.split(':')[0]),
+    ['ship.checks'],
+  )
   assert.equal(done.events.filter((e) => e.type === 'effect-intended').length, 1)
   // A Worker that does not write it and changes nothing still fails with "no change".
   const none: Harness = harness({ worker: satisfiedWorker(() => none, false) })
@@ -1176,11 +1540,15 @@ test('Satisfied: without the optional output the Work goes on as before: the che
 })
 
 test('Satisfied: the Worker is told the optional output, and one that is declared but not stored fails the step', async () => {
-  const h: Harness = harness({ worker: { async run(request) {
-    const out = id(`${request.attemptId}/change`)
-    h.specs.stored.add(out)
-    return { status: 'succeeded', outputs: { change: out, satisfied: id('never stored') } }
-  } } })
+  const h: Harness = harness({
+    worker: {
+      async run(request) {
+        const out = id(`${request.attemptId}/change`)
+        h.specs.stored.add(out)
+        return { status: 'succeeded', outputs: { change: out, satisfied: id('never stored') } }
+      },
+    },
+  })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.steps.implement!.state, 'failed')
   const reason = done.events.findLast((e) => e.type === 'observed')
@@ -1191,19 +1559,24 @@ test('Satisfied: the Worker is told the optional output, and one that is declare
 function testEditor(h: () => Harness, list: { path: string; change: 'modified' | 'deleted' }[], message: string): Partial<WorkerPort> {
   return {
     async run(request) {
-      const outputs = Object.fromEntries(request.outputs.map((slot) => {
-        const out = id(`${request.attemptId}/${slot}`)
-        h().specs.stored.add(out)
-        if (slot === 'change') h().specs.tests.set(out, list)
-        return [slot, out]
-      }))
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          h().specs.stored.add(out)
+          if (slot === 'change') h().specs.tests.set(out, list)
+          return [slot, out]
+        }),
+      )
       return { status: 'succeeded', outputs, message }
     },
   }
 }
 
 test('the tests a change modified or deleted are recorded with the Worker\'s reasons, or "no reason given"', async () => {
-  const list = [{ path: 'tests/a.test.ts', change: 'modified' as const }, { path: 'tests/b.test.ts', change: 'deleted' as const }]
+  const list = [
+    { path: 'tests/a.test.ts', change: 'modified' as const },
+    { path: 'tests/b.test.ts', change: 'deleted' as const },
+  ]
   const h: Harness = harness({ worker: testEditor(() => h, list, 'Done.\n- tests/a.test.ts: the message changed') })
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded', 'a changed test never holds, fails or blocks the Work')
@@ -1216,19 +1589,33 @@ test('the tests a change modified or deleted are recorded with the Worker\'s rea
 
 test('a change that touches no test records no list, and the publish intent carries the list of the change it publishes', async () => {
   const intents: (EffectIntent | undefined)[] = []
-  const none: Harness = harness({ worker: treeWorker(() => none, () => false) })
+  const none: Harness = harness({
+    worker: treeWorker(
+      () => none,
+      () => false,
+    ),
+  })
   const noneDone = await runFixture(none, 'develop.yaml')
-  assert.equal(noneDone.events.some((e) => e.type === 'observed' && 'changedTests' in e), false)
+  assert.equal(
+    noneDone.events.some((e) => e.type === 'observed' && 'changedTests' in e),
+    false,
+  )
   const list = [{ path: 'tests/a.test.ts', change: 'modified' as const }]
   const h: Harness = harness({ worker: testEditor(() => h, list, 'tests/a.test.ts: pinned the old text') })
   const publisher = h.capabilities.routeEffect('git.publish').selected!
-  publisher.apply = async (intent) => { intents.push(intent); return { state: 'applied', reason: 'published', detail: {} } }
+  publisher.apply = async (intent) => {
+    intents.push(intent)
+    return { state: 'applied', reason: 'published', detail: {} }
+  }
   const done = await runFixture(h, 'develop.yaml')
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(intents.map((i) => i?.changedTests), [[{ path: 'tests/a.test.ts', change: 'modified', reason: 'pinned the old text' }]])
+  assert.deepEqual(
+    intents.map((i) => i?.changedTests),
+    [[{ path: 'tests/a.test.ts', change: 'modified', reason: 'pinned the old text' }]],
+  )
 })
 
-test('a failed attempt that only reads like a quota limit is not limited: the Runtime\'s failure field decides', async () => {
+test("a failed attempt that only reads like a quota limit is not limited: the Runtime's failure field decides", async () => {
   const h = harness({ worker: { run: async () => ({ status: 'failed', outputs: {}, reason: 'fake: 429 Too Many Requests' }) } })
   const spec = resolve(parseWorkflow(fixture('research.yaml')), h.capabilities.available(), fixture)
   const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
@@ -1240,8 +1627,14 @@ test('a failed attempt that only reads like a quota limit is not limited: the Ru
   assert.equal(done.state.status, 'failed')
 })
 
-test('a Worker\'s failure is recorded with its failed attempt, and only a failed one (cause-1)', async () => {
-  const h = harness({ worker: { async run() { return { status: 'failed', outputs: {}, reason: 'the site did not take the paste', cause: 'attach' } } } })
+test("a Worker's failure is recorded with its failed attempt, and only a failed one (cause-1)", async () => {
+  const h = harness({
+    worker: {
+      async run() {
+        return { status: 'failed', outputs: {}, reason: 'the site did not take the paste', cause: 'attach' }
+      },
+    },
+  })
   const done = await runRetrying(h)
   const observed = done.events.find((e) => e.type === 'observed')
   assert.deepEqual(observed?.type === 'observed' ? observed.failure : undefined, { kind: 'attach' }, 'the port marker is recorded as the failure kind')

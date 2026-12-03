@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { withFakes } from '../../test/support/fakes.ts'
-import { withoutCpuLimit, NO_CPU_LIMIT } from '../../test/support/fakes.ts'
+import { withFakes } from '../../testing/support/fakes.ts'
+import { withoutCpuLimit, NO_CPU_LIMIT } from '../../testing/support/fakes.ts'
 
 const work = (patch: string) => (parse(patch) as { id?: string; config?: { admission?: { maxCpuPressure?: number } } }[]).filter((row) => row.id === 'work')
 

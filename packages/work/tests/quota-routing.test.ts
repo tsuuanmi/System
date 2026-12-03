@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import { memoryWorkTable } from '../../test/support/memory.ts'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+import { memoryWorkTable } from '../../testing/support/memory.ts'
+import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
 import { fold, TERMINAL, type WorkRecord } from '../src/record.ts'
@@ -11,13 +11,20 @@ import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
 const caller = { type: 'human', operatorId: 'quota-test' } as const
 const digest = (value: string) => `sha256:${createHash('sha256').update(value).digest('hex')}`
-const reading = (five: number, seven?: number, resetsAt?: string): QuotaReport => ({ observedAt: '2026-11-10T00:00:00Z', windows: { five_hour: { percentUsed: five, resetsAt }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven, resetsAt } }) } })
+const reading = (five: number, seven?: number, resetsAt?: string): QuotaReport => ({
+  windows: { five_hour: { percentUsed: five, resetsAt }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven, resetsAt } }) },
+})
 // These structural additions are the Worker port contract in the SC plan.
 // They compile on the old port too, without changing production code.
-type Account = Pick<WorkerPort, 'ref'> & { quota?: (fresh?: boolean) => Promise<QuotaReport>; run?: (request: WorkerRequest) => Promise<WorkerResult | undefined> }
-const turns = async () => { for (let n = 0; n < 30; n++) await new Promise<void>((resolve) => setImmediate(resolve)) }
+type Account = Pick<WorkerPort, 'ref'> & {
+  quota?: (fresh?: boolean) => Promise<QuotaReport>
+  run?: (request: WorkerRequest) => Promise<WorkerResult | undefined>
+}
+const turns = async () => {
+  for (let n = 0; n < 30; n++) await new Promise<void>((resolve) => setImmediate(resolve))
+}
 async function eventually(condition: () => boolean, message: string) {
-  for (const end = Date.now() + 60_000; !condition() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5))
+  for (const end = Date.now() + 60_000; !condition() && Date.now() < end; ) await new Promise((resolve) => setTimeout(resolve, 5))
   assert.ok(condition(), message)
 }
 const dispatched = (record: WorkRecord) => record.events.filter((e) => e.type === 'dispatched')
@@ -29,26 +36,36 @@ async function setup(t: TestContext, accounts: Account[], pinned?: string, retry
   const specs = new Map<string, ResolvedSpec>()
   const specStore: SpecStore = {
     unchangedBase: () => undefined,
-    kindOf: (id) => specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined,
-    putSpec: async (spec) => { const id = digest(JSON.stringify(spec)); specs.set(id, structuredClone(spec)); return id },
+    kindOf: (id) => (specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined),
+    putSpec: async (spec) => {
+      const id = digest(JSON.stringify(spec))
+      specs.set(id, structuredClone(spec))
+      return id
+    },
     getSpec: (id) => structuredClone(specs.get(id)),
     exists: (id) => stored.has(id) || specs.has(id),
-    putVerdict: async () => { throw new Error('no verifier in quota routing tests') },
+    putVerdict: async () => {
+      throw new Error('no verifier in quota routing tests')
+    },
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item in quota routing tests') },
+    withNote: async () => {
+      throw new Error('no Item in quota routing tests')
+    },
   }
   const ran: { worker: string; request: WorkerRequest }[] = []
-  for (const account of accounts) capabilities.registerWorker({
-    ...account, capabilities: ['research'],
-    async run(request) {
-      ran.push({ worker: account.ref, request })
-      const result = await account.run?.(request)
-      if (result) return result
-      const output = digest(request.attemptId)
-      stored.add(output)
-      return { status: 'succeeded', outputs: { result: output } }
-    },
-  })
+  for (const account of accounts)
+    capabilities.registerWorker({
+      ...account,
+      capabilities: ['research'],
+      async run(request) {
+        ran.push({ worker: account.ref, request })
+        const result = await account.run?.(request)
+        if (result) return result
+        const output = digest(request.attemptId)
+        stored.add(output)
+        return { status: 'succeeded', outputs: { result: output } }
+      },
+    })
   const slots = new Slots(capabilities)
   // The plan adds a trailing quotaRetryMs constructor argument. Reflect keeps
   // this test seam compilable before that argument exists in production.
@@ -66,11 +83,24 @@ async function setup(t: TestContext, accounts: Account[], pinned?: string, retry
     await Promise.allSettled(runs)
   })
   return {
-    id, ran, capabilities, table, slots,
-    get controller() { return controller },
+    id,
+    ran,
+    capabilities,
+    table,
+    slots,
+    get controller() {
+      return controller
+    },
     record: () => controller.get(id)!,
-    run: () => { const run = controller.run(id); runs.push(run); return run },
-    reopen() { controller = newController(); return controller },
+    run: () => {
+      const run = controller.run(id)
+      runs.push(run)
+      return run
+    },
+    reopen() {
+      controller = newController()
+      return controller
+    },
   }
 }
 
@@ -81,7 +111,10 @@ test('dispatch chooses the headroom Account and records every candidate reading'
   ])
   const done = await f.run()
   assert.equal(done.state.status, 'succeeded')
-  assert.deepEqual(f.ran.map((r) => r.worker), ['S'])
+  assert.deepEqual(
+    f.ran.map((r) => r.worker),
+    ['S'],
+  )
   const [event] = dispatched(done)
   assert.equal(event?.selected, 'S')
   assert.equal(event?.candidates.find((c) => c.ref === 'P')?.reason, 'over 80% (5h 91%)')
@@ -98,10 +131,15 @@ test('dispatch chooses the Account with more headroom', async (t) => {
 })
 for (const throws of [false, true]) {
   test(`unreadable quota stays usable (${throws ? 'reader throws' : 'unknown version'})`, async (t) => {
-    const f = await setup(t, [{ ref: 'P', quota: async () => {
-      if (throws) throw new Error('unknown version')
-      return { unreadable: 'unknown version' }
-    } }])
+    const f = await setup(t, [
+      {
+        ref: 'P',
+        quota: async () => {
+          if (throws) throw new Error('unknown version')
+          return { unreadable: 'unknown version' }
+        },
+      },
+    ])
     const done = await f.run()
     assert.equal(done.state.status, 'succeeded')
     assert.equal(dispatched(done)[0]?.selected, 'P')
@@ -132,7 +170,10 @@ for (const resetKnown of [true, false]) {
     assert.equal(done.state.status, 'succeeded')
     assert.equal(dispatched(done).length, 1)
     assert.equal(done.state.steps.task!.attempts.length, 1)
-    assert.deepEqual(f.ran.map((r) => r.worker), ['P'])
+    assert.deepEqual(
+      f.ran.map((r) => r.worker),
+      ['P'],
+    )
     assert.deepEqual(f.controller.live(f.id), [])
   })
 }
@@ -164,10 +205,14 @@ test('a quota wait with no known reset is recorded without resetsAt', async (t) 
   assert.equal(Reflect.has(waitings(f.record())[0]!, 'resetsAt'), false)
 })
 test('a pinned over-ceiling Account waits rather than failing or falling back', async (t) => {
-  const f = await setup(t, [
-    { ref: 'P', quota: async () => reading(91) },
-    { ref: 'S', quota: async () => reading(10) },
-  ], 'P')
+  const f = await setup(
+    t,
+    [
+      { ref: 'P', quota: async () => reading(91) },
+      { ref: 'S', quota: async () => reading(10) },
+    ],
+    'P',
+  )
   void f.run() // fire-and-forget: the Work is left waiting; setup() keeps the promise in `runs` and t.after settles it
   await turns()
   assert.deepEqual(dispatched(f.record()), [])
@@ -177,7 +222,15 @@ test('a pinned over-ceiling Account waits rather than failing or falling back', 
 test('reopening and replaying a succeeded Work use recorded reasons without calling quota', async (t) => {
   let calls = 0
   let used = 43
-  const f = await setup(t, [{ ref: 'P', quota: async () => { calls++; return reading(used, 31) } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => {
+        calls++
+        return reading(used, 31)
+      },
+    },
+  ])
   const done = await f.run()
   assert.ok(calls > 0, 'dispatch must obtain a quota reading')
   const before = calls
@@ -191,7 +244,15 @@ test('reopening and replaying a succeeded Work use recorded reasons without call
 })
 test('recovery marks a recorded dispatched attempt lost without re-routing or reading quota', async (t) => {
   let calls = 0
-  const f = await setup(t, [{ ref: 'P', quota: async () => { calls++; return reading(40) } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => {
+        calls++
+        return reading(40)
+      },
+    },
+  ])
   const done = await f.run()
   assert.ok(calls > 0, 'dispatch must obtain a quota reading')
   const before = calls
@@ -208,7 +269,15 @@ test('recovery marks a recorded dispatched attempt lost without re-routing or re
 })
 test('cancelling a quota wait ends the Work and clears the live entry and retry', async (t) => {
   let calls = 0
-  const f = await setup(t, [{ ref: 'P', quota: async () => { calls++; return reading(91) } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => {
+        calls++
+        return reading(91)
+      },
+    },
+  ])
   const running = f.run()
   await turns()
   assert.equal(String(f.controller.live(f.id)[0]?.waiting), 'quota')
@@ -228,21 +297,35 @@ const observations = (record: WorkRecord) => record.events.filter((event) => eve
 test('a limited attempt moves the step to the other Account and the Work succeeds', async (t) => {
   let limited = false
   const f = await setup(t, [
-    { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
-      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
-    } },
+    {
+      ref: 'P',
+      quota: async () => reading(limited ? 100 : 30),
+      run: async () => {
+        if (!limited) {
+          limited = true
+          return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+        }
+      },
+    },
     { ref: 'S', quota: async () => reading(50) },
   ])
   const done = await f.run()
   assert.equal(done.state.status, 'succeeded')
   const events = done.events.filter((event) => event.type === 'dispatched' || event.type === 'observed')
-  assert.deepEqual(events.map((event) => event.type === 'dispatched'
-    ? ['dispatched', event.selected]
-    : ['observed', event.status, Reflect.get(event, 'limited')]), [
-    ['dispatched', 'P'], ['observed', 'failed', true], ['dispatched', 'S'], ['observed', 'succeeded', undefined],
-  ])
+  assert.deepEqual(
+    events.map((event) => (event.type === 'dispatched' ? ['dispatched', event.selected] : ['observed', event.status, Reflect.get(event, 'limited')])),
+    [
+      ['dispatched', 'P'],
+      ['observed', 'failed', true],
+      ['dispatched', 'S'],
+      ['observed', 'succeeded', undefined],
+    ],
+  )
   assert.equal(observations(done)[0]?.reason, outOfCredits)
-  assert.deepEqual(f.ran.map((r) => r.worker), ['P', 'S'])
+  assert.deepEqual(
+    f.ran.map((r) => r.worker),
+    ['P', 'S'],
+  )
   assert.equal(done.state.steps.task!.state, 'succeeded')
   assert.equal(done.state.steps.task!.attempts.length, 2, 'both attempts remain in the record')
   assert.equal(dispatched(done)[1]?.candidates.find((c) => c.ref === 'P')?.selected, false)
@@ -251,23 +334,43 @@ test('a limited attempt moves the step to the other Account and the Work succeed
 test('a 5-hour limit message is recorded limited and the step moves to another Account', async (t) => {
   let limited = false
   const f = await setup(t, [
-    { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
-      if (!limited) { limited = true; return { status: 'failed', outputs: {}, reason: fiveHourLimit, failure: { kind: 'quota' } } }
-    } },
+    {
+      ref: 'P',
+      quota: async () => reading(limited ? 100 : 30),
+      run: async () => {
+        if (!limited) {
+          limited = true
+          return { status: 'failed', outputs: {}, reason: fiveHourLimit, failure: { kind: 'quota' } }
+        }
+      },
+    },
     { ref: 'S', quota: async () => reading(50) },
   ])
   const done = await f.run()
   assert.equal(done.state.status, 'succeeded')
   assert.equal(Reflect.get(observations(done)[0]!, 'limited'), true)
-  assert.deepEqual(f.ran.map((r) => r.worker), ['P', 'S'])
+  assert.deepEqual(
+    f.ran.map((r) => r.worker),
+    ['P', 'S'],
+  )
 })
 
 test('with one Account a limited step waits on quota', async (t) => {
   let used = 30
   let first = true
-  const f = await setup(t, [{ ref: 'P', quota: async () => reading(used), run: async () => {
-    if (first) { first = false; used = 100; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
-  } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => reading(used),
+      run: async () => {
+        if (first) {
+          first = false
+          used = 100
+          return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+        }
+      },
+    },
+  ])
   const running = f.run()
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
   assert.equal(TERMINAL.has(f.record().state.status), false)
@@ -278,7 +381,10 @@ test('with one Account a limited step waits on quota', async (t) => {
   used = 10
   await eventually(() => TERMINAL.has(f.record().state.status), 'quota retry must wake the pending step')
   assert.equal((await running).state.status, 'succeeded')
-  assert.deepEqual(dispatched(f.record()).map((event) => event.selected), ['P', 'P'])
+  assert.deepEqual(
+    dispatched(f.record()).map((event) => event.selected),
+    ['P', 'P'],
+  )
 })
 
 test('agyf-1: toolchain and adapter failures try again on another Account, and fail when none is left', async (t) => {
@@ -292,16 +398,26 @@ test('agyf-1: toolchain and adapter failures try again on another Account, and f
     ])
     const done = await f.run()
     assert.equal(done.state.status, 'succeeded', reason)
-    assert.deepEqual(f.ran.map((r) => r.worker), ['P', 'S'])
+    assert.deepEqual(
+      f.ran.map((r) => r.worker),
+      ['P', 'S'],
+    )
     assert.equal(done.events.filter((e) => e.type === 'reopened').length, 0)
   }
 
   const single = await setup(t, [
-    { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: 'invalid model selection', failure: { kind: 'adapter' } }) },
+    {
+      ref: 'P',
+      quota: async () => reading(10),
+      run: async () => ({ status: 'failed', outputs: {}, reason: 'invalid model selection', failure: { kind: 'adapter' } }),
+    },
   ])
   const failed = await single.run()
   assert.equal(failed.state.status, 'failed')
-  assert.deepEqual(single.ran.map((r) => r.worker), ['P'])
+  assert.deepEqual(
+    single.ran.map((r) => r.worker),
+    ['P'],
+  )
 })
 
 test('a limited attempt drops the cached quota reading', async (t) => {
@@ -309,18 +425,34 @@ test('a limited attempt drops the cached quota reading', async (t) => {
   let cached = reading(30)
   const calls: { ref: string; fresh?: boolean; attempted: boolean }[] = []
   const f = await setup(t, [
-    { ref: 'P', quota: async (fresh) => {
-      calls.push({ ref: 'P', fresh, attempted })
-      if (fresh) cached = reading(100)
-      return cached
-    }, run: async () => { attempted = true; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } } },
-    { ref: 'S', quota: async (fresh) => { calls.push({ ref: 'S', fresh, attempted }); return reading(50) } },
+    {
+      ref: 'P',
+      quota: async (fresh) => {
+        calls.push({ ref: 'P', fresh, attempted })
+        if (fresh) cached = reading(100)
+        return cached
+      },
+      run: async () => {
+        attempted = true
+        return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+      },
+    },
+    {
+      ref: 'S',
+      quota: async (fresh) => {
+        calls.push({ ref: 'S', fresh, attempted })
+        return reading(50)
+      },
+    },
   ])
   // Inspect after observation even if a broken controller keeps routing to P.
   void f.run() // fire-and-forget: the Work is left waiting; setup() keeps the promise in `runs` and t.after settles it
   await eventually(() => observations(f.record()).length > 0, 'the first attempt must be observed')
   assert.equal(calls.filter((call) => call.ref === 'P' && call.fresh === true && call.attempted).length, 1)
-  assert.equal(calls.some((call) => call.ref === 'S' && call.fresh === true), false)
+  assert.equal(
+    calls.some((call) => call.ref === 'S' && call.fresh === true),
+    false,
+  )
   await eventually(() => TERMINAL.has(f.record().state.status), 'fresh quota routes to S')
   assert.equal(f.record().state.status, 'succeeded')
 })
@@ -329,22 +461,41 @@ test('a limited attempt spends no retry', async (t) => {
   for (const genuineFailure of [false, true]) {
     let limited = false
     let failed = false
-    const f = await setup(t, [
-      { ref: 'P', quota: async () => reading(limited ? 100 : 30), run: async () => {
-        limited = true
-        return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
-      } },
-      { ref: 'S', quota: async () => reading(50), run: async () => {
-        if (genuineFailure && !failed) { failed = true; return { status: 'failed', outputs: {}, reason: 'temporary failure before sending', retryable: true } }
-      } },
-    ], undefined, true)
+    const f = await setup(
+      t,
+      [
+        {
+          ref: 'P',
+          quota: async () => reading(limited ? 100 : 30),
+          run: async () => {
+            limited = true
+            return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+          },
+        },
+        {
+          ref: 'S',
+          quota: async () => reading(50),
+          run: async () => {
+            if (genuineFailure && !failed) {
+              failed = true
+              return { status: 'failed', outputs: {}, reason: 'temporary failure before sending', retryable: true }
+            }
+          },
+        },
+      ],
+      undefined,
+      true,
+    )
     const done = await f.run()
     assert.equal(done.state.status, 'succeeded', `genuine failure: ${genuineFailure}`)
     const reopens = done.events.filter((event) => event.type === 'reopened')
     assert.equal(reopens.length, genuineFailure ? 1 : 0)
     assert.ok(reopens.every((event) => event.automatic === true))
     assert.equal(observations(done).filter((event) => Reflect.get(event, 'limited') === true).length, 1)
-    assert.deepEqual(f.ran.map((r) => r.worker), genuineFailure ? ['P', 'S', 'S'] : ['P', 'S'])
+    assert.deepEqual(
+      f.ran.map((r) => r.worker),
+      genuineFailure ? ['P', 'S', 'S'] : ['P', 'S'],
+    )
   }
 })
 
@@ -352,11 +503,24 @@ test('replaying a Work with a limited attempt reads the record, not the provider
   let limited = false
   let calls = 0
   const f = await setup(t, [
-    { ref: 'P', quota: async () => { calls++; return reading(limited ? 100 : 30) }, run: async () => {
-      limited = true
-      return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
-    } },
-    { ref: 'S', quota: async () => { calls++; return reading(50) } },
+    {
+      ref: 'P',
+      quota: async () => {
+        calls++
+        return reading(limited ? 100 : 30)
+      },
+      run: async () => {
+        limited = true
+        return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+      },
+    },
+    {
+      ref: 'S',
+      quota: async () => {
+        calls++
+        return reading(50)
+      },
+    },
   ])
   const done = await f.run()
   assert.equal(done.state.status, 'succeeded')
@@ -372,7 +536,10 @@ test('replaying a Work with a limited attempt reads the record, not the provider
 
 for (const earlierDay of [false, true]) {
   test(earlierDay ? 'attempts of earlier UTC days are not counted' : 'dispatch breaks a tie among unreadable Accounts by attempts that UTC day', async (t) => {
-    const f = await setup(t, ['D', 'c2'].map((ref) => ({ ref, quota: async () => ({ unreadable: 'setup-token' }) })))
+    const f = await setup(
+      t,
+      ['D', 'c2'].map((ref) => ({ ref, quota: async () => ({ unreadable: 'setup-token' }) })),
+    )
     const first = await f.run()
     assert.equal(dispatched(first)[0]?.selected, 'D')
     // D has one attempt today; c2's two attempts yesterday must not
@@ -396,9 +563,20 @@ for (const earlierDay of [false, true]) {
 
 test('a limited Account takes no step before the default 5 hours are over, even when every reader fails', async (t) => {
   let first = true
-  const f = await setup(t, [{ ref: 'P', quota: async () => { throw new Error('reader down') }, run: async () => {
-    if (first) { first = false; return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } }
-  } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => {
+        throw new Error('reader down')
+      },
+      run: async () => {
+        if (first) {
+          first = false
+          return { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }
+        }
+      },
+    },
+  ])
   void f.run() // fire-and-forget: the Work is left waiting; setup() keeps the promise in `runs` and t.after settles it
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
   // The retry interval is 20 ms here; the Account stays passed over through many retries.
@@ -409,9 +587,18 @@ test('a limited Account takes no step before the default 5 hours are over, even 
 test('a limited Account is free again at the reset its error text gives', async (t) => {
   let first = true
   const reset = new Date(Date.now() + 150).toISOString()
-  const f = await setup(t, [{ ref: 'P', quota: async () => ({ unreadable: 'down' }), run: async () => {
-    if (first) { first = false; return { status: 'failed', outputs: {}, reason: `usage limit reached; resets at ${reset}`, failure: { kind: 'quota', resetsAt: reset } } }
-  } }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => ({ unreadable: 'down' }),
+      run: async () => {
+        if (first) {
+          first = false
+          return { status: 'failed', outputs: {}, reason: `usage limit reached; resets at ${reset}`, failure: { kind: 'quota', resetsAt: reset } }
+        }
+      },
+    },
+  ])
   const running = f.run()
   await eventually(() => f.controller.live(f.id).some((entry) => String(entry.waiting) === 'quota'), 'limited step must wait on quota')
   assert.equal(dispatched(f.record()).length, 1)
@@ -431,7 +618,10 @@ async function withLost(t: TestContext, lostAttempts: number) {
   const events: WorkRecord['events'] = [admitted!]
   for (let n = 0; n < lostAttempts; n++) {
     const attemptId = `attempt:lost-${n}`
-    events.push({ ...first, seq: events.length, attemptId }, { type: 'attempt-lost', seq: events.length + 1, at: first.at, stepId: 'task', attemptId, reason: 'the host stopped before the attempt reported' })
+    events.push(
+      { ...first, seq: events.length, attemptId },
+      { type: 'attempt-lost', seq: events.length + 1, at: first.at, stepId: 'task', attemptId, reason: 'the host stopped before the attempt reported' },
+    )
   }
   f.table.rows.set(f.id, { ...done, events, state: fold(['task'], events) })
   f.ran.length = 0
@@ -459,7 +649,9 @@ test('two attempt-lost do not hold: the step is dispatched again', async (t) => 
 })
 
 test('three limited attempts in a row hold the Work', async (t) => {
-  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }) }])
+  const f = await setup(t, [
+    { ref: 'P', quota: async () => reading(10), run: async () => ({ status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } }) },
+  ])
   const held = await f.run()
   assert.equal(held.state.status, 'held')
   assert.match(held.state.reason!, /^step task held after 3 Outside failures in a row \(last cause: quota\)/)
@@ -469,7 +661,13 @@ test('three limited attempts in a row hold the Work', async (t) => {
 
 test('two limited attempts then a finished one reset the count', async (t) => {
   let n = 0
-  const f = await setup(t, [{ ref: 'P', quota: async () => reading(10), run: async () => (++n <= 2 ? { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } : undefined) }])
+  const f = await setup(t, [
+    {
+      ref: 'P',
+      quota: async () => reading(10),
+      run: async () => (++n <= 2 ? { status: 'failed', outputs: {}, reason: outOfCredits, failure: { kind: 'quota' } } : undefined),
+    },
+  ])
   assert.equal((await f.run()).state.status, 'succeeded')
 })
 

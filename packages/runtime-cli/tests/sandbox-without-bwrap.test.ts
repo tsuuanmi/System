@@ -20,7 +20,7 @@ export const LAYER_TEST_FILES = [
   'packages/bundle/tests/sandbox-patch.test.ts',
   'packages/runtime-cli/tests/sandbox.test.ts',
   'packages/verifiers/tests/sandbox.test.ts',
-  'packages/test/tests/layer-gate.test.ts',
+  'packages/testing/tests/layer-gate.test.ts',
 ]
 
 const broken = mkdtempSync(join(tmpdir(), 'system-nobwrap-'))
@@ -35,13 +35,21 @@ delete base.SYSTEM_REQUIRE_SANDBOX
 for (const key of Object.keys(base)) if (key.startsWith('NODE_TEST')) delete base[key]
 const path = (process.env.PATH ?? '').split(':')
 // A directory that holds `bwrap` also holds git and sh, so it is replaced by a directory of links to all of it but `bwrap`.
-const without = path.map((d, i) => {
-  if (!existsSync(join(d, 'bwrap'))) return d
-  const dir = join(broken, `without-${i}`)
-  mkdirSync(dir)
-  for (const name of readdirSync(d)) if (name !== 'bwrap') try { symlinkSync(join(d, name), join(dir, name)) } catch { /* a link that exists */ }
-  return dir
-}).join(':')
+const without = path
+  .map((d, i) => {
+    if (!existsSync(join(d, 'bwrap'))) return d
+    const dir = join(broken, `without-${i}`)
+    mkdirSync(dir)
+    for (const name of readdirSync(d))
+      if (name !== 'bwrap')
+        try {
+          symlinkSync(join(d, name), join(dir, name))
+        } catch {
+          /* a link that exists */
+        }
+    return dir
+  })
+  .join(':')
 const hosts = {
   'a bwrap that cannot start': { ...base, PATH: `${broken}:${without}` },
   'no bwrap': { ...base, PATH: without },
@@ -51,8 +59,14 @@ const hosts = {
 const children = new Map<string, Promise<{ code: number; stdout: string; stderr: string }>>()
 for (const file of LAYER_TEST_FILES) {
   for (const [name, env] of Object.entries(hosts)) {
-    const args = ['--import', './packages/test/support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
-    children.set(`${file}\0${name}`, run(process.execPath, args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 }).then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code as number, stdout: String(e.stdout), stderr: String(e.stderr) })))
+    const args = ['--import', './packages/testing/support/clean-git-env.mjs', '--test', '--test-reporter=spec', file]
+    children.set(
+      `${file}\0${name}`,
+      run(process.execPath, args, { cwd: repo, env, encoding: 'utf8', maxBuffer: 64 << 20 }).then(
+        (r) => ({ code: 0, ...r }),
+        (e) => ({ code: e.code as number, stdout: String(e.stdout), stderr: String(e.stderr) }),
+      ),
+    )
   }
 }
 
@@ -60,7 +74,10 @@ for (const file of LAYER_TEST_FILES) {
   for (const name of Object.keys(hosts)) {
     test(`${file} passes or skips with ${name}`, async () => {
       const child = await children.get(`${file}\0${name}`)!
-      const failed = child.stdout.split('\n').filter((l) => /^\s*✖/.test(l)).join('\n')
+      const failed = child.stdout
+        .split('\n')
+        .filter((l) => /^\s*✖/.test(l))
+        .join('\n')
       assert.equal(child.code, 0, `failing tests:\n${failed}\n${child.stderr.slice(-2000)}`)
     })
   }
@@ -76,6 +93,12 @@ test('the list holds every test file that mentions bwrap', () => {
       else if (/\.test\.ts$/.test(e.name) && path !== self && /bwrap/.test(readFileSync(join(repo, path), 'utf8'))) found.push(path)
     }
   }
-  for (const dir of ['tests', 'scripts/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) { try { walk(dir) } catch { /* no tests directory */ } }
+  for (const dir of ['tests', 'scripts/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) {
+    try {
+      walk(dir)
+    } catch {
+      /* no tests directory */
+    }
+  }
   assert.deepEqual([...found].sort(), [...LAYER_TEST_FILES].sort(), `${relative(repo, self)} lists the layer test files`)
 })

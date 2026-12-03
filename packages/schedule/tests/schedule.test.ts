@@ -8,14 +8,17 @@ import { parseSchedule, readSchedule } from '../src/schedule.ts'
 const ok = () => undefined
 
 test('an items Schedule keeps its repositories in order, every `at`, and the optional bounds', () => {
-  const s = parseSchedule(`kind: items
+  const s = parseSchedule(
+    `kind: items
 repositories: [/w/System, /w/DNA]
 at:
   - "*-*-* 01:00"
   - "*-*-* 02..07:00"
 maxParallel: 2
 checkAt: "*-*-* 00:30"
-`, { calendar: ok })
+`,
+    { calendar: ok },
+  )
   assert.deepEqual(s, { kind: 'items', repositories: ['/w/System', '/w/DNA'], at: ['*-*-* 01:00', '*-*-* 02..07:00'], maxParallel: 2, checkAt: '*-*-* 00:30' })
 })
 
@@ -49,7 +52,10 @@ test('a malformed Schedule is refused with what is wrong', () => {
 
 test('each calendar expression goes to the checker, and its complaint refuses the file', () => {
   const seen: string[] = []
-  const calendar = (expr: string) => { seen.push(expr); return expr === 'nonsense' ? 'Failed to parse calendar specification' : undefined }
+  const calendar = (expr: string) => {
+    seen.push(expr)
+    return expr === 'nonsense' ? 'Failed to parse calendar specification' : undefined
+  }
   parseSchedule('kind: items\nrepositories: [/a]\nat: ["daily", "hourly"]\ncheckAt: weekly\n', { calendar })
   assert.deepEqual(seen, ['daily', 'hourly', 'weekly'])
   assert.throws(() => parseSchedule('kind: items\nrepositories: [/a]\nat: [daily, nonsense]\n', { calendar }), /at: "nonsense": Failed to parse/)

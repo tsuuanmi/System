@@ -312,7 +312,8 @@ _Avoid_: repeat, regression
 **Flaky check**:
 A check that both fails and passes on the same tree. Two kinds of evidence
 show it: the Verifier's one re-run passes after a fail, or another Work
-passes the same check on the same tree.
+passes the same check on the same tree. It is recorded as the `flaky` field
+of the passing verdict, never as words in a reason.
 _Avoid_: intermittent, unstable test, flake
 
 **Guardrail**:

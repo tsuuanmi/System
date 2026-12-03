@@ -8,8 +8,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
-import { skipHeaded } from '../../test/support/headed.ts'
-import { page, release } from './shared-chrome.ts'
+import { skipHeaded } from '../../testing/support/headed.ts'
+import { page, release } from '../../testing/support/shared-chrome.ts'
 import { ProviderError } from '../src/core/errors.ts'
 import { ChatGptWebDriver, shippedMap, type DriverTimeouts } from '../src/driver.ts'
 import { Procedures } from '../src/procedures.ts'
@@ -26,11 +26,13 @@ async function start(options: FakeOptions = {}, timeouts: DriverTimeouts = {}): 
   const fake = new FakeChatGpt({ thinkMs: 100, ...options })
   await fake.start()
   const tab = await page()
-  opened.push(() => release(tab), () => fake.stop())
+  opened.push(
+    () => release(tab),
+    () => fake.stop(),
+  )
   const driver = new ChatGptWebDriver({ origin: fake.origin, timeouts: { readyMs: 8000, ...timeouts } })
   return { fake, page: tab, driver }
 }
-
 
 test('the shipped map loads and passes the schema', () => {
   const map = shippedMap()
@@ -88,7 +90,10 @@ test('a mode that changes while the switch is awaited is read again, and the pag
   assert.equal(await pressed(page), 'true')
 })
 
-test('the diagnostics of a page are bounded and redacted: URL, viewport, map version, DOM without values or text of inputs', { skip, timeout: 60_000 }, async () => {
+test('the diagnostics of a page are bounded and redacted: URL, viewport, map version, DOM without values or text of inputs', {
+  skip,
+  timeout: 60_000,
+}, async () => {
   const { fake, page, driver } = await start({ modeSwitch: false })
   await page.goto(`${fake.origin}/`)
   await page.evaluate(() => {
@@ -96,7 +101,10 @@ test('the diagnostics of a page are bounded and redacted: URL, viewport, map ver
     search.setAttribute('value', 'SECRET-VALUE')
     search.value = 'SECRET-VALUE'
     document.querySelector('#input')!.textContent = 'SECRET-DRAFT'
-    document.body.insertAdjacentHTML('beforeend', '<a href="/x?token=SECRET-TOKEN#frag">l</a><script>var SECRET_SCRIPT = 1</script>' + '<p>pad</p>'.repeat(5000))
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<a href="/x?token=SECRET-TOKEN#frag">l</a><script>var SECRET_SCRIPT = 1</script>' + '<p>pad</p>'.repeat(5000),
+    )
   })
   const found = await driver.diagnostics(page)
   assert.match(found.url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
@@ -107,11 +115,17 @@ test('the diagnostics of a page are bounded and redacted: URL, viewport, map ver
   assert.match(found.dom, /Composer mode/, 'the structure is kept')
 })
 
-test('the diagnostics keep structure only: text nodes and attribute values are lengths, aria-labels and data-testid stay', { skip, timeout: 60_000 }, async () => {
+test('the diagnostics keep structure only: text nodes and attribute values are lengths, aria-labels and data-testid stay', {
+  skip,
+  timeout: 60_000,
+}, async () => {
   const { fake, page, driver } = await start({ modeSwitch: false })
   await page.goto(`${fake.origin}/`)
   await page.evaluate(() => {
-    document.body.insertAdjacentHTML('beforeend', '<section data-testid="turn" data-secret-name="SECRET-DATA" title="SECRET-TITLE" id="SECRET-ID" class="SECRET-CLASS" role="log" aria-label="Chat log"><p>SECRET-TEXT me@example.com</p><a href="/x?t=SECRET-QUERY" data-user="SECRET-USER">SECRET-LINK</a></section>')
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<section data-testid="turn" data-secret-name="SECRET-DATA" title="SECRET-TITLE" id="SECRET-ID" class="SECRET-CLASS" role="log" aria-label="Chat log"><p>SECRET-TEXT me@example.com</p><a href="/x?t=SECRET-QUERY" data-user="SECRET-USER">SECRET-LINK</a></section>',
+    )
   })
   const found = await driver.diagnostics(page)
   assert.doesNotMatch(JSON.stringify(found), /SECRET|example\.com/)
@@ -137,7 +151,10 @@ test('a mode that leaves Chat and comes back inside the settle interval restarts
     if (stage === 'auth' && status === 'ok') {
       const click = (id: string) => page.evaluate((i) => document.getElementById(i)!.click(), id)
       setTimeout(() => void click('mode-work'), 300)
-      setTimeout(() => { void click('mode-chat'); flips.push(Date.now()) }, 1800)
+      setTimeout(() => {
+        void click('mode-chat')
+        flips.push(Date.now())
+      }, 1800)
     }
   }
   await driver.open(page, OPEN)
@@ -145,17 +162,29 @@ test('a mode that leaves Chat and comes back inside the settle interval restarts
   assert.ok(opened >= flips[0]! + 1950, `the wait ended too early: the settle began again after the last change (${opened - flips[0]!} ms after it)`)
 })
 
-
 // WW1h: the mode wait with a stand-in engine, so the cases a page cannot be made to show are reachable.
-type ModeEngine = { count: (element: string) => Promise<number>; resolve: (element: string, ms: number) => Promise<unknown>; state: (name: string) => Promise<boolean> }
+type ModeEngine = {
+  count: (element: string) => Promise<number>
+  resolve: (element: string, ms: number) => Promise<unknown>
+  state: (name: string) => Promise<boolean>
+}
 const awaitMode = (engine: Partial<ModeEngine>, timeouts: DriverTimeouts) => {
   const driver = new ChatGptWebDriver({ origin: 'http://127.0.0.1:1', timeouts: { pollMs: 20, ...timeouts } })
-  const stand: ModeEngine = { count: async () => 1, resolve: async () => ({ locator: { getAttribute: async () => 'true' } }), state: async () => false, ...engine }
+  const stand: ModeEngine = {
+    count: async () => 1,
+    resolve: async () => ({ locator: { getAttribute: async () => 'true' } }),
+    state: async () => false,
+    ...engine,
+  }
   return (driver as unknown as { awaitModeSwitch(engine: ModeEngine): Promise<void> }).awaitModeSwitch(stand)
 }
 
 test('a mode the switch cannot tell is never stable: an unknown mode does not end the wait', { timeout: 30_000 }, async () => {
-  const unknown = { resolve: async () => { throw new Error('no such element') } }
+  const unknown = {
+    resolve: async () => {
+      throw new Error('no such element')
+    },
+  }
   await assert.rejects(awaitMode(unknown, { modeReadyMs: 500, modeSettleMs: 100 }), failure('ui_drift', /mode unknown/))
   const noState = { resolve: async () => ({ locator: { getAttribute: async () => null } }) }
   await assert.rejects(awaitMode(noState, { modeReadyMs: 500, modeSettleMs: 100 }), failure('ui_drift', /mode unknown/))
@@ -163,16 +192,27 @@ test('a mode the switch cannot tell is never stable: an unknown mode does not en
 })
 
 test('the mode wait ends at its deadline even when a page operation never returns', { timeout: 30_000 }, async () => {
-  for (const hung of [{ count: () => new Promise<number>(() => {}) }, { resolve: () => new Promise<never>(() => {}) }, { state: () => new Promise<boolean>(() => {}) }]) {
+  for (const hung of [
+    { count: () => new Promise<number>(() => {}) },
+    { resolve: () => new Promise<never>(() => {}) },
+    { state: () => new Promise<boolean>(() => {}) },
+  ]) {
     // A wait that did not end at its deadline would hang until the test's own timeout.
-    await assert.rejects(awaitMode({ ...(hung.state ? { count: async () => 0 } : {}), ...hung }, { modeReadyMs: 300, modeSettleMs: 100 }), failure('ui_drift', /mode unknown/))
+    await assert.rejects(
+      awaitMode({ ...(hung.state ? { count: async () => 0 } : {}), ...hung }, { modeReadyMs: 300, modeSettleMs: 100 }),
+      failure('ui_drift', /mode unknown/),
+    )
   }
 })
 
-test('a code block\'s text never starts with the header label the page also shows (web-1)', { skip, timeout: 60_000 }, async () => {
+test("a code block's text never starts with the header label the page also shows (web-1)", { skip, timeout: 60_000 }, async () => {
   const { fake, page } = await start({ codeWidget: true, labelInCode: true, answer: () => 'Here.\n```JSON\n{"sources": []}\n```\n```report\nplain\n```' })
   const map = shippedMap()
-  const procedures = new Procedures(page, { ...map, settings: { ...map.settings, modeReadyMs: 1500, modeSettleMs: 200, answerPollMs: 100, answerStableMs: 400, answerTimeoutMs: 20_000 } }, { origin: fake.origin, readyMs: 8000 })
+  const procedures = new Procedures(
+    page,
+    { ...map, settings: { ...map.settings, modeReadyMs: 1500, modeSettleMs: 200, answerPollMs: 100, answerStableMs: 400, answerTimeoutMs: 20_000 } },
+    { origin: fake.origin, readyMs: 8000 },
+  )
   try {
     const ok = <T>(result: { status: string; value?: T; reason?: string }): T => {
       assert.equal(result.status, 'ok', `${result.status} ${result.reason ?? ''}`)
@@ -185,7 +225,10 @@ test('a code block\'s text never starts with the header label the page also show
     const baseline = ok(await procedures.send())
     ok(await procedures.waitForAnswer(baseline))
     const read = ok(await procedures.readAnswer(baseline)) as { blocks: Array<{ label: string; code: string }> }
-    assert.deepEqual(read.blocks, [{ label: 'JSON', code: '{"sources": []}' }, { label: 'report', code: 'plain' }])
+    assert.deepEqual(read.blocks, [
+      { label: 'JSON', code: '{"sources": []}' },
+      { label: 'report', code: 'plain' },
+    ])
   } finally {
     procedures.dispose()
   }

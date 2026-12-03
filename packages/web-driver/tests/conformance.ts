@@ -10,7 +10,26 @@ import type { Page } from 'patchright-core'
 import { type Baseline, Procedures, type Result } from '../src/procedures.ts'
 import type { UiMap } from '../src/ui-ops/map.ts'
 
-export type Case = 'happy' | 'attach' | 'attach as chip' | 'temporary' | 'signed out' | 'challenge' | 'site error' | 'forbidden mode' | 'work composer' | 'mode switch absent' | 'unknown send' | 'previous answer' | 'previous answer, no markers' | 'labelled blocks' | 'plain blocks' | 'observe model' | 'observe model, menu left open' | 'select power' | 'select power, stuck'
+export type Case =
+  | 'happy'
+  | 'attach'
+  | 'attach as chip'
+  | 'temporary'
+  | 'signed out'
+  | 'challenge'
+  | 'site error'
+  | 'forbidden mode'
+  | 'work composer'
+  | 'mode switch absent'
+  | 'unknown send'
+  | 'previous answer'
+  | 'previous answer, no markers'
+  | 'labelled blocks'
+  | 'plain blocks'
+  | 'observe model'
+  | 'observe model, menu left open'
+  | 'select power'
+  | 'select power, stuck'
 
 /** What the page is made to do. A fixture maps each to its own page's options. */
 export interface Scenario {
@@ -70,13 +89,26 @@ export interface Env {
 }
 
 /** Short clocks: the cases wait for what a fake page does in a moment. */
-const quick = (map: UiMap): UiMap => ({ ...map, settings: { ...map.settings, modeReadyMs: 1500, modeSettleMs: 200, signedOutHoldMs: 500, sendAckMs: 2000, answerPollMs: 100, answerStableMs: 400, answerTimeoutMs: 20_000 } })
+const quick = (map: UiMap): UiMap => ({
+  ...map,
+  settings: {
+    ...map.settings,
+    modeReadyMs: 1500,
+    modeSettleMs: 200,
+    signedOutHoldMs: 500,
+    sendAckMs: 2000,
+    answerPollMs: 100,
+    answerStableMs: 400,
+    answerTimeoutMs: 20_000,
+  },
+})
 
 const BLOCKS = [
   { label: 'Final Report', code: '  indented line\n\n\ttabbed, with trailing spaces   \nunicode: ünï – 漢字 <b>&amp;</b>\n~~~~' },
   { label: 'sources.json', code: '{"a": 1}' },
 ]
-const withBlocks = (): string => `Here is the answer.\n${BLOCKS.map((b) => `\`\`\`${b.label}\n${b.code}\n\`\`\``).join('\nBetween the blocks.\n')}\nSee [Example](https://example.org/a) for more.`
+const withBlocks = (): string =>
+  `Here is the answer.\n${BLOCKS.map((b) => `\`\`\`${b.label}\n${b.code}\n\`\`\``).join('\nBetween the blocks.\n')}\nSee [Example](https://example.org/a) for more.`
 
 export function conformance(fixture: Fixture, env: Env): void {
   const map = quick(fixture.map)
@@ -120,130 +152,159 @@ export function conformance(fixture: Fixture, env: Env): void {
   }
 
   describe(`conformance: ${fixture.name}`, () => {
-    run('happy', {}, () => on({ answer: (prompt) => `Answer to: ${prompt}` }, async (p, site) => {
-      const auth = await p.checkAuth()
-      assert.deepEqual([auth.status, auth.evidence.auth], ['ok', 'signed-in'])
-      ok(await p.ensureMode(), 'ensureMode')
-      ok(await p.openChat(), 'openChat')
-      const baseline = await ask(p, 'What is 2+2?')
-      assert.equal(site.sent(), 1)
-      const waited = await p.waitForAnswer(baseline)
-      assert.equal(waited.status, 'ok', JSON.stringify(waited))
-      assert.equal(waited.value?.text, 'Answer to: What is 2+2?')
-      const read = ok(await p.readAnswer(baseline), 'readAnswer')
-      assert.equal(read.text, 'Answer to: What is 2+2?')
-      assert.deepEqual([read.blocks, read.links], [[], []])
-      // Evidence is counts and names, never the prompt or the answer.
-      assert.doesNotMatch(JSON.stringify([auth, waited.evidence]), /2\+2/)
-    }))
+    run('happy', {}, () =>
+      on({ answer: (prompt) => `Answer to: ${prompt}` }, async (p, site) => {
+        const auth = await p.checkAuth()
+        assert.deepEqual([auth.status, auth.evidence.auth], ['ok', 'signed-in'])
+        ok(await p.ensureMode(), 'ensureMode')
+        ok(await p.openChat(), 'openChat')
+        const baseline = await ask(p, 'What is 2+2?')
+        assert.equal(site.sent(), 1)
+        const waited = await p.waitForAnswer(baseline)
+        assert.equal(waited.status, 'ok', JSON.stringify(waited))
+        assert.equal(waited.value?.text, 'Answer to: What is 2+2?')
+        const read = ok(await p.readAnswer(baseline), 'readAnswer')
+        assert.equal(read.text, 'Answer to: What is 2+2?')
+        assert.deepEqual([read.blocks, read.links], [[], []])
+        // Evidence is counts and names, never the prompt or the answer.
+        assert.doesNotMatch(JSON.stringify([auth, waited.evidence]), /2\+2/)
+      }),
+    )
 
     // Read-only: the menu is closed again before anything is typed, and nothing is selected (what the page then sends proves it).
-    for (const [name, menuOpen] of [['observe model', false], ['observe model, menu left open', true]] as const) {
-      run(name, {}, () => on({ menuOpen }, async (p, site) => {
-        await ready(p)
-        assert.deepEqual(ok(await p.observeModel(), 'observeModel'), fixture.shows ?? { model: null, power: null })
-        if (map.elements['model.menu']) assert.equal(await p.engine.count('model.menu'), 0, 'no menu is left open')
-        ok(await p.insertInstructions('x'), 'insertInstructions')
-        assert.equal(site.sent(), 0)
-      }))
+    for (const [name, menuOpen] of [
+      ['observe model', false],
+      ['observe model, menu left open', true],
+    ] as const) {
+      run(name, {}, () =>
+        on({ menuOpen }, async (p, site) => {
+          await ready(p)
+          assert.deepEqual(ok(await p.observeModel(), 'observeModel'), fixture.shows ?? { model: null, power: null })
+          if (map.elements['model.menu']) assert.equal(await p.engine.count('model.menu'), 0, 'no menu is left open')
+          ok(await p.insertInstructions('x'), 'insertInstructions')
+          assert.equal(site.sent(), 0)
+        }),
+      )
     }
 
     // The levels come from the live menu: economy is the first, standard the middle, frontier the last, and no tier is the middle.
-    run('select power', {}, () => on({}, async (p, site) => {
-      await ready(p)
-      const levels = fixture.levels
-      if (!levels) {
-        // No such control: nothing is selected, and a tier asked of it is refused.
-        assert.deepEqual(ok(await p.selectPower(), 'selectPower'), { power: null, level: null, total: null })
-        const refused = await p.selectPower('standard')
-        assert.equal(refused.status, 'failed', refused.reason)
-        return
-      }
-      const middle = Math.ceil(levels.length / 2)
-      for (const [tier, level] of [['economy', 1], ['standard', middle], ['frontier', levels.length], [undefined, middle], ['economy', 1]] as const) {
-        assert.deepEqual(ok(await p.selectPower(tier), `selectPower ${tier}`), { power: levels[level - 1], level, total: levels.length }, `${tier}`)
+    run('select power', {}, () =>
+      on({}, async (p, site) => {
+        await ready(p)
+        const levels = fixture.levels
+        if (!levels) {
+          // No such control: nothing is selected, and a tier asked of it is refused.
+          assert.deepEqual(ok(await p.selectPower(), 'selectPower'), { power: null, level: null, total: null })
+          const refused = await p.selectPower('standard')
+          assert.equal(refused.status, 'failed', refused.reason)
+          return
+        }
+        const middle = Math.ceil(levels.length / 2)
+        for (const [tier, level] of [
+          ['economy', 1],
+          ['standard', middle],
+          ['frontier', levels.length],
+          [undefined, middle],
+          ['economy', 1],
+        ] as const) {
+          assert.deepEqual(ok(await p.selectPower(tier), `selectPower ${tier}`), { power: levels[level - 1], level, total: levels.length }, `${tier}`)
+          assert.equal(await p.engine.count('model.menu'), 0, 'the menu is closed')
+        }
+        ok(await p.insertInstructions('x'), 'insertInstructions')
+        assert.equal(site.sent(), 0)
+      }),
+    )
+
+    run('select power, stuck', {}, () =>
+      on({ powerStuck: true }, async (p, site) => {
+        await ready(p)
+        if (!fixture.levels) return
+        const result = await p.selectPower('frontier')
+        assert.equal(result.status, 'failed')
+        assert.match(result.reason!, /Power level 5 of 5 could not be set \(reads 1 of 5\)/)
         assert.equal(await p.engine.count('model.menu'), 0, 'the menu is closed')
-      }
-      ok(await p.insertInstructions('x'), 'insertInstructions')
-      assert.equal(site.sent(), 0)
-    }))
+        assert.equal(site.sent(), 0)
+      }),
+    )
 
-    run('select power, stuck', {}, () => on({ powerStuck: true }, async (p, site) => {
-      await ready(p)
-      if (!fixture.levels) return
-      const result = await p.selectPower('frontier')
-      assert.equal(result.status, 'failed')
-      assert.match(result.reason!, /Power level 5 of 5 could not be set \(reads 1 of 5\)/)
-      assert.equal(await p.engine.count('model.menu'), 0, 'the menu is closed')
-      assert.equal(site.sent(), 0)
-    }))
-
-    run('attach', {}, () => on({}, async (p) => {
-      await ready(p)
-      const header = 'Header line.\n'
-      ok(await p.insertInstructions(header), 'insertInstructions')
-      const body = 'Body line one.\nBody line two.\n'.repeat(5)
-      const outcome = ok(await p.attachText(body, header), 'attachText')
-      // What the page shows decides: these fakes keep a short paste as text.
-      assert.deepEqual(outcome, { outcome: 'text' })
-    }))
+    run('attach', {}, () =>
+      on({}, async (p) => {
+        await ready(p)
+        const header = 'Header line.\n'
+        ok(await p.insertInstructions(header), 'insertInstructions')
+        const body = 'Body line one.\nBody line two.\n'.repeat(5)
+        const outcome = ok(await p.attachText(body, header), 'attachText')
+        // What the page shows decides: these fakes keep a short paste as text.
+        assert.deepEqual(outcome, { outcome: 'text' })
+      }),
+    )
 
     // The Site's own chip (its element, its label where its map says), never the engine's idea of one.
-    run('attach as chip', {}, () => on({ attachChip: true, answer: () => 'OK' }, async (p, site) => {
-      await ready(p)
-      const header = 'Header line.\n'
-      ok(await p.insertInstructions(header), 'insertInstructions')
-      const body = 'Body line one, long enough to be kept as a file.\n'.repeat(8)
-      assert.deepEqual(ok(await p.attachText(body, header), 'attachText'), { outcome: 'attachment' })
-      const baseline = ok(await p.send(), 'send')
-      assert.equal(site.sent(), 1)
-      assert.equal(ok(await p.waitForAnswer(baseline), 'waitForAnswer').text, 'OK')
-    }))
+    run('attach as chip', {}, () =>
+      on({ attachChip: true, answer: () => 'OK' }, async (p, site) => {
+        await ready(p)
+        const header = 'Header line.\n'
+        ok(await p.insertInstructions(header), 'insertInstructions')
+        const body = 'Body line one, long enough to be kept as a file.\n'.repeat(8)
+        assert.deepEqual(ok(await p.attachText(body, header), 'attachText'), { outcome: 'attachment' })
+        const baseline = ok(await p.send(), 'send')
+        assert.equal(site.sent(), 1)
+        assert.equal(ok(await p.waitForAnswer(baseline), 'waitForAnswer').text, 'OK')
+      }),
+    )
 
-    run('temporary', {}, () => on({}, async (p) => {
-      ok(await p.checkAuth(), 'checkAuth')
-      ok(await p.ensureMode(), 'ensureMode')
-      const required = await p.openChat({ temporary: 'required' })
-      if (map.site?.temporaryChat) {
-        assert.equal(required.status, 'ok')
-        assert.equal(required.evidence.temporary, true)
-      } else {
-        // A Site with none: required fails explicitly, preferred goes on in a normal chat and says so.
-        assert.equal(required.status, 'failed')
-        assert.match(required.reason ?? '', /temporary chat is required/)
-        assert.equal(required.evidence.temporary, false)
-        const preferred = await p.openChat({ temporary: 'preferred' })
-        assert.equal(preferred.status, 'ok')
-        assert.equal(preferred.evidence.temporary, false)
-        assert.ok(preferred.evidence.downgraded)
-      }
-    }))
+    run('temporary', {}, () =>
+      on({}, async (p) => {
+        ok(await p.checkAuth(), 'checkAuth')
+        ok(await p.ensureMode(), 'ensureMode')
+        const required = await p.openChat({ temporary: 'required' })
+        if (map.site?.temporaryChat) {
+          assert.equal(required.status, 'ok')
+          assert.equal(required.evidence.temporary, true)
+        } else {
+          // A Site with none: required fails explicitly, preferred goes on in a normal chat and says so.
+          assert.equal(required.status, 'failed')
+          assert.match(required.reason ?? '', /temporary chat is required/)
+          assert.equal(required.evidence.temporary, false)
+          const preferred = await p.openChat({ temporary: 'preferred' })
+          assert.equal(preferred.status, 'ok')
+          assert.equal(preferred.evidence.temporary, false)
+          assert.ok(preferred.evidence.downgraded)
+        }
+      }),
+    )
 
-    run('signed out', {}, () => on({ signedOut: true }, async (p) => {
-      const auth = await p.checkAuth()
-      assert.equal(auth.status, 'failed')
-      assert.equal(auth.evidence.auth, 'signed-out')
-    }))
+    run('signed out', {}, () =>
+      on({ signedOut: true }, async (p) => {
+        const auth = await p.checkAuth()
+        assert.equal(auth.status, 'failed')
+        assert.equal(auth.evidence.auth, 'signed-out')
+      }),
+    )
 
-    run('challenge', {}, () => on({ challenge: true }, async (p) => {
-      const auth = await p.checkAuth()
-      assert.equal(auth.status, 'failed')
-      assert.equal(auth.evidence.auth, 'challenge')
-    }))
+    run('challenge', {}, () =>
+      on({ challenge: true }, async (p) => {
+        const auth = await p.checkAuth()
+        assert.equal(auth.status, 'failed')
+        assert.equal(auth.evidence.auth, 'challenge')
+      }),
+    )
 
-    run('site error', {}, () => on({ siteError: true, answer: () => 'A partial answer that never finishes' }, async (p, site) => {
-      await ready(p)
-      const baseline = await ask(p, 'Anything')
-      const waited = await p.waitForAnswer(baseline)
-      // The site's own error is a failure of the answer, retryable by the caller, never an answer.
-      assert.equal(waited.status, 'failed', JSON.stringify(waited))
-      assert.deepEqual([waited.evidence.kind, waited.evidence.retryable], ['site-error', true])
-      assert.equal(waited.value, undefined)
-      const read = await p.readAnswer(baseline)
-      assert.equal(read.status, 'failed')
-      assert.equal(read.value, undefined)
-      assert.equal(site.sent(), 1, 'nothing is resent')
-    }))
+    run('site error', {}, () =>
+      on({ siteError: true, answer: () => 'A partial answer that never finishes' }, async (p, site) => {
+        await ready(p)
+        const baseline = await ask(p, 'Anything')
+        const waited = await p.waitForAnswer(baseline)
+        // The site's own error is a failure of the answer, retryable by the caller, never an answer.
+        assert.equal(waited.status, 'failed', JSON.stringify(waited))
+        assert.deepEqual([waited.evidence.kind, waited.evidence.retryable], ['site-error', true])
+        assert.equal(waited.value, undefined)
+        const read = await p.readAnswer(baseline)
+        assert.equal(read.status, 'failed')
+        assert.equal(read.value, undefined)
+        assert.equal(site.sent(), 1, 'nothing is resent')
+      }),
+    )
 
     run('forbidden mode', {}, () => {
       if (!hasModes) return Promise.resolve()
@@ -286,58 +347,72 @@ export function conformance(fixture: Fixture, env: Env): void {
       })
     })
 
-    run('unknown send', {}, () => on({ loseSend: true }, async (p, site) => {
-      await ready(p)
-      ok(await p.insertInstructions('Is this sent?'), 'insertInstructions')
-      const sent = await p.send()
-      assert.equal(sent.status, 'unknown', JSON.stringify(sent))
-      assert.equal(sent.evidence.outcome, 'unknown')
-      // The prompt reached the site once. Nothing here sends it again, and an answer cannot be waited for as if it had been accepted.
-      assert.equal(site.sent(), 1)
-      const waited = await p.waitForAnswer(sent.value!, { timeoutMs: 600 })
-      assert.equal(waited.status, 'unknown')
-      assert.equal(site.sent(), 1)
-    }))
+    run('unknown send', {}, () =>
+      on({ loseSend: true }, async (p, site) => {
+        await ready(p)
+        ok(await p.insertInstructions('Is this sent?'), 'insertInstructions')
+        const sent = await p.send()
+        assert.equal(sent.status, 'unknown', JSON.stringify(sent))
+        assert.equal(sent.evidence.outcome, 'unknown')
+        // The prompt reached the site once. Nothing here sends it again, and an answer cannot be waited for as if it had been accepted.
+        assert.equal(site.sent(), 1)
+        const waited = await p.waitForAnswer(sent.value!, { timeoutMs: 600 })
+        assert.equal(waited.status, 'unknown')
+        assert.equal(site.sent(), 1)
+      }),
+    )
 
-    const previous = (scenario: Scenario, bound?: UiMap) => on({ ...scenario, slow: true, answer: (prompt) => (prompt.startsWith('first') ? 'The FIRST answer' : 'The SECOND answer') }, async (p, site) => {
-      await ready(p)
-      const first = await ask(p, 'first question')
-      assert.equal(ok(await p.waitForAnswer(first), 'first wait').text, 'The FIRST answer')
-      const second = await ask(p, 'second question')
-      // The first answer, its done marker and its text still stand on the page: none of it is the new answer.
-      const early = await p.waitForAnswer(second, { timeoutMs: 800 })
-      assert.equal(early.status, 'unknown', JSON.stringify(early))
-      const waited = await p.waitForAnswer(second)
-      assert.equal(waited.value?.text, 'The SECOND answer')
-      assert.equal(ok(await p.readAnswer(second), 'readAnswer').text, 'The SECOND answer')
-      assert.equal(site.sent(), 2)
-    }, bound)
+    const previous = (scenario: Scenario, bound?: UiMap) =>
+      on(
+        { ...scenario, slow: true, answer: (prompt) => (prompt.startsWith('first') ? 'The FIRST answer' : 'The SECOND answer') },
+        async (p, site) => {
+          await ready(p)
+          const first = await ask(p, 'first question')
+          assert.equal(ok(await p.waitForAnswer(first), 'first wait').text, 'The FIRST answer')
+          const second = await ask(p, 'second question')
+          // The first answer, its done marker and its text still stand on the page: none of it is the new answer.
+          const early = await p.waitForAnswer(second, { timeoutMs: 800 })
+          assert.equal(early.status, 'unknown', JSON.stringify(early))
+          const waited = await p.waitForAnswer(second)
+          assert.equal(waited.value?.text, 'The SECOND answer')
+          assert.equal(ok(await p.readAnswer(second), 'readAnswer').text, 'The SECOND answer')
+          assert.equal(site.sent(), 2)
+        },
+        bound,
+      )
 
     run('previous answer', {}, () => previous({}))
 
     // The baseline alone, with no running or done marker to lean on: only the text holding still can end the wait.
     run('previous answer, no markers', {}, () => previous({}, { ...map, answer: { ...map.answer, running: undefined, done: undefined } as UiMap['answer'] }))
 
-    run('labelled blocks', {}, () => on({ labelledBlocks: true, answer: withBlocks }, async (p) => {
-      await ready(p)
-      const baseline = await ask(p, 'Give blocks')
-      ok(await p.waitForAnswer(baseline), 'waitForAnswer')
-      const read = ok(await p.readAnswer(baseline), 'readAnswer')
-      // Labels and code as the page renders them: every character, row and blank line kept.
-      assert.deepEqual(read.blocks, BLOCKS)
-      for (const block of BLOCKS) assert.ok(read.text.includes(block.code), 'the text carries the block')
-      assert.deepEqual(read.links, [{ href: 'https://example.org/a', text: 'Example' }])
-    }))
+    run('labelled blocks', {}, () =>
+      on({ labelledBlocks: true, answer: withBlocks }, async (p) => {
+        await ready(p)
+        const baseline = await ask(p, 'Give blocks')
+        ok(await p.waitForAnswer(baseline), 'waitForAnswer')
+        const read = ok(await p.readAnswer(baseline), 'readAnswer')
+        // Labels and code as the page renders them: every character, row and blank line kept.
+        assert.deepEqual(read.blocks, BLOCKS)
+        for (const block of BLOCKS) assert.ok(read.text.includes(block.code), 'the text carries the block')
+        assert.deepEqual(read.links, [{ href: 'https://example.org/a', text: 'Example' }])
+      }),
+    )
 
     // A snippet with no header is not a failure of the read: its label is unknown, so it never fills an output by name.
-    run('plain blocks', {}, () => on({ plainBlocks: true, answer: withBlocks }, async (p) => {
-      await ready(p)
-      const baseline = await ask(p, 'Give blocks')
-      ok(await p.waitForAnswer(baseline), 'waitForAnswer')
-      const read = await p.readAnswer(baseline)
-      assert.equal(read.status, 'ok', JSON.stringify(read))
-      assert.deepEqual(read.value!.blocks, BLOCKS.map((block) => ({ label: '', code: block.code })))
-      assert.deepEqual(read.evidence.labels, 0)
-    }))
+    run('plain blocks', {}, () =>
+      on({ plainBlocks: true, answer: withBlocks }, async (p) => {
+        await ready(p)
+        const baseline = await ask(p, 'Give blocks')
+        ok(await p.waitForAnswer(baseline), 'waitForAnswer')
+        const read = await p.readAnswer(baseline)
+        assert.equal(read.status, 'ok', JSON.stringify(read))
+        assert.deepEqual(
+          read.value!.blocks,
+          BLOCKS.map((block) => ({ label: '', code: block.code })),
+        )
+        assert.deepEqual(read.evidence.labels, 0)
+      }),
+    )
   })
 }

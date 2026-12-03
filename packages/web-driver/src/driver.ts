@@ -116,7 +116,12 @@ export class ChatGptWebDriver {
     try {
       // A page still loading is progress: `readyMs` is how long it may show nothing, with the map's wide backstop.
       const loading = (): Promise<boolean> => page.evaluate(() => document.readyState !== 'complete')
-      await engine.waitFor({ anyOf: [{ state: 'auth.signed-in' }, { state: 'auth.signed-out' }, { state: 'auth.challenge' }, { state: 'site.error-page' }] }, this.timeouts.readyMs, new Map(), { active: loading, backstopMs: this.timeouts.loadBackstopMs })
+      await engine.waitFor(
+        { anyOf: [{ state: 'auth.signed-in' }, { state: 'auth.signed-out' }, { state: 'auth.challenge' }, { state: 'site.error-page' }] },
+        this.timeouts.readyMs,
+        new Map(),
+        { active: loading, backstopMs: this.timeouts.loadBackstopMs },
+      )
     } catch {
       // Neither state: whatever the page shows instead is outlined as drift evidence, so it can be
       // read without opening the operator's browser.
@@ -124,13 +129,23 @@ export class ChatGptWebDriver {
       return 'unknown'
     }
     // A challenge page is neither: only the operator can pass it, and loading again deepens it.
-    if (await engine.state('auth.challenge')) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge (Verify you are human); pass it in the login profile (system account login) and Save')
+    if (await engine.state('auth.challenge'))
+      throw new ProviderError(
+        'challenge',
+        'chatgpt-web: the site shows a challenge (Verify you are human); pass it in the login profile (system account login) and Save',
+      )
     if (await engine.state('site.error-page')) throw siteErrorPage()
     if (!(await engine.state('auth.signed-out'))) return 'signed-in'
     if (await engine.state('auth.login-page')) return 'signed-out'
     // Only the logged-out home: a signed-in app may paint that shell before it loads its session, and
     // a false sign-out takes the operator to undo. It counts only if no composer appears meanwhile.
-    if (await engine.waitFor({ state: 'auth.signed-in' }, this.map.settings.signedOutHoldMs).then(() => true, () => false)) return 'signed-in'
+    if (
+      await engine.waitFor({ state: 'auth.signed-in' }, this.map.settings.signedOutHoldMs).then(
+        () => true,
+        () => false,
+      )
+    )
+      return 'signed-in'
     if (await engine.state('auth.signed-out')) return 'signed-out'
     await engine.drift('composer.input').catch(() => undefined)
     return 'unknown'
@@ -162,7 +177,11 @@ export class ChatGptWebDriver {
       })
       if (auth === 'signed-out') throw new ProviderError('reauth_required', 'chatgpt-web: signed out')
       // Neither signed in nor signed out (outlined as drift): loading it again on this account only adds traffic.
-      if (auth === 'unknown') throw new ProviderError('ui_drift', 'chatgpt-web: the page showed neither the composer nor a sign-in page in time (outlined as a ui.drift of composer.input)')
+      if (auth === 'unknown')
+        throw new ProviderError(
+          'ui_drift',
+          'chatgpt-web: the page showed neither the composer nor a sign-in page in time (outlined as a ui.drift of composer.input)',
+        )
     })
   }
 
@@ -196,7 +215,12 @@ export class ChatGptWebDriver {
     const bounded = async <T>(run: Promise<T>, until = deadline): Promise<T | undefined> => {
       let timer: NodeJS.Timeout | undefined
       try {
-        return await Promise.race([run.catch(() => undefined), new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), Math.max(0, until - Date.now())) })])
+        return await Promise.race([
+          run.catch(() => undefined),
+          new Promise<undefined>((resolve) => {
+            timer = setTimeout(() => resolve(undefined), Math.max(0, until - Date.now()))
+          }),
+        ])
       } finally {
         clearTimeout(timer)
       }
@@ -206,13 +230,20 @@ export class ChatGptWebDriver {
       // Only a mode that is known (pressed or not) can hold: an unreadable one is as good as no switch.
       const now = shown ? await bounded(this.pressed(engine)) : undefined
       if (now !== 'true' && now !== 'false') seen = undefined
-      else if (seen === undefined || now !== seen) { seen = now; since = Date.now() }
-      else if (Date.now() - since >= settleMs && Date.now() <= deadline) return
+      else if (seen === undefined || now !== seen) {
+        seen = now
+        since = Date.now()
+      } else if (Date.now() - since >= settleMs && Date.now() <= deadline) return
       await sleep(Math.max(0, Math.min(this.timeouts.pollMs, deadline - Date.now())))
     }
-    if (await bounded(engine.state('auth.challenge'), Date.now() + readyMs)) throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
-    if (await bounded(engine.state('auth.signed-out'), Date.now() + readyMs)) throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
-    throw new ProviderError('ui_drift', `chatgpt-web: mode unknown: the Chat/Work switch did not appear within ${readyMs / 1000} s (or its mode kept changing); refusing to start a conversation in an unknown mode`)
+    if (await bounded(engine.state('auth.challenge'), Date.now() + readyMs))
+      throw new ProviderError('challenge', 'chatgpt-web: the site shows a challenge while the Chat/Work switch is awaited; nothing was sent')
+    if (await bounded(engine.state('auth.signed-out'), Date.now() + readyMs))
+      throw new ProviderError('reauth_required', 'chatgpt-web: signed out while the Chat/Work switch was awaited')
+    throw new ProviderError(
+      'ui_drift',
+      `chatgpt-web: mode unknown: the Chat/Work switch did not appear within ${readyMs / 1000} s (or its mode kept changing); refusing to start a conversation in an unknown mode`,
+    )
   }
 
   /** A stage of a turn, reported to `onStage` as it starts and ends. */
@@ -238,7 +269,9 @@ export class ChatGptWebDriver {
     const captured = await page.evaluate((limit) => {
       const root = document.documentElement.cloneNode(true) as HTMLElement
       root.querySelectorAll('script,style,noscript,svg,link,meta,template,iframe').forEach((el) => el.remove())
-      root.querySelectorAll('input,textarea,select,[contenteditable]').forEach((el) => { el.textContent = '' })
+      root.querySelectorAll('input,textarea,select,[contenteditable]').forEach((el) => {
+        el.textContent = ''
+      })
       // Structure only: tags, attribute names, and the values of role, aria-label and data-testid; every other value and every text node is its length.
       for (const el of [root, ...root.querySelectorAll('*')]) {
         for (const attr of [...el.attributes]) {
@@ -247,12 +280,19 @@ export class ChatGptWebDriver {
         }
       }
       const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      for (let node = texts.nextNode(); node; node = texts.nextNode()) if ((node.nodeValue ?? '').trim() !== '') node.nodeValue = `[text:${node.nodeValue!.length}]`
+      for (let node = texts.nextNode(); node; node = texts.nextNode())
+        if ((node.nodeValue ?? '').trim() !== '') node.nodeValue = `[text:${node.nodeValue!.length}]`
       const html = root.outerHTML
       return { html: html.slice(0, limit), truncated: html.length > limit, width: window.innerWidth, height: window.innerHeight }
     }, DIAGNOSTIC_DOM_CHARS)
     const at = new URL(page.url(), this.origin)
-    return { url: `${at.origin}${at.pathname}`, viewport: { width: captured.width, height: captured.height }, uiMap: { revision: this.map.uiRevision, hash: this.map.hash }, dom: captured.html, truncated: captured.truncated }
+    return {
+      url: `${at.origin}${at.pathname}`,
+      viewport: { width: captured.width, height: captured.height },
+      uiMap: { revision: this.map.uiRevision, hash: this.map.hash },
+      dom: captured.html,
+      truncated: captured.truncated,
+    }
   }
 
   /** The page shows `binding` already: its URL is the conversation's, and its turns are rendered. */

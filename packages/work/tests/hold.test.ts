@@ -10,7 +10,14 @@ test('a Work that is not held has no decision', () => {
 })
 
 test('a held merge commit states the step, reason, commit and the three commands', () => {
-  const text = holdDecision(rec({ awaiting: 'ship', reason: 'ship: merge commit x awaits operator approval: gate', steps: { ship: { outputs: {} } }, effects: { op: { stepId: 'ship', state: 'absent', held: X } } }))!
+  const text = holdDecision(
+    rec({
+      awaiting: 'ship',
+      reason: 'ship: merge commit x awaits operator approval: gate',
+      steps: { ship: { outputs: {} } },
+      effects: { op: { stepId: 'ship', state: 'absent', held: X } },
+    }),
+  )!
   assert.match(text, /step:   ship/)
   assert.match(text, /reason: ship: merge commit x awaits/)
   assert.ok(text.includes(`commit: ${X}`))
@@ -26,7 +33,9 @@ test('an inconclusive verdict names its subject', () => {
 })
 
 test('an Outside-failure hold offers only a retry', () => {
-  const text = holdDecision(rec({ awaiting: 'implement', reason: 'held after 3', steps: { implement: { outputs: {}, outside: { count: 3, cause: 'load', reason: 'x' } } } }))!
+  const text = holdDecision(
+    rec({ awaiting: 'implement', reason: 'held after 3', steps: { implement: { outputs: {}, outside: { count: 3, cause: 'load', reason: 'x' } } } }),
+  )!
   assert.doesNotMatch(text, /system approve|system deny/)
   assert.match(text, /system work retry work:w1 --step implement/)
 })

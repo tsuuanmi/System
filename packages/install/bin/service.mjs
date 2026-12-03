@@ -18,7 +18,13 @@ export function binField(manifest, dir) {
   }
 }
 
-const readText = (path) => { try { return readFileSync(path, 'utf8') } catch { return undefined } }
+const readText = (path) => {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return undefined
+  }
+}
 
 /** The entry of the System code at `root` (a checkout or a release): the `bin` field of `packages/cli/package.json`, whose file must exist; else undefined. */
 export function cliEntry(root, exists = existsSync, read = readText) {
@@ -78,16 +84,32 @@ export function unitOverlays(text) {
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
     if (quote) {
-      if (ch === quote) { quote = ''; continue }
-      if (quote === '"' && ch === '\\' && i + 1 < line.length) { current += line[++i]; continue }
+      if (ch === quote) {
+        quote = ''
+        continue
+      }
+      if (quote === '"' && ch === '\\' && i + 1 < line.length) {
+        current += line[++i]
+        continue
+      }
     } else {
       if (/\s/.test(ch)) {
-        if (inWord) { words.push(current); current = ''; inWord = false }
+        if (inWord) {
+          words.push(current)
+          current = ''
+          inWord = false
+        }
         continue
       }
       inWord = true
-      if (ch === '"' || ch === "'") { quote = ch; continue }
-      if (ch === '\\' && i + 1 < line.length) { current += line[++i]; continue }
+      if (ch === '"' || ch === "'") {
+        quote = ch
+        continue
+      }
+      if (ch === '\\' && i + 1 < line.length) {
+        current += line[++i]
+        continue
+      }
     }
     if ((ch === '%' || ch === '$') && line[i + 1] === ch) i++
     current += ch
@@ -133,7 +155,10 @@ export function checkoutEntry(repo, read = readText) {
  */
 export function releaseEntry(release, exists, read = readText) {
   const declared = cliEntry(release, exists, read)
-  if (declared === undefined) throw new Error(`the release ${release} declares no \`bin\` entry of \`system\` in packages/cli/package.json (or its file is not built): it is from before ADR-0024, so install it through a release that has one`)
+  if (declared === undefined)
+    throw new Error(
+      `the release ${release} declares no \`bin\` entry of \`system\` in packages/cli/package.json (or its file is not built): it is from before ADR-0024, so install it through a release that has one`,
+    )
   return declared
 }
 

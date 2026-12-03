@@ -3,10 +3,11 @@
  * Worker attempt last reported, in memory only, never an event. An attempt
  * quiet for `stallMinutes` is stalled once, until it reports again.
  */
+import { CLOCKS } from './clocks.ts'
 import type { Progress } from './registry.ts'
 
 /** How long an attempt may be quiet before it is reported stalled, by default. */
-export const DEFAULT_STALL_MINUTES = 10
+export const DEFAULT_STALL_MINUTES = CLOCKS.attemptQuietReportMs / 60_000
 
 /** A running attempt as `work.show` reports it. */
 export interface LiveAttempt {
@@ -70,12 +71,19 @@ export class LiveAttempts {
 
   of(workId: string): LiveAttempt[] {
     const now = Date.now()
-    return [...this.entries.values()].filter((e) => e.workId === workId).map((e) => ({
-      stepId: e.stepId, attemptId: e.attemptId, worker: e.worker,
-      startedAt: new Date(e.started).toISOString(), lastActivityAt: new Date(e.active).toISOString(),
-      elapsedSeconds: Math.round((now - e.started) / 1000), quietSeconds: Math.round((now - e.active) / 1000),
-      stalled: e.stalled, ...(e.progress ? { progress: e.progress } : {}),
-    }))
+    return [...this.entries.values()]
+      .filter((e) => e.workId === workId)
+      .map((e) => ({
+        stepId: e.stepId,
+        attemptId: e.attemptId,
+        worker: e.worker,
+        startedAt: new Date(e.started).toISOString(),
+        lastActivityAt: new Date(e.active).toISOString(),
+        elapsedSeconds: Math.round((now - e.started) / 1000),
+        quietSeconds: Math.round((now - e.active) / 1000),
+        stalled: e.stalled,
+        ...(e.progress ? { progress: e.progress } : {}),
+      }))
   }
 
   private arm(entry: Entry): void {

@@ -23,7 +23,7 @@
       "path": "../git/tsconfig.build.json"
     },
     {
-      "path": "../host-process/tsconfig.build.json"
+      "path": "../host-server/tsconfig.build.json"
     },
     {
       "path": "../host/tsconfig.build.json"
@@ -32,7 +32,13 @@
       "path": "../install/tsconfig.build.json"
     },
     {
+      "path": "../mcp/tsconfig.build.json"
+    },
+    {
       "path": "../runtime-cli/tsconfig.build.json"
+    },
+    {
+      "path": "../schedule/tsconfig.build.json"
     },
     {
       "path": "../work/tsconfig.build.json"

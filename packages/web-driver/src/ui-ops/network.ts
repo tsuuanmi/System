@@ -23,7 +23,8 @@ export class NetworkObserver {
     this.compiled = Object.entries(patterns).map(([id, pattern]) => ({ id, pattern, url: new RegExp(pattern.url) }))
     const onRequest = (request: Request): void => {
       for (const c of this.compiled) {
-        if (c.pattern.status === undefined && c.pattern.contentType === undefined && !c.pattern.header && !c.pattern.open && this.requestMatches(c, request)) this.bump(c.id)
+        if (c.pattern.status === undefined && c.pattern.contentType === undefined && !c.pattern.header && !c.pattern.open && this.requestMatches(c, request))
+          this.bump(c.id)
       }
     }
     const onResponse = (response: Response): void => {

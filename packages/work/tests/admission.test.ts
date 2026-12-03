@@ -13,11 +13,18 @@ function fakeClock(start = START) {
   const timers = new Map<number, { at: number; fn: () => void }>()
   const clock: Clock = {
     now: () => now,
-    setTimer: (fn, ms) => { const id = next++; timers.set(id, { at: now + ms, fn }); return id },
-    clearTimer: (id) => { timers.delete(id as number) },
+    setTimer: (fn, ms) => {
+      const id = next++
+      timers.set(id, { at: now + ms, fn })
+      return id
+    },
+    clearTimer: (id) => {
+      timers.delete(id as number)
+    },
   }
   return {
-    clock, timers,
+    clock,
+    timers,
     advance(ms: number) {
       const end = now + ms
       for (;;) {
@@ -32,7 +39,10 @@ function fakeClock(start = START) {
   }
 }
 
-const window = (five: number, resetsAt?: string) => ({ observedAt: '2026-11-10T00:00:00Z', windows: { five_hour: { percentUsed: five, ...(resetsAt ? { resetsAt } : {}) } } })
+const window = (five: number, resetsAt?: string) => ({
+  observedAt: '2026-11-10T00:00:00Z',
+  windows: { five_hour: { percentUsed: five, ...(resetsAt ? { resetsAt } : {}) } },
+})
 function setup(refs: Record<string, number | undefined>, options: { history?: { ref: string; at: number }[]; start?: number } = {}) {
   const capabilities = new Capabilities()
   for (const ref of Object.keys(refs)) capabilities.registerWorker({ ref, capabilities: ['research'], run: async () => undefined } as unknown as WorkerPort)
@@ -41,7 +51,11 @@ function setup(refs: Record<string, number | undefined>, options: { history?: { 
   const admission = new AccountAdmission({ clock: f.clock, retryMs: 1_000, history: () => options.history ?? [] })
   admission.attemptsToday() // seeded now, as the first dispatch does; later attempts are counted
   admission.onWake(() => wakes.push(f.clock.now()))
-  const readings = new Map(Object.entries(refs).filter(([, v]) => v !== undefined).map(([ref, v]) => [ref, window(v!)]))
+  const readings = new Map(
+    Object.entries(refs)
+      .filter(([, v]) => v !== undefined)
+      .map(([ref, v]) => [ref, window(v!)]),
+  )
   const route = (key = 'w/s', extra: { only?: string; readings?: typeof readings } = {}) =>
     admission.route(capabilities, { workId: 'w', stepId: 's', key }, ['research'], extra.only, () => true, extra.readings ?? readings)
   return { admission, capabilities, route, readings, wakes, ...f }
@@ -117,12 +131,24 @@ test('the wait keeps its start across routes and is dropped by stop', () => {
 })
 
 test("today's count is seeded from history once, then kept as attempts are dispatched", () => {
-  const f = setup({ A: 40, B: 40 }, { history: [{ ref: 'A', at: START - 1000 }, { ref: 'A', at: START - 2000 }, { ref: 'B', at: START - DAY * 2 }] })
+  const f = setup(
+    { A: 40, B: 40 },
+    {
+      history: [
+        { ref: 'A', at: START - 1000 },
+        { ref: 'A', at: START - 2000 },
+        { ref: 'B', at: START - DAY * 2 },
+      ],
+    },
+  )
   assert.deepEqual([...f.admission.attemptsToday()], [['A', 2]])
   f.admission.count('B')
   f.admission.count('B')
   f.admission.count('B')
-  assert.deepEqual([...f.admission.attemptsToday()].sort(), [['A', 2], ['B', 3]])
+  assert.deepEqual([...f.admission.attemptsToday()].sort(), [
+    ['A', 2],
+    ['B', 3],
+  ])
 })
 
 test("today's count rolls over at the day boundary", () => {

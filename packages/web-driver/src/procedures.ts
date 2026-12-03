@@ -72,7 +72,8 @@ async function expected<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
   try {
     return await run()
   } catch (error) {
-    if (error instanceof ProviderError && error.kind !== 'aborted') return failed(error.message, { error: error.kind, ...(error.attach ? { attach: true } : {}) })
+    if (error instanceof ProviderError && error.kind !== 'aborted')
+      return failed(error.message, { error: error.kind, ...(error.attach ? { attach: true } : {}) })
     throw error
   }
 }
@@ -88,7 +89,14 @@ export type PowerTier = 'economy' | 'standard' | 'frontier'
 
 /** Whether the map binds a Power control (WW8b): the menu's actions and the slider with its status. Without one a Site offers no tiers. */
 export const bindsPower = (map: UiMap): boolean =>
-  !!(map.site?.powerReading && map.actions['model.open'] && map.actions['model.close'] && map.elements['model.menu'] && map.elements['model.power'] && map.elements['model.power-status'])
+  !!(
+    map.site?.powerReading &&
+    map.actions['model.open'] &&
+    map.actions['model.close'] &&
+    map.elements['model.menu'] &&
+    map.elements['model.power'] &&
+    map.elements['model.power-status']
+  )
 
 /** The status's text as the map's `site.powerReading` reads it (the level's name, its position, the total); undefined when it reads otherwise. */
 function powerReading(map: UiMap, text: string): { power: string; level: number; total: number } | undefined {
@@ -148,10 +156,11 @@ export class Procedures {
       const { engine, map } = this
       if (!this.page.url().startsWith(this.origin)) await this.page.goto(`${this.origin}/`, { waitUntil: 'domcontentloaded' })
       const known = AUTH.filter((id) => map.states[id])
-      const seen = (): Promise<string | undefined> => (async () => {
-        for (const id of known) if (id !== 'auth.login-page' && (await engine.state(id))) return id
-        return undefined
-      })()
+      const seen = (): Promise<string | undefined> =>
+        (async () => {
+          for (const id of known) if (id !== 'auth.login-page' && (await engine.state(id))) return id
+          return undefined
+        })()
       const idleMs = this.options.readyMs ?? map.settings.readyMs
       const started = Date.now()
       let deadline = started + idleMs
@@ -169,7 +178,10 @@ export class Procedures {
       if (first === 'auth.signed-in' && !(await engine.state('auth.signed-out'))) return done({ auth: 'signed-in' })
       if (await engine.state('auth.login-page')) return failed('signed out', { auth: 'signed-out' })
       // Only a logged-out home: the app may paint that shell before its session loads, and a false sign-out costs the operator a re-login.
-      const held = await engine.waitFor({ state: 'auth.signed-in' }, map.settings.signedOutHoldMs).then(() => true, () => false)
+      const held = await engine.waitFor({ state: 'auth.signed-in' }, map.settings.signedOutHoldMs).then(
+        () => true,
+        () => false,
+      )
       if (held) return done({ auth: 'signed-in', held: true })
       if (await engine.state('auth.signed-out')) return failed('signed out', { auth: 'signed-out' })
       return unknown('the page showed neither the app nor a sign-in page in time', { auth: 'unknown' })
@@ -187,7 +199,10 @@ export class Procedures {
       const wanted = options.temporary
       if (!wanted) return done({ temporary: false })
       const entry = this.map.site!.temporaryChat
-      const refuse = (why: string): Result => (wanted === 'required' ? failed(`a temporary chat is required: ${why}`, { temporary: false, required: true }) : done({ temporary: false, downgraded: why }))
+      const refuse = (why: string): Result =>
+        wanted === 'required'
+          ? failed(`a temporary chat is required: ${why}`, { temporary: false, required: true })
+          : done({ temporary: false, downgraded: why })
       if (!entry) return refuse('the site has none')
       try {
         await this.engine.act(entry.action)
@@ -203,7 +218,12 @@ export class Procedures {
   private async newChat(): Promise<boolean> {
     try {
       const url = new URL(this.page.url())
-      return url.origin === new URL(this.origin).origin && url.pathname === '/' && (await this.engine.count(this.map.answer.turn!)) === 0 && (await this.engine.count(this.map.answer.userTurn!)) === 0
+      return (
+        url.origin === new URL(this.origin).origin &&
+        url.pathname === '/' &&
+        (await this.engine.count(this.map.answer.turn!)) === 0 &&
+        (await this.engine.count(this.map.answer.userTurn!)) === 0
+      )
     } catch {
       return false
     }
@@ -254,7 +274,10 @@ export class Procedures {
         if (Date.now() >= deadline && since === undefined) break
         await sleep(100)
       }
-      return unknown(shown ? 'the mode could not be read as the required one' : 'the mode switch never showed: the mode is unverified', { mode: 'unverified', switchShown: shown })
+      return unknown(shown ? 'the mode could not be read as the required one' : 'the mode switch never showed: the mode is unverified', {
+        mode: 'unverified',
+        switchShown: shown,
+      })
     })
   }
 
@@ -314,7 +337,9 @@ export class Procedures {
     return expected(async () => {
       const { engine, map } = this
       if (!bindsPower(map)) {
-        return tier ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false }) : done({ selected: false }, { power: null, level: null, total: null })
+        return tier
+          ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false })
+          : done({ selected: false }, { power: null, level: null, total: null })
       }
       const reading = async () => powerReading(map, await engine.text('model.power-status').catch(() => ''))
       const closeMenu = async (): Promise<string | undefined> => {
@@ -349,9 +374,14 @@ export class Procedures {
             if (now?.level === before) break
           }
           now = await reading()
-          outcome = now?.level === target && now.total === total
-            ? done({ selected: true, level: target, total }, { power: now.power, level: target, total })
-            : failed(`Power level ${target} of ${total} could not be set (reads ${now ? `${now.level} of ${now.total}` : 'nothing'})`, { selected: false, level: target, total })
+          outcome =
+            now?.level === target && now.total === total
+              ? done({ selected: true, level: target, total }, { power: now.power, level: target, total })
+              : failed(`Power level ${target} of ${total} could not be set (reads ${now ? `${now.level} of ${now.total}` : 'nothing'})`, {
+                  selected: false,
+                  level: target,
+                  total,
+                })
         }
       } catch (error) {
         if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
@@ -403,7 +433,8 @@ export class Procedures {
         if (!now.required) return failed('rejected before sending: the required mode is not verified', { outcome: 'rejected', mode: 'unverified' })
       }
       const spec = map.actions['composer.send']!
-      if (!spec.fallback && (await engine.count(spec.target)) === 0) return failed('rejected before sending: the send control is not on the page', { outcome: 'rejected' })
+      if (!spec.fallback && (await engine.count(spec.target)) === 0)
+        return failed('rejected before sending: the send control is not on the page', { outcome: 'rejected' })
       const baseline = await this.baseline()
       let thrown: unknown
       try {
@@ -417,11 +448,17 @@ export class Procedures {
       for (;;) {
         if (await acknowledged()) return done({ outcome: 'accepted', userTurns: baseline.userTurns + 1 }, baseline)
         // A guard of the map fires before the click: nothing was sent.
-        if (thrown instanceof ProviderError && GUARD_KINDS.has(thrown.kind)) return failed(`rejected before sending: ${thrown.message}`, { outcome: 'rejected', error: thrown.kind })
+        if (thrown instanceof ProviderError && GUARD_KINDS.has(thrown.kind))
+          return failed(`rejected before sending: ${thrown.message}`, { outcome: 'rejected', error: thrown.kind })
         if (Date.now() >= until || this.page.isClosed()) break
         await sleep(100)
       }
-      return { status: 'unknown', reason: `the prompt may have been sent: no new user turn within ${map.settings.sendAckMs} ms`, evidence: { outcome: 'unknown', ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}) }, value: baseline }
+      return {
+        status: 'unknown',
+        reason: `the prompt may have been sent: no new user turn within ${map.settings.sendAckMs} ms`,
+        evidence: { outcome: 'unknown', ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}) },
+        value: baseline,
+      }
     })
   }
 
@@ -441,7 +478,9 @@ export class Procedures {
       // `timeoutMs` is how long nothing may move; the answer running, its text changing or a new turn each restart it, and only the backstop ends the wait regardless.
       const started = Date.now()
       let deadline = started + timeoutMs
-      const moved = (): void => { deadline = Date.now() + timeoutMs }
+      const moved = (): void => {
+        deadline = Date.now() + timeoutMs
+      }
       let candidate: string | undefined
       let since = 0
       let phase = 'no new turn'
@@ -456,7 +495,8 @@ export class Procedures {
           return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
         }
         if (map.states['auth.challenge'] && (await engine.state('auth.challenge'))) return failed('the site shows a challenge', { kind: 'challenge', turns })
-        if (map.states['site.error-page'] && (await engine.state('site.error-page'))) return failed("the site's own error page shows", { kind: 'error-page', retryable: true, turns })
+        if (map.states['site.error-page'] && (await engine.state('site.error-page')))
+          return failed("the site's own error page shows", { kind: 'error-page', retryable: true, turns })
         const text = container ? await this.textOf(container) : ''
         if (!container || !text) {
           candidate = undefined
@@ -480,7 +520,12 @@ export class Procedures {
         if (Date.now() >= limit) break
         await sleep(Math.min(pollMs, Math.max(0, limit - Date.now())), options.signal)
       }
-      return unknown(Date.now() >= started + backstopMs ? `no finished answer within the backstop of ${backstopMs} ms` : `no finished answer, and nothing moved for ${timeoutMs} ms`, { phase, turns, retryable: false })
+      return unknown(
+        Date.now() >= started + backstopMs
+          ? `no finished answer within the backstop of ${backstopMs} ms`
+          : `no finished answer, and nothing moved for ${timeoutMs} ms`,
+        { phase, turns, retryable: false },
+      )
     })
   }
 
@@ -492,11 +537,15 @@ export class Procedures {
       const turns = await engine.count(answer.turn!)
       if (turns <= baseline.turns) return failed('there is no answer after the baseline', { turns, baseline: baseline.turns })
       const container = (await this.container())!
-      if (answer.error && (await engine.stateIn(answer.error, container))) return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
+      if (answer.error && (await engine.stateIn(answer.error, container)))
+        return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
       const text = await this.textOf(container)
       const { blocks, labels } = await this.blocksOf(container)
       const links = [...(await linksIn(container))].map(([href, label]) => ({ href, text: label }))
-      return done({ turns, chars: text.length, blocks: blocks.length, links: links.length, ...(labels === undefined ? {} : { labels }) }, { text, blocks, links })
+      return done(
+        { turns, chars: text.length, blocks: blocks.length, links: links.length, ...(labels === undefined ? {} : { labels }) },
+        { text, blocks, links },
+      )
     })
   }
 
@@ -531,26 +580,41 @@ export class Procedures {
     const { code, codeLabel } = this.map.answer
     if (!code) return { blocks: [] }
     const codes = await this.engine.findIn(code, container).catch(() => undefined)
-    const texts = codes ? await codes.locator.evaluateAll((els) => els.map((el) => {
-      ;(el as HTMLElement).style.whiteSpace = 'pre-wrap'
-      return (el as HTMLElement).innerText.replace(/\n$/, '')
-    })).catch(() => [] as string[]) : []
+    const texts = codes
+      ? await codes.locator
+          .evaluateAll((els) =>
+            els.map((el) => {
+              ;(el as HTMLElement).style.whiteSpace = 'pre-wrap'
+              return (el as HTMLElement).innerText.replace(/\n$/, '')
+            }),
+          )
+          .catch(() => [] as string[])
+      : []
     if (!codeLabel) return { blocks: texts.map((text) => ({ label: '', code: text })) }
     const found = await this.engine.findIn(codeLabel, container).catch(() => undefined)
     const labelEls = found ? await found.locator.elementHandles().catch(() => []) : []
     const codeEls = codes ? await codes.locator.elementHandles().catch(() => []) : []
-    const labels = await container.page().evaluate(([labelNodes, codeNodes]) => {
-      const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-      return codeNodes.map((codeNode) => {
-        let label: Node | undefined
-        for (const node of labelNodes) if (before(node, codeNode) && (!label || before(label, node))) label = node
-        if (!label) return ''
-        const between = codeNodes.some((other) => other !== codeNode && before(label!, other) && before(other, codeNode))
-        return between ? '' : ((label as HTMLElement).innerText ?? '').trim().split('\n')[0]!.trim()
-      })
-    }, [labelEls, codeEls] as const).catch(() => texts.map(() => '')) as string[]
+    const labels = (await container
+      .page()
+      .evaluate(
+        ([labelNodes, codeNodes]) => {
+          const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+          return codeNodes.map((codeNode) => {
+            let label: Node | undefined
+            for (const node of labelNodes) if (before(node, codeNode) && (!label || before(label, node))) label = node
+            if (!label) return ''
+            const between = codeNodes.some((other) => other !== codeNode && before(label!, other) && before(other, codeNode))
+            return between ? '' : ((label as HTMLElement).innerText ?? '').trim().split('\n')[0]!.trim()
+          })
+        },
+        [labelEls, codeEls] as const,
+      )
+      .catch(() => texts.map(() => ''))) as string[]
     await Promise.all([...labelEls, ...codeEls].map((handle) => handle.dispose().catch(() => undefined)))
     const same = labelEls.length === texts.length
-    return { blocks: texts.map((text, index) => ({ label: labels[index] ?? '', code: withoutHeader(text, labels[index] ?? '') })), ...(same ? {} : { labels: labelEls.length }) }
+    return {
+      blocks: texts.map((text, index) => ({ label: labels[index] ?? '', code: withoutHeader(text, labels[index] ?? '') })),
+      ...(same ? {} : { labels: labelEls.length }),
+    }
   }
 }

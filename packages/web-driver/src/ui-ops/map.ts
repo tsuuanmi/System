@@ -12,23 +12,24 @@ import { parse, parseDocument } from 'yaml'
 
 export type Localized = Record<string, string>
 
-export type Candidate =
-  | { testId: string }
-  | { role: string; name?: Localized; exact?: boolean }
-  | { label: Localized }
-  | { text: Localized }
-  | { css: string }
+export type Candidate = { testId: string } | { role: string; name?: Localized; exact?: boolean } | { label: Localized } | { text: Localized } | { css: string }
 
 export type SourcedCandidate = Candidate & { source: 'shipped' | 'overlay' }
 
 export type Condition =
-  | { visible: string } | { hidden: string } | { countIncreased: string }
+  | { visible: string }
+  | { hidden: string }
+  | { countIncreased: string }
   /** `ui-map@1.7`: at least as many matches of `of` as of `as`. */
   | { countAtLeast: { of: string; as: string } }
   | { attr: { of: string; name: string; equals?: string; matches?: string; present?: boolean } }
-  | { url: string } | { network: string } | { state: string }
+  | { url: string }
+  | { network: string }
+  | { state: string }
   | { stableTextMs: number; of: string }
-  | { anyOf: Condition[] } | { allOf: Condition[] } | { not: Condition }
+  | { anyOf: Condition[] }
+  | { allOf: Condition[] }
+  | { not: Condition }
 
 export interface ElementSpec {
   description?: string
@@ -108,9 +109,22 @@ export interface UiSettings {
   verifyMs: number
 }
 export const DEFAULT_SETTINGS: UiSettings = {
-  modeReadyMs: 60_000, modeSettleMs: 600, attachMinChars: 4000, attachWaitMs: 120_000, attachLabelChars: 24,
-  signedOutHoldMs: 3000, sendAckMs: 60_000, answerPollMs: 250, answerStableMs: 1500, answerTimeoutMs: 30 * 60_000, answerBackstopMs: 6 * 3_600_000,
-  readyMs: 120_000, loadBackstopMs: 30 * 60_000, resolveMs: 15_000, clickMs: 10_000, verifyMs: 30_000,
+  modeReadyMs: 60_000,
+  modeSettleMs: 600,
+  attachMinChars: 4000,
+  attachWaitMs: 120_000,
+  attachLabelChars: 24,
+  signedOutHoldMs: 3000,
+  sendAckMs: 60_000,
+  answerPollMs: 250,
+  answerStableMs: 1500,
+  answerTimeoutMs: 30 * 60_000,
+  answerBackstopMs: 6 * 3_600_000,
+  readyMs: 120_000,
+  loadBackstopMs: 30 * 60_000,
+  resolveMs: 15_000,
+  clickMs: 10_000,
+  verifyMs: 30_000,
 }
 
 /** The site itself (`ui-map@1.7`). */
@@ -221,12 +235,18 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
     if ('visible' in c) element(c.visible, where)
     else if ('hidden' in c) element(c.hidden, where)
     else if ('countIncreased' in c) element(c.countIncreased, where)
-    else if ('countAtLeast' in c) { element(c.countAtLeast.of, where); element(c.countAtLeast.as, where) }
-    else if ('attr' in c) { element(c.attr.of, where); pattern(c.attr.matches, `${where}.attr.matches`) }
-    else if ('stableTextMs' in c) element(c.of, where)
-    else if ('network' in c) { if (!map.network[c.network]) missing.push(`${where}: unknown network signal ${c.network}`) }
-    else if ('state' in c) { if (!map.states[c.state]) missing.push(`${where}: unknown state ${c.state}`) }
-    else if ('anyOf' in c) c.anyOf.forEach((x) => walk(x, where))
+    else if ('countAtLeast' in c) {
+      element(c.countAtLeast.of, where)
+      element(c.countAtLeast.as, where)
+    } else if ('attr' in c) {
+      element(c.attr.of, where)
+      pattern(c.attr.matches, `${where}.attr.matches`)
+    } else if ('stableTextMs' in c) element(c.of, where)
+    else if ('network' in c) {
+      if (!map.network[c.network]) missing.push(`${where}: unknown network signal ${c.network}`)
+    } else if ('state' in c) {
+      if (!map.states[c.state]) missing.push(`${where}: unknown state ${c.state}`)
+    } else if ('anyOf' in c) c.anyOf.forEach((x) => walk(x, where))
     else if ('allOf' in c) c.allOf.forEach((x) => walk(x, where))
     else if ('not' in c) walk(c.not, where)
   }
@@ -257,8 +277,19 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
     if (map.attach.adding) element(map.attach.adding, 'attach.adding')
   }
   const { answer } = map
-  for (const [key, id] of [['turn', answer.turn], ['userTurn', answer.userTurn], ['code', answer.code], ['codeLabel', answer.codeLabel]] as const) if (id) element(id, `answer.${key}`)
-  for (const [key, id] of [['running', answer.running], ['done', answer.done], ['error', answer.error]] as const) state(id, `answer.${key}`)
+  for (const [key, id] of [
+    ['turn', answer.turn],
+    ['userTurn', answer.userTurn],
+    ['code', answer.code],
+    ['codeLabel', answer.codeLabel],
+  ] as const)
+    if (id) element(id, `answer.${key}`)
+  for (const [key, id] of [
+    ['running', answer.running],
+    ['done', answer.done],
+    ['error', answer.error],
+  ] as const)
+    state(id, `answer.${key}`)
   pattern(answer.prefix, 'answer.prefix')
   pattern(map.site?.powerReading, 'site.powerReading')
   return missing
@@ -273,14 +304,18 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
 export function loadUiMap(text: string, overlayText?: string): UiMap {
   const raw = parse(text) as Record<string, unknown>
   assertMap(raw)
-  const shipped = raw as unknown as Omit<UiMap, 'hash' | 'settings' | 'answer' | 'site' | 'modes' | 'attach' | 'actions' | 'network' | 'states' | 'errors'> & Partial<UiMap>
+  const shipped = raw as unknown as Omit<UiMap, 'hash' | 'settings' | 'answer' | 'site' | 'modes' | 'attach' | 'actions' | 'network' | 'states' | 'errors'> &
+    Partial<UiMap>
   const elements: Record<string, ElementSpec> = {}
   let overlayErrors: ErrorRule[] = []
   for (const [id, e] of Object.entries(shipped.elements)) {
     elements[id] = { ...e, candidates: e.candidates.map((c) => ({ ...c, source: 'shipped' as const })) }
   }
   if (overlayText) {
-    const overlay = (parse(overlayText) ?? {}) as { elements?: Record<string, Omit<ElementSpec, 'candidates'> & { candidates?: Candidate[] }>; errors?: ErrorRule[] }
+    const overlay = (parse(overlayText) ?? {}) as {
+      elements?: Record<string, Omit<ElementSpec, 'candidates'> & { candidates?: Candidate[] }>
+      errors?: ErrorRule[]
+    }
     for (const [id, e] of Object.entries(overlay.elements ?? {})) {
       const target = elements[id]
       if (target) for (const c of e.candidates ?? []) target.candidates.push({ ...c, source: 'overlay' })
@@ -321,5 +356,9 @@ function stripSources(elements: Record<string, ElementSpec>): Record<string, unk
 
 /** The elements and the label source an attachment chip is read by: the map's `attach`, else the ChatGPT-shaped defaults. */
 export function attachBinding(map: Pick<UiMap, 'attach'>): { chip: string; adding: string; label: 'aria-label' | 'text' } {
-  return { chip: map.attach?.chip ?? 'composer.attachment', adding: map.attach?.adding ?? 'composer.attachment-adding', label: map.attach?.label ?? 'aria-label' }
+  return {
+    chip: map.attach?.chip ?? 'composer.attachment',
+    adding: map.attach?.adding ?? 'composer.attachment-adding',
+    label: map.attach?.label ?? 'aria-label',
+  }
 }

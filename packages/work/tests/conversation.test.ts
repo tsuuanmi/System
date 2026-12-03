@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Artifacts } from '@system/artifacts'
-import { memoryBlobStore, memoryRecordTable } from '../../test/support/memory.ts'
+import { memoryBlobStore, memoryRecordTable } from '../../testing/support/memory.ts'
 import { CONVERSATION_KIND, NOTICE, addConversation, conversationSchema, type ConversationParts } from '../src/conversation.ts'
 import { TASK_KIND, taskSchema } from '../src/kinds.ts'
 
@@ -29,7 +29,14 @@ test('a conversation is a manifest over its stored parts: asserted facts, roles,
   const content = conversationSchema.parse(manifest.content)
   assert.equal(content.notice, NOTICE)
   assert.deepEqual(content.asserted, { provider: 'ChatGPT', url: 'https://chatgpt.com/c/1', selection: 'complete' })
-  assert.deepEqual(content.parts.map((p) => [p.role, p.name, p.bytes]), [['prompt', 'prompt.md', 14], ['response', 'response.md', 30], ['attachment', 'export.json', 14]])
+  assert.deepEqual(
+    content.parts.map((p) => [p.role, p.name, p.bytes]),
+    [
+      ['prompt', 'prompt.md', 14],
+      ['response', 'response.md', 30],
+      ['attachment', 'export.json', 14],
+    ],
+  )
   assert.deepEqual([...manifest.inputs].sort(), content.parts.map((p) => p.artifact).sort())
   const response = content.parts.find((p) => p.role === 'response')!
   assert.equal(Buffer.from(await artifacts.readBytes(response.artifact)).toString(), '# Review\nBrainstorm V0 works.\n')
@@ -44,20 +51,31 @@ test('the same parts and assertions give the same ID; the time and the operator 
   assert.equal(again.id, first.id)
   const read = artifacts.get(first.id)
   assert.ok(read.state === 'stored')
-  assert.deepEqual(read.occurrences.map((o) => o.producer.ref), ['tan', 'someone-else'])
+  assert.deepEqual(
+    read.occurrences.map((o) => o.producer.ref),
+    ['tan', 'someone-else'],
+  )
 })
 
 test('only a response is required; unknown assertions are left out, never guessed', async () => {
   const manifest = await addConversation(store(), { response: parts.response }, {}, { producer })
   const content = conversationSchema.parse(manifest.content)
   assert.deepEqual(content.asserted, {})
-  assert.deepEqual(content.parts.map((p) => p.role), ['response'])
+  assert.deepEqual(
+    content.parts.map((p) => p.role),
+    ['response'],
+  )
 })
 
 test('a correction supersedes the conversation it corrects', async () => {
   const artifacts = store()
   const first = await addConversation(artifacts, parts, {}, { producer })
-  const fixed = await addConversation(artifacts, { ...parts, response: { ...parts.response, data: bytes('# Review\nFixed.\n') } }, {}, { producer, supersedes: [first.id] })
+  const fixed = await addConversation(
+    artifacts,
+    { ...parts, response: { ...parts.response, data: bytes('# Review\nFixed.\n') } },
+    {},
+    { producer, supersedes: [first.id] },
+  )
   assert.deepEqual(fixed.lineage, { supersedes: [first.id] })
   await assert.rejects(() => addConversation(artifacts, parts, {}, { producer, supersedes: ['sha256:' + '0'.repeat(64)] }), /not a stored Artifact/)
 })
@@ -65,7 +83,13 @@ test('a correction supersedes the conversation it corrects', async () => {
 test('a Task carries context Artifacts as inputs, so they must be stored and the strictest classification wins', async () => {
   const artifacts = store()
   const conversation = await addConversation(artifacts, parts, {}, { producer })
-  const task = await artifacts.put({ ...TASK_KIND, content: { instructions: 'Use the review.', context: [conversation.id] }, inputs: [conversation.id], classification: 'operator-shared', producer })
+  const task = await artifacts.put({
+    ...TASK_KIND,
+    content: { instructions: 'Use the review.', context: [conversation.id] },
+    inputs: [conversation.id],
+    classification: 'operator-shared',
+    producer,
+  })
   assert.equal(task.classification, 'local-private')
   assert.ok(taskSchema.safeParse({ instructions: 'x' }).success, 'context is optional: older tasks stay valid')
   assert.equal(taskSchema.safeParse({ instructions: 'x', context: ['not-an-id'] }).success, false)

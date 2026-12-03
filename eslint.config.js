@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint'
 // Item plug-5 (ADR-0017 decision 5): a module under packages/<a>/src imports values from another
 // `@system/*` package only through its `./contract` subpath or a library package, never from a
 // plugin package's root and never by a relative path into another package. `import type` is allowed.
-const LIBRARIES = ['host', 'web-driver', 'git', 'bootstrap', 'install']
+const LIBRARIES = ['host', 'web-driver', 'git', 'bootstrap', 'install', 'workflows', 'schedule', 'attempt']
 const boundary = {
   patterns: [
     {
@@ -19,7 +19,7 @@ const boundary = {
     {
       regex: '^(\\.\\./){2,}[^/]+/(lib|src)(/|$)',
       allowTypeImports: true,
-      message: "Do not import a value from another package by a relative path; use its package name (ADR-0017).",
+      message: 'Do not import a value from another package by a relative path; use its package name (ADR-0017).',
     },
   ],
 }
@@ -32,7 +32,7 @@ export default [
   // The fixture is a deliberate violation: lint.test.ts lints it with --no-ignore.
   { ignores: ['**/lib/', '**/dist/', '**/node_modules/', 'packages/verifiers/tests/fixtures/', '.claude/'] },
   {
-    files: ['packages/*/src/**/*.ts', 'packages/*/tests/**/*.ts', 'packages/test/smoke/**/*.ts', 'packages/test/support/**/*.ts', 'scripts/**/*.ts'],
+    files: ['packages/*/src/**/*.ts', 'packages/*/tests/**/*.ts', 'packages/testing/smoke/**/*.ts', 'packages/testing/support/**/*.ts', 'scripts/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
@@ -44,7 +44,9 @@ export default [
         'error',
         {
           // node:test registers a test, a suite or a hook and tracks its promise itself.
-          allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'describe', 'it', 'suite', 'before', 'after', 'beforeEach', 'afterEach'] }],
+          allowForKnownSafeCalls: [
+            { from: 'package', package: 'node:test', name: ['test', 'describe', 'it', 'suite', 'before', 'after', 'beforeEach', 'afterEach'] },
+          ],
         },
       ],
       '@typescript-eslint/return-await': ['error', 'in-try-catch'],

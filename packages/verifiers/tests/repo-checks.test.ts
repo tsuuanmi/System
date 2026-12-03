@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { checksFileSchema } from '../src/checks.ts'
+import { checksFileSchema } from '@system/work/contract'
 
 const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
 const running = (word: string) => checks.filter((check) => new RegExp(`pnpm (${word})\\b`).test(check.run)).map((check) => check.name)
@@ -32,6 +32,15 @@ test('lint runs after install, on TypeScript files and the config', () => {
   assert.ok(lint.paths?.includes('eslint.config.js'))
 })
 
+test('format runs after install on pull_request and release, on the code, the scripts and biome.json', () => {
+  const format = checks.find((check) => check.name === 'format')
+  assert.ok(format)
+  assert.equal(format.run, 'corepack pnpm format:check')
+  assert.deepEqual(format.on, ['pull_request', 'release'])
+  assert.ok(checks.map((check) => check.name).indexOf('install') < checks.indexOf(format))
+  for (const path of ['biome.json', 'packages/**', 'scripts/**/*.ts']) assert.ok(format.paths?.includes(path), path)
+})
+
 // ct-2, ADR-0014 decision 2: which checks each event runs.
 const runsOn = (event: 'pull_request' | 'merge_group' | 'release') => checks.filter((check) => !check.on || check.on.includes(event)).map((check) => check.name)
 
@@ -53,5 +62,8 @@ test('inst-4: merge_group runs the update-path checks, upgrade and install-guide
 })
 
 test('release runs every check', () => {
-  assert.deepEqual(runsOn('release'), checks.map((check) => check.name))
+  assert.deepEqual(
+    runsOn('release'),
+    checks.map((check) => check.name),
+  )
 })

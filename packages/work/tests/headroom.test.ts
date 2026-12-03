@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 
 // Test-side contract from the SC plan. A URL import lets these tests compile
 // before headroom.ts exists; each case still fails on that missing module.
@@ -10,13 +10,19 @@ interface Candidate {
   reading: QuotaReport | undefined
   ceiling: number
 }
-interface Ranked { selected?: string; reasons: Record<string, string>; waitUntil?: { resetsAt?: string } }
+interface Ranked {
+  selected?: string
+  reasons: Record<string, string>
+  waitUntil?: { resetsAt?: string }
+}
 async function rank(candidates: Candidate[]): Promise<Ranked> {
   const { rankByHeadroom } = await import(new URL('../src/headroom.ts', import.meta.url).href)
   assert.equal(typeof rankByHeadroom, 'function')
   return rankByHeadroom(candidates)
 }
-const reading = (five: number, seven?: number): QuotaReport => ({ observedAt: '2026-11-10T00:00:00Z', windows: { five_hour: { percentUsed: five }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven } }) } })
+const reading = (five: number, seven?: number): QuotaReport => ({
+  windows: { five_hour: { percentUsed: five }, ...(seven === undefined ? {} : { seven_day: { percentUsed: seven } }) },
+})
 const candidate = (ref: string, quota: QuotaReport | undefined, attempts = 0, ceiling = 80): Candidate => ({ ref, reading: quota, attempts, ceiling })
 
 test('most headroom wins; no Account is preferred', async () => {
@@ -24,7 +30,10 @@ test('most headroom wins; no Account is preferred', async () => {
   assert.equal(result.selected, 'A')
   assert.equal(result.reasons.B, 'headroom 57% (5h 43%, 7d 31%)')
 })
-for (const [window, quota] of [['5h', reading(91, 31)], ['7d', reading(31, 91)]] as const) {
+for (const [window, quota] of [
+  ['5h', reading(91, 31)],
+  ['7d', reading(31, 91)],
+] as const) {
   test(`over only in ${window} yields to another Account`, async () => {
     const result = await rank([candidate('P', quota), candidate('S', reading(43))])
     assert.equal(result.selected, 'S')
@@ -64,14 +73,16 @@ test('unreadable stays usable when every readable account is over', async () => 
   assert.equal((await rank([candidate('P', reading(91)), candidate('S', { unreadable: 'offline' })])).selected, 'S')
 })
 test('empty windows are unreadable and rank after a readable account', async () => {
-  const empty = candidate('empty', { observedAt: '2026-11-10T00:00:00Z', windows: {} })
+  const empty = candidate('empty', { windows: {} })
   assert.equal((await rank([empty, candidate('S', reading(79))])).selected, 'S')
   assert.equal((await rank([empty])).selected, 'empty')
 })
 test('all over waits for earliest over-window reset, ignoring earlier under-window resets', async () => {
   const result = await rank([
-    candidate('A', { observedAt: '2026-11-10T00:00:00Z', windows: { five_hour: { percentUsed: 91, resetsAt: '2026-11-10T05:00:00Z' }, seven_day: { percentUsed: 31, resetsAt: '2026-11-10T01:00:00Z' } } }),
-    candidate('B', { observedAt: '2026-11-10T00:00:00Z', windows: { seven_day: { percentUsed: 92, resetsAt: '2026-11-10T07:00:00+05:00' } } }),
+    candidate('A', {
+      windows: { five_hour: { percentUsed: 91, resetsAt: '2026-11-10T05:00:00Z' }, seven_day: { percentUsed: 31, resetsAt: '2026-11-10T01:00:00Z' } },
+    }),
+    candidate('B', { windows: { seven_day: { percentUsed: 92, resetsAt: '2026-11-10T07:00:00+05:00' } } }),
   ])
   assert.equal(result.selected, undefined)
   assert.deepEqual(result.waitUntil, { resetsAt: '2026-11-10T07:00:00+05:00' })
@@ -98,7 +109,10 @@ test('equal headroom and attempts go to registration order', async () => {
   assert.equal((await rank([candidate('A', reading(40), 2), candidate('B', reading(40), 2)])).selected, 'A')
 })
 test('unreadable Accounts tie by fewest attempts, then registration order', async () => {
-  assert.equal((await rank([candidate('default', { unreadable: 'x' }, 344), candidate('c2', { unreadable: 'x' }, 4), candidate('c3', { unreadable: 'x' }, 4)])).selected, 'c2')
+  assert.equal(
+    (await rank([candidate('default', { unreadable: 'x' }, 344), candidate('c2', { unreadable: 'x' }, 4), candidate('c3', { unreadable: 'x' }, 4)])).selected,
+    'c2',
+  )
 })
 test('a readable Account under the ceiling still beats unreadable ones with fewer attempts', async () => {
   assert.equal((await rank([candidate('blind', { unreadable: 'x' }, 0), candidate('readable', reading(70), 5)])).selected, 'readable')

@@ -3,7 +3,7 @@ type: operations
 status: active
 reviewed: 2026-11-29
 summary: Installing System on a new machine and running its Host as a user service.
-covers: [scripts/install.sh, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/process.ts]
+covers: [scripts/install.sh, packages/cli/src/bin.ts, packages/install/bin/service.mjs, packages/host/src/socket.ts, packages/host-server/src/serve.ts]
 ---
 
 # Install and update
@@ -55,7 +55,8 @@ The entry of a release is the `bin` field of its `packages/cli/package.json` (`l
 check and the MCP front all read that field and run `node <entry>`, so the file needs no executable bit.
 A release from before that field (ADR-0024) is installed through the release that has it.
 The commands that need no DSH run in `packages/cli/lib/client.js`; `system mcp`
-runs from `packages/mcp-server` and `system items` from `packages/schedule`.
+runs from `packages/mcp` and `system items` from `packages/schedule`
+(its command line is the CLI's `items-command.ts`); `bin.ts` imports both by name.
 `system init`, run from the install, links the profile to `current` and writes
 the launcher `~/.system/bin/system` and the user unit (which runs the launcher; a checkout
 that is not an install keeps its own entry, the file its `bin` field names); it never enables

@@ -3,16 +3,33 @@ import { test } from 'node:test'
 import { WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
-import { fold, type Claim, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import type { Claim, WorkRecord } from '../src/record.ts'
+import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
 /** The gate over a fake STATUS.md reader and a fake record list: no git repository anywhere. */
 const REPO = '/repo'
 const caller = (operatorId: string) => ({ type: 'agent', operatorId }) as const
-const LINES = ['# Status', '', '- [x] a-1 Done', '- [ ] a-2 Ready (after: a-1)', '- [ ] a-3 Blocked (after: a-2)', '- [ ] a-4 Loop (after: a-5)', '- [ ] a-5 Loop (after: a-4)', ''].join('\n')
+const LINES = [
+  '# Status',
+  '',
+  '- [x] a-1 Done',
+  '- [ ] a-2 Ready (after: a-1)',
+  '- [ ] a-3 Blocked (after: a-2)',
+  '- [ ] a-4 Loop (after: a-5)',
+  '- [ ] a-5 Loop (after: a-4)',
+  '',
+].join('\n')
 
 function memoryClaims(): ClaimTable {
   const rows = new Map<string, Claim>()
-  return { get: (key) => rows.get(key), put: async (key, value) => { rows.set(key, value) }, delete: async (key) => rows.delete(key), keys: () => rows.keys() }
+  return {
+    get: (key) => rows.get(key),
+    put: async (key, value) => {
+      rows.set(key, value)
+    },
+    delete: async (key) => rows.delete(key),
+    keys: () => rows.keys(),
+  }
 }
 
 function setup(text: string | Error = LINES) {
@@ -28,12 +45,12 @@ function setup(text: string | Error = LINES) {
     },
   })
   /** A running Work for an Item, as its record is after one dispatch. */
-  const running = (item: string, id = `work:${records.length + 1}`): WorkRecord => {
-    const events: WorkEvent[] = [
-      { type: 'admitted', seq: 0, at: '2026-11-09T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:' + 'a'.repeat(64), item: { id: item, repository: REPO }, criteria: {}, verifiers: {}, source: { kind: 'direct-task' } } as WorkEvent,
-      { type: 'dispatched', seq: 1, at: '2026-11-09T00:01:00.000Z', stepId: 'task', attemptId: 'a:1', executor: 'worker', capability: 'code-write', selected: 'fake/claude', candidates: [], inputs: {} } as WorkEvent,
-    ]
-    const record = { id, events, state: fold(['task'], events) } as WorkRecord
+  const running = (
+    item: string,
+    id = `work:${records.length + 1}`,
+    build = (b: ReturnType<typeof workRecord>) => b.dispatch('task', { account: 'fake/claude' }),
+  ): WorkRecord => {
+    const record = build(workRecord(id, { at: '2026-11-09T00:00:00.000Z', item: { id: item, repository: REPO } })).build()
     records.push(record)
     return record
   }
@@ -49,28 +66,51 @@ test('gate: a Ready Item is decided with its note; the note opens with its line'
 
 test('gate: a Blocked Item is refused naming what blocks it, a cycle says so; force goes on', async () => {
   const { decide } = setup()
-  await assert.rejects(decide('a-3'), (error: Error) => error instanceof WorkError && /Item a-3 is blocked by a-2; to run it on purpose, give force \(--force\)$/.test(error.message))
+  await assert.rejects(
+    decide('a-3'),
+    (error: Error) => error instanceof WorkError && /Item a-3 is blocked by a-2; to run it on purpose, give force \(--force\)$/.test(error.message),
+  )
   await assert.rejects(decide('a-4'), /blocked: cycle/)
   assert.ok(await decide('a-3', true))
+})
+
+test('gate: a busy Work whose last dispatch is a verifier names its Worker Account, not the verifier', async () => {
+  const { decide, running } = setup()
+  const work = running('a-2', 'work:v', (b) =>
+    b.dispatch('task', { account: 'fake/claude' }).observe('task').dispatch('check', { account: 'verifier/checks', executor: 'verifier' }),
+  )
+  await assert.rejects(
+    decide('a-2'),
+    (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude); to run another on purpose, give force (--force)`,
+  )
 })
 
 test('gate: an Item with a running or held Work is busy: refused naming the Work and its Account, unless force', async () => {
   const { decide, running } = setup()
   const work = running('a-2')
-  await assert.rejects(decide('a-2'), (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude); to run another on purpose, give force (--force)`)
+  await assert.rejects(
+    decide('a-2'),
+    (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude); to run another on purpose, give force (--force)`,
+  )
   assert.ok(await decide('a-2', true))
   assert.ok(await decide('a-1'), 'another Item is not affected')
 })
 
 test('gate: an unreadable STATUS.md refuses an Item, naming the repository; force goes on, without a line in the note', async () => {
   const { decide } = setup(new Error('not a git repository'))
-  await assert.rejects(decide('a-2'), (error: Error) => error.message === `STATUS.md of ${REPO} could not be read: not a git repository; to go on without it, give force`)
+  await assert.rejects(
+    decide('a-2'),
+    (error: Error) => error.message === `STATUS.md of ${REPO} could not be read: not a git repository; to go on without it, give force`,
+  )
   assert.match((await decide('a-2', true))!.note, /not in STATUS\.md/)
 })
 
 test('gate: an Item with no line is refused, unless force', async () => {
   const { decide } = setup()
-  await assert.rejects(decide('a-9'), (error: Error) => error.message === `Item a-9 has no line in STATUS.md on dev of ${REPO}; to go on without it, give force`)
+  await assert.rejects(
+    decide('a-9'),
+    (error: Error) => error.message === `Item a-9 has no line in STATUS.md on dev of ${REPO}; to go on without it, give force`,
+  )
   assert.ok(await decide('a-9', true))
 })
 
@@ -96,16 +136,22 @@ test('gate: a claim is refused for another session unless force, for a busy Item
   assert.equal(first.who, 'session-a')
   assert.deepEqual(gate.claims(), [first])
   const again = await gate.claim(REPO, 'a-2', caller('session-a'))
-  await assert.rejects(gate.claim(REPO, 'a-2', caller('session-b')), (error: Error) => error.message === `Item a-2 is claimed by session-a since ${again.at}; to take it over on purpose, give force (--force)`)
+  await assert.rejects(
+    gate.claim(REPO, 'a-2', caller('session-b')),
+    (error: Error) => error.message === `Item a-2 is claimed by session-a since ${again.at}; to take it over on purpose, give force (--force)`,
+  )
   assert.equal((await gate.claim(REPO, 'a-2', caller('session-b'), true)).who, 'session-b')
   const decision = await decide('a-2')
   await decision!.taken()
   assert.deepEqual(gate.claims(), [])
   const work = running('a-2')
-  await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a'), true), (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude)`)
+  await assert.rejects(
+    gate.claim(REPO, 'a-2', caller('session-a'), true),
+    (error: Error) => error.message === `Item a-2 already has Work ${work.id} (running, fake/claude)`,
+  )
 })
 
-test('gate: a claim may carry who scheduled/<name>; any other who is refused; a session\'s claim is not the Pass\'s', async () => {
+test("gate: a claim may carry who scheduled/<name>; any other who is refused; a session's claim is not the Pass's", async () => {
   const { gate } = setup()
   assert.equal((await gate.claim(REPO, 'a-2', caller('session-a'), false, 'scheduled/daily')).who, 'scheduled/daily')
   await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a'), false, 'session-b'), /who must be scheduled\/<name>, not session-b/)
@@ -123,8 +169,15 @@ test('gate: item.claim needs a readable STATUS.md with a line for the Item; forc
 })
 
 test('gate: a git error of several lines is one line in the refusal (git adds "Stopping at filesystem boundary" in the Sandbox)', async () => {
-  const gone = setup(new Error('git rev-parse in /x failed: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n'))
-  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), (error: Error) => !error.message.includes('\n') && /could not be read: git rev-parse .* not set\)\.; to go on without it, give force$/.test(error.message))
+  const gone = setup(
+    new Error(
+      'git rev-parse in /x failed: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n',
+    ),
+  )
+  await assert.rejects(
+    gone.gate.claimTarget('/x', 'a-2'),
+    (error: Error) => !error.message.includes('\n') && /could not be read: git rev-parse .* not set\)\.; to go on without it, give force$/.test(error.message),
+  )
 })
 
 test('gate: task.new refuses a Blocked Item with its own wording, and does not mind busy; force goes on', async () => {
@@ -139,32 +192,30 @@ test('gate: task.new refuses a Blocked Item with its own wording, and does not m
 test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an unreleased Item, unless force, and allows it once released', async () => {
   const mergeCommit = 'b'.repeat(40)
   const statusText = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', ''].join('\n')
-  const records: WorkRecord[] = [{
-    id: 'work:a1',
-    events: [
-      { type: 'admitted', seq: 0, at: '2026-11-30T00:00:00.000Z', caller: { type: 'human', operatorId: 'tan' }, specId: 'sha256:' + 'a'.repeat(64), item: { id: 'a-1', repository: REPO }, criteria: {}, verifiers: {}, source: { kind: 'direct-task' } } as WorkEvent,
-      { type: 'terminal', seq: 1, at: '2026-11-30T00:01:00.000Z', outcome: 'succeeded', reason: 'ok', results: {} } as WorkEvent,
-    ],
-    state: {
-      status: 'succeeded', specId: 'sha256:' + 'a'.repeat(64), criteria: {}, steps: {}, results: {},
-      effects: { publish: { stepId: 'publish', state: 'applied', detail: { merged: 'true', mergeCommit } } },
-    },
-  } as WorkRecord]
-  let isReleased = false
-  const gate = new ItemGate({
-    records: () => records,
-    claims: memoryClaims(),
-    readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
-    releaseHolds: async (_repo, commit) => commit === mergeCommit && isReleased,
-  })
+  const records: WorkRecord[] = [mergedWork('work:a1', { item: { id: 'a-1', repository: REPO }, at: '2026-11-30T00:00:00.000Z', mergeCommit })]
+  // A Host runs one release for its whole life (a release restarts it), so each answer of releaseHolds is fixed per Host.
+  const hostOn = (isReleased: boolean) =>
+    new ItemGate({
+      records: () => records,
+      claims: memoryClaims(),
+      readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
+      releaseHolds: async (_repo, commit) => commit === mergeCommit && isReleased,
+    })
+  let gate = hostOn(false)
   const decide = async (item: string, force?: boolean) => (await gate.deciding({ id: item, repository: REPO }, force))?.({ id: item, repository: REPO })
 
-  await assert.rejects(gate.checkTask('a-2', REPO), (error: Error) => error.message === 'Item a-2 is blocked until released: a-1; to store its Task on purpose, give force')
-  await assert.rejects(decide('a-2'), (error: Error) => error instanceof WorkError && error.message === 'Item a-2 is blocked until released: a-1; to run it on purpose, give force (--force)')
+  await assert.rejects(
+    gate.checkTask('a-2', REPO),
+    (error: Error) => error.message === 'Item a-2 is blocked until released: a-1; to store its Task on purpose, give force',
+  )
+  await assert.rejects(
+    decide('a-2'),
+    (error: Error) => error instanceof WorkError && error.message === 'Item a-2 is blocked until released: a-1; to run it on purpose, give force (--force)',
+  )
   await gate.checkTask('a-2', REPO, true)
   assert.ok(await decide('a-2', true))
 
-  isReleased = true
+  gate = hostOn(true) // the Host that runs the release holding a-1
   await gate.checkTask('a-2', REPO)
   assert.match((await decide('a-2'))!.note, /^\[ \] a-2 Second - todo: nobody\n/)
 })

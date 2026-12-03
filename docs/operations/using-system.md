@@ -26,7 +26,9 @@ so a config that is not an object is refused at activation.
 Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS` (a bound on one outage of `work wait`, which has none
 otherwise), `SYSTEM_WAIT_RETRY_MS`,
 `SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
-poll with `SYSTEM_UPGRADE_POLL_MS`; unset, the defaults apply.
+poll with `SYSTEM_UPGRADE_POLL_MS`, and a Scheduled pass's wait for the Host with
+`SYSTEM_SCHEDULE_HOST_WAIT_MS` and `SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS`; unset, the defaults apply (the table of
+the defaults is [`clocks.ts`](../../packages/work/src/clocks.ts)).
 
 The client loads `system items` and the Schedule commands as an extension from the
 `@system/schedule` package, so they exist wherever `system` hands that package to `main`.

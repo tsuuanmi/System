@@ -7,7 +7,7 @@ in [pnpm-workspace.yaml](../pnpm-workspace.yaml)) on every install.
   `PRAGMA busy_timeout = 60000` on DSH's SQLite connection. Without it, every
   `system` command boots a host that opens and writes the same store, and a
   second writer fails at once with "database is locked": a concurrent
-  `system doctor` could kill a host running Work (packages/test/smoke/concurrency.test.ts;
+  `system doctor` could kill a host running Work (packages/testing/smoke/concurrency.test.ts;
   the M6 takeover anomaly in the [MVP-0 plan](https://github.com/tsuuanmi/System/blob/709942819e56c57452bf72c2db019c845fca1d74/PLAN.md)).
   The same patch fixes two races when several processes find the store
   missing and create it together: the switch to WAL is retried (SQLite
@@ -19,7 +19,7 @@ in [pnpm-workspace.yaml](../pnpm-workspace.yaml)) on every install.
 - `@deepseek-ai__dsh@0.2.2-rc.5.patch` — every DSH boot rewrote
   `profiles/<name>/cordis.yml` (truncate, then write), so a host booting
   alongside could read it empty and fail ("config file must be a top-level
-  array"; seen once in `packages/test/smoke/concurrency.test.ts`). It is now written only
+  array"; seen once in `packages/testing/smoke/concurrency.test.ts`). It is now written only
   when it differs, and then atomically. The test that a boot leaves the file
   untouched was red before. Drop the patch when DSH does the same. Still needed
   on rc.5: `profile-boot-QhDEDXsF.js` still calls `writeFileSync` in two places

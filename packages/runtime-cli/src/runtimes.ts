@@ -3,21 +3,19 @@
  * (ADR-0004 decision 6, ADR-0005). Pure functions; spawning is the adapter's.
  */
 import type { ExecutorRecord, FailureFields, FinalResult } from '@system/work'
-import { nodeBin } from './node.ts'
-import type { Workspace } from './workspace.ts'
+import { nodeBin, type Workspace } from '@system/attempt'
 
 export type Runtime = 'claude-code' | 'codex' | 'antigravity'
 
 /**
  * What each Runtime can do, declared here and not granted in the profile (nm-1): a Worker's capabilities are its Runtime's abilities plus the Roles and
- * Tiers its profile entry grants. The `web` Runtime is the Website Worker's.
+ * Tiers its profile entry grants. The web Runtime's are declared by runtime-web.
  */
 export const RUNTIME_ABILITIES = {
   'claude-code': ['repo.read', 'repo.write', 'web.search'],
   codex: ['repo.read', 'repo.write'],
   antigravity: ['repo.read', 'repo.write'],
-  web: ['web.search', 'web.browse'],
-} as const satisfies Record<Runtime | 'web', readonly string[]>
+} as const satisfies Record<Runtime, readonly string[]>
 
 /** What an Invocation bounds the Worker to, recorded on the attempt. */
 export type Scope = NonNullable<ExecutorRecord['scope']>
@@ -42,7 +40,14 @@ export interface Parsed {
   /** Models the CLI says it used, when it says. */
   servedModels?: string[]
   /** `inputTokens` is the total; fresh input is it minus the cache fields, which are absent when the CLI did not split them. */
-  usage?: { inputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; outputTokens: number; /** API-equivalent cost the CLI estimated client-side, summed over its results; absent when it did not report one. */ costUsd?: number; source: string }
+  usage?: {
+    inputTokens: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
+    outputTokens: number /** API-equivalent cost the CLI estimated client-side, summed over its results; absent when it did not report one. */
+    costUsd?: number
+    source: string
+  }
 }
 
 /** Variables kept from the host environment; credentials come only from the account. */

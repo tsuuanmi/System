@@ -5,47 +5,49 @@
  * build and the release check. Verify and effect attempts still start: the release check is a verify attempt of this Host.
  * Like the pending install check, the Host knows only a record: the logic is bin/update.mjs's.
  */
-import { readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
+import { type Hold, fileIo, holdAlive, isAlive, readHold } from '../bin/records.mjs'
 
-export const UPGRADE_HOLD = 'upgrade-hold.json'
+export { HOLD as UPGRADE_HOLD } from '../bin/records.mjs'
 
-interface Hold { commit: string; pid: number; since: string }
-
-const isAlive = (pid: number): boolean => {
-  try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
-}
-
-/** The hold that applies to the Host running `root`: none unless `root` is an install's `current`, the update lives and installs another commit. */
-function applying(root: string, alive: (pid: number) => boolean): Hold | undefined {
-  if (basename(root) !== 'current') return undefined
-  let hold: Hold
+/** The hold that applies to the Host running `root`: none unless `root` is an install's `current`, the update lives and installs another commit; `invalid` says the record could not be read. */
+function applying(root: string, alive: (pid: number) => boolean): { hold?: Hold; invalid?: string } {
+  if (basename(root) !== 'current') return {}
+  const { hold, invalid } = readHold(fileIo, dirname(root))
+  if (!hold || !holdAlive(hold, alive)) return { invalid }
   try {
-    hold = JSON.parse(readFileSync(join(dirname(root), UPGRADE_HOLD), 'utf8')) as Hold
+    if (basename(realpathSync(root)) === hold.commit) return {}
   } catch {
-    return undefined
+    /* no current: hold */
   }
-  if (typeof hold?.commit !== 'string' || typeof hold.pid !== 'number' || !alive(hold.pid)) return undefined
-  try {
-    if (basename(realpathSync(root)) === hold.commit) return undefined
-  } catch { /* no current: hold */ }
-  return hold
+  return { hold }
 }
 
 /**
  * One look at the hold, to run on a timer: calls `hold(true)` when one begins and `hold(false)` when it ends, and logs both,
  * the end with how long the hold lasted.
  */
-export function upgradeHoldFollower(root: string, deps: { hold(on: boolean): void; log(line: string): void; alive?: (pid: number) => boolean; now?: () => number }): () => void {
+export function upgradeHoldFollower(
+  root: string,
+  deps: { hold(on: boolean): void; log(line: string): void; alive?: (pid: number) => boolean; now?: () => number },
+): () => void {
   const alive = deps.alive ?? isAlive
   const now = deps.now ?? Date.now
   let since: string | undefined
+  let reported: string | undefined
   return () => {
-    const hold = applying(root, alive)
+    const { hold, invalid } = applying(root, alive)
+    if (invalid !== reported) {
+      reported = invalid
+      if (invalid) deps.log(`${invalid}; no hold is applied from it`)
+    }
     if (hold && since === undefined) {
       since = hold.since
       deps.hold(true)
-      deps.log(`no new Worker attempt starts while \`system update\` (pid ${hold.pid}) builds and checks ${hold.commit.slice(0, 12)}, held since ${hold.since}; verify and effect attempts still start`)
+      deps.log(
+        `no new Worker attempt starts while \`system update\` (pid ${hold.pid}) builds and checks ${hold.commit.slice(0, 12)}, held since ${hold.since}; verify and effect attempts still start`,
+      )
     } else if (!hold && since !== undefined) {
       const lasted = Math.round((now() - Date.parse(since)) / 1000)
       since = undefined

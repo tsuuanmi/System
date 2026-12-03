@@ -18,7 +18,9 @@ after(() => rmSync(root, { recursive: true, force: true }))
 function withEnv(values: Record<string, string | undefined>, body: () => void): void {
   const saved = Object.fromEntries(Object.keys(values).map((k) => [k, process.env[k]]))
   const set = (from: Record<string, string | undefined>): void => {
-    for (const [k, v] of Object.entries(from)) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    for (const [k, v] of Object.entries(from))
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
   }
   set(values)
   try {
@@ -45,7 +47,7 @@ test('a navigation is bounded by the loading backstop, not by the idle page cloc
   assert.equal(navigationMs({ ...web, timeouts: { ...web.timeouts, loadBackstop: 90 } }), 90_000)
 })
 
-test('the Procedures get the account\'s idle limit and backstops as the map\'s settings', () => {
+test("the Procedures get the account's idle limit and backstops as the map's settings", () => {
   const web = webDefaults(join(root, 'p'))
   const { settings } = procedureMap({ ...web, timeouts: { ...web.timeouts, answer: 600, backstop: 7200, loadBackstop: 900 } }, shippedMap())
   assert.equal(settings.answerTimeoutMs, 600_000)
@@ -53,7 +55,7 @@ test('the Procedures get the account\'s idle limit and backstops as the map\'s s
   assert.equal(settings.loadBackstopMs, 900_000)
 })
 
-test('the site\'s home is the UI map\'s origin, not a literal of this package', () => {
+test("the site's home is the UI map's origin, not a literal of this package", () => {
   assert.equal(SITES.chatgpt!.url, `${shippedMap().site!.origin}/`)
   assert.equal(webDefaults(join(root, 'p')).url, SITES.chatgpt!.url)
 })
@@ -70,12 +72,14 @@ test('a system Chrome is found on PATH by its names, in order, wherever PATH put
   }
   const chromium = make(bin, 'chromium')
   const google = make(other, 'google-chrome')
-  withEnv({ PATH: `${bin}:${other}` }, () => assert.deepEqual(systemChromes(), [google, chromium], 'google-chrome comes before chromium, from the directory that has it'))
+  withEnv({ PATH: `${bin}:${other}` }, () =>
+    assert.deepEqual(systemChromes(), [google, chromium], 'google-chrome comes before chromium, from the directory that has it'),
+  )
   withEnv({ PATH: bin }, () => assert.deepEqual(systemChromes(), [chromium]))
   withEnv({ PATH: join(root, 'nowhere') }, () => assert.deepEqual(systemChromes(), []))
 })
 
-test('Chrome\'s TMPDIR is the usual one, or a short owner-only directory under XDG_RUNTIME_DIR, else the platform\'s own', () => {
+test("Chrome's TMPDIR is the usual one, or a short owner-only directory under XDG_RUNTIME_DIR, else the platform's own", () => {
   const deep = join(root, 'x'.repeat(60))
   mkdirSync(deep, { recursive: true })
   const runtime = join(root, 'run')

@@ -3,15 +3,16 @@
  * `system` on PATH; and the checks file that may list them.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { parse } from 'yaml'
-import { memoryArtifacts } from '../../test/support/memory.ts'
-import { processSpawner } from '../../test/support/process.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksFileSchema, checksSchema, parseChecksFile } from '../src/checks.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { processSpawner } from '../../testing/support/process.ts'
+import { makeRepo } from '../../testing/support/repo.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema } from '../src/checks.ts'
+import { checksFileSchema, parseChecksFile } from '@system/work/contract'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
 
@@ -20,9 +21,13 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const RUN = `i${process.pid}-${Date.now().toString(36)}`
 const producer = { type: 'operator' as const, ref: 'tester' }
 
-const store = () => memoryArtifacts(
-  { ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema }, { ...CHECKS_KIND, content: checksSchema }, { ...CHECK_RUN_KIND, content: checkRunSchema },
-).artifacts
+const store = () =>
+  memoryArtifacts(
+    { ...TASK_KIND, content: taskSchema },
+    { ...GIT_TREE_KIND, content: gitTreeSchema },
+    { ...CHECKS_KIND, content: checksSchema },
+    { ...CHECK_RUN_KIND, content: checkRunSchema },
+  ).artifacts
 
 /** A fake installed `system` whose `ping` answers and whose `broken` command fails. */
 function installBin(): string {
@@ -33,14 +38,7 @@ function installBin(): string {
 }
 
 function repo(checksYaml: string): string {
-  const dir = mkdtempSync(join(root, 'repo-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
-  git('init', '--quiet')
-  mkdirSync(join(dir, '.system'))
-  writeFileSync(join(dir, '.system', 'checks.yaml'), checksYaml)
-  git('add', '.')
-  git('commit', '--quiet', '-m', 'release')
-  return dir
+  return makeRepo({ tmp: root, files: { '.system/checks.yaml': checksYaml } }).dir
 }
 
 async function release(yaml: string) {
@@ -48,7 +46,9 @@ async function release(yaml: string) {
   const repository = repo(yaml)
   const tree = await snapshot(repository)
   const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
-  const task = (await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })).id
+  const task = (
+    await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+  ).id
   const verifier = installCheck(artifacts, processSpawner, installBin())
   return { artifacts, verifier, task, treeId, repository, tree }
 }
@@ -70,16 +70,31 @@ test('criteria pin the afterInstall list of the release commit; none listed is r
   const id = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
   const read = artifacts.get(id)
   assert.ok(read.state === 'stored')
-  assert.deepEqual((read.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name), ['answers'])
+  assert.deepEqual(
+    (read.envelope.content as { checks: { name: string }[] }).checks.map((c) => c.name),
+    ['answers'],
+  )
   await assert.rejects(verifier.criteria({ capability: 'release.install-check', name: 'nope-v1', input: task, operatorId: 't' }), /unknown criteria/)
   const none = await release(BASE)
-  await assert.rejects(none.verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: none.task, operatorId: 't' }), /no afterInstall/)
+  await assert.rejects(
+    none.verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: none.task, operatorId: 't' }),
+    /no afterInstall/,
+  )
 })
 
 test('the checks run with the installed system on PATH: all passing is pass, one evidence Artifact each', async () => {
-  const { artifacts, verifier, task, treeId } = await release(`${BASE}afterInstall:\n  - name: answers\n    run: system ping\n  - name: pongs\n    run: test "$(system ping)" = pong\n`)
+  const { artifacts, verifier, task, treeId } = await release(
+    `${BASE}afterInstall:\n  - name: answers\n    run: system ping\n  - name: pongs\n    run: test "$(system ping)" = pong\n`,
+  )
   const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-a`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-a`,
+    stepId: 'install',
+    capability: 'release.install-check',
+    subject: treeId,
+    criteria,
+  })
   assert.equal(result.verdict, 'pass', result.reason)
   assert.deepEqual([result.subject, result.criteria, result.evidence.length], [treeId, criteria, 2])
   const run = artifacts.get(result.evidence[0]!)
@@ -87,9 +102,18 @@ test('the checks run with the installed system on PATH: all passing is pass, one
 })
 
 test('a failing check is fail and is named, with its output; the later checks still run', async () => {
-  const { artifacts, verifier, task, treeId } = await release(`${BASE}afterInstall:\n  - name: broken-one\n    run: system broken\n  - name: answers\n    run: system ping\n`)
+  const { artifacts, verifier, task, treeId } = await release(
+    `${BASE}afterInstall:\n  - name: broken-one\n    run: system broken\n  - name: answers\n    run: system ping\n`,
+  )
   const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-b`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-b`,
+    stepId: 'install',
+    capability: 'release.install-check',
+    subject: treeId,
+    criteria,
+  })
   assert.equal(result.verdict, 'fail')
   assert.match(result.reason, /failed: broken-one/)
   assert.doesNotMatch(result.reason, /answers/)
@@ -103,7 +127,14 @@ test('a commit that cannot be checked out is error', async () => {
   const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
   const tree = artifacts.get(treeId)
   assert.ok(tree.state === 'stored')
-  const bad = (await artifacts.put({ ...GIT_TREE_KIND, content: { ...(tree.envelope.content as object), commit: 'f'.repeat(40) } as never, classification: 'local-private', producer })).id
+  const bad = (
+    await artifacts.put({
+      ...GIT_TREE_KIND,
+      content: { ...(tree.envelope.content as object), commit: 'f'.repeat(40) } as never,
+      classification: 'local-private',
+      producer,
+    })
+  ).id
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-c`, stepId: 'install', capability: 'release.install-check', subject: bad, criteria })
   assert.equal(result.verdict, 'error')
 })
@@ -111,7 +142,10 @@ test('a commit that cannot be checked out is error', async () => {
 test("this repository's own .system/checks.yaml lists the five afterInstall checks (Item fl-6), read-only, with the installed system", () => {
   const parsed = parseChecksFile(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8'))
   assert.ok('checks' in parsed, 'problem' in parsed ? parsed.problem : '')
-  assert.deepEqual(parsed.afterInstall?.map((c) => c.name), ['doctor', 'workers', 'status', 'bootstrap', 'mcp'])
+  assert.deepEqual(
+    parsed.afterInstall?.map((c) => c.name),
+    ['doctor', 'workers', 'status', 'bootstrap', 'mcp'],
+  )
   for (const check of parsed.afterInstall ?? []) {
     assert.match(check.run, /\bsystem\b/, check.name)
     assert.doesNotMatch(check.run, /\/home\/|\/Users\//, `${check.name} hard-codes a path`)
@@ -130,7 +164,14 @@ test('a long check output is tailed without cutting a surrogate pair', async () 
   const run = `node -e "process.stdout.write(String.fromCodePoint(0x1f600).repeat(8193) + 'a')"`
   const { artifacts, verifier, task, treeId } = await release(`${BASE}afterInstall:\n  - name: emoji\n    run: ${JSON.stringify(run)}\n`)
   const criteria = await verifier.criteria({ capability: 'release.install-check', name: INSTALL_CHECK_V1, input: task, operatorId: 't' })
-  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-s`, stepId: 'install', capability: 'release.install-check', subject: treeId, criteria })
+  const result = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-s`,
+    stepId: 'install',
+    capability: 'release.install-check',
+    subject: treeId,
+    criteria,
+  })
   const read = artifacts.get(result.evidence[0]!)
   const tail = read.state === 'stored' ? (read.envelope.content as { stdoutTail: string }).stdoutTail : ''
   assert.ok(tail.length > 0 && tail.isWellFormed(), 'the tail holds no lone surrogate')

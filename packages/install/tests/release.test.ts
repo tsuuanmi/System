@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { prepareRelease, type ReleaseHost } from '../src/release.ts'
+import { git } from '../../testing/support/repo.ts'
+import { mergedWork } from '../../testing/support/records.ts'
 
 /** A Host that answers each method from its handler; an unlisted one is a test bug. */
 const fakeHost = (handlers: Record<string, (params: any) => unknown>): ReleaseHost => ({
-  call: (async (method: string, params: unknown) => { const h = handlers[method]; if (!h) throw new Error(`unexpected ${method}`); return h(params) }) as ReleaseHost['call'],
+  call: (async (method: string, params: unknown) => {
+    const h = handlers[method]
+    if (!h) throw new Error(`unexpected ${method}`)
+    return h(params)
+  }) as ReleaseHost['call'],
 })
-
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
 
 /** A repository with origin, `main`, and `dev` with two Work merges after it (one touching a non-delegated path). */
 function fixture() {
@@ -41,13 +44,8 @@ function fixture() {
   return { root, repo, one, two, three, current }
 }
 
-const withEffects = (id: string, item: string | undefined, mergeCommit: string, account: string) => ({
-  id, events: [
-    { type: 'admitted', seq: 0, at: '2026-11-28T00:00:00Z', ...(item ? { item: { id: item, repository: 'x' } } : {}) },
-    { type: 'dispatched', seq: 1, at: '2026-11-28T00:00:01Z', stepId: 's', executor: 'worker', selected: account },
-  ],
-  state: { status: 'succeeded', effects: { op: { state: 'applied', detail: { merged: 'true', mergeCommit } } } },
-}) as any
+const withEffects = (id: string, item: string | undefined, mergeCommit: string, account: string) =>
+  mergedWork(id, { account, mergeCommit, ...(item ? { item: { id: item, repository: 'x' } } : {}) }) as any
 
 test('rel-1: release prepare pushes release/<7 hex> at the commit and reports the merged Works, Items, defects, waivers and non-delegated paths', async () => {
   const f = fixture()
@@ -60,7 +58,13 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
     'work.list': () => Object.values(records).map((r) => ({ id: r.id, status: 'succeeded', specId: 's', item: r.events[0].item.id })),
     'work.show': ({ workId }) => records[workId!],
     'work.report': ({ workId }) => ({ id: workId, usage: { costUsdEstimate: workId!.endsWith('1') ? 1.5 : 2.25 } }),
-    'defect.list': () => ({ defects: [{ id: 'sha256:d1', item: 'ab-2', foundBy: 'work:x', reason: 'broke it', date: '2026-11-28' }, { id: 'sha256:d2', item: 'ab-1', foundBy: 'x', reason: 'withdrawn one', date: '2026-11-28' }], withdrawals: [{ withdraws: 'sha256:d2', reason: 'wrong', date: '2026-11-28' }] }),
+    'defect.list': () => ({
+      defects: [
+        { id: 'sha256:d1', item: 'ab-2', foundBy: 'work:x', reason: 'broke it', date: '2026-11-28' },
+        { id: 'sha256:d2', item: 'ab-1', foundBy: 'x', reason: 'withdrawn one', date: '2026-11-28' },
+      ],
+      withdrawals: [{ withdraws: 'sha256:d2', reason: 'wrong', date: '2026-11-28' }],
+    }),
   })
   process.env.SYSTEM_CODE = f.current
   const out = await prepareRelease(host, f.repo, f.two)
@@ -70,8 +74,10 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
   assert.match(out, /work:aaaaaaaa1/)
   assert.match(out, /work:bbbbbbbb2/)
   assert.doesNotMatch(out, /work:cccccccc3/, 'a Work after the commit is not in the range')
-  assert.match(out, /ab-1/); assert.match(out, /ab-2/)
-  assert.match(out, /claude-a/); assert.match(out, /codex-b/)
+  assert.match(out, /ab-1/)
+  assert.match(out, /ab-2/)
+  assert.match(out, /claude-a/)
+  assert.match(out, /codex-b/)
   assert.match(out, /\$1\.50/)
   assert.match(out, /packages\/effects\/src\/x\.ts/)
   assert.doesNotMatch(out, /docs\/a\.md\s*$/m, 'only non-delegated paths are listed')
@@ -86,7 +92,9 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
 test('rel-1: release prepare refuses a commit that is not on dev', async () => {
   const f = fixture()
   git(f.repo, 'checkout', '-q', '-b', 'other', 'origin/main')
-  writeFileSync(join(f.repo, 'o.txt'), 'o'); git(f.repo, 'add', '-A'); git(f.repo, 'commit', '-q', '-m', 'o')
+  writeFileSync(join(f.repo, 'o.txt'), 'o')
+  git(f.repo, 'add', '-A')
+  git(f.repo, 'commit', '-q', '-m', 'o')
   const stray = git(f.repo, 'rev-parse', 'HEAD')
   process.env.SYSTEM_CODE = f.current
   await assert.rejects(prepareRelease(fakeHost({}), f.repo, stray), /not on dev/)

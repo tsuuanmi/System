@@ -8,7 +8,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { startsBrowser } from '../../test/support/browser-test.ts'
+import { startsBrowser } from '../../testing/support/browser-test.ts'
 import { CHROME_LOCK, discoverChrome, engineChromiumMajor, ensureChrome, installManagedChrome, managedChromePath } from '../src/chrome.ts'
 
 assert.ok(startsBrowser) // discoverChrome runs the stand-in `--version`: a browser start, so this file is in test:web
@@ -38,7 +38,11 @@ test('the choice is the configured path, CHROME_PATH, a recent system Chrome, th
     assert.deepEqual(discoverChrome(old, { managedDir }), { path: old, source: 'configured' })
     assert.throws(() => discoverChrome(join(root, 'missing'), { managedDir }), /does not exist/)
     assert.deepEqual(discoverChrome(undefined, { standard: [old, recent], managedDir }), { path: recent, source: 'system' })
-    assert.deepEqual(discoverChrome(undefined, { standard: [old], managedDir }), { path: managedChromePath(managedDir), source: 'managed' }, 'a Chrome 95 is too old for the engine')
+    assert.deepEqual(
+      discoverChrome(undefined, { standard: [old], managedDir }),
+      { path: managedChromePath(managedDir), source: 'managed' },
+      'a Chrome 95 is too old for the engine',
+    )
     process.env.CHROME_PATH = old
     assert.deepEqual(discoverChrome(undefined, { standard: [recent], managedDir }), { path: old, source: 'env' })
   } finally {
@@ -59,7 +63,15 @@ test('the managed Chrome is installed once, on first use, with one install for c
   const paths = await Promise.all([installManagedChrome({ dir, install: install as never }), installManagedChrome({ dir, install: install as never })])
   assert.equal(installs, 1)
   assert.deepEqual(paths, [managedChromePath(dir), managedChromePath(dir)])
-  await assert.rejects(installManagedChrome({ dir: join(root, 'fails'), install: (async () => { throw new Error('offline\nmore') }) as never }), /could not install Chrome for Testing .*: offline$/)
+  await assert.rejects(
+    installManagedChrome({
+      dir: join(root, 'fails'),
+      install: (async () => {
+        throw new Error('offline\nmore')
+      }) as never,
+    }),
+    /could not install Chrome for Testing .*: offline$/,
+  )
 })
 
 test('a configured Chrome is used as it is, and nothing is installed for it', async () => {

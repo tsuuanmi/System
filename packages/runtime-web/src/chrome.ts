@@ -11,8 +11,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { CLOCKS, dshHomeFromEnv } from '@system/work/contract'
 import { findOnPath } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { Browser, computeExecutablePath, install as puppeteerInstall } from '@puppeteer/browsers'
@@ -43,7 +43,7 @@ export function engineChromiumMajor(): number {
 export function chromeMajor(path: string): number | undefined {
   refuseBrowser()
   try {
-    const major = /(\d+)\.\d+\.\d+/.exec(execFileSync(path, ['--version'], { encoding: 'utf8', timeout: 10_000 }))?.[1]
+    const major = /(\d+)\.\d+\.\d+/.exec(execFileSync(path, ['--version'], { encoding: 'utf8', timeout: CLOCKS.toolProbeBackstopMs }))?.[1]
     return major === undefined ? undefined : Number(major)
   } catch {
     return undefined
@@ -51,7 +51,7 @@ export function chromeMajor(path: string): number | undefined {
 }
 
 /** `<DSH_HOME>/system/browsers`, for a caller that has no Cordis context. */
-const defaultBrowsersDir = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system', 'browsers')
+const defaultBrowsersDir = () => join(dshHomeFromEnv(), 'system', 'browsers')
 
 /** The pinned managed Chrome's path, whether or not it is installed yet. */
 export function managedChromePath(dir: string = defaultBrowsersDir(), lock: ChromeLock = CHROME_LOCK): string {
@@ -102,7 +102,12 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const install = options.install ?? ((o) => puppeteerInstall({ ...o, unpack: true }))
     run = install({ browser: Browser.CHROME, buildId: lock.buildId, cacheDir: dir })
-      .then((installed) => installed.executablePath, (error: Error) => { throw new Error(`could not install Chrome for Testing ${lock.buildId} under ${dir}: ${error.message.split('\n')[0]}`, { cause: error }) })
+      .then(
+        (installed) => installed.executablePath,
+        (error: Error) => {
+          throw new Error(`could not install Chrome for Testing ${lock.buildId} under ${dir}: ${error.message.split('\n')[0]}`, { cause: error })
+        },
+      )
       .finally(() => installing.delete(key))
     installing.set(key, run)
   }

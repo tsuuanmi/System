@@ -5,7 +5,10 @@
  */
 import type { WorkRecord } from './record.ts'
 
-interface LaterPassed { work: string; check: string }
+interface LaterPassed {
+  work: string
+  check: string
+}
 /**
  * The pass of `change` after event `index` of `record`: of `check` when given (a failed check), of any check otherwise (a
  * "no change" attempt whose previous change was kept). Undefined when the change never passed after it.
@@ -29,7 +32,9 @@ export function laterPasses(records: readonly WorkRecord[], treeOf: (change: str
   }
   return (change, check, record, index) => {
     const failedAt = Date.parse(record.events[index]!.at)
-    const found = passes.get(treeOf(change))?.find((p) => (check === undefined || p.check === check) && (p.work === record.id ? p.index > index : p.at > failedAt))
+    const found = passes
+      .get(treeOf(change))
+      ?.find((p) => (check === undefined || p.check === check) && (p.work === record.id ? p.index > index : p.at > failedAt))
     return found && { work: found.work, check: found.check }
   }
 }

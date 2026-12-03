@@ -19,7 +19,8 @@ const SESSION_COOKIE_DAYS = 30
 /** The domains of the shipped site whose cookies an import keeps: the UI map's `site.cookieDomains`. */
 const defaultDomains = (): readonly string[] => shippedMap().site?.cookieDomains ?? []
 
-const domainOf = (domain: string, allowed: readonly string[]) => allowed.some((d) => domain.replace(/^\./, '') === d || domain.replace(/^\./, '').endsWith(`.${d}`))
+const domainOf = (domain: string, allowed: readonly string[]) =>
+  allowed.some((d) => domain.replace(/^\./, '') === d || domain.replace(/^\./, '').endsWith(`.${d}`))
 /** What `context.addCookies` takes; a cookie file never has all of Playwright's fields. */
 type ImportedCookie = Omit<Cookie, 'sameSite'> & { sameSite?: Cookie['sameSite'] }
 const SAME_SITE: Record<string, Cookie['sameSite']> = { no_restriction: 'None', none: 'None', lax: 'Lax', strict: 'Strict' }
@@ -35,12 +36,18 @@ export function parseCookies(text: string, domains: readonly string[] = defaultD
     } catch {
       throw new Error('the cookie file is neither a JSON cookie export nor a Netscape cookie file')
     }
-    for (const c of (Array.isArray(json) ? json : (json as { cookies?: unknown[] })?.cookies ?? []) as Record<string, unknown>[]) {
+    for (const c of (Array.isArray(json) ? json : ((json as { cookies?: unknown[] })?.cookies ?? [])) as Record<string, unknown>[]) {
       if (typeof c?.name !== 'string' || typeof c.value !== 'string' || typeof c.domain !== 'string') continue
       const sameSite = SAME_SITE[String(c.sameSite).toLowerCase()]
       all.push({
-        name: c.name, value: c.value, domain: c.domain, path: typeof c.path === 'string' ? c.path : '/', secure: c.secure === true, httpOnly: c.httpOnly === true,
-        expires: c.session !== true && typeof c.expirationDate === 'number' ? Math.floor(c.expirationDate) : -1, ...(sameSite ? { sameSite } : {}),
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: typeof c.path === 'string' ? c.path : '/',
+        secure: c.secure === true,
+        httpOnly: c.httpOnly === true,
+        expires: c.session !== true && typeof c.expirationDate === 'number' ? Math.floor(c.expirationDate) : -1,
+        ...(sameSite ? { sameSite } : {}),
       })
     }
   } else {
@@ -49,7 +56,15 @@ export function parseCookies(text: string, domains: readonly string[] = defaultD
       const fields = (httpOnly ? raw.slice('#HttpOnly_'.length) : raw).replace(/\r$/, '').split('\t')
       if ((raw.startsWith('#') && !httpOnly) || fields.length < 7) continue
       const expires = Number(fields[4])
-      all.push({ name: fields[5]!, value: fields.slice(6).join('\t'), domain: fields[0]!, path: fields[2]!, secure: fields[3] === 'TRUE', httpOnly, expires: expires > 0 ? expires : -1 })
+      all.push({
+        name: fields[5]!,
+        value: fields.slice(6).join('\t'),
+        domain: fields[0]!,
+        path: fields[2]!,
+        secure: fields[3] === 'TRUE',
+        httpOnly,
+        expires: expires > 0 ? expires : -1,
+      })
     }
     if (!all.length) throw new Error('the cookie file is neither a JSON cookie export nor a Netscape cookie file')
   }
@@ -83,7 +98,7 @@ export async function keepSessionCookies(context: BrowserContext): Promise<void>
 export async function checkSignedIn(web: WebConfig, display: Display): Promise<LoginReport> {
   const context = await launch(web, display)
   try {
-    const page = context.pages()[0] ?? await context.newPage()
+    const page = context.pages()[0] ?? (await context.newPage())
     await page.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
     return await authState(chatGptDriver(web), page)
   } finally {
@@ -93,7 +108,10 @@ export async function checkSignedIn(web: WebConfig, display: Display): Promise<L
 
 /** Sign the profile in, by cookies or by hand in a visible window, then report whether it is signed in. A cookie value is never part of the report. */
 export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, options: LoginOptions = {}): Promise<LoginReport> {
-  if (options.cookies === undefined && !options.display) throw new Error('no display is available for a manual sign-in (DISPLAY is not set): import cookies (system workers login <account> --cookies <file>) or sign in remotely (--remote)')
+  if (options.cookies === undefined && !options.display)
+    throw new Error(
+      'no display is available for a manual sign-in (DISPLAY is not set): import cookies (system workers login <account> --cookies <file>) or sign in remotely (--remote)',
+    )
   const parsed = options.cookies === undefined ? undefined : parseCookies(options.cookies, options.cookieDomains)
   // The same headed browser as an attempt, on its own Xvfb unless the operator's display is given for a manual sign-in.
   const display = options.display ? visible(options.display) : await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
@@ -103,17 +121,25 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, op
     // Chrome forgets a session cookie when it closes, and the next attempt is a new launch: give it a lifetime.
     const lifetime = Math.floor(Date.now() / 1000) + SESSION_COOKIE_DAYS * 86400
     if (parsed) await context.addCookies(parsed.cookies.map((c) => (c.expires === -1 ? { ...c, expires: lifetime } : c)))
-    const page = context.pages()[0] ?? await context.newPage()
+    const page = context.pages()[0] ?? (await context.newPage())
     await page.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
-    const deadline = Date.now() + (parsed ? 0 : options.waitMs ?? clockMs(web, 'login'))
+    const deadline = Date.now() + (parsed ? 0 : (options.waitMs ?? clockMs(web, 'login')))
     let closed = false
-    context.on('close', () => { closed = true })
+    context.on('close', () => {
+      closed = true
+    })
     const driver = chatGptDriver(web)
     let state = await authState(driver, page)
     while (!parsed && !state.signedIn && !closed && Date.now() < deadline) {
       await sleep(1000)
       // Only a composer sends the page to the driver's full check: it loads the site's home, which would pull the operator off a sign-in page.
-      if (await driver.engine(page).state('auth.signed-in').catch(() => false)) state = await authState(driver, page).catch(() => state)
+      if (
+        await driver
+          .engine(page)
+          .state('auth.signed-in')
+          .catch(() => false)
+      )
+        state = await authState(driver, page).catch(() => state)
     }
     // Let the session reach the profile before the window closes.
     if (state.signedIn && !parsed) await sleep(3000)

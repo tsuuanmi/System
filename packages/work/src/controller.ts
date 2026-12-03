@@ -11,7 +11,8 @@ import { z } from 'zod'
 import { WorkError } from './errors.ts'
 import { noLane, type Lane } from './lane.ts'
 import { acceptMove, decisionOf, dependentsOf, nextMove, rerunOf, resolveRef, retryMove, settled, verdictOf, type Finish } from './next-move.ts'
-import { AccountAdmission, QUOTA_RETRY_MS } from './admission.ts'
+import { AccountAdmission } from './admission.ts'
+import { CLOCKS } from './clocks.ts'
 import { cpuWaitReason, type PressureReader } from './pressure.ts'
 import type { FailureFields } from './failure.ts'
 import { isAccountRetryableOutside, outsideCause } from './outside.ts'
@@ -23,7 +24,17 @@ import { Slots, checkAccount, type LostAttempt } from './slots.ts'
 import type { Decide } from './gate.ts'
 import type { QuotaReading } from './headroom.ts'
 import { withReasons, type ChangedTest } from './changed-tests.ts'
-import { type Capabilities, type EffectIntent, type EffectOutcome, type EffectPort, type Reconciled, type VerifierPort, type VerifyResult, type WorkerPort, type WorkerResult } from './registry.ts'
+import {
+  type Capabilities,
+  type EffectIntent,
+  type EffectOutcome,
+  type EffectPort,
+  type Reconciled,
+  type VerifierPort,
+  type VerifyResult,
+  type WorkerPort,
+  type WorkerResult,
+} from './registry.ts'
 import { TERMINAL, fold, workRecordSchema, type Caller, type NewEvent, type Receipt, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { isEffectStep, isVerifyStep, isWorkerStep, stepSchema, type ResolvedSpec, type Step } from './workflow.ts'
 
@@ -56,17 +67,16 @@ export interface SpecStore {
   withNote(id: string, note: string, caller: Caller): Promise<string>
 }
 
-/** How often a running attempt checks for a cancel request. */
-const CANCEL_POLL_MS = 250
-
 export const SPEC_KIND = 'workflow-spec'
 export const SPEC_SCHEMA_VERSION = 1
 
 /** The zod schema of a resolved spec, for the `workflow-spec@1` Artifact kind. */
-export const resolvedSpecSchema = z.object({
-  workflow: z.object({ id: z.string(), version: z.number().int().positive() }).strict(),
-  steps: z.array(stepSchema).min(1).max(32),
-}).strict()
+export const resolvedSpecSchema = z
+  .object({
+    workflow: z.object({ id: z.string(), version: z.number().int().positive() }).strict(),
+    steps: z.array(stepSchema).min(1).max(32),
+  })
+  .strict()
 
 export interface Admission {
   spec: ResolvedSpec
@@ -194,12 +204,24 @@ export class WorkController {
   /** The running Worker attempts' progress, in memory only. */
   private readonly running: LiveAttempts
 
-  constructor(table: WorkTable, specs: SpecStore, capabilities: Capabilities, lane: Lane = noLane, slots: Slots = new Slots(capabilities), stallMinutes = DEFAULT_STALL_MINUTES, quotaRetryMs = QUOTA_RETRY_MS, pressure: { read?: PressureReader; max?: number } = {}) {
+  constructor(
+    table: WorkTable,
+    specs: SpecStore,
+    capabilities: Capabilities,
+    lane: Lane = noLane,
+    slots: Slots = new Slots(capabilities),
+    stallMinutes = DEFAULT_STALL_MINUTES,
+    quotaRetryMs = CLOCKS.quotaRetryMs,
+    pressure: { read?: PressureReader; max?: number } = {},
+  ) {
     this.accounts = new AccountAdmission({
       retryMs: quotaRetryMs,
       ...(pressure.read ? { pressure: pressure.read } : {}),
       ...(pressure.max !== undefined ? { maxCpuPressure: pressure.max } : {}),
-      history: () => this.list().flatMap((r) => r.events.flatMap((e) => (e.type === 'dispatched' && e.executor === 'worker' ? [{ ref: e.selected, at: Date.parse(e.at) }] : []))),
+      history: () =>
+        this.list().flatMap((r) =>
+          r.events.flatMap((e) => (e.type === 'dispatched' && e.executor === 'worker' ? [{ ref: e.selected, at: Date.parse(e.at) }] : [])),
+        ),
     })
     this.accounts.onWake(() => this.notify())
     this.table = table
@@ -217,7 +239,9 @@ export class WorkController {
   /** Call `listener` after every committed event, in the lane; it must not throw or wait. Returns the way to stop. */
   onChange(listener: (change: WorkChange) => void): () => void {
     this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+    return () => {
+      this.listeners.delete(listener)
+    }
   }
 
   /** The one change hook: every append, and the admission, end here. A listener's failure never reaches the Work. */
@@ -228,7 +252,11 @@ export class WorkController {
 
   private tell(change: WorkChange): void {
     for (const listener of this.listeners) {
-      try { listener(change) } catch { /* a listener is not the Work's concern */ }
+      try {
+        listener(change)
+      } catch {
+        /* a listener is not the Work's concern */
+      }
     }
   }
 
@@ -236,7 +264,18 @@ export class WorkController {
   live(workId: string): LiveAttempt[] {
     const waiting = (stepId: string, worker: string, since: number, kind: LiveAttempt['waiting'], until?: string): LiveAttempt => {
       const at = new Date(since).toISOString()
-      return { stepId, attemptId: '', worker, startedAt: at, lastActivityAt: at, elapsedSeconds: Math.round((Date.now() - since) / 1000), quietSeconds: 0, stalled: false, waiting: kind, ...(until ? { until } : {}) }
+      return {
+        stepId,
+        attemptId: '',
+        worker,
+        startedAt: at,
+        lastActivityAt: at,
+        elapsedSeconds: Math.round((Date.now() - since) / 1000),
+        quietSeconds: 0,
+        stalled: false,
+        waiting: kind,
+        ...(until ? { until } : {}),
+      }
     }
     const check = this.waitingForCheck.get(workId)
     return [
@@ -261,17 +300,19 @@ export class WorkController {
     if (admission.input && !this.specs.exists(admission.input)) throw new WorkError(`input ${admission.input} is not a stored Artifact`)
     const input = admission.input
     if (admission.worker) {
-      if (!this.capabilities.workerRefs().includes(admission.worker)) throw new WorkError(`no enabled Worker ${admission.worker}; enabled: ${this.capabilities.workerRefs().join(', ') || 'none'}`)
+      if (!this.capabilities.workerRefs().includes(admission.worker))
+        throw new WorkError(`no enabled Worker ${admission.worker}; enabled: ${this.capabilities.workerRefs().join(', ') || 'none'}`)
       for (const s of admission.spec.steps.filter(isWorkerStep)) {
         const missing = s.capabilities.filter((c) => !this.capabilities.workerFor(admission.worker!)!.capabilities.includes(c))
-        if (missing.length) throw new WorkError(`${admission.worker} does not provide ${s.capabilities.join(', ')} for step ${s.id} (lacks ${missing.join(', ')})`)
+        if (missing.length)
+          throw new WorkError(`${admission.worker} does not provide ${s.capabilities.join(', ')} for step ${s.id} (lacks ${missing.join(', ')})`)
       }
     } else {
       const workers = this.capabilities.workerRefs().map((ref) => this.capabilities.workerFor(ref)!)
       for (const s of admission.spec.steps.filter(isWorkerStep)) {
         const gaps = workers.map((w) => ({ ref: w.ref, missing: s.capabilities.filter((c) => !w.capabilities.includes(c)) }))
         if (gaps.some((g) => g.missing.length === 0)) continue
-        const closest = gaps.reduce<typeof gaps[number] | undefined>((best, g) => (!best || g.missing.length < best.missing.length ? g : best), undefined)
+        const closest = gaps.reduce<(typeof gaps)[number] | undefined>((best, g) => (!best || g.missing.length < best.missing.length ? g : best), undefined)
         const detail = closest ? `closest: ${closest.ref} lacks ${closest.missing.join(', ')}` : 'no Accounts registered'
         throw new WorkError(`no registered Account provides ${s.capabilities.join(', ')} for step ${s.id} (${detail})`)
       }
@@ -284,7 +325,12 @@ export class WorkController {
       if (!verifier) throw new WorkError(`no enabled verifier provides ${s.verify.capability}`)
       verifiers[s.id] = { ref: verifier.ref, version: verifier.version }
       try {
-        criteria[s.id] = await verifier.criteria({ capability: s.verify.capability, name: s.verify.criteria, input: admission.input, operatorId: admission.caller.operatorId })
+        criteria[s.id] = await verifier.criteria({
+          capability: s.verify.capability,
+          name: s.verify.criteria,
+          input: admission.input,
+          operatorId: admission.caller.operatorId,
+        })
       } catch (error) {
         throw new WorkError(`step ${s.id}: ${verifier.ref} cannot pin criteria ${s.verify.criteria}: ${(error as Error).message}`)
       }
@@ -307,9 +353,27 @@ export class WorkController {
     const read = decision ? await this.specs.withNote(input!, decision.note, admission.caller) : input
     const specId = await this.specs.putSpec(admission.spec, admission.caller)
     const id = options.workId ?? `work:${randomUUID()}`
-    const admitted: WorkEvent = { type: 'admitted', seq: 0, at: this.now(), caller: admission.caller, specId, input: read, ...(item ? { item } : {}), ...(admission.worker ? { worker: admission.worker } : {}), ...(admission.force ? { forced: true as const } : {}), criteria, verifiers, source: admission.source }
+    const admitted: WorkEvent = {
+      type: 'admitted',
+      seq: 0,
+      at: this.now(),
+      caller: admission.caller,
+      specId,
+      input: read,
+      ...(item ? { item } : {}),
+      ...(admission.worker ? { worker: admission.worker } : {}),
+      ...(admission.force ? { forced: true as const } : {}),
+      criteria,
+      verifiers,
+      source: admission.source,
+    }
     const record: WorkRecord = {
-      id, events: [admitted], state: fold(admission.spec.steps.map((s) => s.id), [admitted]),
+      id,
+      events: [admitted],
+      state: fold(
+        admission.spec.steps.map((s) => s.id),
+        [admitted],
+      ),
       ...(options.command ? { receipts: [{ commandId: options.command.id, args: options.command.args, result: { workId: id, status: 'running' } }] } : {}),
     }
     await this.table.put(id, workRecordSchema.parse(record))
@@ -342,7 +406,10 @@ export class WorkController {
   /** Fold the recorded events again and compare with the stored state. */
   replay(workId: string): { state: WorkState; matches: boolean } {
     const record = this.require(workId)
-    const state = fold(this.specOf(record).steps.map((s) => s.id), record.events)
+    const state = fold(
+      this.specOf(record).steps.map((s) => s.id),
+      record.events,
+    )
     // Canonical form: storage may return keys in schema order, not insertion order.
     return { state, matches: canonicalJson(state) === canonicalJson(record.state) }
   }
@@ -362,7 +429,9 @@ export class WorkController {
   private lock(workId: string): () => void {
     if (this.locked.has(workId)) throw new WorkError(`${workId} is already being run`)
     this.locked.add(workId)
-    return () => { this.locked.delete(workId) }
+    return () => {
+      this.locked.delete(workId)
+    }
   }
 
   /** In the lane, take the Work's lock, so runs and cancels reach it in the order they were asked. */
@@ -405,12 +474,19 @@ export class WorkController {
     const failures: unknown[] = []
     const fly = (settle: () => Promise<WorkRecord>) => {
       // A failed attempt is kept, not thrown here: only the drive's own loop rejects.
-      const done: Promise<void> = settle().then(() => undefined, (error) => { failures.push(error) }).finally(() => {
-        flying.delete(done)
-        if (--this.attempts === 0) for (const wake of this.quiet) wake()
-        // A decision made while it was still in flight is out of date.
-        this.epoch++
-      })
+      const done: Promise<void> = settle()
+        .then(
+          () => undefined,
+          (error) => {
+            failures.push(error)
+          },
+        )
+        .finally(() => {
+          flying.delete(done)
+          if (--this.attempts === 0) for (const wake of this.quiet) wake()
+          // A decision made while it was still in flight is out of date.
+          this.epoch++
+        })
       flying.add(done)
     }
     // An attempt's observation may end the Work, so the record is read again at each turn.
@@ -452,7 +528,9 @@ export class WorkController {
   private notify(): void {
     this.epoch++
     const order = [...this.table.keys()]
-    const woken = [...this.waiters.keys()].sort((a, b) => (this.admittedAt(a) < this.admittedAt(b) ? -1 : this.admittedAt(a) > this.admittedAt(b) ? 1 : order.indexOf(a) - order.indexOf(b)))
+    const woken = [...this.waiters.keys()].sort((a, b) =>
+      this.admittedAt(a) < this.admittedAt(b) ? -1 : this.admittedAt(a) > this.admittedAt(b) ? 1 : order.indexOf(a) - order.indexOf(b),
+    )
     for (const workId of woken) this.waiters.get(workId)?.()
   }
 
@@ -467,7 +545,16 @@ export class WorkController {
     // Cancelling, or holding on an unknown effect, waits for the attempts in flight: they are aborted or finish, and are recorded first.
     if (busy && (cancel || unknown)) return { record, settles: [], waiting: true, epoch: this.epoch }
     if (cancel) return { record: await this.cancelled(record, cancel), settles: [], epoch: this.epoch }
-    if (unknown) return { record: await this.finish(record, 'held', `the outcome of ${unknown.stepId} is unknown: ${lastReason(record, unknown.stepId)}; check the remote, then run the Work again`), settles: [], epoch: this.epoch }
+    if (unknown)
+      return {
+        record: await this.finish(
+          record,
+          'held',
+          `the outcome of ${unknown.stepId} is unknown: ${lastReason(record, unknown.stepId)}; check the remote, then run the Work again`,
+        ),
+        settles: [],
+        epoch: this.epoch,
+      }
     return this.step(record, busy)
   }
 
@@ -548,26 +635,50 @@ export class WorkController {
 
   private async reopen(workId: string, options: RetryOptions): Promise<void> {
     const record = this.require(workId)
-    if (!['failed', 'cancelled', 'held'].includes(record.state.status)) throw new WorkError(`only failed, cancelled or held Work is retried; ${workId} is ${record.state.status}`)
-    if (options.worker && !this.capabilities.workerRefs().includes(options.worker)) throw new WorkError(`no enabled Worker ${options.worker}; enabled: ${this.capabilities.workerRefs().join(', ') || 'none'}`)
+    if (!['failed', 'cancelled', 'held'].includes(record.state.status))
+      throw new WorkError(`only failed, cancelled or held Work is retried; ${workId} is ${record.state.status}`)
+    if (options.worker && !this.capabilities.workerRefs().includes(options.worker))
+      throw new WorkError(`no enabled Worker ${options.worker}; enabled: ${this.capabilities.workerRefs().join(', ') || 'none'}`)
     const spec = this.specOf(record)
     const step = options.step
       ? spec.steps.find((s) => s.id === options.step && (isWorkerStep(s) || isVerifyStep(s) || isEffectStep(s)))
-      : spec.steps.filter(isWorkerStep).find((s) => ['failed', 'cancelled', 'pending'].includes(record.state.steps[s.id]!.state) && (s.dependsOn ?? []).every((d) => settled(record.state, d)))
-    if (!step) throw new WorkError(options.step ? `${options.step} is not a Worker, verify or effect step of ${workId}` : `${workId} has no Worker step to take over; name one with --step`)
+      : spec.steps
+          .filter(isWorkerStep)
+          .find(
+            (s) => ['failed', 'cancelled', 'pending'].includes(record.state.steps[s.id]!.state) && (s.dependsOn ?? []).every((d) => settled(record.state, d)),
+          )
+    if (!step)
+      throw new WorkError(
+        options.step
+          ? `${options.step} is not a Worker, verify or effect step of ${workId}`
+          : `${workId} has no Worker step to take over; name one with --step`,
+      )
     // Choosing among runs of a check would let an agent keep the lucky one: verifying again is the operator's.
     // `work.retry` (the caller socket) never does it, whatever the caller says it is; `work.verifyAgain` (the operator socket) does, for a human.
-    if (isVerifyStep(step) && !options.verifyAgain) throw new WorkError(`${step.id} is a verify step: only the Operator verifies again, in a terminal with \`system work retry ${workId} --step ${step.id}\`; tell the operator`)
-    if (options.verifyAgain && options.caller.type !== 'human') throw new WorkError(`only a human verifies again; an ${options.caller.type} should tell the operator`)
+    if (isVerifyStep(step) && !options.verifyAgain)
+      throw new WorkError(
+        `${step.id} is a verify step: only the Operator verifies again, in a terminal with \`system work retry ${workId} --step ${step.id}\`; tell the operator`,
+      )
+    if (options.verifyAgain && options.caller.type !== 'human')
+      throw new WorkError(`only a human verifies again; an ${options.caller.type} should tell the operator`)
     if (options.verifyAgain && !isVerifyStep(step)) throw new WorkError(`${step.id} is not a verify step; retry it with work.retry`)
-    if (!isWorkerStep(step) && options.worker) throw new WorkError(`${step.id} is ${isVerifyStep(step) ? 'a verify' : 'an effect'} step; --worker names Workers only`)
+    if (!isWorkerStep(step) && options.worker)
+      throw new WorkError(`${step.id} is ${isVerifyStep(step) ? 'a verify' : 'an effect'} step; --worker names Workers only`)
     if (!(step.dependsOn ?? []).every((d) => settled(record.state, d))) throw new WorkError(`step ${step.id} depends on steps that have not succeeded`)
     // A cancelled or failed attempt leaves its partial output; a step that succeeded (a Work held at publish or for an inconclusive verdict) leaves its change.
     const kept = record.state.steps[step.id]!
     const partial = Object.values(kept.partial ?? {})[0] ?? (isWorkerStep(step) ? kept.outputs[step.outputs[0]!] : undefined)
     const reset = [step.id, ...dependentsOf(spec, step.id)]
     this.cancels.delete(workId)
-    await this.append(record, { type: 'reopened', caller: options.caller, stepId: step.id, reason: options.reason, worker: options.worker, previous: partial, reset })
+    await this.append(record, {
+      type: 'reopened',
+      caller: options.caller,
+      stepId: step.id,
+      reason: options.reason,
+      worker: options.worker,
+      previous: partial,
+      reset,
+    })
   }
 
   private require(workId: string): WorkRecord {
@@ -579,7 +690,8 @@ export class WorkController {
   private async append(record: WorkRecord, event: NewEvent): Promise<WorkRecord> {
     const stepIds = this.specOf(record).steps.map((s) => s.id)
     // The terminal event settles the commands waiting on this Work: their receipts go in the same update.
-    const receipts = event.type === 'terminal' ? (this.expected.get(record.id) ?? []).map((r) => ({ ...r, result: { workId: record.id, status: event.outcome } })) : []
+    const receipts =
+      event.type === 'terminal' ? (this.expected.get(record.id) ?? []).map((r) => ({ ...r, result: { workId: record.id, status: event.outcome } })) : []
     if (receipts.length) this.expected.delete(record.id)
     const updated = await this.table.update(record.id, (current) => {
       const next = { ...event, seq: current.events.length, at: this.now() } as WorkEvent
@@ -605,7 +717,8 @@ export class WorkController {
       const dispatched = record.events.findLast((e) => e.type === 'dispatched' && e.attemptId === attempt.attemptId)
       if (dispatched?.type !== 'dispatched') continue
       if (dispatched.executor === 'worker') this.slots.hold(dispatched.selected, attempt)
-      else if (dispatched.executor === 'verifier' && this.capabilities.verifierFor(dispatched.selected)?.maxConcurrentChecks !== undefined) this.slots.hold(checkAccount({ ref: dispatched.selected }), attempt)
+      else if (dispatched.executor === 'verifier' && this.capabilities.verifierFor(dispatched.selected)?.maxConcurrentChecks !== undefined)
+        this.slots.hold(checkAccount({ ref: dispatched.selected }), attempt)
     }
     await this.recover(record, { resumeEffects: false })
     return lost
@@ -613,7 +726,9 @@ export class WorkController {
 
   /** The steps whose last attempt is dispatched and not observed, with that attempt; an effect step has none, and is reconciled instead. */
   private runningAttempts(record: WorkRecord): [string, string][] {
-    return Object.entries(record.state.steps).filter(([, s]) => s.state === 'running' && s.attempts.length > 0).map(([stepId, s]) => [stepId, s.attempts.at(-1)!])
+    return Object.entries(record.state.steps)
+      .filter(([, s]) => s.state === 'running' && s.attempts.length > 0)
+      .map(([stepId, s]) => [stepId, s.attempts.at(-1)!])
   }
 
   /** Mark attempts that were dispatched but never observed as lost. */
@@ -629,10 +744,18 @@ export class WorkController {
       const intent = this.intentOf(record, operationId)
       const provider = this.capabilities.routeEffect(intent.capability).selected
       if (!provider) {
-        record = await this.append(record, { type: 'effect-observed', stepId: effect.stepId, operationId, state: 'unknown', reason: `no enabled provider of ${intent.capability} can reconcile it` })
+        record = await this.append(record, {
+          type: 'effect-observed',
+          stepId: effect.stepId,
+          operationId,
+          state: 'unknown',
+          reason: `no enabled provider of ${intent.capability} can reconcile it`,
+        })
         continue
       }
-      record = unapplied ? await this.applyEffect(record, provider, intent) : await this.reconcile(record, provider, intent, resumeEffects ? 'apply-if-absent' : 'record-only')
+      record = unapplied
+        ? await this.applyEffect(record, provider, intent)
+        : await this.reconcile(record, provider, intent, resumeEffects ? 'apply-if-absent' : 'record-only')
     }
     return record
   }
@@ -642,9 +765,19 @@ export class WorkController {
     const event = record.events.findLast((e) => e.type === 'effect-intended' && e.operationId === operationId)
     if (event?.type !== 'effect-intended') throw new WorkError(`no recorded intent for ${operationId}`)
     const step = this.specOf(record).steps.find((s) => s.id === event.stepId)
-    const { approvedMerge } = record.state.effects[operationId]!, changedTests = record.state.changedTests?.[event.subject]
-    return { operationId, workId: record.id, stepId: event.stepId, capability: event.capability, subject: event.subject, params: event.params, required: step && isEffectStep(step) ? this.requiredOf(record, step) : [],
-      ...(approvedMerge ? { approvedMerge } : {}), ...(changedTests ? { changedTests } : {}) }
+    const { approvedMerge } = record.state.effects[operationId]!,
+      changedTests = record.state.changedTests?.[event.subject]
+    return {
+      operationId,
+      workId: record.id,
+      stepId: event.stepId,
+      capability: event.capability,
+      subject: event.subject,
+      params: event.params,
+      required: step && isEffectStep(step) ? this.requiredOf(record, step) : [],
+      ...(approvedMerge ? { approvedMerge } : {}),
+      ...(changedTests ? { changedTests } : {}),
+    }
   }
 
   /** The verify steps an effect step requires, with the criteria pinned for each at admission. */
@@ -653,7 +786,9 @@ export class WorkController {
     return s.effect.requires.flatMap((id) => {
       const verify = spec.steps.find((t) => t.id === id)
       const criteria = record.state.criteria[id]
-      return verify && isVerifyStep(verify) && criteria ? [{ capability: verify.verify.capability, criteria, ...(record.state.verifiers?.[id] ? { verifier: record.state.verifiers[id] } : {}) }] : []
+      return verify && isVerifyStep(verify) && criteria
+        ? [{ capability: verify.verify.capability, criteria, ...(record.state.verifiers?.[id] ? { verifier: record.state.verifiers[id] } : {}) }]
+        : []
     })
   }
 
@@ -666,7 +801,11 @@ export class WorkController {
       found = { state: 'unknown', reason: `reconciliation failed: ${(error as Error).message}` }
     }
     record = await this.append(record, {
-      type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: found.state, reason: found.reason,
+      type: 'effect-observed',
+      stepId: intent.stepId,
+      operationId: intent.operationId,
+      state: found.state,
+      reason: found.reason,
       ...(found.state === 'applied' ? { detail: found.detail } : {}),
     })
     return found.state === 'absent' && then === 'apply-if-absent' ? this.applyEffect(record, provider, intent) : record
@@ -698,11 +837,32 @@ export class WorkController {
     }
     if (applied.held) {
       // Nothing was published: the merge commit awaits an operator's Approval, and the Work is held on this step.
-      const absent = await this.append(record, { type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: 'absent', reason: applied.reason, detail: applied.detail, held: applied.held })
-      return this.finish(absent, 'held', `${intent.stepId}: merge commit ${applied.held} awaits operator approval: ${applied.reason}`, { awaiting: intent.stepId, hold: 'approval' })
+      const absent = await this.append(record, {
+        type: 'effect-observed',
+        stepId: intent.stepId,
+        operationId: intent.operationId,
+        state: 'absent',
+        reason: applied.reason,
+        detail: applied.detail,
+        held: applied.held,
+      })
+      return this.finish(absent, 'held', `${intent.stepId}: merge commit ${applied.held} awaits operator approval: ${applied.reason}`, {
+        awaiting: intent.stepId,
+        hold: 'approval',
+      })
     }
-    const failure: FailureFields | undefined = applied.failure ?? (applied.cause ? { kind: applied.cause } : applied.rejected === 'conflict' ? { kind: 'conflict' } : undefined)
-    return this.append(record, { type: 'effect-observed', stepId: intent.stepId, operationId: intent.operationId, state: applied.state, reason: applied.reason, detail: applied.detail, ...(applied.rejected ? { rejected: applied.rejected } : {}), ...(failure ? { failure } : {}) })
+    const failure: FailureFields | undefined =
+      applied.failure ?? (applied.cause ? { kind: applied.cause } : applied.rejected === 'conflict' ? { kind: 'conflict' } : undefined)
+    return this.append(record, {
+      type: 'effect-observed',
+      stepId: intent.stepId,
+      operationId: intent.operationId,
+      state: applied.state,
+      reason: applied.reason,
+      detail: applied.detail,
+      ...(applied.rejected ? { rejected: applied.rejected } : {}),
+      ...(failure ? { failure } : {}),
+    })
   }
 
   /** In the lane: dispatch every ready step that can start now, in Workflow file order. */
@@ -724,30 +884,49 @@ export class WorkController {
     for (const next of move.steps) {
       let turn: Turn
       // Draining: an attempt is what an upgrade waits for, so none begins; accepting is no attempt.
-      if (this.draining && (isWorkerStep(next) || isVerifyStep(next) || isEffectStep(next))) { waiting = true; continue }
-      if (this.workersHeld && isWorkerStep(next)) { waiting = true; continue }
+      if (this.draining && (isWorkerStep(next) || isVerifyStep(next) || isEffectStep(next))) {
+        waiting = true
+        continue
+      }
+      if (this.workersHeld && isWorkerStep(next)) {
+        waiting = true
+        continue
+      }
       if (isWorkerStep(next)) {
         const dispatched = await this.dispatchWorker(record, next)
         record = dispatched.record
-        if (dispatched.blocked) { waiting = true; continue }
+        if (dispatched.blocked) {
+          waiting = true
+          continue
+        }
         const { attempt } = dispatched
-        turn = this.attemptTurn(dispatched.record, attempt && (async () => {
-          try {
-            const execution = await this.executeWorker(attempt)
-            return await this.lane(() => this.observeWorker(attempt, execution, spec))
-          } finally {
-            this.slots.release(attempt.worker.ref, attempt.attemptId)
-          }
-        }))
+        turn = this.attemptTurn(
+          dispatched.record,
+          attempt &&
+            (async () => {
+              try {
+                const execution = await this.executeWorker(attempt)
+                return await this.lane(() => this.observeWorker(attempt, execution, spec))
+              } finally {
+                this.slots.release(attempt.worker.ref, attempt.attemptId)
+              }
+            }),
+        )
       } else if (isVerifyStep(next)) {
         const verifying = await this.runVerifier(record, next)
-        if (!verifying) { waiting = true; continue }
+        if (!verifying) {
+          waiting = true
+          continue
+        }
         turn = verifying
       } else if (isEffectStep(next)) {
         turn = await this.runEffect(record, spec, next)
       } else {
         // Accepting decides the Work: only when nothing else is running or was started.
-        if (busy || settles.length || waiting) { waiting = true; continue }
+        if (busy || settles.length || waiting) {
+          waiting = true
+          continue
+        }
         const accepted = acceptMove(record, spec, next)
         return { record: await this.finish(record, accepted.outcome, accepted.reason, accepted), settles, epoch }
       }
@@ -763,7 +942,10 @@ export class WorkController {
   }
 
   /** In the lane: decide from the committed record and append `dispatched`; `attempt` is absent when the step failed instead, `blocked` when its Account has no free slot. */
-  private async dispatchWorker(record: WorkRecord, s: Extract<Step, { capabilities: string[] }>): Promise<{ record: WorkRecord; attempt?: WorkerAttempt; blocked?: boolean }> {
+  private async dispatchWorker(
+    record: WorkRecord,
+    s: Extract<Step, { capabilities: string[] }>,
+  ): Promise<{ record: WorkRecord; attempt?: WorkerAttempt; blocked?: boolean }> {
     const inputs = Object.fromEntries(Object.entries(s.inputs ?? {}).map(([name, ref]) => [name, resolveRef(record.state, ref)]))
     const takeover = record.state.steps[s.id]!.reopening
     for (const name of ['previous', 'failure', 'base'] as const) if (takeover?.[name]) inputs[name] = takeover[name]!
@@ -779,24 +961,38 @@ export class WorkController {
     // The readings are taken here, once, and recorded with the choice: replay reads the record, never the provider.
     const capable = this.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && this.slots.hasFree(w))
     const readings = await this.readQuotas(capable)
-    const route = this.accounts.route(this.capabilities, { workId: record.id, stepId: s.id, key: waitKey }, s.capabilities, only, (w) => this.slots.hasFree(w), readings, s.prefer, excluded)
+    const route = this.accounts.route(
+      this.capabilities,
+      { workId: record.id, stepId: s.id, key: waitKey },
+      s.capabilities,
+      only,
+      (w) => this.slots.hasFree(w),
+      readings,
+      s.prefer,
+      excluded,
+    )
     if (route.cpuWait) {
       // psi-1: shown durably once; running attempts go on, the step is routed again at the next retry.
-      if (record.state.steps[s.id]!.waiting?.cause !== 'cpu') record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'cpu', reason: cpuWaitReason(route.cpuWait.percent) })
+      if (record.state.steps[s.id]!.waiting?.cause !== 'cpu')
+        record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'cpu', reason: cpuWaitReason(route.cpuWait.percent) })
       return { record, blocked: true }
     }
     if (route.quotaWait) {
       // The wait is shown durably once, and again only when its reset changes; the step's dispatch ends it.
       const was = record.state.steps[s.id]!.waiting
       const resetsAt = route.quotaWait.resetsAt
-      if (!was || was.cause !== 'quota' || was.resetsAt !== resetsAt) record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'quota', ...(resetsAt ? { resetsAt } : {}) })
+      if (!was || was.cause !== 'quota' || was.resetsAt !== resetsAt)
+        record = await this.append(record, { type: 'waiting', stepId: s.id, cause: 'quota', ...(resetsAt ? { resetsAt } : {}) })
       return { record, blocked: true }
     }
     if (route.full) {
       if (!this.waitingForSlot.has(waitKey)) this.waitingForSlot.set(waitKey, Date.now())
       return { record, blocked: true }
     }
-    if (!route.selected) return { record: await this.finish(record, 'failed', `no enabled Worker ${only ? `${only} ` : ''}provides ${s.capabilities.join(', ')} for step ${s.id}`) }
+    if (!route.selected)
+      return {
+        record: await this.finish(record, 'failed', `no enabled Worker ${only ? `${only} ` : ''}provides ${s.capabilities.join(', ')} for step ${s.id}`),
+      }
     const attemptId = `attempt:${randomUUID()}`
     if (!this.slots.reserve(route.selected, attemptId)) return { record, blocked: true }
     const waitedMs = this.waited(Math.min(this.waitingForSlot.get(waitKey) ?? Infinity, this.accounts.waitingSince(waitKey) ?? Infinity))
@@ -804,21 +1000,39 @@ export class WorkController {
     this.accounts.stop(waitKey)
     try {
       record = await this.append(record, {
-        type: 'dispatched', stepId: s.id, attemptId, executor: 'worker', capability: s.capabilities.join(','),
-        selected: route.selected.ref, candidates: route.candidates, inputs, ...waitedMs,
+        type: 'dispatched',
+        stepId: s.id,
+        attemptId,
+        executor: 'worker',
+        capability: s.capabilities.join(','),
+        selected: route.selected.ref,
+        candidates: route.candidates,
+        inputs,
+        ...waitedMs,
       })
     } catch (error) {
       this.slots.release(route.selected.ref, attemptId)
       throw error
     }
-    return { record, attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) } }
+    return {
+      record,
+      attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) },
+    }
   }
 
   /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */
   private async readQuotas(workers: readonly WorkerPort[]): Promise<Map<string, QuotaReading>> {
-    const read = await Promise.all(workers.filter((w) => w.quota).map(async (w): Promise<[string, QuotaReading]> => {
-      try { return [w.ref, await w.quota!()] } catch (error) { return [w.ref, { unreadable: (error as Error).message }] }
-    }))
+    const read = await Promise.all(
+      workers
+        .filter((w) => w.quota)
+        .map(async (w): Promise<[string, QuotaReading]> => {
+          try {
+            return [w.ref, await w.quota!()]
+          } catch (error) {
+            return [w.ref, { unreadable: (error as Error).message }]
+          }
+        }),
+    )
     return new Map(read)
   }
 
@@ -832,14 +1046,34 @@ export class WorkController {
   private async executeWorker(attempt: WorkerAttempt): Promise<WorkerExecution> {
     const { workId, attemptId, step: s, inputs, reopenReason } = attempt
     const abort = new AbortController()
-    const poll = setInterval(() => { if (this.cancels.get(workId)) abort.abort() }, CANCEL_POLL_MS)
+    const poll = setInterval(() => {
+      if (this.cancels.get(workId)) abort.abort()
+    }, CLOCKS.cancelPollMs)
     // A poll never keeps the process alive by itself.
     poll.unref()
     const progress = this.running.start({ workId, stepId: s.id, attemptId, worker: attempt.worker.ref })
     try {
-      return { result: await attempt.worker.run({ workId, attemptId, stepId: s.id, capabilities: s.capabilities, inputs, outputs: s.outputs, ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}), instructions: s.instructions, ...(reopenReason ? { reopenReason } : {}), signal: abort.signal, progress }), aborted: abort.signal.aborted }
+      return {
+        result: await attempt.worker.run({
+          workId,
+          attemptId,
+          stepId: s.id,
+          capabilities: s.capabilities,
+          inputs,
+          outputs: s.outputs,
+          ...(s.optionalOutputs ? { optionalOutputs: s.optionalOutputs } : {}),
+          instructions: s.instructions,
+          ...(reopenReason ? { reopenReason } : {}),
+          signal: abort.signal,
+          progress,
+        }),
+        aborted: abort.signal.aborted,
+      }
     } catch (error) {
-      return { result: { status: abort.signal.aborted ? 'cancelled' : 'failed', outputs: {}, reason: `the Worker threw: ${(error as Error).message}` }, aborted: abort.signal.aborted }
+      return {
+        result: { status: abort.signal.aborted ? 'cancelled' : 'failed', outputs: {}, reason: `the Worker threw: ${(error as Error).message}` },
+        aborted: abort.signal.aborted,
+      }
     } finally {
       clearInterval(poll)
       this.running.end(attemptId)
@@ -857,7 +1091,10 @@ export class WorkController {
     let dropped: string | undefined
     if (status === 'succeeded') {
       // A Worker's word is not its output: every declared slot must name a stored Artifact.
-      const missing = [...s.outputs.filter((slot) => !outputs[slot] || !this.specs.exists(outputs[slot])), ...(s.optionalOutputs ?? []).filter((slot) => outputs[slot] && !this.specs.exists(outputs[slot]))]
+      const missing = [
+        ...s.outputs.filter((slot) => !outputs[slot] || !this.specs.exists(outputs[slot])),
+        ...(s.optionalOutputs ?? []).filter((slot) => outputs[slot] && !this.specs.exists(outputs[slot])),
+      ]
       if (missing.length) [status, reason] = ['failed', `the Worker reported success without stored outputs ${missing.join(', ')}`]
       // A change that is judged or published must be one: a Worker that changed nothing fails here, not three steps later.
       // Only a first output that a later verify or effect step takes as its subject, so a read-only step's `checkout` stays unchanged.
@@ -866,8 +1103,11 @@ export class WorkController {
       // starts from that change, so "holds at the base" says nothing about the Task's base, and one that changed files says the opposite.
       const written = (s.optionalOutputs ?? []).filter((slot) => outputs[slot])
       if (status === 'succeeded' && written.length && s.outputs[0] && !s.mayBeEmpty && isJudged(spec, s.id, s.outputs[0])) {
-        const why = this.require(workId).state.steps[s.id]?.reopening?.previous ? 'the attempt was reopened with a previous change, so it did not start from the Task\'s base'
-          : !this.specs.unchangedBase(outputs[s.outputs[0]]!) ? 'the attempt changed files' : undefined
+        const why = this.require(workId).state.steps[s.id]?.reopening?.previous
+          ? "the attempt was reopened with a previous change, so it did not start from the Task's base"
+          : !this.specs.unchangedBase(outputs[s.outputs[0]]!)
+            ? 'the attempt changed files'
+            : undefined
         if (why) {
           for (const slot of written) delete outputs[slot]
           dropped = `${written.join(', ')} dropped: ${why}`
@@ -888,7 +1128,11 @@ export class WorkController {
             // The attempt started from the change it was handed and left it as it is: the Worker confirms that change is complete.
             outputs[s.outputs[0]] = this.require(workId).state.steps[s.id]!.reopening!.previous!
             reason = `no change: the carried change is complete${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`
-          } else [status, reason] = ['failed', `no change: the working tree is the same as the base commit ${base.slice(0, 7)}${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`]
+          } else
+            [status, reason] = [
+              'failed',
+              `no change: the working tree is the same as the base commit ${base.slice(0, 7)}${said ? `. The Worker said: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}` : ''}`,
+            ]
         }
       }
     }
@@ -900,22 +1144,34 @@ export class WorkController {
       try {
         const files = await this.specs.changedTests(changeId, this.require(workId).state.input)
         if (files?.length) changedTests = unchangedAfter ? this.require(workId).state.changedTests?.[changeId] : withReasons(files, result.message)
-      } catch { /* a list that cannot be read is never a failure of the step */ }
+      } catch {
+        /* a list that cannot be read is never a failure of the step */
+      }
     }
     const partial = Object.fromEntries(Object.entries(result.partial ?? {}).filter(([, id]) => this.specs.exists(id)))
     // A cancel request is recorded by the drive, once every attempt of the Work has reported.
     // The attempt's failure as fields: the Runtime's own, else the web Runtime's `cause` marker, else the controller's `no-change`.
-    const failure: FailureFields | undefined = status !== 'failed' ? undefined : result.failure ?? (result.cause ? { kind: result.cause } : noChange ? { kind: 'no-change' } : undefined)
+    const failure: FailureFields | undefined =
+      status !== 'failed' ? undefined : (result.failure ?? (result.cause ? { kind: result.cause } : noChange ? { kind: 'no-change' } : undefined))
     const limited = status === 'failed' && !aborted && failure?.kind === 'quota'
     if (limited) {
       // Out until the reset the Runtime reported, else 5 hours: no reader failing can put it back in routing sooner.
       const resetsAt = failure?.resetsAt === undefined ? NaN : Date.parse(failure.resetsAt)
       this.accounts.limit(attempt.worker.ref, Number.isFinite(resetsAt) ? resetsAt : undefined)
       // Drop the cached reading and read it again now; an unreadable Account is never a failure.
-      try { await attempt.worker.quota?.(true) } catch { /* routing reads it again */ }
+      try {
+        await attempt.worker.quota?.(true)
+      } catch {
+        /* routing reads it again */
+      }
     }
     return this.append(this.require(workId), {
-      type: 'observed', stepId: s.id, attemptId, status, outputs: status === 'succeeded' ? pick(outputs, [...s.outputs, ...(s.optionalOutputs ?? []).filter((slot) => outputs[slot])]) : {}, reason,
+      type: 'observed',
+      stepId: s.id,
+      attemptId,
+      status,
+      outputs: status === 'succeeded' ? pick(outputs, [...s.outputs, ...(s.optionalOutputs ?? []).filter((slot) => outputs[slot])]) : {},
+      reason,
       usage: usageRecord(result.usage, result.usageGap),
       ...(Object.keys(partial).length ? { partial } : {}),
       ...(result.log && this.specs.exists(result.log) ? { log: result.log } : {}),
@@ -929,14 +1185,22 @@ export class WorkController {
       ...(noChange ? { noChange: true as const } : {}),
       ...(changedTests?.length ? { changedTests } : {}),
       // An Account that no longer offers the step's capabilities left routing because of this failure: another may take it (ro-12).
-      ...(status === 'failed' && (result.retryable || s.capabilities.some((c) => !attempt.worker.capabilities.includes(c))) && !aborted ? { retryable: true as const } : {}),
+      ...(status === 'failed' && (result.retryable || s.capabilities.some((c) => !attempt.worker.capabilities.includes(c))) && !aborted
+        ? { retryable: true as const }
+        : {}),
     })
   }
 
   /** Record cancellation as terminal; a still-running step is marked lost first. */
   private async cancelled(record: WorkRecord, request: CancelRequest): Promise<WorkRecord> {
     record = await this.recover(record, { resumeEffects: false })
-    const done = await this.append(record, { type: 'terminal', outcome: 'cancelled', reason: `cancelled by ${request.caller.type} ${request.caller.operatorId}: ${request.reason}`, results: {}, caller: request.caller })
+    const done = await this.append(record, {
+      type: 'terminal',
+      outcome: 'cancelled',
+      reason: `cancelled by ${request.caller.type} ${request.caller.operatorId}: ${request.reason}`,
+      results: {},
+      caller: request.caller,
+    })
     this.cancels.delete(record.id)
     return done
   }
@@ -946,18 +1210,25 @@ export class WorkController {
     const dispatched = await this.dispatchVerifier(record, s)
     if (dispatched.blocked) return undefined
     const { attempt } = dispatched
-    return this.attemptTurn(dispatched.record, attempt && (async () => {
-      try {
-        const result = await this.executeVerifier(attempt)
-        return await this.lane(() => this.observeVerifier(attempt, result))
-      } finally {
-        this.slots.release(checkAccount(attempt.verifier), attempt.attemptId)
-      }
-    }))
+    return this.attemptTurn(
+      dispatched.record,
+      attempt &&
+        (async () => {
+          try {
+            const result = await this.executeVerifier(attempt)
+            return await this.lane(() => this.observeVerifier(attempt, result))
+          } finally {
+            this.slots.release(checkAccount(attempt.verifier), attempt.attemptId)
+          }
+        }),
+    )
   }
 
   /** In the lane: decide from the committed record and append `dispatched`; `attempt` is absent when the step failed instead, `blocked` when the verifier has no free check slot. */
-  private async dispatchVerifier(record: WorkRecord, s: Extract<Step, { verify: unknown }>): Promise<{ record: WorkRecord; attempt?: VerifierAttempt; blocked?: boolean }> {
+  private async dispatchVerifier(
+    record: WorkRecord,
+    s: Extract<Step, { verify: unknown }>,
+  ): Promise<{ record: WorkRecord; attempt?: VerifierAttempt; blocked?: boolean }> {
     const subject = resolveRef(record.state, s.verify.subject)
     const inputs = Object.fromEntries(Object.entries(s.verify.inputs ?? {}).map(([name, ref]) => [name, resolveRef(record.state, ref)]))
     const criteria = record.state.criteria[s.id]
@@ -977,21 +1248,45 @@ export class WorkController {
     const pin = record.state.verifiers?.[s.id]
     try {
       record = await this.append(record, {
-        type: 'dispatched', stepId: s.id, attemptId, executor: 'verifier', capability: s.verify.capability,
-        selected: verifier.ref, candidates: route.candidates, inputs: { ...inputs, subject, criteria }, ...waitedMs,
+        type: 'dispatched',
+        stepId: s.id,
+        attemptId,
+        executor: 'verifier',
+        capability: s.verify.capability,
+        selected: verifier.ref,
+        candidates: route.candidates,
+        inputs: { ...inputs, subject, criteria },
+        ...waitedMs,
       })
     } catch (error) {
       this.slots.release(checkAccount(verifier), attemptId)
       throw error
     }
-    const earlier = record.events.flatMap((e) => e.type === 'verified' && e.stepId === s.id && e.criteria === criteria && e.verdict !== 'pass' ? e.evidence ?? [] : [])
+    const earlier = record.events.flatMap((e) =>
+      e.type === 'verified' && e.stepId === s.id && e.criteria === criteria && e.verdict !== 'pass' ? (e.evidence ?? []) : [],
+    )
     return { record, attempt: { workId: record.id, attemptId, step: s, verifier, subject, criteria, inputs, earlier, pin } }
   }
 
   /** Outside the lane: ask the verifier, touching no Work state. */
   private async executeVerifier({ workId, attemptId, step: s, verifier, subject, criteria, inputs, earlier, pin }: VerifierAttempt): Promise<VerifyResult> {
     // A changed pin refuses the step with `error` (the merge check holds instead, for an Approval).
-    const asked = await askVerifier(this.specs, { verifier, pin, onPinMismatch: 'error', request: { workId, attemptId, stepId: s.id, capability: s.verify.capability, subject, criteria, ...(s.verify.event ? { event: s.verify.event } : {}), ...(Object.keys(inputs).length ? { inputs } : {}), ...(earlier.length ? { earlier } : {}) } })
+    const asked = await askVerifier(this.specs, {
+      verifier,
+      pin,
+      onPinMismatch: 'error',
+      request: {
+        workId,
+        attemptId,
+        stepId: s.id,
+        capability: s.verify.capability,
+        subject,
+        criteria,
+        ...(s.verify.event ? { event: s.verify.event } : {}),
+        ...(Object.keys(inputs).length ? { inputs } : {}),
+        ...(earlier.length ? { earlier } : {}),
+      },
+    })
     return 'refusal' in asked ? refusedResult(asked.refusal, subject, criteria) : asked.result
   }
 
@@ -1003,10 +1298,18 @@ export class WorkController {
     const { verdictId, bound } = await settleVerdict(this.specs, { verifier, capability: s.verify.capability, subject, criteria, result, first })
     const failure: FailureFields | undefined = bound.failure ?? (result.cause ? { kind: result.cause } : undefined)
     return this.append(record, {
-      type: 'verified', stepId: s.id, attemptId, subject, criteria,
-      verdict: bound.verdict, reason: bound.reason, verdictId, evidence: bound.evidence,
+      type: 'verified',
+      stepId: s.id,
+      attemptId,
+      subject,
+      criteria,
+      verdict: bound.verdict,
+      reason: bound.reason,
+      verdictId,
+      evidence: bound.evidence,
       ...(first ? { rerunOf: first.verdictId } : {}),
       ...(failure ? { failure } : {}),
+      ...(bound.flaky ? { flaky: bound.flaky } : {}),
       ...(result.skipped ? { skipped: result.skipped } : {}),
       verifier: { ref: verifier.ref, version: verifier.version },
     })
@@ -1018,42 +1321,72 @@ export class WorkController {
    */
   private async runEffect(record: WorkRecord, spec: ResolvedSpec, s: Extract<Step, { effect: unknown }>): Promise<Turn> {
     const { record: dispatched, attempt } = await this.dispatchEffect(record, spec, s)
-    return this.attemptTurn(dispatched, attempt && (async () => {
-      const applied = await this.executeEffect(attempt.provider, attempt.intent)
-      return this.lane(() => this.observeEffect(record.id, attempt.provider, attempt.intent, applied))
-    }))
+    return this.attemptTurn(
+      dispatched,
+      attempt &&
+        (async () => {
+          const applied = await this.executeEffect(attempt.provider, attempt.intent)
+          return this.lane(() => this.observeEffect(record.id, attempt.provider, attempt.intent, applied))
+        }),
+    )
   }
 
   /** In the lane: decide from the committed record and append the intent; `attempt` is absent when the step failed or is held instead. */
-  private async dispatchEffect(record: WorkRecord, spec: ResolvedSpec, s: Extract<Step, { effect: unknown }>): Promise<{ record: WorkRecord; attempt?: { provider: EffectPort; intent: EffectIntent } }> {
+  private async dispatchEffect(
+    record: WorkRecord,
+    spec: ResolvedSpec,
+    s: Extract<Step, { effect: unknown }>,
+  ): Promise<{ record: WorkRecord; attempt?: { provider: EffectPort; intent: EffectIntent } }> {
     const subject = resolveRef(record.state, s.effect.subject)
     const decided = decisionOf(record, s.id)
     // ADR-0004 decision 12: only a pass on this exact subject allows the effect; the one exception is an inconclusive verdict (a check the base fails too, df-25) that a human approved.
     const notPass = s.effect.requires.map((stepId) => [stepId, verdictOf(record.state, spec, stepId)] as const).filter(([, verdict]) => verdict !== 'pass')
     const acceptedInconclusive = notPass.length > 0 && notPass.every(([, verdict]) => verdict === 'inconclusive')
     if (acceptedInconclusive && !decided) {
-      return { record: await this.finish(record, 'held', `inconclusive verification needs an operator decision: ${notPass.map(([id]) => id).join(', ')}`, { awaiting: s.id, hold: 'inconclusive' }) }
+      return {
+        record: await this.finish(record, 'held', `inconclusive verification needs an operator decision: ${notPass.map(([id]) => id).join(', ')}`, {
+          awaiting: s.id,
+          hold: 'inconclusive',
+        }),
+      }
     }
     if (notPass.length && !acceptedInconclusive) {
-      return { record: await this.finish(record, 'failed', `${s.id} needs a passing verdict on its subject: ${notPass.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}`) }
+      return {
+        record: await this.finish(
+          record,
+          'failed',
+          `${s.id} needs a passing verdict on its subject: ${notPass.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}`,
+        ),
+      }
     }
     const provider = this.capabilities.routeEffect(s.effect.capability).selected
     if (!provider) return { record: await this.finish(record, 'failed', `no enabled provider offers ${s.effect.capability} for step ${s.id}`) }
     const kind = this.specs.kindOf(subject)
-    if (!kind || !provider.accepts.includes(kind)) return { record: await this.finish(record, 'failed', `${provider.ref} publishes ${provider.accepts.join(', ')}, not ${kind ?? 'a missing Artifact'}`) }
+    if (!kind || !provider.accepts.includes(kind))
+      return { record: await this.finish(record, 'failed', `${provider.ref} publishes ${provider.accepts.join(', ')}, not ${kind ?? 'a missing Artifact'}`) }
     const changedTests = record.state.changedTests?.[subject]
     const first = record.events[0]
     const read = first?.type === 'admitted' && first.input ? this.specs.taskOf(first.input) : undefined
     const intent: EffectIntent = {
       operationId: `op:${createHash('sha256').update(`${record.id}\n${s.id}\n${subject}`).digest('hex')}`,
-      workId: record.id, stepId: s.id, capability: s.effect.capability, subject, params: withBranch(s.effect.capability, s.effect.params, read?.task.branch), required: this.requiredOf(record, s),
+      workId: record.id,
+      stepId: s.id,
+      capability: s.effect.capability,
+      subject,
+      params: withBranch(s.effect.capability, s.effect.params, read?.task.branch),
+      required: this.requiredOf(record, s),
       ...(changedTests ? { changedTests } : {}),
     }
     const why = provider.approval(intent)
     if (why && !decided) return { record: await this.finish(record, 'held', `${s.id} awaits operator approval: ${why}`, { awaiting: s.id, hold: 'approval' }) }
     record = await this.append(record, {
-      type: 'effect-intended', stepId: s.id, operationId: intent.operationId, capability: intent.capability, subject,
-      params: intent.params, provider: { ref: provider.ref, version: provider.version },
+      type: 'effect-intended',
+      stepId: s.id,
+      operationId: intent.operationId,
+      capability: intent.capability,
+      subject,
+      params: intent.params,
+      provider: { ref: provider.ref, version: provider.version },
     })
     return { record, attempt: { provider, intent } }
   }
@@ -1071,22 +1404,38 @@ export class WorkController {
         const stepId = record.state.status === 'held' ? record.state.awaiting : undefined
         if (!stepId) throw new WorkError(`nothing awaits a decision on ${workId} (it is ${record.state.status})`)
         const decided = await this.append(record, { type: 'decided', caller: decision.caller, stepId, decision: decision.decision, reason: decision.reason })
-        return decision.decision === 'denied' ? this.finish(decided, 'failed', `${stepId} denied by ${decision.caller.operatorId}: ${decision.reason}`) : undefined
+        return decision.decision === 'denied'
+          ? this.finish(decided, 'failed', `${stepId} denied by ${decision.caller.operatorId}: ${decision.reason}`)
+          : undefined
       })
       started?.()
-      return denied ?? await this.drive(workId)
+      return denied ?? (await this.drive(workId))
     } finally {
       this.leave(workId, release)
     }
   }
 
-  private finish(record: WorkRecord, outcome: Finish['outcome'], reason: string, { awaiting, satisfied, hold, failure }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure'> = {}): Promise<WorkRecord> {
+  private finish(
+    record: WorkRecord,
+    outcome: Finish['outcome'],
+    reason: string,
+    { awaiting, satisfied, hold, failure }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure'> = {},
+  ): Promise<WorkRecord> {
     const results: Record<string, string> = {}
     for (const [stepId, s] of Object.entries(record.state.steps)) {
       for (const [slot, id] of Object.entries(s.outputs)) results[`${stepId}.${slot}`] = id
     }
     for (const [name, id] of Object.entries(satisfied?.evidence ?? {})) if (id) results[name] = id
-    return this.append(record, { type: 'terminal', outcome, reason, results, ...(satisfied ? { result: satisfied.result } : {}), ...(awaiting ? { awaiting } : {}), ...(hold ? { hold } : {}), ...(failure ? { failure } : {}) })
+    return this.append(record, {
+      type: 'terminal',
+      outcome,
+      reason,
+      results,
+      ...(satisfied ? { result: satisfied.result } : {}),
+      ...(awaiting ? { awaiting } : {}),
+      ...(hold ? { hold } : {}),
+      ...(failure ? { failure } : {}),
+    })
   }
 }
 
@@ -1113,7 +1462,11 @@ function pick(outputs: Record<string, string>, slots: readonly string[]): Record
 }
 
 /** ckt-7: the params of an effect step. When the Task names a milestone branch, `git.publish` publishes against it (`base`); that is the only capability this names, and a step's own `base` is kept. */
-function withBranch(capability: string, params: Readonly<Record<string, string | number | boolean>> | undefined, branch: string | undefined): Record<string, string | number | boolean> {
+function withBranch(
+  capability: string,
+  params: Readonly<Record<string, string | number | boolean>> | undefined,
+  branch: string | undefined,
+): Record<string, string | number | boolean> {
   return capability === 'git.publish' && branch && !(params && 'base' in params) ? { ...params, base: branch } : { ...params }
 }
 

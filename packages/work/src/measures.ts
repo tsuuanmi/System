@@ -6,24 +6,11 @@
 import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from './usage.ts'
 import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
-import { assistingActs, summarize, type Failure } from './summary.ts'
-import { mergeCommitOf, wasMerged } from './status.ts'
-import type { DefectWithdrawal, EscapedDefect } from './defect.ts'
+import { failureClass } from './failures.ts'
+import { assistingActs, summarize } from './summary.ts'
+import { factsOf } from './facts.ts'
+import type { DefectWithdrawal, EscapedDefect } from './operator-records.ts'
 import type { CoreLines } from './core-lines.ts'
-
-/**
- * The class of a failure for the Recurring Failure Rate (GLOSSARY: Recurring failure), from the failure's fields and never from
- * test names or reason text: a failure of the change is its check and first failing test (`failure.check`, `failure.test`, written
- * by the Verifier, see failure.ts); an Outside failure is its cause, except a flaky check failure, which keeps its check and test
- * too (`flaky:<check>:<test>`); a failure without fields, or whose cause System cannot place, is `unknown`.
- */
-/** The class of one failure (not a touch): the cause when Outside (`flaky` adds its check and test), `unknown`, else the check and first failing test, else the kind. */
-export function failureClass(f: Pick<Failure, 'kind' | 'failure' | 'outside' | 'unknown'>): string {
-  if (f.outside === 'flaky') return f.failure?.check === undefined ? 'flaky' : `flaky:${f.failure.check}:${f.failure.test ?? ''}`
-  if (f.outside) return f.outside
-  if (f.unknown) return 'unknown'
-  return f.failure?.check === undefined ? `change-${f.kind}` : `change:${f.failure.check}:${f.failure.test ?? ''}`
-}
 
 export type Unknown = 'unknown'
 interface RangeOptions {
@@ -69,7 +56,13 @@ export interface RangeReport {
   /** The failure classes (as `failureClass`; `unknown` is one class) seen 2 or more times in the range, most frequent first (ties: latest example first), at most 10; `example` is the latest Work that had the class. Turn each into a root-cause Item. */
   recurringClasses: { class: string; count: number; example: string }[]
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
-  headline: { itemsMerged: number; parts: { intentsSettled: number; confirmations: number; releases: number; humanTouches: number }; operatorActs: number; itemsPerAct: number | 'no acts'; releasesByCaller: number }
+  headline: {
+    itemsMerged: number
+    parts: { intentsSettled: number; confirmations: number; releases: number; humanTouches: number }
+    operatorActs: number
+    itemsPerAct: number | 'no acts'
+    releasesByCaller: number
+  }
   /** relgate-1: a caller's release in the range that touched `packages/verifiers/src`, `packages/effects/src` or `packages/workflows/*.yaml` (before that `packages/app/workflows/*.yaml` and `workflows/*.yaml`), which PLAN does not delegate: an Escaped defect to record. */
   releaseViolations: { merge: string; paths: string[] }[]
   /** Escaped defects over distinct Items merged; `source` says where the count comes from: recorded `escaped-defect@1` Artifacts, the `--escaped` override, or `none` (no input). */
@@ -92,7 +85,14 @@ export interface RangeReport {
   /** Admission to acceptance of the accepted Works. */
   timeToVerifiedResolution: { medianMs: number | Unknown; p90Ms: number | Unknown; accepted: number }
   /** rounds-1: reopened steps per Work and in total; `medianToPass`/`p90ToPass` are over the succeeded Works (rounds before success); `failedAfterCap` are the failed Works that were automatically reopened (develop.yaml `retry max`) and still failed. */
-  reopenRounds: { total: number; perWork: { work: string; rounds: number; status: WorkRecord['state']['status'] }[]; passed: number; medianToPass: number | Unknown; p90ToPass: number | Unknown; failedAfterCap: string[] }
+  reopenRounds: {
+    total: number
+    perWork: { work: string; rounds: number; status: WorkRecord['state']['status'] }[]
+    passed: number
+    medianToPass: number | Unknown
+    p90ToPass: number | Unknown
+    failedAfterCap: string[]
+  }
   /** Mean of the attempts' tool-seconds per second (the record's `toolShare`): parallel tool calls overlap, so it is not a share and can pass 1. */
   toolSecondsPerSecond: { mean: number | Unknown; attempts: number }
 }
@@ -102,7 +102,24 @@ const ms = (iso: string) => Date.parse(iso)
 /** Nearest-rank percentile of a sorted list. */
 const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!
 
-export function rangeReport(records: readonly WorkRecord[], { since, until, escaped, defects: recordedDefects, withdrawals, intents, confirmations, releases, callerReleases, violations, activeCoreLines, lateChecks, handMerges }: RangeOptions): RangeReport {
+export function rangeReport(
+  records: readonly WorkRecord[],
+  {
+    since,
+    until,
+    escaped,
+    defects: recordedDefects,
+    withdrawals,
+    intents,
+    confirmations,
+    releases,
+    callerReleases,
+    violations,
+    activeCoreLines,
+    lateChecks,
+    handMerges,
+  }: RangeOptions,
+): RangeReport {
   const inRange = records
     .filter((r) => r.events[0]!.at >= since && (until === undefined || r.events[0]!.at < until))
     .sort((a, b) => ms(a.events[0]!.at) - ms(b.events[0]!.at))
@@ -130,10 +147,11 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   const late: string[] = []
   const itemWorks = new Map<string, { item: string; works: string[]; acts: string[]; open: boolean }>()
   for (const record of inRange) {
-    const admission = record.events[0]!
-    if (admission.type === 'admitted' && admission.item) {
-      const key = `${admission.item.repository ?? ''}\0${admission.item.id}`
-      const entry = itemWorks.get(key) ?? { item: admission.item.id, works: [], acts: [], open: false }
+    const facts = factsOf(record)
+    const { item } = facts
+    if (item) {
+      const key = `${item.repository ?? ''}\0${item.id}`
+      const entry = itemWorks.get(key) ?? { item: item.id, works: [], acts: [], open: false }
       entry.works.push(record.id)
       entry.acts.push(...assistingActs(record))
       if (record.state.status === 'running' || record.state.status === 'held') entry.open = true
@@ -143,15 +161,12 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     if (status !== 'running' && status !== 'held') ended += 1
     if (status === 'succeeded') {
       accepted += 1
-      resolution.push(ms(record.events.at(-1)!.at) - ms(record.events[0]!.at))
+      resolution.push(ms(facts.lastEventAt) - ms(facts.admittedAt))
     }
-    if (wasMerged(record)) {
-      const first = record.events[0]!
-      const item = first.type === 'admitted' ? first.item : undefined
+    if (facts.merged) {
       merged.add(item ? `${item.repository}\0${item.id}` : record.id)
       if (item) mergedItems.add(item.id)
-      const commit = mergeCommitOf(record)
-      if (commit) mergedCommits.push(commit)
+      if (facts.mergeCommit) mergedCommits.push(facts.mergeCommit)
     }
     const summary = summarize(record, later)
     rounds.push({ work: record.id, rounds: summary.reopenRounds, status })
@@ -166,25 +181,21 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
     recurring += classes.filter((c) => seen.has(c)).length
     for (const c of classes) seen.add(c)
     for (const f of counted) {
-      const c = f.unknown ? 'unknown' : failureClass(f)
+      const c = failureClass(f)
       const t = tally.get(c)
-      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(record.events[0]!.at) })
+      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
     }
-    let unknownCost = false
-    let workCostUsd = 0
     for (const event of record.events) {
       if (event.type === 'verified' && event.verdict === 'fail' && event.criteria === 'repo-checks-release-v1') {
         const check = event.failure?.check
         if (check !== undefined && lateChecks?.has(check)) late.push(check)
       }
       if (event.type !== 'observed') continue
-      if (event.usage.state === 'observed' && event.usage.costUsd !== undefined) workCostUsd += event.usage.costUsd
-      else unknownCost = true
       if (event.summary && typeof event.summary.toolShare === 'number') shares.push(event.summary.toolShare)
     }
-    if (unknownCost) worksWithUnknownCost += 1
+    if (!facts.usage.costKnown) worksWithUnknownCost += 1
     else {
-      knownCostUsd += workCostUsd
+      knownCostUsd += facts.usage.costUsd ?? 0
       if (status === 'succeeded') acceptedWithKnownCost += 1
     }
   }
@@ -201,26 +212,77 @@ export function rangeReport(records: readonly WorkRecord[], { since, until, esca
   const operatorActs = parts.intentsSettled + parts.confirmations + parts.releases + parts.humanTouches
   resolution.sort((a, b) => a - b)
   // def-2: a defect another one supersedes (a chain resolves to its latest) or a withdrawal names is not counted.
-  const gone = new Set<string>([...(recordedDefects ?? []).flatMap((d) => (d.supersedes ? [d.supersedes] : [])), ...(withdrawals ?? []).map((w) => w.withdraws)])
+  const gone = new Set<string>([
+    ...(recordedDefects ?? []).flatMap((d) => (d.supersedes ? [d.supersedes] : [])),
+    ...(withdrawals ?? []).map((w) => w.withdraws),
+  ])
   const defects = recordedDefects?.filter((d) => d.id === undefined || !gone.has(d.id))
-  const recorded = defects?.filter((d) => (d.item !== undefined && mergedItems.has(d.item)) || (d.commit !== undefined && mergedCommits.some((c) => c.startsWith(d.commit!)))).length
+  const recorded = defects?.filter(
+    (d) => (d.item !== undefined && mergedItems.has(d.item)) || (d.commit !== undefined && mergedCommits.some((c) => c.startsWith(d.commit!))),
+  ).length
   const count = escaped ?? recorded
   toPass.sort((a, b) => a - b)
-  const recurringClasses = [...tally].filter(([, t]) => t.count >= 2).sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last).slice(0, 10).map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
+  const recurringClasses = [...tally]
+    .filter(([, t]) => t.count >= 2)
+    .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
+    .slice(0, 10)
+    .map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
   return {
-    since, ...(until === undefined ? {} : { until }), works: inRange.length, activeCoreLines: activeCoreLines ?? 'unknown', unknownFailures, approvalHolds, recurringClasses,
+    since,
+    ...(until === undefined ? {} : { until }),
+    works: inRange.length,
+    activeCoreLines: activeCoreLines ?? 'unknown',
+    unknownFailures,
+    approvalHolds,
+    recurringClasses,
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },
     recurringFailureRate: { rate: ratio(recurring, failures), recurring, failures },
-    headline: { itemsMerged: merged.size, parts, operatorActs, itemsPerAct: operatorActs === 0 ? 'no acts' : merged.size / operatorActs, releasesByCaller: callerReleases?.filter(inRangeAt).length ?? 0 },
+    headline: {
+      itemsMerged: merged.size,
+      parts,
+      operatorActs,
+      itemsPerAct: operatorActs === 0 ? 'no acts' : merged.size / operatorActs,
+      releasesByCaller: callerReleases?.filter(inRangeAt).length ?? 0,
+    },
     releaseViolations: (violations ?? []).filter((v) => inRangeAt(v.at)).map(({ merge, paths }) => ({ merge, paths })),
-    escapedDefectRate: { rate: count === undefined ? 'unknown' : ratio(count, merged.size), escaped: count ?? 'unknown', itemsMerged: merged.size, source: escaped !== undefined ? 'override (--escaped)' : recorded !== undefined ? 'records' : 'none' },
-    unassistedRate: { rate: ratio(endedItems.length - assisted.length, endedItems.length), unassisted: endedItems.length - assisted.length, ended: endedItems.length, assisted },
+    escapedDefectRate: {
+      rate: count === undefined ? 'unknown' : ratio(count, merged.size),
+      escaped: count ?? 'unknown',
+      itemsMerged: merged.size,
+      source: escaped !== undefined ? 'override (--escaped)' : recorded !== undefined ? 'records' : 'none',
+    },
+    unassistedRate: {
+      rate: ratio(endedItems.length - assisted.length, endedItems.length),
+      unassisted: endedItems.length - assisted.length,
+      ended: endedItems.length,
+      assisted,
+    },
     lateCaughtDefects: { count: late.length, checks: [...new Set(late)].sort() },
     costCoverage: costCoverage(inRange),
     usage: usageTotals(inRange),
-    costPerVerifiedWork: { usd: acceptedWithKnownCost === 0 ? 'unknown' : knownCostUsd / acceptedWithKnownCost, knownCostUsd, accepted, acceptedWithKnownCost, worksWithUnknownCost },
-    timeToVerifiedResolution: resolution.length === 0 ? { medianMs: 'unknown', p90Ms: 'unknown', accepted } : { medianMs: (resolution[Math.floor((resolution.length - 1) / 2)]! + resolution[Math.floor(resolution.length / 2)]!) / 2, p90Ms: percentile(resolution, 0.9), accepted },
-    reopenRounds: { total: rounds.reduce((n, r) => n + r.rounds, 0), perWork: rounds, passed: toPass.length, medianToPass: toPass.length === 0 ? 'unknown' : (toPass[Math.floor((toPass.length - 1) / 2)]! + toPass[Math.floor(toPass.length / 2)]!) / 2, p90ToPass: toPass.length === 0 ? 'unknown' : percentile(toPass, 0.9), failedAfterCap },
+    costPerVerifiedWork: {
+      usd: acceptedWithKnownCost === 0 ? 'unknown' : knownCostUsd / acceptedWithKnownCost,
+      knownCostUsd,
+      accepted,
+      acceptedWithKnownCost,
+      worksWithUnknownCost,
+    },
+    timeToVerifiedResolution:
+      resolution.length === 0
+        ? { medianMs: 'unknown', p90Ms: 'unknown', accepted }
+        : {
+            medianMs: (resolution[Math.floor((resolution.length - 1) / 2)]! + resolution[Math.floor(resolution.length / 2)]!) / 2,
+            p90Ms: percentile(resolution, 0.9),
+            accepted,
+          },
+    reopenRounds: {
+      total: rounds.reduce((n, r) => n + r.rounds, 0),
+      perWork: rounds,
+      passed: toPass.length,
+      medianToPass: toPass.length === 0 ? 'unknown' : (toPass[Math.floor((toPass.length - 1) / 2)]! + toPass[Math.floor(toPass.length / 2)]!) / 2,
+      p90ToPass: toPass.length === 0 ? 'unknown' : percentile(toPass, 0.9),
+      failedAfterCap,
+    },
     toolSecondsPerSecond: { mean: shares.length === 0 ? 'unknown' : shares.reduce((a, b) => a + b, 0) / shares.length, attempts: shares.length },
   }
 }

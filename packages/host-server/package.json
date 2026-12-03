@@ -1,0 +1,35 @@
+{
+  "name": "@system/host-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The system-host row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, upgrade exit)",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./contract": "./lib/contract.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "dsh": "0.2.2-rc.5"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
+    "@system/host": "workspace:*",
+    "@system/install": "workspace:*",
+    "@system/work": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0"
+  }
+}

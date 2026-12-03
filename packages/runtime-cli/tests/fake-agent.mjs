@@ -56,7 +56,9 @@ function finish(ok, message) {
   if (agy) {
     console.log(JSON.stringify({ event: 'init', init: { model, cwd: process.cwd() } }))
     const usage = { input_tokens: 100, output_tokens: 7, thinking_tokens: 0, cache_read_tokens: 40, total_tokens: 107 }
-    console.log(JSON.stringify({ event: 'result', result: ok ? { status: 'SUCCESS', response: payload, num_turns: 1, usage } : { status: 'ERROR', error: message } }))
+    console.log(
+      JSON.stringify({ event: 'result', result: ok ? { status: 'SUCCESS', response: payload, num_turns: 1, usage } : { status: 'ERROR', error: message } }),
+    )
   } else if (codex) {
     console.log(JSON.stringify({ type: 'thread.started' }))
     if (ok) {
@@ -70,24 +72,52 @@ function finish(ok, message) {
     const main = model ? `served-${model}` : 'served-default'
     /** `usage` is the main model's alone; `modelUsage` adds a second model standing in for a subagent, as the real CLI does. */
     const result = (usage, cost) => {
-      const perModel = (u, costUSD) => ({ inputTokens: u.input_tokens, cacheReadInputTokens: u.cache_read_input_tokens, cacheCreationInputTokens: u.cache_creation_input_tokens, outputTokens: u.output_tokens, costUSD })
+      const perModel = (u, costUSD) => ({
+        inputTokens: u.input_tokens,
+        cacheReadInputTokens: u.cache_read_input_tokens,
+        cacheCreationInputTokens: u.cache_creation_input_tokens,
+        outputTokens: u.output_tokens,
+        costUSD,
+      })
       const subagent = { input_tokens: 100, cache_creation_input_tokens: 25, cache_read_input_tokens: 100, output_tokens: 20 }
-      return JSON.stringify({ type: 'result', is_error: !ok, result: message, usage, total_cost_usd: cost + 0.25, ...(structured ? { structured_output: has('invalid-result') ? { status: 'maybe' } : JSON.parse(payload) } : {}), modelUsage: { [main]: perModel(usage, cost), 'served-subagent': perModel(subagent, 0.25) } })
+      return JSON.stringify({
+        type: 'result',
+        is_error: !ok,
+        result: message,
+        usage,
+        total_cost_usd: cost + 0.25,
+        ...(structured ? { structured_output: has('invalid-result') ? { status: 'maybe' } : JSON.parse(payload) } : {}),
+        modelUsage: { [main]: perModel(usage, cost), 'served-subagent': perModel(subagent, 0.25) },
+      })
     }
     // `--output-format stream-json` prints every event as a line; the json format prints only the last result.
     const stream = args.includes('stream-json')
     if (stream) console.log(JSON.stringify({ type: 'system', subtype: 'init' }))
     const rate = /FAKE:ratelimit=(five_hour|seven_day):([0-9.]+)/.exec(prompt)
-    if (stream && rate) console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: rate[1], utilization: Number(rate[2]), resetsAt: Math.floor(Date.now() / 1000) + 3600 } }))
+    if (stream && rate)
+      console.log(
+        JSON.stringify({
+          type: 'rate_limit_event',
+          rate_limit_info: { status: 'allowed', rateLimitType: rate[1], utilization: Number(rate[2]), resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+        }),
+      )
     const unified = /FAKE:unified=([0-9.]+),([0-9.]+)/.exec(prompt)
     if (stream && unified) {
       const resetsAt = Math.floor(Date.now() / 1000) + 3600
-      console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: {
-        status: 'allowed', resetsAt, rateLimitType: 'five_hour', unifiedWindows: {
-          five_hour: { utilization: Number(unified[1]), resetsAt, status: 'allowed' },
-          seven_day: { utilization: Number(unified[2]), resetsAt: resetsAt + 6 * 86400, status: 'allowed' },
-        },
-      } }))
+      console.log(
+        JSON.stringify({
+          type: 'rate_limit_event',
+          rate_limit_info: {
+            status: 'allowed',
+            resetsAt,
+            rateLimitType: 'five_hour',
+            unifiedWindows: {
+              five_hour: { utilization: Number(unified[1]), resetsAt, status: 'allowed' },
+              seven_day: { utilization: Number(unified[2]), resetsAt: resetsAt + 6 * 86400, status: 'allowed' },
+            },
+          },
+        }),
+      )
     }
     if (has('followup')) {
       const first = result({ input_tokens: 3, cache_creation_input_tokens: 10, cache_read_input_tokens: 20, output_tokens: 5 }, 0.5)
@@ -103,11 +133,25 @@ function finish(ok, message) {
 }
 
 if (!codex && has('turns') && args.includes('stream-json')) {
-  for (const [id, tool] of [['m1', 'Bash'], ['m2', 'Read']]) console.log(JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name: tool }], usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 3 } } }))
+  for (const [id, tool] of [
+    ['m1', 'Bash'],
+    ['m2', 'Read'],
+  ])
+    console.log(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          id,
+          content: [{ type: 'tool_use', name: tool }],
+          usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 3 },
+        },
+      }),
+    )
 }
 const background = /FAKE:background=(\S+)/.exec(prompt)?.[1]
 const refused = process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS === '1' && args.slice(args.indexOf('--disallowedTools')).includes('Monitor')
-if (!codex && background && !refused) writeFileSync(background, String(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { detached: true, stdio: 'ignore' }).pid))
+if (!codex && background && !refused)
+  writeFileSync(background, String(spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { detached: true, stdio: 'ignore' }).pid))
 const homeFile = /FAKE:home=(\S+)/.exec(prompt)?.[1]
 const homeFilesBefore = homeFile && process.env.HOME ? readdirSync(process.env.HOME).sort() : undefined
 if (homeFile && process.env.HOME) writeFileSync(join(process.env.HOME, homeFile), 'attempt-file\n')
@@ -119,15 +163,42 @@ if (agy && has('brain')) {
   mkdirSync(join(dir, 'c1'), { recursive: true })
   const file = join(dir, 'c1', 'scratch.txt')
   writeFileSync(file, 'scratch\n')
-  brain = { before, realHome: realpathSync(process.env.HOME), real: realpathSync(file), content: readFileSync(file, 'utf8'), token: readFileSync(join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8') }
+  brain = {
+    before,
+    realHome: realpathSync(process.env.HOME),
+    real: realpathSync(file),
+    content: readFileSync(file, 'utf8'),
+    token: readFileSync(join(process.env.HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'utf8'),
+  }
 }
-if (has('env')) writeFileSync(join(cwd, 'ENV.json'), JSON.stringify({ ...(brain ? { brain } : {}), keys: Object.keys(process.env).sort(), home: process.env.HOME, path: process.env.PATH, codexHome: process.env.CODEX_HOME, dbus: process.env.DBUS_SESSION_BUS_ADDRESS, codexHomeFiles: process.env.CODEX_HOME ? readdirSync(process.env.CODEX_HOME) : [], ...(homeFilesBefore ? { homeFilesBefore } : {}), model }))
+if (has('env'))
+  writeFileSync(
+    join(cwd, 'ENV.json'),
+    JSON.stringify({
+      ...(brain ? { brain } : {}),
+      keys: Object.keys(process.env).sort(),
+      home: process.env.HOME,
+      path: process.env.PATH,
+      codexHome: process.env.CODEX_HOME,
+      dbus: process.env.DBUS_SESSION_BUS_ADDRESS,
+      codexHomeFiles: process.env.CODEX_HOME ? readdirSync(process.env.CODEX_HOME) : [],
+      ...(homeFilesBefore ? { homeFilesBefore } : {}),
+      model,
+    }),
+  )
 const merged = /Merge `(origin\/m\/[a-z0-9-]+)` into this tree/.exec(prompt)?.[1]
-if (merged) try { execFileSync('git', ['merge', '--squash', merged], { cwd, stdio: 'pipe' }) } catch { /* conflicts stay in the tree, as a Worker would find them */ }
+if (merged)
+  try {
+    execFileSync('git', ['merge', '--squash', merged], { cwd, stdio: 'pipe' })
+  } catch {
+    /* conflicts stay in the tree, as a Worker would find them */
+  }
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
 /** An output naming who wrote it and quoting each input file, so a test can see what a step read. */
 function signed(slot) {
-  const read = [...prompt.matchAll(/^- ([a-z][a-z0-9-]*): (\/\S+)(?: \(artifact [^)]*\))?$/gm)].map(([, name, path]) => `## ${name}\n${readFileSync(path, 'utf8')}`)
+  const read = [...prompt.matchAll(/^- ([a-z][a-z0-9-]*): (\/\S+)(?: \(artifact [^)]*\))?$/gm)].map(
+    ([, name, path]) => `## ${name}\n${readFileSync(path, 'utf8')}`,
+  )
   const lines = prompt.split('\n')
   const at = lines.findIndex((line) => line.startsWith('Context ('))
   const context = at < 0 ? [] : lines.slice(at, at + lines.slice(at).indexOf(''))
@@ -148,7 +219,10 @@ if (codex && has('refresh')) appendFileSync(join(process.env.CODEX_HOME, 'auth.j
 if (has('fail')) finish(false, 'scripted failure')
 const held = /FAKE:holdstdout=(\S+)/.exec(prompt)?.[1]
 if (held) writeFileSync(held, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'] }).pid))
-for (const [marker, detached] of [['grandchild', false], ['escaped', true]]) {
+for (const [marker, detached] of [
+  ['grandchild', false],
+  ['escaped', true],
+]) {
   const pidFile = new RegExp(`FAKE:${marker}=(\\S+)`).exec(prompt)?.[1]
   if (pidFile) writeFileSync(pidFile, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached, stdio: 'ignore' }).pid))
 }

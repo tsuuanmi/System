@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import { memoryWorkTable } from '../../test/support/memory.ts'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+import { memoryWorkTable } from '../../testing/support/memory.ts'
+import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
 import { TERMINAL, type WorkRecord } from '../src/record.ts'
@@ -11,7 +11,7 @@ import { directTask, type ResolvedSpec } from '../src/workflow.ts'
 
 const caller = { type: 'human', operatorId: 'prefer-test' } as const
 const digest = (value: string) => `sha256:${createHash('sha256').update(value).digest('hex')}`
-const reading = (percentUsed: number): QuotaReport => ({ observedAt: '2026-11-12T00:00:00Z', windows: { five_hour: { percentUsed } } })
+const reading = (percentUsed: number): QuotaReport => ({ windows: { five_hour: { percentUsed } } })
 const webCaps = ['research', 'research.web']
 type Account = Pick<WorkerPort, 'ref' | 'capabilities' | 'quota'> & { run?: () => Promise<WorkerResult> }
 const accounts = (): Account[] => [
@@ -19,23 +19,38 @@ const accounts = (): Account[] => [
   { ref: 'claude-code/fake', capabilities: ['research'], quota: async () => reading(5) },
 ]
 const dispatched = (record: WorkRecord) => record.events.filter((e) => e.type === 'dispatched')
-const turns = async () => { for (let n = 0; n < 30; n++) await new Promise<void>((resolve) => setImmediate(resolve)) }
+const turns = async () => {
+  for (let n = 0; n < 30; n++) await new Promise<void>((resolve) => setImmediate(resolve))
+}
 async function eventually(condition: () => boolean, message: string) {
-  for (const end = Date.now() + 5_000; !condition() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5))
+  for (const end = Date.now() + 5_000; !condition() && Date.now() < end; ) await new Promise((resolve) => setTimeout(resolve, 5))
   assert.ok(condition(), message)
 }
 function registry(rows = accounts()) {
   const capabilities = new Capabilities()
-  for (const row of rows) capabilities.registerWorker({
-    ref: row.ref, get capabilities() { return row.capabilities }, quota: row.quota,
-    run: row.run ?? (async () => ({ status: 'succeeded', outputs: {} })),
-  })
+  for (const row of rows)
+    capabilities.registerWorker({
+      ref: row.ref,
+      get capabilities() {
+        return row.capabilities
+      },
+      quota: row.quota,
+      run: row.run ?? (async () => ({ status: 'succeeded', outputs: {} })),
+    })
   return capabilities
 }
 // The planned trailing optional argument is passed reflectively so these
 // tests compile against the old signature and fail on behavior instead.
-function route(capabilities: Capabilities, free?: (w: WorkerPort) => boolean, limited = new Set<string>(), prefer: string | undefined = 'research.web', readings = new Map([['claude-code/fake', reading(5)]])) {
-  return Reflect.apply(capabilities.routeWorker, capabilities, [['research'], undefined, free, readings, limited, new Map(), prefer]) as ReturnType<Capabilities['routeWorker']>
+function route(
+  capabilities: Capabilities,
+  free?: (w: WorkerPort) => boolean,
+  limited = new Set<string>(),
+  prefer: string | undefined = 'research.web',
+  readings = new Map([['claude-code/fake', reading(5)]]),
+) {
+  return Reflect.apply(capabilities.routeWorker, capabilities, [['research'], undefined, free, readings, limited, new Map(), prefer]) as ReturnType<
+    Capabilities['routeWorker']
+  >
 }
 
 test('prefers the role Account over a Claude Account with headroom', () => {
@@ -63,7 +78,16 @@ test('falls back when the preferred Account is limited', () => {
 test('falls back when every preferred Account is over its ceiling', () => {
   const rows = accounts()
   rows[0]!.quota = async () => reading(95)
-  const result = route(registry(rows), undefined, new Set(), 'research.web', new Map([['web/fake', reading(95)], ['claude-code/fake', reading(5)]]))
+  const result = route(
+    registry(rows),
+    undefined,
+    new Set(),
+    'research.web',
+    new Map([
+      ['web/fake', reading(95)],
+      ['claude-code/fake', reading(5)],
+    ]),
+  )
   assert.equal(result.selected?.ref, 'claude-code/fake')
   assert.equal(result.quotaWait, undefined)
 })
@@ -80,25 +104,39 @@ async function setup(t: TestContext, rows = accounts()) {
   const specs = new Map<string, ResolvedSpec>()
   const specStore: SpecStore = {
     unchangedBase: () => undefined,
-    kindOf: (id) => specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined,
-    putSpec: async (spec) => { const id = digest(JSON.stringify(spec)); specs.set(id, structuredClone(spec)); return id },
+    kindOf: (id) => (specs.has(id) ? 'workflow-spec' : stored.has(id) ? 'output' : undefined),
+    putSpec: async (spec) => {
+      const id = digest(JSON.stringify(spec))
+      specs.set(id, structuredClone(spec))
+      return id
+    },
     getSpec: (id) => structuredClone(specs.get(id)),
     exists: (id) => stored.has(id) || specs.has(id),
-    putVerdict: async () => { throw new Error('no verifier in preference tests') },
+    putVerdict: async () => {
+      throw new Error('no verifier in preference tests')
+    },
     taskOf: () => undefined,
-    withNote: async () => { throw new Error('no Item in preference tests') },
+    withNote: async () => {
+      throw new Error('no Item in preference tests')
+    },
   }
   const ran: string[] = []
-  const capabilities = registry(rows.map((row) => ({
-    ref: row.ref, get capabilities() { return row.capabilities }, quota: row.quota,
-    async run() {
-      ran.push(row.ref)
-      if (row.run) return row.run()
-      const output = digest(`${row.ref}:${ran.length}`)
-      stored.add(output)
-      return { status: 'succeeded', outputs: { result: output } }
-    },
-  })))
+  const capabilities = registry(
+    rows.map((row) => ({
+      ref: row.ref,
+      get capabilities() {
+        return row.capabilities
+      },
+      quota: row.quota,
+      async run() {
+        ran.push(row.ref)
+        if (row.run) return row.run()
+        const output = digest(`${row.ref}:${ran.length}`)
+        stored.add(output)
+        return { status: 'succeeded', outputs: { result: output } }
+      },
+    })),
+  )
   const slots = new Slots(capabilities)
   const newController = () => new WorkController(table, specStore, capabilities, undefined, slots)
   let controller = newController()
@@ -112,10 +150,20 @@ async function setup(t: TestContext, rows = accounts()) {
     await Promise.allSettled(runs)
   })
   return {
-    id, ran, record: () => controller.get(id)!,
-    run: () => { const run = controller.run(id); runs.push(run); return run },
-    get controller() { return controller },
-    reopen() { controller = newController() },
+    id,
+    ran,
+    record: () => controller.get(id)!,
+    run: () => {
+      const run = controller.run(id)
+      runs.push(run)
+      return run
+    },
+    get controller() {
+      return controller
+    },
+    reopen() {
+      controller = newController()
+    },
   }
 }
 
@@ -129,10 +177,16 @@ test('a Work whose step prefers the role runs on the web fake first', async (t) 
 test('an outside failure falls back to Claude', async (t) => {
   let ready = true
   const f = await setup(t, [
-    { ref: 'web/fake', get capabilities() { return ready ? webCaps : [] }, run: async () => {
-      ready = false
-      return { status: 'failed', outputs: {}, reason: 'site error: the answer did not load' }
-    } },
+    {
+      ref: 'web/fake',
+      get capabilities() {
+        return ready ? webCaps : []
+      },
+      run: async () => {
+        ready = false
+        return { status: 'failed', outputs: {}, reason: 'site error: the answer did not load' }
+      },
+    },
     // Initially over its ceiling: exercise observation/retry even before
     // preference routing is implemented. After the web failure it is usable.
     { ref: 'claude-code/fake', capabilities: ['research'], quota: async () => reading(ready ? 95 : 5) },
@@ -147,7 +201,10 @@ test('an outside failure falls back to Claude', async (t) => {
   const reopened = done.events.find((e) => e.type === 'reopened')
   assert.equal(reopened?.automatic, true)
   assert.ok(observed.seq < reopened!.seq && reopened!.seq < dispatched(done)[1]!.seq)
-  assert.deepEqual(dispatched(done).map((e) => e.selected), ['web/fake', 'claude-code/fake'])
+  assert.deepEqual(
+    dispatched(done).map((e) => e.selected),
+    ['web/fake', 'claude-code/fake'],
+  )
   assert.equal(done.state.status, 'succeeded')
 })
 test('a failure that leaves the Account ready is not retried', async (t) => {
@@ -159,14 +216,20 @@ test('a failure that leaves the Account ready is not retried', async (t) => {
   assert.equal(done.state.status, 'failed')
   assert.deepEqual(f.ran, ['web/fake'])
   assert.equal(done.state.steps.task!.attempts.length, 1)
-  assert.equal(done.events.some((e) => e.type === 'reopened'), false)
+  assert.equal(
+    done.events.some((e) => e.type === 'reopened'),
+    false,
+  )
   assert.equal(done.events.find((e) => e.type === 'observed')?.retryable, undefined)
 })
 test('reopening and replaying a succeeded preferred Work use recorded reasons without rerouting', async (t) => {
   let calls = 0
   let used = 5
   const rows = accounts()
-  rows[1]!.quota = async () => { calls++; return reading(used) }
+  rows[1]!.quota = async () => {
+    calls++
+    return reading(used)
+  }
   const f = await setup(t, rows)
   const done = await f.run()
   const decisions = dispatched(done)

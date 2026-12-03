@@ -22,7 +22,14 @@ async function advance(ms: number): Promise<void> {
 /** Drive `run` on the fake clock, `step` ms at a time, until it settles or `limit` ms have passed. */
 async function drive<T>(run: Promise<T>, step: number, limit: number): Promise<T> {
   let settled = false
-  void run.then(() => { settled = true }, () => { settled = true })
+  void run.then(
+    () => {
+      settled = true
+    },
+    () => {
+      settled = true
+    },
+  )
   for (let elapsed = 0; !settled && elapsed < limit; elapsed += step) await advance(step)
   assert.ok(settled, `still waiting after ${limit} ms of fake time`)
   return run
@@ -32,13 +39,19 @@ describe('waitForAnswer: the idle limit restarts on progress, the backstop does 
   afterEach(() => mock.timers.reset())
 
   /** Procedures on the shipped map with its page-reading parts replaced by what `script` says at each poll. */
-  function procedures(settings: { answerTimeoutMs: number; answerBackstopMs: number }, script: (poll: number) => { turns: number; text: string; running: boolean }) {
+  function procedures(
+    settings: { answerTimeoutMs: number; answerBackstopMs: number },
+    script: (poll: number) => { turns: number; text: string; running: boolean },
+  ) {
     const map = shippedMap()
     const p = new Procedures(fakePage, { ...map, settings: { ...map.settings, answerPollMs: 100, answerStableMs: 300, ...settings } })
     let poll = 0
     let now = script(0)
     const engine = p.engine as unknown as Record<string, unknown>
-    engine.count = async () => { now = script(poll++); return now.turns }
+    engine.count = async () => {
+      now = script(poll++)
+      return now.turns
+    }
     engine.state = async (id: string) => (id === map.answer.running ? now.running : id === map.answer.done)
     engine.stateIn = async () => false
     const inner = p as unknown as Record<string, unknown>
@@ -112,6 +125,9 @@ describe('waitFor: a page still loading is progress', () => {
   it('ends at once when the page is closed, though the backstop is hours away', async () => {
     const closed = { ...fakePage, isClosed: () => true } as unknown as Page
     const e = new UiEngine(closed, shippedMap())
-    await assert.rejects(e.waitFor({ visible: 'composer.input' }, 3_600_000, new Map(), { active: async () => true, backstopMs: 86_400_000 }), (err: unknown) => err instanceof ProviderError && err.kind === 'session_broken')
+    await assert.rejects(
+      e.waitFor({ visible: 'composer.input' }, 3_600_000, new Map(), { active: async () => true, backstopMs: 86_400_000 }),
+      (err: unknown) => err instanceof ProviderError && err.kind === 'session_broken',
+    )
   })
 })

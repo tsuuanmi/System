@@ -32,7 +32,14 @@ export interface FailedCheckTrace {
 }
 
 /** The sources a `citation-check` Artifact confirmed, did not confirm and could not read (an unreadable page counts neither way), and the ratio against the criteria's minimum. */
-export interface CitationSupport { evidence: string; confirmed: number; notConfirmed: number; unreadable: number; confirmedRatio?: number; minConfirmedRatio?: number }
+export interface CitationSupport {
+  evidence: string
+  confirmed: number
+  notConfirmed: number
+  unreadable: number
+  confirmedRatio?: number
+  minConfirmedRatio?: number
+}
 
 export type TraceEntry =
   | {
@@ -149,7 +156,9 @@ function formatStructuredText(text: string): string {
       if (parsed && typeof parsed.reason === 'string') {
         return typeof parsed.status === 'string' ? `${parsed.status}: ${parsed.reason}` : parsed.reason
       }
-    } catch { /* plain text */ }
+    } catch {
+      /* plain text */
+    }
   }
   return trimmed
 }
@@ -169,7 +178,11 @@ function parseAttemptLog(text: string): Omit<AttemptLogTrace, 'id' | 'size'> {
     const trimmed = line.trim()
     if (!trimmed.startsWith('{')) continue
     let event: Record<string, any>
-    try { event = JSON.parse(trimmed) } catch { continue }
+    try {
+      event = JSON.parse(trimmed)
+    } catch {
+      continue
+    }
     if (!event || typeof event !== 'object') continue
 
     // Claude Code: assistant tool_use blocks and result
@@ -223,7 +236,10 @@ function parseAttemptLog(text: string): Omit<AttemptLogTrace, 'id' | 'size'> {
           if (typeof path === 'string') written.add(path)
         }
       } else if (step.step_type === 'agent_response') {
-        if (step.step_index !== agyResponseIndex) { agyResponseIndex = step.step_index; agyResponseText = '' }
+        if (step.step_index !== agyResponseIndex) {
+          agyResponseIndex = step.step_index
+          agyResponseText = ''
+        }
         if (typeof step.text_delta === 'string') agyResponseText += step.text_delta
       }
     } else if (event.event === 'result' && event.result && typeof event.result === 'object') {
@@ -232,7 +248,12 @@ function parseAttemptLog(text: string): Omit<AttemptLogTrace, 'id' | 'size'> {
     }
   }
 
-  const finalStatement = claudeFinal ?? codexFinal ?? agyFinal ?? (agyResponseIndex !== undefined && agyResponseText.trim() ? formatStructuredText(agyResponseText) : undefined) ?? lastClaudeText
+  const finalStatement =
+    claudeFinal ??
+    codexFinal ??
+    agyFinal ??
+    (agyResponseIndex !== undefined && agyResponseText.trim() ? formatStructuredText(agyResponseText) : undefined) ??
+    lastClaudeText
   return {
     ...(commands.length ? { commands } : {}),
     ...(read.size ? { filesRead: [...read] } : {}),
@@ -275,12 +296,17 @@ function readCitations(event: Extract<WorkEvent, { type: 'verified' }>, store: T
   for (const id of evidenceIds(event, store)) {
     const read = store.artifact(id)
     if (!read || read.state !== 'stored' || read.envelope?.kind !== 'citation-check') continue
-    const check = read.envelope.content as { results?: { found: boolean; readable?: boolean }[]; confirmedRatio?: number; minConfirmedRatio?: number } | undefined
+    const check = read.envelope.content as
+      | { results?: { found: boolean; readable?: boolean }[]; confirmedRatio?: number; minConfirmedRatio?: number }
+      | undefined
     if (!Array.isArray(check?.results)) continue
     const readable = check.results.filter((r) => r.readable !== false)
     const confirmed = readable.filter((r) => r.found).length
     return {
-      evidence: id, confirmed, notConfirmed: readable.length - confirmed, unreadable: check.results.length - readable.length,
+      evidence: id,
+      confirmed,
+      notConfirmed: readable.length - confirmed,
+      unreadable: check.results.length - readable.length,
       ...(typeof check.confirmedRatio === 'number' ? { confirmedRatio: check.confirmedRatio } : {}),
       ...(typeof check.minConfirmedRatio === 'number' ? { minConfirmedRatio: check.minConfirmedRatio } : {}),
     }
@@ -304,8 +330,15 @@ function readFailedChecks(event: Extract<WorkEvent, { type: 'verified' }>, store
     const read = store.artifact(id)
     if (!read || read.state !== 'stored' || read.envelope?.kind !== 'check-run') continue
     const run = read.envelope.content as {
-      name: string; run: string; commit: string; exitCode: number | null; signal: string | null
-      timedOut: boolean; leftovers?: string[]; stdoutTail: string; stderrTail: string
+      name: string
+      run: string
+      commit: string
+      exitCode: number | null
+      signal: string | null
+      timedOut: boolean
+      leftovers?: string[]
+      stdoutTail: string
+      stderrTail: string
     }
     if (run.exitCode === 0 && !run.timedOut && !run.leftovers?.length) continue
     failed.push({
@@ -442,7 +475,14 @@ export async function traceWork(record: WorkRecord, store: TraceStore): Promise<
     } else if (event.type === 'skipped') {
       timeline.push({ kind: 'skipped', stepId: event.stepId, at: event.at, reason: event.reason })
     } else if (event.type === 'waiting') {
-      timeline.push({ kind: 'waiting', stepId: event.stepId, at: event.at, cause: event.cause, ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}), ...(event.reason ? { reason: event.reason } : {}) })
+      timeline.push({
+        kind: 'waiting',
+        stepId: event.stepId,
+        at: event.at,
+        cause: event.cause,
+        ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}),
+        ...(event.reason ? { reason: event.reason } : {}),
+      })
     } else if (event.type === 'terminal') {
       outcome = {
         kind: 'terminal',

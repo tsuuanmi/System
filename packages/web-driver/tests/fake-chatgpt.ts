@@ -217,13 +217,14 @@ interface Conversation {
 }
 
 /** The source pills of an inline report (the app shell of 2026-10-18): one shown, one in its overflow. */
-const INLINE_PILLS = '<div><a data-inline-mention-interactive data-search-result-target href="https://www.sqlite.org/wal.html">sqlite.org</a><a data-inline-mention-interactive data-search-result-target href="https://docs.example/notes" hidden>docs.example</a></div>'
+const INLINE_PILLS =
+  '<div><a data-inline-mention-interactive data-search-result-target href="https://www.sqlite.org/wal.html">sqlite.org</a><a data-inline-mention-interactive data-search-result-target href="https://docs.example/notes" hidden>docs.example</a></div>'
 
 /** A run in the app shell of 2026-10-18: no frame; while it runs, its progress; once done, its report as an answer. */
 function inlineRun(research: { done: boolean; report: string }): string {
   return research.done
-    // Its citations as source pills after the answer's own container, as the live shell (2026-10-18).
-    ? `<div class="turn"><p>Research completed in 1m · 3 citations</p><div><h4 class="sr-only">ChatGPT said:</h4><p>${research.report}</p></div>${INLINE_PILLS}<div><button aria-label="Copy">c</button></div></div>`
+    ? // Its citations as source pills after the answer's own container, as the live shell (2026-10-18).
+      `<div class="turn"><p>Research completed in 1m · 3 citations</p><div><h4 class="sr-only">ChatGPT said:</h4><p>${research.report}</p></div>${INLINE_PILLS}<div><button aria-label="Copy">c</button></div></div>`
     : '<div class="turn"><p>Researching...</p><button>Stop research</button></div>'
 }
 
@@ -240,13 +241,15 @@ function researchHost(conversationId: string, index: number): string {
 function researchDocument(research: { done: boolean; report: string }, untitled = false): string {
   const reel = '<span>' + Array.from({ length: 30 }, (_, i) => String(i % 10)).join('<br>') + '</span>'
   const inner = research.done
-    ? `<main><p>Research completed in 1m · ${reel} citations · ${reel} searches</p><p>Research findings</p>`
-      + `<button aria-label="Export">e</button><button aria-label="Expand">x</button>`
-      + `<div role="button" tabindex="0">${untitled ? '' : '<h1>Research findings</h1>'}<div>${research.report}</div></div></main>`
+    ? `<main><p>Research completed in 1m · ${reel} citations · ${reel} searches</p><p>Research findings</p>` +
+      `<button aria-label="Export">e</button><button aria-label="Expand">x</button>` +
+      `<div role="button" tabindex="0">${untitled ? '' : '<h1>Research findings</h1>'}<div>${research.report}</div></div></main>`
     : '<main><h2>Plan</h2><ul><li>Search sources</li></ul><p>Researching...</p><button>Stop research</button></main>'
   const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-  return `<!doctype html><html><head><meta charset="utf-8">${research.done ? '' : '<meta http-equiv="refresh" content="1">'}</head>`
-    + `<body><iframe srcdoc="${escape(inner)}" style="width:940px;height:620px;border:0"></iframe></body></html>`
+  return (
+    `<!doctype html><html><head><meta charset="utf-8">${research.done ? '' : '<meta http-equiv="refresh" content="1">'}</head>` +
+    `<body><iframe srcdoc="${escape(inner)}" style="width:940px;height:620px;border:0"></iframe></body></html>`
+  )
 }
 
 /** The shape of the live logged-out home (2026-10-17): no "Log in" name, no contenteditable composer. */
@@ -276,20 +279,34 @@ const ERROR_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><
 
 function html(options: Required<FakeOptions>, conversation: Conversation | undefined, missing?: string, history: string[] = []): string {
   const all = conversation?.turns ?? []
-  const turns = all.map((t, i) => t.role === 'user'
-    ? `<div class="turn"><h4 class="sr-only">You said:</h4><div>${t.text}</div><button aria-label="Copy message">c</button><button aria-label="Edit message">e</button></div>`
-      + (t.research !== undefined && !options.researchInline ? researchHost(conversation!.id, t.research) + (options.framePills ? INLINE_PILLS : '') : '')
-    : `<div class="turn"><div><h4 class="sr-only">ChatGPT said:</h4><p>${t.text}</p></div><div><button aria-label="Copy">c</button><button aria-label="Regenerate response">r</button></div></div>`
-      // Inline (the app shell of 2026-10-18), a run follows its acknowledgement.
-      + (options.researchInline && all[i - 1]?.research !== undefined ? inlineRun(conversation!.researches[all[i - 1]!.research!]!) : '')).join('')
+  const turns = all
+    .map((t, i) =>
+      t.role === 'user'
+        ? `<div class="turn"><h4 class="sr-only">You said:</h4><div>${t.text}</div><button aria-label="Copy message">c</button><button aria-label="Edit message">e</button></div>` +
+          (t.research !== undefined && !options.researchInline ? researchHost(conversation!.id, t.research) + (options.framePills ? INLINE_PILLS : '') : '')
+        : `<div class="turn"><div><h4 class="sr-only">ChatGPT said:</h4><p>${t.text}</p></div><div><button aria-label="Copy">c</button><button aria-label="Regenerate response">r</button></div></div>` +
+          // Inline (the app shell of 2026-10-18), a run follows its acknowledgement.
+          (options.researchInline && all[i - 1]?.research !== undefined ? inlineRun(conversation!.researches[all[i - 1]!.research!]!) : ''),
+    )
+    .join('')
   const state = JSON.stringify({ options, conversationId: conversation?.id })
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ChatGPT</title>
 <style>.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}[hidden]{display:none}</style></head>
 <body${options.logoutFlashMs ? ' class="ssr"' : ''}>
-${options.logoutFlashMs ? `<style>body.ssr > :not(#ssr-shell){display:none !important}</style><div id="ssr-shell"><form data-logged-out><input aria-label="Ask anything"></form><button data-login-button>Get started</button></div>`
-  + `<script>setTimeout(() => { document.getElementById('ssr-shell').remove(); document.body.classList.remove('ssr') }, ${options.logoutFlashMs})</script>` : ''}
+${
+  options.logoutFlashMs
+    ? `<style>body.ssr > :not(#ssr-shell){display:none !important}</style><div id="ssr-shell"><form data-logged-out><input aria-label="Ask anything"></form><button data-login-button>Get started</button></div>` +
+      `<script>setTimeout(() => { document.getElementById('ssr-shell').remove(); document.body.classList.remove('ssr') }, ${options.logoutFlashMs})</script>`
+    : ''
+}
 <nav aria-label="App navigation"><button aria-label="Open profile menu">me</button>${options.loginOffer ? '<button data-login-button>Log in</button>' : ''}
-  <ol aria-label="Chat history">${history.filter((id) => id !== conversation?.id).map((id) => `<li><a href="/c/${id}">chat</a><button class="row-options" data-id="${id}" aria-label="Open conversation options" aria-haspopup="menu">…</button></li>`).join('')}</ol>
+  <ol aria-label="Chat history">${history
+    .filter((id) => id !== conversation?.id)
+    .map(
+      (id) =>
+        `<li><a href="/c/${id}">chat</a><button class="row-options" data-id="${id}" aria-label="Open conversation options" aria-haspopup="menu">…</button></li>`,
+    )
+    .join('')}</ol>
 </nav>
 ${missing ? `<div role="alert">Unable to load conversation ${missing}</div>` : ''}
 <div role="menu" aria-label="Conversation options" id="conv-menu" hidden><div role="menuitem" tabindex="0">Share</div><div role="menuitem" id="conv-delete" tabindex="0"${options.deleteMenu ? '' : ' hidden'}>Delete</div></div>
@@ -586,8 +603,7 @@ fetch('/backend-api/me')
 function authPage(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`
 }
-const field = (label: string, name: string, type = 'text'): string =>
-  `<label>${label}<input name="${name}" type="${type}" aria-label="${label}"></label>`
+const field = (label: string, name: string, type = 'text'): string => `<label>${label}<input name="${name}" type="${type}" aria-label="${label}"></label>`
 
 export class FakeChatGpt {
   /** Code submissions the fake auth received (for bounds tests). */
@@ -616,11 +632,67 @@ export class FakeChatGpt {
 
   constructor(options: FakeOptions = {}) {
     this.options = {
-      startOnWork: true, modeSwitch: true, pasteTaken: true, attachOver: 0, attachAddingMs: 0, attachWrongLabel: false, modeSwitchDelayMs: 0, modeFlipToWorkMs: 0, signOutAfterMs: 0, challengeAfterMs: 0, codeWidget: false, literalFences: false, bareSnippets: false, labelInCode: false, chatToggleBroken: false, signedIn: true, loginOffer: false, requireCookie: false, rotateOnLoad: false, deleteMenu: true, captcha: false, interstitial: false, deviceBound: false, floatingChat: false, researchPanel: false, framePills: false, unmarkedComposer: false, workComposer: false, researchInline: false, inlineReportDelayMs: 0, untitledReport: false, errorPages: 0, loadFailure: false, dropSend: false, loggedOutHome: false, logoutFlashMs: 0, paneMenu: true, dialogTarget: '', userId: 'user-fake123', sendLabel: 'Send', sendTestId: '',
-      answer: 'OK', thinkMs: 300, models: ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'], lockedModels: [],
-      researchMs: 1500, researchHeld: false, report: 'Deep research report body.', clarify: false, features: ['deep-research', 'web-search', 'image-generation'], modelPicker: true, menuOpen: false, powers: ['Instant', 'Low', 'Medium', 'High', 'Max'], powerStuck: false,
-      mfa: 'totp', email: 'operator@example.test', password: 'correct horse', totpSecret: 'JBSWY3DPEHPK3PXP',
-      copied: (markdown) => markdown.replace(/(```)[^\n]*\n([\s\S]*?)\n```/g, (_, fence: string, code: string) => `${fence}\n${code.split('\n').join('')}\n${fence}`), ...options,
+      startOnWork: true,
+      modeSwitch: true,
+      pasteTaken: true,
+      attachOver: 0,
+      attachAddingMs: 0,
+      attachWrongLabel: false,
+      modeSwitchDelayMs: 0,
+      modeFlipToWorkMs: 0,
+      signOutAfterMs: 0,
+      challengeAfterMs: 0,
+      codeWidget: false,
+      literalFences: false,
+      bareSnippets: false,
+      labelInCode: false,
+      chatToggleBroken: false,
+      signedIn: true,
+      loginOffer: false,
+      requireCookie: false,
+      rotateOnLoad: false,
+      deleteMenu: true,
+      captcha: false,
+      interstitial: false,
+      deviceBound: false,
+      floatingChat: false,
+      researchPanel: false,
+      framePills: false,
+      unmarkedComposer: false,
+      workComposer: false,
+      researchInline: false,
+      inlineReportDelayMs: 0,
+      untitledReport: false,
+      errorPages: 0,
+      loadFailure: false,
+      dropSend: false,
+      loggedOutHome: false,
+      logoutFlashMs: 0,
+      paneMenu: true,
+      dialogTarget: '',
+      userId: 'user-fake123',
+      sendLabel: 'Send',
+      sendTestId: '',
+      answer: 'OK',
+      thinkMs: 300,
+      models: ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'],
+      lockedModels: [],
+      researchMs: 1500,
+      researchHeld: false,
+      report: 'Deep research report body.',
+      clarify: false,
+      features: ['deep-research', 'web-search', 'image-generation'],
+      modelPicker: true,
+      menuOpen: false,
+      powers: ['Instant', 'Low', 'Medium', 'High', 'Max'],
+      powerStuck: false,
+      mfa: 'totp',
+      email: 'operator@example.test',
+      password: 'correct horse',
+      totpSecret: 'JBSWY3DPEHPK3PXP',
+      copied: (markdown) =>
+        markdown.replace(/(```)[^\n]*\n([\s\S]*?)\n```/g, (_, fence: string, code: string) => `${fence}\n${code.split('\n').join('')}\n${fence}`),
+      ...options,
     }
   }
 
@@ -648,20 +720,32 @@ export class FakeChatGpt {
       res.writeHead(302, { location: '/', 'set-cookie': 'session=valid; Path=/; Max-Age=3600' })
       res.end()
     }
-    const codePage = (title: string): void => page(authPage(title, `<form method="post" action="/auth/code">${field('Code', 'code')}<button type="submit">Continue</button></form>`))
+    const codePage = (title: string): void =>
+      page(authPage(title, `<form method="post" action="/auth/code">${field('Code', 'code')}<button type="submit">Continue</button></form>`))
     switch (url.pathname) {
       case '/auth/login':
-        return page(authPage('Log in or sign up', `<button>Continue with Google</button><form method="post" action="/auth/email">${field('Email address', 'email', 'email')}<button type="submit">Continue</button></form>`))
+        return page(
+          authPage(
+            'Log in or sign up',
+            `<button>Continue with Google</button><form method="post" action="/auth/email">${field('Email address', 'email', 'email')}<button type="submit">Continue</button></form>`,
+          ),
+        )
       case '/auth/email':
         if (form.get('email') !== this.options.email) return page(authPage('Log in or sign up', '<p>Unknown account</p>'))
-        return page(authPage('Enter your password', `<form method="post" action="/auth/password">${field('Password', 'password', 'password')}<button type="submit">Continue</button></form>`))
+        return page(
+          authPage(
+            'Enter your password',
+            `<form method="post" action="/auth/password">${field('Password', 'password', 'password')}<button type="submit">Continue</button></form>`,
+          ),
+        )
       case '/auth/password': {
         if (form.get('password') !== this.options.password) return page(authPage('Enter your password', '<p>Wrong password</p>'))
         const mfa = this.options.mfa
         if (mfa === 'none') return signedIn()
         if (mfa === 'challenge') return page(authPage('Verify you are human', '<iframe title="Widget containing a Cloudflare security challenge"></iframe>'))
         if (mfa === 'email-code') return codePage('Check your inbox')
-        if (mfa === 'push-first') return page(authPage('Check your phone', '<form method="get" action="/auth/methods"><button type="submit">Try another method</button></form>'))
+        if (mfa === 'push-first')
+          return page(authPage('Check your phone', '<form method="get" action="/auth/methods"><button type="submit">Try another method</button></form>'))
         return codePage('Check your authenticator app')
       }
       case '/auth/methods':
@@ -671,9 +755,7 @@ export class FakeChatGpt {
       case '/auth/code': {
         const code = form.get('code') ?? ''
         this.codeAttempts.push(code)
-        const ok = this.options.mfa === 'email-code'
-          ? code === '424242'
-          : totpValid(this.options.totpSecret, code)
+        const ok = this.options.mfa === 'email-code' ? code === '424242' : totpValid(this.options.totpSecret, code)
         if (ok) return signedIn()
         return codePage(this.options.mfa === 'email-code' ? 'Check your inbox' : 'Check your authenticator app')
       }
@@ -695,12 +777,19 @@ export class FakeChatGpt {
       conversation.turns.push(user)
       const research = sent.deepResearch && !this.options.clarify
       const answer = sent.deepResearch
-        ? (this.options.clarify ? 'Which aspect should the research focus on?' : 'Deep Research has started investigating. The final report will appear here.')
-        : typeof this.options.answer === 'function' ? this.options.answer(sent.prompt, sent) : this.options.answer
+        ? this.options.clarify
+          ? 'Which aspect should the research focus on?'
+          : 'Deep Research has started investigating. The final report will appear here.'
+        : typeof this.options.answer === 'function'
+          ? this.options.answer(sent.prompt, sent)
+          : this.options.answer
       if (research) {
         const run = { done: false, report: this.options.report }
         user.research = conversation.researches.push(run) - 1
-        if (!this.options.researchHeld) setTimeout(() => { run.done = true }, this.options.researchMs).unref()
+        if (!this.options.researchHeld)
+          setTimeout(() => {
+            run.done = true
+          }, this.options.researchMs).unref()
       }
       // Like a real session, the cookie is refreshed while answering.
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'set-cookie': `session_refresh=${this.sent.length}; Path=/; Max-Age=3600` })
@@ -722,7 +811,9 @@ export class FakeChatGpt {
       const key = randomBytes(8).toString('hex')
       this.devices.set(sid, key)
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': `SID=${sid}; Path=/; Max-Age=86400; HttpOnly` })
-      res.end(`<!doctype html><html><body><p id="bound" hidden>signed in</p><script>caches.open('device').then((c) => c.put('/device-key', new Response('${key}'))).then(() => { document.getElementById('bound').hidden = false })</script></body></html>`)
+      res.end(
+        `<!doctype html><html><body><p id="bound" hidden>signed in</p><script>caches.open('device').then((c) => c.put('/device-key', new Response('${key}'))).then(() => { document.getElementById('bound').hidden = false })</script></body></html>`,
+      )
       return
     }
     if (url.pathname === '/_/device' && req.method === 'POST') {
@@ -735,7 +826,11 @@ export class FakeChatGpt {
       return
     }
     const bound = this.options.deviceBound && this.devices.has(/(?:^|; )SID=([0-9a-f]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
-    const signedIn = this.options.deviceBound ? bound : this.options.requireCookie ? /(?:^|; )session=valid(?:;|$)/.test(req.headers.cookie ?? '') : this.options.signedIn
+    const signedIn = this.options.deviceBound
+      ? bound
+      : this.options.requireCookie
+        ? /(?:^|; )session=valid(?:;|$)/.test(req.headers.cookie ?? '')
+        : this.options.signedIn
     const runState = /^\/_\/research\/([0-9a-f-]+)\/(\d+)$/.exec(url.pathname)
     if (runState) {
       const run = this.conversations.get(runState[1]!)?.researches[Number(runState[2])]
@@ -773,9 +868,15 @@ export class FakeChatGpt {
       return
     }
     res.setHeader('content-type', 'text/html; charset=utf-8')
-    if (this.options.captcha) return void res.end('<!doctype html><html><body><h1>Verify you are human</h1><iframe title="Widget containing a Cloudflare security challenge" src="/cdn-cgi/challenge-platform/h/b" style="width:300px;height:65px"></iframe></body></html>')
+    if (this.options.captcha)
+      return void res.end(
+        '<!doctype html><html><body><h1>Verify you are human</h1><iframe title="Widget containing a Cloudflare security challenge" src="/cdn-cgi/challenge-platform/h/b" style="width:300px;height:65px"></iframe></body></html>',
+      )
     if (this.options.loggedOutHome && !url.pathname.startsWith('/auth')) return void res.end(LOGGED_OUT_HOME)
-    if (this.options.interstitial) return void res.end('<!doctype html><html><body><div role="dialog" aria-label="Before you continue"><h2>Before you continue</h2><button>Continue</button></div></body></html>')
+    if (this.options.interstitial)
+      return void res.end(
+        '<!doctype html><html><body><div role="dialog" aria-label="Before you continue"><h2>Before you continue</h2><button>Continue</button></div></body></html>',
+      )
     if (url.pathname.startsWith('/auth')) return this.auth(url, req, res)
     if (this.options.rotateOnLoad) res.setHeader('set-cookie', `session_seen=${Date.now()}; Path=/; Max-Age=3600`)
     if (this.errorPagesShown < this.options.errorPages) {
@@ -783,7 +884,9 @@ export class FakeChatGpt {
       return void res.end(ERROR_PAGE)
     }
     const match = /^\/c\/([0-9a-f-]+)$/.exec(url.pathname)
-    const page = html(this.options, match ? this.conversations.get(match[1]!) : undefined, match && this.deleted.has(match[1]!) ? match[1] : undefined, [...this.conversations.keys()])
+    const page = html(this.options, match ? this.conversations.get(match[1]!) : undefined, match && this.deleted.has(match[1]!) ? match[1] : undefined, [
+      ...this.conversations.keys(),
+    ])
     res.end(this.options.deviceBound ? page.replace('<head>', `<head>${DEVICE_CHECK}`) : page)
   }
 }

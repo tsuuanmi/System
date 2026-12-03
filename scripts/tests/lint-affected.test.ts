@@ -4,21 +4,27 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
+import { makeRepo } from '../../packages/testing/support/repo.ts'
 
 const tool = resolve('scripts/lint-affected.ts')
-const dir = mkdtempSync(join(tmpdir(), 'lint-affected-'))
-const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' })
+const made = makeRepo({ branch: 'main' })
+const dir = made.dir
+const git = made.git
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true })
   writeFileSync(join(dir, path), text)
 }
-const pkg = (name: string, deps: string[]) => write(`packages/${name}/package.json`, JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }))
-const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, SYSTEM_CHECK_BASE: '', ...env } })
-/** The paths the tool lints for a base: b depends on a, c on nothing; b's tests import test/support/helper.ts; scripts/x.test.ts imports scripts/x.ts. */
+const pkg = (name: string, deps: string[]) =>
+  write(
+    `packages/${name}/package.json`,
+    JSON.stringify({ name: `@system/${name}`, dependencies: Object.fromEntries(deps.map((d) => [`@system/${d}`, 'workspace:*'])) }),
+  )
+const run = (args: string[], env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [tool, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, SYSTEM_CHECK_BASE: '', ...env } })
+/** The paths the tool lints for a base: b depends on a, c on nothing; b's tests import testing/support/helper.ts; scripts/x.test.ts imports scripts/x.ts. */
 const listed = (env: Record<string, string> = {}) => {
   const r = run(['--list'], env)
   assert.equal(r.status, 0, r.stderr)
@@ -33,14 +39,13 @@ const change = (files: Record<string, string>) => {
 const base = { SYSTEM_CHECK_BASE: 'base' }
 
 before(() => {
-  git('init', '--quiet', '-b', 'main')
   pkg('a', [])
   pkg('b', ['a'])
   pkg('c', [])
-  pkg('test', [])
+  pkg('testing', [])
   for (const name of ['a', 'b', 'c']) write(`packages/${name}/src/index.ts`, 'export const x = 1\n')
-  write('packages/test/support/helper.ts', 'export const helper = 1\n')
-  write('packages/b/tests/x.test.ts', "import { helper } from '../../test/support/helper.ts'\nexport const y = helper\n")
+  write('packages/testing/support/helper.ts', 'export const helper = 1\n')
+  write('packages/b/tests/x.test.ts', "import { helper } from '../../testing/support/helper.ts'\nexport const y = helper\n")
   write('scripts/x.ts', 'export const x = 1\n')
   write('scripts/tests/x.test.ts', "import { x } from '../x.ts'\nexport const y = x\n")
   write('package.json', JSON.stringify({ scripts: {} }))
@@ -52,7 +57,7 @@ before(() => {
   git('commit', '--quiet', '-m', 'base')
   git('tag', 'base')
 })
-after(() => rmSync(dir, { recursive: true, force: true }))
+after(made.cleanup)
 
 test('a change under a lints a and b, which depends on it; a change under b lints only b', () => {
   change({ 'packages/a/src/index.ts': 'export const x = 2\n' })
@@ -71,9 +76,9 @@ test('a change to eslint.config.js, a lint root, or no base lints everything', (
   assert.deepEqual(listed({ SYSTEM_CHECK_BASE: 'no-such-ref' }), ['.'])
 })
 
-test('a packages/test/support file lints packages/test and the packages whose tests reach it; a scripts file lints itself and what imports it', () => {
-  change({ 'packages/test/support/helper.ts': 'export const helper = 2\n' })
-  assert.deepEqual(listed(base), ['packages/b', 'packages/test'])
+test('a packages/testing/support file lints packages/testing and the packages whose tests reach it; a scripts file lints itself and what imports it', () => {
+  change({ 'packages/testing/support/helper.ts': 'export const helper = 2\n' })
+  assert.deepEqual(listed(base), ['packages/b', 'packages/testing'])
   change({ 'scripts/x.ts': 'export const x = 2\n' })
   assert.deepEqual(listed(base), ['scripts/tests/x.test.ts', 'scripts/x.ts'])
   change({ 'packages/c/README.md': 'x', 'docs/x.md': 'x' })

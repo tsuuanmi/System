@@ -6,8 +6,28 @@
  * (Artifacts, credentials, Workers) comes in as `Services`.
  */
 import { createHash } from 'node:crypto'
-import { readyCount, roomOf, activeCoreLines, handMerges, lateChecks, directTask, itemStates, itemOf, mergeCommitOf, parseWorkflow, rangeReport, readStatus, releasesBy, resolve, summarize, traceWork, citationSupport, whoHas, workStatus, CLASSIFICATIONS, DEFAULT_QUOTA_CEILING_PERCENT, ITEM_ID, WorkError, WorkflowError, contentIdSchema as artifactId, z, type Capabilities, type TraceStore } from '@system/work/contract'
+import {
+  directTask,
+  factsOf,
+  projectStatus,
+  parseWorkflow,
+  resolve,
+  traceWork,
+  workStatus,
+  CLASSIFICATIONS,
+  ITEM_ID,
+  WorkError,
+  WorkflowError,
+  contentIdSchema as artifactId,
+  z,
+  type Capabilities,
+  type OperatorRecords,
+  type TraceStore,
+} from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
+import { known } from './lookup.ts'
+import { workReport } from './work-report.ts'
+import { workersView } from './workers-view.ts'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
 
 /** What the operations need besides the Host: the DSH-backed parts, which tests replace. */
@@ -18,27 +38,19 @@ export interface Services {
   /** An Artifact's envelope and occurrences, or its state when it is not stored. */
   artifact(id: string): unknown
   readBytes(id: string): Promise<Uint8Array>
-  newTask(instructions: string, repository: string | undefined, ref: string | undefined, context: string[], caller: Caller, item?: string, against?: string): Promise<{ task: string; base?: string; note?: string }>
+  newTask(
+    instructions: string,
+    repository: string | undefined,
+    ref: string | undefined,
+    context: string[],
+    caller: Caller,
+    item?: string,
+    against?: string,
+  ): Promise<{ task: string; base?: string; note?: string }>
   /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
   milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
-  /** Store an `intent@1` Artifact. */
-  newIntent(intent: { title: string; body: string; supersedes?: string; settledBy?: 'operator' }, caller: Caller): Promise<{ intent: string }>
-  /** Store a `confirmation@1` Artifact. */
-  newConfirmation(confirmation: { subject: string; note: string; date?: string }, caller: Caller): Promise<{ confirmation: string }>
-  /** The stored Intents (when, by whom settled) and confirmations, for the operator acts of `work.report`. */
-  operatorActs(): { intents: { at: string; settledBy?: 'operator' }[]; confirmations: { date: string }[] }
-  /** Store a `release-approval@1` Artifact. */
-  newReleaseApproval(commit: string, caller: Caller): Promise<{ approval: string }>
-  /** The commits the Operator approved for release. */
-  releaseApprovals(): string[]
-  /** Store an `escaped-defect@1` Artifact. */
-  newDefect(defect: { subject: string; foundBy: string; reason: string; date?: string; supersedes?: string }, caller: Caller): Promise<{ defect: string }>
-  /** Store an `escaped-defect-withdrawal@1` Artifact. */
-  withdrawDefect(withdrawal: { withdraws: string; reason: string; date?: string }, caller: Caller): Promise<{ withdrawal: string }>
-  /** The recorded withdrawals of Escaped defects. */
-  defectWithdrawals(): { withdraws: string; reason: string; date: string }[]
-  /** The recorded Escaped defects (`escaped-defect@1` content), for `work.report`. */
-  defects(): { id: string; item?: string; commit?: string; foundBy: string; reason: string; date: string; supersedes?: string }[]
+  /** The operator's records: Intents, confirmations, Escaped defects and their withdrawals, release approvals. */
+  operatorRecords: OperatorRecords
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
   workflowFile(name: string, input: string | undefined): string | undefined
   /** The credential store, when its row is mounted: without it the Host serves no `credentials.*` operation (`serveHost`), though the table, which the clients derive from, lists them. */
@@ -51,24 +63,28 @@ export interface Services {
   releaseHolds?(repository: string, commit: string): Promise<boolean | undefined>
 }
 
+/** The sentence of the summaries that name `dev`, `main`, `m/<name>` and `origin`: written once. */
+const BRANCH_DEFAULTS =
+  "(`dev`, `main`, `m/<name>` and `origin` here are the defaults of the integration branch, release branch, Batch prefix and remote that the repository's `.system/repository.yaml` may change.)"
+
 const commandId = z.string().min(1).optional()
 const workId = z.string().min(1)
 const date = z.string().refine((d) => !Number.isNaN(Date.parse(d)), 'not a date')
 /** Bytes as base64: canonical, so what was sent is what is stored. */
-const base64 = z.string().max(MAX_FRAME).refine((text) => Buffer.from(text, 'base64').toString('base64') === text, 'not canonical base64')
+const base64 = z
+  .string()
+  .max(MAX_FRAME)
+  .refine((text) => Buffer.from(text, 'base64').toString('base64') === text, 'not canonical base64')
 
 /** A used Workflow file: the one the caller sent, else the one the Host finds (PROP-0007 decision 7). */
-const usedFile = (files: Record<string, string>, found: (name: string) => string | undefined) => (name: string): string => {
-  const text = Object.hasOwn(files, name) ? files[name] : found(name)
-  if (text === undefined) throw new WorkflowError([`no Workflow file ${name}: not sent with the Workflow (uses), not in workflows/ of the input's base commit, nor of the Host`])
-  return text
-}
-
-const known = (host: Host, id: string): WorkRecord => {
-  const record = host.view.get(id)
-  if (!record) throw new WorkError(`no Work ${id}`)
-  return record
-}
+const usedFile =
+  (files: Record<string, string>, found: (name: string) => string | undefined) =>
+  (name: string): string => {
+    const text = Object.hasOwn(files, name) ? files[name] : found(name)
+    if (text === undefined)
+      throw new WorkflowError([`no Workflow file ${name}: not sent with the Workflow (uses), not in workflows/ of the input's base commit, nor of the Host`])
+    return text
+  }
 
 /**
  * Start `begin`, then answer as soon as it says its Work is being driven: the
@@ -77,7 +93,9 @@ const known = (host: Host, id: string): WorkRecord => {
  */
 async function started(host: Host, id: string, begin: (started: () => void) => Promise<unknown>): Promise<WorkRecord> {
   let go!: () => void
-  const ready = new Promise<void>((resolve) => { go = resolve })
+  const ready = new Promise<void>((resolve) => {
+    go = resolve
+  })
   const done = begin(go)
   done.catch(() => {})
   await Promise.race([ready, done])
@@ -95,16 +113,30 @@ function watch(host: Host, p: z.infer<typeof watching>, link: Link, on: boolean)
 }
 
 /** What `work.submit` and `milestone.merge` ask: the Workflow (contents and the files it uses) or a single Task by capability, and what to do with the Work. */
-interface SubmitParams { workflow?: string; uses: Record<string, string>; capabilities?: string[]; input?: string; worker?: string; force?: boolean; run: boolean; commandId?: string }
+interface SubmitParams {
+  workflow?: string
+  uses: Record<string, string>
+  capabilities?: string[]
+  input?: string
+  worker?: string
+  force?: boolean
+  run: boolean
+  commandId?: string
+}
 
 export function operations(services: Services) {
+  /** One function for the life of the Host, so the answers `projectStatus` remembers per process stay keyed to it. */
+  const releaseHolds = services.releaseHolds?.bind(services)
   /** What `status` and `status.items` both print: the Items of the repository's STATUS.md as data, and the notes on reading it. */
   const statusData = async (host: Host, p: { repository: string; state?: 'todo' | 'doing' | 'done'; item?: string }) => {
-    const status = await readStatus(p.repository)
-    const records = host.view.list()
-    const held = new Map<string, boolean | undefined>()
-    if (services.releaseHolds) for (const commit of new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
-    return { items: itemStates(status, status.repository, records, (workId) => host.view.live(workId), { state: p.state, item: p.item }, host.view.claims(), (c) => held.get(c)), notes: [status.note, ...status.problems], ...(status.missing ? { missing: true as const } : {}) }
+    const status = await projectStatus(p.repository, {
+      records: host.view.list(),
+      claims: host.view.claims(),
+      releaseHolds,
+      filter: { state: p.state, item: p.item },
+      live: (workId) => host.view.live(workId),
+    })
+    return { items: status.items, notes: status.notes, ...(status.missing ? { missing: true as const } : {}) }
   }
   /** Admit a Work and, unless `run` is false, start it: `work.submit`, and the integration Work of `milestone.merge`. */
   const submit = (host: Host, p: SubmitParams, caller: Caller) => {
@@ -113,20 +145,53 @@ export function operations(services: Services) {
       try {
         return parseWorkflow(text)
       } catch (error) {
-        if (error instanceof WorkflowError && error.message.includes('expected object, received')) throw new Error('workflow is neither the path of a readable .yaml file nor the contents of a Workflow file')
+        if (error instanceof WorkflowError && error.message.includes('expected object, received'))
+          throw new Error('workflow is neither the path of a readable .yaml file nor the contents of a Workflow file')
         throw error
       }
     }
     const admission: Admission = p.workflow
-      ? { spec: resolve(parsed(p.workflow), available, usedFile(p.uses, (name) => services.workflowFile(name, p.input))), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'workflow-file', fileHash: `sha256:${createHash('sha256').update(p.workflow).digest('hex')}` } }
-      : { spec: directTask(p.capabilities!, p.input !== undefined, available), input: p.input, worker: p.worker, force: p.force, caller, source: { kind: 'direct-task' } }
-    return host.submit(admission, { commandId: p.commandId }).then((work) => (p.run ? started(host, work.id, (go) => host.run(work.id, { commandId: p.commandId && `${p.commandId}:run`, started: go })) : work))
+      ? {
+          spec: resolve(
+            parsed(p.workflow),
+            available,
+            usedFile(p.uses, (name) => services.workflowFile(name, p.input)),
+          ),
+          input: p.input,
+          worker: p.worker,
+          force: p.force,
+          caller,
+          source: { kind: 'workflow-file', fileHash: `sha256:${createHash('sha256').update(p.workflow).digest('hex')}` },
+        }
+      : {
+          spec: directTask(p.capabilities!, p.input !== undefined, available),
+          input: p.input,
+          worker: p.worker,
+          force: p.force,
+          caller,
+          source: { kind: 'direct-task' },
+        }
+    return host
+      .submit(admission, { commandId: p.commandId })
+      .then((work) => (p.run ? started(host, work.id, (go) => host.run(work.id, { commandId: p.commandId && `${p.commandId}:run`, started: go })) : work))
   }
   return {
     'work.submit': {
       authority: 'caller',
-      summary: 'Admit a Work and run it (unless `run` is false), from the contents of a Workflow file (through MCP, `system mcp`, `workflow` may instead be a bundled Workflow\'s name (`develop`) or the path of a Workflow .yaml file on this machine, `~` expanded, and the Sub-workflows beside it are read too; the Host\'s own call takes contents only), or a single Task by capability, and return its record; with `run` false it only admits, and `work.run` starts it later. `uses` may hold the contents of the Workflow files it uses (Sub-workflows), by file name; a file not sent is read from `workflows/` at the input Task\'s base commit, else beside the Host\'s code. They are joined into the pinned spec now. With `worker`, only that Worker may take the Worker steps of the Work; it is refused when that Worker is not registered or lacks the capabilities of a step. Without `worker`, it is refused when no registered Account provides all capabilities of a Worker step. When the input Task names an Item that already has a running or held Work, or is Blocked (it comes after Items not done: `blocked by ...`), it is refused, naming the Work and its Account or what blocks it, unless `force` is true.',
-      params: z.object({ workflow: z.string().min(1).optional(), uses: z.record(z.string(), z.string()).default({}), capabilities: z.array(z.string().min(1)).min(1).optional(), input: artifactId.optional(), worker: z.string().min(1).optional(), force: z.boolean().optional(), run: z.boolean().default(true), commandId }).strict()
+      summary:
+        "Admit a Work and run it (unless `run` is false), from the contents of a Workflow file (through MCP, `system mcp`, `workflow` may instead be a bundled Workflow's name (`develop`) or the path of a Workflow .yaml file on this machine, `~` expanded, and the Sub-workflows beside it are read too; the Host's own call takes contents only), or a single Task by capability, and return its record; with `run` false it only admits, and `work.run` starts it later. `uses` may hold the contents of the Workflow files it uses (Sub-workflows), by file name; a file not sent is read from `workflows/` at the input Task's base commit, else beside the Host's code. They are joined into the pinned spec now. With `worker`, only that Worker may take the Worker steps of the Work; it is refused when that Worker is not registered or lacks the capabilities of a step. Without `worker`, it is refused when no registered Account provides all capabilities of a Worker step. When the input Task names an Item that already has a running or held Work, or is Blocked (it comes after Items not done: `blocked by ...`), it is refused, naming the Work and its Account or what blocks it, unless `force` is true.",
+      params: z
+        .object({
+          workflow: z.string().min(1).optional(),
+          uses: z.record(z.string(), z.string()).default({}),
+          capabilities: z.array(z.string().min(1)).min(1).optional(),
+          input: artifactId.optional(),
+          worker: z.string().min(1).optional(),
+          force: z.boolean().optional(),
+          run: z.boolean().default(true),
+          commandId,
+        })
+        .strict()
         .refine((p) => Boolean(p.workflow) !== Boolean(p.capabilities), 'give exactly one of workflow and capabilities'),
       handler: submit,
     },
@@ -138,15 +203,31 @@ export function operations(services: Services) {
     },
     'work.retry': {
       authority: 'caller',
-      summary: 'Run a step of failed, cancelled or held Work again as a new attempt, and return its record once it is running; the steps after it are reset. A verify step is refused here, whatever the caller type: it is asked again with `work.verifyAgain`, served only on the operator socket.',
-      params: z.object({ workId, step: z.string().min(1).optional(), worker: z.string().min(1).optional(), reason: z.string().default('retried by the operator'), commandId }).strict(),
-      handler: (host, p, caller) => started(host, p.workId, (go) => host.retry(p.workId, { step: p.step, worker: p.worker, reason: p.reason, caller, commandId: p.commandId, started: go })),
+      summary:
+        'Run a step of failed, cancelled or held Work again as a new attempt, and return its record once it is running; the steps after it are reset. A verify step is refused here, whatever the caller type: it is asked again with `work.verifyAgain`, served only on the operator socket.',
+      params: z
+        .object({
+          workId,
+          step: z.string().min(1).optional(),
+          worker: z.string().min(1).optional(),
+          reason: z.string().default('retried by the operator'),
+          commandId,
+        })
+        .strict(),
+      handler: (host, p, caller) =>
+        started(host, p.workId, (go) =>
+          host.retry(p.workId, { step: p.step, worker: p.worker, reason: p.reason, caller, commandId: p.commandId, started: go }),
+        ),
     },
     'work.verifyAgain': {
       authority: 'operator',
-      summary: 'Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation.',
+      summary:
+        'Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation.',
       params: z.object({ workId, step: z.string().min(1), reason: z.string().default('retried by the operator'), commandId }).strict(),
-      handler: (host, p, caller) => started(host, p.workId, (go) => host.retry(p.workId, { step: p.step, reason: p.reason, caller, verifyAgain: true, commandId: p.commandId, started: go })),
+      handler: (host, p, caller) =>
+        started(host, p.workId, (go) =>
+          host.retry(p.workId, { step: p.step, reason: p.reason, caller, verifyAgain: true, commandId: p.commandId, started: go }),
+        ),
     },
     'work.cancel': {
       destructive: true,
@@ -158,7 +239,8 @@ export function operations(services: Services) {
     'work.show': {
       read: true,
       authority: 'caller',
-      summary: 'The Work record: events and state; while Worker attempts run, also `live`: per attempt its step, Worker, start, last activity, elapsed and quiet seconds, whether it is stalled, and the `progress` its Runtime last reported (turns, last tool, tokens, stage). `live` is an observation of the moment, never part of the record.',
+      summary:
+        'The Work record: events and state; while Worker attempts run, also `live`: per attempt its step, Worker, start, last activity, elapsed and quiet seconds, whether it is stalled, and the `progress` its Runtime last reported (turns, last tool, tokens, stage). `live` is an observation of the moment, never part of the record.',
       params: z.object({ workId }).strict(),
       handler(host, p) {
         const record = known(host, p.workId)
@@ -169,16 +251,17 @@ export function operations(services: Services) {
     'work.list': {
       read: true,
       authority: 'caller',
-      summary: 'Every Work as `{ id, status, specId, item? }`; `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none. With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
+      summary:
+        'Every Work as `{ id, status, specId, events, item? }`; `events` is how many events its log holds (the log only grows, so the same count means the same record); `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none. With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
       params: z.object({ since: date.optional() }).strict(),
       handler(host, p) {
         const from = p.since === undefined ? undefined : Date.parse(p.since)
-        return host.view.list()
-          .filter((r) => from === undefined || Date.parse(r.events[0]!.at) >= from)
+        return host.view
+          .list()
+          .filter((r) => from === undefined || Date.parse(factsOf(r).admittedAt) >= from)
           .map((r) => {
-            const first = r.events[0]!
-            const item = first.type === 'admitted' ? first.item?.id : undefined
-            return { id: r.id, status: workStatus(r), specId: r.state.specId, ...(item ? { item } : {}) }
+            const item = factsOf(r).item?.id
+            return { id: r.id, status: workStatus(r), specId: r.state.specId, events: r.events.length, ...(item ? { item } : {}) }
           })
       },
     },
@@ -192,7 +275,8 @@ export function operations(services: Services) {
     'work.trace': {
       read: true,
       authority: 'caller',
-      summary: 'What happened to a Work, in order, from stored Artifacts and events: per Attempt its step, Account, model, start, duration, usage and parsed Attempt log (commands run, files read and written, final statement; or the log ID and size only when it has no such events), each verdict with failed `check-run` output tails, each `reopened` event, each effect, and the terminal outcome. Through MCP, results over 32 KiB are cut with a marker.',
+      summary:
+        'What happened to a Work, in order, from stored Artifacts and events: per Attempt its step, Account, model, start, duration, usage and parsed Attempt log (commands run, files read and written, final statement; or the log ID and size only when it has no such events), each verdict with failed `check-run` output tails, each `reopened` event, each effect, and the terminal outcome. Through MCP, results over 32 KiB are cut with a marker.',
       params: z.object({ workId }).strict(),
       handler(host, p) {
         const record = known(host, p.workId)
@@ -205,26 +289,10 @@ export function operations(services: Services) {
     'work.report': {
       read: true,
       authority: 'caller',
-      summary: 'With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria\'s minimum. With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts\' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow\'s `retry` had reopened).',
+      summary:
+        "With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria's minimum. With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow's `retry` had reopened).",
       params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional() }).strict(),
-      async handler(host, p) {
-        if ((p.workId === undefined) === (p.since === undefined)) throw new Error('give `workId`, or `since` for a range')
-        if (p.workId !== undefined) {
-          if (p.until !== undefined || p.escaped !== undefined) throw new Error('`until` and `escaped` go with `since`')
-          const record = known(host, p.workId)
-          const citations = citationSupport(record, { artifact: (id) => services.artifact(id) as ReturnType<TraceStore['artifact']>, readBytes: (id) => services.readBytes(id) })
-          return { ...summarize(record), ...(citations.length ? { citations } : {}) }
-        }
-        const records = host.view.list()
-        // Releases are merges of `dev` into `main` seen in each repository the Host knows Items for.
-        const repositories = new Set(records.flatMap((r) => { const first = r.events[0]!; return first.type === 'admitted' && first.item?.repository ? [first.item.repository] : [] }))
-        const releasesByMaker = await Promise.all([...repositories].map((repository) => releasesBy(repository, services.releaseApprovals())))
-        const releases = releasesByMaker.flatMap((r) => r.operator)
-        const callerReleases = releasesByMaker.flatMap((r) => r.caller)
-        const violations = releasesByMaker.flatMap((r) => r.violations)
-        const coreLines = await activeCoreLines([...repositories], p.since!, p.until)
-        return rangeReport(records, { ...services.operatorActs(), releases, callerReleases, violations, activeCoreLines: coreLines, lateChecks: await lateChecks([...repositories]), handMerges: await handMerges([...repositories], p.since!, p.until, new Set(records.flatMap((r) => mergeCommitOf(r) ?? []))), since: p.since!, ...(p.until === undefined ? {} : { until: p.until }), ...(p.escaped === undefined ? {} : { escaped: p.escaped }), defects: services.defects(), withdrawals: services.defectWithdrawals() })
-      },
+      handler: (host, p) => workReport(host, services, p),
     },
     'work.events': {
       read: true,
@@ -239,7 +307,8 @@ export function operations(services: Services) {
     'work.watch': {
       read: true,
       authority: 'caller',
-      summary: 'Keep this connection subscribed: the Host sends the notification `work.changed { workId, status, seq }` (no `id`) when the Work becomes terminal, is held, or starts awaiting approval, and `work.changed { workId, status, seq, stalled: true }` when one of its attempts has been quiet for `stallMinutes`. A notice only wakes the client: read `work.events` from your cursor. Replies `{ status, outcome, seq }` of the Work now.',
+      summary:
+        'Keep this connection subscribed: the Host sends the notification `work.changed { workId, status, seq }` (no `id`) when the Work becomes terminal, is held, or starts awaiting approval, and `work.changed { workId, status, seq, stalled: true }` when one of its attempts has been quiet for `stallMinutes`. A notice only wakes the client: read `work.events` from your cursor. Replies `{ status, outcome, seq }` of the Work now.',
       params: watching,
       handler: (host, p, _caller, link) => watch(host, p, link, true),
     },
@@ -252,7 +321,7 @@ export function operations(services: Services) {
     },
     'approval.decide': {
       authority: 'operator',
-      summary: 'Record a human\'s decision on what held Work awaits, and continue it. Only a human caller; the CLI sends it after its terminal confirmation.',
+      summary: "Record a human's decision on what held Work awaits, and continue it. Only a human caller; the CLI sends it after its terminal confirmation.",
       params: z.object({ workId, decision: z.enum(['approved', 'denied']), reason: z.string().min(1), commandId }).strict(),
       handler(host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'approval.decide: needs a human caller')
@@ -261,28 +330,63 @@ export function operations(services: Services) {
     },
     'release.approve': {
       authority: 'operator',
-      summary: 'Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation.',
+      summary:
+        'Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation.',
       params: z.object({ commit: z.string().regex(/^[0-9a-fA-F]{7,40}$/), commandId }).strict(),
       handler(_host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'release.approve: needs a human caller')
-        return services.newReleaseApproval(p.commit.toLowerCase(), caller)
+        return services.operatorRecords.add('approval', { commit: p.commit.toLowerCase() }, caller)
       },
     },
     'task.new': {
       authority: 'caller',
-      summary: 'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. (`dev`, `main`, `m/<name>` and `origin` here are the defaults of the integration branch, release branch, Batch prefix and remote that the repository\'s `.system/repository.yaml` may change.) With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository\'s STATUS.md (see `status`); it is refused when the repository\'s STATUS.md cannot be read, when its `dev` has no line for the Item, and when the Item is Blocked (it comes after Items not done: `(after: id, id)`, or waits for a release: `(released: id, id)`; the refusal says "blocked by ..." or "blocked until released: ...") unless `force` is true. When the Item\'s line has `(branch: m/<name>)`, the Task records that milestone branch and its base is the tip of `origin/<branch>`, created from `origin/dev` when the origin has none (a branch name other than `m/<name>` is refused); its Work merges into that branch. When the Item\'s line has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task\'s `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result\'s `note` says so. An explicit `origin/...` ref or a commit is not checked.',
-      params: z.object({ instructions: z.string().min(1), repository: z.string().min(1).optional(), ref: z.string().min(1).optional(), context: z.array(artifactId).default([]), item: z.string().regex(ITEM_ID).optional(), against: z.string().min(1).optional(), force: z.boolean().optional(), commandId }).strict(),
+      summary:
+        'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. ' +
+        BRANCH_DEFAULTS +
+        " With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository's STATUS.md (see `status`); it is refused when the repository's STATUS.md cannot be read, when its `dev` has no line for the Item, and when the Item is Blocked (it comes after Items not done: `(after: id, id)`, or waits for a release: `(released: id, id)`; the refusal says \"blocked by ...\" or \"blocked until released: ...\") unless `force` is true. When the Item's line has `(branch: m/<name>)`, the Task records that milestone branch and its base is the tip of `origin/<branch>`, created from `origin/dev` when the origin has none (a branch name other than `m/<name>` is refused); its Work merges into that branch. When the Item's line has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task's `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result's `note` says so. An explicit `origin/...` ref or a commit is not checked.",
+      params: z
+        .object({
+          instructions: z.string().min(1),
+          repository: z.string().min(1).optional(),
+          ref: z.string().min(1).optional(),
+          context: z.array(artifactId).default([]),
+          item: z.string().regex(ITEM_ID).optional(),
+          against: z.string().min(1).optional(),
+          force: z.boolean().optional(),
+          commandId,
+        })
+        .strict(),
       async handler(host, p, caller) {
         await host.gate.checkTask(p.item, p.repository, p.force)
-        return services.newTask(p.instructions, p.repository, p.repository ? p.ref ?? 'HEAD' : undefined, p.context, caller, p.item, p.repository ? p.against : undefined)
+        return services.newTask(
+          p.instructions,
+          p.repository,
+          p.repository ? (p.ref ?? 'HEAD') : undefined,
+          p.context,
+          caller,
+          p.item,
+          p.repository ? p.against : undefined,
+        )
       },
     },
     'milestone.merge': {
       authority: 'caller',
-      summary: 'Submit the integration Work of Batch branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`\'s is and omitted means the bundled `merge`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work\'s record. Refused when the branch is not `m/<name>` or `origin` has none.',
-      params: z.object({ repository: z.string().min(1), branch: z.string().min(1), workflow: z.string().min(1).optional(), uses: z.record(z.string(), z.string()).default({}), worker: z.string().min(1).optional(), run: z.boolean().default(true), commandId }).strict(),
+      summary:
+        "Submit the integration Work of Batch branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`'s is and omitted means the bundled `merge`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work's record. Refused when the branch is not `m/<name>` or `origin` has none.",
+      params: z
+        .object({
+          repository: z.string().min(1),
+          branch: z.string().min(1),
+          workflow: z.string().min(1).optional(),
+          uses: z.record(z.string(), z.string()).default({}),
+          worker: z.string().min(1).optional(),
+          run: z.boolean().default(true),
+          commandId,
+        })
+        .strict(),
       async handler(host, p, caller) {
-        if (!p.workflow) throw new Error('milestone.merge needs the contents of the integration Workflow (`merge`); `system mcp` and the CLI send the bundled one')
+        if (!p.workflow)
+          throw new Error('milestone.merge needs the contents of the integration Workflow (`merge`); `system mcp` and the CLI send the bundled one')
         const made = await services.milestoneTask(p.repository, p.branch, caller)
         const work = await submit(host, { workflow: p.workflow, uses: p.uses, input: made.task, worker: p.worker, run: p.run, commandId: p.commandId }, caller)
         return { items: made.items, work }
@@ -290,40 +394,91 @@ export function operations(services: Services) {
     },
     'intent.new': {
       authority: 'caller',
-      summary: 'Store an `intent@1` Artifact, what the operator settled with a caller session before Items carry it out: `{ intent }`, the Artifact ID. `body` is Markdown (Outcome, Why, Constraints, Out of scope). With `supersedes`, the Intent replaces an earlier one, which must be a stored `intent@1` Artifact; a changed Intent is a new Intent. Set `settledByOperator: true` only when the operator settled this Intent in this session: it counts as an operator act in `work.report`; without it the Intent is not counted.',
-      params: z.object({ title: z.string().min(1).max(200), body: z.string().min(1), supersedes: artifactId.optional(), settledByOperator: z.boolean().optional(), commandId }).strict(),
-      handler: (_host, { settledByOperator, commandId: _id, ...intent }, caller) => services.newIntent({ ...intent, ...(settledByOperator ? { settledBy: 'operator' as const } : {}) }, caller),
+      summary:
+        'Store an `intent@1` Artifact, what the operator settled with a caller session before Items carry it out: `{ intent }`, the Artifact ID. `body` is Markdown (Outcome, Why, Constraints, Out of scope). With `supersedes`, the Intent replaces an earlier one, which must be a stored `intent@1` Artifact; a changed Intent is a new Intent. Set `settledByOperator: true` only when the operator settled this Intent in this session: it counts as an operator act in `work.report`; without it the Intent is not counted.',
+      params: z
+        .object({
+          title: z.string().min(1).max(200),
+          body: z.string().min(1),
+          supersedes: artifactId.optional(),
+          settledByOperator: z.boolean().optional(),
+          commandId,
+        })
+        .strict(),
+      handler: (_host, { settledByOperator, commandId: _id, ...intent }, caller) =>
+        services.operatorRecords.add('intent', { ...intent, ...(settledByOperator ? { settledBy: 'operator' as const } : {}) }, caller),
     },
     'artifact.confirm': {
       authority: 'caller',
-      summary: 'Store a `confirmation@1` Artifact: the operator confirmed the stored Artifact `subject` (a dataset, a set of labels): `{ confirmation }`, the Artifact ID. `note` says what was confirmed; `date` (default now) is when. Call it only when the operator confirmed it in this session: `work.report` counts each as an operator act.',
-      params: z.object({ subject: artifactId, note: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.newConfirmation(p, caller),
+      summary:
+        'Store a `confirmation@1` Artifact: the operator confirmed the stored Artifact `subject` (a dataset, a set of labels): `{ confirmation }`, the Artifact ID. `note` says what was confirmed; `date` (default now) is when. Call it only when the operator confirmed it in this session: `work.report` counts each as an operator act.',
+      params: z
+        .object({
+          subject: artifactId,
+          note: z
+            .string()
+            .min(1)
+            .max(8 * 1024),
+          date: z.string().min(10).max(40).optional(),
+          commandId,
+        })
+        .strict(),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('confirmation', p, caller),
     },
     'defect.add': {
       authority: 'caller',
-      summary: 'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
-      params: z.object({ subject: z.string().min(1), foundBy: z.string().min(1).max(500), reason: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), supersedes: artifactId.optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.newDefect(p, caller),
+      summary:
+        'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
+      params: z
+        .object({
+          subject: z.string().min(1),
+          foundBy: z.string().min(1).max(500),
+          reason: z
+            .string()
+            .min(1)
+            .max(8 * 1024),
+          date: z.string().min(10).max(40).optional(),
+          supersedes: artifactId.optional(),
+          commandId,
+        })
+        .strict(),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('defect', p, caller),
     },
     'defect.list': {
       read: true,
       authority: 'caller',
-      summary: 'The recorded Escaped defects and withdrawals: `{ defects, withdrawals }` as stored (a defect that another supersedes or a withdrawal names is still listed; the reader leaves it out as `work.report` does). `system release prepare` reads it.',
+      summary:
+        'The recorded Escaped defects and withdrawals: `{ defects, withdrawals }` as stored (a defect that another supersedes or a withdrawal names is still listed; the reader leaves it out as `work.report` does). `system release prepare` reads it.',
       params: z.object({}).strict(),
-      handler: () => ({ defects: services.defects(), withdrawals: services.defectWithdrawals() }),
+      handler: () => ({ defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') }),
     },
     'defect.withdraw': {
       authority: 'caller',
-      summary: 'Store an `escaped-defect-withdrawal@1` Artifact: the `escaped-defect@1` Artifact `withdraws` was recorded wrongly and is no longer counted by `work.report`: `{ withdrawal }`, the Artifact ID. `reason` says why; `date` (default now) is when. `withdraws` must be a stored `escaped-defect@1` Artifact.',
-      params: z.object({ withdraws: artifactId, reason: z.string().min(1).max(8 * 1024), date: z.string().min(10).max(40).optional(), commandId }).strict(),
-      handler: (_host, { commandId: _id, ...p }, caller) => services.withdrawDefect(p, caller),
+      summary:
+        'Store an `escaped-defect-withdrawal@1` Artifact: the `escaped-defect@1` Artifact `withdraws` was recorded wrongly and is no longer counted by `work.report`: `{ withdrawal }`, the Artifact ID. `reason` says why; `date` (default now) is when. `withdraws` must be a stored `escaped-defect@1` Artifact.',
+      params: z
+        .object({
+          withdraws: artifactId,
+          reason: z
+            .string()
+            .min(1)
+            .max(8 * 1024),
+          date: z.string().min(10).max(40).optional(),
+          commandId,
+        })
+        .strict(),
+      handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('withdrawal', p, caller),
     },
     status: {
       read: true,
       authority: 'caller',
-      summary: 'The status of a project (`dev`, `main`, `m/<name>` and `origin` here are the defaults of the integration branch, release branch, Batch prefix and remote that the repository\'s `.system/repository.yaml` may change.): one line per Item of the repository\'s `STATUS.md` on its `origin/dev` tip (else `dev`), as `[x] <id> <title> - <state>`. `done`: a Work for the Item was merged into `dev` (read from the Host\'s store), or `[x]` in `STATUS.md` for work done outside System (with the last merged Work and its final Artifact, the merged change or the report, when known; `work show` lists every Artifact); `doing`: a Work whose Task names the Item is running or held (its ID, step, Account, since when, and its live progress, or why it is held); `todo`: nobody, or `todo (blocked by <ids>)` / `todo (blocked until released: <ids>)` / `todo (blocked: cycle)` for a Blocked Item (it comes after Items not done, by `(after: id, id)`, or waits for Items not yet in the running release, by `(released: id, id)`, at the end of its line; derived, never stored). An Item with `(intent: <12 hex>)` shows it after its title. A `done` Item whose merge commit is not in the running release says `done, not yet released`. `state` and `item` narrow it; STATUS.md lines that could not be read follow as `note:` lines, after one that names the ref read, whether `origin dev` was fetched for it (it is fetched when the last fetch is more than 3 minutes old; a failed fetch is named) and how old the ref is. Read the Work by ID for details.',
-      params: z.object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() }).strict(),
+      summary:
+        'The status of a project ' +
+        BRANCH_DEFAULTS +
+        ": one line per Item of the repository's `STATUS.md` on its `origin/dev` tip (else `dev`), as `[x] <id> <title> - <state>`. `done`: a Work for the Item was merged into `dev` (read from the Host's store), or `[x]` in `STATUS.md` for work done outside System (with the last merged Work and its final Artifact, the merged change or the report, when known; `work show` lists every Artifact); `doing`: a Work whose Task names the Item is running or held (its ID, step, Account, since when, and its live progress, or why it is held); `todo`: nobody, or `todo (blocked by <ids>)` / `todo (blocked until released: <ids>)` / `todo (blocked: cycle)` for a Blocked Item (it comes after Items not done, by `(after: id, id)`, or waits for Items not yet in the running release, by `(released: id, id)`, at the end of its line; derived, never stored). An Item with `(intent: <12 hex>)` shows it after its title. A `done` Item whose merge commit is not in the running release says `done, not yet released`. `state` and `item` narrow it; STATUS.md lines that could not be read follow as `note:` lines, after one that names the ref read, whether `origin dev` was fetched for it (it is fetched when the last fetch is more than 3 minutes old; a failed fetch is named) and how old the ref is. Read the Work by ID for details.",
+      params: z
+        .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
+        .strict(),
       async handler(host, p) {
         const { items, notes } = await statusData(host, p)
         return [...items.map((i) => i.line), ...notes.map((problem) => `note: ${problem}`)]
@@ -332,14 +487,29 @@ export function operations(services: Services) {
     'status.items': {
       read: true,
       authority: 'caller',
-      summary: 'The data behind `status`: `{ items, notes, missing? }`. `missing` is true when the repository\'s `dev` has no STATUS.md. `items` is one `{ id, listed, title, state, line, blocked?, claimedBy?, workId?, since?, idleSince? }` per line `status` prints (same params, same order), where `state` is `todo`, `doing` or `done`, `line` is that human line, `blocked` is the reason of a Blocked `todo` Item (absent when it is Ready), `claimedBy` and `since` name a session that claimed an Item with no active Work, and `workId` and `since` the first running or held Work of a `doing` Item. `notes` are the `note:` lines without the prefix. Callers decide from these fields, not from `line`.',
-      params: z.object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() }).strict(),
+      summary:
+        "The data behind `status`: `{ items, notes, missing? }`. `missing` is true when the repository's `dev` has no STATUS.md. `items` is one `{ id, listed, title, state, line, blocked?, claimedBy?, workId?, since?, idleSince? }` per line `status` prints (same params, same order), where `state` is `todo`, `doing` or `done`, `line` is that human line, `blocked` is the reason of a Blocked `todo` Item (absent when it is Ready), `claimedBy` and `since` name a session that claimed an Item with no active Work, and `workId` and `since` the first running or held Work of a `doing` Item. `notes` are the `note:` lines without the prefix. Callers decide from these fields, not from `line`.",
+      params: z
+        .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
+        .strict(),
       handler: (host, p) => statusData(host, p),
     },
     'item.claim': {
       authority: 'caller',
-      summary: 'Claim an Item of the repository\'s STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller\'s operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.',
-      params: z.object({ repository: z.string().min(1), item: z.string().regex(ITEM_ID), force: z.boolean().optional(), who: z.string().regex(/^scheduled\/[A-Za-z0-9._-]+$/, 'who must be scheduled/<name>').optional(), commandId }).strict(),
+      summary:
+        "Claim an Item of the repository's STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller's operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.",
+      params: z
+        .object({
+          repository: z.string().min(1),
+          item: z.string().regex(ITEM_ID),
+          force: z.boolean().optional(),
+          who: z
+            .string()
+            .regex(/^scheduled\/[A-Za-z0-9._-]+$/, 'who must be scheduled/<name>')
+            .optional(),
+          commandId,
+        })
+        .strict(),
       async handler(host, p, caller) {
         return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
       },
@@ -347,105 +517,71 @@ export function operations(services: Services) {
     'artifact.put': {
       authority: 'caller',
       summary: 'Store bytes (base64, within the frame limit) as a `file@1` Artifact: its envelope.',
-      params: z.object({ data: base64, mediaType: z.string().min(1).default('application/octet-stream'), classification: z.enum(CLASSIFICATIONS).default('local-private'), commandId }).strict(),
+      params: z
+        .object({
+          data: base64,
+          mediaType: z.string().min(1).default('application/octet-stream'),
+          classification: z.enum(CLASSIFICATIONS).default('local-private'),
+          commandId,
+        })
+        .strict(),
       handler: (_host, p, caller) => services.putFile(Buffer.from(p.data, 'base64'), p.mediaType, p.classification, caller),
     },
     'artifact.show': {
       read: true,
       authority: 'caller',
-      summary: 'An Artifact\'s envelope and occurrences, or why it is not stored.',
+      summary: "An Artifact's envelope and occurrences, or why it is not stored.",
       params: z.object({ id: artifactId }).strict(),
       handler: (_host, p) => services.artifact(p.id),
     },
     'artifact.cat': {
       read: true,
       authority: 'caller',
-      summary: 'The bytes of a blob Artifact as `{ data, offset, size }`, `data` in base64: from `offset` (default 0), at most `maxBytes` (default all of them); `size` is the whole Artifact\'s byte count, so a caller reads a large one in parts. Refused when the part does not fit a frame. Through MCP, `maxBytes` defaults to what fits the result bound.',
+      summary:
+        "The bytes of a blob Artifact as `{ data, offset, size }`, `data` in base64: from `offset` (default 0), at most `maxBytes` (default all of them); `size` is the whole Artifact's byte count, so a caller reads a large one in parts. Refused when the part does not fit a frame. Through MCP, `maxBytes` defaults to what fits the result bound.",
       params: z.object({ id: artifactId, offset: z.number().int().min(0).optional(), maxBytes: z.number().int().min(1).optional() }).strict(),
       async handler(_host, p) {
         const all = await services.readBytes(p.id)
         const offset = p.offset ?? 0
         const data = Buffer.from(all.subarray(offset, p.maxBytes === undefined ? undefined : offset + p.maxBytes)).toString('base64')
-        if (!fitsFrame(data)) throw new WorkError(`${p.id} is too large for one reply (${data.length} bytes in base64); read it in parts with offset and maxBytes`)
+        if (!fitsFrame(data))
+          throw new WorkError(`${p.id} is too large for one reply (${data.length} bytes in base64); read it in parts with offset and maxBytes`)
         return { data, offset, size: all.byteLength }
       },
     },
     'workers.list': {
       read: true,
       authority: 'caller',
-      summary: 'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its STATUS.md (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
+      summary:
+        'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its STATUS.md (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
       params: z.object({ repository: z.union([z.string().min(1), z.array(z.string().min(1))]).optional() }).strict(),
-      async handler(host, p) {
-        const view = await services.workers()
-        const accounts = view.accounts.flatMap((a) => {
-          const worker = services.capabilities.workerFor(a.ref)
-          return worker ? [{ ref: a.ref, slot: host.slots.hasFree(worker), reading: a.quota, ceiling: worker.quotaCeilingPercent ?? DEFAULT_QUOTA_CEILING_PERCENT }] : []
-        })
-        const records = host.view.list()
-        const registered = new Set(services.capabilities.workerRefs())
-        const entry = (account: string, record: WorkRecord, step: string, since: string, uncertain?: true) => {
-          const item = itemOf(record)
-          return {
-            account,
-            work: record.id,
-            ...(item?.repository ? { repository: item.repository } : {}),
-            ...(item?.id ? { item: item.id } : {}),
-            step,
-            since,
-            ...(uncertain ? { uncertain } : {}),
-          }
-        }
-        const busy = records.flatMap((record) => host.view.live(record.id)
-          .filter((a) => !a.waiting && registered.has(a.worker))
-          .map((a) => entry(a.worker, record, a.stepId, a.startedAt)))
-        const byId = new Map(records.map((r) => [r.id, r]))
-        for (const lost of host.slots.uncertain()) {
-          const record = byId.get(lost.workId)
-          if (!record) continue
-          const dispatched = record.events.findLast((e) => e.type === 'dispatched' && e.attemptId === lost.attemptId)
-          const account = dispatched?.type === 'dispatched' ? dispatched.selected : whoHas(record).account
-          if (!account || !registered.has(account)) continue
-          busy.push(entry(account, record, lost.stepId, dispatched?.type === 'dispatched' ? dispatched.at : record.events[0]!.at, true))
-        }
-        const ready = await Promise.all(([p.repository ?? []].flat(2) as string[]).map(async (path: string) => {
-          try {
-            const status = await readStatus(path)
-            if (status.problems.length) return { repository: status.repository, error: status.problems.join('; ') }
-            const wanted = new Set(status.items.flatMap((i) => i.released ?? []))
-            const held = new Map<string, boolean | undefined>()
-            if (services.releaseHolds && wanted.size) {
-              const commits = new Set(records.filter((r) => { const ref = itemOf(r); return ref && ref.repository === status.repository && wanted.has(ref.id) }).flatMap((r) => mergeCommitOf(r) ?? []))
-              for (const commit of commits) held.set(commit, await services.releaseHolds(status.repository, commit).catch(() => undefined))
-            }
-            return { repository: status.repository, count: readyCount(status, status.repository, records, host.view.claims(), (c) => held.get(c)) }
-          } catch (error) {
-            return { repository: path, error: (error as Error).message }
-          }
-        }))
-        return { ...view, busy, room: { ...roomOf(accounts), ready } }
-      },
+      handler: (host, p) => workersView(host, services, releaseHolds, p),
     },
     'workers.login': {
       authority: 'operator',
-      summary: 'Sign a browser Account (`web/<site>/<name>`) in: import the contents of a cookie file, or without one open a visible window where the Host has a display. Returns whether it is signed in; no cookie value is returned.',
+      summary:
+        'Sign a browser Account (`web/<site>/<name>`) in: import the contents of a cookie file, or without one open a visible window where the Host has a display. Returns whether it is signed in; no cookie value is returned.',
       params: z.object({ ref: z.string().min(1), cookies: z.string().max(MAX_FRAME).optional() }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'login', cookies: p.cookies })),
     },
     'workers.loginRemote': {
       authority: 'operator',
-      summary: 'Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`.',
+      summary:
+        'Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`.',
       params: z.object({ ref: z.string().min(1) }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'remote' })),
     },
     'workers.loginWait': {
       authority: 'operator',
-      summary: 'Wait until the remote sign-in of an Account ends (Save, Cancel in the viewer, or its 15 minutes), or with `cancel` end it now. Returns whether the profile is signed in.',
+      summary:
+        'Wait until the remote sign-in of an Account ends (Save, Cancel in the viewer, or its 15 minutes), or with `cancel` end it now. Returns whether the profile is signed in.',
       params: z.object({ ref: z.string().min(1), cancel: z.boolean().optional() }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'wait', cancel: p.cancel === true })),
     },
     'workers.recheck': {
       authority: 'operator',
-      summary: 'Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`.',
+      summary:
+        'Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`.',
       params: z.object({ ref: z.string().min(1) }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'recheck', (w) => w.recheck?.()),
     },
@@ -454,7 +590,7 @@ export function operations(services: Services) {
       authority: 'operator',
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
-      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...await services.credentials!.describe(name) }))),
+      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...(await services.credentials!.describe(name)) }))),
     },
     'credentials.set': {
       destructive: true,

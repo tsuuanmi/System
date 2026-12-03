@@ -2,7 +2,7 @@
 
 Workflow definitions are **data** (ADR-0002): `system.workflow/v1` YAML files
 read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file
-changes future admissions only.
+changes future admissions only. `src/index.ts` is the one reader of them: `bundledWorkflowPath(name)`, `isWorkflowName` and the names an old Workflow had; it finds the files beside itself, or under `SYSTEM_CODE` (an install's `current` link). `readWorkflowFile` (a file or bundled name, with the Sub-workflow files it uses) is `@system/work/workflow-files`.
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml` and
 `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflow `checks.yaml`.
@@ -15,7 +15,7 @@ without them works as before): `Goal`; `Files to change and why`; `Tests to add 
 update`; `Invariants not to change`; `Out of scope`; `Done when`. `develop.yaml`'s
 `implement` reads the files named first, widens only when they are not enough, and
 says in its result when the pack is wrong. An Item fits one Worker attempt (about an hour): a Done when with several independent parts is split into several Items by the caller (web-3, work:a216a2f9, ran out of its 60 minutes doing three parts). The MCP `instructions`
-([packages/mcp-server/src/mcp.ts](../mcp-server/src/mcp.ts)) tell callers to write it for a Task that names no Item.
+([packages/mcp/src/mcp.ts](../mcp/src/mcp.ts)) tell callers to write it for a Task that names no Item.
 
 A step's `capabilities` are of three kinds, defined in the
 [GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier). Abilities used here: `repo.read`,

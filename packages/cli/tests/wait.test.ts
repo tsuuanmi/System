@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Client } from '@system/host'
 import { buildProgram, type Run } from '../src/cli.ts'
-import { hostClient, type WaitOptions, type Waited } from '../src/remote.ts'
+import { hostClient, type WaitOptions, type Waited } from '@system/host/client'
 import { fakeHost } from './fake-host.ts'
 import { NotAnswering, NotRunning } from '@system/host'
 
@@ -11,18 +11,44 @@ const record = (id: string, status: string, extra: object = {}) => ({ id, events
 /** Run `system work wait ...args` against a fake `waitFor`; returns the exit code and what was printed. */
 async function wait(args: string[], waited: Waited | ((ids: string[], options: WaitOptions) => Waited)) {
   let seen: { ids: string[]; options: WaitOptions } | undefined
-  const host = fakeHost({}, { waitFor: async (ids, options) => { seen = { ids, options }; return typeof waited === 'function' ? waited(ids, options) : waited } })
+  const host = fakeHost(
+    {},
+    {
+      waitFor: async (ids, options) => {
+        seen = { ids, options }
+        return typeof waited === 'function' ? waited(ids, options) : waited
+      },
+    },
+  )
   let out = ''
   let err = ''
   let run: Run | undefined
-  const program = buildProgram(host, { out: (t: string) => { out += t }, err: (t: string) => { err += t } } as any, (r) => { run = r })
+  const program = buildProgram(
+    host,
+    {
+      out: (t: string) => {
+        out += t
+      },
+      err: (t: string) => {
+        err += t
+      },
+    } as any,
+    (r) => {
+      run = r
+    },
+  )
   program.exitOverride()
   await program.parseAsync(['node', 'system', 'work', 'wait', ...args])
   const code = await run!()
   return { code, out, err, seen: seen! }
 }
 
-for (const [status, code] of [['succeeded', 0], ['failed', 1], ['held', 3], ['cancelled', 5]] as const) {
+for (const [status, code] of [
+  ['succeeded', 0],
+  ['failed', 1],
+  ['held', 3],
+  ['cancelled', 5],
+] as const) {
   test(`work wait exits ${code} when the Work is ${status}, and prints its ID, status and reason`, async () => {
     const result = await wait(['work:a'], { records: [record('work:a', status, { reason: 'because' })], decided: 'work:a', timedOut: false })
     assert.equal(result.code, code)
@@ -39,12 +65,22 @@ test('work wait says what a held Work awaits when it has no reason', async () =>
 })
 
 test('work wait without --any exits with the worst outcome among the Works', async () => {
-  const result = await wait(['work:a', 'work:b'], { records: [record('work:a', 'failed', { reason: 'x' }), record('work:b', 'succeeded')], decided: 'work:b', timedOut: false })
+  const result = await wait(['work:a', 'work:b'], {
+    records: [record('work:a', 'failed', { reason: 'x' }), record('work:b', 'succeeded')],
+    decided: 'work:b',
+    timedOut: false,
+  })
   assert.equal(result.code, 1)
   assert.equal(result.out, 'work:a  failed  x\nwork:b  succeeded\n')
 })
 
-for (const [a, b, code] of [['held', 'succeeded', 3], ['succeeded', 'held', 3], ['failed', 'held', 1], ['held', 'cancelled', 5], ['failed', 'cancelled', 1]] as const) {
+for (const [a, b, code] of [
+  ['held', 'succeeded', 3],
+  ['succeeded', 'held', 3],
+  ['failed', 'held', 1],
+  ['held', 'cancelled', 5],
+  ['failed', 'cancelled', 1],
+] as const) {
   test(`work wait without --any on ${a} and ${b} exits ${code}`, async () => {
     const result = await wait(['work:a', 'work:b'], { records: [record('work:a', a), record('work:b', b)], decided: 'work:b', timedOut: false })
     assert.equal(result.code, code)
@@ -52,12 +88,20 @@ for (const [a, b, code] of [['held', 'succeeded', 3], ['succeeded', 'held', 3], 
 }
 
 test('work wait --any still exits with the code of the Work that decided it, not the worst', async () => {
-  const result = await wait(['work:a', 'work:b', '--any'], { records: [record('work:a', 'failed'), record('work:b', 'held')], decided: 'work:b', timedOut: false })
+  const result = await wait(['work:a', 'work:b', '--any'], {
+    records: [record('work:a', 'failed'), record('work:b', 'held')],
+    decided: 'work:b',
+    timedOut: false,
+  })
   assert.equal(result.code, 3)
 })
 
 test('work wait --any passes the flag and exits with the code of the first Work to end; the others print as they are', async () => {
-  const result = await wait(['work:a', 'work:b', '--any'], { records: [record('work:a', 'running'), record('work:b', 'held', { reason: 'r' })], decided: 'work:b', timedOut: false })
+  const result = await wait(['work:a', 'work:b', '--any'], {
+    records: [record('work:a', 'running'), record('work:b', 'held', { reason: 'r' })],
+    decided: 'work:b',
+    timedOut: false,
+  })
   assert.equal(result.seen.options.any, true)
   assert.equal(result.code, 3)
   assert.equal(result.out, 'work:a  running\nwork:b  held  r\n')
@@ -85,7 +129,12 @@ test('work wait refuses a timeout that is not a positive number', async () => {
   assert.match(bad.message, /--timeout/)
 })
 
-for (const [status, code] of [['succeeded', 0], ['failed', 1], ['held', 3], ['cancelled', 5]] as const) {
+for (const [status, code] of [
+  ['succeeded', 0],
+  ['failed', 1],
+  ['held', 3],
+  ['cancelled', 5],
+] as const) {
   test(`work wait --json prints one JSON object per Work and exits ${code} for ${status}`, async () => {
     const result = await wait(['work:a', '--json'], { records: [record('work:a', status, { reason: 'because' })], decided: 'work:a', timedOut: false })
     assert.equal(result.code, code)
@@ -100,9 +149,15 @@ test('work wait --json prints held with awaiting and exits 3', async () => {
 })
 
 test('work wait --json prints one NDJSON object per Work across multiple Works and on timeout', async () => {
-  const result = await wait(['work:a', 'work:b', '--timeout', '2', '--json'], { records: [record('work:a', 'succeeded'), record('work:b', 'running')], timedOut: true })
+  const result = await wait(['work:a', 'work:b', '--timeout', '2', '--json'], {
+    records: [record('work:a', 'succeeded'), record('work:b', 'running')],
+    timedOut: true,
+  })
   assert.equal(result.code, 4)
-  const lines = result.out.trim().split('\n').map((l) => JSON.parse(l))
+  const lines = result.out
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
   assert.deepEqual(lines, [
     { id: 'work:a', status: 'succeeded', outcome: 'succeeded', exitCode: 0 },
     { id: 'work:b', status: 'running', outcome: 'timeout', exitCode: 4 },
@@ -112,7 +167,10 @@ test('work wait --json prints one NDJSON object per Work across multiple Works a
 test('work wait --json prints one object per Work with outcome unreachable and exits 6 when Host is unreachable', async () => {
   const result = await wait(['work:a', 'work:b', '--json'], { records: [], timedOut: false, unreachable: 'x' })
   assert.equal(result.code, 6)
-  const lines = result.out.trim().split('\n').map((l) => JSON.parse(l))
+  const lines = result.out
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
   assert.deepEqual(lines, [
     { id: 'work:a', outcome: 'unreachable', exitCode: 6, reason: 'x' },
     { id: 'work:b', outcome: 'unreachable', exitCode: 6, reason: 'x' },
@@ -120,7 +178,12 @@ test('work wait --json prints one object per Work with outcome unreachable and e
 })
 
 /** A Host whose `work.events`/`work.show` answer from `status`. */
-function fakeRemote(status: Record<string, string>, opened: { readOnly: (boolean | undefined)[] } = { readOnly: [] }, down = 0, options: { late?: number; never?: boolean; lateFinalShow?: number; reconnectMs?: number; calls?: string[] } = {}) {
+function fakeRemote(
+  status: Record<string, string>,
+  opened: { readOnly: (boolean | undefined)[] } = { readOnly: [] },
+  down = 0,
+  options: { late?: number; never?: boolean; lateFinalShow?: number; reconnectMs?: number; calls?: string[] } = {},
+) {
   let late = options.late ?? 0
   let shows = 0
   const open = async (_caller: unknown, connectionOptions?: { readOnly?: boolean }): Promise<Client> => {
@@ -137,7 +200,8 @@ function fakeRemote(status: Record<string, string>, opened: { readOnly: (boolean
           ? { events: [], status: status[params.workId] }
           : { id: params.workId, state: { status: status[params.workId], reason: 'r' } }
       },
-      onNotice: () => {}, close: () => {},
+      onNotice: () => {},
+      close: () => {},
     } as Client
   }
   const remote = { open: open as any, err: () => {}, retryMs: 5, reconnectMs: options.reconnectMs }
@@ -145,7 +209,7 @@ function fakeRemote(status: Record<string, string>, opened: { readOnly: (boolean
 }
 
 // These structural types keep the tests compilable before Waited gains the field.
-const unreachable = (waited: Waited): unknown => 'unreachable' in waited ? waited.unreachable : undefined
+const unreachable = (waited: Waited): unknown => ('unreachable' in waited ? waited.unreachable : undefined)
 
 test('waitFor keeps waiting when the Host answers late a few times, then normally', async () => {
   await assert.doesNotReject(async () => {
@@ -161,7 +225,9 @@ test('waitFor retries the final work.show read too', async () => {
   const calls: string[] = []
   await assert.doesNotReject(async () => {
     // follow's first show succeeds; only waitFor's final read fails twice.
-    const waited = await fakeRemote({ 'work:a': 'succeeded' }, undefined, 0, { lateFinalShow: 2, calls, reconnectMs: 60_000 }).waitFor(['work:a'], { any: false })
+    const waited = await fakeRemote({ 'work:a': 'succeeded' }, undefined, 0, { lateFinalShow: 2, calls, reconnectMs: 60_000 }).waitFor(['work:a'], {
+      any: false,
+    })
     assert.equal(waited.decided, 'work:a')
     assert.equal(waited.records[0]!.state.status, 'succeeded')
     assert.equal(waited.timedOut, false)
@@ -202,14 +268,20 @@ test('non-patient reads still fail at once', async () => {
 test('waitFor returns once every Work has ended, and the last to end decided', { timeout: 120_000 }, async () => {
   const waited = await fakeRemote({ 'work:a': 'succeeded', 'work:b': 'held' }).waitFor(['work:a', 'work:b'], { any: false })
   assert.equal(waited.timedOut, false)
-  assert.deepEqual(waited.records.map((r) => r.state.status), ['succeeded', 'held'])
+  assert.deepEqual(
+    waited.records.map((r) => r.state.status),
+    ['succeeded', 'held'],
+  )
   assert.ok(['work:a', 'work:b'].includes(waited.decided!))
 })
 
 test('waitFor --any returns at the first Work that ended while the other still runs', { timeout: 120_000 }, async () => {
   const waited = await fakeRemote({ 'work:a': 'running', 'work:b': 'held' }).waitFor(['work:a', 'work:b'], { any: true })
   assert.equal(waited.decided, 'work:b')
-  assert.deepEqual(waited.records.map((r) => r.state.status), ['running', 'held'])
+  assert.deepEqual(
+    waited.records.map((r) => r.state.status),
+    ['running', 'held'],
+  )
 })
 
 test('waitFor gives up at the timeout with timedOut set and the Works as they are', { timeout: 120_000 }, async () => {

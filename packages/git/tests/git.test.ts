@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, captureTree, git, GitError, gitSync, removeWorktree } from '@system/git'
+import { git as sh, makeRepo } from '../../testing/support/repo.ts'
+import {
+  addWorktree,
+  captureTree,
+  git,
+  GitError,
+  gitSync,
+  isAncestor,
+  listTree,
+  readAt,
+  readAtSync,
+  removeWorktree,
+  resolve,
+  toplevel,
+  toplevelSync,
+} from '@system/git'
 
 function repo() {
-  const dir = mkdtempSync(join(tmpdir(), 'system-git-'))
-  const sh = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
-  sh('init', '-q')
-  sh('config', 'user.email', 't@t')
-  sh('config', 'user.name', 't')
-  writeFileSync(join(dir, 'a.txt'), 'one\n')
-  sh('add', '.')
-  sh('commit', '-qm', 'base')
-  return { dir, base: sh('rev-parse', 'HEAD') }
+  const r = makeRepo({ files: { 'a.txt': 'one\n' } })
+  return { dir: r.dir, base: r.git('rev-parse', 'HEAD') }
 }
 
 test('git runs in a directory and names the failure', async () => {
@@ -23,7 +30,9 @@ test('git runs in a directory and names the failure', async () => {
   try {
     assert.equal((await git(dir, ['rev-parse', 'HEAD'])).trim(), base)
     await assert.rejects(git(dir, ['rev-parse', '--verify', 'nope^{commit}']), /git rev-parse in .* failed/)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
 })
 
 test('a worktree is added, captured as an exact commit, and removed', async () => {
@@ -42,25 +51,29 @@ test('a worktree is added, captured as an exact commit, and removed', async () =
     await removeWorktree(dir, wt)
     assert.equal(existsSync(wt), false)
     assert.doesNotMatch(await git(dir, ['worktree', 'list']), /wt-/)
-  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(wt, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+    rmSync(wt, { recursive: true, force: true })
+  }
 })
 
-test('rel-4: the Docs-Unchanged trailers of the attempt\'s own commits carry into the captured commit', async () => {
+test("rel-4: the Docs-Unchanged trailers of the attempt's own commits carry into the captured commit", async () => {
   const { dir, base } = repo()
   const wt = join(dir, '..', `wt-trailer-${Date.now()}`)
   try {
     await addWorktree(dir, wt, base)
     writeFileSync(join(wt, 'b.txt'), 'two\n')
-    const sh = (...args: string[]) => execFileSync('git', ['-C', wt, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
-    sh('add', '.')
-    sh('commit', '-qm', 'mine\n\nDocs-Unchanged: docs/x.md — still true')
+    sh(wt, 'add', '.')
+    sh(wt, 'commit', '-qm', 'mine\n\nDocs-Unchanged: docs/x.md — still true')
     const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x\nWork: w')
     const trailers = (await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim()
     assert.equal(trailers, 'docs/x.md — still true')
     const plain = await captureTree(dir, wt, base, 'Item: x')
     assert.equal(plain.commit === base, false)
     await removeWorktree(dir, wt)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
 })
 
 test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured as a commit holding it', async () => {
@@ -68,15 +81,16 @@ test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured
   const wt = join(dir, '..', `wt-waiver-${Date.now()}`)
   try {
     await addWorktree(dir, wt, base)
-    const sh = (...args: string[]) => execFileSync('git', ['-C', wt, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' })
-    sh('commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true')
+    sh(wt, 'commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true')
     const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x')
     assert.notEqual(captured.commit, base)
     assert.equal(captured.parent, base)
     assert.equal(captured.tree, (await git(dir, ['rev-parse', `${base}^{tree}`])).trim())
     assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
     await removeWorktree(dir, wt)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
 })
 
 /** Run `body` with a `git` first on PATH that is the shell script `script`. */
@@ -86,13 +100,20 @@ async function withFakeGit<T>(script: string, body: () => Promise<T>): Promise<T
   chmodSync(join(bin, 'git'), 0o755)
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
-  try { return await body() } finally { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }) }
+  try {
+    return await body()
+  } finally {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+  }
 }
 
 test('a call has no wall-clock bound; git and ssh stop a stalled transfer themselves', async () => {
   const seen = await withFakeGit('echo "$GIT_HTTP_LOW_SPEED_LIMIT $GIT_HTTP_LOW_SPEED_TIME $GIT_SSH_COMMAND"', () => git('/', ['fetch']))
   assert.equal(seen.trim(), '1000 60 ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4')
-  const own = await withFakeGit('echo "$GIT_HTTP_LOW_SPEED_TIME|$GIT_SSH_COMMAND"', () => git('/', ['fetch'], { GIT_SSH_COMMAND: 'my-ssh', GIT_HTTP_LOW_SPEED_TIME: '5' }))
+  const own = await withFakeGit('echo "$GIT_HTTP_LOW_SPEED_TIME|$GIT_SSH_COMMAND"', () =>
+    git('/', ['fetch'], { GIT_SSH_COMMAND: 'my-ssh', GIT_HTTP_LOW_SPEED_TIME: '5' }),
+  )
   assert.equal(own.trim(), '5|my-ssh')
   const sshProgram = await withFakeGit('echo "[$GIT_SSH_COMMAND]"', () => git('/', ['fetch'], { GIT_SSH: '/bin/my-ssh' }))
   assert.equal(sshProgram.trim(), '[]')
@@ -107,15 +128,161 @@ test('a caller may give a backstop; it is only a backstop', async () => {
 
 test('a failure carries its exit status and output as fields; input reaches stdin', async () => {
   const out = await withFakeGit('cat; echo partial; exit 1', async () => {
-    try { await git('/', ['x'], {}, { input: 'in\n' }); return undefined } catch (e) { return e as GitError }
+    try {
+      await git('/', ['x'], {}, { input: 'in\n' })
+      return undefined
+    } catch (e) {
+      return e as GitError
+    }
   })
   assert.equal(out?.exitCode, 1)
   assert.equal(out?.stdout, 'in\npartial\n')
   const sync = await withFakeGit('echo oops >&2; exit 3', async () => {
-    try { gitSync('/', ['x']); return undefined } catch (e) { return e as GitError }
+    try {
+      gitSync('/', ['x'])
+      return undefined
+    } catch (e) {
+      return e as GitError
+    }
   })
   assert.equal(sync?.exitCode, 3)
   assert.equal(sync?.stderr, 'oops\n')
   const { dir, base } = repo()
-  try { assert.equal(gitSync(dir, ['rev-parse', 'HEAD']).trim(), base) } finally { rmSync(dir, { recursive: true, force: true }) }
+  try {
+    assert.equal(gitSync(dir, ['rev-parse', 'HEAD']).trim(), base)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
+})
+
+const rm = (...dirs: string[]) => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+}
+
+test('readAt tells an absent path or rev from a failure', async () => {
+  const { dir, base } = repo()
+  const outside = mkdtempSync(join(tmpdir(), 'system-notrepo-'))
+  try {
+    assert.equal(await readAt(dir, base, 'a.txt'), 'one\n')
+    assert.equal(readAtSync(dir, 'HEAD', 'a.txt'), 'one\n')
+    assert.equal(await readAt(dir, base, 'nope.txt'), undefined)
+    assert.equal(readAtSync(dir, base, 'nope.txt'), undefined)
+    assert.equal(await readAt(dir, 'no-such-rev', 'a.txt'), undefined)
+    await assert.rejects(readAt(outside, 'HEAD', 'a.txt'), GitError)
+    assert.throws(() => readAtSync(outside, 'HEAD', 'a.txt'), GitError)
+  } finally {
+    rm(dirname(dir), outside)
+  }
+})
+
+test('listTree lists every file of a rev, paths with odd characters intact', async () => {
+  const { dir, base } = repo()
+  try {
+    mkdirSync(join(dir, 'sub dir'))
+    writeFileSync(join(dir, 'sub dir', 'é\tx.txt'), 'two\n')
+    sh(dir, 'add', '.')
+    sh(dir, 'commit', '-qm', 'two')
+    const tree = await listTree(dir, 'HEAD')
+    assert.deepEqual(
+      tree.map((e) => e.path),
+      ['a.txt', 'sub dir/é\tx.txt'],
+    )
+    assert.equal(tree[0]!.mode, '100644')
+    assert.equal(tree[0]!.type, 'blob')
+    assert.equal(tree[0]!.oid, sh(dir, 'rev-parse', `${base}:a.txt`))
+    await assert.rejects(listTree(dir, 'no-such-rev'), GitError)
+  } finally {
+    rm(dirname(dir))
+  }
+})
+
+test('resolve gives an id or undefined, and throws on a real failure', async () => {
+  const { dir, base } = repo()
+  const outside = mkdtempSync(join(tmpdir(), 'system-notrepo-'))
+  try {
+    assert.equal(await resolve(dir, 'HEAD'), base)
+    assert.equal(await resolve(dir, 'nope'), undefined)
+    assert.equal(await resolve(dir, 'HEAD', 'tree'), sh(dir, 'rev-parse', 'HEAD^{tree}'))
+    await assert.rejects(resolve(outside, 'HEAD'), GitError)
+  } finally {
+    rm(dirname(dir), outside)
+  }
+})
+
+test('toplevel is the realpath of the repository top; outside one it throws', async () => {
+  const { dir } = repo()
+  const link = `${dir}-link`
+  const outside = mkdtempSync(join(tmpdir(), 'system-notrepo-'))
+  try {
+    mkdirSync(join(dir, 'deep'))
+    symlinkSync(dir, link)
+    assert.equal(await toplevel(join(link, 'deep')), realpathSync(dir))
+    assert.equal(toplevelSync(join(link, 'deep')), realpathSync(dir))
+    await assert.rejects(toplevel(outside), GitError)
+  } finally {
+    rm(dirname(dir), link, outside)
+  }
+})
+
+test('isAncestor is exit 0, 1, and a throw for anything else', async () => {
+  const { dir, base } = repo()
+  const outside = mkdtempSync(join(tmpdir(), 'system-notrepo-'))
+  try {
+    sh(dir, 'commit', '-q', '--allow-empty', '-m', 'next')
+    const next = sh(dir, 'rev-parse', 'HEAD')
+    assert.equal(await isAncestor(dir, base, next), true)
+    assert.equal(await isAncestor(dir, base, base), true)
+    assert.equal(await isAncestor(dir, next, base), false)
+    await assert.rejects(isAncestor(dir, 'no-such-rev', next), GitError)
+    await assert.rejects(isAncestor(outside, base, next), GitError)
+  } finally {
+    rm(dirname(dir), outside)
+  }
+})
+
+test('git runs hardened and never inherits a repository selector from the process', async () => {
+  const { dir, base } = repo()
+  const other = repo()
+  const saved = { ...process.env }
+  try {
+    Object.assign(process.env, {
+      GIT_DIR: join(other.dir, '.git'),
+      GIT_WORK_TREE: other.dir,
+      GIT_INDEX_FILE: join(other.dir, 'nope-index'),
+      GIT_OBJECT_DIRECTORY: join(other.dir, 'objects'),
+      GIT_NAMESPACE: 'ns',
+      GIT_CEILING_DIRECTORIES: '/',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.bare',
+      GIT_CONFIG_VALUE_0: 'true',
+      GIT_OPTIONAL_LOCKS: '1',
+    })
+    assert.equal((await git(dir, ['rev-parse', 'HEAD'])).trim(), base)
+    const env = Object.fromEntries(
+      (await git(dir, ['-c', 'alias.e=!env', 'e']))
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+    )
+    for (const name of [
+      'GIT_WORK_TREE',
+      'GIT_INDEX_FILE',
+      'GIT_OBJECT_DIRECTORY',
+      'GIT_NAMESPACE',
+      'GIT_CEILING_DIRECTORIES',
+      'GIT_CONFIG_COUNT',
+      'GIT_CONFIG_KEY_0',
+    ])
+      assert.equal(env[name], undefined, name)
+    assert.equal(env.GIT_OPTIONAL_LOCKS, '0')
+    assert.equal(env.GIT_NO_LAZY_FETCH, '1')
+    assert.equal(env.GIT_LFS_SKIP_SMUDGE, '1')
+    assert.equal(env.GIT_TERMINAL_PROMPT, '0')
+    // only an explicit env argument selects a repository
+    assert.equal((await git(dir, ['rev-parse', 'HEAD'], { GIT_DIR: join(other.dir, '.git') })).trim(), other.base)
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
+    Object.assign(process.env, saved)
+    rm(dirname(dir), dirname(other.dir))
+  }
 })

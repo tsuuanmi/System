@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { parseChecksFile } from '@system/verifiers/checks'
+import { parseChecksFile } from '@system/work/contract'
 import { bootstrapPlan } from '../src/bootstrap-plan.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
 
 const roots: string[] = []
-after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
+after(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true })
+})
 
 function repository(workflows: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'bootstrap-plan-'))
-  roots.push(dir)
-  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'])
-  mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
-  for (const [name, text] of Object.entries(workflows)) writeFileSync(join(dir, '.github', 'workflows', name), text)
-  return dir
+  const made = makeRepo()
+  roots.push(made.root)
+  for (const [name, text] of Object.entries(workflows)) made.write(`.github/workflows/${name}`, text)
+  if (Object.keys(workflows).length === 0) mkdirSync(join(made.dir, '.github', 'workflows'), { recursive: true })
+  return made.dir
 }
 
 const PLAIN = `name: CI
@@ -68,7 +68,10 @@ test('plain run steps are translated into a draft that passes the checks schema'
   const parsed = parseChecksFile(plan.draft!)
   assert.ok(!('problem' in parsed), JSON.stringify(parsed))
   const checks = (parsed as { checks: { name: string; run: string }[] }).checks
-  assert.deepEqual(checks.map((c) => c.run), ['npm run build', 'npm test\nnpm run lint\n'])
+  assert.deepEqual(
+    checks.map((c) => c.run),
+    ['npm run build', 'npm test\nnpm run lint\n'],
+  )
   assert.equal(new Set(checks.map((c) => c.name)).size, 2)
   assert.ok(plan.notTranslated.some((l) => l.startsWith('not translated: ci/test/') && /uses/.test(l)))
 })
@@ -103,7 +106,10 @@ jobs:
 test('install and setup steps are listed as setup, not a check, and left out of the draft', async () => {
   const plan = await bootstrapPlan(repository({ 'ci.yml': DNA }))
   const checks = (parseChecksFile(plan.draft!) as { checks: { run: string }[] }).checks
-  assert.deepEqual(checks.map((c) => c.run), ['tools/gates.sh rust-test'])
+  assert.deepEqual(
+    checks.map((c) => c.run),
+    ['tools/gates.sh rust-test'],
+  )
   assert.deepEqual(plan.setup, [
     'setup, not a check: ci/rust/Install tool: cargo install cargo-nextest',
     'setup, not a check: ci/rust/Toolchain: rustup toolchain install stable',
@@ -116,7 +122,10 @@ test('install and setup steps are listed as setup, not a check, and left out of 
 test('an npm job drafts npm test only', async () => {
   const plan = await bootstrapPlan(repository({ 'node.yml': NPM }))
   const checks = (parseChecksFile(plan.draft!) as { checks: { run: string }[] }).checks
-  assert.deepEqual(checks.map((c) => c.run), ['npm test'])
+  assert.deepEqual(
+    checks.map((c) => c.run),
+    ['npm test'],
+  )
   assert.deepEqual(plan.setup, ['setup, not a check: node/test/Install: npm ci'])
 })
 
@@ -129,7 +138,8 @@ test('a job of setup steps only gives no draft', async () => {
 })
 
 test('setup commands mixed with a real command stay a check; templated installs stay not translated', async () => {
-  const text = 'name: M\non: [push]\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: |\n          npm ci\n          npm test\n      - run: npm ci ${{ matrix.x }}\n'
+  const text =
+    'name: M\non: [push]\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: |\n          npm ci\n          npm test\n      - run: npm ci ${{ matrix.x }}\n'
   const plan = await bootstrapPlan(repository({ 'm.yml': text }))
   assert.deepEqual(plan.setup, [])
   assert.equal(plan.notTranslated.length, 1)
@@ -156,16 +166,28 @@ test('only uses: steps give an empty draft and a note', async () => {
 
 test('the plan prints the sections and the commands in order, and writes nothing', async () => {
   const dir = repository({ 'ci.yml': PLAIN })
-  const before = readdirSync(dir, { recursive: true }).join() + execFileSync('git', ['-C', dir, 'for-each-ref'], { encoding: 'utf8' })
+  const before = readdirSync(dir, { recursive: true }).join() + git(dir, 'for-each-ref')
   const { text } = await bootstrapPlan(dir)
-  const at = ['== files ==', '== checks ==', '== draft .system/checks.yaml ==', '== commands ==']
-    .map((h) => { const i = text.indexOf(h); assert.ok(i >= 0, h); return i })
-  assert.deepEqual(at, [...at].sort((a, b) => a - b))
+  const at = ['== files ==', '== checks ==', '== draft .system/checks.yaml ==', '== commands =='].map((h) => {
+    const i = text.indexOf(h)
+    assert.ok(i >= 0, h)
+    return i
+  })
+  assert.deepEqual(
+    at,
+    [...at].sort((a, b) => a - b),
+  )
   const commands = text.slice(at[3]!)
   const order = ['branch dev main', 'commit', 'STATUS.md', 'Aim:', '- [ ] <id> <title>', 'push', 'bootstrap check'].map((s) => commands.indexOf(s))
   assert.ok(commands.indexOf('git -C', commands.indexOf('Aim:')) < commands.indexOf('push -u'), 'STATUS.md is committed before the push')
-  assert.ok(order.every((i) => i >= 0), commands)
-  assert.deepEqual(order, [...order].sort((a, b) => a - b))
+  assert.ok(
+    order.every((i) => i >= 0),
+    commands,
+  )
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  )
   assert.match(text, /create .*docs\/governance\/documentation\.md/)
-  assert.equal(readdirSync(dir, { recursive: true }).join() + execFileSync('git', ['-C', dir, 'for-each-ref'], { encoding: 'utf8' }), before)
+  assert.equal(readdirSync(dir, { recursive: true }).join() + git(dir, 'for-each-ref'), before)
 })

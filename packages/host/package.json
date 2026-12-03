@@ -7,8 +7,10 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./operations": "./lib/operations.js",
     "./process": "./lib/process.js",
+    "./socket": "./lib/socket.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -18,7 +20,6 @@
     "node": ">=24.9.0"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
     "@system/work": "workspace:*"
   }
 }

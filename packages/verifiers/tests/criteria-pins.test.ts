@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { git } from '../../testing/support/repo.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 /** The Q0 rule (workflows/README.md): a Workflow pins only criteria versions that the previous release's verifiers know. */
-export const Q0_REASON = 'the Q0 rule: a new criteria version is pinned in a Workflow only in a release after the one that added it, because `system update` checks a release with the running Host\'s verifiers'
+export const Q0_REASON =
+  "the Q0 rule: a new criteria version is pinned in a Workflow only in a release after the one that added it, because `system update` checks a release with the running Host's verifiers"
 
 /** Every `criteria:` value in a parsed Workflow document, with where it is. */
 export function pinnedCriteria(doc: unknown): string[] {
@@ -34,16 +35,25 @@ export function knownCriteria(source: string): Set<string> {
 
 /** The problems of a comparison: each pin the previous release does not know, as one line naming the Workflow and the rule. */
 export function unknownPins(pins: Record<string, string[]>, known: Set<string>): string[] {
-  return Object.entries(pins).flatMap(([file, names]) => names.filter((n) => !known.has(n)).map((n) => `${file} pins ${n}, unknown to the previous release's verifiers; ${Q0_REASON}`))
+  return Object.entries(pins).flatMap(([file, names]) =>
+    names.filter((n) => !known.has(n)).map((n) => `${file} pins ${n}, unknown to the previous release's verifiers; ${Q0_REASON}`),
+  )
 }
 
-const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+/** `git` that gives '' when it fails (a path the release does not have). */
+const gitIfPresent = (...args: string[]): string => {
+  try {
+    return git(repo, ...args)
+  } catch {
+    return ''
+  }
+}
 
 /** The last release: `origin/main` when it exists (a local `main` can be stale), else `main`; undefined in a clone without either. */
 function releaseRef(): string | undefined {
   for (const ref of ['origin/main', 'main']) {
     try {
-      git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`)
+      git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)
       return ref
     } catch {}
   }
@@ -64,18 +74,29 @@ test('unknownPins names a pinned criteria that the previous release does not kno
 test('Workflows pin only criteria versions the last release knows (Q0 rule)', (t) => {
   const ref = releaseRef()
   if (ref === undefined) return t.skip('no main branch in this clone (shallow clone?): cannot read the last release')
-  const files = ['packages/workflows'].flatMap((dir) => readdirSync(join(repo, dir)).filter((f) => /\.ya?ml$/.test(f) && !f.endsWith('.patch.yml')).map((f) => `${dir}/${f}`))
+  const files = ['packages/workflows'].flatMap((dir) =>
+    readdirSync(join(repo, dir))
+      .filter((f) => /\.ya?ml$/.test(f) && !f.endsWith('.patch.yml'))
+      .map((f) => `${dir}/${f}`),
+  )
   const pins: Record<string, string[]> = {}
   for (const file of files) pins[file] = pinnedCriteria(parse(readFileSync(join(repo, file), 'utf8')))
   const known = new Set<string>()
-  for (const file of git('ls-tree', '--name-only', ref, 'packages/verifiers/src/').split('\n').filter((f) => f.endsWith('.ts'))) {
-    for (const name of knownCriteria(git('show', `${ref}:${file}`))) known.add(name)
+  // The criteria names are in verifiers' sources, and in work's checks-file.ts from the release that moved the checks format there.
+  for (const file of [
+    ...git(repo, 'ls-tree', '--name-only', ref, 'packages/verifiers/src/')
+      .split('\n')
+      .filter((f) => f.endsWith('.ts')),
+    ...gitIfPresent('ls-tree', '--name-only', ref, 'packages/work/src/checks-file.ts').split('\n').filter(Boolean),
+  ]) {
+    for (const name of knownCriteria(git(repo, 'show', `${ref}:${file}`))) known.add(name)
   }
   assert.deepEqual(unknownPins(pins, known), [], `criteria unknown to ${ref}`)
 })
 
 /** The Escaped defect 7 rule (Q0 generalised): a file the running Host reads at admission or update uses only keys the last release knows. */
-export const KEYS_REASON = 'the Q0 rule (Escaped defect 7): a new key of `.system/checks.yaml` is used in this repository only in a release after the one that added it, because the running Host\'s strict schema refuses a key it does not know and so every new Work'
+export const KEYS_REASON =
+  "the Q0 rule (Escaped defect 7): a new key of `.system/checks.yaml` is used in this repository only in a release after the one that added it, because the running Host's strict schema refuses a key it does not know and so every new Work"
 
 /** The string list a verifiers source declares as `export const <name> = [...]`; undefined when it has no such constant (a release before the constants existed). */
 export function constantList(source: string, name: string): string[] | undefined {
@@ -104,7 +125,8 @@ export function unknownKeys(file: string, doc: unknown, known: { file: Set<strin
     else if (Array.isArray(value)) {
       for (const check of value) {
         if (check === null || typeof check !== 'object') continue
-        for (const k of Object.keys(check)) if (!known.check.has(k)) problems.push(`${file} uses the check key ${k} (in ${key}), unknown to the previous release; ${KEYS_REASON}`)
+        for (const k of Object.keys(check))
+          if (!known.check.has(k)) problems.push(`${file} uses the check key ${k} (in ${key}), unknown to the previous release; ${KEYS_REASON}`)
       }
     }
   }
@@ -130,15 +152,17 @@ test('knownKeys reads a release before the constants from its schema', () => {
   assert.deepEqual([...known.check], ['name', 'run'])
 })
 
-test('this repository\'s .system/checks.yaml uses only keys the last release knows (Escaped defect 7)', (t) => {
+test("this repository's .system/checks.yaml uses only keys the last release knows (Escaped defect 7)", (t) => {
   const ref = releaseRef()
   if (ref === undefined) return t.skip('no main branch in this clone (shallow clone?): cannot read the last release')
-  const known = knownKeys(git('show', `${ref}:packages/verifiers/src/checks.ts`))
+  // The keys are in work's checks-file.ts from the release that moved the format there, before that in verifiers' checks.ts.
+  const moved = gitIfPresent('show', `${ref}:packages/work/src/checks-file.ts`)
+  const known = knownKeys(moved || git(repo, 'show', `${ref}:packages/verifiers/src/checks.ts`))
   assert.deepEqual(unknownKeys('.system/checks.yaml', parse(readFileSync(join(repo, '.system/checks.yaml'), 'utf8')), known), [], `keys unknown to ${ref}`)
 })
 
 test('the schema and the exported key constants list the same keys', async () => {
-  const { checksFileSchema, CHECKS_FILE_KEYS, CHECK_KEYS } = await import('../src/checks.ts')
+  const { checksFileSchema, CHECKS_FILE_KEYS, CHECK_KEYS } = await import('../../work/src/checks-file.ts')
   assert.deepEqual(Object.keys(checksFileSchema.shape).sort(), [...CHECKS_FILE_KEYS].sort())
   assert.deepEqual(Object.keys(checksFileSchema.shape.checks.element.shape).sort(), [...CHECK_KEYS].sort())
 })

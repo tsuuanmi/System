@@ -25,6 +25,7 @@ The controller records `effect-intended` before `apply` and
     base: dev                        # what pull requests target (ADR-0008)
     mergeInto: [dev]                 # the bases System may merge into; default none
     apiUrl: https://api.github.com
+    apiBackstopMs: 300000            # optional; the wide backstop of one API call, from the clocks table
     repository: owner/name           # optional; parsed from a github.com remote
     tokenRef: GITHUB_TOKEN           # system credentials set GITHUB_TOKEN
 ```
@@ -70,7 +71,10 @@ The controller records `effect-intended` before `apply` and
   select the files the change touches, and after its checks pass the Work is
   held, the reason naming the paths and that `system approve <work>` approves
   that commit (a change that already holds the tip is held too, without a
-  check). The approved commit is pushed as it
+  check). When the tip's `.system/checks.yaml` is there but cannot be read
+  for its gates (the format's parser refuses it, or git fails), every file of
+  the change is held the same way (fail closed); no file at all is no gates.
+  The approved commit is pushed as it
   is (`approvedMerge`) while the base is still its parent, and an Approval
   given for another commit counts for nothing. A gate-path Approval is of the
   change's own commit (Item gate-3): when the base moved, the change is merged
@@ -113,7 +117,7 @@ The controller records `effect-intended` before `apply` and
 ## Verified
 
 Against a real bare git remote (`file://`) and a fake GitHub API, in unit
-tests and on the booted profile (`packages/test/smoke/publish*.test.ts`), including a host
+tests and on the booted profile (`packages/testing/smoke/publish*.test.ts`), including a host
 killed after the pull request was created, one killed during the push and one
 killed once the base moved (a `post-receive` hook of the remote). The merge
 queue's rounds (a change merged with a tip that has another, a conflict, a
