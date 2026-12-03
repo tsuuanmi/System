@@ -224,8 +224,9 @@ events and Artifacts only:
 - `criteria`: the pinned criteria Artifact's ID, its name and the event;
 - `ran`, `skipped`: check names, from the `check-run@1` evidence and the
   event's `skipped` field;
-- `reused`: the checks whose evidence is a `check-run@1` an earlier pass
-  Verdict already holds, with that Verdict's ID;
+- `reused`: the checks whose `check-run@1` evidence was produced for
+  another verification (its envelope's `inputs` name that subject and
+  criteria), never read from the reason text;
 - `flaky`: the recorded field;
 - `satisfiedTests`: the lines of the `tests` input, for a Satisfied result;
 - `changedTests`: the record's list for the subject.
@@ -240,7 +241,8 @@ mapped'`) rather than leaving it out.
 - A `check-run@1` that cannot be read is shown as unreadable; its check is
   never listed under `ran`.
 - A reused check is listed under `reused`, never under `ran`.
-- A Satisfied Work lists its named tests and an empty `ran`.
+- A Satisfied Work lists its named tests; `ran` holds the setup checks and
+  those tests, and no other check of the repository's list.
 - A record written by the previous release, without `skipped` or `flaky`,
   shows `not recorded` for them; nothing is read from the reason text.
 - A `research` Work shows the citation counts and no field that suggests a
@@ -249,13 +251,13 @@ mapped'`) rather than leaving it out.
 
 **Accept when** all hold: (a) on the class B cases whose Works are still
 in the store, the oracle that would have caught the defect appears under
-`skipped` or is absent from `ran` for that event; (b) on the seven probes
-run as Works, `reused`, `changedTests` and `satisfiedTests` match the
-fixtures; (c) no case shows a check under `ran` without a readable
-`check-run@1`; (d) the reader of E1 answers the five questions faster
-than the E1 baseline on at least eight of the ten Works; (e) the trace of
-a Work stays within the time `work trace` takes today, measured on the
-same ten.
+`skipped` or is absent from `ran` for that event; (b) on the four
+Development probes run as Works, `reused`, `changedTests` and
+`satisfiedTests` match the fixtures; (c) no case shows a check under `ran`
+without a readable `check-run@1`; (d) the reader of E1 answers the five
+questions faster than the E1 baseline on at least eight of the ten Works;
+(e) tracing a Work reads that Work's events and the Artifacts they name,
+and scans no other record.
 
 **Reject when** E1 shows no need, or (a) to (c) cannot be met from stored
 records without reading reason text, or the change needs a new stored
