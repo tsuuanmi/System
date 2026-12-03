@@ -124,6 +124,12 @@ const HOLD_POLL = CLOCKS.holdPollMs
 async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   const { work, artifacts, capabilities } = mounted.need('work', 'artifacts', 'capabilities')
   const home = dshHome(ctx)
+  const logger = ctx.logger(name)
+  // The Cordis logger records the line for any exporter mounted; stderr stays the operator's channel, since the bundle mounts no console exporter and `system host` is read there.
+  const log = (line: string) => {
+    logger.info(line)
+    process.stderr.write(`system host: ${line}\n`)
+  }
   // The launcher stops its tree on a signal and exits 130 for SIGINT; the Host stops itself and exits 0. Its handler
   // goes on before the launcher's comes off, so a signal is never lost between the two (libuv drops one sent to a
   // handle being closed), and before the Host says it listens: a stop asked earlier waits until it serves.
@@ -139,7 +145,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     process.on(signal, onSignal)
     for (const listener of launcher) process.off(signal, listener)
   }
-  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit) })
+  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit), logger })
   const credentials = credentialCommands(mounted)
   const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
   const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
@@ -147,9 +153,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     host,
     home,
     ...(upgradePoll === undefined ? {} : { upgradePoll }),
-    log: (line) => {
-      process.stderr.write(`system host: ${line}\n`)
-    },
+    log,
     services: {
       capabilities,
       putFile: (data, mediaType, classification, who) =>
@@ -172,14 +176,15 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       releaseHolds: (repository, commit) => releaseHolds(repository, commit),
     },
   }).catch(async (error: unknown) => {
+    logger.error(`serving failed: ${error instanceof Error ? error.message : String(error)}`)
     await host.close()
     throw error
   })
+  // Unloading the row stops the Host it serves: both sockets close and the lock is released (stop is idempotent).
+  const stopServing = serving.stop
+  ctx.effect(() => () => stopServing(), 'serving Host')
   if (stopAsked) void serving.stop()
   else {
-    const log = (line: string) => {
-      process.stderr.write(`system host: ${line}\n`)
-    }
     completePendingInstallCheck(codeRoot(), log)
     // Item inst-2: the hold `system update` asks while it builds and checks a release; only Worker attempts wait.
     const followHold = upgradeHoldFollower(codeRoot(), {
@@ -196,11 +201,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     })
   }
   const status = await serving.exited
-  exitWithin(status, {
-    log: (line) => {
-      process.stderr.write(`system host: ${line}\n`)
-    },
-  })
+  exitWithin(status, { log })
   return status
 }
 

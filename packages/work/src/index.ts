@@ -17,7 +17,7 @@ import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { WorkError } from './errors.ts'
-import { Host } from './host.ts'
+import { Host, type HostOptions } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
@@ -88,8 +88,18 @@ export interface Config {
   }
 }
 export const Config: Schema<Config> = Schema.object({
-  stallMinutes: Schema.number().min(0).default(DEFAULT_STALL_MINUTES),
-  admission: Schema.object({ maxCpuPressure: Schema.number().min(0).default(DEFAULT_MAX_CPU_PRESSURE) }).default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE }),
+  stallMinutes: Schema.number()
+    .min(0)
+    .default(DEFAULT_STALL_MINUTES)
+    .description('Minutes a running attempt may produce no activity before the Host emits a stall notice.'),
+  admission: Schema.object({
+    maxCpuPressure: Schema.number()
+      .min(0)
+      .default(DEFAULT_MAX_CPU_PRESSURE)
+      .description('Maximum /proc/pressure/cpu some avg60 percentage above which the Host holds new attempts.'),
+  })
+    .default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE })
+    .description('Admission controls that decide whether the Host may start a new attempt.'),
 })
 
 /** What the Host core is built over: the row's own table and specs. */
@@ -123,7 +133,10 @@ export class WorkService {
   }
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */
-  startHost(home: string, options: { releaseHolds?: GateOptions['releaseHolds']; cpuPressure?: PressureReader } = {}): Promise<Host> {
+  startHost(
+    home: string,
+    options: { releaseHolds?: GateOptions['releaseHolds']; cpuPressure?: PressureReader; logger?: HostOptions['logger'] } = {},
+  ): Promise<Host> {
     return Host.start({
       home,
       capabilities: this.capabilities,
@@ -132,6 +145,7 @@ export class WorkService {
       maxCpuPressure: this.config.admission.maxCpuPressure,
       ...(options.cpuPressure ? { cpuPressure: options.cpuPressure } : {}),
       ...(options.releaseHolds ? { releaseHolds: options.releaseHolds } : {}),
+      ...(options.logger ? { logger: options.logger } : {}),
     })
   }
 

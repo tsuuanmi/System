@@ -3,7 +3,7 @@ type: architecture
 status: active
 reviewed: 2026-11-07
 decided-by: [ADR-0007, ADR-0012]
-covers: [packages/host-protocol/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/slots.ts, packages/work/src/outside.ts, packages/work/src/failure.ts]
+covers: [packages/host-protocol/src/*.ts, packages/work/src/host.ts, packages/work/src/host-lock.ts, packages/work/src/lane.ts, packages/work/src/controller.ts, packages/work/src/drive.ts, packages/work/src/step-dispatch.ts, packages/work/src/worker-attempt.ts, packages/work/src/verifier-attempt.ts, packages/work/src/effects-run.ts, packages/work/src/approval.ts, packages/work/src/slots.ts, packages/work/src/outside.ts, packages/work/src/failure.ts]
 ---
 
 # The Host
@@ -205,8 +205,9 @@ says.
 
 **Implemented (H5, R2):** a Work's `drive`, the Account slots (`maxConcurrentAttempts`), waiting in admission
 order, stopping and uncertain attempts (Accounts of one `agyHome` share one slot) are in the
-[work README](../../packages/work/README.md#scheduling-and-slots) and `controller.ts`, `slots.ts`. There are no
-priorities, fairness tuning or queue on disk. An agent attempt is gone
+[work README](../../packages/work/README.md#scheduling-and-slots) and
+`controller.ts` and its modules, `slots.ts`. There are no priorities,
+fairness tuning or queue on disk. An agent attempt is gone
 when its pid file is absent or names no live process.
 
 ### Start, stop and recovery
@@ -229,7 +230,8 @@ holds the Work instead of dispatching again (cm-2); only a human's Approval or r
 
 **Implemented (sc-8):** after recovery `Host.start` runs again, without waiting, each Work whose lost attempts are all
 Worker attempts confirmed gone by `slots.settle()` and whose effects are all `applied` or `failed` (the Work is not
-terminal, so a held one stays held).
+terminal, so a held one stays held). A run of these (or of `resume`) that rejects is logged through the row's
+`ctx.logger` with the Work ID and the error (hard-1), not dropped.
 
 On stop, the Host refuses new runs and exits. Whatever was cut short is the
 next start's recovery. It stops accepting, lets admitted calls finish for a

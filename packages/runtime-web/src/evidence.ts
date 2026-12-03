@@ -76,6 +76,7 @@ export function createEvidence(
   file: string,
   initial: Omit<EvidenceData, 'schema' | 'promptSendAttempted' | 'promptSubmitted' | 'stages'>,
   now: () => number = Date.now,
+  log: (line: string) => void = () => {},
 ): Evidence {
   const origin = now()
   const data: EvidenceData = { schema: 'chatgpt-web-evidence@1', ...initial, promptSendAttempted: false, promptSubmitted: false, stages: [] }
@@ -83,7 +84,9 @@ export function createEvidence(
   const flush = (): void => {
     const text = JSON.stringify(data)
     // In the order made; the record is also kept in memory and stored at the end, so a full disk must not end the attempt.
-    writing = writing.then(() => writeFileAtomic(file, text, { mode: 0o600 })).catch(() => {})
+    writing = writing
+      .then(() => writeFileAtomic(file, text, { mode: 0o600 }))
+      .catch((error) => log(`evidence ${file}: cannot write: ${error instanceof Error ? error.message : String(error)}`))
   }
   flush()
   return {

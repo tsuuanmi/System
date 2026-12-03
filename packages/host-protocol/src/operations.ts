@@ -28,7 +28,7 @@ import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/
 import { known } from './lookup.ts'
 import { workReport } from './work-report.ts'
 import { workersView } from './workers-view.ts'
-import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, type Link, type Method, type Methods } from './index.ts'
+import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, row, type Link, type Method, type Methods } from './index.ts'
 
 /** What the operations need besides the Host: the DSH-backed parts, which tests replace. */
 export interface Services {
@@ -176,7 +176,7 @@ export function operations(services: Services) {
       .then((work) => (p.run ? started(host, work.id, (go) => host.run(work.id, { commandId: p.commandId && `${p.commandId}:run`, started: go })) : work))
   }
   return {
-    'work.submit': {
+    'work.submit': row({
       authority: 'caller',
       summary:
         "Admit a Work and run it (unless `run` is false), from the contents of a Workflow file (through MCP, `system mcp`, `workflow` may instead be a bundled Workflow's name (`develop`) or the path of a Workflow .yaml file on this machine, `~` expanded, and the Sub-workflows beside it are read too; the Host's own call takes contents only), or a single Task by capability, and return its record; with `run` false it only admits, and `work.run` starts it later. `uses` may hold the contents of the Workflow files it uses (Sub-workflows), by file name; a file not sent is read from `workflows/` at the input Task's base commit, else beside the Host's code. They are joined into the pinned spec now. With `worker`, only that Worker may take the Worker steps of the Work; it is refused when that Worker is not registered or lacks the capabilities of a step. Without `worker`, it is refused when no registered Account provides all capabilities of a Worker step. When the input Task names an Item that already has a running or held Work, or is Blocked (it comes after Items not done: `blocked by ...`), it is refused, naming the Work and its Account or what blocks it, unless `force` is true.",
@@ -194,14 +194,14 @@ export function operations(services: Services) {
         .strict()
         .refine((p) => Boolean(p.workflow) !== Boolean(p.capabilities), 'give exactly one of workflow and capabilities'),
       handler: submit,
-    },
-    'work.run': {
+    }),
+    'work.run': row({
       authority: 'caller',
       summary: 'Start admitted or interrupted Work and return its record once it is running; follow it with `work.events`.',
       params: z.object({ workId, commandId }).strict(),
       handler: (host, p) => started(host, p.workId, (go) => host.run(p.workId, { commandId: p.commandId, started: go })),
-    },
-    'work.retry': {
+    }),
+    'work.retry': row({
       authority: 'caller',
       summary:
         'Run a step of failed, cancelled or held Work again as a new attempt, and return its record once it is running; the steps after it are reset. A verify step is refused here, whatever the caller type: it is asked again with `work.verifyAgain`, served only on the operator socket.',
@@ -218,8 +218,8 @@ export function operations(services: Services) {
         started(host, p.workId, (go) =>
           host.retry(p.workId, { step: p.step, worker: p.worker, reason: p.reason, caller, commandId: p.commandId, started: go }),
         ),
-    },
-    'work.verifyAgain': {
+    }),
+    'work.verifyAgain': row({
       authority: 'operator',
       summary:
         'Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation.',
@@ -228,15 +228,15 @@ export function operations(services: Services) {
         started(host, p.workId, (go) =>
           host.retry(p.workId, { step: p.step, reason: p.reason, caller, verifyAgain: true, commandId: p.commandId, started: go }),
         ),
-    },
-    'work.cancel': {
+    }),
+    'work.cancel': row({
       destructive: true,
       authority: 'caller',
       summary: 'Stop Work: its record once cancelled, or `"requested"` while a run is stopping its attempt.',
       params: z.object({ workId, reason: z.string().default('cancelled by the operator'), commandId }).strict(),
       handler: (host, p, caller) => host.cancel(p.workId, { reason: p.reason, caller, commandId: p.commandId }),
-    },
-    'work.show': {
+    }),
+    'work.show': row({
       read: true,
       authority: 'caller',
       summary:
@@ -247,8 +247,8 @@ export function operations(services: Services) {
         const live = host.view.live(p.workId)
         return live.length ? { ...record, live } : record
       },
-    },
-    'work.list': {
+    }),
+    'work.list': row({
       read: true,
       authority: 'caller',
       summary:
@@ -264,15 +264,15 @@ export function operations(services: Services) {
             return { id: r.id, status: workStatus(r), specId: r.state.specId, events: r.events.length, ...(item ? { item } : {}) }
           })
       },
-    },
-    'work.replay': {
+    }),
+    'work.replay': row({
       read: true,
       authority: 'caller',
       summary: 'Fold the recorded events again: `{ state, matches }`. Runs nothing.',
       params: z.object({ workId }).strict(),
       handler: (host, p) => (known(host, p.workId), host.view.replay(p.workId)),
-    },
-    'work.trace': {
+    }),
+    'work.trace': row({
       read: true,
       authority: 'caller',
       summary:
@@ -285,16 +285,16 @@ export function operations(services: Services) {
           readBytes: (id) => services.readBytes(id),
         })
       },
-    },
-    'work.report': {
+    }),
+    'work.report': row({
       read: true,
       authority: 'caller',
       summary:
         "With `workId`: duration, attempts, time waited for a slot, rate-limited attempts, operator touches and usage of a Work, from its events, and for each `research.citation-check` verdict `citations`: the sources confirmed, not confirmed and unreadable and the confirmed ratio against the criteria's minimum. With `since` (a date or timestamp, read as UTC when it has no zone; `until` excludes, `escaped` replaces the recorded Escaped defects with a count the report labels as an override): the headline measure (Items merged per operator act, `headline`: Intents the operator settled, confirmations, releases (merges of `dev` into `main`) and human touches) and the five measures of effect over every Work admitted in the range, each with its counts; Escaped defects are the recorded `escaped-defect@1` Artifacts (`defect.add`) whose Item was merged in the range and that no later defect supersedes and no withdrawal names: Verified Success Rate, Recurring Failure Rate, Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution, `activeCoreLines` (the active core lines on `dev` at the start and end of the range, from git, a trend; `unknown` without git), and the attempts' tool-seconds per second (`toolSecondsPerSecond`; not a share: parallel tool calls overlap, so it can pass 1), `usage` (token totals, cache-read share, priced cost and attempts by usage outcome, in total and by Runtime, Account and local day of admission), and `reopenRounds` (reopened steps per Work and in total, median and p90 over succeeded Works, `failedAfterCap`: failed Works the Workflow's `retry` had reopened).",
       params: z.object({ workId: workId.optional(), since: date.optional(), until: date.optional(), escaped: z.number().int().min(0).optional() }).strict(),
       handler: (host, p) => workReport(host, services, p),
-    },
-    'work.events': {
+    }),
+    'work.events': row({
       read: true,
       authority: 'caller',
       summary: 'The events with `seq` above `after` (all when omitted) and the current status: `{ events, status }`. Poll it to follow a Work.',
@@ -303,23 +303,23 @@ export function operations(services: Services) {
         const record = known(host, p.workId)
         return { events: record.events.filter((e) => e.seq > (p.after ?? -1)), status: record.state.status }
       },
-    },
-    'work.watch': {
+    }),
+    'work.watch': row({
       read: true,
       authority: 'caller',
       summary:
         'Keep this connection subscribed: the Host sends the notification `work.changed { workId, status, seq }` (no `id`) when the Work becomes terminal, is held, or starts awaiting approval, and `work.changed { workId, status, seq, stalled: true }` when one of its attempts has been quiet for `stallMinutes`. A notice only wakes the client: read `work.events` from your cursor. Replies `{ status, outcome, seq }` of the Work now.',
       params: watching,
       handler: (host, p, _caller, link) => watch(host, p, link, true),
-    },
-    'work.unwatch': {
+    }),
+    'work.unwatch': row({
       read: true,
       authority: 'caller',
       summary: 'Stop the notices of `work.watch` for a Work on this connection.',
       params: watching,
       handler: (host, p, _caller, link) => watch(host, p, link, false),
-    },
-    'approval.decide': {
+    }),
+    'approval.decide': row({
       authority: 'operator',
       summary: "Record a human's decision on what held Work awaits, and continue it. Only a human caller; the CLI sends it after its terminal confirmation.",
       params: z.object({ workId, decision: z.enum(['approved', 'denied']), reason: z.string().min(1), commandId }).strict(),
@@ -327,8 +327,8 @@ export function operations(services: Services) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'approval.decide: needs a human caller')
         return started(host, p.workId, (go) => host.decide(p.workId, { decision: p.decision, reason: p.reason, caller, commandId: p.commandId, started: go }))
       },
-    },
-    'release.approve': {
+    }),
+    'release.approve': row({
       authority: 'operator',
       summary:
         'Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation.',
@@ -337,8 +337,8 @@ export function operations(services: Services) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'release.approve: needs a human caller')
         return services.operatorRecords.add('approval', { commit: p.commit.toLowerCase() }, caller)
       },
-    },
-    'task.new': {
+    }),
+    'task.new': row({
       authority: 'caller',
       summary:
         'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. ' +
@@ -368,8 +368,8 @@ export function operations(services: Services) {
           p.repository ? p.against : undefined,
         )
       },
-    },
-    'milestone.merge': {
+    }),
+    'milestone.merge': row({
       authority: 'caller',
       summary:
         "Submit the integration Work of Batch branch `branch` (`m/<name>`) of `repository` (ckt-8): store a Task whose base is the tip of `origin/dev` (fetched now) and whose instructions name the branch and the Items merged into it since it was cut, then admit and, unless `run` is false, run the Workflow `workflow` on it (its contents; through MCP, `system mcp`, omitted, a name or a path it is read as `work.submit`'s is and omitted means the bundled `merge`, whose Worker merges the branch into the base tree and resolves conflicts, whose checks run as the `merge_group` event, and whose publish merges into `dev` only when they pass). Returns `{ items, work }`: the Items merged into the branch (what to look at when the checks fail) and the Work's record. Refused when the branch is not `m/<name>` or `origin` has none.",
@@ -391,8 +391,8 @@ export function operations(services: Services) {
         const work = await submit(host, { workflow: p.workflow, uses: p.uses, input: made.task, worker: p.worker, run: p.run, commandId: p.commandId }, caller)
         return { items: made.items, work }
       },
-    },
-    'intent.new': {
+    }),
+    'intent.new': row({
       authority: 'caller',
       summary:
         'Store an `intent@1` Artifact, what the operator settled with a caller session before Items carry it out: `{ intent }`, the Artifact ID. `body` is Markdown (Outcome, Why, Constraints, Out of scope). With `supersedes`, the Intent replaces an earlier one, which must be a stored `intent@1` Artifact; a changed Intent is a new Intent. Set `settledByOperator: true` only when the operator settled this Intent in this session: it counts as an operator act in `work.report`; without it the Intent is not counted.',
@@ -407,8 +407,8 @@ export function operations(services: Services) {
         .strict(),
       handler: (_host, { settledByOperator, commandId: _id, ...intent }, caller) =>
         services.operatorRecords.add('intent', { ...intent, ...(settledByOperator ? { settledBy: 'operator' as const } : {}) }, caller),
-    },
-    'artifact.confirm': {
+    }),
+    'artifact.confirm': row({
       authority: 'caller',
       summary:
         'Store a `confirmation@1` Artifact: the operator confirmed the stored Artifact `subject` (a dataset, a set of labels): `{ confirmation }`, the Artifact ID. `note` says what was confirmed; `date` (default now) is when. Call it only when the operator confirmed it in this session: `work.report` counts each as an operator act.',
@@ -424,8 +424,8 @@ export function operations(services: Services) {
         })
         .strict(),
       handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('confirmation', p, caller),
-    },
-    'defect.add': {
+    }),
+    'defect.add': row({
       authority: 'caller',
       summary:
         'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
@@ -443,16 +443,16 @@ export function operations(services: Services) {
         })
         .strict(),
       handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('defect', p, caller),
-    },
-    'defect.list': {
+    }),
+    'defect.list': row({
       read: true,
       authority: 'caller',
       summary:
         'The recorded Escaped defects and withdrawals: `{ defects, withdrawals }` as stored (a defect that another supersedes or a withdrawal names is still listed; the reader leaves it out as `work.report` does). `system release prepare` reads it.',
       params: z.object({}).strict(),
       handler: () => ({ defects: services.operatorRecords.all('defect'), withdrawals: services.operatorRecords.all('withdrawal') }),
-    },
-    'defect.withdraw': {
+    }),
+    'defect.withdraw': row({
       authority: 'caller',
       summary:
         'Store an `escaped-defect-withdrawal@1` Artifact: the `escaped-defect@1` Artifact `withdraws` was recorded wrongly and is no longer counted by `work.report`: `{ withdrawal }`, the Artifact ID. `reason` says why; `date` (default now) is when. `withdraws` must be a stored `escaped-defect@1` Artifact.',
@@ -468,8 +468,8 @@ export function operations(services: Services) {
         })
         .strict(),
       handler: (_host, { commandId: _id, ...p }, caller) => services.operatorRecords.add('withdrawal', p, caller),
-    },
-    status: {
+    }),
+    status: row({
       read: true,
       authority: 'caller',
       summary:
@@ -483,8 +483,8 @@ export function operations(services: Services) {
         const { items, notes } = await statusData(host, p)
         return [...items.map((i) => i.line), ...notes.map((problem) => `note: ${problem}`)]
       },
-    },
-    'status.items': {
+    }),
+    'status.items': row({
       read: true,
       authority: 'caller',
       summary:
@@ -493,8 +493,8 @@ export function operations(services: Services) {
         .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
         .strict(),
       handler: (host, p) => statusData(host, p),
-    },
-    'item.claim': {
+    }),
+    'item.claim': row({
       authority: 'caller',
       summary:
         "Claim an Item of the repository's STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller's operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.",
@@ -513,8 +513,8 @@ export function operations(services: Services) {
       async handler(host, p, caller) {
         return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
       },
-    },
-    'artifact.put': {
+    }),
+    'artifact.put': row({
       authority: 'caller',
       summary: 'Store bytes (base64, within the frame limit) as a `file@1` Artifact: its envelope.',
       params: z
@@ -526,15 +526,15 @@ export function operations(services: Services) {
         })
         .strict(),
       handler: (_host, p, caller) => services.putFile(Buffer.from(p.data, 'base64'), p.mediaType, p.classification, caller),
-    },
-    'artifact.show': {
+    }),
+    'artifact.show': row({
       read: true,
       authority: 'caller',
       summary: "An Artifact's envelope and occurrences, or why it is not stored.",
       params: z.object({ id: artifactId }).strict(),
       handler: (_host, p) => services.artifact(p.id),
-    },
-    'artifact.cat': {
+    }),
+    'artifact.cat': row({
       read: true,
       authority: 'caller',
       summary:
@@ -548,51 +548,51 @@ export function operations(services: Services) {
           throw new WorkError(`${p.id} is too large for one reply (${data.length} bytes in base64); read it in parts with offset and maxBytes`)
         return { data, offset, size: all.byteLength }
       },
-    },
-    'workers.list': {
+    }),
+    'workers.list': row({
       read: true,
       authority: 'caller',
       summary:
         'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its STATUS.md (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
       params: z.object({ repository: z.union([z.string().min(1), z.array(z.string().min(1))]).optional() }).strict(),
       handler: (host, p) => workersView(host, services, releaseHolds, p),
-    },
-    'workers.login': {
+    }),
+    'workers.login': row({
       authority: 'operator',
       summary:
         'Sign a browser Account (`web/<site>/<name>`) in: import the contents of a cookie file, or without one open a visible window where the Host has a display. Returns whether it is signed in; no cookie value is returned.',
       params: z.object({ ref: z.string().min(1), cookies: z.string().max(MAX_FRAME).optional() }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'login', cookies: p.cookies })),
-    },
-    'workers.loginRemote': {
+    }),
+    'workers.loginRemote': row({
       authority: 'operator',
       summary:
         'Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`.',
       params: z.object({ ref: z.string().min(1) }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'remote' })),
-    },
-    'workers.loginWait': {
+    }),
+    'workers.loginWait': row({
       authority: 'operator',
       summary:
         'Wait until the remote sign-in of an Account ends (Save, Cancel in the viewer, or its 15 minutes), or with `cancel` end it now. Returns whether the profile is signed in.',
       params: z.object({ ref: z.string().min(1), cancel: z.boolean().optional() }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'wait', cancel: p.cancel === true })),
-    },
-    'workers.recheck': {
+    }),
+    'workers.recheck': row({
       authority: 'operator',
       summary:
         'Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`.',
       params: z.object({ ref: z.string().min(1) }).strict(),
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'recheck', (w) => w.recheck?.()),
-    },
-    'credentials.status': {
+    }),
+    'credentials.status': row({
       read: true,
       authority: 'operator',
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
       handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...(await services.credentials!.describe(name)) }))),
-    },
-    'credentials.set': {
+    }),
+    'credentials.set': row({
       destructive: true,
       authority: 'operator',
       summary: 'Store a value under a name in the DSH credential store. Nothing returns it.',
@@ -601,6 +601,6 @@ export function operations(services: Services) {
         await services.credentials!.set(p.name, p.value)
         return { stored: p.name }
       },
-    },
+    }),
   } satisfies Methods
 }

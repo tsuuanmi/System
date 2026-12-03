@@ -27,24 +27,25 @@ browser dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`,
   every launch of Chrome or Xvfb (`chromeMajor`, `startXvfb`, `launch`, `startRemoteLogin`) throws
   "a browser launch was refused" before anything is spawned ([no-browser.ts](src/no-browser.ts), [tests/no-browser.test.ts](tests/no-browser.test.ts)).
 
+Every config field, its unit and default are described on `Config` in [src/index.ts](src/index.ts) (see [Clocks](#clocks) for per-stage `timeouts`). Example row:
+
 ```yaml
 # $DSH_HOME/profiles/system/cordis.patch.yml
 - id: runtime-web
   disabled: false
   config:
-    attemptTimeoutMinutes: 60              # default for every account here; an account may set its own
+    attemptTimeoutMinutes: 60
     accounts:
-      - ref: web/chatgpt/default             # web/<site>/<name>, <site> equal to `site`
-        site: chatgpt                          # picks the shipped UI map and the Site's defaults; an unknown one is refused with the shipped sites
-        capabilities: [research]   # web.search and web.browse are the web Runtime's abilities, not granted here; brainstorm.idea-<role> too, by role
-        # all optional, with these defaults:
-        profileDir: web/chatgpt/default        # the default; under $DSH_HOME/system unless absolute; mode 0700
-        temporaryChat: true                    # each attempt in a temporary chat
+      - ref: web/chatgpt/default
+        site: chatgpt
+        capabilities: [research]
+        profileDir: web/chatgpt/default
+        temporaryChat: true
         url: https://chatgpt.com/
-        chromePath: ...                        # default: CHROME_PATH, a recent system Chrome found on PATH (google-chrome, google-chrome-stable, chromium, chromium-browser), else the managed Chrome for Testing
-        timeouts: {load: 120, answer: 1800, stable: 3}   # seconds, all optional; see "Clocks" below
-        cooldownSeconds: [120, 300]            # cooldown after the 1st, 2nd... consecutive site error (see Account health)
-        hostLoad: 8                            # 1-minute load average above which a page timeout is the Host's; default 2 x CPUs
+        chromePath: ...
+        timeouts: {load: 120, answer: 1800, stable: 3}
+        cooldownSeconds: [120, 300]
+        hostLoad: 8
 ```
 
 ## Clocks

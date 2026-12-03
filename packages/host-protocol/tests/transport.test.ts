@@ -178,6 +178,26 @@ test('a call before hello is refused, and so is a malformed hello', async () => 
   client.close()
 })
 
+test('a malformed request gets -32600 and the Host keeps serving', async () => {
+  const { path } = await served()
+  const c = raw(path)
+  for (const bad of [
+    { jsonrpc: '2.0', id: 1, method: 42 },
+    { jsonrpc: '2.0', id: 2, method: 'host.status', params: 5 },
+    { jsonrpc: '2.0', id: 3, method: 'host.status', params: [] },
+    { jsonrpc: '2.0', id: 4, method: 'host.hello', params: null },
+  ]) {
+    c.socket.write(`${JSON.stringify(bad)}\n`)
+    const reply = await c.lines()
+    assert.equal(reply.error.code, -32600, JSON.stringify(bad))
+    assert.equal(reply.id, bad.id)
+  }
+  c.socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'host.hello', params: { version: VERSION, caller: human } })}\n`)
+  assert.equal((await c.lines()).result.version, VERSION)
+  c.socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'host.status' })}\n`)
+  assert.equal((await c.lines()).result.pid, process.pid)
+})
+
 test('an oversize frame gets -32600 and the connection is closed', async () => {
   const { path } = await served()
   const c = raw(path)
