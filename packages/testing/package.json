@@ -33,7 +33,7 @@
     "@system/doctor": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/host-protocol": "workspace:*",
-    "@system/host-server": "workspace:*",
+    "@system/host": "workspace:*",
     "@system/mcp": "workspace:*",
     "@system/attempt": "workspace:*",
     "@system/runtime-cli": "workspace:*",

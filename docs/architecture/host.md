@@ -10,8 +10,9 @@ covers: [packages/host-protocol/src/*.ts, packages/work/src/host.ts, packages/wo
 
 **Status:** R2 implemented
 ([ADR-0007](../decisions/ADR-0007-one-long-lived-host.md) as amended, and
-PROP-0004, [retired](../governance/retired.md)): the Host in `packages/work` and `packages/host-protocol`, the thin CLI in
-`packages/cli` (their READMEs say what each file holds). The old per-command mode, where every `system` command
+PROP-0004, [retired](../governance/retired.md)): the Host in `packages/work`, `packages/host-protocol` and
+`packages/host`, the thin CLI in `packages/cli` (their READMEs say what each file holds). The old per-command mode,
+where every `system` command
 booted its own host and coordinated through files, is gone: the per-Work lock, its takeover mutex and the write fence
 are removed with their tests (the defects behind them are in ADR-0007). The accepted Work and effect semantics stay in
 [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md),
@@ -123,7 +124,8 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   events after that `seq` with the current status. The CLI polls it every
   second. Ctrl-C detaches the client, and the Work goes on.
   - **Implemented (H4b-1):** the CLI is a thin client (`packages/cli`:
-    the Host client over the socket is `client.ts` of `@system/host-protocol` (`@system/host-protocol/client`), derived from the
+    the Host client over the socket is `client.ts` of `@system/host-protocol`
+    (`@system/host-protocol/client`), derived from the
     operation table (one `call(method, params)`; `system mcp` uses its call policy too), `client.ts` its entry, run by
     the `system` entry for every command but `init`, `host` and `doctor`, without
     booting DSH). `buildProgram` is its commands; `doctor` and `host` are a program of their own (`buildHostProgram`),
@@ -142,7 +144,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
     `approval.decide` after it, on a connection whose caller is human.
   - `doctor` still boots DSH and also reports whether a Host answers;
     its report, the storage probe and the store walk come from the `system-doctor` row (`@system/doctor`),
-    the rows from the Loader. `host` runs the `hostProcess` service of the `system-host` row (`@system/host-server`);
+    the rows from the Loader. `host` runs the `hostProcess` service of the `system-host` row (`@system/host`);
     its `credentials.*` operations are served only while the `credentials` row is mounted.
 - **Watching a Work (O3).** `work.watch` subscribes the connection to the
   notice `work.changed { workId, status, seq }` (protocol in the package

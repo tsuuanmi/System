@@ -295,9 +295,9 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/host-server':
+      '@system/host':
         specifier: workspace:*
-        version: link:../host-server
+        version: link:../host
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -334,12 +334,12 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
       '@system/host-protocol':
         specifier: workspace:*
         version: link:../host-protocol
-      '@system/host-server':
-        specifier: workspace:*
-        version: link:../host-server
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -412,13 +412,7 @@ importers:
 
   packages/git: {}
 
-  packages/host-protocol:
-    dependencies:
-      '@system/work':
-        specifier: workspace:*
-        version: link:../work
-
-  packages/host-server:
+  packages/host:
     dependencies:
       '@deepseek-ai/dsh-atomic-write':
         specifier: 0.2.2-rc.5
@@ -448,6 +442,12 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
+  packages/host-protocol:
+    dependencies:
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
 
   packages/install:
     dependencies:
@@ -616,12 +616,12 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
+      '@system/host':
+        specifier: workspace:*
+        version: link:../host
       '@system/host-protocol':
         specifier: workspace:*
         version: link:../host-protocol
-      '@system/host-server':
-        specifier: workspace:*
-        version: link:../host-server
       '@system/mcp':
         specifier: workspace:*
         version: link:../mcp

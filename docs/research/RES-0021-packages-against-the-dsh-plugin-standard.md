@@ -49,7 +49,7 @@ check is runtime inspection (`dsh-tool-cordis`), out of scope here.
 - S3 is broken by `app` (ten services read lazily, none declared, so Cordis does not order or track them) and mildly by
   `agents`.
 - No package declares its service in `Context` (S4's typing): 43 casts stand in for it.
-- `app` imports `packages/host-protocol` by relative path into its build output (`index.ts:25-27`, "declaring @system/host-protocol here
+- `app` imports `packages/host` by relative path into its build output (`index.ts:25-27`, "declaring @system/host here
   would change the lockfile"), outside the package graph.
 
 ## The value imports between packages (S4)

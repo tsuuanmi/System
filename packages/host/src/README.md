@@ -1,4 +1,4 @@
-# @system/host-server source
+# @system/host source
 
 TypeScript sources of the Host process row; see the [package README](../README.md).
 

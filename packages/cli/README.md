@@ -12,7 +12,7 @@ the `system-app` row, as a second entry, `@system/cli/row`.
   [`@system/install`](../install/README.md) decides), parses the arguments and dispatches: `init` and `update` are `initInstall`, `runUpdate` and `finishPendingCheck` of `@system/install` (it hands in the code root, the Schedule reader and the remote URL); it runs `host --supervise`, starts `dsh --profile system`
   for `doctor` and `host`, and hands every other command to `client.ts`. It imports only `@system/install/service` before the Node choice, so it loads under an older Node;
 - `src/row.ts` (`@system/cli/row`): the `system-app` Cordis row, which `packages/bundle/cordis.patch.yml` mounts, and `src/host-program.ts`, the program of `doctor` and `host`
-  (it depends on `@system/doctor` and `@system/host-server` by contract only);
+  (it depends on `@system/doctor` and `@system/host` by contract only);
 
 - `src/cli.ts`: `buildProgram` over a `HostClient`, `formatTrace`, `exitCode`;
 - `src/program.ts`: `newProgram`, the `system` program the app's `doctor` and `host` commands share;
@@ -141,7 +141,7 @@ a terminal, otherwise `agent`; `SYSTEM_CALLER=agent` lowers a terminal to `agent
 
 - The `system-app` row is [`@system/cli/row`](src/row.ts) (argv parsing for `doctor` and `system host`, the only commands of
   its program, `HostProcess`); the Host itself is the `hostProcess` service of the
-  [`@system/host-server`](../host-server/README.md) row. It runs no Work itself.
+  [`@system/host`](../host/README.md) row. It runs no Work itself.
 - [`@system/cli`](README.md) `src/host-program.ts` is the commander program of `doctor` and `host`; the thin client's
   commands, `HostClient`, the entry (`bin.ts`, `client.ts`) and the caller, secrets and error lines are in the same package; `system mcp` is [`@system/mcp`](../mcp/README.md).
 - `system doctor`'s checks are the [`@system/doctor`](../doctor/README.md) row's; the row reads its `doctor` service.

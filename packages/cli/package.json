@@ -29,7 +29,7 @@
     "@system/doctor": "workspace:*",
     "@system/git": "workspace:*",
     "@system/host-protocol": "workspace:*",
-    "@system/host-server": "workspace:*",
+    "@system/host": "workspace:*",
     "@system/install": "workspace:*",
     "@system/mcp": "workspace:*",
     "@system/runtime-cli": "workspace:*",

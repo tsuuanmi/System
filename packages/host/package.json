@@ -1,5 +1,5 @@
 {
-  "name": "@system/host-server",
+  "name": "@system/host",
   "version": "0.0.0",
   "private": true,
   "description": "The system-host row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, upgrade exit)",

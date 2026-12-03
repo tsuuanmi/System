@@ -14,7 +14,7 @@ await client.call('host.hello', { version, caller: { type: 'human', operatorId }
 await client.call('host.status')
 
 // the sockets of a home are `socketPath(home)` and `operatorSocketPath(home)` of `@system/host-protocol/socket`: $DSH_HOME/system/host.sock and $DSH_HOME/system/operator/host.sock (ADR-0016: `operator` rows only answer on the second)
-// as a process (`system host`, `@system/host-server`): lock taken, then both sockets
+// as a process (`system host`, `@system/host`): lock taken, then both sockets
 const serving = await serveHost({ host, home, services, log })
 await serving.stop()                                // server, then the Host core and its lock
 // `served.close()` stops accepting, lets admitted calls finish for `grace` (2 s), then drops every connection

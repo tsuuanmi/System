@@ -1,4 +1,4 @@
-# @system/host-server
+# @system/host
 
 The `system-host` row ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)):
 provides the `hostProcess` service that `system host` (the argv parsing stays in

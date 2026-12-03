@@ -31,7 +31,7 @@ const LAYERS: Record<string, number> = {
   doctor: 3,
   bootstrap: 3,
   install: 3,
-  'host-server': 4,
+  host: 4,
   mcp: 4,
   schedule: 4,
   cli: 5,

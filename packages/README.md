@@ -15,7 +15,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
 - [attempt](attempt/README.md) — `@system/attempt`, a library: what runs one attempt of an external
   process (lifecycle, workspace, Sandbox policy, spawner, process questions, redaction, Node
   discovery); no Cordis entry. runtime-cli, runtime-web and verifiers import it.
-- [host](host/README.md) — `@system/host-protocol`, the Host's transport: JSON-RPC
+- [host-protocol](host-protocol/README.md) — `@system/host-protocol`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
 - [test](test/README.md) — `@system/testing`, the System work mechanism tests: the
   smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not
@@ -42,7 +42,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
 - [workflows](workflows/README.md) — `@system/workflows`, the bundled Workflows
   (data) and the reader that names and finds them (`bundledWorkflowPath`, `isWorkflowName`).
 - [doctor](doctor/README.md) — `@system/doctor`, the `system-doctor` row: the rows of the composition (from the Loader), the storage probe, the store walk and the profile check behind `system doctor`.
-- [host-server](host-server/README.md) — `@system/host-server`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.
+- [host](host/README.md) — `@system/host`, the `system-host` row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, the upgrade exit); its `credentials.*` operations are served only while `credentials` is mounted.
 
 ## Build
 

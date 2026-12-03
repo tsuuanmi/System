@@ -29,9 +29,9 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
    |---|---|
    | 0 | artifacts, git, web-driver, workflows |
    | 1 | work |
-   | 2 | host, attempt |
+   | 2 | host-protocol, attempt |
    | 3 | runtime-cli, runtime-web, verifiers, effects, doctor, bootstrap, install |
-   | 4 | host-server, mcp, schedule |
+   | 4 | host, mcp, schedule |
    | 5 | cli |
    | 6 | bundle, testing |
 
@@ -41,9 +41,9 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
 2. **`@system/attempt` (layer 2)** holds what runs one attempt of an external process: `runAttempt`, the Workspace, the
    spawner, redaction, the Sandbox policy of a Workspace, Node discovery and process liveness (`processAlive`,
    `parentOf`, `startOf`). runtime-cli, runtime-web and verifiers use it; none of them depends on another.
-3. **Seams moved down.** The Host client is `@system/host-protocol/client`; the bundled-Workflow reader is `@system/workflows`;
-   the `system items carry` command line is the cli's, and schedule exports functions only. The cli imports schedule
-   and mcp by name.
+3. **Seams moved down.** The Host client is `@system/host-protocol/client`; the bundled-Workflow reader is
+   `@system/workflows`; the `system items carry` command line is the cli's, and schedule exports functions only. The
+   cli imports schedule and mcp by name.
 4. **Enforced by a check.** [`scripts/tests/package-layers.test.ts`](../../scripts/tests/package-layers.test.ts) holds
    this table and reads imports with the TypeScript compiler's preprocessor; the `layers` check of
    `.system/checks.yaml` runs it, and the test file is a Gate path, so a Work that changes the table is held for the
@@ -71,7 +71,7 @@ naming rule for every package:
 | `@system/mcp-server` (packages/mcp-server) | `@system/mcp` (packages/mcp) |
 | `@system/test` (packages/test) | `@system/testing` (packages/testing) |
 
-The layer table above uses the new names. The rule:
+The layer table above uses the names of the second amendment below. The rule:
 
 - A domain term stays bare (`work`, `artifacts`, `host`, `mcp`, `schedule`); a role is a suffix (`-server`, as in
   `host-server`, the process that serves what `host` defines); there is no `-utils`.
@@ -79,8 +79,27 @@ The layer table above uses the new names. The rule:
 - A package rename never changes a Cordis row id: the operator's profile names row ids (`system-host`), so only the
   `name:` of the row in `packages/bundle/cordis.patch.yml` changes.
 
-The same change moved the Host's socket paths (`socketPath`, `operatorSocketPath`) to `@system/host-protocol/socket`, where the
+The same change moved the Host's socket paths (`socketPath`, `operatorSocketPath`) to `@system/host/socket`, where the
 thin client and the updater read them, and `serveHost` to `@system/host-server`. For one release the previous
 layout still
-answers: `packages/host-protocol/src/process.ts` re-exports the socket paths (the previous updater loads it by path), and the
+answers: `packages/host/src/process.ts` re-exports the socket paths (the previous updater loads it by path), and the
 updater probes a release by `lib/socket.js` with a fallback to `lib/process.js`.
+
+## Amended 2026-12-03: host-protocol and host
+
+The operator settled that the names match [GLOSSARY.md](../../GLOSSARY.md): a Host is "the one long-lived System
+process", and the glossary says to avoid "server". Two packages stay, renamed, npm name and directory together:
+
+| Was | Is |
+|---|---|
+| `@system/host` (packages/host): the JSON-RPC protocol, the operation table, the client; layer 2 | `@system/host-protocol` (packages/host-protocol) |
+| `@system/host-server` (packages/host-server): the Host process, Cordis row `system-host`; layer 4 | `@system/host` (packages/host) |
+
+`host-protocol` keeps the subpath exports `./client`, `./operations`, `./process` and `./socket`. The Cordis row id
+`system-host` does not change (the rule above). The rename was done in that order, protocol first, so no import was
+ever ambiguous. The `-server` suffix of the first amendment is retired for `host`: the package that is the process
+takes the bare domain term.
+
+Merging the two into one package was rejected: it breaks the layer rule. `install` (layer 3) imports the operation
+table and the client to ask a running Host to stop, and it may not depend on layer 4, where the process sits. For one
+release the updater still probes a release that holds the client in `packages/host` (`loadHostApi`).

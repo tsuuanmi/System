@@ -1,6 +1,6 @@
 /**
  * Where a home's Host listens: the paths the thin client (`@system/cli`, `system mcp`) and the updater of an install
- * reach it by. The server side that listens there is `serveHost` of `@system/host-server`.
+ * reach it by. The server side that listens there is `serveHost` of `@system/host`.
  */
 import { join } from 'node:path'
 

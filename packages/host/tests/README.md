@@ -1,4 +1,4 @@
-# @system/host-server tests
+# @system/host tests
 
 Unit tests run with `node --test`.
 
