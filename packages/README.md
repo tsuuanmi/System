@@ -15,7 +15,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
 - [attempt](attempt/README.md) — `@system/attempt`, a library: what runs one attempt of an external
   process (lifecycle, workspace, Sandbox policy, spawner, process questions, redaction, Node
   discovery); no Cordis entry. runtime-cli, runtime-web and verifiers import it.
-- [host](host/README.md) — `@system/host`, the Host's transport: JSON-RPC
+- [host](host/README.md) — `@system/host-protocol`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
 - [test](test/README.md) — `@system/testing`, the System work mechanism tests: the
   smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not

@@ -18,7 +18,7 @@ test('activeCoreLines counts the .ts lines of packages/work/src and packages/art
     r.put('packages/work/src/a.ts', 10)
     r.put('packages/artifacts/src/b.ts', 5)
     r.put('packages/work/src/notes.md', 99)
-    r.put('packages/host/src/c.ts', 50)
+    r.put('packages/host-protocol/src/c.ts', 50)
     r.g('2026-11-01T00:00:00Z', 'add', '-A')
     r.g('2026-11-01T00:00:00Z', 'commit', '-q', '-m', 'one')
     r.put('packages/work/src/a.ts', 14)

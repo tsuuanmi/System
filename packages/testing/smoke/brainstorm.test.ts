@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { VERSION, connectHello } from '../../host/src/index.ts'
+import { VERSION, connectHello } from '../../host-protocol/src/index.ts'
 import { fakeAgent, repo, systemCli, type Running } from '../support/cli.ts'
 
 const cli = systemCli('system-brainstorm')

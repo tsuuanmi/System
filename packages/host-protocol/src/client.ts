@@ -1,7 +1,7 @@
 /**
  * The Host client: the one module that knows how to call the Host. A call is
  * `call(method, params)` with a method of the operation table (see the API
- * reference of @system/host); the table says whether it only reads and whether
+ * reference of @system/host-protocol); the table says whether it only reads and whether
  * it takes a `commandId`, so the CLI and `system mcp` reach the Host by the same
  * policy and a new row needs no mapping here. A read goes over the session (while
  * the Host upgrades, over a read-only one); a write never does, carries a fresh
@@ -429,9 +429,9 @@ export async function openCurrent(
     // Node pins the target of a symlinked import path for the life of the process, so importing through `current`
     // would keep loading the release the link held at the first import. Import the real path, resolved on every call.
     let lib: string
-    let current: typeof import('@system/host')
+    let current: typeof import('@system/host-protocol')
     try {
-      lib = join(realpathSync(codeRoot()), 'packages', 'host', 'lib')
+      lib = join(realpathSync(codeRoot()), 'packages', 'host-protocol', 'lib')
       current = await import(pathToFileURL(join(lib, 'index.js')).href)
     } catch {
       throw error
@@ -439,7 +439,7 @@ export async function openCurrent(
     if (current.VERSION === VERSION) throw error
     const client = await current.connectHello(socketPath(home), { version: current.VERSION, ...hello })
     try {
-      const { operations } = (await import(pathToFileURL(join(lib, 'operations.js')).href)) as typeof import('@system/host/operations')
+      const { operations } = (await import(pathToFileURL(join(lib, 'operations.js')).href)) as typeof import('@system/host-protocol/operations')
       onCode?.({ operations, tableOf: current.tableOf })
     } catch {
       // The list stays as it is; the session works.

@@ -3,7 +3,7 @@ id: ADR-0025
 type: decision
 status: accepted
 date: 2026-12-02
-summary: "The packages sit in seven layers and a package depends only on a lower one (the bundle on testing is the one same-layer edge); `@system/attempt` holds what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host` and the bundled-Workflow reader in `@system/workflows`; `scripts/tests/package-layers.test.ts`, the `layers` check, enforces the table and is a Gate path."
+summary: "The packages sit in seven layers and a package depends only on a lower one (the bundle on testing is the one same-layer edge); `@system/attempt` holds what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host-protocol` and the bundled-Workflow reader in `@system/workflows`; `scripts/tests/package-layers.test.ts`, the `layers` check, enforces the table and is a Gate path."
 related: [ADR-0017, ADR-0022, ADR-0024, ADR-0015]
 ---
 
@@ -41,7 +41,7 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
 2. **`@system/attempt` (layer 2)** holds what runs one attempt of an external process: `runAttempt`, the Workspace, the
    spawner, redaction, the Sandbox policy of a Workspace, Node discovery and process liveness (`processAlive`,
    `parentOf`, `startOf`). runtime-cli, runtime-web and verifiers use it; none of them depends on another.
-3. **Seams moved down.** The Host client is `@system/host/client`; the bundled-Workflow reader is `@system/workflows`;
+3. **Seams moved down.** The Host client is `@system/host-protocol/client`; the bundled-Workflow reader is `@system/workflows`;
    the `system items carry` command line is the cli's, and schedule exports functions only. The cli imports schedule
    and mcp by name.
 4. **Enforced by a check.** [`scripts/tests/package-layers.test.ts`](../../scripts/tests/package-layers.test.ts) holds
@@ -79,8 +79,8 @@ The layer table above uses the new names. The rule:
 - A package rename never changes a Cordis row id: the operator's profile names row ids (`system-host`), so only the
   `name:` of the row in `packages/bundle/cordis.patch.yml` changes.
 
-The same change moved the Host's socket paths (`socketPath`, `operatorSocketPath`) to `@system/host/socket`, where the
+The same change moved the Host's socket paths (`socketPath`, `operatorSocketPath`) to `@system/host-protocol/socket`, where the
 thin client and the updater read them, and `serveHost` to `@system/host-server`. For one release the previous
 layout still
-answers: `packages/host/src/process.ts` re-exports the socket paths (the previous updater loads it by path), and the
+answers: `packages/host-protocol/src/process.ts` re-exports the socket paths (the previous updater loads it by path), and the
 updater probes a release by `lib/socket.js` with a fallback to `lib/process.js`.

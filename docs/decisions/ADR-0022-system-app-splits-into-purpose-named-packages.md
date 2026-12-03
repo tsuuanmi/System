@@ -46,7 +46,7 @@ asks for the same.
    smoke tests stay in `packages/app/smoke`: they drive the whole `system` through a real Host and belong to no one
    package.
 3. **The thin client does not boot DSH.** `@system/cli` and `@system/mcp-server` import the Host protocol and operation
-   table through `@system/host` and `@system/work/contract`, never a row's entry (ADR-0017 decision 3), so
+   table through `@system/host-protocol` and `@system/work/contract`, never a row's entry (ADR-0017 decision 3), so
    `bin/system` loads them without starting DSH as `lib/client.js` does today.
 4. **The doctor reads the row list from the Loader.** `@system/doctor` lists the mounted rows from the running Loader
    (or DSH's `host/plugin-inventory`), not from the hand-kept `ROWS` of `src/doctor.ts`, so adding a row to

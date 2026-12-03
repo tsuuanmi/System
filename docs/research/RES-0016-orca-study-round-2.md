@@ -69,7 +69,7 @@ the settled Items against System's code and scanned the stored Artifacts itself.
 | Candidate | Source | Note |
 |---|---|---|
 | Split or narrow docs/architecture/workflow-composition.md | hot spots | 4 docs-impact failures |
-| Split packages/host/src/operations.ts, then packages/app/src/cli.ts | hot spots | 4 conflicts on operations.ts |
+| Split packages/host-protocol/src/operations.ts, then packages/app/src/cli.ts | hot spots | 4 conflicts on operations.ts |
 | A docs-impact preflight command for Workers, from the same resolver as the `docs` check | docsync (unverified) | structured missing-doc paths |
 | Every attempt records a usage outcome (known, partial, unavailable with a reason) | cost | 11 of 41 Works had unknown cost; port Orca's Claude and Codex usage parsers |
 | A Role × Runtime × Model report from Work records with Wilson intervals | evals | infra failures and conflicts outside the denominator |

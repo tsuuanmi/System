@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { caller } from '@system/host/client'
+import { caller } from '@system/host-protocol/client'
 import { confirmLines } from '../src/io.ts'
 
 /** `caller()` with SYSTEM_CALLER and a stdin that is or is not a terminal. */

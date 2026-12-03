@@ -103,7 +103,7 @@ System has no second plugin manager: `system init` runs `dsh plugin --profile sy
 `dsh-workflow-ptc` runs a script the model writes; it has no journal, resume or replay, and stays out. Four things in
 it met a real gap in System: a step's output shape is checked at the step (plan-items and brainstorm have no
 verifier); a tool result is bounded and marked (alog-2); a parameter's rule sits on the parameter
-(`packages/host/src/operations.ts` has 31 summaries and one `.describe(`); a Workflow says once when to use it.
+(`packages/host-protocol/src/operations.ts` has 31 summaries and one `.describe(`); a Workflow says once when to use it.
 
 ### DSH headless as a fourth Runtime
 

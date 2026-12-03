@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { VERSION, connectHello } from '../../host/src/index.ts'
+import { VERSION, connectHello } from '../../host-protocol/src/index.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 

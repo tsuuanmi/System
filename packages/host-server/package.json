@@ -22,7 +22,7 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
-    "@system/host": "workspace:*",
+    "@system/host-protocol": "workspace:*",
     "@system/install": "workspace:*",
     "@system/work": "workspace:*"
   },

@@ -334,9 +334,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/host-server':
         specifier: workspace:*
         version: link:../host-server
@@ -412,7 +412,7 @@ importers:
 
   packages/git: {}
 
-  packages/host:
+  packages/host-protocol:
     dependencies:
       '@system/work':
         specifier: workspace:*
@@ -435,9 +435,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -454,9 +454,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -469,9 +469,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -564,9 +564,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -616,9 +616,9 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/host-server':
         specifier: workspace:*
         version: link:../host-server

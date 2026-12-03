@@ -51,7 +51,7 @@ on Account a2 (`sha256:ff7fd42768085d04b7b96d8f78b2f3c76a0f874fad0a6d7c42324db79
 | Candidate | Source | Note |
 |---|---|---|
 | agyhome-1's design: a `mktemp` HOME per attempt with `.gemini/antigravity-cli/` holding a link to the Account token and the attempt's settings.json | Paseo, Orca, probe | probe passed (`/usage` read both groups, token unchanged); a token refresh during an attempt is untested |
-| An `authority` field per operation in packages/host/src/operations.ts, exhaustive by type; human-only operations refuse non-terminal callers and are not exposed over MCP | Paseo, Paradev | makes ADR-0011 a property of the table |
+| An `authority` field per operation in packages/host-protocol/src/operations.ts, exhaustive by type; human-only operations refuse non-terminal callers and are not exposed over MCP | Paseo, Paradev | makes ADR-0011 a property of the table |
 | `system schema`: the operation table as JSON, with read-only and destructive annotations for MCP | Paradev | one source for CLI, MCP and docs |
 | `system work wait` exit codes per outcome (done, failed, timeout, awaiting a human) and `--json` | Paseo | Paseo's own `wait` exits 0 on errors |
 | Night-session runs recorded (scheduled, started, status, Works); an unfinished run marked interrupted at the next start | Paseo | missed slots skipped, not caught up |

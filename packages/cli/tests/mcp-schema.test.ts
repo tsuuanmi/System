@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { operations, type Services } from '../../host/src/operations.ts'
-import { tableOf } from '../../host/src/index.ts'
+import { operations, type Services } from '../../host-protocol/src/operations.ts'
+import { tableOf } from '../../host-protocol/src/index.ts'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { tools } from '../../mcp/src/mcp.ts'
 import { fakeHost } from './fake-host.ts'

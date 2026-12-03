@@ -10,9 +10,9 @@ import { dirname } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
-import { NOT_ALLOWED, VERSION, connect, tableOf } from '../../host/src/index.ts'
-import { operatorSocketPath, socketPath } from '../../host/src/socket.ts'
-import { operations, type Services } from '../../host/src/operations.ts'
+import { NOT_ALLOWED, VERSION, connect, tableOf } from '../../host-protocol/src/index.ts'
+import { operatorSocketPath, socketPath } from '../../host-protocol/src/socket.ts'
+import { operations, type Services } from '../../host-protocol/src/operations.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 
 const cli = systemCli('authority', {})

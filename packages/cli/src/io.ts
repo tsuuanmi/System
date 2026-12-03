@@ -1,9 +1,9 @@
 /**
  * The terminal side of the CLI, shared by the Host-side app row and the thin
  * client: secrets and confirmations from a person. Who is calling and how an
- * error reads are in `@system/host/client`.
+ * error reads are in `@system/host-protocol/client`.
  */
-import { operatorId } from '@system/host/client'
+import { operatorId } from '@system/host-protocol/client'
 
 /** Read a secret: hidden on a terminal, or the whole of piped stdin less its final newline. */
 export async function readSecret(prompt: string): Promise<string> {

@@ -4,10 +4,10 @@
  * sends a one-line verdict to the notifier.
  */
 import { resolve } from 'node:path'
-import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
+import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
 import { CLOCKS, countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
-import { errorLine, explain, type HostClient } from '@system/host/client'
+import { errorLine, explain, type HostClient } from '@system/host-protocol/client'
 import { namedPaths, parseStatusItems, trackedFiles, type ParsedStatusItem, type StatusItems } from './candidates.ts'
 import { prepareWork, runAndMaybeRetry, skipReason, type ItemCarryResult } from './carry.ts'
 import { heldWorks, type HeldWork } from './held.ts'

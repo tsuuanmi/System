@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeF
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fixture } from '../../testing/support/fixture.ts'
-import type { Services } from '@system/host/operations'
-import { operatorSocketPath, socketPath } from '@system/host/socket'
+import type { Services } from '@system/host-protocol/operations'
+import { operatorSocketPath, socketPath } from '@system/host-protocol/socket'
 import { serveHost } from '../src/serve.ts'
 
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.

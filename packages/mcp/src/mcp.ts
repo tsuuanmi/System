@@ -24,9 +24,9 @@ import {
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { Caller } from '@system/work'
-import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
-import { operations, type Services } from '@system/host/operations'
-import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host/client'
+import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host-protocol'
+import { operations, type Services } from '@system/host-protocol/operations'
+import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import { isWorkflowName } from '@system/workflows'
 

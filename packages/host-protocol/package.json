@@ -1,5 +1,5 @@
 {
-  "name": "@system/host",
+  "name": "@system/host-protocol",
   "version": "0.0.0",
   "private": true,
   "description": "The Host's transport: JSON-RPC 2.0 over a Unix socket, NDJSON framing, a version handshake and the caller (PROP-0004 C5, C17)",

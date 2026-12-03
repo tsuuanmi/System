@@ -100,7 +100,7 @@ acceptance does not imply its code exists.
   stays its own package; the root `bin` and `workflows` links go; compatibility is kept with the previous release only.
 - [ADR-0025 — Packages sit in layers](ADR-0025-packages-sit-in-layers.md) — accepted — The packages sit in seven layers
   and a package depends only on a lower one (the bundle on testing is the one same-layer edge); `@system/attempt` holds
-  what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host`
+  what runs one attempt of a process for runtime-cli, runtime-web and verifiers; the Host client lives in `@system/host-protocol`
   and the bundled-Workflow reader in `@system/workflows`; `scripts/tests/package-layers.test.ts`, the `layers` check,
   enforces the table and is a Gate path.
 <!-- docs:end index:decision -->

@@ -7,9 +7,9 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { VERSION, codeRoot, codeVersionAt, serve } from '@system/host'
-import { operations, type Services } from '@system/host/operations'
-import { operatorSocketPath, socketPath } from '@system/host/socket'
+import { VERSION, codeRoot, codeVersionAt, serve } from '@system/host-protocol'
+import { operations, type Services } from '@system/host-protocol/operations'
+import { operatorSocketPath, socketPath } from '@system/host-protocol/socket'
 import type { Host } from '@system/work'
 import { CLOCKS, WorkError } from '@system/work/contract'
 

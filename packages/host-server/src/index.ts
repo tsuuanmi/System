@@ -1,6 +1,6 @@
 /**
  * The Host process row: provides the `hostProcess` service, the Host `system host` runs. It serves the operation table of
- * @system/host over the work, artifacts and capabilities services; the `credentials.*` operations only while the credentials row is mounted.
+ * @system/host-protocol over the work, artifacts and capabilities services; the `credentials.*` operations only while the credentials row is mounted.
  */
 import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,8 +12,8 @@ import { isAncestor, readAtSync, resolve } from '@system/git'
 import type { GitTreeContent, Task } from '@system/work'
 import { CLOCKS, GIT_TREE_KIND, TASK_KIND, dshHome } from '@system/work/contract'
 import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
-import { codeRoot } from '@system/host'
-import type { Services } from '@system/host/operations'
+import { codeRoot } from '@system/host-protocol'
+import type { Services } from '@system/host-protocol/operations'
 import { exitWithin, serveHost } from './serve.ts'
 import { completePendingInstallCheck, upgradeHoldFollower } from '@system/install'
 

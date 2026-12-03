@@ -1,7 +1,7 @@
 /** The Scheduled session: a Schedule file run as a Pass (or `--check`), every failure turned into stderr, one notifier line and exit 1. */
 import { basename } from 'node:path'
 import { CLOCKS, dshHomeFromEnv } from '@system/work/contract'
-import { errorLine, explain, type HostClient } from '@system/host/client'
+import { errorLine, explain, type HostClient } from '@system/host-protocol/client'
 import { carryCheck } from './check.ts'
 import type { ItemsIo } from './io.ts'
 import { notifyPass } from './notify.ts'

@@ -22,7 +22,7 @@ const LAYERS: Record<string, number> = {
   'web-driver': 0,
   workflows: 0,
   work: 1,
-  host: 2,
+  'host-protocol': 2,
   attempt: 2,
   'runtime-cli': 3,
   'runtime-web': 3,
