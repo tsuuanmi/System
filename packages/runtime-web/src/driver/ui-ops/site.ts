@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/site.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/site.ts. Changes: packages/runtime-web/README.md.
 /** The shipped map of a website driver, read and validated once per process. */
 import { readFileSync } from 'node:fs'
 import { loadUiMap, type UiMap } from './map.ts'

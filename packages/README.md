@@ -20,9 +20,6 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
 - [test](test/README.md) — `@system/testing`, the System work mechanism tests: the
   smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not
   enabled in the shipped bundle) and the stand-ins shared by the tests (`support/`).
-- [web-driver](web-driver/README.md) — `@system/web-driver`, System 1's ChatGPT
-  web driver, its UI map and its UI engine, ported whole; the page logic of the
-  `web` Runtime (used by runtime-web).
 - [runtime-cli](runtime-cli/README.md) — `@system/runtime-cli`, the `runtime-cli` row: Claude Code,
   Codex and Antigravity accounts as Workers.
 - [runtime-web](runtime-web/README.md) — `@system/runtime-web`, the optional,

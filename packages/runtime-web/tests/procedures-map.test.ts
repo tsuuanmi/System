@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, describe, it } from 'node:test'
-import { bindingProblems } from '../src/procedures.ts'
-import { shippedMapProblem } from '../src/driver.ts'
-import { DEFAULT_SETTINGS, loadUiMap } from '../src/ui-ops/map.ts'
-import { shippedMapOf } from '../src/ui-ops/site.ts'
+import { bindingProblems } from '../src/driver/procedures.ts'
+import { shippedMapProblem } from '../src/driver/driver.ts'
+import { DEFAULT_SETTINGS, loadUiMap } from '../src/driver/ui-ops/map.ts'
+import { shippedMapOf } from '../src/driver/ui-ops/site.ts'
 
 const read = (name: string): string => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8')
 const BASE = `

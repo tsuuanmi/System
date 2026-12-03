@@ -10,9 +10,9 @@ import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
 import { skipHeaded } from '../../testing/support/headed.ts'
 import { page, release } from '../../testing/support/shared-chrome.ts'
-import { ProviderError } from '../src/core/errors.ts'
-import { ChatGptWebDriver, shippedMap, type DriverTimeouts } from '../src/driver.ts'
-import { Procedures } from '../src/procedures.ts'
+import { ProviderError } from '../src/driver/core/errors.ts'
+import { ChatGptWebDriver, shippedMap, type DriverTimeouts } from '../src/driver/driver.ts'
+import { Procedures } from '../src/driver/procedures.ts'
 import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
 
 const skip = skipHeaded

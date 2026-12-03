@@ -19,7 +19,6 @@ const ts = createRequire(join(ROOT, 'package.json'))('typescript') as typeof imp
 const LAYERS: Record<string, number> = {
   artifacts: 0,
   git: 0,
-  'web-driver': 0,
   workflows: 0,
   work: 1,
   host: 2,

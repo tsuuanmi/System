@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { shippedMap } from '../src/driver.ts'
-import { loadUiMap } from '../src/ui-ops/map.ts'
+import { shippedMap } from '../src/driver/driver.ts'
+import { loadUiMap } from '../src/driver/ui-ops/map.ts'
 
 describe('the shipped ChatGPT map holds the site text', () => {
   const map = shippedMap()
@@ -39,7 +39,7 @@ describe('the shipped ChatGPT map holds the site text', () => {
 describe('the driver takes the site from the map', () => {
   it('has no ChatGPT text or site path in its code', () => {
     for (const file of ['driver.ts', 'procedures.ts', 'ui-ops/engine.ts']) {
-      const code = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+      const code = readFileSync(new URL(`../src/driver/${file}`, import.meta.url), 'utf8')
         .split('\n')
         .filter((line) => !/^\s*(\/\/|\/?\*)/.test(line))
         .join('\n')

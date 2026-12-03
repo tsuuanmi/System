@@ -283,7 +283,7 @@ describe('docs.py on Python 3.8', () => {
 describe('docs.py check: typed edges', () => {
   const skip = new Set(['node_modules', '.git', 'dist', '.building'])
 
-  /** Files git does not ignore: build output (such as packages/web-driver/lib) must not count as source in the copy. */
+  /** Files git does not ignore: build output (such as packages/runtime-web/lib) must not count as source in the copy. */
   function kept(): Set<string> | undefined {
     const listed = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
     return listed.status === 0 ? new Set(listed.stdout.split('\n').filter(Boolean)) : undefined

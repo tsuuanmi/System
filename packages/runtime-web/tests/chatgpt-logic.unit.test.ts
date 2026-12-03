@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
-import { ProviderError } from '@system/web-driver'
+import { ProviderError } from '../src/driver/index.ts'
 import {
   CHROME_ARGS,
   failureOf,

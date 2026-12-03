@@ -5,7 +5,7 @@
  * in its log), where System's records keep it. It holds counts, times and versions: no cookie,
  * token, prompt or answer text.
  */
-import type { ProviderErrorKind } from '@system/web-driver'
+import type { ProviderErrorKind } from './driver/index.ts'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
 interface StageRecord {

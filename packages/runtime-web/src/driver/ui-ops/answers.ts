@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/answers.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/answers.ts. Changes: packages/runtime-web/README.md.
 /**
  * Reading an answer the way every website driver does (REQ-PRV-5): its rendered text with code
  * indentation kept, and the targets of its links, which rendered text drops.

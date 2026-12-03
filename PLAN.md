@@ -188,8 +188,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 - The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
 - The Website Worker is off for now (operator, 2026-12-02): the `runtime-web` row is `disabled: true` in `~/.system/profile.yml`
   because it is not used; the Workflows that need its capabilities (`brainstorm`, `research`) have no Account meanwhile.
-  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` and
-  `packages/web-driver`, to be reworked in one pass then (a `BrowserSession` for Xvfb and Chrome among it).
+  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`), to be reworked in one pass then (a `BrowserSession` for Xvfb and Chrome among it).
 
 ## 4. Future, not current gates
 

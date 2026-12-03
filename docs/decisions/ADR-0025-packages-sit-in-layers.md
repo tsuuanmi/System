@@ -27,7 +27,7 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
 
    | Layer | Packages |
    |---|---|
-   | 0 | artifacts, git, web-driver, workflows |
+   | 0 | artifacts, git, workflows |
    | 1 | work |
    | 2 | host, attempt |
    | 3 | runtime-cli, runtime-web, verifiers, effects, doctor, bootstrap, install |
@@ -84,3 +84,9 @@ thin client and the updater read them, and `serveHost` to `@system/host-server`.
 layout still
 answers: `packages/host/src/process.ts` re-exports the socket paths (the previous updater loads it by path), and the
 updater probes a release by `lib/socket.js` with a fallback to `lib/process.js`.
+
+## Amended 2026-12-03: web-driver folded into runtime-web
+
+`@system/web-driver` is folded into `@system/runtime-web` (operator): runtime-web was its only importer, so the layer-0
+row had no other reader. Its source is `packages/runtime-web/src/driver/`, its UI maps `packages/runtime-web/ui/`. The
+layer table above no longer lists it.

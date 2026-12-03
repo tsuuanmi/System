@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/map.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/map.ts. Changes: packages/runtime-web/README.md.
 /**
  * Load a provider's UI map (`ui-map@1.0`, schemas/ui-map.v1.json) and merge the local
  * overlay. Overlay candidates come after the shipped ones and are tagged, so the
@@ -210,7 +210,7 @@ let validator: ValidateFunction | undefined
 function assertMap(value: unknown): void {
   if (!validator) {
     const ajv = new Ajv2020({ strict: true, allErrors: true, validateFormats: false })
-    validator = ajv.compile(JSON.parse(readFileSync(new URL('../../ui/ui-map.v1.json', import.meta.url), 'utf8')) as object)
+    validator = ajv.compile(JSON.parse(readFileSync(new URL('../../../ui/ui-map.v1.json', import.meta.url), 'utf8')) as object)
   }
   if (!validator(value)) {
     // The first error only: a wrong version makes hundreds, and the first names the cause.

@@ -156,7 +156,7 @@ test('the code version also covers the shipped UI maps: changing a map is an upg
   assert.equal(codeVersion(dirs, [], ui), before)
   writeFileSync(join(ui, 'site.ui.yaml'), 'schema: ui-map@1.8\n')
   assert.notEqual(codeVersion(dirs, [], ui), before)
-  const shipped = new URL('../../web-driver/ui', import.meta.url).pathname
+  const shipped = new URL('../../runtime-web/ui', import.meta.url).pathname
   assert.match(readFileSync(join(shipped, 'chatgpt.ui.yaml'), 'utf8'), /^schema: ui-map@/m, 'the default directory holds the shipped map')
 })
 

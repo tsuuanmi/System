@@ -1,4 +1,4 @@
-// Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/src/driver.ts. Changes: packages/web-driver/README.md.
+// Ported from System 1 (tsuuanmi/system @ f199a277): packages/plugins/provider-chatgpt-web/src/driver.ts. Changes: packages/runtime-web/README.md.
 /**
  * The ChatGPT Web provider driver (docs/design/provider-turns.md), what is left of it after the
  * turn went to the generic Procedures (WW2-iv): the sign-in check, the opening of a chat in Chat
@@ -64,7 +64,7 @@ export interface DriverOptions {
   timeouts?: DriverTimeouts
 }
 
-const MAP_URL = new URL('../ui/chatgpt.ui.yaml', import.meta.url)
+const MAP_URL = new URL('../../ui/chatgpt.ui.yaml', import.meta.url)
 
 /** The shipped map, with an optional local overlay merged after it; read and validated when this package loads, never again (WW6f). */
 export function shippedMap(overlay?: string): UiMap {
