@@ -95,6 +95,8 @@ Restructuring of 2026-12-02 (Intent 207bc2d27ebf, [ADR-0024](docs/decisions/ADR-
 
 Formatting of 2026-12-03 moves the baseline of every line count above: Biome (`biome.json`, lineWidth 160) put one property per line, so the format commit `0d32f95` alone took the core 7,582 → 9,326 lines, all package source 23,088 → 27,962 and test lines 32,090 → 41,364 with no change of behaviour (counted with `git grep -c ''` on `824d5c3` and `0d32f95`). Later trends compare against the formatted figures, never across that commit. `.git-blame-ignore-revs` is retired (operator, 2026-12-03); `git blame --ignore-rev <commit>` skips a format commit when one is in the way.
 
+Split of `packages/work/src/controller.ts` (Intent 9fb3be7c648f, 2026-12-03): 1,489 lines → 375 in `controller.ts` and eight concern modules of 29 to 263 lines; no behaviour change, no test edited (the core grew by the module headers, imports and delegates).
+
 **Escaped defects** are counted from records (MCP `defect_add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
 
 Every milestone ends with a **simplification pass**: a System Work (Sonnet) proposes deletions and simplifications (dead
