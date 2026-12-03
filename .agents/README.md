@@ -12,7 +12,7 @@ What an agent working on this repository (a session of the operator, a subagent,
   ```
 
 - [`project.md`](project.md) is System's profile, which those skills read first: its commands, where its tests live, its evidence map and links to its rules.
-- `skills/` holds only what belongs to this repository: [dsh-doc](skills/dsh-doc/SKILL.md), facts about DSH and a change to a package's plugin shape (AGENTS.md "Read before changing" 5), copied from DSH and kept byte for byte by a test. `.claude/skills` links to it.
+- `skills/` holds only what belongs to this repository: [dsh-doc](skills/dsh-doc/SKILL.md), facts about DSH and a change to a package's plugin shape (AGENTS.md "Read before changing" 5), copied from DSH and kept byte for byte by a test.
 - A rule stays in its own home (`AGENTS.md`, a README); `project.md` links it. Where a skill, `project.md` and `AGENTS.md` disagree, `AGENTS.md` wins and the others are fixed.
 - A System Worker follows its Workflow's instructions first (`packages/workflows/develop.yaml` makes it work test-first); the skills agree with them.
 
