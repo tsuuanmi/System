@@ -3,7 +3,7 @@ id: RES-0028
 type: research
 status: active
 date: 2026-12-03
-summary: Compare Beads issue graphs, Dolt persistence, readiness and molecules with System Items, Claims, Works and Artifacts.
+summary: Compare Beads issue graph, Dolt and Item/Claim/Work ownership with System.
 related: [RES-0025, RES-0026, RES-0027, RES-0029, ADR-0002, ADR-0003, ADR-0012, ADR-0020, ADR-0025]
 ---
 
