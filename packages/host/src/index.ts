@@ -125,7 +125,11 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
   const { work, artifacts, capabilities } = mounted.need('work', 'artifacts', 'capabilities')
   const home = dshHome(ctx)
   const logger = ctx.logger(name)
-  const log = (line: string) => logger.info(line)
+  // The Cordis logger records the line for any exporter mounted; stderr stays the operator's channel, since the bundle mounts no console exporter and `system host` is read there.
+  const log = (line: string) => {
+    logger.info(line)
+    process.stderr.write(`system host: ${line}\n`)
+  }
   // The launcher stops its tree on a signal and exits 130 for SIGINT; the Host stops itself and exits 0. Its handler
   // goes on before the launcher's comes off, so a signal is never lost between the two (libuv drops one sent to a
   // handle being closed), and before the Host says it listens: a stop asked earlier waits until it serves.
