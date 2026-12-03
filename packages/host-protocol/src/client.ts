@@ -165,7 +165,7 @@ export interface Remote {
 }
 
 /** A write: it carries a `commandId` when its row takes one, and after a timeout is sent once more with the same one, so the Host does it once. */
-async function mutate(client: Client, method: string, params: object, timeout?: number): Promise<any> {
+async function mutate(client: Client, method: string, params: object, timeout?: number): Promise<unknown> {
   const given = withCommandId(rows.get(method), params)
   try {
     return await client.call(method, given, timeout)
@@ -189,7 +189,7 @@ export function hostClient(remote: Remote): HostClient {
       throw error
     }))
   /** A read goes over the session; while the Host waits on attempts to upgrade to other code, over a read-only one. */
-  const read = async (method: string, params?: object, timeout?: number): Promise<any> => {
+  const read = async (method: string, params?: object, timeout?: number): Promise<unknown> => {
     let client: Client
     try {
       client = await link()
@@ -216,7 +216,7 @@ export function hostClient(remote: Remote): HostClient {
    * (`run`, `retry`, `decide`) still fail at once when the Host is killed.
    * `outage` is told when a call fails and when one answers, so the caller knows whether the Host is unreachable now.
    */
-  const reread = async (method: string, params?: object, patient = false, signal?: AbortSignal, outage?: (down: boolean) => void): Promise<any> => {
+  const reread = async (method: string, params?: object, patient = false, signal?: AbortSignal, outage?: (down: boolean) => void): Promise<unknown> => {
     let since: number | undefined
     let delay = remote.retryMs ?? POLL_MS
     for (let tries = 0; ; tries++) {
@@ -251,12 +251,12 @@ export function hostClient(remote: Remote): HostClient {
     }
   }
   /** A call of the table: a read goes over the session or the read-only one, a write over the session only. */
-  const call = async (method: string, params?: object, options?: { timeout?: number }): Promise<any> => {
+  const call = async (method: string, params?: object, options?: { timeout?: number }): Promise<unknown> => {
     if (rows.get(method)?.operator) return onOperatorSocket(method, params ?? {}, options?.timeout)
     return rows.get(method)?.read ? read(method, params, options?.timeout) : mutate(await link(), method, params ?? {}, options?.timeout)
   }
   /** An operation of the Operator's Authority: its own connection to the operator socket, as the caller the CLI computes (a human at a terminal, else an agent, which the Host refuses). */
-  const onOperatorSocket = async (method: string, params: object, timeout?: number, who: Caller = caller()): Promise<any> => {
+  const onOperatorSocket = async (method: string, params: object, timeout?: number, who: Caller = caller()): Promise<unknown> => {
     const client = await remote.open(who, { operator: true })
     try {
       return await mutate(client, method, params, timeout)
@@ -308,7 +308,7 @@ export function hostClient(remote: Remote): HostClient {
         after = polled.events.at(-1)?.seq ?? after
         if (TERMINAL.has(polled.status)) {
           await cancelling
-          return await reread('work.show', { workId }, options.patient, options.signal, options.outage)
+          return (await reread('work.show', { workId }, options.patient, options.signal, options.outage)) as Followed
         }
         const slept = await Promise.race([new Promise<'slept'>((done) => setTimeout(() => done('slept'), POLL_MS)), interrupted, stopped])
         if (slept === 'stopped') return 'stopped'
@@ -383,7 +383,7 @@ export function hostClient(remote: Remote): HostClient {
     },
     // A manual sign-in waits for the operator: the call is kept alive by the Host's keepalive, so it needs no time of its own.
     loginRemote: async (ref, show) => {
-      show(await call('workers.loginRemote', { ref }))
+      show((await call('workers.loginRemote', { ref })) as RemoteLoginView)
       // `workers.loginWait` is an operator operation: it goes over the operator socket, each call on its own connection
       // (`onOperatorSocket` opens one per call), so the Ctrl-C cancel is not queued behind the pending wait.
       // Ctrl-C ends the session in the Host; the wait below then returns its report.
@@ -392,7 +392,7 @@ export function hostClient(remote: Remote): HostClient {
       }
       process.once('SIGINT', onInterrupt)
       try {
-        return (await onOperatorSocket('workers.loginWait', { ref })) as any
+        return (await onOperatorSocket('workers.loginWait', { ref })) as { signedIn: boolean; detail: string }
       } finally {
         process.off('SIGINT', onInterrupt)
       }

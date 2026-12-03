@@ -194,9 +194,10 @@ export type Authority = (typeof AUTHORITIES)[number]
 export interface Method {
   /** One line for the API reference: what it does and returns. */
   summary?: string
-  /** The shape of `params`; a call that does not fit is refused with -32602, and the handler gets the parsed value. */
+  /** The shape of `params`; a call that does not fit is refused with -32602 (by `row`), and the handler gets the parsed value. */
   params?: z.ZodType
-  handler: (host: Host, params: any, caller: Caller, link: Link) => unknown | Promise<unknown>
+  /** Takes the params as received: `row` checks them against `params` before its own handler sees them. */
+  handler: (host: Host, params: unknown, caller: Caller, link: Link) => unknown | Promise<unknown>
   /** Who may call this operation (GLOSSARY, Authority); required for every row of the table. */
   authority: Authority
   /** It only reads: while the Host upgrades, a read-only connection of any code version may call it. */
@@ -205,6 +206,46 @@ export interface Method {
   destructive?: boolean
 }
 export type Methods = Record<string, Method>
+
+/** What a row's own handler gets: the output of its `params` schema (`unknown` for a row without one). */
+type ParamsOf<P> = P extends z.ZodType ? z.output<P> : unknown
+
+/**
+ * A row of the table: its `handler` is written against the parsed `params`; the row it returns takes `unknown` and checks the params
+ * against the row's own schema first, refusing a call that does not fit with -32602.
+ */
+export function row<P extends z.ZodType | undefined = undefined, R = unknown>(
+  spec: Omit<Method, 'params' | 'handler'> & { params?: P; handler: (host: Host, params: ParamsOf<P>, caller: Caller, link: Link) => R },
+): Omit<Method, 'params' | 'handler'> & { params: P; handler: (host: Host, params: unknown, caller: Caller, link: Link) => R } {
+  const { params: schema, handler, ...rest } = spec
+  return {
+    ...rest,
+    params: schema as P,
+    handler(host, params, caller, link) {
+      if (!schema) return handler(host, params as ParamsOf<P>, caller, link)
+      const parsed = schema.safeParse(params ?? {})
+      if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params: ${describeIssues(parsed.error, 'params')}`)
+      return handler(host, parsed.data as ParamsOf<P>, caller, link)
+    },
+  }
+}
+
+/** A JSON-RPC 2.0 request as a connection reads it: `params`, when given, is an object. */
+const requestSchema = z.object({
+  jsonrpc: z.literal('2.0'),
+  id: z.union([z.number(), z.string()]),
+  method: z.string(),
+  params: z.record(z.string(), z.unknown()).optional(),
+})
+
+/** A message the client reads: a reply (`id`, with a `result` or an `error`) or a notice (`method`, no `id`). */
+const messageSchema = z.object({
+  id: z.union([z.number(), z.string()]).optional(),
+  method: z.string().optional(),
+  params: z.unknown().optional(),
+  result: z.unknown().optional(),
+  error: z.object({ code: z.number(), message: z.string() }).optional(),
+})
 
 export interface ServeOptions {
   /** The caller socket: it serves every operation whose Authority is not `operator`. */
@@ -320,35 +361,33 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
       const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id, error: { code, message } })
 
       async function handle(line: string): Promise<void> {
-        let request: any
+        let json: unknown
         try {
-          request = JSON.parse(line)
+          json = JSON.parse(line)
         } catch {
           return fail(null, PARSE_ERROR, 'parse error: not JSON')
         }
-        const id = request?.id
-        if (
-          !request ||
-          typeof request !== 'object' ||
-          request.jsonrpc !== '2.0' ||
-          typeof request.method !== 'string' ||
-          !(typeof id === 'number' || typeof id === 'string')
-        ) {
+        const checked = requestSchema.safeParse(json)
+        if (!checked.success) {
+          const given = typeof json === 'object' && json !== null && 'id' in json ? json.id : undefined
           return fail(
-            typeof id === 'number' || typeof id === 'string' ? id : null,
+            typeof given === 'number' || typeof given === 'string' ? given : null,
             INVALID_REQUEST,
-            'invalid request: expected a JSON-RPC 2.0 request with a method and an id',
+            'invalid request: expected a JSON-RPC 2.0 request with a string method, an id and, if any, object params',
           )
         }
+        const request = checked.data
+        const id = request.id
         try {
           if (request.method === PING_METHOD) return send({ jsonrpc: '2.0', id, result: {} })
           if (request.method === 'host.hello') {
-            const next = callerOf(request.params?.caller)
+            const hello = request.params ?? {}
+            const next = callerOf(hello.caller)
             if (!next) throw new RpcError(INVALID_PARAMS, 'host.hello needs caller: { type: "human" | "agent", operatorId }')
-            if (request.params.version !== version) {
-              const to = options.upgrading?.(String(request.params.version))
+            if (hello.version !== version) {
+              const to = options.upgrading?.(String(hello.version))
               // While it waits on attempts to upgrade, a client of any code may still read (`readOnly`), so it can tell a Host draining from one hung.
-              if (to && request.params.readOnly === true) {
+              if (to && hello.readOnly === true) {
                 caller = next
                 upgradingTo = to
                 return send({ jsonrpc: '2.0', id, result: { version, packageVersion: PACKAGE_VERSION, readOnly: true } })
@@ -365,7 +404,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
                   return undefined
                 }
               }
-              const seen = `the Host runs code ${version} and the client ${String(request.params.version)}`
+              const seen = `the Host runs code ${version} and the client ${String(hello.version)}`
               // The Host runs the code on disk: the client is the older side, and restarting the Host would change nothing.
               if (diskCode() === version)
                 throw new RpcError(REFUSED, `${seen}; the client is older: restart the client (for \`system mcp\`, the session or its MCP server)`)
@@ -387,13 +426,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
           if (method.authority === 'operator' && caller.type !== 'human')
             throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority required (not allowed for agents)`)
           if (method.authority === 'worker') throw new RpcError(NOT_ALLOWED, `${request.method}: worker authority only`)
-          let params = request.params
-          if (method.params) {
-            const parsed = method.params.safeParse(params ?? {})
-            if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params for ${request.method}: ${describeIssues(parsed.error, 'params')}`)
-            params = parsed.data
-          }
-          send({ jsonrpc: '2.0', id, result: (await method.handler(host, params, caller, link)) ?? null })
+          send({ jsonrpc: '2.0', id, result: (await method.handler(host, request.params, caller, link)) ?? null })
         } catch (error) {
           if (error instanceof RpcError) fail(id, error.code, error.message)
           else fail(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
@@ -563,27 +596,30 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
       for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
         const line = buffer.slice(0, at)
         buffer = buffer.slice(at + 1)
-        let reply: any
+        let json: unknown
         try {
-          reply = JSON.parse(line)
+          json = JSON.parse(line)
         } catch {
           continue
         }
-        if (reply && typeof reply.method === 'string' && reply.id === undefined) {
+        const read = messageSchema.safeParse(json)
+        if (!read.success) continue
+        const reply = read.data
+        if (typeof reply.method === 'string' && reply.id === undefined) {
           for (const listener of listeners) listener(reply.method, reply.params)
           continue
         }
-        if (pings.delete(reply?.id)) {
+        if (reply.id !== undefined && pings.delete(reply.id as number)) {
           for (const call of pending.values()) call.rearm()
           continue
         }
-        const call = pending.get(reply?.id)
+        const call = reply.id === undefined ? undefined : pending.get(reply.id as number)
         if (!call) {
           // An error without an id (an oversize frame) is for whoever waits.
-          if (reply?.error) drop(new RpcError(reply.error.code, reply.error.message))
+          if (reply.error) drop(new RpcError(reply.error.code, reply.error.message))
           continue
         }
-        pending.delete(reply.id)
+        pending.delete(reply.id as number)
         clearTimeout(call.timer)
         stopPinging()
         if (reply.error) call.reject(new RpcError(reply.error.code, reply.error.message))
