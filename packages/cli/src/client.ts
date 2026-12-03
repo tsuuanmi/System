@@ -4,9 +4,9 @@
  * and talks to the Host on `$DSH_HOME/system/host.sock`, and over `operator/host.sock` for an `operator` operation (ADR-0016).
  */
 import type { Caller } from '@system/work'
-import { VERSION, connectHello, type Client } from '@system/host'
-import { CONNECT_RETRY, errorLine, explain, hostClient, openCurrent, type Code } from '@system/host/client'
-import { operatorSocketPath, socketPath } from '@system/host/socket'
+import { VERSION, connectHello, type Client } from '@system/host-protocol'
+import { CONNECT_RETRY, errorLine, explain, hostClient, openCurrent, type Code } from '@system/host-protocol/client'
+import { operatorSocketPath, socketPath } from '@system/host-protocol/socket'
 import { buildProgram, type Extension, type Run } from './cli.ts'
 import { confirmHuman, readSecret } from './io.ts'
 

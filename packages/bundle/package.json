@@ -26,7 +26,7 @@
     "@system/runtime-cli": "workspace:*",
     "@system/cli": "workspace:*",
     "@system/doctor": "workspace:*",
-    "@system/host-server": "workspace:*",
+    "@system/host": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/effects": "workspace:*",
     "@system/verifiers": "workspace:*",

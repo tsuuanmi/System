@@ -1,12 +1,12 @@
 /**
  * H4a: `system host` as a process. A real Host on a throwaway home, reached
- * with the client of @system/host; no model or GitHub credentials.
+ * with the client of @system/host-protocol; no model or GitHub credentials.
  */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { PACKAGE_VERSION, VERSION, connect } from '../../host/src/index.ts'
+import { PACKAGE_VERSION, VERSION, connect } from '../../host-protocol/src/index.ts'
 import { systemCli } from '../support/cli.ts'
 
 const cli = systemCli('system-host-process', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_CALLER: 'human', SYSTEM_NO_SERVICE: '1' })

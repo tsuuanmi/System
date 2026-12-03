@@ -61,10 +61,12 @@ process.exitCode = await update({
   },
   releases: () => readdirSync(join(install, 'releases')),
   probe: async (release) => {
-    const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', 'index.js')).href)
+    // N-1: a release laid before the rename holds the client in packages/host; remove that fallback in the release after this one.
+    const dir = existsSync(join(release, 'packages', 'host-protocol')) ? 'host-protocol' : 'host'
+    const { VERSION, connectHello } = await import(pathToFileURL(join(release, 'packages', dir, 'lib', 'index.js')).href)
     // N-1: a release laid before the Host reshape names the socket in process.js; remove that fallback in the release after this one.
-    const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
-    const { socketPath } = await import(pathToFileURL(join(release, 'packages', 'host', 'lib', socket)).href)
+    const socket = existsSync(join(release, 'packages', dir, 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
+    const { socketPath } = await import(pathToFileURL(join(release, 'packages', dir, 'lib', socket)).href)
     try {
       ;(await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })).close()
       return true

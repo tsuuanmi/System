@@ -35,7 +35,7 @@ implementation imports the seam, never another implementation.
    constants (Artifact kinds, tiers, errors), pure functions, and the service's interface with its
    `declare module '@deepseek-ai/cordis' { interface Context { ... } }`. A contract imports only contracts, libraries
    and DSH seams, and opens no service.
-2. **Libraries** (packages with no Cordis entry: `host`, `web-driver`, and any helper split out such as git or
+2. **Libraries** (packages with no Cordis entry: `host`, and any helper split out such as git or
    worktrees) may be imported by anyone and import only contracts and libraries.
 3. **No plugin-to-plugin import.** From another `@system/*` package a module imports values only from `./contract`
    or a library; `import type` from anywhere stays allowed. A plugin reaches another plugin's instance only through a

@@ -65,7 +65,7 @@ The socket accepts connections but the Host gave no sign of life (no answer, and
 reply to the client's `host.alive` pings) for 10 minutes; a call that is merely long
 is not cut. A call
 that changes something (every write: `submit`, `run`, `retry`, `cancel`,
-`approve`, `task new`, `milestone merge`, `intent new`, `claim`, ...) carries a fresh
+`approve`, `task new`, `milestone merge`, ...) carries a fresh
 `commandId` and is sent once more with the same one, so the Host does it once:
 look at `system work list` before sending it again yourself.
 

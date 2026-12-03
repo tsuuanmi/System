@@ -8,4 +8,4 @@ Unit tests run with `node --test` over fake hosts (`fake-host.ts`, `status-fixtu
 - `items.test.ts`, `schedule-check.test.ts`: `system items carry` and `--check`, which run the functions of `@system/schedule`;
 - `mcp-schema.test.ts`: the MCP tools' schemas agree with the CLI's commands;
 - `layering.test.ts`: the cli lists `@system/schedule` and `@system/mcp` and `bin.ts` loads them by name (the layer rule is the `layers` check, ADR-0025);
-- `missing-service.test.ts`: `system host` without the host-server row names the missing service and exits 1 (the `system-app` row, `src/row.ts`).
+- `missing-service.test.ts`: `system host` without the system-host row names the missing service and exits 1 (the `system-app` row, `src/row.ts`).

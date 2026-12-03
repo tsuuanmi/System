@@ -2,24 +2,34 @@
   "name": "@system/host",
   "version": "0.0.0",
   "private": true,
-  "description": "The Host's transport: JSON-RPC 2.0 over a Unix socket, NDJSON framing, a version handshake and the caller (PROP-0004 C5, C17)",
+  "description": "The system-host row: the Host process behind `system host` (the lock, the operation table on its sockets, signals, upgrade exit)",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js",
-    "./operations": "./lib/operations.js",
-    "./process": "./lib/process.js",
-    "./socket": "./lib/socket.js",
+    "./contract": "./lib/contract.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib"
   ],
   "engines": {
-    "node": ">=24.9.0"
+    "dsh": "0.2.2-rc.5"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-atomic-write": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
+    "@system/host-protocol": "workspace:*",
+    "@system/install": "workspace:*",
     "@system/work": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0"
   }
 }

@@ -11,6 +11,7 @@
   },
   "files": [
     "lib",
+    "ui",
     "chrome.lock.json"
   ],
   "engines": {
@@ -22,12 +23,13 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@novnc/novnc": "1.7.0",
     "@puppeteer/browsers": "3.2.3",
+    "ajv": "8.20.0",
     "@system/attempt": "workspace:*",
     "@system/artifacts": "workspace:*",
-    "@system/web-driver": "workspace:*",
     "@system/work": "workspace:*",
     "patchright-core": "1.63.0",
-    "ws": "8.22.0"
+    "ws": "8.22.0",
+    "yaml": "2.9.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0"

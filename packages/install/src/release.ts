@@ -7,13 +7,13 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { git, resolve } from '@system/git'
 import { branchRef, factsOf, localRef, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
-import { operations } from '@system/host/operations'
+import { operations } from '@system/host-protocol/operations'
 
 type Table = ReturnType<typeof operations>
 type Method = keyof Table & string
 type Params<M extends Method> = Omit<z.input<NonNullable<Table[M]['params']>>, 'commandId'>
 type Result<M extends Method> = Awaited<ReturnType<Table[M]['handler']>>
-/** The one call of the Host client that the report reads with (`HostClient` of `@system/host/client` satisfies it). */
+/** The one call of the Host client that the report reads with (`HostClient` of `@system/host-protocol/client` satisfies it). */
 export interface ReleaseHost {
   call<M extends Method>(method: M, params: Params<M>): Promise<Result<M>>
 }

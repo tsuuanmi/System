@@ -1167,7 +1167,7 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   const run = (touched: string[]) => own.checks.filter((c) => c.name !== 'secrets' && selected(c, touched, 'release')).map((c) => c.name)
   assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs'])
   // Markdown among code paths runs no code check (2026-11-17), unless the check names it (the runbook, the Charter).
-  assert.deepEqual(run(['packages/runtime-web/README.md', 'packages/web-driver/README.md']), ['docs'])
+  assert.deepEqual(run(['packages/runtime-web/README.md', 'packages/runtime-web/ui/README.md']), ['docs'])
   const all = own.checks.map((c) => c.name).filter((name) => name !== 'secrets')
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
@@ -1198,12 +1198,12 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
   assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
   assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
-  for (const file of ['packages/work/src/controller.ts', 'packages/host/src/host.ts', 'packages/verifiers/src/checks.ts'])
+  for (const file of ['packages/work/src/controller.ts', 'packages/host-protocol/src/host.ts', 'packages/verifiers/src/checks.ts'])
     assert.deepEqual(run([file]), withUpgrade(main), file)
   assert.deepEqual(run(['packages/workflows/checks.yaml']), withUpgrade(main))
   for (const file of ['packages/testing/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
-  for (const file of ['packages/web-driver/src/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
+  for (const file of ['packages/runtime-web/src/driver/driver.ts', 'packages/runtime-web/src/chatgpt.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   for (const file of ['packages/testing/smoke/chatgpt-web.test.ts', 'packages/testing/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
   for (const file of ['packages/testing/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)

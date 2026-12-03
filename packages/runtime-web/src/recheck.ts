@@ -6,7 +6,7 @@
  */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext } from 'patchright-core'
-import { ProviderError } from '@system/web-driver'
+import { ProviderError } from './driver/index.ts'
 import { chatGptDriver, clockMs, launch, navigationMs, singleTab, type WebConfig } from './chatgpt.ts'
 import { startXvfb } from './display.ts'
 import { classify, type AccountHealth, type HealthState } from './health.ts'

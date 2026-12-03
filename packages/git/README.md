@@ -26,7 +26,7 @@ A library (ADR-0017 decision 2), not a Cordis plugin: it has no `apply`, no
   (`rev-parse --verify --quiet rev:path` exits 1, a real failure 128); `resolve(repo, rev, kind?)` is the full id
   of a `commit` (default) or `tree`, `undefined` on exit 1; `listTree(repo, rev)` lists every file (`ls-tree -r -z`);
   `toplevel(path)` is the repository top, realpath'd; `isAncestor(repo, a, b)` is exit 0 true, 1 false.
-  `readAtSync` and `toplevelSync` are the blocking forms for synchronous callers (host-server, check-status).
+  `readAtSync` and `toplevelSync` are the blocking forms for synchronous callers (the Host, check-status).
 - `addWorktree` checks a commit out, detached, into a new worktree; `removeWorktree` removes it.
 - `captureTree` records everything in a worktree (ignored files excepted) as one commit on a base;
   an unchanged worktree is the base itself, unless the attempt committed `Docs-Unchanged:` trailers, which a new commit of the same tree keeps.

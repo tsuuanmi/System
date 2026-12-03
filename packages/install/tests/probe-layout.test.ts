@@ -9,8 +9,8 @@ const base = mkdtempSync(join(tmpdir(), 'probe-layout-'))
 after(() => rmSync(base, { recursive: true, force: true }))
 
 /** A release's host lib as a release lays it: `index.js` plus the module that names the socket (`socket.js` since the Host reshape, `process.js` before). */
-function release(name: string, socketModule: 'socket.js' | 'process.js'): string {
-  const lib = join(base, name, 'packages', 'host', 'lib')
+function release(name: string, socketModule: 'socket.js' | 'process.js', dir = 'host-protocol'): string {
+  const lib = join(base, name, 'packages', dir, 'lib')
   mkdirSync(lib, { recursive: true })
   writeFileSync(join(lib, 'index.js'), "export const VERSION = 'code-x'\nexport const connectHello = async () => ({ close() {} })\n")
   writeFileSync(join(lib, socketModule), `export const socketPath = (home) => home + '/${socketModule}'\n`)
@@ -28,8 +28,13 @@ test('a release laid before the reshape (socketPath in process.js) answers the p
   assert.equal(api.socketPath('/h'), '/h/process.js')
 })
 
+test('a release laid before the rename (the client in packages/host) answers the probe too (N-1)', async () => {
+  const api = await loadHostApi(release('older', 'process.js', 'host'))
+  assert.equal(api.socketPath('/h'), '/h/process.js')
+})
+
 test('a release with neither module is an error, not a silent false', async () => {
-  const lib = join(base, 'none', 'packages', 'host', 'lib')
+  const lib = join(base, 'none', 'packages', 'host-protocol', 'lib')
   mkdirSync(lib, { recursive: true })
   writeFileSync(join(lib, 'index.js'), 'export const VERSION = 1\n')
   await assert.rejects(loadHostApi(join(base, 'none')))

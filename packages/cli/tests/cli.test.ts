@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildProgram, type Run } from '../src/cli.ts'
-import type { HostClient } from '@system/host/client'
+import type { HostClient } from '@system/host-protocol/client'
 import { fakeHost } from './fake-host.ts'
 
 const record = (id: string, status: string, extra: object = {}) => ({ id, events: [], state: { status, ...extra } }) as any
@@ -79,68 +79,6 @@ test('task new prints the Task ID alone on stdout, and the base commit on stderr
   assert.match(result.err, /base sha256:base/)
 })
 
-test('intent new prints the Intent ID alone and needs exactly one of --body and --body-file', async () => {
-  const seen: unknown[] = []
-  const host = fakeHost({
-    'intent.new': (params) => {
-      seen.push(params)
-      return { intent: 'sha256:intent' }
-    },
-  })
-  const result = await system(['intent', 'new', '--title', 'T', '--body', 'B', '--supersedes', 'sha256:old'], host)
-  assert.equal(result.out, 'sha256:intent\n')
-  assert.deepEqual(seen, [{ title: 'T', body: 'B', supersedes: 'sha256:old' }])
-  await system(['intent', 'new', '--title', 'T', '--body', 'B', '--settled-by-operator'], host)
-  assert.deepEqual(seen[1], { title: 'T', body: 'B', settledByOperator: true })
-  await assert.rejects(system(['intent', 'new', '--title', 'T'], host), /exactly one of --body and --body-file/)
-})
-
-test('defect add prints the Artifact ID alone', async () => {
-  const seen: unknown[] = []
-  const host = fakeHost({
-    'defect.add': (params) => {
-      seen.push(params)
-      return { defect: 'sha256:defect' }
-    },
-  })
-  const result = await system(['defect', 'add', 'ms-1', '--found-by', 'work:x', '--reason', 'broke'], host)
-  assert.equal(result.out, 'sha256:defect\n')
-  assert.deepEqual(seen, [{ subject: 'ms-1', foundBy: 'work:x', reason: 'broke' }])
-  seen.length = 0
-  await system(['defect', 'add', 'ms-1', '--found-by', 'work:x', '--reason', 'broke', '--supersedes', 'sha256:old'], host)
-  assert.deepEqual(seen, [{ subject: 'ms-1', foundBy: 'work:x', reason: 'broke', supersedes: 'sha256:old' }])
-})
-
-test('defect withdraw prints the Artifact ID alone', async () => {
-  const seen: unknown[] = []
-  const result = await system(
-    ['defect', 'withdraw', 'sha256:d', '--reason', 'wrong carrier'],
-    fakeHost({
-      'defect.withdraw': (params) => {
-        seen.push(params)
-        return { withdrawal: 'sha256:w' }
-      },
-    }),
-  )
-  assert.equal(result.out, 'sha256:w\n')
-  assert.deepEqual(seen, [{ withdraws: 'sha256:d', reason: 'wrong carrier' }])
-})
-
-test('confirm prints the Artifact ID alone', async () => {
-  const seen: unknown[] = []
-  const result = await system(
-    ['confirm', 'sha256:subject', '--note', 'checked'],
-    fakeHost({
-      'artifact.confirm': (params) => {
-        seen.push(params)
-        return { confirmation: 'sha256:conf' }
-      },
-    }),
-  )
-  assert.equal(result.out, 'sha256:conf\n')
-  assert.deepEqual(seen, [{ subject: 'sha256:subject', note: 'checked' }])
-})
-
 test('rel-2: release approve asks for the 7 hex of the commit, then stores the approval and prints its ID alone', async () => {
   const seen: unknown[] = []
   const prompts: string[] = []
@@ -205,21 +143,6 @@ test('deciding several Works refuses them all, deciding none, when one does not 
   )
   await assert.rejects(system(['deny', 'work:a', 'work:missing', '--reason', 'x'], host), /no Work work:missing/)
   assert.deepEqual(decided, [])
-})
-
-test('claim records a claim on an Item of the repository', async () => {
-  const seen: unknown[] = []
-  const result = await system(
-    ['claim', 'df-24', '--repo', '/r', '--force'],
-    fakeHost({
-      'item.claim': (params) => {
-        seen.push(params)
-        return { who: 'tan', at: 'T' }
-      },
-    }),
-  )
-  assert.deepEqual(seen, [{ repository: '/r', item: 'df-24', force: true }])
-  assert.match(result.out, /df-24 claimed by tan/)
 })
 
 const specOf = (verifyId: string) => ({

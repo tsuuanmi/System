@@ -16,8 +16,8 @@ import { entryOf, repo } from '../../testing/support/cli.ts'
 import { fixture } from '../../testing/support/fixture.ts'
 import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { makeRepo } from '../../testing/support/repo.ts'
-import { VERSION, connect, serve, tableOf } from '../../host/src/index.ts'
-import { operations, type Services } from '../../host/src/operations.ts'
+import { VERSION, connect, serve, tableOf } from '../../host-protocol/src/index.ts'
+import { operations, type Services } from '../../host-protocol/src/operations.ts'
 
 const entry = entryOf(repo)
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
@@ -375,9 +375,9 @@ test("the instructions say the Task of an Item is the Item's line, the pack is f
 test('an MCP server of older code than the Host recovers on the code under SYSTEM_CODE, and its session keeps working', { timeout: 120_000 }, async () => {
   // A Host of other code than this build's, and an install whose `current` code is that Host's.
   const dir = mkdtempSync('/tmp/sm-old-')
-  const lib = join(dir, 'packages', 'host', 'lib')
+  const lib = join(dir, 'packages', 'host-protocol', 'lib')
   mkdirSync(lib, { recursive: true })
-  const real = new URL('../../host/lib/index.js', import.meta.url).href
+  const real = new URL('../../host-protocol/lib/index.js', import.meta.url).href
   writeFileSync(join(lib, 'index.js'), `export * from '${real}'\nexport const VERSION = 'newer-code'\n`)
   mkdirSync(join(dir, 'system'))
   const f = fixture()
@@ -412,10 +412,10 @@ test('an MCP server of older code than the Host recovers on the code under SYSTE
 
 test("an MCP server recovers on every update: the install's current link moves twice under one running server", { timeout: 120_000 }, async () => {
   const dir = mkdtempSync('/tmp/sm-link-')
-  const realIndex = new URL('../../host/lib/index.js', import.meta.url).href
-  const realOperations = new URL('../../host/lib/operations.js', import.meta.url).href
+  const realIndex = new URL('../../host-protocol/lib/index.js', import.meta.url).href
+  const realOperations = new URL('../../host-protocol/lib/operations.js', import.meta.url).href
   for (const n of [1, 2, 3]) {
-    const lib = join(dir, 'releases', `r${n}`, 'packages', 'host', 'lib')
+    const lib = join(dir, 'releases', `r${n}`, 'packages', 'host-protocol', 'lib')
     mkdirSync(lib, { recursive: true })
     writeFileSync(join(lib, 'index.js'), `export * from '${realIndex}'\nexport const VERSION = 'code-${n}'\n`)
     writeFileSync(join(lib, 'operations.js'), `export { operations } from '${realOperations}'\n`)
@@ -461,10 +461,10 @@ test("an MCP server recovers on every update: the install's current link moves t
 
 test('an MCP session refreshes its tools and notifies after recovering on newer Host code', { timeout: 120_000 }, async () => {
   const dir = mkdtempSync('/tmp/sm-refresh-')
-  const lib = join(dir, 'packages', 'host', 'lib')
+  const lib = join(dir, 'packages', 'host-protocol', 'lib')
   mkdirSync(lib, { recursive: true })
-  const realIndex = new URL('../../host/lib/index.js', import.meta.url).href
-  const realOperations = new URL('../../host/lib/operations.js', import.meta.url).href
+  const realIndex = new URL('../../host-protocol/lib/index.js', import.meta.url).href
+  const realOperations = new URL('../../host-protocol/lib/operations.js', import.meta.url).href
   const extra = "'test.ping': { authority: 'caller', summary: 'ping', params: undefined, handler: () => 'pong' }"
   writeFileSync(join(lib, 'index.js'), `export * from '${realIndex}'\nexport const VERSION = 'newer-code'\n`)
   writeFileSync(

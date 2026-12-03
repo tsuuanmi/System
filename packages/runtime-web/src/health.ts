@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import type { ProviderErrorKind } from '@system/web-driver'
+import type { ProviderErrorKind } from './driver/index.ts'
 import type { WorkerPort } from '@system/work/contract'
 
 export type HealthState = 'ready' | 'cooling' | 'needs-sign-in' | 'challenged'

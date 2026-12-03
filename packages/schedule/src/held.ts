@@ -1,6 +1,6 @@
 /** Held Works of the repositories (awaiting approval or a decision) and how a Pass or `--check` words them. */
 import { basename } from 'node:path'
-import type { HostClient } from '@system/host/client'
+import type { HostClient } from '@system/host-protocol/client'
 import { factsOf } from '@system/work/contract'
 import { sameRepository } from './repository.ts'
 

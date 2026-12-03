@@ -1,6 +1,6 @@
 /** Which Items of STATUS.md a Pass may take: `status.items` read as Ready, claimed or active candidates, and the paths each Item's line names. */
 import { git } from '@system/git'
-import type { Result } from '@system/host/client'
+import type { Result } from '@system/host-protocol/client'
 import { canonicalRepo } from './repository.ts'
 
 export type StatusItems = Result<'status.items'>
