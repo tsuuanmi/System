@@ -60,8 +60,11 @@ Likewise, a successful code build does not prove the feature meets
 the intended requirement. Any such gap must be shown as **unproved**,
 not declared done.
 
-Use [DoD evidence research](../research/RES-0031-definition-of-done-evidence-assurance.md)
-for the proposed proof-coverage diagnostics. They are not currently
+Use [DoD evidence research](../research/RES-0031-definition-of-done-evidence-assurance.md),
+[source-level verification audit](../research/RES-0034-verification-production-readiness-audit.md)
+and [evaluation protocol](../research/RES-0035-verification-evaluation-protocol.md)
+for proof-coverage and false-acceptance diagnostics. These research
+plans do not automatically add blockers to the initial stable qualification. They are not currently
 implemented as a universal acceptance oracle.
 
 ## Proposed initial stable-release qualification: "Stable v1" gate
@@ -252,7 +255,7 @@ results, and refine the next version only from real needs.
   exact subject and criteria; current domain-specific verifiers.
 - [Workflows](../../packages/workflows/README.md):
   current executable Development and Research Workflows.
-- [Scientific research limitations](../research/RES-0031-definition-of-done-evidence-assurance.md):
+- [Scientific research limitations](../research/RES-0035-verification-evaluation-protocol.md):
   further acceptance/evidence work; no automatic scientific
   truth oracle is asserted.
 
