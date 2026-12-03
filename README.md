@@ -4,6 +4,19 @@
 
 **Work persists. Workers change. Humans govern.**
 
+**Long-term direction:** Intent drives the work. Evidence determines
+completion. Humans govern exceptions. The user delegates a versioned
+outcome; System should eventually coordinate milestone/Item/Work graphs,
+test each acceptance obligation and expose proof and meaningful progress
+without requiring constant supervision. This is the
+[draft Vision](docs/requirements/vision.md), not a statement that
+automatic Intent planning is already shipped.
+
+**Everything Is A Plugin** is the design philosophy: make meaningful
+capabilities composable and independently testable behind typed seams,
+without requiring a new package or runtime plugin for every function.
+See [plugin composition principles](docs/architecture/plugin-composition-principles.md).
+
 System manages work continuity, authorization and verifiable outcomes across
 different Worker runtimes. It runs on a **DSH/Cordis host and plugin foundation**:
 the active service composition is deliberately small, while optional
@@ -26,6 +39,10 @@ original MVP-0 plan is kept at
 
 - [Product Charter](docs/requirements/purpose.md) — mission, purposes,
   philosophy and the MVP scope; authoritative product intent.
+- [Future Vision](docs/requirements/vision.md) — draft Intent-to-evidence,
+  multi-project coordination and milestone-level human supervision.
+- [Everything Is A Plugin](docs/architecture/plugin-composition-principles.md)
+  — draft composable-capability contracts, testing and lifecycle boundaries.
 - [Control-plane architecture](docs/architecture/control-plane.md) —
   DSH-hosted logical ownership, plugin boundaries and active composition.
 - [Declarative Workflow composition](docs/architecture/workflow-composition.md)
