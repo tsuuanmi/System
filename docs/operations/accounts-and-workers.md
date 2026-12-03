@@ -275,7 +275,7 @@ run the `ssh -L ...` line on your own machine (replace the host with the name
 you reach the server by if it differs), open the URL in your browser, sign in
 and clear any "verify you are human" check yourself (System never clicks it),
 then press **Save**. The page and the command print `Signed in` or `Not signed
-in: <why>` (exit 0 or 1). **Cancel**, Ctrl-C or 15 minutes end the session
+in: <why>` (exit 0 or 1). **Cancel**, Ctrl-C or 60 minutes (the `remote` clock) end the session
 without saving.
 
 `--remote` needs a VNC server on the Host's `PATH`: `x11vnc` (`apt install

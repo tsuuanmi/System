@@ -1,6 +1,6 @@
 # @system/cli tests
 
-Unit tests run with `node --test` over fake hosts (`fake-host.ts`, `status-fixture.ts`); the booted profile is covered by the [smoke tests](../../app/smoke/README.md).
+Unit tests run with `node --test` over fake hosts (`fake-host.ts`, `status-fixture.ts`); the booted profile is covered by the [smoke tests](../../testing/smoke/README.md).
 
 - `no-dsh.test.ts`: loading `src/client.ts` resolves no `@deepseek-ai/*` module;
 - `cli.test.ts`, `wait.test.ts`, `workers-quota.test.ts`: the commands and their exit codes;

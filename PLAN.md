@@ -124,6 +124,8 @@ The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` base
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
 
+`DOC-LEN-001`, the 120-character limit on a prose line under `docs/` (tr-5), is retired (operator, 2026-12-03): a hard wrap is not a fact about the work, so the check only failed for a reason unrelated to it (AGENTS.md "No petty failures"); generated index rows are one line each.
+
 The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `intent new` are retired (operator, 2026-12-03): the MCP tools `defect_add`, `defect_withdraw`, `item_claim`, `artifact_confirm` and `intent_new` duplicate them and nothing used them from a shell; the Host operations stay.
 
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
