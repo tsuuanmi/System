@@ -114,5 +114,4 @@ Run `python3 scripts/docs.py check` and
 `python3 scripts/docs.py sync --check`. On a PR with covered paths run
 `python3 scripts/docs.py impact <base-ref>`. Also run `corepack pnpm check` and the checks of
 [`.system/checks.yaml`](.system/checks.yaml), among them `format` (`corepack pnpm format:check`).
-Run `corepack pnpm format` to write the formatting before you commit; a commit that only reformats
-goes in `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile .git-blame-ignore-revs`). Report what was not verified.
+Run `corepack pnpm format` to write the formatting before you commit. Report what was not verified.
