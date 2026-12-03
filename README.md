@@ -4,6 +4,10 @@
 
 **Work persists. Workers change. Humans govern.**
 
+**Primary use cases:** Software Development and Scientific Research.
+After the MVP the aim is to use System for real work in both, not to
+keep extending it ([Charter](docs/requirements/purpose.md), philosophy 14).
+
 System manages work continuity, authorization and verifiable outcomes across
 different Worker runtimes. It runs on a **DSH/Cordis host and plugin foundation**:
 the active service composition is deliberately small, while optional
@@ -26,6 +30,13 @@ original MVP-0 plan is kept at
 
 - [Product Charter](docs/requirements/purpose.md) — mission, purposes,
   philosophy and the MVP scope; authoritative product intent.
+- [Future Vision](docs/requirements/vision.md) — draft: "Intent drives the
+  work. Evidence determines completion. Humans govern exceptions." Not
+  implemented.
+- [Stable release](docs/requirements/stability.md) — the usage-first gate a
+  release passes before it is called stable, and the scope frozen for it.
+- [Everything Is A Plugin](docs/architecture/plugin-composition-principles.md)
+  — draft composable-capability contracts, testing and lifecycle boundaries.
 - [Control-plane architecture](docs/architecture/control-plane.md) —
   DSH-hosted logical ownership, plugin boundaries and active composition.
 - [Declarative Workflow composition](docs/architecture/workflow-composition.md)

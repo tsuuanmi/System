@@ -296,7 +296,7 @@ export const claudeCode: CliAdapter = {
   summarize,
   rateLimitEvents,
   accountId: readClaudeAccountId,
-  async register({ account, resolved, command, subprocess, credentials, home, quota, observations }) {
+  async register({ account, resolved, command, subprocess, credentials, home, quota, observations, logger }) {
     const ref = credentialRef(account.tokenRef ?? 'CLAUDE_CODE_OAUTH_TOKEN')
     if (!(await credentials.describe(ref)).configured) throw new Error(`token ${ref} is not configured (system credentials set ${ref})`)
     resolved.token = async () => (await credentials.resolve(ref))?.value
@@ -313,7 +313,9 @@ export const claudeCode: CliAdapter = {
       seed: observations?.get(account.ref),
       // A failed write never fails an attempt.
       persist: (observed) => {
-        observations?.put(account.ref, observed).catch(() => {})
+        observations
+          ?.put(account.ref, observed)
+          .catch((error) => logger?.error(`quota observation of ${account.ref} not saved: ${error instanceof Error ? error.message : String(error)}`))
       },
       probe: async () => {
         const token = await resolved.token?.()

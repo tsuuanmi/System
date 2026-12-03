@@ -1,4 +1,4 @@
-/** ms-2: `system confirm` and MCP `artifact.confirm` store a `confirmation@1`; `intent new --settled-by-operator` marks an Intent; `work report` counts both as operator acts, through a real Host. */
+/** ms-2: MCP `artifact.confirm` stores a `confirmation@1`; `intent.new` with `settledByOperator` marks an Intent; `work report` counts both as operator acts, through a real Host. */
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { after, before, test } from 'node:test'
@@ -22,6 +22,18 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
+const call = async (name: string, args: Record<string, unknown>) => {
+  const result = await client.callTool({ name, arguments: args })
+  const text = (result.content as { text: string }[])[0]!.text
+  return { failed: result.isError === true, text }
+}
+/** A tool call that must succeed: its JSON result. */
+const ok = async (name: string, args: Record<string, unknown>) => {
+  const done = await call(name, args)
+  assert.equal(done.failed, false, done.text)
+  return JSON.parse(done.text)
+}
+
 const shown = (id: string) => {
   const ran = cli.run(['artifact', 'show', id])
   assert.equal(ran.status, 0, ran.stderr)
@@ -34,28 +46,22 @@ const headline = () => {
   return JSON.parse(ran.stdout).headline
 }
 
-test('system confirm stores a confirmation@1 and the report counts it, with a settled Intent and not an unsettled one', async () => {
+test('artifact.confirm stores a confirmation@1 and the report counts it, with a settled Intent and not an unsettled one', async () => {
   assert.deepEqual(headline().parts, { intentsSettled: 0, confirmations: 0, releases: 0, humanTouches: 0 })
-  const settled = cli.run(['intent', 'new', '--title', 'Settled', '--body', 'x', '--settled-by-operator'])
-  assert.equal(settled.status, 0, settled.stderr)
-  assert.equal(shown(settled.stdout.trim()).content.settledBy, 'operator')
-  const plain = cli.run(['intent', 'new', '--title', 'Plain', '--body', 'x'])
-  assert.equal(plain.status, 0, plain.stderr)
-  assert.equal(shown(plain.stdout.trim()).content.settledBy, undefined)
+  const settled = (await ok('intent.new', { title: 'Settled', body: 'x', settledByOperator: true })).intent as string
+  assert.equal(shown(settled).content.settledBy, 'operator')
+  const plain = (await ok('intent.new', { title: 'Plain', body: 'x' })).intent as string
+  assert.equal(shown(plain).content.settledBy, undefined)
 
-  const ran = cli.run(['confirm', settled.stdout.trim(), '--note', 'labelled set checked', '--date', '2026-11-17'])
-  assert.equal(ran.status, 0, ran.stderr)
-  const envelope = shown(ran.stdout.trim())
+  const confirmed = await ok('artifact.confirm', { subject: settled, note: 'labelled set checked', date: '2026-11-17' })
+  const envelope = shown(confirmed.confirmation)
   assert.equal(envelope.kind, 'confirmation')
-  assert.deepEqual(envelope.content, { subject: settled.stdout.trim(), by: 'operator', date: '2026-11-17', note: 'labelled set checked' })
-  assert.notEqual(cli.run(['confirm', `sha256:${'0'.repeat(64)}`, '--note', 'x']).status, 0, 'an unknown Artifact is refused')
+  assert.deepEqual(envelope.content, { subject: settled, by: 'operator', date: '2026-11-17', note: 'labelled set checked' })
+  assert.equal((await call('artifact.confirm', { subject: `sha256:${'0'.repeat(64)}`, note: 'x' })).failed, true, 'an unknown Artifact is refused')
 
-  const mcp = await client.callTool({ name: 'artifact.confirm', arguments: { subject: plain.stdout.trim(), note: 'via MCP' } })
-  const text = (mcp.content as { text: string }[])[0]!.text
-  assert.notEqual(mcp.isError, true, text)
-  assert.equal(shown(JSON.parse(text).confirmation).kind, 'confirmation')
+  assert.equal(shown((await ok('artifact.confirm', { subject: plain, note: 'second' })).confirmation).kind, 'confirmation')
 
-  // The unsettled Intent is not counted; the CLI confirmation (2026-11-17) and the MCP one (now) are.
+  // The unsettled Intent is not counted; the confirmation dated 2026-11-17 and the one made now are.
   assert.deepEqual(headline(), {
     itemsMerged: 0,
     parts: { intentsSettled: 1, confirmations: 2, releases: 0, humanTouches: 0 },

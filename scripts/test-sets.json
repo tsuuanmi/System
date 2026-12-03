@@ -16,8 +16,8 @@
     "packages/runtime-web/tests/chatgpt-health.test.ts",
     "packages/runtime-web/tests/chrome.test.ts",
     "packages/runtime-web/tests/remote-login.test.ts",
-    "packages/web-driver/tests/driver.test.ts",
-    "packages/web-driver/tests/conformance.test.ts",
+    "packages/runtime-web/tests/driver.test.ts",
+    "packages/runtime-web/tests/conformance.test.ts",
     "packages/testing/smoke/chatgpt-web.test.ts"
   ],
   "install-guide": [

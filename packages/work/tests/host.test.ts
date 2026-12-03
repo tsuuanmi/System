@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { assertConsistent, caller, fixture, seeded, unfinished, type Fixture } from '../../testing/support/fixture.ts'
+import { WorkController } from '@system/work'
 import { commitLane } from '../src/lane.ts'
 import { fold, workRecordSchema, type WorkRecord } from '../src/record.ts'
 
@@ -737,4 +738,43 @@ test('a Work submit does not hold the commit lane while STATUS.md is being read'
   }
   assert.equal((await submit).state.status, 'running')
   await host.close()
+})
+
+test('a recovered Work whose run rejects is logged with its Work ID, not dropped', async () => {
+  const f = fixture()
+  const home = newHome()
+  const first = await f.startHost(home)
+  const { id } = await first.submit(f.admission('brainstorm.yaml'))
+  await first.close()
+  const run = WorkController.prototype.run
+  WorkController.prototype.run = () => Promise.reject(new Error('the store is gone'))
+  const lines: string[] = []
+  let second
+  try {
+    second = await f.startHost(home, { logger: { error: (line) => lines.push(line) } })
+    await until(() => lines.length > 0)
+  } finally {
+    WorkController.prototype.run = run
+    await second?.close()
+  }
+  assert.match(lines[0]!, new RegExp(id))
+  assert.match(lines[0]!, /the store is gone/)
+})
+
+test('a resumed Work whose run rejects is logged with its Work ID', async () => {
+  const f = fixture()
+  const run = WorkController.prototype.run
+  const lines: string[] = []
+  const host = await f.startHost(newHome(), { logger: { error: (line) => lines.push(line) } })
+  try {
+    const { id } = await host.submit(f.admission('brainstorm.yaml'))
+    WorkController.prototype.run = () => Promise.reject(new Error('cannot run'))
+    assert.deepEqual(host.resume([id]), [id])
+    await until(() => lines.length > 0)
+    assert.match(lines[0]!, new RegExp(id))
+    assert.match(lines[0]!, /cannot run/)
+  } finally {
+    WorkController.prototype.run = run
+    await host.close()
+  }
 })

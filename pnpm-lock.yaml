@@ -295,9 +295,9 @@ importers:
       '@system/effects':
         specifier: workspace:*
         version: link:../effects
-      '@system/host-server':
+      '@system/host':
         specifier: workspace:*
-        version: link:../host-server
+        version: link:../host
       '@system/runtime-cli':
         specifier: workspace:*
         version: link:../runtime-cli
@@ -337,9 +337,9 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-server':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host-server
+        version: link:../host-protocol
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -414,12 +414,6 @@ importers:
 
   packages/host:
     dependencies:
-      '@system/work':
-        specifier: workspace:*
-        version: link:../work
-
-  packages/host-server:
-    dependencies:
       '@deepseek-ai/dsh-atomic-write':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
@@ -435,9 +429,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -449,14 +443,20 @@ importers:
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
 
+  packages/host-protocol:
+    dependencies:
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+
   packages/install:
     dependencies:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -469,9 +469,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.6)
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/install':
         specifier: workspace:*
         version: link:../install
@@ -539,18 +539,21 @@ importers:
       '@system/attempt':
         specifier: workspace:*
         version: link:../attempt
-      '@system/web-driver':
-        specifier: workspace:*
-        version: link:../web-driver
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       patchright-core:
         specifier: 1.63.0
         version: 1.63.0
       ws:
         specifier: 8.22.0
         version: 8.22.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
@@ -564,9 +567,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/host':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host
+        version: link:../host-protocol
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -619,9 +622,9 @@ importers:
       '@system/host':
         specifier: workspace:*
         version: link:../host
-      '@system/host-server':
+      '@system/host-protocol':
         specifier: workspace:*
-        version: link:../host-server
+        version: link:../host-protocol
       '@system/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -677,18 +680,6 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-
-  packages/web-driver:
-    dependencies:
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-      patchright-core:
-        specifier: 1.63.0
-        version: 1.63.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
 
   packages/work:
     dependencies:

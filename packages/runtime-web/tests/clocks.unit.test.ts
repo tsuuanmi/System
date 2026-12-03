@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { shippedMap } from '@system/web-driver'
+import { shippedMap } from '../src/driver/index.ts'
 import { SITES, TIMEOUT_DEFAULTS, chromeTmpdir, clockMs, launchTimeoutMs, navigationMs, procedureMap, webDefaults } from '../src/chatgpt.ts'
 import { systemChromes } from '../src/chrome.ts'
 

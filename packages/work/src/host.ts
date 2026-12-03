@@ -48,6 +48,8 @@ export interface HostOptions {
   /** psi-1: reads CPU pressure (default: `/proc/pressure/cpu`) and the percent above which no new attempt opens (default `DEFAULT_MAX_CPU_PRESSURE`). */
   cpuPressure?: PressureReader
   maxCpuPressure?: number
+  /** The row's `ctx.logger`: a Work run that fails with nobody waiting on it is logged here, not dropped. */
+  logger?: { error(line: string): void }
 }
 
 /** An option every command takes: with it, a repeat is answered, not done again. */
@@ -86,8 +88,11 @@ export class Host {
   /** The Works that had an attempt marked lost when this Host started: `resume` leaves them alone; the settled ones are run by `recover`. */
   private readonly lostAtStart = new Set<string>()
 
+  private readonly logger: HostOptions['logger']
+
   private constructor(lock: HostLock, options: HostOptions) {
     this.lock = lock
+    this.logger = options.logger
     const sequence = commitLane()
     // A closed Host writes nothing more, even for an attempt that was still running.
     this.lane = (section) =>
@@ -129,7 +134,7 @@ export class Host {
       const host = new Host(lock, options)
       const again = await host.recover()
       // Fire and forget, like `resume`: start does not wait for the Works.
-      for (const id of again) if (!host.controller.runningElsewhere(id)) host.run(id).catch(() => {})
+      for (const id of again) if (!host.controller.runningElsewhere(id)) host.run(id).catch(host.runFailed(id))
       return host
     } catch (error) {
       await lock.release()
@@ -175,6 +180,12 @@ export class Host {
     return again
   }
 
+  /** What a run nobody awaits does with its failure: one logger line naming the Work and the error. */
+  private runFailed(workId: string): (error: unknown) => void {
+    // A Host that closed cut its own runs short; that is not a failure to report.
+    return (error) => !this.closed && this.logger?.error(`work ${workId}: run failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
   /** Stop: refuse every further operation and free the home. Whatever was cut short is the next start's recovery. */
   async close(): Promise<void> {
     if (this.closed) return
@@ -191,7 +202,7 @@ export class Host {
       const record = this.controller.get(id)
       return record && !TERMINAL.has(record.state.status) && !this.lostAtStart.has(id) && !this.controller.runningElsewhere(id)
     })
-    for (const id of started) this.run(id).catch(() => {})
+    for (const id of started) this.run(id).catch(this.runFailed(id))
     return started
   }
 

@@ -7,7 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { shippedMap, shippedMapProblem } from '@system/web-driver'
+import { shippedMap, shippedMapProblem } from './driver/index.ts'
 import { lazyVersion } from '@system/attempt'
 import type { Artifacts } from '@system/artifacts/contract'
 import { systemPath, type Capabilities, type RemoteSignIn, type SignInReport, type SignInStep, type WorkerStatus } from '@system/work/contract'
@@ -84,24 +84,32 @@ export interface Config {
 }
 
 const accountSchema = Schema.object({
-  ref: Schema.string().required(),
-  site: Schema.string(),
-  capabilities: Schema.array(Schema.string()).required(),
-  label: Schema.string(),
-  attemptTimeoutMinutes: Schema.number(),
-  maxConcurrentAttempts: Schema.number(),
-  profileDir: Schema.string(),
-  temporaryChat: Schema.boolean(),
-  url: Schema.string(),
-  chromePath: Schema.string(),
-  timeouts: Schema.dict(Schema.number()).default(undefined as never),
-  maxOutsideChars: Schema.number(),
-  cooldownSeconds: Schema.array(Schema.number()).default(undefined as never),
-  hostLoad: Schema.number(),
+  ref: Schema.string().required().description('Unique web account identifier in web/<site>/<name> form.'),
+  site: Schema.string().description('Site identifier (such as chatgpt) selecting the shipped UI map and site defaults.'),
+  capabilities: Schema.array(Schema.string())
+    .required()
+    .description('Workflow roles and capabilities granted to this account beyond the web runtime abilities and map tiers.'),
+  label: Schema.string().description('Human-readable label shown for this account in system workers.'),
+  attemptTimeoutMinutes: Schema.number().description('Optional wall-clock limit in minutes for one attempt on this account, overriding the row default.'),
+  maxConcurrentAttempts: Schema.number().description(
+    'Maximum concurrent attempts for this account (must be 1 because one Chrome profile is locked per account).',
+  ),
+  profileDir: Schema.string().description('Chrome profile directory holding the signed-in session, relative to $DSH_HOME/system unless absolute.'),
+  temporaryChat: Schema.boolean().description('When true, opens each attempt in a temporary chat (default true).'),
+  url: Schema.string().description('Initial site URL to open for this account (default https://chatgpt.com/).'),
+  chromePath: Schema.string().description('Path to the Chrome executable to launch instead of auto-discovering system or managed Chrome.'),
+  timeouts: Schema.dict(Schema.number())
+    .default(undefined as never)
+    .description('Per-stage timeout overrides in seconds (such as load, answer, stable, launch, and backstop).'),
+  maxOutsideChars: Schema.number().description('Maximum non-whitespace characters allowed in an answer outside its fenced output blocks (default 200).'),
+  cooldownSeconds: Schema.array(Schema.number())
+    .default(undefined as never)
+    .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300]).'),
+  hostLoad: Schema.number().description('One-minute host load average above which a page timeout is attributed to host load rather than the account.'),
 })
 export const Config: Schema<Config> = Schema.object({
-  attemptTimeoutMinutes: Schema.number(),
-  accounts: Schema.array(accountSchema).default([]),
+  attemptTimeoutMinutes: Schema.number().description('Row-wide wall-clock limit in minutes for one web attempt (default 60).'),
+  accounts: Schema.array(accountSchema).default([]).description('Configured web worker accounts owned and registered by this row.'),
 }) as Schema<Config>
 
 /** Why a web Account's Site and ref do not fit, if they do not: its ref is `web/<site>/<name>`. */
@@ -120,7 +128,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   const attempts = systemPath(ctx, 'attempts')
   const webs = new Map<string, { web: WebConfig; health: AccountHealth }>()
   // A notice of a state change goes to the Host's log.
+  const logger = ctx.logger('system-runtime-web')
   const log = (line: string) => {
+    logger.info(line)
     process.stderr.write(`system host: runtime-web: ${line}\n`)
   }
   const disposers = new Set<() => void>()
@@ -220,7 +230,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...WEB_ABILITIES, ...offered])]
     const worker = webWorker(
-      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings },
+      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings, log },
       artifacts,
       attempts,
     )

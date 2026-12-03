@@ -1,4 +1,4 @@
-/** ms-1: `system defect add` and MCP `defect.add` store an `escaped-defect@1` Artifact through a real Host, and `work report` reads it. */
+/** ms-1: MCP `defect.add` and `defect.withdraw` store an `escaped-defect@1` Artifact through a real Host, and `work report` reads it. */
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { after, before, test } from 'node:test'
@@ -22,6 +22,18 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
+const call = async (name: string, args: Record<string, unknown>) => {
+  const result = await client.callTool({ name, arguments: args })
+  const text = (result.content as { text: string }[])[0]!.text
+  return { failed: result.isError === true, text }
+}
+/** A tool call that must succeed: its JSON result. */
+const ok = async (name: string, args: Record<string, unknown>) => {
+  const done = await call(name, args)
+  assert.equal(done.failed, false, done.text)
+  return JSON.parse(done.text)
+}
+
 const shown = (id: string) => {
   const ran = cli.run(['artifact', 'show', id])
   assert.equal(ran.status, 0, ran.stderr)
@@ -29,25 +41,20 @@ const shown = (id: string) => {
   return out.envelope ?? out
 }
 
-test('system defect add prints an ID that artifact show reads as escaped-defect@1; bad subjects are refused', () => {
-  const ran = cli.run(['defect', 'add', 'ms-1', '--found-by', 'work:abc', '--reason', 'broke the bootstrap', '--date', '2026-11-17'])
-  assert.equal(ran.status, 0, ran.stderr)
-  const envelope = shown(ran.stdout.trim())
+test('defect.add returns an ID that artifact show reads as escaped-defect@1; bad subjects are refused', async () => {
+  const added = await ok('defect.add', { subject: 'ms-1', foundBy: 'work:abc', reason: 'broke the bootstrap', date: '2026-11-17' })
+  const envelope = shown(added.defect)
   assert.equal(envelope.kind, 'escaped-defect')
   assert.equal(envelope.schemaVersion, 1)
   assert.deepEqual(envelope.content, { item: 'ms-1', foundBy: 'work:abc', reason: 'broke the bootstrap', date: '2026-11-17' })
-  const commit = cli.run(['defect', 'add', '3ce107c', '--found-by', 'operator', '--reason', 'r'])
-  assert.equal(commit.status, 0, commit.stderr)
-  assert.equal(shown(commit.stdout.trim()).content.commit, '3ce107c')
-  assert.notEqual(cli.run(['defect', 'add', 'NotAnItem', '--found-by', 'x', '--reason', 'r']).status, 0)
-  assert.notEqual(cli.run(['defect', 'add', 'ms-1', '--found-by', 'x']).status, 0, 'a reason is required')
+  const commit = await ok('defect.add', { subject: '3ce107c', foundBy: 'operator', reason: 'r' })
+  assert.equal(shown(commit.defect).content.commit, '3ce107c')
+  assert.equal((await call('defect.add', { subject: 'NotAnItem', foundBy: 'x', reason: 'r' })).failed, true)
+  assert.equal((await call('defect.add', { subject: 'ms-1', foundBy: 'x' })).failed, true, 'a reason is required')
 })
 
 test('MCP defect.add returns an ID that artifact show reads as escaped-defect@1, and work report labels its source', async () => {
-  const result = await client.callTool({ name: 'defect.add', arguments: { subject: 'ms-2', foundBy: 'text', reason: 'via MCP' } })
-  const text = (result.content as { text: string }[])[0]!.text
-  assert.notEqual(result.isError, true, text)
-  const envelope = shown(JSON.parse(text).defect)
+  const envelope = shown((await ok('defect.add', { subject: 'ms-2', foundBy: 'text', reason: 'via MCP' })).defect)
   assert.equal(envelope.kind, 'escaped-defect')
   assert.equal(envelope.content.item, 'ms-2')
   const report = cli.run(['work', 'report', '--since', '2000-01-01'])
@@ -66,23 +73,19 @@ test('MCP defect.add returns an ID that artifact show reads as escaped-defect@1,
   assert.equal(override.escapedDefectRate.source, 'override (--escaped)')
 })
 
-test('defect add --supersedes and defect withdraw correct a record; work report counts neither', () => {
-  const add = (subject: string, extra: string[] = []) => {
-    const ran = cli.run(['defect', 'add', subject, '--found-by', 'x', '--reason', 'r', ...extra])
-    assert.equal(ran.status, 0, ran.stderr)
-    return ran.stdout.trim()
-  }
-  const wrong = add('ms-8')
-  const fixed = add('ms-9', ['--supersedes', wrong])
+test('defect.add supersedes and defect.withdraw correct a record; work report counts neither', async () => {
+  const add = async (subject: string, extra: Record<string, unknown> = {}) =>
+    (await ok('defect.add', { subject, foundBy: 'x', reason: 'r', ...extra })).defect as string
+  const wrong = await add('ms-8')
+  const fixed = await add('ms-9', { supersedes: wrong })
   assert.equal(shown(fixed).content.supersedes, wrong)
-  assert.notEqual(cli.run(['defect', 'add', 'ms-9', '--found-by', 'x', '--reason', 'r', '--supersedes', 'sha256:' + '0'.repeat(64)]).status, 0)
-  const withdrawn = cli.run(['defect', 'withdraw', fixed, '--reason', 'not a defect'])
-  assert.equal(withdrawn.status, 0, withdrawn.stderr)
-  const envelope = shown(withdrawn.stdout.trim())
+  assert.equal((await call('defect.add', { subject: 'ms-9', foundBy: 'x', reason: 'r', supersedes: 'sha256:' + '0'.repeat(64) })).failed, true)
+  const withdrawn = await ok('defect.withdraw', { withdraws: fixed, reason: 'not a defect' })
+  const envelope = shown(withdrawn.withdrawal)
   assert.equal(envelope.kind, 'escaped-defect-withdrawal')
   assert.equal(envelope.content.withdraws, fixed)
   assert.equal(envelope.content.reason, 'not a defect')
-  assert.notEqual(cli.run(['defect', 'withdraw', 'sha256:' + '0'.repeat(64), '--reason', 'x']).status, 0)
-  assert.notEqual(cli.run(['defect', 'withdraw', fixed]).status, 0, 'a reason is required')
+  assert.equal((await call('defect.withdraw', { withdraws: 'sha256:' + '0'.repeat(64), reason: 'x' })).failed, true)
+  assert.equal((await call('defect.withdraw', { withdraws: fixed })).failed, true, 'a reason is required')
   assert.equal(cli.run(['work', 'report', '--since', '2000-01-01']).status, 0)
 })

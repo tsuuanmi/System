@@ -22,7 +22,7 @@
  * System 1's `-unixsockonly` does not exist in x11vnc 0.9.16 (Ubuntu 20.04),
  * and its `-unixsock` there still listens on TCP port 5900 with no password.
  * The browser is System's own (`launch`, as an attempt's) and the Save check
- * is the web-driver's `checkAuth` (`checkSignedIn`). noVNC (`@novnc/novnc`
+ * is the driver's `checkAuth` (`checkSignedIn`). noVNC (`@novnc/novnc`
  * 1.7.0, MPL-2.0) is served unmodified from its package; `ws` 8.22.0 is MIT.
  */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'

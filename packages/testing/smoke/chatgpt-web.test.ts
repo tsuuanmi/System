@@ -1,6 +1,6 @@
 /**
  * The web Runtime (Site chatgpt) through the real Host and `system`, against the
- * local fake ChatGPT site of packages/web-driver/tests/fake-chatgpt.ts: login by
+ * local fake ChatGPT site of packages/runtime-web/tests/fake-chatgpt.ts: login by
  * cookie file, then a Work whose answer fills the output slot and is stored as
  * a conversation. No network and no account. A headed Chrome that cannot start fails it (packages/testing/support/headed.ts).
  */
@@ -14,7 +14,7 @@ import { CHROME, skipHeaded } from '../support/headed.ts'
 import { findVnc } from '../../runtime-web/src/display.ts'
 
 const skip = skipHeaded
-const serve = join(repo, 'packages', 'web-driver', 'tests', 'serve-fake-chatgpt.ts')
+const serve = join(repo, 'packages', 'runtime-web', 'tests', 'serve-fake-chatgpt.ts')
 const cli = systemCli('system-web')
 const { home } = cli
 const system = (args: string[], input?: string) => cli.run(args, { input })

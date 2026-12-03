@@ -1,4 +1,4 @@
-import type { HostClient, Method, Params } from '@system/host/client'
+import type { HostClient, Method, Params } from '@system/host-protocol/client'
 
 /** What a fake Host answers per table row; a row not listed fails the test that calls it. */
 export type Answers = { [M in Method]?: (params: Params<M>) => unknown }

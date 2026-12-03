@@ -21,8 +21,8 @@ test('every clock has a whole, positive number of milliseconds, a class and a re
 
 /** Durations that are a domain rule (product behaviour, not a clock of the machinery), and so keep their value where the rule is. */
 const DOMAIN = new Set(['DAY_MS', 'SIGN_IN_WARNING_MS', 'FAILED_WORKS_WINDOW_MS', 'HELD_FINDING_MS', 'PLAUSIBLE_MS'])
-/** The web driver is layer 0 and cannot read the table; its settings are the `settings` of its UI map. */
-const OUTSIDE = /^packages\/web-driver\//
+/** The web driver (src/driver of runtime-web, ported from System 1) does not read the table; its settings are the `settings` of its UI map. */
+const OUTSIDE = /^packages\/runtime-web\/src\/driver\//
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {

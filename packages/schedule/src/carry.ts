@@ -6,7 +6,7 @@
 import { resolve } from 'node:path'
 import type { WorkRecord } from '@system/work'
 import { countedFailedWorks, factsOf, isChangeFailure } from '@system/work/contract'
-import type { HostClient } from '@system/host/client'
+import type { HostClient } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import { docsToKeepInStep } from './docs-in-step.ts'
 import type { ItemsIo } from './io.ts'

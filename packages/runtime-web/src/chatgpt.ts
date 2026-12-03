@@ -3,7 +3,7 @@
  * operator's own signed-in ChatGPT web session, driven by patchright-core
  * through a recent Chrome (chrome.ts), always headed, on a display the attempt
  * owns, without the flags that advertise automation. The page logic is System
- * 1's ChatGPT UI map and UI engine, ported into `@system/web-driver`, under the
+ * 1's ChatGPT UI map and UI engine, ported into `./driver/`, under the
  * generic Procedures bound to that map: checkAuth, a temporary chat in Chat mode,
  * the Power level, the send, the wait for a finished answer and the read of its
  * rendered text are the Procedures'. This file launches the browser, builds the
@@ -31,7 +31,7 @@ import {
   type ProviderErrorKind,
   type Result,
   type UiMap,
-} from '@system/web-driver'
+} from './driver/index.ts'
 import { exited, mediaTypeOf, minutesToMs, parentOf, processAlive, runAttempt, type TurnContext, type Workspace } from '@system/attempt'
 import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
 import type { FailureFields, WorkerRequest, WorkerResult } from '@system/work'
@@ -95,6 +95,8 @@ export interface WebAccount {
   health?: AccountHealth
   /** When the Host counts as busy (load average); only a page timeout under load is the Host's. */
   healthSettings?: HealthSettings
+  /** Where a failed write of the attempt's evidence is noted: the Host's log. */
+  log?: (line: string) => void
 }
 
 /** The clocks of an account that sets none, in seconds: generous, because a wait that sees progress is not cut while it continues. */
@@ -121,7 +123,7 @@ export const launchTimeoutMs = (web: WebConfig): number => clockMs(web, 'launch'
 /** A page navigation's limit: the wide backstop of a page that is still loading, not the idle `load` clock. */
 export const navigationMs = (web: WebConfig): number => clockMs(web, 'loadBackstop')
 
-/** The shipped Sites and their defaults: the Site also picks the UI map (`@system/web-driver`'s `ui/<site>.ui.yaml`), whose `site.origin` is its home. */
+/** The shipped Sites and their defaults: the Site also picks the UI map (`ui/<site>.ui.yaml` of this package), whose `site.origin` is its home. */
 export const SITES: Record<string, { readonly url: string }> = {
   chatgpt: {
     get url() {
@@ -853,13 +855,18 @@ export async function webAttempt(
       const { ws } = ctx
       put = ctx.put
       // The evidence record exists before Chrome starts and follows each stage as it happens.
-      evidence = createEvidence(join(ws.root, 'evidence.json'), {
-        attempt: request.attemptId,
-        account: account.ref,
-        chrome: executor.version,
-        uiMap: { revision: driver.map.uiRevision, hash: driver.map.hash },
-        launchTimeoutSeconds: launchTimeoutMs(web) / 1000,
-      })
+      evidence = createEvidence(
+        join(ws.root, 'evidence.json'),
+        {
+          attempt: request.attemptId,
+          account: account.ref,
+          chrome: executor.version,
+          uiMap: { revision: driver.map.uiRevision, hash: driver.map.hash },
+          launchTimeoutSeconds: launchTimeoutMs(web) / 1000,
+        },
+        undefined,
+        account.log,
+      )
       const check = () => ctx.signal.throwIfAborted()
       /** The limit each stage runs under, in seconds; none known for the stages that have no clock of their own. */
       const limitOf = (name: string): number | undefined =>

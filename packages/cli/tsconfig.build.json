@@ -23,10 +23,10 @@
       "path": "../git/tsconfig.build.json"
     },
     {
-      "path": "../host-server/tsconfig.build.json"
+      "path": "../host/tsconfig.build.json"
     },
     {
-      "path": "../host/tsconfig.build.json"
+      "path": "../host-protocol/tsconfig.build.json"
     },
     {
       "path": "../install/tsconfig.build.json"

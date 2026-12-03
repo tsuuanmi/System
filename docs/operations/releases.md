@@ -10,6 +10,10 @@ covers: [packages/install/bin/update.mjs]
 
 Part of the [runbook](runbook.md).
 
+This page is the mechanism of a release. Whether a release may be called
+a *stable release* is a product question, answered by the
+[stable release gate](../requirements/stability.md).
+
 ## Upgrading
 
 `system update [--wait <minutes>] [--to <release>]` moves the install to the newest commit of

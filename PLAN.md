@@ -8,6 +8,14 @@
 
 ## 0. Read and align
 
+**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`; Charter philosophy 14):**
+use System on real Software Development and Scientific Research tasks and
+fix what they reveal, before new features. The gate a release passes to be
+called a stable release, its frozen scope and its window are in
+[stability.md](docs/requirements/stability.md); the window has not started.
+Ideas from RES-0025 to RES-0035 stay research: none is an open Item, and
+this note authorizes no Work.
+
 - [Product Charter](docs/requirements/purpose.md) (which holds the MVP scope), [accepted ADRs](docs/decisions/README.md)
   and [GLOSSARY.md](GLOSSARY.md) define product and architecture truth. Recheck the current state before changing code.
 - **Deferred MVP-1 items** (operator, 2026-11-08): sandbox, egress denial, and a plugin unload with Work in flight
@@ -83,7 +91,7 @@ were built by the operator's sessions directly; since DF, System Works build Sys
 
 Record the measures at the end of every milestone. The measures of effect (Verified Success Rate, Recurring Failure Rate,
 Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution) and the headline measure (verified Items merged per operator touch) come from `system work report --since <date>`, not by hand;
-Escaped defects are recorded with `system defect add` (`escaped-defect@1`), and `--escaped <n>` is only an override the report labels. The active core's lines and the docs' are a trend recorded here at each milestone, never a gate ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)); `work report --since` shows the core's lines at the range's start and end. Older columns: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#2-growth-and-feedback-budgets-charter-11-and-12); the FL-close columns and paragraphs: [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
+Escaped defects are recorded with the MCP tool `defect_add` (`escaped-defect@1`), and `--escaped <n>` is only an override the report labels. The active core's lines and the docs' are a trend recorded here at each milestone, never a gate ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)); `work report --since` shows the core's lines at the range's start and end. Older columns: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#2-growth-and-feedback-budgets-charter-11-and-12); the FL-close columns and paragraphs: [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
 
 | Measure (trend) | DP close (2026-11-18) | 2026-11-27 (counted from the tree at `4f6cb24`) | 2026-12-02 start (`7458724`) → end (`2a5f876`) |
 |---|---|---|---|
@@ -93,9 +101,11 @@ Escaped defects are recorded with `system defect add` (`escaped-defect@1`), and 
 
 Restructuring of 2026-12-02 (Intent 207bc2d27ebf, [ADR-0024](docs/decisions/ADR-0024-no-system-app.md); releases `7458724` to `2a5f876`: tmo-1..3 and the flaky fixes, the check speed-ups, releases A and B, wave 3), counted with `git grep -c ''` on both commits, the core by the definition of `packages/work/src/core-lines.ts` (the same figure `work report --since 2026-12-02T00:00:00+07:00` prints): the core grew 29 lines, all package source 1,040, docs 166 lines, test lines 29,474 → 31,236 (`*.test.ts` under `packages/`, 180 → 196 files), and packages with a `package.json` fell 21 → 19 (`git ls-tree` of each commit). Lines grew while packages and dead code went, so the trend is judged by the effects below, not the lines. Operator-facing effects measured the same day: the checks of a pull_request Work 193 s → 119 s (`parallel: 4`, chk-par-2), build about 53 s → about 15 s (`tsc -b`), a one-package lint 17-20 s → about 8 s, a test-support-only unit 92 s → about 30 s. These were carried directly by the operator, so they have no Works and are not first-Work merges.
 
-Formatting of 2026-12-03 moves the baseline of every line count above: Biome (`biome.json`, lineWidth 160) put one property per line, so the format commit `0d32f95` alone took the core 7,582 → 9,326 lines, all package source 23,088 → 27,962 and test lines 32,090 → 41,364 with no change of behaviour (counted with `git grep -c ''` on `824d5c3` and `0d32f95`). Later trends compare against the formatted figures, never across that commit.
+Formatting of 2026-12-03 moves the baseline of every line count above: Biome (`biome.json`, lineWidth 160) put one property per line, so the format commit `0d32f95` alone took the core 7,582 → 9,326 lines, all package source 23,088 → 27,962 and test lines 32,090 → 41,364 with no change of behaviour (counted with `git grep -c ''` on `824d5c3` and `0d32f95`). Later trends compare against the formatted figures, never across that commit. `.git-blame-ignore-revs` is retired (operator, 2026-12-03); `git blame --ignore-rev <commit>` skips a format commit when one is in the way.
 
-**Escaped defects** are counted from records (`system defect add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
+Split of `packages/work/src/controller.ts` (Intent 9fb3be7c648f, 2026-12-03): 1,489 lines → 375 in `controller.ts` and eight concern modules of 29 to 263 lines; no behaviour change, no test edited (the core grew by the module headers, imports and delegates).
+
+**Escaped defects** are counted from records (MCP `defect_add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
 
 Every milestone ends with a **simplification pass**: a System Work (Sonnet) proposes deletions and simplifications (dead
 code, unused abstractions, duplicated tests, docs that restate others), and the operator reviews it like any PR. The
@@ -113,6 +123,8 @@ Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operato
 The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` baseline in `.system/ratchets` and
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
+
+The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `intent new` are retired (operator, 2026-12-03): the MCP tools `defect_add`, `defect_withdraw`, `item_claim`, `artifact_confirm` and `intent_new` duplicate them and nothing used them from a shell; the Host operations stay.
 
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 
@@ -188,8 +200,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 - The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
 - The Website Worker is off for now (operator, 2026-12-02): the `runtime-web` row is `disabled: true` in `~/.system/profile.yml`
   because it is not used; the Workflows that need its capabilities (`brainstorm`, `research`) have no Account meanwhile.
-  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` and
-  `packages/web-driver`, to be reworked in one pass then (a `BrowserSession` for Xvfb and Chrome among it).
+  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`), to be reworked in one pass then (a `BrowserSession` for Xvfb and Chrome among it).
 
 ## 4. Future, not current gates
 

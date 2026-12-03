@@ -1,0 +1,65 @@
+/** Small pure helpers of the controller's concerns. */
+import { isAccountRetryableOutside, outsideCause } from './outside.ts'
+import type { WorkRecord } from './record.ts'
+import { isEffectStep, isVerifyStep, isWorkerStep, type ResolvedSpec, type Step } from './workflow.ts'
+import type { Core, Turn } from './controller-types.ts'
+
+export function lastReason(record: WorkRecord, stepId: string): string {
+  const event = record.events.findLast((e) => e.type === 'effect-observed' && e.stepId === stepId)
+  return event?.type === 'effect-observed' ? event.reason : 'no observation'
+}
+
+/** Whether a later verify or effect step takes `$steps.<stepId>.<slot>` as its subject. */
+export function isJudged(spec: ResolvedSpec, stepId: string, slot: string): boolean {
+  const ref = `$steps.${stepId}.${slot}`
+  return spec.steps.some((t) => (isVerifyStep(t) && t.verify.subject === ref) || (isEffectStep(t) && t.effect.subject === ref))
+}
+
+export function refsOf(s: Step): string[] {
+  if (isWorkerStep(s)) return Object.values(s.inputs ?? {})
+  if (isVerifyStep(s)) return [s.verify.subject, ...Object.values(s.verify.inputs ?? {})]
+  if (isEffectStep(s)) return [s.effect.subject]
+  return []
+}
+
+export function pick(outputs: Record<string, string>, slots: readonly string[]): Record<string, string> {
+  return Object.fromEntries(slots.map((slot) => [slot, outputs[slot]!]))
+}
+
+/** ckt-7: the params of an effect step. When the Task names a milestone branch, `git.publish` publishes against it (`base`); that is the only capability this names, and a step's own `base` is kept. */
+export function withBranch(
+  capability: string,
+  params: Readonly<Record<string, string | number | boolean>> | undefined,
+  branch: string | undefined,
+): Record<string, string | number | boolean> {
+  return capability === 'git.publish' && branch && !(params && 'base' in params) ? { ...params, base: branch } : { ...params }
+}
+
+/** Accounts that already failed `stepId` with a `toolchain` or `adapter` Outside failure since the last reopen (agyf-1). */
+export function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<string> {
+  const excluded = new Set<string>()
+  const accountByAttempt = new Map<string, string>()
+  for (const event of record.events) {
+    if (event.type === 'reopened' && (event.stepId === stepId || event.reset?.includes(stepId))) {
+      excluded.clear()
+      accountByAttempt.clear()
+    } else if (event.type === 'dispatched' && event.stepId === stepId && event.executor === 'worker') {
+      accountByAttempt.set(event.attemptId, event.selected)
+    } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.failure))) {
+      const ref = accountByAttempt.get(event.attemptId)
+      if (ref) excluded.add(ref)
+    }
+  }
+  return excluded
+}
+
+/** A turn that dispatched at most one attempt: `settle` is how to finish it. */
+export function attemptTurn(core: Core, record: WorkRecord, settle: (() => Promise<WorkRecord>) | undefined): Turn {
+  return { record, settles: settle ? [settle] : [], epoch: core.epoch }
+}
+
+/** `waitedMs` for a dispatch of a step that waited since `since`. */
+export function waited(since: number | undefined): { waitedMs?: number } {
+  const ms = since === undefined ? 0 : Date.now() - since
+  return ms > 0 ? { waitedMs: ms } : {}
+}

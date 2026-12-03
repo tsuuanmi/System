@@ -9,9 +9,9 @@ import { holdDecision, TERMINAL, type WorkTrace } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import type { QuotaReport } from '@system/runtime-cli/contract'
-import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host'
-import type { Followed, HostClient } from '@system/host/client'
-import { operations, type Services } from '@system/host/operations'
+import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host-protocol'
+import type { Followed, HostClient } from '@system/host-protocol/client'
+import { operations, type Services } from '@system/host-protocol/operations'
 import { prepareRelease } from '@system/install'
 import { newProgram } from './program.ts'
 import { collect } from './io.ts'
@@ -368,44 +368,6 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         return 0
       })
     })
-  const intent = program.command('intent').description('what the operator wants, stored before Items carry it out')
-  intent
-    .command('new')
-    .description('store an intent@1 Artifact (title, Markdown body: Outcome, Why, Constraints, Out of scope) and print its ID alone on stdout')
-    .requiredOption('--title <title>', 'a short title')
-    .option('--body <markdown>', 'the body')
-    .option('--body-file <path>', 'read the body from a file')
-    .option('--supersedes <id>', 'the earlier intent@1 Artifact this one replaces')
-    .option(
-      '--settled-by-operator',
-      'the operator settled this Intent in this session (counts as an operator act in work report); set it only when they said so',
-    )
-    .action((options: { title: string; body?: string; bodyFile?: string; supersedes?: string; settledByOperator?: boolean }) => {
-      select(async () => {
-        if (Boolean(options.body) === Boolean(options.bodyFile)) throw new Error('give exactly one of --body and --body-file')
-        const body = options.body ?? readFileSync(options.bodyFile!, 'utf8')
-        const created = await host.call(
-          'intent.new',
-          given({ title: options.title, body, supersedes: options.supersedes, ...(options.settledByOperator ? { settledByOperator: true } : {}) }),
-        )
-        io.out(`${created.intent}\n`)
-        return 0
-      })
-    })
-  program
-    .command('confirm <artifact-id>')
-    .description(
-      'store a confirmation@1 Artifact: the operator confirmed this stored Artifact (a dataset, a set of labels); counts as an operator act in work report; print its ID alone on stdout',
-    )
-    .requiredOption('--note <text>', 'what was confirmed')
-    .option('--date <date>', 'when it was confirmed (default now)')
-    .action((subject: string, options: { note: string; date?: string }) => {
-      select(async () => {
-        const created = await host.call('artifact.confirm', given({ subject, note: options.note, date: options.date }))
-        io.out(`${created.confirmation}\n`)
-        return 0
-      })
-    })
   const release = program.command('release').description('releases: prepare one at a commit of dev; the Operator approves a commit for release')
   release
     .command('approve <commit>')
@@ -432,54 +394,6 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .action((commit: string, options: { repo: string }) => {
       select(async () => {
         io.out(await prepareRelease(host, resolve(options.repo), commit))
-        return 0
-      })
-    })
-  const defect = program.command('defect').description('Escaped defects, recorded so work report counts them')
-  defect
-    .command('add <item-or-commit>')
-    .description(
-      'store an escaped-defect@1 Artifact naming the Item (its ID) or the merge commit (7 to 40 hex characters) that carried the defect, and print its ID alone on stdout',
-    )
-    .requiredOption('--found-by <work-or-text>', 'the Work ID that found it, or text')
-    .requiredOption('--reason <text>', 'what was wrong')
-    .option('--date <date>', 'when it was found (default now)')
-    .option('--supersedes <id>', 'the earlier escaped-defect@1 Artifact this one replaces; it is no longer counted')
-    .action((subject: string, options: { foundBy: string; reason: string; date?: string; supersedes?: string }) => {
-      select(async () => {
-        const created = await host.call(
-          'defect.add',
-          given({ subject, foundBy: options.foundBy, reason: options.reason, date: options.date, supersedes: options.supersedes }),
-        )
-        io.out(`${created.defect}\n`)
-        return 0
-      })
-    })
-  defect
-    .command('withdraw <defect-id>')
-    .description(
-      'store an escaped-defect-withdrawal@1 Artifact: the escaped-defect@1 Artifact was recorded wrongly and is no longer counted; print its ID alone on stdout',
-    )
-    .requiredOption('--reason <text>', 'why the record is wrong')
-    .option('--date <date>', 'when (default now)')
-    .action((id: string, options: { reason: string; date?: string }) => {
-      select(async () => {
-        const created = await host.call('defect.withdraw', given({ withdraws: id, reason: options.reason, date: options.date }))
-        io.out(`${created.withdrawal}\n`)
-        return 0
-      })
-    })
-  program
-    .command('claim <item>')
-    .description(
-      "claim an Item of the project's STATUS.md before submitting a Work for it: system status then shows it as doing, claimed by you since now; a Work submitted for the Item takes the claim over",
-    )
-    .option('--repo <path>', 'a git repository of the project', '.')
-    .option('--force', 'take over an Item another session has claimed')
-    .action((item: string, options: { repo: string; force?: boolean }) => {
-      select(async () => {
-        const claim = (await host.call('item.claim', given({ repository: resolve(options.repo), item, force: options.force }))) as { who: string; at: string }
-        io.out(`${item} claimed by ${claim.who} since ${claim.at}\n`)
         return 0
       })
     })
@@ -768,7 +682,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--until <date>', 'the range ends before this date or timestamp (default: now)')
     .option(
       '--escaped <n>',
-      'an explicit count of the Escaped defects of the range that replaces the recorded ones (`system defect add`); the report labels it an override',
+      'an explicit count of the Escaped defects of the range that replaces the recorded ones (MCP `defect_add`); the report labels it an override',
     )
     .action((workId: string | undefined, options: { since?: string; until?: string; escaped?: string }) => {
       select(async () => {

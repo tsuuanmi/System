@@ -1,7 +1,7 @@
 /** `--check`: what a Pass would hit, found without starting anything (ADR-0020 decision 5). */
 import { basename, resolve } from 'node:path'
 import { dshHomeFromEnv, countedFailedWorks } from '@system/work/contract'
-import { explain, type HostClient } from '@system/host/client'
+import { explain, type HostClient } from '@system/host-protocol/client'
 import { parseStatusItems } from './candidates.ts'
 import { skipReason } from './carry.ts'
 import { HELD_FINDING_MS, heldLine, heldWorks } from './held.ts'

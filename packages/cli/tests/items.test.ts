@@ -5,11 +5,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
-import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host'
+import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
 import type { FailureFields } from '@system/work/contract'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
-import type { HostClient } from '@system/host/client'
+import type { HostClient } from '@system/host-protocol/client'
 import { fakeHost } from './status-fixture.ts'
 import { git, gitIn, makeRepo as makeGitRepo } from '../../testing/support/repo.ts'
 import { failedWork, workRecord as records } from '../../testing/support/records.ts'
@@ -772,9 +772,9 @@ test('pass-8: Ready Items whose lines name the same tracked path run one after t
   const repo = makeRepo()
   try {
     git(repo, 'init', '-q')
-    mkdirSync(join(repo, 'packages/host/src'), { recursive: true })
+    mkdirSync(join(repo, 'packages/host-protocol/src'), { recursive: true })
     mkdirSync(join(repo, 'packages/app/src'), { recursive: true })
-    writeFileSync(join(repo, 'packages/host/src/operations.ts'), '')
+    writeFileSync(join(repo, 'packages/host-protocol/src/operations.ts'), '')
     writeFileSync(join(repo, 'packages/app/src/items.ts'), '')
     git(repo, 'add', '.')
     async function peakFor(lines: Record<string, string>) {
@@ -822,8 +822,8 @@ test('pass-8: Ready Items whose lines name the same tracked path run one after t
       assert.equal(done.size, Object.keys(lines).length, 'every Item is taken in the same Pass')
       return peak
     }
-    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts;', 'i-2': 'Also (packages/host/src/operations.ts)' }), 1)
-    assert.equal(await peakFor({ 'i-1': 'Change packages/host/src/operations.ts', 'i-2': 'Change packages/app/src/items.ts' }), 2)
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host-protocol/src/operations.ts;', 'i-2': 'Also (packages/host-protocol/src/operations.ts)' }), 1)
+    assert.equal(await peakFor({ 'i-1': 'Change packages/host-protocol/src/operations.ts', 'i-2': 'Change packages/app/src/items.ts' }), 2)
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })

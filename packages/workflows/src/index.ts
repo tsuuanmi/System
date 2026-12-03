@@ -14,7 +14,7 @@ export const isWorkflowName = (text: string): boolean => /^[a-z0-9][a-z0-9-]*$/.
 
 /**
  * The bundled Workflows' directory: under `SYSTEM_CODE` (an install's `current` link, so a switched link reads the other release's Workflows)
- * when it is set, else this checkout's own package. It is the rule of `codeRoot` in `@system/host`, which sits above this package.
+ * when it is set, else this checkout's own package. It is the rule of `codeRoot` in `@system/host-protocol`, which sits above this package.
  */
 export const bundledWorkflowsDir = (env: Record<string, string | undefined> = process.env): string =>
   env.SYSTEM_CODE === undefined ? OWN : join(env.SYSTEM_CODE, 'packages', 'workflows')

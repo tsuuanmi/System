@@ -35,7 +35,13 @@ async function mount(dir: string, accounts: AccountConfig[], now: () => number) 
     },
     capabilities,
   }
-  const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {} }
+  const ctx = {
+    baseDir: dir,
+    get: (key: string): unknown => services[key],
+    inject: injecting(services),
+    effect: (_fn: () => () => void): void => {},
+    logger: () => ({ info() {}, error() {} }),
+  }
   await apply(ctx as never, { accounts, quota: { now } } as never)
   assert.deepEqual(stand.spawned, [], 'registration must not spawn')
   return viewOf(capabilities)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -54,6 +54,40 @@ test('a worktree is added, captured as an exact commit, and removed', async () =
   } finally {
     rmSync(dirname(dir), { recursive: true, force: true })
     rmSync(wt, { recursive: true, force: true })
+  }
+})
+
+test('a worktree survives a `git worktree prune` run where its directory is hidden (a Sandbox), and is still captured and removed', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-hidden-${Date.now()}`)
+  try {
+    await addWorktree(dir, wt, base)
+    writeFileSync(join(wt, 'b.txt'), 'two\n')
+    // Another attempt's Sandbox hides this directory: from there, a prune of the shared git directory finds it missing.
+    renameSync(wt, `${wt}.hidden`)
+    await git(dir, ['worktree', 'prune'])
+    renameSync(`${wt}.hidden`, wt)
+    const changed = await captureTree(dir, wt, base, 'add b')
+    assert.equal(await git(dir, ['show', `${changed.commit}:b.txt`]), 'two\n')
+    await removeWorktree(dir, wt)
+    assert.equal(existsSync(wt), false)
+    assert.doesNotMatch(await git(dir, ['worktree', 'list']), /wt-hidden-/)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+    rmSync(wt, { recursive: true, force: true })
+  }
+})
+
+test('removing a worktree whose directory is already gone drops its registration', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-gone-${Date.now()}`)
+  try {
+    await addWorktree(dir, wt, base)
+    rmSync(wt, { recursive: true, force: true })
+    await removeWorktree(dir, wt)
+    assert.doesNotMatch(await git(dir, ['worktree', 'list']), /wt-gone-/)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
   }
 })
 

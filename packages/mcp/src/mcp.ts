@@ -24,9 +24,9 @@ import {
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { Caller } from '@system/work'
-import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host'
-import { operations, type Services } from '@system/host/operations'
-import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host/client'
+import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host-protocol'
+import { operations, type Services } from '@system/host-protocol/operations'
+import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import { isWorkflowName } from '@system/workflows'
 
@@ -219,12 +219,16 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
     { name: 'system', version: '0.0.0' },
     { capabilities: { tools: { listChanged: true }, resources: { subscribe: true } }, instructions: INSTRUCTIONS },
   )
+  /** A notification the client never got: this server has no Context, so the line goes to stderr. */
+  const noticeFailed = (what: string) => (error: unknown) => {
+    process.stderr.write(`system: mcp: ${what} not sent: ${error instanceof Error ? error.message : String(error)}\n`)
+  }
   /** The Works the client subscribed to; each connection to the Host watches them again when it is opened. */
   const subscribed = new Set<string>()
   const heard = (method: string, params: unknown) => {
     if (method !== 'work.changed') return
     const { workId } = params as { workId: string }
-    if (subscribed.has(workId)) void server.sendResourceUpdated({ uri: `system://work/${workId}` }).catch(() => {})
+    if (subscribed.has(workId)) void server.sendResourceUpdated({ uri: `system://work/${workId}` }).catch(noticeFailed(`resource update of ${workId}`))
   }
   let current = tools
   let rows = rowsOfCode({ operations, tableOf })
@@ -236,7 +240,7 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
     } catch {
       return
     }
-    void server.sendToolListChanged().catch(() => {})
+    void server.sendToolListChanged().catch(noticeFailed('tool list change'))
   }
   const connectHost = async (): Promise<Client> => {
     const client = await open(who, newCode)

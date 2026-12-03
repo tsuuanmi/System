@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { VERSION, connect } from '../../host/src/index.ts'
+import { VERSION, connect } from '../../host-protocol/src/index.ts'
 import { withoutCpuLimit } from './fakes.ts'
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')

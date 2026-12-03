@@ -58,10 +58,10 @@ describe('docs.py impact', () => {
   })
 
   test('a staged change to a covered path fails, naming the changed path', () => {
-    const added = 'packages/host/src/staged-new.ts'
+    const added = 'packages/host-protocol/src/staged-new.ts'
     const run = impact(
       (root) => {
-        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        mkdirSync(join(root, 'packages/host-protocol/src'), { recursive: true })
         writeFileSync(join(root, added), 'export const x = 1\n')
         git(root, 'add', added)
       },
@@ -73,12 +73,12 @@ describe('docs.py impact', () => {
   })
 
   test('an untracked non-ignored file matching covers fails, naming the path; gitignored files are ignored', () => {
-    const untracked = 'packages/host/src/untracked.ts'
-    const ignored = 'packages/host/src/ignored.log'
+    const untracked = 'packages/host-protocol/src/untracked.ts'
+    const ignored = 'packages/host-protocol/src/ignored.log'
     const run = impact(
       (root) => {
         writeFileSync(join(root, '.gitignore'), '*.log\n')
-        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        mkdirSync(join(root, 'packages/host-protocol/src'), { recursive: true })
         writeFileSync(join(root, untracked), 'export const y = 2\n')
         writeFileSync(join(root, ignored), 'log\n')
       },
@@ -103,11 +103,11 @@ describe('docs.py impact', () => {
   })
 
   test('committed and uncommitted changes to multiple covered paths name every changed path', () => {
-    const a = 'packages/host/src/a.ts'
-    const b = 'packages/host/src/b.ts'
+    const a = 'packages/host-protocol/src/a.ts'
+    const b = 'packages/host-protocol/src/b.ts'
     const run = impact(
       (root) => {
-        mkdirSync(join(root, 'packages/host/src'), { recursive: true })
+        mkdirSync(join(root, 'packages/host-protocol/src'), { recursive: true })
         writeFileSync(join(root, a), 'export const a = 1\n')
         git(root, 'add', a)
         git(root, 'commit', '-qm', 'add a')
@@ -283,7 +283,7 @@ describe('docs.py on Python 3.8', () => {
 describe('docs.py check: typed edges', () => {
   const skip = new Set(['node_modules', '.git', 'dist', '.building'])
 
-  /** Files git does not ignore: build output (such as packages/web-driver/lib) must not count as source in the copy. */
+  /** Files git does not ignore: build output (such as packages/runtime-web/lib) must not count as source in the copy. */
   function kept(): Set<string> | undefined {
     const listed = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
     return listed.status === 0 ? new Set(listed.stdout.split('\n').filter(Boolean)) : undefined

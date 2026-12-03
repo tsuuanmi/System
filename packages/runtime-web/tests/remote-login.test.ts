@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FakeChatGpt } from '../../web-driver/tests/fake-chatgpt.ts'
+import { FakeChatGpt } from './fake-chatgpt.ts'
 import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
 import { memoryArtifacts } from '../../testing/support/memory.ts'
@@ -429,7 +429,7 @@ async function accountsOf(account: Record<string, unknown>, path?: string) {
     artifacts: {},
     subprocess: { resolveExecutable: async (command: string) => command },
   }
-  const ctx = { get: (key: string) => services[key], effect() {}, provide() {} }
+  const ctx = { get: (key: string) => services[key], effect() {}, provide() {}, logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }) }
   const was = process.env.PATH
   if (path !== undefined) process.env.PATH = path
   try {

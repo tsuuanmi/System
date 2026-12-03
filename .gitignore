@@ -5,4 +5,6 @@ packages/*/lib/
 # Kept by `corepack pnpm build` while it runs (and left when it fails): the Host does not upgrade to a tree being built.
 .building
 __pycache__/
+# A session's own Claude Code files (settings.local.json, worktrees); the repository's agent files are in .agents/.
+.claude/
 *.pyc

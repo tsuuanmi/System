@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import type { ProviderErrorKind } from '@system/web-driver'
+import type { ProviderErrorKind } from './driver/index.ts'
 import type { WorkerPort } from '@system/work/contract'
 
 export type HealthState = 'ready' | 'cooling' | 'needs-sign-in' | 'challenged'
@@ -185,11 +185,14 @@ export class AccountHealth {
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 })
       chmodSync(this.dir, 0o700)
-    } catch {
+    } catch (error) {
+      this.log(`${this.ref}: cannot write ${this.file}: ${error instanceof Error ? error.message : String(error)}`)
       return
     }
     const text = JSON.stringify(this.data, null, 2)
-    this.writing = this.writing.then(() => writeFileAtomic(this.file, text, { mode: 0o600 })).catch(() => {})
+    this.writing = this.writing
+      .then(() => writeFileAtomic(this.file, text, { mode: 0o600 }))
+      .catch((error) => this.log(`${this.ref}: cannot write ${this.file}: ${error instanceof Error ? error.message : String(error)}`))
   }
 }
 

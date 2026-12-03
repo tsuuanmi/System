@@ -20,13 +20,17 @@ export interface Config extends PublishConfig {
   tokenRef: string
 }
 export const Config: Schema<Config> = Schema.object({
-  remote: Schema.string().default(REPOSITORY_DEFAULTS.remote),
-  base: Schema.string().default(REPOSITORY_DEFAULTS.integrationBranch),
-  mergeInto: Schema.array(Schema.string()).default([]),
-  apiUrl: Schema.string().default('https://api.github.com'),
-  apiBackstopMs: Schema.number().min(1).step(1).default(CLOCKS.githubApiBackstopMs),
-  repository: Schema.string(),
-  tokenRef: Schema.string().default('GITHUB_TOKEN'),
+  remote: Schema.string().default(REPOSITORY_DEFAULTS.remote).description('Git remote name of the subject repository to push branches and merges to.'),
+  base: Schema.string().default(REPOSITORY_DEFAULTS.integrationBranch).description('Default target branch for pull requests and merges.'),
+  mergeInto: Schema.array(Schema.string()).default([]).description('Allowlist of base branch names that System may merge into automatically.'),
+  apiUrl: Schema.string().default('https://api.github.com').description('Base URL of the GitHub REST API used for pull request operations.'),
+  apiBackstopMs: Schema.number()
+    .min(1)
+    .step(1)
+    .default(CLOCKS.githubApiBackstopMs)
+    .description('Wide backstop timeout in milliseconds for a single GitHub API request.'),
+  repository: Schema.string().description('Optional owner/name override when the GitHub repository cannot be parsed from the git remote URL.'),
+  tokenRef: Schema.string().default('GITHUB_TOKEN').description('Credential-store key name holding the GitHub token used for git pushes and API calls.'),
 })
 
 /**

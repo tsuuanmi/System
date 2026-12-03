@@ -123,7 +123,7 @@ checks:
     run: node --test --test-timeout=2350000 packages/install/tests/upgrade-rehearsal.test.ts
     reads: [base, release]
     timeoutSeconds: 2400
-    paths: [packages/workflows/**, packages/host/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
+    paths: [packages/workflows/**, packages/host-protocol/**, packages/cli/**, packages/install/**, packages/schedule/**, packages/mcp/**, packages/verifiers/**, packages/work/**, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs
@@ -145,7 +145,7 @@ checks:
     # only when one of these paths differs between the two.
     run: corepack pnpm test:web
     timeoutSeconds: 1800
-    paths: [packages/runtime-web/**, packages/web-driver/**, packages/testing/smoke/chatgpt-web.test.ts, packages/testing/support/headed.ts, '!**/*.md']
+    paths: [packages/runtime-web/**, packages/testing/smoke/chatgpt-web.test.ts, packages/testing/support/headed.ts, '!**/*.md']
 
 # Item fl-6: what `system update` runs on the installed release (Item fl-5, `release.install-check`), one check per
 # user-visible surface that broke only on the install (2026-11-14/15). Each is read-only. The command runs in a

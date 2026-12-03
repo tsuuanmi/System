@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { shippedMap } from '@system/web-driver'
+import { shippedMap } from '../src/driver/index.ts'
 import { offeredTiers } from '../src/chatgpt.ts'
 import { apply, type AccountConfig } from '../src/index.ts'
 
@@ -43,6 +43,7 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
     },
     registry: { values: () => [] },
     effect: () => {},
+    logger: () => ({ info() {}, error() {} }),
     provide: () => {},
   }
   apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })

@@ -50,7 +50,7 @@ export function nodeChoice(current, installed) {
   return best ? { use: 'other', version: best.name } : { use: 'none' }
 }
 
-/** The exit status of a Host that stopped to run new code (EX_TEMPFAIL): the same as `UPGRADE_EXIT` in packages/host, which a test holds equal. */
+/** The exit status of a Host that stopped to run new code (EX_TEMPFAIL): the same as `UPGRADE_EXIT` in packages/host-protocol, which a test holds equal. */
 export const UPGRADE_EXIT = 75
 
 /** The options of `dsh` that take a value (`dsh --help`); the others stand alone. */

@@ -39,7 +39,13 @@ async function mount(
     },
     capabilities,
   }
-  const ctx = { baseDir: dir, get: (key: string): unknown => services[key], inject: injecting(services), effect: (_fn: () => () => void): void => {} }
+  const ctx = {
+    baseDir: dir,
+    get: (key: string): unknown => services[key],
+    inject: injecting(services),
+    effect: (_fn: () => () => void): void => {},
+    logger: () => ({ info() {}, error() {} }),
+  }
   // The optional quota clock is the plan's test seam, added by implement.
   // Unknown allows deliberately invalid configuration values at this boundary.
   const config = { accounts, quota: { now }, ...(options.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: options.quotaCeilingPercent }) }

@@ -106,9 +106,9 @@ and is listed after the count as `quota unknown: <refs>`.
 
 `system work report --since <ISO>` prints the headline: Items merged per
 operator act. An operator act is an Intent the operator settled (store it with
-`system intent new ... --settled-by-operator`, only when they said so in that
+the MCP tool `intent_new` with `settledByOperator: true`, only when they said so in that
 session; an Intent without the flag is not counted), an operator-confirmed
-Artifact (`system confirm <artifact-id> --note <text>` stores a
+Artifact (the MCP tool `artifact_confirm` with the Artifact's ID and a note stores a
 `confirmation@1`), a release (a merge of `dev` into `main` seen in the
 repository, unless a caller made it: `releasesByCaller`, apart and not counted;
 see the Charter) or a human touch (retry, cancel, decision). The report shows the
@@ -131,7 +131,8 @@ the step. `system work report` shows the time a Work waited for a slot
 Outside failure with its cause, or a failure of the change, from the recorded
 reason ([GLOSSARY](../../GLOSSARY.md); patterns in `packages/work/src/outside.ts`). The report counts
 only Escaped defects that no later one supersedes and none withdraws: correct a recorded defect with
-`system defect add ... --supersedes <defect-id>`, or retract it with `system defect withdraw <defect-id> --reason ...`.
+the MCP tool `defect_add` with `supersedes: <defect-id>`, or retract it with
+`defect_withdraw` (`withdraws: <defect-id>`, `reason`).
 To allow
 more, set `maxConcurrentAttempts` (a whole number of at least 1, else the account
 is skipped and `system workers` says why) in the profile's `runtime-cli` row, then

@@ -85,7 +85,13 @@ export interface Fixture {
   /** Start a Host over this fixture's table, Artifacts and Workers, locked to `home`; `stallMinutes` as the Host takes it; the machine's own CPU pressure is not read unless `cpuPressure` is given (a loaded machine must not hold the tests). */
   startHost(
     home: string,
-    options?: { stallMinutes?: number; readStatus?: HostOptions['readStatus']; cpuPressure?: HostOptions['cpuPressure']; maxCpuPressure?: number },
+    options?: {
+      stallMinutes?: number
+      readStatus?: HostOptions['readStatus']
+      cpuPressure?: HostOptions['cpuPressure']
+      maxCpuPressure?: number
+      logger?: HostOptions['logger']
+    },
   ): Promise<Host>
 }
 

@@ -74,15 +74,16 @@ function capture(
 /**
  * The Host's client side of another release, loaded by path on purpose: this reads the *other* release's code, not this one's.
  * The socket paths are in `lib/socket.js` since the Host reshape (2026-12-03); a release laid before it has them in `lib/process.js`.
- * N-1: the `process.js` fallback serves the releases the previous release laid; remove it in the release after this one.
+ * N-1: the `process.js` fallback and the `packages/host` directory (the Host client's name before it became `host-protocol`) serve the releases the previous release laid; remove both in the release after this one.
  */
 export async function loadHostApi(
   release: string,
-): Promise<{ VERSION: string; connectHello: typeof import('@system/host').connectHello; socketPath: (home: string) => string }> {
-  const lib = (file: string) => pathToFileURL(join(release, 'packages', 'host', 'lib', file)).href
-  const { VERSION, connectHello } = (await import(lib('index.js'))) as typeof import('@system/host')
-  const socket = existsSync(join(release, 'packages', 'host', 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
-  const { socketPath } = (await import(lib(socket))) as typeof import('@system/host/socket')
+): Promise<{ VERSION: string; connectHello: typeof import('@system/host-protocol').connectHello; socketPath: (home: string) => string }> {
+  const dir = existsSync(join(release, 'packages', 'host-protocol')) ? 'host-protocol' : 'host'
+  const lib = (file: string) => pathToFileURL(join(release, 'packages', dir, 'lib', file)).href
+  const { VERSION, connectHello } = (await import(lib('index.js'))) as typeof import('@system/host-protocol')
+  const socket = existsSync(join(release, 'packages', dir, 'lib', 'socket.js')) ? 'socket.js' : 'process.js'
+  const { socketPath } = (await import(lib(socket))) as typeof import('@system/host-protocol/socket')
   return { VERSION, connectHello, socketPath }
 }
 

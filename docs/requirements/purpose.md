@@ -1,7 +1,7 @@
 ---
 type: requirement
 status: active
-reviewed: 2026-11-21
+reviewed: 2026-12-03
 related: [architecture/control-plane]
 ---
 
@@ -30,13 +30,19 @@ host are recorded in [ADR-0001](../decisions/ADR-0001-control-plane-on-dsh.md).
 ## Mission
 
 System turns the operator's Intents (what they want done, in plain prose) into
-results (verified changes in their repositories, verified research reports)
-with as little of the operator's attention as possible. Durable Work, Artifacts
+results **primarily for Software Development and Scientific Research**:
+verified changes in repositories and trustworthy, inspectable research
+outputs, with as little of the operator's attention as possible. Durable Work, Artifacts
 and Verdicts are how; P1 to P3 below are the constraints that hold while it
 does so. The supply of Items is part of that attention: turning a product's
 evidence into a Batch the operator accepts in one act is done by a caller's
 Workflows and the product repository's checks, outside the Host (ADR-0012: the
 Host never picks).
+
+After the MVP the next aim is use, not more features (philosophy 14): the
+[stable release gate](stability.md) says how a release earns the word
+stable. Where the product goes after that is the
+[draft Vision](vision.md), which describes no shipped capability.
 
 ## Headline measure
 
@@ -48,11 +54,11 @@ measure (`headline`): distinct Items merged, the operator acts in the range
 (`parts`, and `operatorActs`, their sum) and their ratio (`itemsPerAct`, `no
 acts` when there are none). An operator act is:
 
-- an `intent@1` the operator settled (`settledBy: operator`, set by `system
-  intent new --settled-by-operator` or the MCP `settledByOperator`, only when the
+- an `intent@1` the operator settled (`settledBy: operator`, set by the MCP
+  `intent_new` with `settledByOperator`, only when the
   operator said so in that session; an Intent without it is not counted);
 - a `confirmation@1` the operator stored for an Artifact they confirmed, such as
-  a dataset or a set of labels (`system confirm`, MCP `artifact.confirm`);
+  a dataset or a set of labels (MCP `artifact_confirm`);
 - a release: a merge of `dev` into `main` seen in the repository (a first-parent
   merge of `main` that merges `dev`), for each repository the Host knows Items for,
   unless a caller made it under the delegation of [PLAN](../../PLAN.md) (merge
@@ -67,10 +73,25 @@ not an act. Say it was the operator's only when it was.
 
 ## Vision
 
-A person delegates an outcome, not a sequence of tool commands. A change of
-Provider or Worker does not lose a Work, its artifacts, history or acceptance
-criteria, and each Role is held by the Provider that fits it. The person retains control of material risks
-and decisions, instead of becoming a bottleneck for routine operations.
+A person delegates an **outcome**, not a sequence of tool commands. A change
+of Provider or Worker does not lose a Work, its artifacts, history or
+acceptance criteria, and each Role is held by the Provider that fits it.
+The person retains control of material risks and decisions, instead of
+becoming a bottleneck for routine operations.
+
+**Intent drives the work. Evidence determines completion. Humans govern
+exceptions.** The long-term form of this (versioned Intents, graphs of
+Items and Works across projects, outcome-level evidence, review at
+milestones) is the [draft Vision](vision.md), and is not implemented.
+
+**Current boundary:** Work, Artifact and verifier continuity, the step
+DAG inside one Work, Item lines with `(after:)` and `(released:)`
+dependencies, the `plan` Workflow that proposes Item lines from an Intent
+for a caller to submit, and the deterministic scheduled caller are
+implemented. System has no cross-project Intent planning and no
+Intent-level acceptance. ADR-0012 still assigns Item selection and Work
+submission to a caller; changing that authority requires a separate
+accepted decision.
 
 ## Fundamental purposes
 
@@ -81,8 +102,15 @@ the identity of the task or force unsafe effect replay.
 **P2 — Workflow generality.** The core stays the same; what differs with the
 nature of the work is the Workflow, the Role and the Verifier. A kind of work
 enters System when its result has a Verifier and a place to live (a merged
-change or a stored report). **Software Engineering** and **Research** are the
-two kinds demonstrated, not just different coding templates.
+change or a stored report). **Software Development** and
+**Scientific Research** are the two primary product use cases
+([GLOSSARY](../../GLOSSARY.md)), not variations of one coding template.
+The Workflows and tests that serve them today keep their names, Software
+Engineering (`develop`) and Research (`research`, `research-source`).
+The `research` Workflows answer a question from cited sources: their
+verifier checks that quotations are at their URLs, not that a claim
+follows from them. An analysis is a `develop` Work in a repository whose
+required checks re-run it.
 
 **P3 — Bounded autonomy.** Authorized routine work advances without an
 approval for every command; privileged or uncertain effects are subject to
@@ -97,7 +125,8 @@ evade policy.
    Work/Task state, immutable Artifact IDs and decisions remain under System control.
 3. **Outcome over activity:** success means accepted, evidenced work, not a
    Worker declaring itself complete. Verification is a **capability contract**
-   selected per workflow, not a fixed multi-agent review ritual.
+   selected per workflow, not a fixed multi-agent review ritual. What is
+   unproved is said to be unproved.
 4. **Deterministic handoff, not deterministic generation:** Workers exchange
    immutable Artifact IDs; the controller replays recorded events and
    decisions. Model text may differ between attempts.
@@ -131,6 +160,21 @@ evade policy.
    and exactly enough to iterate many times. The required checks stay within
    their time budget, every behavior has a test that can fail, and a flaky
    test is a defect fixed before new features.
+13. **Everything Is A Plugin (logical capabilities):** each independently
+   meaningful capability has a contract that can be tested on its own
+   and composes with the rest. A plugin need not be a package, a
+   Cordis row or a process: splitting without a measured benefit makes
+   the system less maintainable, and no capability gets a second
+   registry, controller, store or authority. ADR-0017 and ADR-0025
+   govern the concrete boundaries; the
+   [draft principles](../architecture/plugin-composition-principles.md)
+   elaborate.
+14. **Use before expansion; stable is a measured product state:**
+   after the MVP, real Software Development and Scientific Research
+   outcomes, and the defects they reveal, come before new features. A
+   release scope is frozen, used and released when its declared gate
+   passes; a feature without a real blocking use case belongs to a
+   later version. The gate is the [stable release page](stability.md).
 
 ## Success means
 
@@ -190,6 +234,15 @@ Each criterion names the test that pins it today (`file`: "test name").
 External reference targets R1–R5 are recorded in
 RES-0001 (retired; [ledger](../governance/retired.md)); they are **not** shipped
 System results or automatically adopted release thresholds.
+
+## Stable release beyond MVP
+
+The test-backed criteria above describe the **implemented MVP core**;
+they do not by themselves establish a stable product for the two
+primary use cases. The [stable release gate](stability.md) is that
+separate qualification. No structured-Intent planner or
+graph expansion is required for the first stable release unless real
+use shows it is a blocker.
 
 ## Explicit non-goals
 

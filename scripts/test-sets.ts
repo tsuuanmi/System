@@ -22,10 +22,9 @@ export const testFiles = (dir: string): string[] =>
         .map((f) => `${dir}/${f}`)
     : []
 
-/** The unit tests of every package, minus the files of the `web` set and the upgrade rehearsal (the `upgrade` check runs that one). */
-export function unit(): string[] {
+/** The unit tests of the packages in `dirs` (every package by default), minus the files of the `web` set and the upgrade rehearsal (the `upgrade` check runs that one). scripts/unit-affected.ts selects with it too. */
+export function unit(dirs: string[] = existsSync('packages') ? readdirSync('packages').sort() : []): string[] {
   const web = new Set([...tags().web, ...tags().upgrade])
-  const dirs = existsSync('packages') ? readdirSync('packages').sort() : []
   return dirs.flatMap((dir) => testFiles(`packages/${dir}/tests`)).filter((f) => !web.has(f))
 }
 /** The smoke files no tag claims. */

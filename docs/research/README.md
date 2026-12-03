@@ -40,4 +40,38 @@ The generated index below is the authoritative list of current research.
   (also over ACP and DSH headless), what System records about tokens and Attempt logs, what resuming a Worker's session
   would save, and how the Scheduled session did over 11 starts; settled on 2026-11-28 as ADR-0020 and Items sch-1 to
   sch-7, alog-1, alog-2, sum-1, fin-1, trace-1 and cite-1.
+- [RES-0025 — Agent orchestration landscape: repositories and reusable
+  mechanisms](RES-0025-agent-orchestration-landscape-20261203.md) — active — Dated inventory of agent orchestration
+  projects and reusable mechanisms.
+- [RES-0026 — System integration and learning opportunities (not a replacement
+  plan)](RES-0026-orchestration-package-integration-map.md) — active — Evaluate orchestration lessons against current
+  System packages without assuming replacement.
+- [RES-0027 — Learn before adopting: orchestration evaluation
+  experiments](RES-0027-orchestration-adoption-experiments.md) — active — Reproducible adoption gates, fault cases,
+  evidence metrics and rollback for candidate agent orchestrators.
+- [RES-0028 — Beads vs System: what is the work and who owns it?](RES-0028-beads-vs-system-work.md) — active — Compare
+  Beads issue graph, Dolt and Item/Claim/Work ownership with System.
+- [RES-0029 — Inside one Work: a typed graph, not an assumed sequential
+  pipeline](RES-0029-typed-graph-work-execution.md) — active — Compare System's existing step DAG with Zeroshot typed
+  graph control, Gas City formula v2 and Beads molecules.
+- [RES-0030 — Actively maintained orchestration projects: Orchestration Atlas
+  screening](RES-0030-active-orchestrator-maintenance-screen.md) — active — Activity-filtered project discovery from
+  Orchestration Atlas, with signals and maintenance risk.
+- [RES-0031 — Verification first: define Done before executing](RES-0031-definition-of-done-evidence-assurance.md) —
+  active — Definition-of-Done assurance and evidence-oriented autonomous verification without weakening System
+  acceptance.
+- [RES-0032 — Intent, Artifacts and Status: should System still manage Items in
+  Markdown?](RES-0032-intent-artifact-status-ownership-alternatives.md) — active — Structured Intent, Item, Work and
+  Artifact views beyond PLAN.md and STATUS.md.
+- [RES-0033 — Intent to evidence: the long-term System product vision](RES-0033-intent-to-evidence-graph-vision.md) —
+  active — Explore an Intent-led, graph-coordinated, evidence-gated System across projects, with milestone-level human
+  oversight.
+- [RES-0034 — Verification audit: what a pass proves today](RES-0034-verification-production-readiness-audit.md) —
+  active — What a pass proves in System today - the enforced guarantees with the tests that pin them, seven probes that
+  show where a pass says less than it seems, the 25 recorded Escaped defects by missing oracle, and upstream mechanisms
+  at pinned commits.
+- [RES-0035 — Verification evaluation: Software Development and Scientific
+  Research](RES-0035-verification-evaluation-protocol.md) — active — Evaluation protocol for verification in Software
+  Development and Scientific Research - the observed baseline from the Host's records, labelled seeds, fixtures,
+  measures, and a first step with acceptance and rejection criteria.
 <!-- docs:end index:research -->

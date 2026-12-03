@@ -6,7 +6,7 @@ import { test } from 'node:test'
 // The SDK belongs to the app workspace, not to the smoke-test root.
 import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
-import { codeVersionAt } from '../../host/src/index.ts'
+import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, systemCli } from '../support/cli.ts'
 
 test('a running system mcp calls tools through the current release after two real Host upgrades', { timeout: 240_000 }, async (t) => {
