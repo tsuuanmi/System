@@ -143,9 +143,13 @@ export function gitSync(dir: string, args: string[], env: Record<string, string>
   }
 }
 
-/** Check `commit` out, detached, into a new worktree at `path`. */
+/**
+ * Check `commit` out, detached, into a new worktree at `path`, locked (`git worktree lock`): a `git worktree prune` run where
+ * `path` is hidden (another attempt's Sandbox hides `$DSH_HOME/system`) would otherwise drop its registration, and the attempt's
+ * capture would fail with "not a git repository". git never prunes a locked worktree.
+ */
 export async function addWorktree(repository: string, path: string, commit: string): Promise<void> {
-  await git(repository, ['worktree', 'add', '--detach', '--quiet', path, commit])
+  await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit])
 }
 
 /**
@@ -252,8 +256,11 @@ export async function isAncestor(repo: string, a: string, b: string): Promise<bo
   }
 }
 
+/**
+ * Remove the worktree at `path` and its registration, locked or not, its directory present or not (`--force` twice). It never runs a
+ * repository-wide `git worktree prune`: from a Sandbox that hides other worktrees, that would drop theirs.
+ */
 export async function removeWorktree(repository: string, path: string): Promise<void> {
-  await git(repository, ['worktree', 'remove', '--force', path]).catch(() => undefined)
+  await git(repository, ['worktree', 'remove', '--force', '--force', path]).catch(() => undefined)
   rmSync(path, { recursive: true, force: true })
-  await git(repository, ['worktree', 'prune']).catch(() => undefined)
 }
