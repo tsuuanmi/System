@@ -8,7 +8,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { systemCli, type Running } from '../support/cli.ts'
+import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
+import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { entryOf, repo, systemCli, type Running } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn } from '../support/repo.ts'
 
@@ -18,6 +20,20 @@ const hold = join(home, 'hold')
 const held = { SYSTEM_FAKE_HOLD_AT: 'task', SYSTEM_FAKE_HOLD_FILE: hold }
 const system = (...args: string[]) => cli.run(args)
 const status = (workId: string) => (JSON.parse(system('work', 'show', workId).stdout) as { state: { status: string } }).state.status
+
+/** One MCP tool call through a short-lived `system mcp` on this Host (the client path of a caller session): its JSON result. */
+async function tool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const client = new Client({ name: 'cli-host', version: '0' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  try {
+    const result = await client.callTool({ name, arguments: args })
+    const text = (result.content as { text: string }[])[0]!.text
+    assert.notEqual(result.isError, true, text)
+    return JSON.parse(text) as Record<string, unknown>
+  } finally {
+    await client.close()
+  }
+}
 
 const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = 120_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await ok()) return
@@ -112,10 +128,8 @@ test('--cancel-on-interrupt cancels the Work at Ctrl-C and follows it to the end
   assert.equal(status(workId), 'cancelled')
 })
 
-test('a CLI write that is not a Work (system intent new) reaches a real Host through the client and is stored', () => {
-  const ran = system('intent', 'new', '--title', 'Through the client', '--body', 'Outcome.')
-  assert.equal(ran.status, 0, ran.stderr)
-  const id = ran.stdout.trim()
+test('a write that is not a Work (MCP intent.new) reaches a real Host through the client and is stored', async () => {
+  const id = (await tool('intent.new', { title: 'Through the client', body: 'Outcome.' })).intent as string
   assert.match(id, /^sha256:[0-9a-f]{64}$/)
   const shown = JSON.parse(system('artifact', 'show', id).stdout) as { envelope: { kind: string; content: { title: string } } }
   assert.equal(shown.envelope.kind, 'intent')
@@ -270,16 +284,15 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   await until('the Work to finish', () => status(workId) === 'succeeded')
 })
 
-test('claim from the CLI is accepted by the Host and status shows it', () => {
+test('item.claim through the client is accepted by the Host and status shows it', async () => {
   const project = realpathSync(mkdtempSync(join(home, 'claim-project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
   writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second\n')
   git('add', '.')
   git('commit', '-qm', 'status')
-  const claimed = system('claim', 'p-2', '--repo', project)
-  assert.equal(claimed.status, 0, claimed.stderr)
-  assert.match(claimed.stdout, /^p-2 claimed by tester since \S+\n$/)
+  const claimed = await tool('item.claim', { repository: project, item: 'p-2' })
+  assert.equal(claimed.who, 'tester')
   assert.match(system('status', '--repo', project, '--item', 'p-2').stdout, /doing: claimed by tester since/)
   const claimedItem = (JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as { items: { state: string; claimedBy?: string }[] })
     .items[0]!

@@ -83,7 +83,7 @@ were built by the operator's sessions directly; since DF, System Works build Sys
 
 Record the measures at the end of every milestone. The measures of effect (Verified Success Rate, Recurring Failure Rate,
 Escaped Defect Rate, Cost per Verified Work, Time to Verified Resolution) and the headline measure (verified Items merged per operator touch) come from `system work report --since <date>`, not by hand;
-Escaped defects are recorded with `system defect add` (`escaped-defect@1`), and `--escaped <n>` is only an override the report labels. The active core's lines and the docs' are a trend recorded here at each milestone, never a gate ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)); `work report --since` shows the core's lines at the range's start and end. Older columns: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#2-growth-and-feedback-budgets-charter-11-and-12); the FL-close columns and paragraphs: [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
+Escaped defects are recorded with the MCP tool `defect_add` (`escaped-defect@1`), and `--escaped <n>` is only an override the report labels. The active core's lines and the docs' are a trend recorded here at each milestone, never a gate ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)); `work report --since` shows the core's lines at the range's start and end. Older columns: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#2-growth-and-feedback-budgets-charter-11-and-12); the FL-close columns and paragraphs: [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
 
 | Measure (trend) | DP close (2026-11-18) | 2026-11-27 (counted from the tree at `4f6cb24`) | 2026-12-02 start (`7458724`) → end (`2a5f876`) |
 |---|---|---|---|
@@ -95,7 +95,7 @@ Restructuring of 2026-12-02 (Intent 207bc2d27ebf, [ADR-0024](docs/decisions/ADR-
 
 Formatting of 2026-12-03 moves the baseline of every line count above: Biome (`biome.json`, lineWidth 160) put one property per line, so the format commit `0d32f95` alone took the core 7,582 → 9,326 lines, all package source 23,088 → 27,962 and test lines 32,090 → 41,364 with no change of behaviour (counted with `git grep -c ''` on `824d5c3` and `0d32f95`). Later trends compare against the formatted figures, never across that commit. `.git-blame-ignore-revs` is retired (operator, 2026-12-03); `git blame --ignore-rev <commit>` skips a format commit when one is in the way.
 
-**Escaped defects** are counted from records (`system defect add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
+**Escaped defects** are counted from records (MCP `defect_add`); the 10 counted by hand up to FL's close: [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md#3e-tr--trust-decided-2026-11-14).
 
 Every milestone ends with a **simplification pass**: a System Work (Sonnet) proposes deletions and simplifications (dead
 code, unused abstractions, duplicated tests, docs that restate others), and the operator reviews it like any PR. The
@@ -113,6 +113,8 @@ Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operato
 The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` baseline in `.system/ratchets` and
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
+
+The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `intent new` are retired (operator, 2026-12-03): the MCP tools `defect_add`, `defect_withdraw`, `item_claim`, `artifact_confirm` and `intent_new` duplicate them and nothing used them from a shell; the Host operations stay.
 
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 

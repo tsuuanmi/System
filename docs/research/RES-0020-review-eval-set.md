@@ -38,4 +38,4 @@ the Host's defect records, which this repository does not hold: the operator cor
 A replay of a frontier review (`review-replay.yaml`, removed on 2026-12-01) on a case's `diff`
 (base: the case's `base`) counts the case found when a finding names the answer key's cause
 at the right place (the scoring rule of RES-0019); report recall as found over cases. Add a case
-when `system defect add` records an Escaped defect whose change is known.
+when the MCP tool `defect_add` records an Escaped defect whose change is known.

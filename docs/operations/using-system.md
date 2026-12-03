@@ -78,7 +78,6 @@ Do not push such a change by hand.
 ```
 system milestone merge m/<name> [--repo .] [--worker <ref>] [--no-run]
 system task new --text "..." --repo . --ref dev --item df-3   # prints the Task ID alone
-system claim df-3 [--repo .] [--force]   # before a Work exists: shown as doing
 system status [--repo <path>] [--state todo|doing|done] [--item <id>] [--json]
 ```
 
