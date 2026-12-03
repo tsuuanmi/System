@@ -24,6 +24,15 @@ vocabulary. Changes to this repository are checked by
 
 ## Product invariants
 
+- **Intent-to-evidence future vision:** the [draft Vision](docs/requirements/vision.md)
+  describes structured Intents, graph-coordinated Items/Works and milestone-level
+  evidence. **Do not treat it as implemented** or silently overturn
+  ADR-0012/0020 caller authority; prepare an ADR when behavior changes.
+- **Everything Is A Plugin:** meaningful capabilities should have independent
+  testable contracts, explicit dependencies and compose into one system.
+  This is **not** an instruction to create a Cordis row, new package or
+  process for every helper. Follow the [draft principles](docs/architecture/plugin-composition-principles.md),
+  ADR-0017 and ADR-0025 before changing seams.
 - **Work-first:** Task is the primitive; a Workflow is an optional external
   **config file**. Step order/dependencies, Worker capabilities and verifier
   selection live in config, not domain-specific engine code.
