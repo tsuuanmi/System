@@ -9,6 +9,12 @@ related: [RES-0025, RES-0026, RES-0027, RES-0029, RES-0018, RES-0019, RES-0020, 
 
 # Verification first: define Done before executing
 
+The [source-level production audit](RES-0034-verification-production-readiness-audit.md)
+and [two-domain evaluation protocol](RES-0035-verification-evaluation-protocol.md)
+expand this hypothesis into observed code seams, adversarial fixtures and
+measurable admission criteria. **Research only:** neither document alters
+existing Work/Verifier semantics or declares the stable release qualified.
+
 **Priority correction from operator feedback (2026-12-03): implementation is
 working acceptably; the suspected limiting factor is verification, especially
 deciding whether an objective is complete without continuous supervision.**
