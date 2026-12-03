@@ -66,10 +66,12 @@ The generated index below is the authoritative list of current research.
 - [RES-0033 — Intent to evidence: the long-term System product vision](RES-0033-intent-to-evidence-graph-vision.md) —
   active — Explore an Intent-led, graph-coordinated, evidence-gated System across projects, with milestone-level human
   oversight.
-- [RES-0034 — Verification production-readiness audit: evidence before
-  acceptance](RES-0034-verification-production-readiness-audit.md) — active — Source-level production-readiness audit of
-  System verification and lessons from active external projects.
-- [RES-0035 — Verification assurance evaluation: Development and Scientific
-  Research](RES-0035-verification-evaluation-protocol.md) — active — Two-domain verification evaluation protocol with
-  negative controls, failure oracles and production promotion gates.
+- [RES-0034 — Verification audit: what a pass proves today](RES-0034-verification-production-readiness-audit.md) —
+  active — What a pass proves in System today - the enforced guarantees with the tests that pin them, seven probes that
+  show where a pass says less than it seems, the 25 recorded Escaped defects by missing oracle, and upstream mechanisms
+  at pinned commits.
+- [RES-0035 — Verification evaluation: Software Development and Scientific
+  Research](RES-0035-verification-evaluation-protocol.md) — active — Evaluation protocol for verification in Software
+  Development and Scientific Research - the observed baseline from the Host's records, labelled seeds, fixtures,
+  measures, and a first step with acceptance and rejection criteria.
 <!-- docs:end index:research -->

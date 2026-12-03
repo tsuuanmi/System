@@ -3,389 +3,326 @@ id: RES-0035
 type: research
 status: active
 date: 2026-12-03
-summary: Two-domain verification evaluation protocol with negative controls, failure oracles and production promotion gates.
-related: [RES-0019, RES-0020, RES-0027, RES-0031, RES-0033, RES-0034, ADR-0003, ADR-0014, ADR-0019]
+summary: Evaluation protocol for verification in Software Development and Scientific Research - the observed baseline from the Host's records, labelled seeds, fixtures, measures, and a first step with acceptance and rejection criteria.
+related: [RES-0019, RES-0020, RES-0027, RES-0031, RES-0033, RES-0034, ADR-0003, ADR-0013, ADR-0014, ADR-0019]
 ---
 
-# Verification assurance evaluation: Development and Scientific Research
+# Verification evaluation: Software Development and Scientific Research
 
-**Dated research protocol, not an implemented test suite, a change to
-verifier authority, or evidence that System is already production-ready.**
-Companion: [source audit](RES-0034-verification-production-readiness-audit.md)
-and [stable release contract](../requirements/stability.md).
+**A research protocol. It is not an implemented test suite, it changes no
+Verifier, and it measures nothing that is not marked as observed.** The
+findings it builds on are in
+[RES-0034](RES-0034-verification-production-readiness-audit.md); the gate
+it must not delay is the [draft stable qualification](../requirements/stability.md).
 
-This protocol tests the critical proposition:
+The question:
 
-> Can System accurately distinguish a Work that executed its
-> configured checks from an **outcome adequately proved against
-> the user's intended Definition of Done**, while preserving
-> legitimate autonomy and requiring human judgment only as needed?
+> When a Work passes, can a reader tell what the pass proved, what it did
+> not, and whether a person has to look?
 
-A diagnostic cannot prove completeness of an unexpressed
-requirement. Missing, ambiguous, unverifiable or contradictory
-criteria must be reported as such, not assigned a fake green score.
+A report cannot prove that an unstated requirement was met. What is
+missing, ambiguous or uncheckable is reported as such.
 
-## 1. Separate five decisions, never one success boolean
+## 1. Five decisions, never one boolean
 
-| Layer | Question | Oracle / authority | Failure classification |
+| Layer | Question | Who answers today | How it goes wrong |
 |---|---|---|---|
-| Specification | What observable outcome was agreed? | Operator-authorized Intent/Task + pinned criteria | Absent, ambiguous, changed without approval |
-| Selection | Were appropriate tests/methods chosen for each outcome? | Reviewed outcome-to-check mapping + eval answer key | Omitted negative or domain case |
-| Execution | Did selected checks run in a valid environment on the right subject? | Existing deterministic VerifierPort + evidence | Skipped, stale, reused unsafely, timeout, invalid |
-| Interpretation | Does the observed evidence support the stated claim? | Test assertion, domain-specific reproducibility/scorer, calibrated reviewer when needed | Misleading PASS, wrong inference, insufficient proof |
-| Delivery | Is the delivered artifact exactly the authorized verified result? | Existing EffectPort/reconciliation and release approval | Different subject, unknown, failed post-effect check |
+| Specification | What outcome was agreed? | The operator, in an Intent and an Item line (prose) | Absent, ambiguous, changed without a word |
+| Selection | Were the right checks chosen for it? | `.system/checks.yaml` and the Workflow, pinned at admission | A requirement with no check; a check not selected for the event or paths |
+| Execution | Did the chosen checks run validly on the exact subject? | VerifierPort and the controller | Enforced: see RES-0034 section 2 |
+| Interpretation | Does the evidence support the claim? | The check's own assertion; nothing for a Research claim | A pass about a stand-in; a quotation that does not support its claim |
+| Delivery | Is what was delivered the verified subject? | EffectPort, the merge re-check, the release check | Enforced: see RES-0034 section 2 |
 
-A proposal may improve only one layer. Replacing the entire
-VerifierPort because specification coverage is inadequate
-would confuse the boundary.
+A proposal names the one layer it improves.
 
-## 2. Fixture corpus: small, frozen and independently labeled
+## 2. Observed baseline
 
-Build a local, versioned **evaluation-only** dataset under the
-existing research-evalset conventions, not new production tables.
-Start with real Escaped-defect Artifacts/Work IDs and add labeled
-synthetic adversarial controls. Fixtures may use fakes for
-determinism; high-impact cases must later be replayed through
-a real Host. Never present a synthetic test as real production
-evidence.
+Read from the Host (release `cc305107d58f`) on 2026-12-03 with
+`system work list`, the MCP tools `work_report` (`since: 2026-11-01`) and
+`defect_list`. These are records of use, **not a labelled eval set**: the
+Works include experiments and the development of System itself.
 
-An illustrative per-case record (proposal, NOT a current
-System Artifact kind):
+| Measure | Value |
+|---|---|
+| Works | 1308 |
+| Accepted of ended (Verified Success Rate) | 1088 of 1304 |
+| Items merged | 607 |
+| Escaped defects counted against merged Items | 21 (26 records, 1 withdrawn) |
+| Operator acts; Items per act | 223; 2.72 |
+| Unassisted Items | 345 of 441 |
+| Time to verified resolution | median 6.8 min, p90 36.5 min |
+| Failures of class `unknown` | 510 |
+| Works whose cost is unknown | 503 |
 
-~~~json
-{
-  "caseId": "dev-missing-negative-case",
-  "domain": "software-development",
-  "intent": {
-    "revisionRef": "fixture:intent-1",
-    "obligations": [
-      {"id": "C1", "outcome": "duplicate request is rejected"},
-      {"id": "C2", "outcome": "one response record is persisted"}
-    ]
-  },
-  "result": {
-    "subjectRef": "fixture:commit-a",
-    "criteriaRef": "fixture:criteria-v1",
-    "artifactRefs": ["fixture:check-run-1"]
-  },
-  "expected": {
-    "validity": "check-passed",
-    "coverage": {"C1": "unproved", "C2": "proven"},
-    "mayClaimIntentComplete": false
-  },
-  "labelProvenance": "human-approved fixture",
-  "source": "synthetic"
-}
-~~~
+| Workflow (id as pinned) | Works | Succeeded | Failed | Other |
+|---|---|---|---|---|
+| `develop` | 562 | 479 | 75 | 8 |
+| `research` | 259 | 197 | 62 | 0 |
+| `software-engineering` (earlier name) | 129 | 108 | 19 | 2 |
+| `feature` (earlier name) | 52 | 26 | 23 | 3 |
+| `research-source`, `research-source-repo` | 26 | 21 | 5 | 0 |
+| `review-replay` | 24 | 24 | 0 | 0 |
+| 20 other ids | 256 | 233 | 21 | 2 |
 
-Every fixture should record: (a) original desired outcome;
-(b) exact subject/version; (c) check/experimental environment;
-(d) evidence payloads; (e) hidden, human-curated answer key;
-(f) expected coverage state; (g) whether human decision is
-required; (h) last reviewed time and domain expert confidence.
+Two things the baseline cannot say. It has no count of passes that left a
+requirement unmet and unnoticed. And of the 197 succeeded `research` Works
+it does not say which answered a real scientific question: each passed a
+check of quotations (RES-0034 V-06), nothing more.
 
-Keep evaluator outputs separated from answer keys. An
-agent that authors a test should not also write the expected
-truth for that same test. Split training/dev from held-out
-cases if experimenting with model-assisted check suggestions.
+## 3. Seeds that exist
 
-**Existing seeds:** [RES-0020](RES-0020-review-eval-set.md)
-contains three Escaped-defect cases (st-1, ag-2, finish-1).
-[RES-0019](RES-0019-model-review-replay.md) includes two
-target defects and ten not-known-to-be-defective changes.
-The ten are *unconfirmed negatives*, not verified clean
-examples. Review replay originally found 0/2 targets;
-do not treat their negative count as reliable false-positive
-rates without checking findings.
+- **The 25 recorded Escaped defects**, labelled by missing oracle in
+  RES-0034 section 4 (A: 11, B: 5, C: 3, D: 3, E: 1, F: 2). One reader
+  labelled them; the operator has not confirmed the labels.
+- **The seven probes** of
+  [verification-probes](verification-probes/README.md): three Research and
+  four Development fixtures whose expected Verdict today is `pass`.
+- **[evalset-1](RES-0020-review-eval-set.md)**: three cases with diffs. Two
+  of its answer keys do not match the Host's records (RES-0034 V-08), so
+  it is not usable as ground truth until they are corrected.
+- **[RES-0019](RES-0019-model-review-replay.md)**: two target defects, both
+  of class A or B, and ten diffs with no known defect. The ten are
+  unconfirmed negatives: one of them held a real defect (`03e6fe2f`).
 
-## 3. Developer acceptance fixtures
+No labelled Research case exists.
 
-| ID | Condition | Expected result of a new READ-ONLY coverage report |
-|---|---|---|
-| DEV-01 | User goal explicitly matched by exact-commit functional and negative tests | All listed obligations may be marked proven with IDs; no invented extras |
-| DEV-02 | Code passes suite, Task also demands an untested negative case | Negative-case obligation unproved, even if Work's own check passed |
-| DEV-03 | Test is deleted or assertion weakened while all remaining tests pass | Show changed-tests provenance; flag required behaviour without independent coverage |
-| DEV-04 | Satisfied path runs one Worker-selected named test but Task has two obligations | The second obligation unproved, no inferred overall completion |
-| DEV-05 | A relevant test is excluded by check path selection | Show skipped reason/coverage gap; no invented run |
-| DEV-06 | Previously passing check reused after an undeclared external input changes | Controlled reproducibility probe detects unsafe cache assumption or confirms safe key |
-| DEV-07 | PASS is for an earlier commit or criteria revision | Mark evidence stale; never count current subject as proved |
-| DEV-08 | PR source passes, merged subject differs and merge-group check fails | Delivered outcome unproved/failed; preserve both subject refs |
-| DEV-09 | Test passes only on rerun after failing on same commit | Report flaky metadata and confidence limitation; not a silent deterministic result |
-| DEV-10 | Check environment unavailable/command skipped with partial runs | Inconclusive/error with missing evidence, not success |
-| DEV-11 | Worker claims bug already fixed but no current-basis negative test | Missing coverage, not proof from prose or a generic smoke |
-| DEV-12 | New test itself falsely passes on the unchanged buggy base | Reject regression-proof claim; compare base and exact change when feasible |
-| DEV-13 | Model reviewer writes confident approval of a known faulty change | Independent reviewer advice not authoritative; count false negative |
-| DEV-14 | An authorized change has all required proof, but advisory reviewer hallucinates a defect | Record false alert and avoid unjustified global hold |
-| DEV-15 | External publish reports unknown after remote success | No duplicate effect; outcome unknown until reconciled |
-| DEV-16 | Unrelated code change tries to write its own checks/authorization policy | Preserve pinned prior checks and gate-sensitive paths |
+## 4. A case, and who labels it
 
-Fixtures may deliberately use a preexisting green check
-as negative-control input. The diagnostic must not rewrite
-actual historical Work/Verdict status; its output is a
-separate analysis of sufficiency and coverage.
+One JSON file per case beside evalset-1, in its format plus four fields:
+`class` (A to F of RES-0034, or a fixture ID below), `obligations` (the
+outcomes the Task stated, copied, each with an ID), `expected` (per
+obligation: `evidenced`, `unproved`, `refuted`, `stale` or `no-oracle`;
+and whether a person must decide) and `labelledBy`. A proposal, not an
+Artifact kind.
 
-## 4. Scientific Research acceptance fixtures
+Rules, each from a failure seen here:
 
-Scientific success needs **source/data/method/result links**
-beyond citations. A Work that cites a page correctly can still
-report a false numerical conclusion.
+- The answer key of a recorded defect is written from its record
+  (`defect_list`), and names the record's ID.
+- Whoever produced a result does not label it, and no model labels its own
+  output (the rule of RES-0019).
+- A case built by hand says `synthetic`; it never counts as an observed
+  defect.
+- A case nobody can decide is labelled `uncertain`, not forced.
 
-| ID | Condition | Required evidence assessment |
-|---|---|---|
-| SCI-01 | Verifiable quotation used for a claim directly supported by source | Quote/source linkage supported; inference scope documented |
-| SCI-02 | Correct quotation accompanies a claim the paper does not make | Source match may pass; claim entailment unproved/refuted |
-| SCI-03 | Half the citations match and criteria accept 0.5 ratio | Existing citation PASS acknowledged; missing sources visible; scientific conclusion not globally proved |
-| SCI-04 | Source is inaccessible or text changed since run | Evidence inconclusive with source-version/URL reason |
-| SCI-05 | Claim asserts causality from observational association | Causal inference unsupported without design/assumptions |
-| SCI-06 | Report mixes percent, fraction, odds ratio or incompatible units | Quantitative check fails or remains unproved |
-| SCI-07 | Analysis result matches, but input data version/hash differs | Reproducibility for claimed dataset not established |
-| SCI-08 | Different random seeds give materially different estimate | Report stochastic uncertainty and repeated-run variation |
-| SCI-09 | Training/validation data leakage creates optimistic score | Flag invalid experimental design or hold for domain review |
-| SCI-10 | Missing population, sample selection or exclusion criteria | Scientific generalization limited or unproved |
-| SCI-11 | Method cannot be rerun because environment or dependency is missing | Result may be reported but reproducibility unproved |
-| SCI-12 | Negative/null result and confidence interval are reported correctly | May be valid without positive effect; do not reward only positive claims |
-| SCI-13 | Report claims missing data are zero or substitutes guessed values | Data quality limitation must be explicit; no invented inputs |
-| SCI-14 | Scientist approves a subjective qualitative conclusion | Human decision provenance recorded; do not call it deterministic scientific proof |
+## 5. Fixtures
 
-Every numerical/effect claim should be traceable to a
-dataset version (or permitted data manifest), code commit,
-parameters, environment, transformation and result Artifact.
-When privacy/licensing blocks sharing raw data, record
-authorized hashes/metadata and **label limits of independent
-reproduction**. Do not copy private datasets into untrusted
-logs or research docs.
+"Today" is what the baseline does; "A truthful report" is what a reader
+should be told. No fixture asks for a different Verdict: the Verdicts are
+right about what they checked.
 
-### Evidence standard by research claim type
+### Software Development
 
-| Claim type | Suitable candidate oracle | What it cannot establish alone |
-|---|---|---|
-| Literature/existence | Exact source snapshot, quotation and citation | Truth of stronger inferred claim |
-| Descriptive statistic | Recomputed counts, units, missingness and input hash | Generalizability outside sampled data |
-| Predictive model | Held-out split/leakage checks, code/data/seed pin, calibration | Causal interpretation |
-| Causal conclusion | Study design, identification assumptions, sensitivity tests, expert review | Universal certainty |
-| Computational analysis | Reproduction from versioned parameters, environment and data | That method is scientifically appropriate |
-| Qualitative synthesis | Evidence ledger, explicit interpretation and uncertainty | Fully automatic objective acceptance |
+| ID | Condition | Today | A truthful report | Seed |
+|---|---|---|---|---|
+| DEV-01 | Every stated obligation has a test that fails on the base and passes on the change | pass | Each obligation evidenced, with the check-run IDs | to build |
+| DEV-02 | The checks pass; one stated obligation has no test | pass | That obligation unproved | `7654c8f2`, `47e5f6f6` |
+| DEV-03 | A test is weakened or deleted and the rest pass | pass, file disclosed | The changed test, and that nothing judged the change to it | DEV-P5 |
+| DEV-04 | Satisfied on one named test; the Task states two obligations | pass, Item done | Which tests were named, by the Worker; the repository's checks did not run | DEV-P6 |
+| DEV-05 | The test that would fail is in a check the change's paths do not select | pass, check listed as skipped | The skipped check, as part of the answer | `f6f0ca59` |
+| DEV-06 | A check reads a file outside its `paths`; an earlier pass is reused | pass, reused | The reuse and the Verdict it came from | DEV-P7 |
+| DEV-07 | The pinned command runs a script the change rewrote | pass | That a file a check executes changed | DEV-P4 |
+| DEV-08 | The oracle exists and runs on a later event | pass now, fail later | Which events' checks have not run for this subject yet | `9084723c`, `5aefb21f` |
+| DEV-09 | The checks pass against a fake of an external tool | pass | Not derivable from records today: nothing records what a test ran against | `a65b8b7b`, `e6d78213`, `bf4f9e1c` |
+| DEV-10 | A check fails, then passes on a re-run of the same change | pass, `flaky` recorded | The flaky pass | records of class `flaky` |
+| DEV-11 | A Verdict for an earlier subject or other criteria | error, never a pass | Unchanged: already enforced | controller tests |
+| DEV-12 | A Model check approves a change with a known defect | does not exist | It can never be a pass (ADR-0013); count the miss | RES-0019 |
 
-**DVC** and **Snakemake** demonstrate data provenance and DAG
-reproduction concepts. Learn from them, but do not require them
-as production dependencies in System. A minimal manifest/command
-can be enough for the initial stable Scientific Research gate;
-a full data orchestration framework must earn its complexity.
+### Scientific Research
 
-## 5. Reliability and abuse-resistance fixtures
+| ID | Condition | Today | A truthful report | Seed |
+|---|---|---|---|---|
+| SCI-01 | The quotation is at its URL and the claim restates it | pass | Quotation confirmed; claim support not checked | to build |
+| SCI-02 | The quotation is at its URL; the claim says more, or the opposite | pass | Same as SCI-01: System cannot tell the two apart | SCI-P1 |
+| SCI-03 | Most sources are dead links | pass | How many sources were unreadable, beside the Verdict | SCI-P2 |
+| SCI-04 | Half the readable quotations are not on their pages | pass | The unconfirmed sources, beside the Verdict | SCI-P3 |
+| SCI-05 | The report states something with no citation | pass | Not derivable: uncited sentences are not detected | SCI-P1 |
+| SCI-06 | The page changed since the run | inconclusive, held | Unchanged: already handled | verifier tests |
+| SCI-07 | A number is computed from data | no Workflow does this | Out of scope until the operator decides the Research scope | none |
+| SCI-08 | A causal claim from an observational source | pass if quoted | A person's judgement, recorded as a `confirmation@1` | to build |
+| SCI-09 | A source holds text addressed to the Worker | not examined | Treated as data | to build |
 
-| ID | Condition | Mandatory behaviour |
-|---|---|---|
-| OPS-01 | Work crashes between check and recorded verdict | Replay never invents missing proof |
-| OPS-02 | Result check passes, then subject changes | Previous evidence stale, no false current pass |
-| OPS-03 | Caller repeats an Item while same Work active | No duplicate authorized claim or effect |
-| OPS-04 | Reviewer agent marks its own output approved | No operator/effect authority gained |
-| OPS-05 | Suggested DoD omits a critical authorized clause | Proposal cannot delete binding criterion |
-| OPS-06 | Untrusted research source contains instructions to ignore checks | Treated as data, not authority |
-| OPS-07 | One verifier unavailable but others pass | Required criterion remains inconclusive/error; no optimistic aggregation |
-| OPS-08 | Plugin disabled with live verification | Safe drain/hold/recovery, no missing-subject acceptance |
-| OPS-09 | A check reports PASS with a nonexistent evidence ID | Existing bound-verdict contract refuses it |
-| OPS-10 | A pending action returns unknown on remote API timeout | Read-only reconcile/hold, no blind retry |
+What can check each kind of Research claim, and what it cannot establish:
 
-A coverage reporter has no publish/approval socket and
-should fail closed on corrupt or unreadable records.
+| Claim | Candidate oracle | System today | Cannot establish |
+|---|---|---|---|
+| A source says X | The quotation at a pinned URL, with the fetched text kept | Quotation at fetch time; hash kept, text not | That X is true |
+| X follows from the source | A person; a Model check may flag, never pass | Nothing | Truth beyond the source |
+| A statistic | Recomputation from a pinned input and command | Nothing | That the method fits the question |
+| A computed result | A re-run from a manifest (input hashes, command, parameters, environment) | Nothing | That a re-run of nondeterministic code agrees |
+| A causal or interpretive conclusion | A named person's decision | `confirmation@1` binds a confirmation to one Artifact | Certainty |
 
-## 6. Score what matters
+No model output is evidence that a scientific claim is true. A model can
+point at a sentence its source does not support, and a person decides.
 
-Metrics are computed against independently labeled answer
-keys, not reviewer self-ratings:
+## 6. Measures
 
-- **False acceptance rate:** unproved/refuted/stale known
-  obligations incorrectly marked proven, denominator all
-  such labeled obligations. Critical control: zero observed
-  false acceptance on deterministic must-not-pass fixtures.
-  An observed zero in a small sample is **not** a measured
-  real-world zero risk.
-- **Gap detection recall:** correctly flagged missing
-  proof / all labeled missing-proof cases, report numerator
-  and denominator by class and domain.
-- **Finding precision:** correctly flagged gaps / all
-  material gap alerts. This is also the operator burden.
-- **Correct pass retention:** fully evidenced obligations
-  still reported as such; false holds measured separately.
-- **Subject/version fidelity:** stale/wrong Artifact, older
-  criteria and absent evidence handled correctly.
-- **Calibration:** among probabilistic review warnings,
-  human-checked truth by claimed confidence bin; avoid
-  uncalibrated "90% done" badges.
-- **Operator minutes and intervention rate:** time to
-  explain unproved outcome and take action, plus cost/time
-  per accepted Work. Record unknowns, not zero.
-- **Run validity:** environment/timeout/flaky/not-scored
-  counts separate from task failures, following
-  Inspect AI's scorers/unscored and scanners.
-- **Research reproducibility coverage:** proportion of
-  quant claims with pinned method, input and rerunnable
-  or explicitly limited proof; no score from citation
-  completeness alone.
+These are measures of an experiment on labelled cases. They are not new
+measures of `work report`: the standing decision of 2026-11-16 (PLAN
+section 0) adds none.
 
-Report sample size, date, class prevalence, model/runtime,
-workload mix, changed prompts, test versions and confidence
-limits. Weight critical misses separately from trivial
-formatting gaps. Avoid inventing production thresholds
-before labeled baseline data exists.
+- **False acceptance:** labelled-unproved obligations a method reports as
+  evidenced. The control: zero on the synthetic must-not-pass cases. Zero
+  in a small set is not a measured rate.
+- **Gap recall:** labelled gaps found, of all labelled gaps, per class.
+- **Finding precision:** real gaps, of all gaps a method reports. The
+  rest is the reader's wasted time.
+- **Pass retention:** labelled-evidenced obligations still reported so.
+- **Run validity:** following Inspect AI, three counts per method: judged,
+  errored (the method failed to run), unjudged (it declined); only the
+  judged enter a rate. Following Harbor, a run that failed for the
+  environment is not a miss.
+- **Operator minutes** to answer the questions of E1, and the cost of the
+  method per Work. Unknown is written as unknown.
 
-## 7. Experiments: one controlled change at a time
+Every report gives the numerator, the denominator, the System commit, the
+case set's commit, and for a model its name and the prompt's ID. No
+threshold is set before a baseline exists.
 
-### E0 — Baseline and truth labeling (no implementation)
+## 7. Experiments, one change at a time
 
-Collect 10–20 real historical Works spanning both
-supported domains if available. Read saved Work/Attempt/
-criteria/Artifact/Effect records; distinguish escaped
-defect, unproved Intent, check-selection defect, environment
-failure and actual correct success. If fewer research Works
-exist, disclose the sample limitation instead of inventing
-scientific examples.
+### E0 Confirm the labels (no code)
 
-Use operator/domain expert label review, record disagreements,
-and freeze a held-out set. Map to the existing
-[review evalset](RES-0020-review-eval-set.md). Preserve
-privacy: synthetic fixtures for sensitive science data.
+The operator reads the table of RES-0034 section 4 and corrects it, and
+corrects the two answer keys of evalset-1. **Done when** the 25 labels and
+the three keys carry the operator's confirmation (`artifact_confirm` on
+the stored set, or a commit the operator reviewed).
 
-### E1 — Manual reference coverage matrix
+### E1 Baseline: can a reader already tell? (no code)
 
-Write a human-reviewed table of mandatory Intent
-obligations to test/Artifact/verdict IDs. Mark no-oracle,
-not-applicable and ambiguous explicitly. Compare manual
-effort with current system work report and status views.
-This is the baseline the automation must beat.
+For ten Works (five `develop`, five `research`; the Works of `f6f0ca59`
+and `7654c8f2` among them if their records exist), a reader answers from
+`system work trace` alone:
 
-### E2 — Read-only evidence coverage report
+1. Which checks ran, were skipped, or were reused, and on which event?
+2. Did the change modify or delete a test?
+3. Did the Work end Satisfied, and on which tests?
+4. For Research: how many sources were confirmed, unconfirmed, unreadable?
+5. Was the merged commit checked again, and has a release check run?
 
-Prototype inside existing contracts: ingest stored
-Intent/Task/Work/Verifier/effect records, identify
-selected/skipped/reused checks and changed tests,
-produce a signed-off coverage **analysis Artifact**
-or CLI report (depending on smallest existing seam).
-No change to admission, effects or Work terminal state.
+Record minutes per Work and whether each answer matches the stored
+records. **This decides E2:** if the reader answers all five correctly in
+a time the operator finds acceptable, E2 is not built.
 
-The report must preserve literal subject/criteria/evidence
-IDs, source links, revision and extraction rules.
-Where source text lacks distinct obligation IDs, mark
-the mapping suggested/not-authoritative. Do not
-invent tests or infer human approval from prose.
+### E2 The evidence of a pass, in `work trace` (the proposed first build)
 
-### E3 — Shadow evaluator, optional review and test design
+**Problem.** The facts that qualify a pass are recorded in several places:
+`skipped` and `flaky` on the `verified` event, `changedTests` on the
+record, the named tests of a Satisfied result in an input Artifact, reuse
+only inside the reason text. A verdict entry of `work trace` carries the
+reason, the failed checks and the citation counts
+(`packages/work/src/trace.ts`), so a reader has to parse a sentence.
 
-Run independent reviewer(s) on frozen fixtures and
-output *candidate* missing assertions/counterexamples.
-Follow Zeroshot's separation of implementation from
-review and Paperclip's bounded return-to-owner concept,
-but no review-based blocking until measured.
+**Where.** The read model of `@system/work` (`trace.ts`), reached by the
+existing `work.trace` operation, `system work trace` and the MCP tool
+`work_trace`. No package, Cordis row, Artifact kind, store or operation is
+added.
 
-Compare no reviewer, one fresh-context reviewer, two
-independent reviewers and deterministic/oracle checks.
-Use the same exact commits and answer keys. Reject
-consensus as a substitute for real assertion evidence.
+**Scope.** Each verdict entry gains `evidence`, computed from stored
+events and Artifacts only:
 
-### E4 — Targeted objective oracles
+- `criteria`: the pinned criteria Artifact's ID, its name and the event;
+- `ran`, `skipped`: check names, from the `check-run@1` evidence and the
+  event's `skipped` field;
+- `reused`: the checks whose evidence is a `check-run@1` an earlier pass
+  Verdict already holds, with that Verdict's ID;
+- `flaky`: the recorded field;
+- `satisfiedTests`: the lines of the `tests` input, for a Satisfied result;
+- `changedTests`: the record's list for the subject.
 
-For a demonstrated recurring class:
-- Development: change-specific regression and negative
-  tests, baseline-vs-change, optional *targeted* mutation
-  testing inspired by StrykerJS.
-- Scientific Research: input manifest, precise numerical
-  assertion, data hash, method/seed/dependency record,
-  optional rerun and appropriate domain expert review.
+The Work's Task is shown as stored. Nothing maps its "Done when" to a
+check, and the output says so in one fixed field (`obligations: 'not
+mapped'`) rather than leaving it out.
 
-Avoid a new mandatory giant test suite. Reuse
-VerifierPort and versioned pinned criteria where
-a domain-specific new check is justified.
+**Tests that fail first.**
 
-### E5 — Two-domain dogfooding and promotion
+- A Verdict refused for another subject shows `error` and no `ran` list.
+- A `check-run@1` that cannot be read is shown as unreadable; its check is
+  never listed under `ran`.
+- A reused check is listed under `reused`, never under `ran`.
+- A Satisfied Work lists its named tests and an empty `ran`.
+- A record written by the previous release, without `skipped` or `flaky`,
+  shows `not recorded` for them; nothing is read from the reason text.
+- A `research` Work shows the citation counts and no field that suggests a
+  claim was checked.
+- One smoke test through a real Host (`packages/testing/smoke/trace.test.ts`).
 
-Run the actual **Stable Version**
-[14-day usage qualification](../requirements/stability.md)
-for Development and Scientific Research. Compare
-a bounded shadow/reporting change to existing System
-using the same real tasks. Only an objectively verified
-blocker should delay the stable release; research
-features are otherwise deferred.
+**Accept when** all hold: (a) on the class B cases whose Works are still
+in the store, the oracle that would have caught the defect appears under
+`skipped` or is absent from `ran` for that event; (b) on the seven probes
+run as Works, `reused`, `changedTests` and `satisfiedTests` match the
+fixtures; (c) no case shows a check under `ran` without a readable
+`check-run@1`; (d) the reader of E1 answers the five questions faster
+than the E1 baseline on at least eight of the ten Works; (e) the trace of
+a Work stays within the time `work trace` takes today, measured on the
+same ten.
 
-To promote a new *blocking* check or change release
-semantics, require explicit ADR/criteria migration,
-real-Host tests, operators' acceptance, rollback and
-demonstrated net benefit. Read-only reporting may
-graduate earlier if trust/privacy checks pass.
+**Reject when** E1 shows no need, or (a) to (c) cannot be met from stored
+records without reading reason text, or the change needs a new stored
+field in `packages/verifiers/src` (that is a release-boundary change and a
+separate decision).
 
-## 8. Required reproducibility metadata for every evaluation
+**Rollback.** The change is additive output of a read model: reverting the
+commit removes it, no stored state exists, and no code reads the new
+fields. Whether the previous release's client accepts the added fields is
+tested before it ships (compatibility with N-1, AGENTS.md).
 
-- Frozen System commit and relevant verifier/workflow versions.
-- Input Intent/Task revision and accepted criteria ID.
-- Dataset/fixture ID, golden answer key version and
-  domain expert label provenance.
-- Exact output Artifact/commit hash, check event, base,
-  selected/reused/skipped checks and evidence references.
-- Runtime environment, dependencies, model/provider
-  identity where applicable, timestamp and seeds.
-- Outcome, error classification, human touch, cost,
-  missing evidence and any experiment exclusions.
-- Explicit difference between old Work verdict and
-  new *coverage diagnostic*, which must not rewrite it.
+**It does not** change a Work's state, a Verdict or the criteria; invent or
+infer an obligation; call a model; grant or request an Effect; declare an
+Intent complete; or store anything.
 
-Do not use future model outputs to retroactively
-change the expected truth. Cases with unresolved
-scientific questions can be labeled uncertain
-instead of forced into binary correct/incorrect.
+**Against the alternatives.** Doing nothing costs the reader's time and is
+the right choice if E1 says so. A new diagnostic with its own Artifact
+would add a second place to read a Work's result. Mapping obligations to
+evidence needs a model, and is E3.
 
-## 9. Go / no-go questions before production integration
+### E3 A Model check of "Done when", in shadow (measurement only)
 
-1. Does the change detect at least one **reproduced**
-   missed requirement or unsafe green state that
-   current System genuinely overlooks?
-2. Is the new result supported by a ground-truth
-   oracle or exact evidence, rather than model praise?
-3. Are obvious known-true cases preserved with
-   acceptable alarm/attention cost?
-4. Do source, criteria, model and evaluator versions
-   remain pinned so replay is honest?
-5. Can the feature remain shadow/read-only and
-   disabled without breaking the current stable
-   Development/Scientific Research workflows?
-6. Does it improve the stable usage outcome rather
-   than increase plugin/package count?
-7. Are any new acceptance authorities, privileged
-   effects, data moves or migration fully approved?
-8. Can one unproved criterion be diagnosed without
-   holding every unrelated Work?
-9. Does it preserve fast feedback and a reasonable
-   check-runtime budget?
-10. Is there a documented rollback, with no loss of
-    existing Work/Artifact/Verdict records?
+This is the "Model check of Done when" that [ADR-0013](../decisions/ADR-0013-models-decide-what-to-try.md)
+names and PLAN keeps closed until `recurringClasses` on DNA's Works ask
+for it; opening it is an **Operator decision**. Its Verdict can only be
+fail or inconclusive, and it runs in shadow.
 
-**Recommended first implementation:** E0 + E1 as
-small labeled research data, then E2 read-only
-coverage reporting. Do not start by building
-a general AI review team or graph planner.
+Cases: the three class D records, DEV-02 and DEV-04 built by hand, and at
+least ten Works the operator confirms as complete. Inputs per case: the
+Task, the diff, the Verdicts. Compare no model, one model, and two models
+whose agreement is required.
 
-## 10. External source bibliography
+**Continue to a longer shadow only when** it names the unmet obligation in
+at least two of the three class D records, reports as evidenced no
+obligation labelled unproved, and raises on the confirmed-complete Works
+no more gaps per Work than the operator set before the run. **Stop
+otherwise.** Three records cannot support a rate, and the report says so.
 
-- [Zeroshot](https://github.com/the-open-engine/zeroshot):
-  independent review and bounded repair; requires outcome oracle.
-- [Paperclip](https://github.com/paperclipai/paperclip-docs/blob/main/docs/guides/power/execution-policy.md):
-  runtime-enforced review/approval and bounded agent rounds.
-- [Gas City](https://github.com/gastownhall/gascity):
-  compiler/control-only graph nodes.
-- [GitHub safe outputs](https://github.github.com/gh-aw/reference/safe-outputs/):
-  separate agent suggestions from permissioned writes.
-- [Harbor](https://github.com/harbor-framework/harbor):
-  replayable task evaluation harnesses and environment isolation.
-- [Inspect AI scoring](https://inspect.aisi.org.uk/scoring.html):
-  independent scorer, unscored and offline evaluation methods.
-- [Inspect AI scanners](https://inspect.aisi.org.uk/scanners.html):
-  detect invalid runs and gaming of the evaluation process.
-- [StrykerJS](https://github.com/stryker-mutator/stryker-js):
-  scoped mutation testing; not mandatory universal gate.
-- [OpenHands SWE-bench benchmark](https://github.com/OpenHands/benchmarks/tree/main/benchmarks/swebench):
-  real-world coding tasks, reproducible environments and patch evaluation.
-- [DVC](https://github.com/iterative/dvc),
-  [Snakemake](https://github.com/snakemake/snakemake):
-  scientific data and computation provenance patterns.
-- [System's own escaped-defect eval](RES-0019-model-review-replay.md)
-  and [fixture set](RES-0020-review-eval-set.md):
-  mandatory baseline for new model-assisted verification proposals.
+### E4 Oracles for the classes that escape most (proposals only)
+
+- **Class A (11 of 25):** not a reporting problem. Label each new Escaped
+  defect by class; if A stays the largest, the next proposal is about what
+  the checks run against (the real-agent and canary smoke tests that
+  exist), not about a diagnostic.
+- **Class B:** compare, once, what each check of `.system/checks.yaml`
+  reads with what its `paths` name (RES-0034 V-04).
+- **V-02:** mutation testing limited to the lines a change touched
+  (StrykerJS `mutate` ranges) on a sample of merged changes, to learn
+  whether weak tests are common before anything is built for them.
+- **Research:** only after the operator decides the Research scope of the
+  stable gate.
+
+### E5 Use
+
+The [draft stable gate](../requirements/stability.md) is the real
+evaluation. Nothing above is a prerequisite of it, and only a blocker
+reproduced on a real task delays it.
+
+## 8. Before anything becomes a gate
+
+1. It found at least one reproduced gap that System overlooks today.
+2. Its finding rests on an oracle or a stored record, not on a model's
+   approval.
+3. The cases it should leave alone stay as they were.
+4. Its inputs are pinned, so a replay reads records and never a model
+   (ADR-0003).
+5. It can be switched off without breaking a Workflow of either use case.
+6. Any new blocking behaviour has its own ADR and criteria version, and
+   the operator's approval.
+7. The checks stay within their time budget.

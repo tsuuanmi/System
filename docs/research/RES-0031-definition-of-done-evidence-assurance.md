@@ -4,7 +4,7 @@ type: research
 status: active
 date: 2026-12-03
 summary: Definition-of-Done assurance and evidence-oriented autonomous verification without weakening System acceptance.
-related: [RES-0025, RES-0026, RES-0027, RES-0029, RES-0018, RES-0019, RES-0020, ADR-0003, ADR-0013, ADR-0014, ADR-0025]
+related: [RES-0025, RES-0026, RES-0027, RES-0029, RES-0018, RES-0019, RES-0020, RES-0034, RES-0035, ADR-0003, ADR-0013, ADR-0014, ADR-0025]
 ---
 
 # Verification first: define Done before executing
@@ -19,7 +19,12 @@ existing Work/Verifier semantics or declares the stable release qualified.
 working acceptably; the suspected limiting factor is verification, especially
 deciding whether an objective is complete without continuous supervision.**
 This is a hypothesis to test against Work failure and escaped-defect records,
-not a claim that verified Work has a measured missing-test rate.
+not a claim that verified Work has a measured missing-test rate. A first
+reading of the records does not support it as stated: 3 of the 25 recorded
+Escaped defects are a stated requirement no test covered, and 11 passed
+checks that ran against a stand-in for the real tool or machine
+([RES-0034](RES-0034-verification-production-readiness-audit.md), section 4;
+labels not yet confirmed by the operator).
 See [RES-0033](RES-0033-intent-to-evidence-graph-vision.md) for the
 Intent-to-milestone model that uses these proof gaps to guide attention.
 
@@ -29,6 +34,11 @@ make a model the authority that accepts a result. A model reviewer may produce
 evidence and requests for changes; only System's pinned Verifier capability
 and operator policy can decide acceptance. Do not silently alter this
 boundary, acceptance semantics or privileged effects in research.
+[ADR-0013](../decisions/ADR-0013-models-decide-what-to-try.md) already
+decides the model's part: a model may block (fail or inconclusive) and
+never accepts, and a Model check runs in shadow until its precision is
+measured. "Reviewer" below means such a Model check, nothing with more
+authority.
 
 ## Existing capabilities (do not rebuild)
 
@@ -80,7 +90,7 @@ cannot be automatically decided with available evidence.
 | Project / evidence | Mechanism to learn | Caution for System |
 |---|---|---|
 | [Zeroshot](https://github.com/the-open-engine/zeroshot) / [review loop](https://github.com/the-open-engine/zeroshot/blob/main/docs/guides/review-loop.md) | Independent reviewer branches, typed signals, bounded repair and structural verification | Independent model agreement still is not objective truth |
-| [Paperclip](https://github.com/paperclipai/paperclip) / [execution policy](https://github.com/paperclipai/paperclip/blob/master/docs/guides/execution-policy.md) | Runtime intercepts an agent's Done and routes through per-issue review/approval; decision audit and limited review rounds | This is role/state enforcement, not proof that each acceptance criterion was met |
+| [Paperclip](https://github.com/paperclipai/paperclip) / [execution policy](https://github.com/paperclipai/paperclip/blob/master/docs/guides/execution-policy.md) | Runtime intercepts an agent's Done and routes through per-issue review/approval; decision audit; review rounds are capped in code (`DEFAULT_MAX_REVIEW_ROUNDS = 3` in `server/src/services/issue-execution-policy.ts` at `fc09515c7e0f`), though its guide still says the loop runs until the reviewer approves | This is role/state enforcement, not proof that each acceptance criterion was met; by default an agent's own claim can complete a task |
 | [Gas City](https://github.com/gastownhall/gascity) / [formula v2](https://github.com/gastownhall/gascity/blob/main/docs/reference/specs/formula-spec-v2.md) | Controller-owned check, retry and finalize nodes; control flow is independent of agent text | Do not adopt a second controller or Bead store |
 | [Orchestrator.inc](https://github.com/OrchestratorInc/agent-orchestrator) | CI and review comments routed back to originating Work/agent for fixes | CI is only as strong as its required suite |
 | [GitHub Agentic Workflows](https://github.com/github/gh-aw) / [safe outputs](https://github.com/github/gh-aw/blob/main/.github/aw/safe-outputs.md) | Restricted agent write surface, trusted deterministic checks on proposed outputs | Trust and effect authorization differ from functional completeness |
@@ -180,6 +190,12 @@ silently turn a subjective criterion into PASS.
 
 ## Candidate improvements, lowest blast radius first
 
+The order, the acceptance and the rejection criteria of these candidates
+are in [RES-0035](RES-0035-verification-evaluation-protocol.md), section 7:
+the part of V1 that needs no model is its E2, the mapping of outcomes to
+evidence (the rest of V1, and V3) is its E3. The list below is the
+reasoning, not a plan.
+
 **V1 — Evidence gap report (preferred first spike).** An offline/read-only
 reviewer takes one Item/Task, the current Workflow, pinned checks and resulting
 Work and emits a report: which declared outcomes map to which verifiers,
@@ -233,32 +249,16 @@ evidence or an authorized human choice.
 
 ## Experiments and measurable success
 
-1. Sample actual "verified but reopened" Works and Escaped defects from
-   System records: was the cause implementation, missing/inadequate
-   acceptance criteria, check selection, flaky test, publication or operator
-   scope drift? Unknown remains unknown.
-2. Before writing new code, manually label 10–20 representative Items with
-   observable outcomes, counterexamples and oracles; double-review ambiguous
-   labels. A sample size is a plan, not an existing dataset claim.
-3. Compare baseline current Workflow vs V1 evidence-gap review vs
-   fresh-context independent test-design reviewer, on **identical tasks and
-   exact commits**, without changing the Verifier gate.
-4. Measure missed acceptance cases caught, escaped defects, false alarms,
-   time/cost per verified Work, operator minutes per Item and first-Work
-   success. Never count reviewer "agree" as objective pass.
-5. Run adversarial tests: same patch with deleted test, changed criterion,
-   wrong commit, partial requirements, missing negative case, contradictory
-   tests, flaky check, non-reproducible bug, unsupported external dependency,
-   and model hallucinating a PASS.
-6. Accept an implementation only when improvement beats the native
-   checklist/report control, false alarms and cost are tolerable, and the
-   authority boundary is unchanged. If not, keep the current VerifierPort.
+The experiments, their fixtures and their measures have one home:
+[RES-0035](RES-0035-verification-evaluation-protocol.md), sections 5 to 7.
+The first of them, sampling the recorded Escaped defects by cause, is done
+in [RES-0034](RES-0034-verification-production-readiness-audit.md),
+section 4, pending the operator's confirmation of the labels.
 
 ## Local review recommendation
 
-**Prioritize V1/V2, then V3 only as a measured advisory step.** Do not
-widen the graph engine, rewrite Runtime selection or introduce a new
-second reviewer controller to address a specification/evidence problem.
-If new binding acceptance semantics are needed, produce a proposal/ADR
-for operator review before implementation. No STATUS Item or code change
-is created by this research document.
+Do not widen the graph engine, rewrite Runtime selection or introduce a
+second controller to address a specification or evidence problem. If new
+binding acceptance semantics are needed, produce a proposal or an ADR for
+operator review before implementation. No STATUS Item or code change is
+created by this research document.

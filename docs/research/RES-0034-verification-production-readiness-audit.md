@@ -3,300 +3,264 @@ id: RES-0034
 type: research
 status: active
 date: 2026-12-03
-summary: Source-level production-readiness audit of System verification and lessons from active external projects.
-related: [RES-0018, RES-0019, RES-0020, RES-0025, RES-0029, RES-0031, RES-0033, ADR-0003, ADR-0013, ADR-0014, ADR-0019]
+summary: What a pass proves in System today - the enforced guarantees with the tests that pin them, seven probes that show where a pass says less than it seems, the 25 recorded Escaped defects by missing oracle, and upstream mechanisms at pinned commits.
+related: [RES-0018, RES-0019, RES-0020, RES-0031, RES-0035, ADR-0003, ADR-0013, ADR-0014, ADR-0019]
 ---
 
-# Verification production-readiness audit: evidence before acceptance
+# Verification audit: what a pass proves today
 
-**Status: dated code-reading and upstream research, not a penetration test,
-a measured defect report, implementation approval or a statement that
-System is production-ready.** See companion
-[evaluation protocol](RES-0035-verification-evaluation-protocol.md),
-[stable qualification](../requirements/stability.md), and
-[Definition of Done research](RES-0031-definition-of-done-evidence-assurance.md).
+**A dated code reading, seven probes and a reading of the Host's records.
+Not a penetration test, not an approval to build anything, and not a
+statement that System is production-ready.** The evaluation protocol and
+the proposed first step are in
+[RES-0035](RES-0035-verification-evaluation-protocol.md).
 
-System baseline reviewed: dev at 123741c094c13e131041bb0548161bccc29bac35
-(2026-12-03; the research PR branches from this). GitHub source links below
-refer to this frozen revision. Re-read code and tests after dev changes.
-Upstream docs and repositories were checked 2026-12-03; their READMEs
-are **vendor assertions**, not a reproduced trial. A project being active
-does not establish correctness or a safe dependency.
+Baseline: `dev` at `123741c094c13e131041bb0548161bccc29bac35` (2026-12-03),
+Host release `cc305107d58f`. Paths below are of that commit; read the code
+again after `dev` moves.
 
-## Executive finding
+Each finding carries one class, and a class is never upgraded by wording:
 
-System already addresses an unusually important part of verifying work:
-**the verifier is pinned; the verdict must reference the exact Artifact
-and criteria, with persisted evidence; a stale or inconclusive verdict
-cannot silently count as a pass.** It can also replay attempts, manage
-merge/release checks, and run Software Development and Research Workflows
-through one controller.
+| Class | Meaning |
+|---|---|
+| Fact | The code does it and a named test pins it, or the code says so in one place |
+| Demonstrated | A [probe](verification-probes/README.md) or a recorded Escaped defect shows it |
+| Risk | It follows from the code; nothing has shown it happen |
+| Hypothesis | A belief about cause or benefit, not measured |
+| Proposal | Something that could be built; nobody has decided to |
+| Operator decision | Only the operator can settle it |
 
-But **correct execution of an existing check is different from adequate
-coverage of the user's objective**. A passing suite can be incomplete;
-a verified quote can support the wrong inference; a model review can
-miss a real bug. The priority is not yet another agent runtime or
-automatic universal review. It is a **DoD-to-evidence assurance loop**
-and a reproducible, two-domain evaluation harness, initially READ-ONLY.
+## 1. Three questions, and what answers each today
 
-Scope: Software Development and Scientific Research. Do not dilute
-research validity into citation syntax or treat a coding test-suite PASS
-as scientific truth. Production-ready is a *pinned release qualification*
-from the stable contract, not a code comment or research conclusion.
-
-## 1. What System already does (direct source and tests)
-
-| Component / source | Implemented property | What that property does NOT establish |
+| Question | What answers it today | Class |
 |---|---|---|
-| [VerifierPort and Capabilities](../../packages/work/src/registry.ts) | Versioned registered verifier, admission-time criteria and exact subject request | The requested criteria cover the whole business/science Intent |
-| [Verdict binding](../../packages/work/src/verification.ts) | Checks subject, criteria ID, persisted evidence, pin, rerun and stale decisions | Evidence is sufficient or its interpretation is scientifically true |
-| [Required checks](../../packages/verifiers/src/checks.ts) | Reads pinned base checks, executes on exact git tree, makes per-command evidence | The repository actually has tests for every requested behaviour |
-| [Check selection](../../packages/verifiers/src/check-plan.ts) | Event, path, previously failed-check and setup-aware check plan | Every relevant test will be selected when metadata is incomplete |
-| [Reuse index](../../packages/verifiers/src/check-reuse.ts) | Reuses earlier passing checks when declared inputs/toolchain/paths match | Undeclared inputs, external state or non-hermetic checks are unchanged |
-| [Sandbox checks](../../packages/verifiers/src/confine.ts) | Requires mounted sandbox/enforcement before tests | All untrusted transitive dependencies and external systems are safe |
-| [Changed-tests disclosure](../../packages/work/src/changed-tests.ts) | Lists existing tests modified/deleted and Worker reasons | Deleting/weakening a necessary test blocks acceptance: it does not |
-| [Satisfied path](../../packages/verifiers/src/satisfied-tests.ts) | Validates named tests exist/run on unchanged base and rejects zero matches | Tests selected by the implementing Worker cover all of Done when |
-| [Develop Workflow](../../packages/workflows/develop.yaml) | Test-first implement, pinned checks, publish and conditional satisfied path | An outcome-mapping review independently checked the acceptance set |
-| [Citation checker](../../packages/verifiers/src/citations.ts) | Structured source/claim IDs, quote matching, fetch checks and evidence | Claim entailment, statistical correctness, provenance or replicability |
-| [Research Workflow](../../packages/workflows/research.yaml) | Report and source Artifact; citations check; accept follows citation PASS | Method, data/model version, quantitative inference or full answer correct |
-| [Verification smoke](../../packages/testing/smoke/verify.test.ts) | Runs both domains and failure cases through real Host | Representative scientific reproducibility and domain-scale tests |
-| [Review replay](RES-0019-model-review-replay.md) | Actual escaped-defect replay plus ten apparently clean diffs | Model review is ready to be a general acceptance gate |
+| 1. Did the configured verification run correctly, on the right subject? | The controller and the Verifiers (section 2) | Fact: enforced and tested |
+| 2. Is the evidence sufficient for what the Task required? | Nothing. A Task's "Done when" is guidance and only a Verifier's criteria gate (PLAN section 0, standing decision of 2026-11-16) | Fact: by decision |
+| 3. Does the result satisfy the Intent? | Nothing. An Intent "is not itself checkable" ([GLOSSARY](../../GLOSSARY.md)); `intent@1` holds a title and a Markdown body (`packages/work/src/operator-records.ts`) | Fact: by design |
 
-The existing work carries strong operational safety semantics. Preserve
-these instead of introducing a second Verifier or review-controller store.
+A `succeeded` Work therefore means question 1 was answered yes for the
+criteria its Workflow names. It says nothing about questions 2 and 3, and
+no record claims that it does.
 
-## 2. Risk and hypothesis register: review before implementation
+## 2. What is enforced
 
-Risk priority is a **research ordering**, not a measured incident
-severity. Confirm with failing real-world cases, direct source inspection
-and an existing Work/Artifact record. A known implementation fact is
-identified separately from a hypothesised failure mode.
-
-### V-01 — Missing or unprovable Definition of Done (P0, design gap)
-
-**Observed:** intent@1 contains structured title/supersedes metadata
-but its outcome/constraints remain Markdown body; the Item line's
-Done when is guidance and criteria are pinned from the selected
-Workflow/repository checks. The controller validates verdicts, not
-every outcome in the Intent.
-
-**Failure hypothesis:** all selected checks pass even though a stated
-negative case, integration condition or scientific claim has no
-test or adequate oracle. **Investigate first:** independent,
-read-only coverage mapping from explicit obligations to evidence.
-Record unknown rather than auto-generating a PASS.
-
-### V-02 — Test plan completeness and reuse assumptions (P0/P1, probe)
-
-**Observed:** checks select by path/event and can reuse a prior PASS
-using declared inputs, source file set and environment metadata.
-The [reuse README](../../packages/verifiers/README.md) says reads of
-base/release not declared are not known to the key.
-
-**Failure hypothesis:** an external input, generated file, hidden
-dependency or an incorrectly declared read affects a check while the
-cache key is unchanged. Reproduce with a controlled fixture and
-verify whether the check is skipped or a stale run is reused.
-Do **not** disable all reuse speculatively: preserve performance if
-tests prove it safe for real inputs.
-
-### V-03 — "Satisfied" does not imply all requirements met (P0, probe)
-
-**Observed:** a Work can finish with result Satisfied when an
-unchanged-base Worker emits a list of existing tests; the named-test
-verifier runs those tests. No new code is published. The named tests
-are selected by the implementing Worker, not independently compiled
-from the original outcome obligations.
-
-**Failure hypothesis:** a narrow but passing named test proves
-one sub-behaviour while another required outcome is untested. Test
-a two-obligation Task with only the first obligation supported.
-Distinguish "the named tests ran" from "all user requirements hold".
-Consider a read-only coverage warning rather than removing the
-satisfied optimization.
-
-### V-04 — Changed/deleted tests are disclosed, not automatically unsafe (P1)
-
-**Observed:** existing tests altered/deleted are reported with
-Worker-supplied reasons; source explicitly states disclosure-only.
-The Work may pass while a key assertion was weakened.
-
-**Probe:** regressions where an agent deletes a high-value test,
-changes an assertion to tautology, or moves coverage under a
-different path; compare pinned original tests or a targeted
-mutation trial. A policy can require escalation for specific
-critical invariants **only after** measured benefit.
-
-### V-05 — Source quote vs scientific validity (P0, known scope gap)
-
-**Observed:** research.citation-check with citations-v3 uses
-minConfirmedRatio 0.5 and loose quote matching (minWordMatch 0.8),
-as pinned criteria for the current Research Workflow. Even
-where report/source IDs are complete and quotes are confirmed,
-the tool does **not** establish that the report's claims follow
-from them. The documented threshold permits a PASS containing
-unconfirmed sources.
-
-**Failure hypothesis:** misattributed inference, omitted caveat,
-incorrect effect size, wrong unit, nonrepresentative population
-or unsupported causal language passes the current citation-only
-gate. Use deliberately wrong **but properly cited** claims and
-reproduction fixtures. Do not silently tighten current criteria
-without a separate version/migration decision.
-
-### V-06 — Independent model review has not passed its own eval gate (P0)
-
-**Observed:** [RES-0019](RES-0019-model-review-replay.md) records
-**0 of 2** target escaped defects found by each of the two
-reviewer runtimes, despite some additional potentially useful
-findings. Its own conclusion says nothing gates on model review.
-
-**Implication:** neither reviewer agreement nor independent
-workers alone is production evidence. Re-evaluate with improved
-task-specific prompts, negative examples and controlled answers;
-measure recall and false alarms on known cases before considering
-an advisory, and much later a gating, role.
-
-### V-07 — Evidence after publish/release vs Work outcome (P1)
-
-**Observed:** System already supports exact-commit checks,
-merge_group and release events, rechecks, unknown effect
-reconciliation and operator release approval.
-
-**Probe:** acceptance before a merge is not acceptance of a
-different merge/release commit. Build a report covering the
-final published subject and afterInstall evidence, with
-stale/check-error/unknown modes. Do not build another merge queue.
-
-### V-08 — Scientific method and data lineage (P0, known capability gap)
-
-**Observed:** current Research Workflow records report and
-sources, verifies citations, then accepts. A general method
-Artifact, immutable dataset manifest, parameter/seed,
-environment lock, reproducibility run and domain-specific
-statistical audit are not represented as required steps in
-this Workflow. Other downstream Research Workflows may have
-different checks; do not generalize a statement about this
-file to all future research.
-
-**Probe:** rerun a quantitative analysis from pinned inputs;
-verify units, inference and limitations, not just report links.
-Flag human scientific judgment where no deterministic oracle
-exists. See [RES-0035](RES-0035-verification-evaluation-protocol.md).
-
-## 3. What to learn from active upstream projects
-
-| Upstream (GitHub) | Concrete mechanism | Best System learning / boundary |
+| Guarantee | Where | Test that pins it |
 |---|---|---|
-| [Zeroshot](https://github.com/the-open-engine/zeroshot) | Graph with independent acceptance/code review, bounded repair and structural topology checks | Parallel *advisory evidence-gathering* with pinned tests; do not treat reviewer vote as proof |
-| [Paperclip](https://github.com/paperclipai/paperclip) | Runtime intercepts done; staged review/approval, decision audit, bounded agent-to-agent rounds before human escalation | Enforce review/hold policy in controller, not a prompt; preserve existing System approval authority |
-| [Gas City](https://github.com/gastownhall/gascity) | Compiler-controlled check/tally/retry/finalize graph nodes | Explicit control-plane transitions and replay tests, not a second controller |
-| [GitHub Agentic Workflows](https://github.com/github/gh-aw) | Read-only agent phase, schema-validated safe outputs applied by permission-scoped jobs | Keep observations separate from authorized Effects, use allowlists and audit |
-| [Harbor](https://github.com/harbor-framework/harbor) | Reproducible per-task evaluation environments, independent oracle, multiple agent runs | Learn frozen fixtures and evaluators; do not run an external harness as the Work ledger |
-| [Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai) | Datasets, composable scorers, error/unscored outcomes, log scanners and offline rescore | Separate test success, environmental failure, reward-hacking indicators and measured outcomes |
-| [StrykerJS](https://github.com/stryker-mutator/stryker-js) | Mutation testing, surviving mutants and incremental checks | Targeted *test quality* study when relevant, not a full-suite mandatory check on every Work |
-| [Hypothesis](https://github.com/HypothesisWorks/hypothesis) | Property tests, automatic shrinking of failing examples | Add edge-case/invariant discovery in Python or analogs for JS, only where valuable |
-| [OpenHands benchmark harness](https://github.com/OpenHands/benchmarks) | Issue/patch evaluation in controlled per-instance environments | Test outcome against hidden reference tests, not model self-report |
-| [DVC](https://github.com/iterative/dvc) | Data/code/parameter/experiment versioning and DAG reproduction | Research provenance manifests and optional reproduction adapters |
-| [Snakemake](https://github.com/snakemake/snakemake) | Rule-based scientific workflows with declared inputs/outputs | Declarative method graph and rerun evidence, not a requirement to replace Workflow v1 |
+| The criteria are pinned at admission from the Task's base commit; a change that edits `.system/checks.yaml` cannot weaken them | `packages/verifiers/src/checks.ts` (`pinChecks`) | `packages/verifiers/tests/verifiers.test.ts`: "a change that breaks a check fails; a Worker editing checks.yaml cannot weaken the pinned criteria" |
+| A Verdict about another subject or other criteria, a pass without evidence, or evidence that is not stored, is `error` | `packages/work/src/verification.ts` (`bindVerdict`) | `packages/work/tests/controller.test.ts`: "a verdict about another subject, other criteria, or without stored evidence is an error, never a pass" |
+| A changed subject voids the old Verdict | controller | same file: "retry --step after failed checks reruns the Worker and re-verifies the new subject; the old verdict never counts" |
+| A Verifier whose version changed since admission does not judge: `error` in a Work, `hold` on the merge | `verification.ts` (`askVerifier`) | `packages/work/tests/verification.test.ts`: "a pin mismatch is an error for the controller and a hold for the merge check; the verifier is not asked" |
+| An unknown criteria name refuses admission | `checks.ts`, `citations.ts` | `verifiers.test.ts`: "an unknown criteria name refuses admission, naming the known ones: a typo never means \"every check passes\"" |
+| A check both the change and its base fail is `inconclusive`, after one re-run; a pass after a failed run carries `flaky` | `packages/verifiers/src/check-plan.ts` (`decide`) | `verifiers.test.ts`: "still inconclusive after the re-run is held with all four runs as evidence"; "the re-run is bounded to one" |
+| A run in which no check was selected is `inconclusive`, not a pass | `checks.ts` (`repo-checks-v2`) | `verifiers.test.ts`: "repo-checks-v2: no check ran because every one is limited by paths the change does not touch is inconclusive; v1 still passes; a touched path still runs its check" |
+| A check never runs outside the Sandbox | `packages/verifiers/src/confine.ts` | `packages/verifiers/tests/sandbox.test.ts` |
+| Only a clean pass held by a pass Verdict is reused; a failure never is | `packages/verifiers/src/check-reuse.ts` | `verifiers.test.ts`: "a failed verdict is not reused; a pass is, on the release event too" |
+| The merge commit is checked again, a release is checked as a change from the running one, and the installed release runs `afterInstall` | `.system/checks.yaml`, ADR-0014, ADR-0019 | `packages/install/tests/upgrade-rehearsal.test.ts` |
+| A model may block and never accepts; a Model check runs in shadow until its precision is measured | [ADR-0013](../decisions/ADR-0013-models-decide-what-to-try.md) decisions 1 and 4 | a decision, not code: no Model check exists |
+| Both use cases run through one controller and a real Host | Workflows | `packages/testing/smoke/verify.test.ts` |
 
-**Freshness:** the cited projects were screened for activity in
-December 2026, but recent GitHub push time alone does not prove
-sustained maintainer support or released API stability.
-The Harbor benchmark-template repo is archived; prefer active
-Harbor and official Inspect documentation to archived templates.
+These guarantees are the part of the product that is production-oriented
+already. Nothing below asks to weaken or replace one of them.
 
-### Specific lessons not to overgeneralize
+## 3. Where a pass says less than it seems
 
-- Zeroshot's independent acceptance review is a useful **process
-  separation**. It cannot manufacture tests for an absent requirement.
-- Paperclip's runtime-enforced comments and reviews improve traceability,
-  but an approval event is not a mathematical or scientific proof.
-- Inspect AI's scorers can be model-graded; **calibrate** them against
-  hand-checked cases and keep uncertainty separate from pass.
-- Mutation testing measures whether a particular test set detects
-  injected faults. A high mutation score is neither completeness
-  nor a guarantee of no production bug.
-- DVC/Snakemake can make methods repeatable. Reproducibility does
-  not establish that a scientific model or causal inference is valid.
+The probes are in [verification-probes](verification-probes/README.md):
+seven fixtures run through the real Verifiers of the baseline. Each asserts
+a `pass`, and all seven passed on 2026-12-03 (Node 24.22.3).
 
-## 4. Production verification architecture: minimal incremental path
+### V-01 The pin covers the list of checks, not what a check executes
 
-~~~text
-Authorized Intent / Task
-  |
-  +--> Acceptance obligations (existing text first)
-  |       |
-  |       +--> Test/Verifier coverage report (read-only)
-  |       |       \--> missing oracle / wrong subject / uncertainty
-  |       |
-  v
-Current WorkController -> Worker(s) -> exact Artifacts
-                              |
-       +--> deterministic checks / reproduction / source validation
-       |
-       +--> optional independent reviewer (advisory Artifact only)
-                              |
-                   pinned VerifierPort verdict
-                              |
-        exact-subject Effect / post-effect evidence
-                              |
-                    milestone / Intent coverage view
-~~~
+**Demonstrated (DEV-P4), by design.** A check's command is pinned; the
+script it calls and the tests that script runs are the change's own. In
+the probe a change breaks the code and replaces the body of the script
+the pinned command calls: the Verdict is `pass`, and the list of changed
+tests is empty because the script is not a test file (`isTestPath`,
+`packages/work/src/changed-tests.ts`).
 
-**Phase A: EVIDENCE INVENTORY, no new authority.**
-Extract the present Task's stated obligations, Workflow/criteria pins,
-check runs, selected vs skipped and reused checks, changed tests,
-source citations and output Artifacts into a diagnostic report.
-When obligation extraction is ambiguous, the state is unresolved;
-an LLM may propose obligation candidates but may not authoritatively
-mark them proved.
+In this repository the pinned `unit` check is `node scripts/unit-affected.ts`,
+and `scripts/test-sets.ts` decides which files the test sets hold. Neither
+is a Gate path (`gates:` lists `.system/checks.yaml`, `.github/workflows/**`
+and the layer table) and neither is listed as a changed test. What stands
+in the way today: the `tools` check runs the tests of `scripts/**`, the pull
+request shows the diff, and the operator releases. **Risk:** no recorded
+Escaped defect is of this kind.
 
-**Phase B: EVIDENCE GAP CLASSIFIER, shadow only.**
-A deterministic pass links explicit, machine-readable criterion IDs
-to evidence IDs. For prose-only conditions, a reviewer suggests
-links with reason/uncertainty; a human-labeled dataset checks them.
-The output may trigger suggestions or a human checkpoint, but not
-change the current Work's terminal state.
+### V-02 A weakened or deleted test is disclosed, not judged
 
-**Phase C: DOMAIN-SPECIFIC ORACLES, optional capability.**
-Add the smallest verifier/test adapter for a demonstrated gap:
-behavioural integration/negative tests for Development;
-reproduction, data provenance and statistical checks for Research.
-Follow existing VerifierPort and versioning (no second verifier
-controller), preserve fast feedback and keep each domain optional.
+**Demonstrated (DEV-P5), by design.** The file comment of
+`changed-tests.ts` says the list "never holds, fails or blocks a Work". In
+the probe a change breaks the code and turns the one assertion into
+`assert.ok(add)`: `pass`, with the test file listed as `modified`. The
+disclosure is computed from git, so a Worker cannot leave a file out; what
+the change did to the assertion is not examined. **Risk:** no recorded
+Escaped defect is of this kind.
 
-**Phase D: POLICY PROMOTION after benchmark.**
-Only promote a diagnostic to an admission gate after the
-deterministic tests, measured true/false decisions, rollback,
-cost and actual two-domain dogfooding demonstrate improvement.
-A criterion must be pinned by the authorized caller/operator;
-a Worker may not retroactively weaken it.
+### V-03 Satisfied rests on tests the implementing Worker names
 
-## 5. Hard constraints and red lines
+**Demonstrated (DEV-P6), by design.** `satisfied-tests-v1` runs the setup
+checks and exactly the named tests on the Task's base
+(`packages/verifiers/src/satisfied-tests.ts`); it reads the Task only for
+its base. In the probe the Task states two obligations and the named test
+covers one: `pass`. The repository's own checks do not run (`verifiers.test.ts`:
+"satisfied-tests-v1: the named tests pass on the base; the repository's own
+checks (here a failing unit) do not run"), and the Item then counts as done
+(`packages/work/src/status.ts`; `verify.test.ts`: "... ends the Work
+Satisfied; the named tests ran on the base, and `system status` counts the
+Item done"). How many Works ended Satisfied was not counted here.
 
-1. No implementation-Worker approval of its own success.
-2. No universal model reviewer as an authoritative acceptance oracle.
-3. Missing evidence, changed subjects and unknown effect outcomes
-   must not become green under a new aggregation.
-4. No claim that independent model agreement proves scientific truth.
-5. No new Cordis row/package before a measured contract/lifecycle gap.
-6. No unsafe reuse of a check on undeclared external state.
-7. No silent mutation of the user's Intent or frozen acceptance criteria.
-8. No broad graph/planner upgrade as a prerequisite for stable release.
-9. Do not count a citation PASS as quantitative research validation.
-10. Unknown costs and unverifiable requirements stay explicit.
+### V-04 Selection and reuse trust each check's `paths`
 
-## 6. Priority under the stable-release constraint
+**Demonstrated (DEV-P7) and recorded once.** The reuse key holds the files
+a check's `paths` select ([verifiers README](../../packages/verifiers/README.md),
+"Reuse"), so a check that reads a file outside its `paths` is not selected
+when that file changes, and an earlier pass is reused. In the probe the
+check's command fails at the second commit and the Verdict is
+`pass (reused ...)`. The selection half escaped once: Escaped defect
+`f6f0ca59` (iso-2), where the `web` check held the test that shows the
+defect and the change touched none of its paths. The README states the
+limit for `reads:`; whether each check of `.system/checks.yaml` reads only
+what its `paths` name has not been measured. **Risk** for every check but
+that one.
 
-| Priority | Activity | Result / stop rule |
-|---|---|---|
-| P0 | Real Work evidence audit + two-domain eval fixtures | Classify failures and missing oracles; baseline before any gate |
-| P0 | Read-only DoD/Artifact/Verifier coverage report | Human can explain PASS/UNPROVED without reading entire transcript |
-| P1 | Development negative/control tests, satisfied/test-reuse probes | Reproduce or rule out defects before altering behaviour |
-| P1 | Scientific reproducibility and claim-entailment probes | Separate quote existence from valid inference, report uncertainty |
-| P2 | Calibrated optional independent reviewer in shadow mode | Promote only if real improvement over current tests |
-| Defer | Replace runtime, planner, general graph engine, third-party controller | Outside current verification bottleneck and stable scope |
+### V-05 The oracle existed and ran on a later event
 
-See [RES-0035](RES-0035-verification-evaluation-protocol.md) for
-the fixture matrix, scoring, negative controls and exact trial gates.
+**Demonstrated by records** (class B of section 4). `9084723c` (st-1) was
+caught by an `afterInstall` check at the release, and `5aefb21f` by
+`upgrade`, which then ran on `release` only. Both were answered with a
+deterministic change: the upgrade rehearsal now runs on `merge_group`
+(Items rb-1 and inst-4).
+
+### V-06 A citation pass says the quotations are at their URLs
+
+**Demonstrated, and a documented limit** ("Claims are not checked against
+quotes", verifiers README). `citations-v3` reads `claims` only to see that
+each source has one, and reads the report only for its `[id]` marks
+(`packages/verifiers/src/citations.ts`):
+
+- **SCI-P1:** the quotation is on the page; the claim says the opposite
+  (a randomised trial that proved causation, where the page says an
+  observational cohort and that causality cannot be inferred), with another
+  sample size and effect, and the report adds an uncited paragraph: `pass`,
+  "all 1 quote(s) found at their URLs".
+- **SCI-P2:** one confirmed source and five URLs that answer 404: `pass`,
+  "1 of 1 readable confirmed". Unreadable sources are not counted (pinned
+  by "v2: a 403 source is unreadable, not wrong: with one confirmed
+  readable source it passes"), so the share of sources that exist at all is
+  not part of the Verdict.
+- **SCI-P3:** one confirmed source and one readable page that does not hold
+  its quotation: `pass` at the pinned `minConfirmedRatio` 0.5.
+
+The reason and the `citation-check@1` evidence name every unconfirmed and
+unreadable source, so nothing is hidden; the Verdict is still `pass`. The
+page is fetched at verification time and only its hash and a passage of at
+most 300 characters are kept, so a later reader cannot check the quotation
+against what was fetched.
+
+### V-07 Nothing in a Research Workflow runs or reproduces an analysis
+
+**Fact.** `research.yaml` and `research-source.yaml` have three steps:
+investigate, citations, accept. Their outputs are `report` and `sources`.
+No Artifact kind holds a dataset, a method, parameters or an environment,
+and no Verifier re-runs a calculation. Numerical and statistical
+correctness, provenance and reproducibility are outside what System
+verifies; a model cannot establish them either. This is why the Research
+scope of the [draft stable gate](../requirements/stability.md) needs an
+operator decision.
+
+### V-08 Why the model review replay missed both targets
+
+[RES-0019](RES-0019-model-review-replay.md) found 0 of 2. From the defect
+records:
+
+- **st-1** (`9084723c`): a line printed at column 0 broke an awk rule of
+  the `afterInstall` check `workers`. The rule is in `.system/checks.yaml`,
+  outside the diff, and ran only at the install. **Fact.**
+- **ag-2** (`a65b8b7b`): the adapter did not pass the inputs directory to
+  the real `agy`, which then denies the read in headless mode. The tests
+  used a fake agent. **Fact.**
+- The replay's Worker read the base commit and the diff. It could not run
+  the change, the install check or the real tool. **Fact** (RES-0019,
+  Method).
+- One run per case and two cases: the result is not a rate. **Fact.**
+- Two answer keys of [evalset-1](RES-0020-review-eval-set.md) do not match
+  the Host's records: the st-1 key names a "line-length rule" (the record:
+  a column-0 rule), and the finish-1 key describes the problem Item
+  finish-1 was to solve, not the defect recorded against it (`e6d78213`: a
+  field the real `agy` fills differently). RES-0020 says its keys were not
+  written from the records. **Fact; Operator decision** to correct them.
+
+**Hypothesis:** reading a diff finds defects whose cause is in the diff,
+and misses defects whose oracle is an environment or a later check. The
+records agree as far as they go: the same replay found `03e6fe2f`
+(redact-1, a multi-line case the tests lacked) on a diff thought clean,
+and a model's security review found `7654c8f2` (iso-2: the Item says the
+retry uses the operator socket; the code does not). Two cases support
+nothing stronger than "worth measuring on class D" (section 4).
+
+## 4. The recorded Escaped defects, by the oracle that was missing
+
+`defect_list` on 2026-12-03 holds 26 records, one withdrawn. The class of
+each is this audit's reading of its `reason`, by one reader: **the operator
+has not confirmed them** (experiment E0 of RES-0035).
+
+| Class | Meaning | Records (first 8 hex of the ID, Item or commit) | Count |
+|---|---|---|---|
+| A | The checks ran against a fake, a fixture or the operator's machine; the real tool or machine differs | `01d80c6a` rb-2, `d635a324` DNA t2-1, `a65b8b7b` ag-2, `e6d78213` finish-1, `ff31a01e` 3ce107c, `1d446b89` agyhome-1, `8887780b` iso-3, `65eea499` ag-2, `d4761009` iso-6, `6afb5c2a` iso-3, `bf4f9e1c` pass-5 | 11 |
+| B | An oracle existed and did not run on the Work's event or paths, or was not in the checks | `5580e51b` 3ce107c, `359d33a7` cls-1, `9084723c` st-1, `f6f0ca59` iso-2, `5aefb21f` 3ed40b30 | 5 |
+| C | A racy test, or an incomplete fix of one | `0d3df10f` flaky-1, `fd9fd8ca` f2316c3, `2e894220` smoke-fast-1 | 3 |
+| D | A requirement was stated and no test covered it | `47e5f6f6` ss-6, `03e6fe2f` redact-1, `7654c8f2` iso-2 | 3 |
+| E | The check that ran was too loose | `1c2314b2` fc8e0de7 | 1 |
+| F | A design defect seen at real use; no requirement stated it | `107b0560` sc-7, `9add9a19` gate-1 | 2 |
+
+What the table says, if the labels hold:
+
+- The suspected bottleneck, a missing obligation (class D), is 3 of 25.
+- The largest class (A, 11 of 25) is not a gap in mapping requirements to
+  evidence. The evidence was real and was about a stand-in. The rule that
+  answers it exists ([AGENTS.md](../../AGENTS.md), "Fast, testable
+  feedback": a new command has a smoke test through a real Host) and is
+  about what the checks run against.
+- Class B (5 of 25) was answered each time by moving a check to an earlier
+  event, which is deterministic and already done for the cases recorded.
+- No record is of the kinds V-01, V-02 or V-03.
+
+So the hypothesis "the limiting factor is deciding whether an objective is
+complete" is **not supported as stated** by the records: most escapes
+passed checks that did not meet the real environment. It is not refuted
+either: an unmet requirement nobody noticed leaves no record.
+
+## 5. Upstream mechanisms, at pinned commits
+
+Read from source and tests on 2026-12-03, not from READMEs; nothing was
+executed. No dependency is recommended: each row is a mechanism to
+understand.
+
+| Project (commit, licence) | Mechanism, where | System today | Smallest lesson |
+|---|---|---|---|
+| [Harbor](https://github.com/harbor-framework/harbor) (`fc5ab8eb8466`, Apache-2.0) | One table maps each failure type to retry, grade and "has a valid reward" (`src/harbor/models/trial/error_policy.py`); a trial's reward is valid only when every recorded exception allows it (`models/trial/result.py`, `reward_valid`); the tests are uploaded at verify time and may run in a separate environment | `inconclusive` and `error` Verdicts, `failure.kind` (`load`, `check`); 510 failures of the range have class `unknown` | Report run validity apart from pass and fail, from one closed table |
+| [Gas City](https://github.com/gastownhall/gascity) (`8d7d6ac6b756`, MIT) | `[steps.check]`: the controller runs a script and its exit code decides; exit 75 is "the infrastructure gave no verdict" and spends no attempt, exit 78 holds the step (`docs/reference/specs/formula-spec-v2.md`). `tally` was removed from the SDK | The base re-run infers load; a check cannot say so itself | A check may declare "I could not judge"; only worth it if the `load` class recurs (6 in the range) |
+| [Paperclip](https://github.com/paperclipai/paperclip) (`fc09515c7e0f`, MIT) | A required quality review is met only by a human's decision bound to the exact document revision or attachment hash and to a hash of the requirement; otherwise it is stale (`server/src/services/required-quality-review.ts`). Review rounds are capped at 3 by default, then a human (`issue-execution-policy.ts`). By default an agent's own claim completes a task (`native-runtime/completion-contracts.ts`) | `confirmation@1` binds an operator's confirmation to one Artifact; Approvals bind to a commit | System already has the binding; a human scientific judgement is a `confirmation@1`, not a Verdict |
+| [Zeroshot](https://github.com/the-open-engine/zeroshot) (`d9eed2c6fd19`, MIT) | A caller-owned executable gets the exact head revision and answers one of accepted, pending, repair, refused; malformed output stops delivery (`docs/concepts/delivery-validation.md`). Inside the graph two model reviewers can accept; the loop ends in a failure after its bound (`zeroshot/src/native_v2_templates.rs`) | VerifierPort; ADR-0013 forbids a model's accept | Keep the acceptance outside the model; a bounded loop that ends in a failure, never in an accept |
+| [Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai) (`0e1bb9a65683`, MIT) | Three outcomes per sample: scored, errored, unscored, with the unscored left out of the denominator and counted; model-graded scorers ship with no calibration tooling (an agreement metric only). Scanners are the separate Inspect Scout package | None for an evaluation of Verifiers | Score an eval set with three denominators; build the labelled set yourself |
+| [gh-aw](https://github.com/github/gh-aw) (`2278dac4165e`, MIT) | The agent job is read-only; a separate job with scoped permissions applies schema-checked outputs within `max` and `target` limits | EffectPort, Gates, Approvals | Nothing new for verification |
+| [StrykerJS](https://github.com/stryker-mutator/stryker-js) (`8f24ef0be3a2`, Apache-2.0) | Mutation testing; a tap runner drives `node --test`; TypeScript needs a loader; no diff option, only `mutate` line ranges; incremental mode does not see changes outside mutated and test files | `changedTests` disclosure | A way to measure V-02 on the tests a change touched; a cost with no recorded defect behind it yet |
+| [DVC](https://github.com/iterative/dvc) (`b59add99ee66`, Apache-2.0), [Snakemake](https://github.com/snakemake/snakemake) (`bef497acaded`, MIT) | A lock of command, dependency hashes, parameters and outputs per stage; a stage is stale when one differs. Snakemake reruns on five triggers (mtime, params, input, software environment, code). Both record lineage and detect staleness; neither checks that a rerun gives the same bytes | Check reuse keys a pass by the same kind of hash | For an analysis Workflow, if the operator wants one: a manifest of inputs, command, parameters and environment as Artifacts |
+| [Hypothesis](https://github.com/HypothesisWorks/hypothesis) (`b1841830afc2`, MPL-2.0) | Property tests with shrinking and a replayable failure; Python only | No property-testing library in the lockfile | None now |
+| [Beads](https://github.com/gastownhall/beads) (`c9d5848a9f84`, MIT) | `acceptance_criteria` is free text, never evaluated on close | "Done when" in an Item line | Structured text is still not a Verdict |
+| [OpenHands benchmarks](https://github.com/OpenHands/benchmarks) (`07f0e162072b`, MIT) | Builds per-instance images and collects patches; the grading is the external SWE-bench harness and its hidden tests | None | The expected outcome stays hidden from the agent |
+
+Ranked by use to System now: Harbor's validity table and Inspect's three
+denominators (for the eval set of RES-0035), then Gas City's "could not
+judge" exit and Paperclip's exact-revision human decision (both close to
+what System has), then the rest. Not verified: the Atlas activity figures
+beyond a sample of 16, Inspect Scout's licence, OpenHands' sandbox code.
+
+## 6. Not examined
+
+- A crash between a check's end and the recorded Verdict, beyond the tests
+  of `packages/testing/smoke/publish-crash.test.ts`.
+- A Worker that writes `satisfied` and also changes files.
+- Whether each check of `.system/checks.yaml` reads only its `paths`.
+- DNS rebinding in the citation fetch (named as not covered in the README).
+- Any Work's transcript: the records were read through `defect_list`,
+  `work_report` and `system work list` only.
