@@ -46,7 +46,7 @@ enablement and tested disable/drain/recovery.
 | [workflows](../../packages/workflows/README.md) L0 | Pinned YAML Workflow files | Gas City formula / Symphony WORKFLOW.md restricted translation | OPTIONAL IMPORT, not second engine |
 | [work](../../packages/work/README.md) L1 | WorkController, DAG, registry, recovery and hold | Gas City graph checks; Sortie/Symphony replay; Gas Town watchdog | IMPROVE, never outsource Work truth |
 | [host-protocol](../../packages/host-protocol/README.md) L2 | JSON-RPC Host client, command IDs and watch | Paseo reconnect, Jean live/read-only observation | OPTIONAL READ ADAPTER |
-| [attempt](../../packages/attempt/README.md) L2 | Shared runAttempt, workspace, Sandbox and process identity | OpenHands trust tests, Paseo receipt, Orca process supervision | KEEP, harden outside process boundaries |
+| [attempt](../../packages/attempt/README.md) L2 | Shared runAttempt, workspace, Sandbox and process identity | OpenHands sandbox assumptions (to be read in its SDK repository, not verified here), Paseo receipt, Orca process supervision | KEEP, harden outside process boundaries |
 | [runtime-cli](../../packages/runtime-cli/README.md) L3 | WorkerPort, CLI Accounts and quotas | Paseo session SDK, Orca headless, ACP negotiated protocol | OPTIONAL EXTERNAL BACKEND |
 | [runtime-web](../../packages/runtime-web/README.md) L3 | Off-by-default browser Worker | Jean/Paseo session UX | KEEP; separate browser trust |
 | [verifiers](../../packages/verifiers/README.md) L3 | Exact subject, pinned criteria, required checks, citation checks | Zeroshot independent reviewer; codeArbiter policy tests | OPTIONAL ADVISORY VERIFIER |

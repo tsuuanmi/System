@@ -53,7 +53,8 @@ the Dolt backend as a wholesale replacement for System Work.
 
 - The default dependency types include blocking `blocks`, hierarchy
   `parent-child`, provenance `discovered-from`, and non-blocking `related`.
-- Workflow molecules add `conditional-blocks` and `waits-for`.
+- `conditional-blocks` and `waits-for` are also blocking types of the core
+  (`internal/types/types.go` at beads `c9d5848a9f84`), not of molecules only.
 - More descriptive graph links include `duplicates`, `supersedes`,
   `replies-to` and `relates-to`.
 - `bd ready --json` returns the unblocked frontier; the `--claim` form

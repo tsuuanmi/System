@@ -44,8 +44,10 @@ and [evaluation protocol](RES-0027-orchestration-adoption-experiments.md).
 - Primary evidence: [README](https://github.com/gastownhall/gascity),
   [How Gas City Works](https://github.com/gastownhall/gascity/blob/main/docs/getting-started/how-gas-city-works.md).
 - Documented mechanism: formula-driven work DAG; ready-node fan-out, dependencies,
-  review gates, retries, versioned task state (Beads/Dolt), order triggers, fleet
+  retries, versioned task state (Beads/Dolt), order triggers, fleet
   supervisor and dashboard. Roles are supplied by packs rather than hardcoded.
+  The README's "review gates" are an agent step of a formula, not a primitive
+  in the code (gascity `8d7d6ac6b756`); the controller-owned check is `[steps.check]`.
 - Learn: represent worker-local parallelism and review as declarative graph nodes,
   use explicit readiness dependencies, and separate orchestration primitives from roles.
 - System candidate: **study/port the formula validation and readiness rules** into
@@ -239,8 +241,13 @@ and [evaluation protocol](RES-0027-orchestration-adoption-experiments.md).
 
 - GitHub: https://github.com/OpenHands/OpenHands (MIT at repo level).
 - Evidence: [README](https://github.com/OpenHands/OpenHands) and linked runtime docs.
-- Mechanisms: coding agent/backend, sandboxed execution choices, self-hosted
-  control center and provider integration.
+  At `2a1ad897a372` (2026-12-03) this repository is the "Agent Canvas" control
+  center (a web front end); the agent loop, critics, stuck detection and
+  confirmation policy are in
+  [software-agent-sdk](https://github.com/OpenHands/software-agent-sdk) and the
+  evaluation harness in [benchmarks](https://github.com/OpenHands/benchmarks).
+- Mechanisms: self-hosted control center and provider integration here; the
+  coding agent and its sandboxed execution in the SDK repository.
 - Learn: execution backend boundaries, tool/action streams, sandbox trust
   assumptions, deployment and instrumented evaluations.
 - Candidate: only a **separately confined execution-backend experiment**;

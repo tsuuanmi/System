@@ -9,7 +9,7 @@ related: [RES-0025, RES-0026, RES-0027, RES-0028, RES-0029]
 
 # Actively maintained orchestration projects: Orchestration Atlas screening
 
-**Evidence snapshot: 2026-12-03.** The upstream
+**Read on 2026-12-03; the Atlas data is its snapshot of 2026-12-01.** The upstream
 [Orchestration Atlas](https://github.com/erson/orchestration-atlas) is a discovery
 and *maintenance-signal* dataset, not an independent security or quality audit.
 Use [interactive explorer](https://erson.github.io/orchestration-atlas/),

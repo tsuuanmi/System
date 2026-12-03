@@ -57,7 +57,7 @@ not whether to adopt graph execution at all.
 |---|---|---|---|---|
 | Basic dependency DAG | Yes, explicit dependsOn | Bead dependency graph; formula compiler | Seq/par/choice structural nodes | Keep native |
 | Parallel execution | All ready steps with slots | Beads children parallel by default; Gas City fans out | par branches | No new scheduler required |
-| Explicit parallel join | Named dependencies (all named prerequisites) | Control beads: check, tally, drain etc. | all, any, quorum, first joins | Explore **only** justified non-all joins |
+| Explicit parallel join | Named dependencies (all named prerequisites) | Control beads: check, retry, fan-out, drain, scope-check | all, any, quorum, first joins | Explore **only** justified non-all joins |
 | Branching | Limited when/unless on existing optional outputs | Formula conditions and control dispatcher | Typed choice with guarded routes | Structured, auditable routing evidence |
 | Bounded loop/repair | Worker retry and Work retry semantics | Graph-level retry control beads | loop with positive maxIterations | Represent multi-stage repair without hidden logic |
 | Dynamic fan-out | Static admitted steps; capped at 32 | Formula v2 fan-out control and bead materialization | map over a bounded list | Research tasks with verified list output |
@@ -92,9 +92,11 @@ This compiler/admission separation is the most interesting part for System.
 
 Formula v2 TOML compiles to a flat, topologically ordered recipe. Runtime
 materialization creates a workflow root, routable step Beads, and
-**control Beads** for check, retry, fan-out, tally, drain, scope-check and
-workflow-finalize. The dispatcher, not a coding agent, executes control
-Beads. Agents execute work Beads.
+**control Beads** for check, retry, fan-out, drain, scope-check and
+workflow-finalize (`ControlKinds` in `internal/beadmeta/kindsets.go` at
+gascity `8d7d6ac6b756`; the formula spec at that commit says `tally` was
+removed from the SDK). The dispatcher, not a coding agent, executes
+control Beads. Agents execute work Beads.
 
 This makes graph choices and retries *visible and recoverable as state*,
 but copying the Bead Store/dispatcher into System would create two durable

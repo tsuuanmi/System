@@ -76,7 +76,7 @@ autonomy**, not absence of oversight or a promise of infallible verification.
 |---|---|---|
 | Intent | `intent@1` content-addressed Artifact with title, Markdown body, optional supersedes and settledBy | Schema-first outcome, constraints, acceptance, budget and stable logical Intent ID linked to immutable revisions |
 | Item | Repository STATUS.md line, explicit after/released edges, derived state and Claim | Proposed, accepted, versioned, queryable Item dependency graph; cross-project references only if authorized |
-| Planner | Caller session decides Items; Scheduled caller is deterministic and model-free | Optional plan-proposal Worker plus policy-checked caller, with typed rationale and plan revision records |
+| Planner | Caller session decides Items; the `plan` Workflow proposes Item lines from an Intent for the caller to submit; Scheduled caller is deterministic and model-free | Optional plan-proposal Worker plus policy-checked caller, with typed rationale and plan revision records |
 | Work | Durable Work, Attempts, step DAG, pinned Workflow and Artifacts | Keep; relate many Works to one Item/Intent and cross-Work dependencies without duplicating execution truth |
 | Execution | Eligible Workflow steps dispatch in parallel by capability/quota; retry and recovery | Keep; extend graph observations and dependency wakeup only when required by actual multi-Work use cases |
 | Verification | VerifierPort pins criteria and checks exact Artifact and stored evidence | Add *acceptance completeness* and traceability: was the objective itself captured and proved? |
