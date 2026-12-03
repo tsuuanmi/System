@@ -12,6 +12,15 @@ without requiring constant supervision. This is the
 [draft Vision](docs/requirements/vision.md), not a statement that
 automatic Intent planning is already shipped.
 
+**Primary use cases:** **Software Development** and
+**Scientific Research**. System should be used for real code changes
+and reproducible, evidence-backed research—not endlessly expanded
+without exercising either workflow. The MVP's technical tests are
+a foundation; the separate
+[Stable Version qualification](docs/requirements/stability.md)
+requires practical usage and proof in both domains before any
+version is labeled stable.
+
 **Everything Is A Plugin** is the design philosophy: make meaningful
 capabilities composable and independently testable behind typed seams,
 without requiring a new package or runtime plugin for every function.
@@ -41,6 +50,8 @@ original MVP-0 plan is kept at
   philosophy and the MVP scope; authoritative product intent.
 - [Future Vision](docs/requirements/vision.md) — draft Intent-to-evidence,
   multi-project coordination and milestone-level human supervision.
+- [Stable Version](docs/requirements/stability.md) — fixed, usage-first
+  gate for Software Development and Scientific Research after MVP.
 - [Everything Is A Plugin](docs/architecture/plugin-composition-principles.md)
   — draft composable-capability contracts, testing and lifecycle boundaries.
 - [Control-plane architecture](docs/architecture/control-plane.md) —
