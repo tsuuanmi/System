@@ -43,9 +43,10 @@ The generated index below is the authoritative list of current research.
 - [RES-0025 — Agent orchestration landscape: repositories and reusable
   mechanisms](RES-0025-agent-orchestration-landscape-20261203.md) — active — Dated inventory of agent orchestration
   projects and reusable mechanisms.
-- [RES-0026 — System integration and adaptive replacement map](RES-0026-orchestration-package-integration-map.md) —
-  active — Map current System packages to keep, improve, replace and plugin experiments.
-- [RES-0027 — Evaluate before replacing: orchestration adoption
+- [RES-0026 — System integration and learning opportunities (not a replacement
+  plan)](RES-0026-orchestration-package-integration-map.md) — active — Evaluate orchestration lessons against current
+  System packages without assuming replacement.
+- [RES-0027 — Learn before adopting: orchestration evaluation
   experiments](RES-0027-orchestration-adoption-experiments.md) — active — Reproducible adoption gates, fault cases,
   evidence metrics and rollback for candidate agent orchestrators.
 - [RES-0028 — Beads vs System: what is the work and who owns it?](RES-0028-beads-vs-system-work.md) — active — Compare
@@ -62,4 +63,7 @@ The generated index below is the authoritative list of current research.
 - [RES-0032 — Intent, Artifacts and Status: should System still manage Items in
   Markdown?](RES-0032-intent-artifact-status-ownership-alternatives.md) — active — Structured Intent, Item, Work and
   Artifact views beyond PLAN.md and STATUS.md.
+- [RES-0033 — Intent to evidence: the long-term System product vision](RES-0033-intent-to-evidence-graph-vision.md) —
+  active — Explore an Intent-led, graph-coordinated, evidence-gated System across projects, with milestone-level human
+  oversight.
 <!-- docs:end index:research -->
