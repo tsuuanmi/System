@@ -13,6 +13,9 @@ related: [RES-0028, RES-0030, RES-0031, ADR-0003, ADR-0012, ADR-0020, ADR-0025]
 verification is the largest suspected pain, and PLAN.md / STATUS.md may be an
 inefficient long-term management interface. This is **research, not a
 decision to move truth into Beads, GitHub Issues, a UI or a second database**.
+The aim is to **learn graph, metadata and observability patterns**, not replace
+the System ledger. The desired future relationship is developed in
+[RES-0033](RES-0033-intent-to-evidence-graph-vision.md).
 
 System baseline on dev 123741c094c1:
 [PLAN](../../PLAN.md), [STATUS](../../STATUS.md),
