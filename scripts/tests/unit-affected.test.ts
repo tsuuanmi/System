@@ -52,8 +52,17 @@ before(() => {
   pkg('bundle', ['testing'])
   pkg('testing', ['a'])
   write('package.json', JSON.stringify({ scripts: {} }))
-  write('scripts/test-sets.json', JSON.stringify({ smoke: [], web: ['packages/c/tests/skip.test.ts'], 'install-guide': [] }))
+  write(
+    'scripts/test-sets.json',
+    JSON.stringify({ smoke: [], web: ['packages/c/tests/skip.test.ts'], 'install-guide': [], upgrade: ['packages/d/tests/rehearsal.test.ts'] }),
+  )
   write('packages/c/tests/skip.test.ts', '')
+  // The `upgrade` file fails if it runs: the `unit` check must never run the rehearsal (it ran in an attempt's checks, 2026-12-03).
+  write(
+    'packages/d/tests/rehearsal.test.ts',
+    "import { test } from 'node:test'\ntest('rehearsal', () => { throw new Error('the upgrade rehearsal ran in unit') })\n",
+  )
+  write('packages/testing/support/clean-git-env.mjs', '')
   write('packages/testing/support/env.mjs', '')
   write('packages/testing/support/deep.ts', 'export const deep = 1\n')
   write('packages/testing/support/helper.ts', "import { deep } from './deep.ts'\nexport const helper = deep\n")
@@ -128,4 +137,13 @@ test('--base overrides the environment', () => {
   change({ 'packages/d/src/x.ts': 'x' })
   const r = spawnSync(process.execPath, [tool, '--list', '--base', 'base'], { cwd: dir, encoding: 'utf8', env: { ...process.env, SYSTEM_CHECK_BASE: '' } })
   assert.equal(r.stdout.trim(), 'd')
+})
+
+test('the tests it runs are the `unit` set: the `upgrade` file of a selected package is not run', () => {
+  change({ 'packages/d/src/x.ts': 'x' })
+  // Without NODE_TEST_CONTEXT, which would make the tool's own `node --test` skip every file inside this test.
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env
+  const r = spawnSync(process.execPath, [tool], { cwd: dir, encoding: 'utf8', env: { ...env, SYSTEM_CHECK_BASE: 'base' } })
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`)
+  assert.doesNotMatch(r.stdout, /rehearsal/)
 })

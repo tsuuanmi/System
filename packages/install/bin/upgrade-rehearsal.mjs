@@ -262,7 +262,6 @@ try {
 } finally {
   if (keep) log(`kept ${scratch}`)
   else {
-    spawnSync('git', ['worktree', 'prune'], { cwd: repo })
     rmSync(scratch, { recursive: true, force: true })
   }
 }
