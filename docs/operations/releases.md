@@ -10,6 +10,15 @@ covers: [packages/install/bin/update.mjs]
 
 Part of the [runbook](runbook.md).
 
+**Stable is a product qualification, not simply a successful upgrade.**
+The install and rollback commands documented below remain authoritative
+for a release's mechanism. A release may be called **stable** only after
+the [Stable Version usage and evidence gate](../requirements/stability.md)
+has been met for the exact pinned commit and the Operator has approved
+that scope. Development and Scientific Research are the two primary
+supported usages; the existing MVP checks alone do not prove
+scientific validity or production usefulness.
+
 ## Upgrading
 
 `system update [--wait <minutes>] [--to <release>]` moves the install to the newest commit of
