@@ -14,6 +14,8 @@ working acceptably; the suspected limiting factor is verification, especially
 deciding whether an objective is complete without continuous supervision.**
 This is a hypothesis to test against Work failure and escaped-defect records,
 not a claim that verified Work has a measured missing-test rate.
+See [RES-0033](RES-0033-intent-to-evidence-graph-vision.md) for the
+Intent-to-milestone model that uses these proof gaps to guide attention.
 
 **Critical invariant:** the
 [Charter](../requirements/purpose.md#explicit-non-goals) explicitly does not
