@@ -18,6 +18,8 @@ import { exitWithin, serveHost } from './serve.ts'
 import { completePendingInstallCheck, upgradeHoldFollower } from '@system/install'
 
 export * from './contract.ts'
+/** N-1 (remove in the release after the one that renamed host-server to host): the previous release imports `VERSION`, `connectHello` and `tableOf` from `packages/host/lib/index.js` by path. */
+export { VERSION, connectHello, tableOf } from '@system/host-protocol'
 
 export const name = 'system-host'
 

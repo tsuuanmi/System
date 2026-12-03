@@ -14,5 +14,8 @@ what is missing: `work`, `artifacts` and `capabilities` (needed to serve), `cred
 - `workflowFile`, `workersView` and `releaseHolds` are the services the operation table reads. A
   Workflow file not in the input's base commit comes from [`packages/workflows`](../workflows).
 
+For one release (N-1), `index.ts` (`VERSION`, `connectHello`, `tableOf`), `socket.ts` and `operations.ts` re-export
+`@system/host-protocol`: the previous release's `system update` and clients import them from `packages/host/lib/` by path.
+
 [tests](tests) run them without a booted profile; `system host` as a process is covered by the
 [smoke tests](../testing/smoke/README.md) (`host-process.test.ts`).
