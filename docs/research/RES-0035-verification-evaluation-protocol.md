@@ -367,7 +367,7 @@ a general AI review team or graph planner.
 
 - [Zeroshot](https://github.com/the-open-engine/zeroshot):
   independent review and bounded repair; requires outcome oracle.
-- [Paperclip execution policy](https://github.com/paperclipai/paperclip-docs/blob/main/docs/guides/power/execution-policy.md):
+- [Paperclip](https://github.com/paperclipai/paperclip-docs/blob/main/docs/guides/power/execution-policy.md):
   runtime-enforced review/approval and bounded agent rounds.
 - [Gas City](https://github.com/gastownhall/gascity):
   compiler/control-only graph nodes.
