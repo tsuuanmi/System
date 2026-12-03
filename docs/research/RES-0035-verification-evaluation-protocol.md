@@ -13,7 +13,9 @@ related: [RES-0019, RES-0020, RES-0027, RES-0031, RES-0033, RES-0034, ADR-0003, 
 Verifier, and it measures nothing that is not marked as observed.** The
 findings it builds on are in
 [RES-0034](RES-0034-verification-production-readiness-audit.md); the gate
-it must not delay is the [draft stable qualification](../requirements/stability.md).
+it must not delay is the [stable release gate](../requirements/stability.md).
+The operator settled the choices marked below on 2026-12-03 (Intent
+`4068279a5e6d`).
 
 The question:
 
@@ -64,22 +66,28 @@ Works include experiments and the development of System itself.
 | `review-replay` | 24 | 24 | 0 | 0 |
 | 20 other ids | 256 | 233 | 21 | 2 |
 
-Two things the baseline cannot say. It has no count of passes that left a
-requirement unmet and unnoticed. And of the 197 succeeded `research` Works
-it does not say which answered a real scientific question: each passed a
-check of quotations (RES-0034 V-06), nothing more.
+Two things the baseline cannot say. It has no count of passes that left
+an Obligation unmet and unnoticed. And of the 197 succeeded `research`
+Works it does not say which answered a real scientific question: each
+passed a check of quotations (RES-0034 V-06), nothing more.
+
+One thing it shows about the records themselves: of 1482 `verified`
+events, 9 carry the structured `skipped` field (the first on 2026-12-02)
+and none carries `flaky`. In older records the checks that ran are named
+only in the sentence of the reason.
 
 ## 3. Seeds that exist
 
 - **The 25 recorded Escaped defects**, labelled by missing oracle in
-  RES-0034 section 4 (A: 11, B: 5, C: 3, D: 3, E: 1, F: 2). One reader
-  labelled them; the operator has not confirmed the labels.
+  RES-0034 section 4 (A: 11, B: 5, C: 3, D: 3, E: 1, F: 2), each with a
+  quotation from its record. The operator accepted the scheme; the labels
+  are confirmed by the operator's review of that table.
 - **The seven probes** of
   [verification-probes](verification-probes/README.md): three Research and
   four Development fixtures whose expected Verdict today is `pass`.
-- **[evalset-1](RES-0020-review-eval-set.md)**: three cases with diffs. Two
-  of its answer keys do not match the Host's records (RES-0034 V-08), so
-  it is not usable as ground truth until they are corrected.
+- **[evalset-1](RES-0020-review-eval-set.md)**: three cases with diffs.
+  Their answer keys were rewritten from the Host's defect records on
+  2026-12-03 (two had not matched, RES-0034 V-08).
 - **[RES-0019](RES-0019-model-review-replay.md)**: two target defects, both
   of class A or B, and ten diffs with no known defect. The ten are
   unconfirmed negatives: one of them held a real defect (`03e6fe2f`).
@@ -183,16 +191,20 @@ threshold is set before a baseline exists.
 
 ### E0 Confirm the labels (no code)
 
-The operator reads the table of RES-0034 section 4 and corrects it, and
-corrects the two answer keys of evalset-1. **Done when** the 25 labels and
-the three keys carry the operator's confirmation (`artifact_confirm` on
-the stored set, or a commit the operator reviewed).
+The table of RES-0034 section 4 lists each of the 25 records with its
+class and a quotation of its `reason`, and the three answer keys of
+evalset-1 are rewritten from the records in the same change. **Done when**
+the operator has reviewed that change and corrected any label.
 
 ### E1 Baseline: can a reader already tell? (no code)
 
-For ten Works (five `develop`, five `research`; the Works of `f6f0ca59`
-and `7654c8f2` among them if their records exist), a reader answers from
-`system work trace` alone:
+The sample is fixed before any result is seen: the first five succeeded
+`develop` Works and the first five succeeded `research` Works admitted
+after the window of the stable gate starts, in admission order. Only Works
+admitted from 2026-12-02 qualify, since older records lack the structured
+fields. A fresh caller session, with no other context, answers for all ten
+from `system work trace` alone; the operator answers for three of them and
+is timed:
 
 1. Which checks ran, were skipped, or were reused, and on which event?
 2. Did the change modify or delete a test?
@@ -200,16 +212,17 @@ and `7654c8f2` among them if their records exist), a reader answers from
 4. For Research: how many sources were confirmed, unconfirmed, unreadable?
 5. Was the merged commit checked again, and has a release check run?
 
-Record minutes per Work and whether each answer matches the stored
-records. **This decides E2:** if the reader answers all five correctly in
-a time the operator finds acceptable, E2 is not built.
+Each answer is compared with the stored records. **This decides E2:** it
+is not built when the session answers all five questions correctly on all
+ten Works and the operator's median is at most five minutes a Work. One
+wrong answer is reason enough to build it.
 
 ### E2 The evidence of a pass, in `work trace` (the proposed first build)
 
 **Problem.** The facts that qualify a pass are recorded in several places:
-`skipped` and `flaky` on the `verified` event, `changedTests` on the
-record, the named tests of a Satisfied result in an input Artifact, reuse
-only inside the reason text. A verdict entry of `work trace` carries the
+`skipped` and `flaky` on the `verified` event (in records written from
+2026-12-02), `changedTests` on the record, the named tests of a Satisfied
+result in an input Artifact, reuse only inside the reason text. A verdict entry of `work trace` carries the
 reason, the failed checks and the citation counts
 (`packages/work/src/trace.ts`), so a reader has to parse a sentence.
 
@@ -249,9 +262,10 @@ mapped'`) rather than leaving it out.
   claim was checked.
 - One smoke test through a real Host (`packages/testing/smoke/trace.test.ts`).
 
-**Accept when** all hold: (a) on the class B cases whose Works are still
-in the store, the oracle that would have caught the defect appears under
-`skipped` or is absent from `ran` for that event; (b) on the four
+**Accept when** all hold: (a) on the ten Works of E1, `ran` and `skipped`
+match the `check-run@1` evidence and the recorded `skipped` field of each
+Verdict (the class B records of RES-0034 are illustrations, not a
+criterion: their Works predate the field); (b) on the four
 Development probes run as Works, `reused`, `changedTests` and
 `satisfiedTests` match the fixtures; (c) no case shows a check under `ran`
 without a readable `check-run@1`; (d) the reader of E1 answers the five
@@ -270,29 +284,31 @@ fields. Whether the previous release's client accepts the added fields is
 tested before it ships (compatibility with N-1, AGENTS.md).
 
 **It does not** change a Work's state, a Verdict or the criteria; invent or
-infer an obligation; call a model; grant or request an Effect; declare an
+infer an Obligation; call a model; grant or request an Effect; declare an
 Intent complete; or store anything.
 
 **Against the alternatives.** Doing nothing costs the reader's time and is
 the right choice if E1 says so. A new diagnostic with its own Artifact
-would add a second place to read a Work's result. Mapping obligations to
+would add a second place to read a Work's result. Mapping Obligations to
 evidence needs a model, and is E3.
 
 ### E3 A Model check of "Done when", in shadow (measurement only)
 
 This is the "Model check of Done when" that [ADR-0013](../decisions/ADR-0013-models-decide-what-to-try.md)
 names and PLAN keeps closed until `recurringClasses` on DNA's Works ask
-for it; opening it is an **Operator decision**. Its Verdict can only be
-fail or inconclusive, and it runs in shadow.
+for it. **It stays closed** (operator, 2026-12-03): class D is 3 of 25,
+and E0 and E1 come first. What follows is the protocol for the day the
+trigger is met. Its Verdict can only be fail or inconclusive, and it runs
+in shadow.
 
 Cases: the three class D records, DEV-02 and DEV-04 built by hand, and at
 least ten Works the operator confirms as complete. Inputs per case: the
 Task, the diff, the Verdicts. Compare no model, one model, and two models
 whose agreement is required.
 
-**Continue to a longer shadow only when** it names the unmet obligation in
+**Continue to a longer shadow only when** it names the unmet Obligation in
 at least two of the three class D records, reports as evidenced no
-obligation labelled unproved, and raises on the confirmed-complete Works
+Obligation labelled unproved, and raises on the confirmed-complete Works
 no more gaps per Work than the operator set before the run. **Stop
 otherwise.** Three records cannot support a rate, and the report says so.
 
@@ -307,14 +323,17 @@ otherwise.** Three records cannot support a rate, and the report says so.
 - **V-02:** mutation testing limited to the lines a change touched
   (StrykerJS `mutate` ranges) on a sample of merged changes, to learn
   whether weak tests are common before anything is built for them.
-- **Research:** only after the operator decides the Research scope of the
-  stable gate.
+- **Research:** none. The stable gate takes the citation check as it is
+  and adds the operator's `confirmation@1` per counted report; a criteria
+  version that counts unreadable sources waits for a real Work in which
+  most sources could not be read and the Verdict was still a pass.
 
 ### E5 Use
 
-The [draft stable gate](../requirements/stability.md) is the real
-evaluation. Nothing above is a prerequisite of it, and only a blocker
-reproduced on a real task delays it.
+The [stable release gate](../requirements/stability.md) is the real
+evaluation. E1 runs inside its window; nothing else above is a
+prerequisite of it, and only a blocker reproduced on a real task delays
+it.
 
 ## 8. Before anything becomes a gate
 

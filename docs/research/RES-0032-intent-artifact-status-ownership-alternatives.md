@@ -9,7 +9,10 @@ related: [RES-0028, RES-0030, RES-0031, ADR-0003, ADR-0012, ADR-0020, ADR-0025]
 
 # Intent, Artifacts and Status: should System still manage Items in Markdown?
 
-**Operator feedback 2026-12-03:** development delivery is largely satisfactory;
+**Operator feedback 2026-12-03**
+(said by the operator in the review session of pull request #726;
+that session's decisions are Intent `4068279a5e6d`):
+development delivery is largely satisfactory;
 verification is the largest suspected pain, and PLAN.md / STATUS.md may be an
 inefficient long-term management interface. This is **research, not a
 decision to move truth into Beads, GitHub Issues, a UI or a second database**.

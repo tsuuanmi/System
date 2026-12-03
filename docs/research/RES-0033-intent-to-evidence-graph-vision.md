@@ -16,13 +16,16 @@ This research document retains the detailed design hypotheses and
 failure cases, not a second authoritative Product Charter.
 
 **Stable release constraint:** the MVP is already implemented; the
-[Stable Version definition](../requirements/stability.md) prioritizes
+[stable release gate](../requirements/stability.md) prioritizes
 actual use in **Software Development and Scientific Research**.
 The graph/planner ideas below are **not prerequisites** for the first
 stable release unless a measured real-work failure establishes a blocker.
 Do not expand this research into new Items to postpone usage.
 
-**Operator direction recorded 2026-12-03. Research / future-facing architecture
+**Operator direction of 2026-12-03**
+(said by the operator in the review session of pull request #726;
+that session's decisions are Intent `4068279a5e6d`).
+**Research / future-facing architecture
 hypothesis, not an approved ADR, a new package, a replacement mandate, or
 an assertion of current capabilities.** The purpose of studying Beads,
 Gas City, Zeroshot, Paperclip and other projects is to **learn proven

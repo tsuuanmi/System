@@ -17,7 +17,9 @@ existing Work/Verifier semantics or declares the stable release qualified.
 
 **Priority correction from operator feedback (2026-12-03): implementation is
 working acceptably; the suspected limiting factor is verification, especially
-deciding whether an objective is complete without continuous supervision.**
+deciding whether an objective is complete without continuous supervision**
+(said by the operator in the review session of pull request #726;
+that session's decisions are Intent `4068279a5e6d`).
 This is a hypothesis to test against Work failure and escaped-defect records,
 not a claim that verified Work has a measured missing-test rate. A first
 reading of the records does not support it as stated: 3 of the 25 recorded
@@ -68,8 +70,9 @@ Four separate propositions must not be collapsed:
 
 1. **Specification adequacy:** the intended user-visible outcome and exclusions
    have been made observable and discriminating.
-2. **Evidence adequacy:** every criterion has at least one independent,
-   appropriately strong piece of evidence; no criterion is simply assumed.
+2. **Evidence adequacy:** every Obligation ([GLOSSARY](../../GLOSSARY.md):
+   one outcome a Task states) has at least one independent, appropriately
+   strong piece of evidence; none is simply assumed.
 3. **Evidence validity:** the evidence was produced on the exact pinned
    subject, with known verifier/version/environment and no stale reuse.
 4. **Delivery validity:** effect/release outcome and authorized approvals
@@ -102,13 +105,13 @@ A practical DoD is a set of **testable claims about outcomes**, not a
 paragraph declaring the code done or a fixed list of test commands. Draft
 it *before* executing, jointly from operator Intent, requirements and
 repository constraints. Do not permit the implementing agent to
-unilaterally weaken or delete a required criterion or its checking method.
+unilaterally weaken or delete a required Obligation or its checking method.
 
 Recommended minimum fields (research vocabulary, **not an existing schema**):
 
 | Field | Purpose |
 |---|---|
-| criterion ID, intent/Item link | Stable reason this obligation exists |
+| Obligation ID, intent/Item link | Stable reason this Obligation exists |
 | observable outcome / scope | What should be true and for whom |
 | counterexample / negative case | What must fail / not be possible |
 | evidence method | Automated check, independent observation, reproduction, or operator decision |
@@ -170,7 +173,7 @@ proposal, schema migration and checks. The repository's canonical
 ~~~text
 Operator Intent / approved requirements
   -> Draft outcome-level acceptance matrix
-  -> Validate each criterion: measurable, falsifiable, evidence method,
+  -> Validate each Obligation: measurable, falsifiable, evidence method,
      exact subject, negative cases, permitted uncertainty
   -> Pin criteria and required checks when Work is admitted
   -> Run implementer on existing System DAG
@@ -186,7 +189,7 @@ Operator Intent / approved requirements
 an agent can *suggest* missing criteria and tests, but changes to binding
 criteria need the appropriate caller/operator authority. Preflight may warn
 about an outcome with no oracle. It must not fabricate a verifier or
-silently turn a subjective criterion into PASS.
+silently turn a subjective Obligation into PASS.
 
 ## Candidate improvements, lowest blast radius first
 
@@ -234,7 +237,7 @@ remains a hold, never an implicit success.
 
 | Evidence condition | Appropriate route |
 |---|---|
-| Every mandatory objective criterion has verified exact-subject evidence | Auto-advance only within current authorized Workflow/effect policy |
+| Every mandatory objective Obligation has verified exact-subject evidence | Auto-advance only within current authorized Workflow/effect policy |
 | Objective check fails and bounded retry remains | Reopen owning Worker with failure Artifacts |
 | Required check inconclusive or environment missing | Hold or existing conditional policy; no optimistic PASS |
 | New requirement has no executable oracle | Flag incomplete DoD, obtain a test, reproduction or operator clarification |

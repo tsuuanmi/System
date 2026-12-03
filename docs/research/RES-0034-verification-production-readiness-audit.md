@@ -106,7 +106,8 @@ covers one: `pass`. The repository's own checks do not run (`verifiers.test.ts`:
 checks (here a failing unit) do not run"), and the Item then counts as done
 (`packages/work/src/status.ts`; `verify.test.ts`: "... ends the Work
 Satisfied; the named tests ran on the base, and `system status` counts the
-Item done"). How many Works ended Satisfied was not counted here.
+Item done"). Of the 479 succeeded `develop` Works in the records, 3 ended
+Satisfied (Items rsn-1, ns-4 and gate-3).
 
 ### V-04 Selection and reuse trust each check's `paths`
 
@@ -150,6 +151,12 @@ each source has one, and reads the report only for its `[id]` marks
 - **SCI-P3:** one confirmed source and one readable page that does not hold
   its quotation: `pass` at the pinned `minConfirmedRatio` 0.5.
 
+In the records the shapes of SCI-P2 and SCI-P3 are rare: of the 218
+succeeded research Works, 198 had every source readable and confirmed, 18
+had a readable source whose quotation was not found, 5 had a source that
+could not be read, and none had half its sources unreadable (969 sources
+confirmed, 45 not confirmed, 9 unreadable).
+
 The reason and the `citation-check@1` evidence name every unconfirmed and
 unreadable source, so nothing is hidden; the Verdict is still `pass`. The
 page is fetched at verification time and only its hash and a passage of at
@@ -163,9 +170,10 @@ investigate, citations, accept. Their outputs are `report` and `sources`.
 No Artifact kind holds a dataset, a method, parameters or an environment,
 and no Verifier re-runs a calculation. Numerical and statistical
 correctness, provenance and reproducibility are outside what System
-verifies; a model cannot establish them either. This is why the Research
-scope of the [draft stable gate](../requirements/stability.md) needs an
-operator decision.
+verifies; a model cannot establish them either. The
+[stable release gate](../requirements/stability.md) therefore carries an
+analysis as a `develop` Work in a repository whose required checks re-run
+it, and adds no Workflow.
 
 ### V-08 Why the model review replay missed both targets
 
@@ -182,12 +190,12 @@ records:
   the change, the install check or the real tool. **Fact** (RES-0019,
   Method).
 - One run per case and two cases: the result is not a rate. **Fact.**
-- Two answer keys of [evalset-1](RES-0020-review-eval-set.md) do not match
-  the Host's records: the st-1 key names a "line-length rule" (the record:
-  a column-0 rule), and the finish-1 key describes the problem Item
+- Two answer keys of [evalset-1](RES-0020-review-eval-set.md) did not
+  match the Host's records: the st-1 key named a "line-length rule" (the
+  record: a column-0 rule), and the finish-1 key described the problem Item
   finish-1 was to solve, not the defect recorded against it (`e6d78213`: a
-  field the real `agy` fills differently). RES-0020 says its keys were not
-  written from the records. **Fact; Operator decision** to correct them.
+  field the real `agy` fills differently). **Fact.** The three keys were
+  rewritten from the records on 2026-12-03.
 
 **Hypothesis:** reading a diff finds defects whose cause is in the diff,
 and misses defects whose oracle is an environment or a later check. The
@@ -199,22 +207,56 @@ nothing stronger than "worth measuring on class D" (section 4).
 
 ## 4. The recorded Escaped defects, by the oracle that was missing
 
-`defect_list` on 2026-12-03 holds 26 records, one withdrawn. The class of
-each is this audit's reading of its `reason`, by one reader: **the operator
-has not confirmed them** (experiment E0 of RES-0035).
+`defect_list` on 2026-12-03 holds 26 records, one withdrawn. Each of the
+25 is labelled by the oracle that was missing; a borderline record takes
+the class of the cheapest oracle that would have caught it. The operator
+accepted the scheme on 2026-12-03 (Intent `4068279a5e6d`) and confirms the
+labels by reviewing this table; until then they are one reader's.
 
-| Class | Meaning | Records (first 8 hex of the ID, Item or commit) | Count |
+| Class | Meaning | Count |
+|---|---|---|
+| A | The checks ran against a fake, a fixture or the operator's machine; the real tool or machine differs | 11 |
+| B | An oracle existed and did not run on the Work's event or paths, or was not in the checks | 5 |
+| C | A racy test, or an incomplete fix of one | 3 |
+| D | An Obligation was stated and no test covered it | 3 |
+| E | The check that ran was too loose | 1 |
+| F | A design defect seen at real use; no Obligation stated it | 2 |
+
+Each quotation is copied from the record's `reason` (or `foundBy`, where
+marked) and was checked against the stored Artifact.
+
+| Record | Item or commit | Class | Quoted from the record |
 |---|---|---|---|
-| A | The checks ran against a fake, a fixture or the operator's machine; the real tool or machine differs | `01d80c6a` rb-2, `d635a324` DNA t2-1, `a65b8b7b` ag-2, `e6d78213` finish-1, `ff31a01e` 3ce107c, `1d446b89` agyhome-1, `8887780b` iso-3, `65eea499` ag-2, `d4761009` iso-6, `6afb5c2a` iso-3, `bf4f9e1c` pass-5 | 11 |
-| B | An oracle existed and did not run on the Work's event or paths, or was not in the checks | `5580e51b` 3ce107c, `359d33a7` cls-1, `9084723c` st-1, `f6f0ca59` iso-2, `5aefb21f` 3ed40b30 | 5 |
-| C | A racy test, or an incomplete fix of one | `0d3df10f` flaky-1, `fd9fd8ca` f2316c3, `2e894220` smoke-fast-1 | 3 |
-| D | A requirement was stated and no test covered it | `47e5f6f6` ss-6, `03e6fe2f` redact-1, `7654c8f2` iso-2 | 3 |
-| E | The check that ran was too loose | `1c2314b2` fc8e0de7 | 1 |
-| F | A design defect seen at real use; no requirement stated it | `107b0560` sc-7, `9add9a19` gate-1 | 2 |
+| `01d80c6a` | rb-2 | A | "a test's `git init --bare` inherited GIT_DIR" |
+| `d635a324` | d7b896af | A | "The Item's tests run under the project's own Python (3.12), so no check saw it" |
+| `a65b8b7b` | ag-2 | A | "agy auto-denies read_file of in/context/context-1.json in headless mode" |
+| `e6d78213` | finish-1 | A | "agy 1.5.18 with --json-schema in stream-json puts the schema-shaped JSON in the last agent_response step's text" |
+| `ff31a01e` | 3ce107c | A | "The check must ask the installed `system`, not the checkout's" |
+| `1d446b89` | agyhome-1 | A | "agy refuses them (permission check failed for read_file / write_file)" |
+| `8887780b` | iso-3 | A | "The Work's checks passed on the operator's machine, where bubblewrap starts" |
+| `65eea499` | ag-2 | A | "two agy processes refreshing one OAuth token can invalidate each other" |
+| `d4761009` | iso-6 | A | "a test that passes only where bubblewrap starts" |
+| `6afb5c2a` | iso-3 | A | "The launcher's tests use a fake `system` on PATH, so the real Node choice was never exercised" |
+| `bf4f9e1c` | pass-5 | A | "Its test fed repo.write as a granted capability, a shape no real Account has" |
+| `5580e51b` | 3ce107c | B | "System's checks did not run the bootstrap smoke" |
+| `359d33a7` | cls-1 | B | "release PR #354 CI (docs impact DOC-IMP-001)" (`foundBy`) |
+| `9084723c` | st-1 | B | "found by the release check's upgrade rehearsal" |
+| `f6f0ca59` | iso-2 | B | "runs only for changes under packages/web-worker, packages/web-driver, that test file and test-support/headed.ts, and iso-2 changed none of them" |
+| `5aefb21f` | 3ed40b30 | B | "the Works' checks did not run `upgrade` (it runs only on `release`)" |
+| `0d3df10f` | flaky-1 | C | "the first fix (74001ed) only waited for an unannounced account" |
+| `fd9fd8ca` | f2316c3 | C | "the second flaky-1 fix left the web login race" |
+| `2e894220` | smoke-fast-1 | C | "the test is racy, not the update" |
+| `47e5f6f6` | ss-6 | D | "develop.yaml and hygiene.yaml never set retry.rerunUnchanged (sc-9)" |
+| `03e6fe2f` | redact-1 | D | "the multi-line `pem` pattern (BEGIN ... END) only ever sees one line" |
+| `7654c8f2` | iso-2 | D | "iso-2's Item says the verify-again retry uses the operator socket (ADR-0016 decision 4). It does not." |
+| `1c2314b2` | fc8e0de7 | E | "The afterInstall workers check only looks for a capabilities line" |
+| `107b0560` | sc-7 | F | "The Worker redid the change and lost part of it" |
+| `9add9a19` | gate-1 | F | "approval can loop" |
 
 What the table says, if the labels hold:
 
-- The suspected bottleneck, a missing obligation (class D), is 3 of 25.
+- The suspected bottleneck, an Obligation no test covered (class D), is 3
+  of 25.
 - The largest class (A, 11 of 25) is not a gap in mapping requirements to
   evidence. The evidence was real and was about a stand-in. The rule that
   answers it exists ([AGENTS.md](../../AGENTS.md), "Fast, testable
