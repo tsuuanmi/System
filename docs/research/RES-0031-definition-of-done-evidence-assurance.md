@@ -23,10 +23,10 @@ that session's decisions are Intent `4068279a5e6d`).
 This is a hypothesis to test against Work failure and escaped-defect records,
 not a claim that verified Work has a measured missing-test rate. A first
 reading of the records does not support it as stated: 3 of the 25 recorded
-Escaped defects are a stated requirement no test covered, and 11 passed
+Escaped defects are a stated requirement no test covered, and 10 passed
 checks that ran against a stand-in for the real tool or machine
 ([RES-0034](RES-0034-verification-production-readiness-audit.md), section 4;
-labels not yet confirmed by the operator).
+labels read twice, the second time by a model at the operator's request).
 See [RES-0033](RES-0033-intent-to-evidence-graph-vision.md) for the
 Intent-to-milestone model that uses these proof gaps to guide attention.
 

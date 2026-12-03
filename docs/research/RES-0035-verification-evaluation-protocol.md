@@ -79,9 +79,9 @@ only in the sentence of the reason.
 ## 3. Seeds that exist
 
 - **The 25 recorded Escaped defects**, labelled by missing oracle in
-  RES-0034 section 4 (A: 11, B: 5, C: 3, D: 3, E: 1, F: 2), each with a
-  quotation from its record. The operator accepted the scheme; the labels
-  are confirmed by the operator's review of that table.
+  RES-0034 section 4 (A: 10, B: 5, C: 3, D: 3, E: 1, F: 3), each with a
+  quotation from its record. The operator accepted the scheme; a second,
+  independent reading at the operator's request agreed on 24 of the 25.
 - **The seven probes** of
   [verification-probes](verification-probes/README.md): three Research and
   four Development fixtures whose expected Verdict today is `pass`.
@@ -193,8 +193,9 @@ threshold is set before a baseline exists.
 
 The table of RES-0034 section 4 lists each of the 25 records with its
 class and a quotation of its `reason`, and the three answer keys of
-evalset-1 are rewritten from the records in the same change. **Done when**
-the operator has reviewed that change and corrected any label.
+evalset-1 are rewritten from the records in the same change. **Done**
+on 2026-12-03: the operator delegated the review to a second reader,
+which moved one label (RES-0034 section 4).
 
 ### E1 Baseline: can a reader already tell? (no code)
 
@@ -314,7 +315,7 @@ otherwise.** Three records cannot support a rate, and the report says so.
 
 ### E4 Oracles for the classes that escape most (proposals only)
 
-- **Class A (11 of 25):** not a reporting problem. Label each new Escaped
+- **Class A (10 of 25):** not a reporting problem. Label each new Escaped
   defect by class; if A stays the largest, the next proposal is about what
   the checks run against (the real-agent and canary smoke tests that
   exist), not about a diagnostic.

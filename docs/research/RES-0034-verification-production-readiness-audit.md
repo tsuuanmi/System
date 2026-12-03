@@ -210,17 +210,25 @@ nothing stronger than "worth measuring on class D" (section 4).
 `defect_list` on 2026-12-03 holds 26 records, one withdrawn. Each of the
 25 is labelled by the oracle that was missing; a borderline record takes
 the class of the cheapest oracle that would have caught it. The operator
-accepted the scheme on 2026-12-03 (Intent `4068279a5e6d`) and confirms the
-labels by reviewing this table; until then they are one reader's.
+accepted the scheme on 2026-12-03 (Intent `4068279a5e6d`).
+
+The labels were read twice. A second reader, a model given the records,
+the six definitions and the rule above and not the first labels, labelled
+all 25 on 2026-12-03 at the operator's request. It agreed on 24. On
+`65eea499` it chose F where the first reading had A, and F stands: the
+cause is not reproduced, no check ran against a stand-in for it, and a
+token race that takes hours is not a cheap check against the real tool.
+The operator delegated this review and has not read the labels in person;
+the Intent cites 11 for class A, the count before the second reading.
 
 | Class | Meaning | Count |
 |---|---|---|
-| A | The checks ran against a fake, a fixture or the operator's machine; the real tool or machine differs | 11 |
+| A | The checks ran against a fake, a fixture or the operator's machine; the real tool or machine differs | 10 |
 | B | An oracle existed and did not run on the Work's event or paths, or was not in the checks | 5 |
 | C | A racy test, or an incomplete fix of one | 3 |
 | D | An Obligation was stated and no test covered it | 3 |
 | E | The check that ran was too loose | 1 |
-| F | A design defect seen at real use; no Obligation stated it | 2 |
+| F | A design defect seen at real use; no Obligation stated it | 3 |
 
 Each quotation is copied from the record's `reason` (or `foundBy`, where
 marked) and was checked against the stored Artifact.
@@ -234,7 +242,6 @@ marked) and was checked against the stored Artifact.
 | `ff31a01e` | 3ce107c | A | "The check must ask the installed `system`, not the checkout's" |
 | `1d446b89` | agyhome-1 | A | "agy refuses them (permission check failed for read_file / write_file)" |
 | `8887780b` | iso-3 | A | "The Work's checks passed on the operator's machine, where bubblewrap starts" |
-| `65eea499` | ag-2 | A | "two agy processes refreshing one OAuth token can invalidate each other" |
 | `d4761009` | iso-6 | A | "a test that passes only where bubblewrap starts" |
 | `6afb5c2a` | iso-3 | A | "The launcher's tests use a fake `system` on PATH, so the real Node choice was never exercised" |
 | `bf4f9e1c` | pass-5 | A | "Its test fed repo.write as a granted capability, a shape no real Account has" |
@@ -251,13 +258,21 @@ marked) and was checked against the stored Artifact.
 | `7654c8f2` | iso-2 | D | "iso-2's Item says the verify-again retry uses the operator socket (ADR-0016 decision 4). It does not." |
 | `1c2314b2` | fc8e0de7 | E | "The afterInstall workers check only looks for a capabilities line" |
 | `107b0560` | sc-7 | F | "The Worker redid the change and lost part of it" |
+| `65eea499` | ag-2 | F | "two agy processes refreshing one OAuth token can invalidate each other" |
 | `9add9a19` | gate-1 | F | "approval can loop" |
+
+Where the second reader named a second choice with less than high
+confidence, the record is borderline: `359d33a7` (B, or D), `47e5f6f6`
+(D, or C), `107b0560` (F, or D), `01d80c6a` (A, or F), `a65b8b7b` (A, or
+D), `ff31a01e` (A, or F), `03e6fe2f` (D, or E), `1d446b89` (A, or F),
+`65eea499` (F, or A) and `1c2314b2` (E, or D). Moving all of them to their
+second choice gives A 7, D 5, B 4, C 4, F 4 and E 1: A stays the largest.
 
 What the table says, if the labels hold:
 
 - The suspected bottleneck, an Obligation no test covered (class D), is 3
   of 25.
-- The largest class (A, 11 of 25) is not a gap in mapping requirements to
+- The largest class (A, 10 of 25) is not a gap in mapping requirements to
   evidence. The evidence was real and was about a stand-in. The rule that
   answers it exists ([AGENTS.md](../../AGENTS.md), "Fast, testable
   feedback": a new command has a smoke test through a real Host) and is
