@@ -24,6 +24,12 @@ vocabulary. Changes to this repository are checked by
 
 ## Product invariants
 
+- **Stable-version stopping rule:** primary use cases are
+  **Software Development** and **Scientific Research**. The MVP is
+  already built; do not delay a bounded release with speculative
+  graph/planner/plugin additions. Read [Stable Version](docs/requirements/stability.md);
+  gather real-usage Work/Artifact/Verifier evidence, fix release
+  blockers and protect the approved stable scope.
 - **Intent-to-evidence future vision:** the [draft Vision](docs/requirements/vision.md)
   describes structured Intents, graph-coordinated Items/Works and milestone-level
   evidence. **Do not treat it as implemented** or silently overturn
