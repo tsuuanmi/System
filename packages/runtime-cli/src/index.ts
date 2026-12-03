@@ -249,6 +249,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         home: (relative) => systemPath(ctx, relative),
         quota: { ttlMs: config.quota?.ttlMs, now: config.quota?.now, readIdleMs: config.quota?.readIdleMs },
         observations,
+        logger: ctx.logger('system-runtime-cli'),
       })
       quotas.set(account.ref, cache)
       const key = id && `${account.runtime}:${id}`

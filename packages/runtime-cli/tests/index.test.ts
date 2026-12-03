@@ -78,7 +78,13 @@ const cliMount = async (
     credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'TOKEN-VALUE' }) },
     subprocess: { resolveExecutable: async (c: string) => c, spawn: () => ({ done: Promise.resolve({}), collected: {} }) },
   } as Record<string, unknown>
-  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, baseDir: tempDir('base-') }
+  const ctx = {
+    get: (key: string) => services[key],
+    inject: injecting(services),
+    effect: () => {},
+    logger: () => ({ info() {}, error() {} }),
+    baseDir: tempDir('base-'),
+  }
   const started = apply(ctx as never, { ...row, accounts: accounts as never })
   const before = (await viewOf(services.capabilities as never).accounts()) as any[]
   if (hold) return { registered, before, accounts: before, started }
@@ -224,6 +230,7 @@ test('a Claude account reads the last rate_limit_event after the Host restarts',
     await apply(
       {
         get: (key: string) => services[key],
+        logger: () => ({ info() {}, error() {} }),
         inject: injecting(services),
         effect: (fn: () => () => void) => {
           effects.push(fn)
@@ -311,6 +318,7 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
     await apply(
       {
         get: (key: string) => services[key],
+        logger: () => ({ info() {}, error() {} }),
         inject: injecting(services),
         effect: (fn: () => () => void) => {
           effects.push(fn)
@@ -355,7 +363,13 @@ test('a CLI Account registers with its Runtime abilities and what its profile gr
     credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'TOKEN-VALUE' }) },
     subprocess: { resolveExecutable: async (c: string) => c, spawn: () => ({ done: Promise.resolve({}), collected: {} }) },
   } as Record<string, unknown>
-  const ctx = { get: (key: string) => services[key], inject: injecting(services), effect: () => {}, baseDir: tempDir('base-') }
+  const ctx = {
+    get: (key: string) => services[key],
+    inject: injecting(services),
+    effect: () => {},
+    logger: () => ({ info() {}, error() {} }),
+    baseDir: tempDir('base-'),
+  }
   await apply(ctx as never, {
     accounts: [
       claude('claude-code/a', { claudeHome: tempDir(), capabilities: ['develop.implement', 'research'], models: { standard: 'm' } }),

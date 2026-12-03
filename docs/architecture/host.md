@@ -230,7 +230,8 @@ holds the Work instead of dispatching again (cm-2); only a human's Approval or r
 
 **Implemented (sc-8):** after recovery `Host.start` runs again, without waiting, each Work whose lost attempts are all
 Worker attempts confirmed gone by `slots.settle()` and whose effects are all `applied` or `failed` (the Work is not
-terminal, so a held one stays held).
+terminal, so a held one stays held). A run of these (or of `resume`) that rejects is logged through the row's
+`ctx.logger` with the Work ID and the error (hard-1), not dropped.
 
 On stop, the Host refuses new runs and exits. Whatever was cut short is the
 next start's recovery. It stops accepting, lets admitted calls finish for a

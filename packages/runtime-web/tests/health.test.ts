@@ -4,7 +4,7 @@
  * the page-driven tests (an attempt on the fake site, the recheck) are in chatgpt-health.test.ts.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -256,4 +256,20 @@ test('an unsettled save is finished before the directory is removed: no temp fil
   await settledAll()
   assert.deepEqual(readdirSync(dir), ['state.json'])
   rmSync(dir, { recursive: true, maxRetries: 0 })
+})
+
+test('a state file that cannot be written logs its path and keeps the state in memory', async () => {
+  const dir = join(root, `account-${count++}`)
+  const lines: string[] = []
+  const h = new AccountHealth(dir, 'web/chatgpt/second', { now: () => START, log: (line) => lines.push(line), settings: SETTINGS })
+  made.push(h)
+  // The state file's name is a directory, so the atomic rename onto it fails.
+  mkdirSync(join(dir, 'state.json', 'inner'), { recursive: true })
+  h.failure(failed('overloaded'))
+  await h.settled()
+  assert.ok(
+    lines.some((line) => line.includes(join(dir, 'state.json'))),
+    lines.join('\n'),
+  )
+  assert.equal(h.unavailable() !== undefined, true)
 })

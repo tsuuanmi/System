@@ -43,6 +43,7 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
     },
     registry: { values: () => [] },
     effect: () => {},
+    logger: () => ({ info() {}, error() {} }),
     provide: () => {},
   }
   apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })

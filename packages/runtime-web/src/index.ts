@@ -128,7 +128,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   const attempts = systemPath(ctx, 'attempts')
   const webs = new Map<string, { web: WebConfig; health: AccountHealth }>()
   // A notice of a state change goes to the Host's log.
+  const logger = ctx.logger('system-runtime-web')
   const log = (line: string) => {
+    logger.info(line)
     process.stderr.write(`system host: runtime-web: ${line}\n`)
   }
   const disposers = new Set<() => void>()
@@ -228,7 +230,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...WEB_ABILITIES, ...offered])]
     const worker = webWorker(
-      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings },
+      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings, log },
       artifacts,
       attempts,
     )

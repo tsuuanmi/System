@@ -95,6 +95,8 @@ export interface WebAccount {
   health?: AccountHealth
   /** When the Host counts as busy (load average); only a page timeout under load is the Host's. */
   healthSettings?: HealthSettings
+  /** Where a failed write of the attempt's evidence is noted: the Host's log. */
+  log?: (line: string) => void
 }
 
 /** The clocks of an account that sets none, in seconds: generous, because a wait that sees progress is not cut while it continues. */
@@ -853,13 +855,18 @@ export async function webAttempt(
       const { ws } = ctx
       put = ctx.put
       // The evidence record exists before Chrome starts and follows each stage as it happens.
-      evidence = createEvidence(join(ws.root, 'evidence.json'), {
-        attempt: request.attemptId,
-        account: account.ref,
-        chrome: executor.version,
-        uiMap: { revision: driver.map.uiRevision, hash: driver.map.hash },
-        launchTimeoutSeconds: launchTimeoutMs(web) / 1000,
-      })
+      evidence = createEvidence(
+        join(ws.root, 'evidence.json'),
+        {
+          attempt: request.attemptId,
+          account: account.ref,
+          chrome: executor.version,
+          uiMap: { revision: driver.map.uiRevision, hash: driver.map.hash },
+          launchTimeoutSeconds: launchTimeoutMs(web) / 1000,
+        },
+        undefined,
+        account.log,
+      )
       const check = () => ctx.signal.throwIfAborted()
       /** The limit each stage runs under, in seconds; none known for the stages that have no clock of their own. */
       const limitOf = (name: string): number | undefined =>
