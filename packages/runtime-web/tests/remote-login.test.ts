@@ -429,7 +429,7 @@ async function accountsOf(account: Record<string, unknown>, path?: string) {
     artifacts: {},
     subprocess: { resolveExecutable: async (command: string) => command },
   }
-  const ctx = { get: (key: string) => services[key], effect() {}, provide() {} }
+  const ctx = { get: (key: string) => services[key], effect() {}, provide() {}, logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }) }
   const was = process.env.PATH
   if (path !== undefined) process.env.PATH = path
   try {
