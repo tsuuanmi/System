@@ -68,7 +68,7 @@ Controller ([ADR-0002](../../docs/decisions/ADR-0002-work-primitive-configured-w
 - [src/conversation.ts](src/conversation.ts) — `conversation@1` 
   a conversation held elsewhere as `file@1` parts under a manifest of what
   the operator asserts and a fixed notice.
-- [src/index.ts](src/index.ts) — the Cordis row and `WorkService` (new task,
+- [src/index.ts](src/index.ts) — the Cordis row, its `Config` schema (every field's unit and what it bounds) and `WorkService` (new task,
   and `startHost`: the `Host` over the row's own table, specs and capabilities). Its exports are an explicit list of what other
   packages import from `@system/work`; anything else they need goes through the contract.
 - [src/contract.ts](src/contract.ts) — `@system/work/contract` (ADR-0017 decision 1): the kinds, tiers, ids, errors and port types other

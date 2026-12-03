@@ -34,10 +34,22 @@ export interface Config {
   citationInternalHosts: string[]
 }
 export const Config: Schema<Config> = Schema.object({
-  checkEnv: Schema.dict(Schema.string()),
-  maxConcurrentChecks: Schema.number().min(1).step(1).default(DEFAULT_MAX_CONCURRENT_CHECKS),
-  namedTestTimeoutSeconds: Schema.number().min(1).step(1).default(DEFAULT_NAMED_TEST_TIMEOUT_SECONDS),
-  citationInternalHosts: Schema.array(Schema.string()).default([]),
+  checkEnv: Schema.dict(Schema.string()).description(
+    'Additional environment variables (UPPER_SNAKE_CASE, excluding HOME, PATH, and CI) passed to every code.required-checks command.',
+  ),
+  maxConcurrentChecks: Schema.number()
+    .min(1)
+    .step(1)
+    .default(DEFAULT_MAX_CONCURRENT_CHECKS)
+    .description('Maximum number of code.required-checks runs allowed to execute concurrently on this Host.'),
+  namedTestTimeoutSeconds: Schema.number()
+    .min(1)
+    .step(1)
+    .default(DEFAULT_NAMED_TEST_TIMEOUT_SECONDS)
+    .description('Backstop timeout in seconds for a single test run under satisfied-tests-v1.'),
+  citationInternalHosts: Schema.array(Schema.string())
+    .default([])
+    .description('Host names or IP addresses that research.citation-check may fetch even when they resolve to internal addresses.'),
 })
 
 export function apply(ctx: Context, config: Config): void {
