@@ -73,6 +73,17 @@ responsibility for correct work semantics, permission enforcement or safe
 recovery. Do not build a duplicate store or approval gate without an identified
 contract gap; identify the authoritative record before implementing one.
 
+## Future composability philosophy (not yet accepted interface changes)
+
+The operator's long-term [Vision](../requirements/vision.md) treats
+planning, verification, evidence tracing, coordination and observability
+as independently testable capabilities. The draft
+[Everything Is A Plugin principles](plugin-composition-principles.md)
+explain how to reuse existing ports, schemas, DSH composition and package
+layers without inventing a new plugin manager or a second Work authority.
+The current ownership table above and accepted ADR-0017/0025 continue
+to govern concrete implementation.
+
 ## Work vs Workflow and deterministic Artifact-ID handoff
 
 **Work is primitive (its input is a Task); Workflow is an optional external configuration file**
