@@ -4,27 +4,9 @@
 
 **Work persists. Workers change. Humans govern.**
 
-**Long-term direction:** Intent drives the work. Evidence determines
-completion. Humans govern exceptions. The user delegates a versioned
-outcome; System should eventually coordinate milestone/Item/Work graphs,
-test each acceptance obligation and expose proof and meaningful progress
-without requiring constant supervision. This is the
-[draft Vision](docs/requirements/vision.md), not a statement that
-automatic Intent planning is already shipped.
-
-**Primary use cases:** **Software Development** and
-**Scientific Research**. System should be used for real code changes
-and reproducible, evidence-backed research—not endlessly expanded
-without exercising either workflow. The MVP's technical tests are
-a foundation; the separate
-[Stable Version qualification](docs/requirements/stability.md)
-requires practical usage and proof in both domains before any
-version is labeled stable.
-
-**Everything Is A Plugin** is the design philosophy: make meaningful
-capabilities composable and independently testable behind typed seams,
-without requiring a new package or runtime plugin for every function.
-See [plugin composition principles](docs/architecture/plugin-composition-principles.md).
+**Primary use cases:** Software Development and Scientific Research.
+After the MVP the aim is to use System for real work in both, not to
+keep extending it ([Charter](docs/requirements/purpose.md), philosophy 15).
 
 System manages work continuity, authorization and verifiable outcomes across
 different Worker runtimes. It runs on a **DSH/Cordis host and plugin foundation**:
@@ -48,10 +30,11 @@ original MVP-0 plan is kept at
 
 - [Product Charter](docs/requirements/purpose.md) — mission, purposes,
   philosophy and the MVP scope; authoritative product intent.
-- [Future Vision](docs/requirements/vision.md) — draft Intent-to-evidence,
-  multi-project coordination and milestone-level human supervision.
-- [Stable Version](docs/requirements/stability.md) — fixed, usage-first
-  gate for Software Development and Scientific Research after MVP.
+- [Future Vision](docs/requirements/vision.md) — draft: "Intent drives the
+  work. Evidence determines completion. Humans govern exceptions." Not
+  implemented.
+- [Stable Version](docs/requirements/stability.md) — draft: the proposed
+  usage-first gate a release passes before it is called stable.
 - [Everything Is A Plugin](docs/architecture/plugin-composition-principles.md)
   — draft composable-capability contracts, testing and lifecycle boundaries.
 - [Control-plane architecture](docs/architecture/control-plane.md) —

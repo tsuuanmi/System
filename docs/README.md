@@ -10,7 +10,7 @@ source and tests are the authority for implementation behavior.
 |---|---|---|
 | Why does System exist, and what must the smallest product prove? | [Product Charter](requirements/purpose.md) | Accepted product intent, with the success criteria |
 | What is the longer-term Intent-to-evidence experience? | [Vision](requirements/vision.md) | Draft product direction, not currently implemented |
-| When may System be called stable, and which two domains must it actually serve? | [Stable Version](requirements/stability.md) | Active product qualification; evidence required before release label |
+| When may System be called stable, and which two domains must it actually serve? | [Stable Version](requirements/stability.md) | Draft qualification policy; binds nothing until the operator approves it |
 | How can every capability be modular and independently testable? | [Everything Is A Plugin](architecture/plugin-composition-principles.md) | Draft principles under accepted ADR-0017/0025 seams |
 | Which responsibilities belong to System vs DSH? | [Control-plane architecture](architecture/control-plane.md) | Accepted architecture; implemented, source and tests rule |
 | What does each architecture page cover? | [Architecture index](architecture/README.md) | Index of the architecture pages |

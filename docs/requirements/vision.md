@@ -164,8 +164,13 @@ System currently stores an immutable intent@1 Artifact with title,
 Markdown body, supersedes and operator settlement fields. It also has
 a content-addressed Work/Artifact ledger, a per-Work Workflow DAG,
 registered verifier capabilities and a deterministic Scheduled caller.
-It **does not** yet have a schema-first Intent v2, automatic multi-project
-Intent planner, durable cross-Work graph scheduler or outcome-wide verifier.
+Two pieces of the lifecycle above exist in a small form: the `plan`
+Workflow proposes Item lines from an Intent for a caller to submit, and
+an Item line names the Items it waits for with `(after:)` and
+`(released:)`, from which `system status` derives Ready and Blocked.
+It **does not** yet have a schema-first Intent v2, a planner that admits
+Work, dependencies across repositories, a wake-up of dependent Items or
+an outcome-wide verifier.
 
 The accepted [ADR-0012](../decisions/ADR-0012-host-carries-works-on-never-picks-items.md)
 says the Host resumes already admitted Work but never selects Items;
@@ -182,28 +187,10 @@ compare native improvement, small new capability, standard reuse and
 no change. A dependency or new runtime must earn its place through
 contract tests, measured benefit and rollback.
 
-## Focus for the next research-to-product step
+## What comes first
 
-1. **P0 — Prove what Done means.** On real escaped-defect and
-   verified-but-incomplete examples, map existing Intent/Item outcomes
-   to tests, verifiers and missing acceptance proof. Produce a
-   read-only evidence-gap report with before/after evaluation.
-2. **P1 — Expose existing truth.** Build an inspectable derived
-   Intent → Item → Work → Attempt → Artifact → Verdict/Effect view,
-   with waiting/hold reasons and milestone candidates, without
-   first introducing a new authoritative database.
-3. **P2 — Test structured Intent and plan proposals.** In a separate
-   proposal, define a strict draft schema, revision lineage and
-   validator; then investigate graph decomposition under existing
-   caller authorization and acceptance rules.
-4. **P3 — Extend graph coordination only on demand.** Reuse the
-   existing per-Work DAG; design cross-Item dependencies, durable wakeup
-   and outcome-level aggregation only after representative multi-project
-   use cases show that the current caller/status mechanisms are lacking.
-5. **P4 — Evaluate composable implementations.** Independent Verifier,
-   planner and operator-view capabilities are candidates for optional
-   plugins, not mandatory new Cordis rows or replacement engines.
-
-This sequence is **proposed research prioritization**, not accepted
-implementation Items or a revision of the shipped MVP criteria. It
-must not delay the usage-based [Stable Version gate](stability.md).
+This page sets no implementation order. The next step is research, in
+[RES-0035](../research/RES-0035-verification-evaluation-protocol.md)
+(what a pass proves today, and the first experiment); the later ideas
+are in [RES-0033](../research/RES-0033-intent-to-evidence-graph-vision.md).
+None of it may delay the usage-based [Stable Version gate](stability.md).

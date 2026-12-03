@@ -24,21 +24,17 @@ vocabulary. Changes to this repository are checked by
 
 ## Product invariants
 
-- **Stable-version stopping rule:** primary use cases are
-  **Software Development** and **Scientific Research**. The MVP is
-  already built; do not delay a bounded release with speculative
-  graph/planner/plugin additions. Read [Stable Version](docs/requirements/stability.md);
-  gather real-usage Work/Artifact/Verifier evidence, fix release
-  blockers and protect the approved stable scope.
-- **Intent-to-evidence future vision:** the [draft Vision](docs/requirements/vision.md)
-  describes structured Intents, graph-coordinated Items/Works and milestone-level
-  evidence. **Do not treat it as implemented** or silently overturn
-  ADR-0012/0020 caller authority; prepare an ADR when behavior changes.
-- **Everything Is A Plugin:** meaningful capabilities should have independent
-  testable contracts, explicit dependencies and compose into one system.
-  This is **not** an instruction to create a Cordis row, new package or
-  process for every helper. Follow the [draft principles](docs/architecture/plugin-composition-principles.md),
-  ADR-0017 and ADR-0025 before changing seams.
+- **Use before expansion** (Charter 15): the primary use cases are
+  **Software Development** and **Scientific Research**. Prefer using
+  System on real tasks and fixing what they reveal to adding a planner, a
+  graph or a plugin nobody has needed yet. The gate a release must pass
+  to be called stable is [proposed](docs/requirements/stability.md), not
+  yet approved.
+- **Drafts are not decisions:** the [Vision](docs/requirements/vision.md)
+  and the [Everything Is A Plugin principles](docs/architecture/plugin-composition-principles.md)
+  (Charter 13) are drafts. Nothing in them is implemented or overrides an
+  accepted ADR (ADR-0012, ADR-0017, ADR-0020 and ADR-0025 among them); a
+  change of behaviour needs its own ADR.
 - **Work-first:** Task is the primitive; a Workflow is an optional external
   **config file**. Step order/dependencies, Worker capabilities and verifier
   selection live in config, not domain-specific engine code.

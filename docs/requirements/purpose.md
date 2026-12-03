@@ -39,21 +39,10 @@ evidence into a Batch the operator accepts in one act is done by a caller's
 Workflows and the product repository's checks, outside the Host (ADR-0012: the
 Host never picks).
 
-**Stability comes from real use, not continuous feature expansion.**
-The original MVP demonstrates foundational Work/Artifact/Verifier contracts;
-a future stable release must also prove reliable, repeatable usage in
-**both** primary domains and pass the operator-approved
-[stable-version qualification](stability.md). No untested planner, graph
-extension or extra plugin is a prerequisite just because it is promising.
-
-**Long-term direction:** System should progressively help the operator
-express machine-checkable, versioned Intents, decompose agreed outcomes
-into graph-connected milestones and Items, coordinate eligible Work,
-and report whether each original objective has adequate proof. The
-purpose is less monitoring, more trustworthy results—not a second
-agent loop, a new unbounded authority or a replacement of the existing
-Work ledger. This future direction is detailed in the
-[Vision](vision.md); it is not yet a shipped capability.
+After the MVP the next aim is use, not more features (philosophy 15): the
+[draft stable-version qualification](stability.md) proposes how a release
+earns the word stable. Where the product goes after that is the
+[draft Vision](vision.md); neither page describes a shipped capability.
 
 ## Headline measure
 
@@ -90,34 +79,19 @@ acceptance criteria, and each Role is held by the Provider that fits it.
 The person retains control of material risks and decisions, instead of
 becoming a bottleneck for routine operations.
 
-**Future aspiration:** a user supplies a versioned Intent with explicit
-objectives, constraints, scope and acceptance evidence. System proposes
-and validates a decomposition into milestones, Items and Works, then
-coordinates a dependency graph: independent parts run in parallel;
-dependent parts wait automatically for the relevant verified results.
-Execution remains inspectable, with exact Artifact/commit lineage and
-the reasons for every decision, hold and retry. System tracks which
-outcomes are proven, unproven, refuted, inconclusive or stale; it asks
-a human only for scope, risk, unavailable proof and consequential decisions.
-A human may review milestones, metrics and the final verified deliverable
-instead of every intermediate Worker action.
+**Intent drives the work. Evidence determines completion. Humans govern
+exceptions.** The long-term form of this (versioned Intents, graphs of
+Items and Works across projects, outcome-level evidence, review at
+milestones) is the [draft Vision](vision.md), and is not implemented.
 
-**Design principle — Everything Is A Plugin:** meaningful capabilities
-are bounded and composable, have explicit input/output contracts and
-conformance tests, and admit independent implementations without
-sacrificing one System-wide authority. This does **not** require a
-Cordis row or package for each small function. See
-[plugin composition](../architecture/plugin-composition-principles.md)
-and the [long-term Vision](vision.md) for intended semantics and phased
-evaluation. The product should learn from external projects, not
-automatically replace its working components.
-
-**Current boundary:** Work/Artifact/verifier continuity, an intra-Work
-DAG and deterministic scheduled caller are implemented. System does
-not yet provide autonomous cross-project Intent planning or
-Intent-level acceptance. ADR-0012 still assigns Item selection and
-Work submission to a caller; changing that authority requires a
-separate accepted decision.
+**Current boundary:** Work, Artifact and verifier continuity, the step
+DAG inside one Work, Item lines with `(after:)` and `(released:)`
+dependencies, the `plan` Workflow that proposes Item lines from an Intent
+for a caller to submit, and the deterministic scheduled caller are
+implemented. System has no cross-project Intent planning and no
+Intent-level acceptance. ADR-0012 still assigns Item selection and Work
+submission to a caller; changing that authority requires a separate
+accepted decision.
 
 ## Fundamental purposes
 
@@ -129,10 +103,13 @@ the identity of the task or force unsafe effect replay.
 nature of the work is the Workflow, the Role and the Verifier. A kind of work
 enters System when its result has a Verifier and a place to live (a merged
 change or a stored report). **Software Development** and
-**Scientific Research** are the two primary product use cases,
-not merely variations of coding templates. The current software-engineering
-and research Workflows are technical foundations. A citation check alone
-does not establish the correctness or reproducibility of a scientific result.
+**Scientific Research** are the two primary product use cases
+([GLOSSARY](../../GLOSSARY.md)), not variations of one coding template.
+The Workflows and tests that serve them today keep their names, Software
+Engineering (`develop`) and Research (`research`, `research-source`).
+Today's Research answers a question from cited sources: its verifier
+checks that quotations are at their URLs, not that a claim follows from
+them or that a result can be reproduced.
 
 **P3 — Bounded autonomy.** Authorized routine work advances without an
 approval for every command; privileged or uncertain effects are subject to
@@ -182,25 +159,25 @@ evade policy.
    their time budget, every behavior has a test that can fail, and a flaky
    test is a defect fixed before new features.
 13. **Everything Is A Plugin (logical capabilities):** each independently
-   meaningful responsibility has a stable testable seam, typed
-   input/output contract, explicit authority and versioned implementation.
-   Compose and test components end to end. A plugin need not be a runtime
-   plugin, package or process; splitting without measurable benefit makes
-   the system *less* maintainable. Existing ADR-0017 and ADR-0025 rules
-   still govern concrete plugin and package boundaries.
-14. **Intent to evidence, not status theater:** planning explains how work
-   contributes to a declared goal; evidence explains what has truly been
-   achieved. Progress derives from verified subjects and acceptance
-   coverage, not agent self-report or completed-step counts. Milestones,
-   exceptions and meaningful metrics are the human-facing contract
-   for future automation.
+   meaningful capability has a contract that can be tested on its own
+   and composes with the rest. A plugin need not be a package, a
+   Cordis row or a process: splitting without a measured benefit makes
+   the system less maintainable, and no capability gets a second
+   registry, controller, store or authority. ADR-0017 and ADR-0025
+   govern the concrete boundaries; the
+   [draft principles](../architecture/plugin-composition-principles.md)
+   elaborate.
+14. **Intent to evidence, not status theater:** progress is what
+   verified subjects and their evidence show against the declared
+   goal, never an agent's own report or a count of finished steps.
+   What is unproved is said to be unproved.
 15. **Use before expansion; stable is a measured product state:**
-   after the MVP, prioritize real Software Development and Scientific
-   Research outcomes and the defects they reveal. Freeze a bounded
-   release scope, dogfood it, and stop when its declared gate passes;
-   features without a real blocking use case belong to later versions.
-   A stable label requires the [usage and evidence gates](stability.md),
-   not just completed Items, green build checks or a new version number.
+   after the MVP, real Software Development and Scientific Research
+   outcomes, and the defects they reveal, come before new features. A
+   release scope is frozen, used and released when its declared gate
+   passes; a feature without a real blocking use case belongs to a
+   later version. The gate itself is [proposed](stability.md) and
+   awaits the operator's approval.
 
 ## Success means
 
@@ -265,13 +242,10 @@ System results or automatically adopted release thresholds.
 
 The test-backed criteria above describe the **implemented MVP core**;
 they do not by themselves establish a stable product for the two
-primary use cases. [Stable System](stability.md) defines the separate
-release qualification: realistic work in **Software Development and
-Scientific Research**, domain-appropriate evidence, unattended
-continuity where in scope, upgrade/rollback, disclosure of unknowns
-and a dated operator approval of a pinned release commit. No future
-structured-Intent planner or graph expansion is required for the
-first stable release unless real use reveals a necessary blocker.
+primary use cases. The [draft Stable System page](stability.md)
+proposes that separate qualification. No structured-Intent planner or
+graph expansion is required for the first stable release unless real
+use shows it is a blocker.
 
 ## Explicit non-goals
 

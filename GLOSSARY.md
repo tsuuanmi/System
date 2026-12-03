@@ -87,6 +87,13 @@ repositories, write Items, approve, deny and release. They may run System on
 more than one machine.
 _Avoid_: user, admin, team
 
+**Software Development** and **Scientific Research**:
+The two primary use cases of the product (Charter, P2). The Workflows and
+tests that serve them keep their own names: Software Engineering (`develop`)
+and Research (`research`, `research-source`). Today's Research answers a
+question from cited sources; it runs and reproduces no analysis.
+_Avoid_: domain as a controller branch, coding and non-coding
+
 **Intent**:
 What the operator wants, settled with a caller session and stored as an Artifact before any Item carries it out. It says the outcome and why, and is not itself checkable; the Items made from it name it, so every result can be traced back to what was wanted. A changed Intent is a new Intent.
 _Avoid_: idea, prompt, request

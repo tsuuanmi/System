@@ -1,19 +1,29 @@
 ---
 type: requirement
-status: active
+status: draft
 reviewed: 2026-12-03
-related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-0012, ADR-0019, ADR-0020, ADR-0025, RES-0031, RES-0033]
+related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-0012, ADR-0019, ADR-0020, ADR-0025, RES-0031, RES-0033, RES-0034, RES-0035]
 ---
 
 # Stable System: definition, scope and usage gates
 
-**Product-level definition adopted for evaluating a future stable release;
-no claim that any named version meets it today.** The acceptance evidence
-must be recorded and reviewed before the Operator promotes a specific
-commit. This does not change the existing release/approval mechanism in
+**Draft. A proposed definition for evaluating a future stable release;
+no version meets it today, and nothing below has been measured against
+it.** Two parts have different standing:
+
+- The **stopping rule** (use before expansion; a stable release is a
+  bounded, measured state) is the operator's direction of 2026-12-03,
+  recorded as philosophy 15 of the [Charter](purpose.md#philosophy).
+- The **gate S0 to S4**, with its numbers, is a proposal. It binds
+  nothing until the operator approves it, and this page's status changes
+  to `active` in that same change. The
+  [decisions the operator still has to make](#decisions-the-operator-still-has-to-make)
+  are listed below.
+
+This does not change the release and approval mechanism of
 [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md) or the
-[release runbook](../operations/releases.md). The current, test-backed MVP
-remains documented in the [Charter](purpose.md).
+[release runbook](../operations/releases.md). The test-backed MVP stays
+documented in the [Charter](purpose.md).
 
 ## The purpose of a stable version
 
@@ -63,13 +73,26 @@ not declared done.
 Use [DoD evidence research](../research/RES-0031-definition-of-done-evidence-assurance.md),
 [source-level verification audit](../research/RES-0034-verification-production-readiness-audit.md)
 and [evaluation protocol](../research/RES-0035-verification-evaluation-protocol.md)
-for proof-coverage and false-acceptance diagnostics. These research
-plans do not automatically add blockers to the initial stable qualification. They are not currently
-implemented as a universal acceptance oracle.
+for what the current verifiers do and do not establish. Those research
+plans add no blocker to the first stable qualification, and none of them
+is a universal acceptance oracle.
+
+## Decisions the operator still has to make
+
+Each line is a value or a scope choice this page proposes and no record
+approves. The gate is not usable until they are settled.
+
+| Decision | Proposed here | Why it needs a decision |
+|---|---|---|
+| Tasks per domain | Three (S1, S2) | No measurement supports three over another number. The Host's records of 2026-11-01 to 2026-12-03 already hold 479 succeeded `develop` Works and 197 succeeded `research` Works ([RES-0035](../research/RES-0035-verification-evaluation-protocol.md), section 2), so a count alone separates nothing: what S1 and S2 add is the frozen scope and the acceptance evidence per task. |
+| Dogfooding window | 14 calendar days (S3) | Chosen without data. |
+| Repository contexts | Two when available (S1) | The Host's records hold Works for this repository and for DNA; whether both count is the operator's call. |
+| What "Scientific Research" covers at the first stable release | A reproducible analysis is required (S2) | **The supported surface cannot meet it today.** The only Research Workflows, `research.yaml` and `research-source.yaml`, produce a report and its sources, and the only Research verifier checks quotations. No supported Workflow runs or re-runs an analysis, and stability mode below forbids adding one after the freeze. The choices are: (a) qualify the first release for source-backed literature research and record analysis as outside its scope; (b) add one analysis Workflow as a named scope decision before the freeze; (c) label the release stable for Software Development only. |
+| Unattended execution | In scope unless recorded otherwise (S3) | The scheduled session exists; whether a stable release promises it is a product choice. |
 
 ## Proposed initial stable-release qualification: "Stable v1" gate
 
-This section states a **concrete acceptance policy for the next
+This section proposes a **concrete acceptance policy for the next
 candidate release**. The name or semantic version number is chosen
 only at release time; no 1.0.0 tag, stable claim or release date
 is inferred from this policy. Preserve the exact commits, Work IDs
@@ -88,7 +111,7 @@ and evidence in the release review.
       authorization.
 - [ ] A specific release commit and changelog/release evidence index
       identify what was checked. Documentation and code describe
-      that **exact** release, not moving \`dev\`.
+      that **exact** release, not moving `dev`.
 
 ### S1 — Real Software Development usage
 
@@ -118,7 +141,9 @@ In the same recorded evaluation window:
       one reproducible analysis involving a dataset, calculation,
       simulation or equivalent inspectable method. A third task
       must independently exercise a distinct scientific question
-      or a reproduction of an earlier result.
+      or a reproduction of an earlier result. (The analysis task
+      depends on the scope decision above: no supported Workflow
+      runs one today.)
 - [ ] Store research question/hypothesis, assumptions, source/data
       provenance, methods, result and limitations as inspectable
       Artifacts, not only a conversation transcript.
@@ -216,11 +241,12 @@ When the stable candidate is chosen:
 5. **Stop when the gate passes.** Cut, review and use a stable
    release. Do not postpone it solely to implement the
    next attractive upstream feature. Continue improving
-   later on \`dev\` with explicit versioning and changelogs.
-6. **Protect the stable channel.** Apply targeted maintenance
+   later on `dev` with explicit versioning and changelogs.
+6. **Protect the stable release.** Apply targeted maintenance
    fixes with tests and a clear rollback path. Breaking
    contract, migration or authority changes belong in
-   separately reviewed future releases.
+   separately reviewed future releases. (System has one release
+   branch and no separate stable channel; this rule asks for none.)
 
 This is a **usage-first release process**, not an arbitrary
 date-based freeze. It explicitly discourages building features
@@ -255,12 +281,12 @@ results, and refine the next version only from real needs.
   exact subject and criteria; current domain-specific verifiers.
 - [Workflows](../../packages/workflows/README.md):
   current executable Development and Research Workflows.
-- [Scientific research limitations](../research/RES-0035-verification-evaluation-protocol.md):
-  further acceptance/evidence work; no automatic scientific
-  truth oracle is asserted.
+- [What the verifiers establish today](../research/RES-0034-verification-production-readiness-audit.md)
+  and the [evaluation protocol](../research/RES-0035-verification-evaluation-protocol.md):
+  the observed baseline and the limits of the Research verifier; no
+  automatic scientific truth oracle is asserted.
 
-This stable-version policy is an **accepted product requirement**
-for future qualification, but **any actual stable release remains
-unqualified until the evidence is produced and the operator approves
-that release**. It does not auto-admit Items, alter the Host
-or grant Workers new Effect privileges.
+This page is a **draft policy**. A stable release stays unqualified
+until the operator approves the gate, the evidence is produced, and
+the operator approves that release. The page admits no Item, alters
+no Host behaviour and grants no Worker a new Effect privilege.
