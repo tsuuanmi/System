@@ -1,7 +1,7 @@
 ---
 type: requirement
 status: active
-reviewed: 2026-11-21
+reviewed: 2026-12-03
 related: [architecture/control-plane]
 ---
 
@@ -38,6 +38,15 @@ evidence into a Batch the operator accepts in one act is done by a caller's
 Workflows and the product repository's checks, outside the Host (ADR-0012: the
 Host never picks).
 
+**Long-term direction:** System should progressively help the operator
+express machine-checkable, versioned Intents, decompose agreed outcomes
+into graph-connected milestones and Items, coordinate eligible Work,
+and report whether each original objective has adequate proof. The
+purpose is less monitoring, more trustworthy results—not a second
+agent loop, a new unbounded authority or a replacement of the existing
+Work ledger. This future direction is detailed in the
+[Vision](vision.md); it is not yet a shipped capability.
+
 ## Headline measure
 
 **Verified Items merged per operator act**, read from the Host's records and
@@ -67,10 +76,40 @@ not an act. Say it was the operator's only when it was.
 
 ## Vision
 
-A person delegates an outcome, not a sequence of tool commands. A change of
-Provider or Worker does not lose a Work, its artifacts, history or acceptance
-criteria, and each Role is held by the Provider that fits it. The person retains control of material risks
-and decisions, instead of becoming a bottleneck for routine operations.
+A person delegates an **outcome**, not a sequence of tool commands. A change
+of Provider or Worker does not lose a Work, its artifacts, history or
+acceptance criteria, and each Role is held by the Provider that fits it.
+The person retains control of material risks and decisions, instead of
+becoming a bottleneck for routine operations.
+
+**Future aspiration:** a user supplies a versioned Intent with explicit
+objectives, constraints, scope and acceptance evidence. System proposes
+and validates a decomposition into milestones, Items and Works, then
+coordinates a dependency graph: independent parts run in parallel;
+dependent parts wait automatically for the relevant verified results.
+Execution remains inspectable, with exact Artifact/commit lineage and
+the reasons for every decision, hold and retry. System tracks which
+outcomes are proven, unproven, refuted, inconclusive or stale; it asks
+a human only for scope, risk, unavailable proof and consequential decisions.
+A human may review milestones, metrics and the final verified deliverable
+instead of every intermediate Worker action.
+
+**Design principle — Everything Is A Plugin:** meaningful capabilities
+are bounded and composable, have explicit input/output contracts and
+conformance tests, and admit independent implementations without
+sacrificing one System-wide authority. This does **not** require a
+Cordis row or package for each small function. See
+[plugin composition](../architecture/plugin-composition-principles.md)
+and the [long-term Vision](vision.md) for intended semantics and phased
+evaluation. The product should learn from external projects, not
+automatically replace its working components.
+
+**Current boundary:** Work/Artifact/verifier continuity, an intra-Work
+DAG and deterministic scheduled caller are implemented. System does
+not yet provide autonomous cross-project Intent planning or
+Intent-level acceptance. ADR-0012 still assigns Item selection and
+Work submission to a caller; changing that authority requires a
+separate accepted decision.
 
 ## Fundamental purposes
 
@@ -131,6 +170,19 @@ evade policy.
    and exactly enough to iterate many times. The required checks stay within
    their time budget, every behavior has a test that can fail, and a flaky
    test is a defect fixed before new features.
+13. **Everything Is A Plugin (logical capabilities):** each independently
+   meaningful responsibility has a stable testable seam, typed
+   input/output contract, explicit authority and versioned implementation.
+   Compose and test components end to end. A plugin need not be a runtime
+   plugin, package or process; splitting without measurable benefit makes
+   the system *less* maintainable. Existing ADR-0017 and ADR-0025 rules
+   still govern concrete plugin and package boundaries.
+14. **Intent to evidence, not status theater:** planning explains how work
+   contributes to a declared goal; evidence explains what has truly been
+   achieved. Progress derives from verified subjects and acceptance
+   coverage, not agent self-report or completed-step counts. Milestones,
+   exceptions and meaningful metrics are the human-facing contract
+   for future automation.
 
 ## Success means
 
