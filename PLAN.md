@@ -8,6 +8,14 @@
 
 ## 0. Read and align
 
+**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`; Charter philosophy 14):**
+use System on real Software Development and Scientific Research tasks and
+fix what they reveal, before new features. The gate a release passes to be
+called a stable release, its frozen scope and its window are in
+[stability.md](docs/requirements/stability.md); the window has not started.
+Ideas from RES-0025 to RES-0035 stay research: none is an open Item, and
+this note authorizes no Work.
+
 - [Product Charter](docs/requirements/purpose.md) (which holds the MVP scope), [accepted ADRs](docs/decisions/README.md)
   and [GLOSSARY.md](GLOSSARY.md) define product and architecture truth. Recheck the current state before changing code.
 - **Deferred MVP-1 items** (operator, 2026-11-08): sandbox, egress denial, and a plugin unload with Work in flight

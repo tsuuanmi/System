@@ -5,6 +5,9 @@ boundary contracts. Each page says what is implemented; source and tests are the
 
 - [Control-plane architecture](control-plane.md) — accepted logical ownership,
   DSH/Cordis host composition, plugin lifecycle and cross-workflow invariants.
+- [Everything Is A Plugin](plugin-composition-principles.md) — **draft
+  capability-composition guidance**, testable seams and plugin granularity,
+  subject to the accepted DSH/layer decisions.
 - [Work and Workflow composition](workflow-composition.md) — Task as primitive,
   declarative config with dependencies and capability-based steps.
 - [Work record](work-record.md) — events, derived facts and the optional fields of an observed event.

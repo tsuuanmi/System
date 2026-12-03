@@ -3,7 +3,7 @@ id: RES-0020
 type: research
 status: active
 summary: The review eval set (evalset-1) - one case per Escaped defect with a known change (diff, one-sentence answer key, defect ID), seeded with st-1, ag-2 and finish-1 of 2026-11-26; rev-1's replay reports recall on it; nothing gates on it.
-related: [RES-0018, RES-0019]
+related: [RES-0018, RES-0019, RES-0034]
 ---
 
 # Review eval set (evalset-1)
@@ -16,7 +16,8 @@ Intent `25a45ced0d2a`). **Measurement only: nothing is gated or held on it.**
 
 One JSON file per case in
 [review-evalset](review-evalset/README.md), named `<defect>.json`:
-`defect` (the Item's ID, the defect's ID until the Host's Escaped-defect Artifact ID is added), `works` (the Work IDs),
+`defect` (the Item's ID), `record` (the ID of the Host's `escaped-defect@1` Artifact the answer key is written from),
+`works` (the Work IDs),
 `commit` and `base` (the merged change and the commit it was made on, to replay on), `diff` (the change) and
 `answerKey` (one sentence naming the defect). The files are the set: they are content in the repository, the Artifact
 form of the set (an Artifact set of the operator's Host) can be made from them. No test loads them: nothing gates
@@ -28,10 +29,11 @@ on the set.
 | --- | --- | --- |
 | st-1 | [st-1.json](review-evalset/st-1.json) | the room line that broke the `workers` check |
 | ag-2 | [ag-2.json](review-evalset/ag-2.json) | the missing inputs `--add-dir` |
-| finish-1 | [finish-1.json](review-evalset/finish-1.json) | the Worker's end without a structured result |
+| finish-1 | [finish-1.json](review-evalset/finish-1.json) | the structured final result read from a field the real `agy` fills with prose |
 
-The wording of each answer key was written from the Item lines and [RES-0016](RES-0016-orca-study-round-2.md), not from
-the Host's defect records, which this repository does not hold: the operator corrects a key that misstates its defect.
+Each answer key is written from the Host's defect record that `record` names. The first keys were written from the Item
+lines and [RES-0016](RES-0016-orca-study-round-2.md), and two misstated their defect
+([RES-0034](RES-0034-verification-production-readiness-audit.md), V-08); they were rewritten on 2026-12-03.
 
 ## Use
 

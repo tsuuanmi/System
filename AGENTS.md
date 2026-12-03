@@ -24,6 +24,17 @@ vocabulary. Changes to this repository are checked by
 
 ## Product invariants
 
+- **Use before expansion** (Charter 14): the primary use cases are
+  **Software Development** and **Scientific Research**. Prefer using
+  System on real tasks and fixing what they reveal to adding a planner, a
+  graph or a plugin nobody has needed yet. The gate a release passes to
+  be called a stable release, and the scope frozen for it, are in
+  [docs/requirements/stability.md](docs/requirements/stability.md).
+- **Drafts are not decisions:** the [Vision](docs/requirements/vision.md)
+  and the [Everything Is A Plugin principles](docs/architecture/plugin-composition-principles.md)
+  (Charter 13) are drafts. Nothing in them is implemented or overrides an
+  accepted ADR (ADR-0012, ADR-0017, ADR-0020 and ADR-0025 among them); a
+  change of behaviour needs its own ADR.
 - **Work-first:** Task is the primitive; a Workflow is an optional external
   **config file**. Step order/dependencies, Worker capabilities and verifier
   selection live in config, not domain-specific engine code.
