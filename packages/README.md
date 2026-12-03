@@ -17,7 +17,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
   discovery); no Cordis entry. runtime-cli, runtime-web and verifiers import it.
 - [host-protocol](host-protocol/README.md) — `@system/host-protocol`, the Host's transport: JSON-RPC
   over a Unix socket, the version handshake and the caller.
-- [test](test/README.md) — `@system/testing`, the System work mechanism tests: the
+- [testing](testing/README.md) — `@system/testing`, the System work mechanism tests: the
   smoke suite (`smoke/`), a scripted Worker and verifier (`src/`, the `fakes` row, not
   enabled in the shipped bundle) and the stand-ins shared by the tests (`support/`).
 - [runtime-cli](runtime-cli/README.md) — `@system/runtime-cli`, the `runtime-cli` row: Claude Code,
