@@ -3,11 +3,10 @@
  * (`state.json`), moved by the outcome of each attempt. A sign-in wall or a challenge quarantines the Account at once and only
  * a recheck (recheck.ts) leads out; a site error or a suspected rate limit cools it down for a while and a success clears
  * that. A failure the Host explains (Chrome did not start, a page timeout under load, anything before the browser reached the
- * Site) never changes it. While not `ready` the Account offers no capability, so routing skips it as it does any unavailable
+ * Site) never changes it, and no timeout counts, so the Host's load needs no reading. While not `ready` the Account offers no capability, so routing skips it as it does any unavailable
  * Worker, and `system workers` shows the state and what to do. Each state change is noticed once.
  */
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
-import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { ProviderErrorKind } from './driver/index.ts'
@@ -34,14 +33,9 @@ interface HealthRecord {
 export interface HealthSettings {
   /** Cooldown after the 1st, 2nd... consecutive site error, in seconds; the last one repeats. */
   cooldownSeconds: number[]
-  /** The 1-minute load average above which the Host is busy; default twice the CPUs. */
-  hostLoad?: number
 }
 
 export const HEALTH_DEFAULTS: HealthSettings = { cooldownSeconds: [120, 300] }
-
-/** Whether the Host is too busy for a page timeout to say anything about the Account. */
-export const hostBusy = (settings: HealthSettings): boolean => loadavg()[0]! > (settings.hostLoad ?? cpus().length * 2)
 
 /** What an attempt ended with, as far as the Account's state is concerned. */
 export interface Failure {
@@ -51,13 +45,11 @@ export interface Failure {
   kind?: ProviderErrorKind
   /** Whether the browser got as far as opening the Site (its `open` stage began). */
   reachedSite: boolean
-  /** The Host's load was high while the attempt ran. */
-  hostBusy?: boolean
 }
 
 /**
  * The state a failure puts the Account in, or undefined when it says nothing about the Account: anything before the Site was
- * reached, and a timeout of the Host's opening of a page under load, are the Host's. It reads the driver's error kind, never its words.
+ * reached is the Host's, and a timeout says nothing. It reads the driver's error kind, never its words.
  */
 export function classify(failure: Failure): Exclude<HealthState, 'ready'> | undefined {
   if (!failure.reachedSite || failure.failedStage === 'launch') return undefined

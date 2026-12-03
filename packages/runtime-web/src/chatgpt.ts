@@ -39,7 +39,7 @@ import { ensureChrome } from './chrome.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { acquireDisplay, type Display } from './display.ts'
 import { createEvidence, type Evidence } from './evidence.ts'
-import { HEALTH_DEFAULTS, hostBusy, healthWorker, type AccountHealth, type HealthSettings } from './health.ts'
+import { healthWorker, type AccountHealth } from './health.ts'
 
 export interface WebConfig {
   /** The Chrome user-data directory: the signed-in session. Owner-only; never shared. */
@@ -93,8 +93,6 @@ export interface WebAccount {
   subprocess: SubprocessRuntime
   /** The Account's circuit breaker (WW6d): fed by every attempt's outcome, and what keeps the Worker out of routing while the Account is not ready. */
   health?: AccountHealth
-  /** When the Host counts as busy (load average); only a page timeout under load is the Host's. */
-  healthSettings?: HealthSettings
   /** Where a failed write of the attempt's evidence is noted: the Host's log. */
   log?: (line: string) => void
 }
@@ -801,9 +799,6 @@ export async function webAttempt(
     return `close() returned but the browser process ${chromePid} did not exit; it was killed`
   }
   const driver = chatGptDriver(web)
-  // The Host's load while the attempt ran, at its start and at its end: a page timeout under load is the Host's, not the Account's.
-  const healthSettings = account.healthSettings ?? HEALTH_DEFAULTS
-  const busyAtStart = hostBusy(healthSettings)
   let page: Page | undefined
   let display: Display | undefined
   let tabs: Awaited<ReturnType<typeof singleTab>> | undefined
@@ -820,7 +815,6 @@ export async function webAttempt(
       failedStage: data.failedStage,
       kind: data.failedKind,
       reachedSite: data.stages.some((s) => s.stage === 'open' || s.stage === 'auth'),
-      hostBusy: busyAtStart || hostBusy(healthSettings),
     })
   }
   return runAttempt({

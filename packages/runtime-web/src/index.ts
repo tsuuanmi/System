@@ -59,8 +59,6 @@ export interface WebAccountSettings {
   maxOutsideChars?: number
   /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
   cooldownSeconds?: number[]
-  /** The 1-minute load average above which the Host is busy, so a page timeout is not held against the Account (default twice the CPUs). */
-  hostLoad?: number
 }
 
 export interface AccountConfig extends WebAccountSettings {
@@ -78,7 +76,7 @@ export interface AccountConfig extends WebAccountSettings {
 }
 
 export interface Config {
-  /** Wall-clock limit of one attempt, in minutes (fractions allowed; default 60). */
+  /** Wall-clock backstop of one attempt, in minutes (fractions allowed; none when absent). */
   attemptTimeoutMinutes?: number
   accounts?: AccountConfig[]
 }
@@ -90,7 +88,7 @@ const accountSchema = Schema.object({
     .required()
     .description('Workflow roles and capabilities granted to this account beyond the web runtime abilities and map tiers.'),
   label: Schema.string().description('Human-readable label shown for this account in system workers.'),
-  attemptTimeoutMinutes: Schema.number().description('Optional wall-clock limit in minutes for one attempt on this account, overriding the row default.'),
+  attemptTimeoutMinutes: Schema.number().description('Optional wall-clock backstop in minutes for one attempt on this account, overriding the row setting.'),
   maxConcurrentAttempts: Schema.number().description(
     'Maximum concurrent attempts for this account (must be 1 because one Chrome profile is locked per account).',
   ),
@@ -105,10 +103,9 @@ const accountSchema = Schema.object({
   cooldownSeconds: Schema.array(Schema.number())
     .default(undefined as never)
     .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300]).'),
-  hostLoad: Schema.number().description('One-minute host load average above which a page timeout is attributed to host load rather than the account.'),
 })
 export const Config: Schema<Config> = Schema.object({
-  attemptTimeoutMinutes: Schema.number().description('Row-wide wall-clock limit in minutes for one web attempt (default 60).'),
+  attemptTimeoutMinutes: Schema.number().description('Optional row-wide wall-clock backstop in minutes for one web attempt (none by default).'),
   accounts: Schema.array(accountSchema).default([]).description('Configured web worker accounts owned and registered by this row.'),
 }) as Schema<Config>
 
@@ -220,17 +217,15 @@ export function apply(ctx: Context, config: Config = {}): void {
     const cooldownSeconds = entry.cooldownSeconds ?? HEALTH_DEFAULTS.cooldownSeconds
     if (!(Array.isArray(cooldownSeconds) && cooldownSeconds.length > 0 && cooldownSeconds.every((n) => typeof n === 'number' && n > 0)))
       throw new Error(`cooldownSeconds is ${JSON.stringify(cooldownSeconds)}; it must be a list of seconds above 0`)
-    if (entry.hostLoad !== undefined && !(typeof entry.hostLoad === 'number' && entry.hostLoad > 0))
-      throw new Error(`hostLoad is ${entry.hostLoad}; it must be a load average above 0`)
     const attemptTimeoutMinutes = entry.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
-    const healthSettings: HealthSettings = { cooldownSeconds, ...(entry.hostLoad === undefined ? {} : { hostLoad: entry.hostLoad }) }
+    const healthSettings: HealthSettings = { cooldownSeconds }
     // The Account's state lives in its directory, beside the profile, and survives a restart.
     const health = new AccountHealth(web.profileDir, entry.ref, { log, settings: healthSettings })
     const version = lazyVersion(subprocess, command)
     const offered = [...new Set([...entry.capabilities, ...offeredTiers(shippedMap())])]
     const all = [...new Set([...WEB_ABILITIES, ...offered])]
     const worker = webWorker(
-      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, healthSettings, log },
+      { ref: entry.ref, capabilities: all, command, version, attemptTimeoutMinutes, maxConcurrentAttempts: 1, web, subprocess, health, log },
       artifacts,
       attempts,
     )

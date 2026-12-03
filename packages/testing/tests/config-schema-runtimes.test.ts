@@ -49,8 +49,8 @@ const wrong: { id: string; config: unknown; message: RegExp }[] = [
   { id: 'runtime-web', config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: 'research' }] }, message: /capabilities/ },
   {
     id: 'runtime-web',
-    config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: [], hostLoad: 'busy' }] },
-    message: /hostLoad expected number but got busy/,
+    config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: [], cooldownSeconds: 'soon' }] },
+    message: /cooldownSeconds/,
   },
 ]
 

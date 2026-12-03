@@ -64,11 +64,13 @@ test('classify: a failure attributed to the Host never counts', () => {
   // Any error before the browser reached the Site, even one that would otherwise be a sign-in wall.
   assert.equal(classify({ failedStage: 'launch', kind: 'reauth_required', reachedSite: false }), undefined)
   assert.equal(classify({ kind: 'invalid_input', reachedSite: false }), undefined)
-  // A goto timeout while the Host is busy; with a quiet Host the same timeout is only unclassified.
-  assert.equal(classify({ failedStage: 'open', kind: 'timeout', reachedSite: true, hostBusy: true }), undefined)
+  // A goto timeout says nothing about the Account, whatever the Host's load.
   assert.equal(classify({ failedStage: 'open', kind: 'timeout', reachedSite: true }), undefined)
-  // A real sign-in wall is the Account's even while the Host is busy.
-  assert.equal(classify({ ...failed('reauth_required', 'auth'), hostBusy: true }), 'needs-sign-in')
+})
+
+test('the Host load is not an input: no timeout counts against an Account, so a load reading could change nothing', async () => {
+  const health = await import('../src/health.ts')
+  assert.equal('hostBusy' in health, false)
 })
 
 test('a new Account is ready, with no file until something happens', () => {
@@ -133,7 +135,7 @@ test('a failure that says nothing, a Host timeout and a cancel leave the state a
   const { health: h, notices } = health()
   h.failure(failed('timeout'))
   h.failure({ failedStage: 'launch', reachedSite: false })
-  h.failure({ failedStage: 'open', reachedSite: true, hostBusy: true })
+  h.failure({ failedStage: 'open', kind: 'timeout', reachedSite: true })
   assert.equal(h.record.state, 'ready')
   assert.equal(h.record.consecutive, 0)
   assert.deepEqual(notices, [])

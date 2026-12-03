@@ -191,3 +191,18 @@ test('the plan prints the sections and the commands in order, and writes nothing
   assert.match(text, /create .*docs\/governance\/documentation\.md/)
   assert.equal(readdirSync(dir, { recursive: true }).join() + git(dir, 'for-each-ref'), before)
 })
+
+test('the commands name the branches and the remote of .system/repository.yaml, not dev, main and origin', async () => {
+  const made = makeRepo({
+    branch: 'stable',
+    files: { '.system/repository.yaml': 'integrationBranch: trunk\nreleaseBranch: stable\nremote: upstream\n' },
+  })
+  roots.push(made.root)
+  const { text } = await bootstrapPlan(made.dir)
+  const commands = text.slice(text.indexOf('== commands =='))
+  assert.match(commands, /Create trunk from stable/)
+  assert.match(commands, /branch trunk stable\n/)
+  assert.match(commands, /switch trunk\n/)
+  assert.match(commands, /push -u upstream trunk\n/)
+  assert.doesNotMatch(commands, /\b(dev|main|origin)\b/)
+})
