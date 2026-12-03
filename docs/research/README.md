@@ -40,4 +40,12 @@ The generated index below is the authoritative list of current research.
   (also over ACP and DSH headless), what System records about tokens and Attempt logs, what resuming a Worker's session
   would save, and how the Scheduled session did over 11 starts; settled on 2026-11-28 as ADR-0020 and Items sch-1 to
   sch-7, alog-1, alog-2, sum-1, fin-1, trace-1 and cite-1.
+- [RES-0025 — Agent orchestration landscape: repositories and reusable
+  mechanisms](RES-0025-agent-orchestration-landscape-20261203.md) — active — Dated inventory of agent orchestration
+  projects and reusable mechanisms.
+- [RES-0026 — System integration and adaptive replacement map](RES-0026-orchestration-package-integration-map.md) —
+  active — Map current System packages to keep, improve, replace and plugin experiments.
+- [RES-0027 — Evaluate before replacing: orchestration adoption
+  experiments](RES-0027-orchestration-adoption-experiments.md) — active — Reproducible adoption gates, fault cases,
+  evidence metrics and rollback for candidate agent orchestrators.
 <!-- docs:end index:research -->
