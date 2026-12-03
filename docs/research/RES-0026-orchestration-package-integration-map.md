@@ -3,13 +3,17 @@ id: RES-0026
 type: research
 status: active
 date: 2026-12-03
-summary: Map current System packages to keep, improve, replace and plugin experiments.
+summary: Evaluate orchestration lessons against current System packages without assuming replacement.
 related: [RES-0025, RES-0027, RES-0021, RES-0022, ADR-0001, ADR-0003, ADR-0016, ADR-0017, ADR-0018, ADR-0023, ADR-0025]
 ---
 
-# System integration and adaptive replacement map
+# System integration and learning opportunities (not a replacement plan)
 
 **Research hypothesis, not an accepted architecture or implementation backlog.**
+The operator's direction is to **learn, not replace**: examine concrete
+mechanisms, verify gaps and prefer native improvements. Any future
+replacement is a separate decision, never the presumed research outcome.
+The goal is [Intent-led, graph-coordinated, evidence-gated System](RES-0033-intent-to-evidence-graph-vision.md).
 See [full repository catalog](RES-0025-agent-orchestration-landscape-20261203.md)
 and [evaluation plan](RES-0027-orchestration-adoption-experiments.md).
 
