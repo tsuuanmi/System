@@ -3,8 +3,8 @@ id: RES-0032
 type: research
 status: active
 date: 2026-12-03
-summary: Evaluate Intent, Item, Work, Artifact and status ownership beyond PLAN.md and STATUS.md, with Beads/Paperclip alternatives.
-related: [RES-0025, RES-0026, RES-0027, RES-0028, RES-0030, RES-0031, ADR-0002, ADR-0003, ADR-0012, ADR-0017, ADR-0020, ADR-0025]
+summary: Structured Intent, Item, Work and Artifact views beyond PLAN.md and STATUS.md.
+related: [RES-0028, RES-0030, RES-0031, ADR-0003, ADR-0012, ADR-0020, ADR-0025]
 ---
 
 # Intent, Artifacts and Status: should System still manage Items in Markdown?
