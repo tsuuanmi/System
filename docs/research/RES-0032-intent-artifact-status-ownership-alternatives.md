@@ -11,7 +11,7 @@ related: [RES-0028, RES-0030, RES-0031, ADR-0003, ADR-0012, ADR-0020, ADR-0025]
 
 **Operator feedback 2026-12-03**
 (said by the operator in the review session of pull request #726;
-that session's decisions are Intent `4068279a5e6d`):
+that session's decisions are Intent `701b95cf11b4`):
 development delivery is largely satisfactory;
 verification is the largest suspected pain, and PLAN.md / STATUS.md may be an
 inefficient long-term management interface. This is **research, not a

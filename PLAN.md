@@ -8,7 +8,7 @@
 
 ## 0. Read and align
 
-**Stable-use focus (operator, 2026-12-03; Intent `4068279a5e6d`; Charter philosophy 14):**
+**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`; Charter philosophy 14):**
 use System on real Software Development and Scientific Research tasks and
 fix what they reveal, before new features. The gate a release passes to be
 called a stable release, its frozen scope and its window are in

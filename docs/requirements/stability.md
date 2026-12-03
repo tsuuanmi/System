@@ -10,7 +10,8 @@ related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-001
 **The gate a release of System passes before it is called a stable
 release. No release has passed it, and nothing below has been measured
 against it.** The operator settled it on 2026-12-03 (Intent
-`4068279a5e6d`, "Stable release gate v1"); a change to it is a new Intent.
+`701b95cf11b4`, "Stable release gate v1", which replaces `4068279a5e6d` of
+the same day with three facts corrected); a change to it is a new Intent.
 
 It does not change the release and approval mechanism of
 [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md) or the

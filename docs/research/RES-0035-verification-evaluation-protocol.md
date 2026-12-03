@@ -15,7 +15,7 @@ findings it builds on are in
 [RES-0034](RES-0034-verification-production-readiness-audit.md); the gate
 it must not delay is the [stable release gate](../requirements/stability.md).
 The operator settled the choices marked below on 2026-12-03 (Intent
-`4068279a5e6d`).
+`701b95cf11b4`).
 
 The question:
 

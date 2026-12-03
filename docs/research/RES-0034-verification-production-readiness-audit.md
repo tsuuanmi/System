@@ -210,7 +210,7 @@ nothing stronger than "worth measuring on class D" (section 4).
 `defect_list` on 2026-12-03 holds 26 records, one withdrawn. Each of the
 25 is labelled by the oracle that was missing; a borderline record takes
 the class of the cheapest oracle that would have caught it. The operator
-accepted the scheme on 2026-12-03 (Intent `4068279a5e6d`).
+accepted the scheme on 2026-12-03 (Intent `701b95cf11b4`).
 
 The labels were read twice. A second reader, a model given the records,
 the six definitions and the rule above and not the first labels, labelled
@@ -218,8 +218,7 @@ all 25 on 2026-12-03 at the operator's request. It agreed on 24. On
 `65eea499` it chose F where the first reading had A, and F stands: the
 cause is not reproduced, no check ran against a stand-in for it, and a
 token race that takes hours is not a cheap check against the real tool.
-The operator delegated this review and has not read the labels in person;
-the Intent cites 11 for class A, the count before the second reading.
+The operator delegated this review and has not read the labels in person.
 
 | Class | Meaning | Count |
 |---|---|---|

@@ -19,7 +19,7 @@ existing Work/Verifier semantics or declares the stable release qualified.
 working acceptably; the suspected limiting factor is verification, especially
 deciding whether an objective is complete without continuous supervision**
 (said by the operator in the review session of pull request #726;
-that session's decisions are Intent `4068279a5e6d`).
+that session's decisions are Intent `701b95cf11b4`).
 This is a hypothesis to test against Work failure and escaped-defect records,
 not a claim that verified Work has a measured missing-test rate. A first
 reading of the records does not support it as stated: 3 of the 25 recorded

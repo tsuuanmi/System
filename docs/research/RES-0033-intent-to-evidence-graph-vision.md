@@ -24,7 +24,7 @@ Do not expand this research into new Items to postpone usage.
 
 **Operator direction of 2026-12-03**
 (said by the operator in the review session of pull request #726;
-that session's decisions are Intent `4068279a5e6d`).
+that session's decisions are Intent `701b95cf11b4`).
 **Research / future-facing architecture
 hypothesis, not an approved ADR, a new package, a replacement mandate, or
 an assertion of current capabilities.** The purpose of studying Beads,
