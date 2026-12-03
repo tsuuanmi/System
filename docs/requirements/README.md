@@ -12,6 +12,10 @@ the accepted current MVP and ADRs.
 - [System Vision: Intent to verified outcomes](vision.md) — **draft future
   direction** for structured Intents, graph-based execution, evidence-gated
   milestones and Everything Is A Plugin; not yet implemented.
+- [Stable System: definition, scope and usage gates](stability.md) —
+  **active release-qualification policy** for Software Development and
+  Scientific Research, explicitly beyond the completed MVP; a named
+  stable release still requires measured evidence and operator approval.
 
 Architectural ownership is in [architecture](../architecture/README.md);
 the accepted decision rationale is in [decisions](../decisions/README.md).
