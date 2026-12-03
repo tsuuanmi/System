@@ -30,13 +30,21 @@ host are recorded in [ADR-0001](../decisions/ADR-0001-control-plane-on-dsh.md).
 ## Mission
 
 System turns the operator's Intents (what they want done, in plain prose) into
-results (verified changes in their repositories, verified research reports)
-with as little of the operator's attention as possible. Durable Work, Artifacts
+results **primarily for Software Development and Scientific Research**:
+verified changes in repositories and trustworthy, inspectable research
+outputs, with as little of the operator's attention as possible. Durable Work, Artifacts
 and Verdicts are how; P1 to P3 below are the constraints that hold while it
 does so. The supply of Items is part of that attention: turning a product's
 evidence into a Batch the operator accepts in one act is done by a caller's
 Workflows and the product repository's checks, outside the Host (ADR-0012: the
 Host never picks).
+
+**Stability comes from real use, not continuous feature expansion.**
+The original MVP demonstrates foundational Work/Artifact/Verifier contracts;
+a future stable release must also prove reliable, repeatable usage in
+**both** primary domains and pass the operator-approved
+[stable-version qualification](stability.md). No untested planner, graph
+extension or extra plugin is a prerequisite just because it is promising.
 
 **Long-term direction:** System should progressively help the operator
 express machine-checkable, versioned Intents, decompose agreed outcomes
@@ -120,8 +128,11 @@ the identity of the task or force unsafe effect replay.
 **P2 — Workflow generality.** The core stays the same; what differs with the
 nature of the work is the Workflow, the Role and the Verifier. A kind of work
 enters System when its result has a Verifier and a place to live (a merged
-change or a stored report). **Software Engineering** and **Research** are the
-two kinds demonstrated, not just different coding templates.
+change or a stored report). **Software Development** and
+**Scientific Research** are the two primary product use cases,
+not merely variations of coding templates. The current software-engineering
+and research Workflows are technical foundations. A citation check alone
+does not establish the correctness or reproducibility of a scientific result.
 
 **P3 — Bounded autonomy.** Authorized routine work advances without an
 approval for every command; privileged or uncertain effects are subject to
@@ -183,6 +194,13 @@ evade policy.
    coverage, not agent self-report or completed-step counts. Milestones,
    exceptions and meaningful metrics are the human-facing contract
    for future automation.
+15. **Use before expansion; stable is a measured product state:**
+   after the MVP, prioritize real Software Development and Scientific
+   Research outcomes and the defects they reveal. Freeze a bounded
+   release scope, dogfood it, and stop when its declared gate passes;
+   features without a real blocking use case belong to later versions.
+   A stable label requires the [usage and evidence gates](stability.md),
+   not just completed Items, green build checks or a new version number.
 
 ## Success means
 
@@ -242,6 +260,18 @@ Each criterion names the test that pins it today (`file`: "test name").
 External reference targets R1–R5 are recorded in
 RES-0001 (retired; [ledger](../governance/retired.md)); they are **not** shipped
 System results or automatically adopted release thresholds.
+
+## Stable release beyond MVP
+
+The test-backed criteria above describe the **implemented MVP core**;
+they do not by themselves establish a stable product for the two
+primary use cases. [Stable System](stability.md) defines the separate
+release qualification: realistic work in **Software Development and
+Scientific Research**, domain-appropriate evidence, unattended
+continuity where in scope, upgrade/rollback, disclosure of unknowns
+and a dated operator approval of a pinned release commit. No future
+structured-Intent planner or graph expansion is required for the
+first stable release unless real use reveals a necessary blocker.
 
 ## Explicit non-goals
 
