@@ -6,10 +6,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { createHash } from 'node:crypto'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Artifacts } from '@system/artifacts/contract'
-import type { Tier } from '@system/work'
+import type { Tier, WorkerPort } from '@system/work'
 import { CLOCKS, TIERS, systemPath, z, tierCapability, type Capabilities } from '@system/work/contract'
 import { subprocessSpawner, lazyVersion, type Confiner } from '@system/attempt'
 import { agentWorker, type Account, type AttemptBudget } from './agent.ts'
@@ -135,6 +136,19 @@ function modelsOf(models: AccountConfig['models']): Partial<Record<Tier, string>
   return Object.fromEntries(TIERS.filter((tier) => models?.[tier]).map((tier) => [tier, models![tier]]))
 }
 
+/** signout-1: tells `done` after each Attempt whether it failed `signed-out` (true) or succeeded (false); other outcomes change nothing. */
+function signOutOnAttempt(worker: WorkerPort, done: (failed: boolean) => Promise<void>): WorkerPort {
+  return {
+    ...worker,
+    async run(request) {
+      const result = await worker.run(request)
+      if (result.failure?.kind === 'signed-out') await done(true)
+      else if (result.status === 'succeeded') await done(false)
+      return result
+    },
+  }
+}
+
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const capabilities = ctx.get('capabilities')!
   const artifacts = ctx.get('artifacts') as Artifacts
@@ -145,12 +159,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // The first registered ref of each provider account (runtime:id).
   const seen = new Map<string, string>()
   const versions = new Map<string, () => Promise<string>>()
-  // Accounts whose last quota read failed with an authentication error, until a later read succeeds (authgate-1).
-  const signedOut = new Set<string>()
+  // Accounts out of routing as signed out (authgate-1, signout-1), until a later quota read or Attempt succeeds. `byAttempt`: an Attempt failed
+  // `signed-out` (a `setup-token` token's quota read says "no plan limits", so only the Attempt shows it); only a success clears it, not an unreadable
+  // quota. `digest`: sha256 of the credential `tokenRef` names then, in memory only; the Account is back once the credential differs.
+  const signedOut = new Map<string, { byAttempt: boolean; digest?: string }>()
+  const tokenRefs = new Map((config.accounts ?? []).flatMap((a) => (a.tokenRef ? [[a.ref, credentialRef(a.tokenRef)] as const] : [])))
+  const digestOf = async (ref: string): Promise<string | undefined> => {
+    const key = tokenRefs.get(ref)
+    const value = key ? (await credentials.resolve(key).catch(() => undefined))?.value : undefined
+    return value === undefined ? undefined : createHash('sha256').update(value).digest('hex')
+  }
   // The Account's view as its Runtime tells it: a refused or registering one included; its version is asked apart (`versions`).
-  const statusOf = (status: AccountStatus): AccountStatus => {
-    const reason = signedOut.has(status.ref) ? SIGNED_OUT_REASON : undefined
-    return reason ? { ...status, available: false, reason } : { ...status }
+  const statusOf = async (status: AccountStatus): Promise<AccountStatus> => {
+    const out = signedOut.get(status.ref)
+    if (out?.digest !== undefined && (await digestOf(status.ref)) !== out.digest) signedOut.delete(status.ref)
+    return signedOut.has(status.ref) ? { ...status, available: false, reason: SIGNED_OUT_REASON } : { ...status }
   }
   const quotas = new Map<string, QuotaCache>()
   const spawner = subprocessSpawner(subprocess)
@@ -159,8 +182,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (cache) {
       if (options?.fresh) cache.invalidate()
       const report = await cache.get()
-      if ('unreadable' in report && report.signedOut) signedOut.add(ref)
-      else signedOut.delete(ref)
+      if ('unreadable' in report && report.signedOut) signedOut.set(ref, { byAttempt: false, digest: await digestOf(ref) })
+      else if (!('unreadable' in report) || !signedOut.get(ref)?.byAttempt) signedOut.delete(ref)
       return report
     }
     const status = statuses.find((s) => s.ref === ref)
@@ -258,7 +281,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         throw new Error(`provider account ${id} is already registered as ${seen.get(key)}; two refs on one account would count its quota twice`)
       dispose.push(
         capabilities.registerWorker({
-          ...agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined }),
+          ...signOutOnAttempt(
+            agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined }),
+            async (failed) => {
+              if (failed) signedOut.set(account.ref, { byAttempt: true, digest: await digestOf(account.ref) })
+              else signedOut.delete(account.ref)
+            },
+          ),
           status: () => statusOf(status),
           version: askVersion,
         }),

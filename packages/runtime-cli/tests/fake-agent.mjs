@@ -20,6 +20,7 @@
 //   FAKE:turns    (claude, stream-json) first print two assistant messages that use tools, as progress
 //   FAKE:background=FILE  (claude) start a background job (its pid in FILE), unless background tasks are disabled and Monitor is disallowed
 //   FAKE:fail     report an error
+//   FAKE:signedout  (claude) report an error with api_error_status 401, as a revoked token does
 //   FAKE:blocked=REASON  (claude, codex, agy) end with structured result { status: 'blocked', reason: REASON }
 //   FAKE:no-result       (claude, codex, agy) omit the structured final result
 //   FAKE:invalid-result  (claude) end with a structured result that is not {status: done|blocked, reason}
@@ -83,6 +84,7 @@ function finish(ok, message) {
       return JSON.stringify({
         type: 'result',
         is_error: !ok,
+        ...(has('signedout') ? { api_error_status: 401 } : {}),
         result: message,
         usage,
         total_cost_usd: cost + 0.25,
@@ -217,6 +219,7 @@ if (has('satisfied')) {
 }
 if (codex && has('refresh')) appendFileSync(join(process.env.CODEX_HOME, 'auth.json'), '\n')
 if (has('fail')) finish(false, 'scripted failure')
+if (has('signedout')) finish(false, 'Invalid bearer token')
 const held = /FAKE:holdstdout=(\S+)/.exec(prompt)?.[1]
 if (held) writeFileSync(held, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'] }).pid))
 for (const [marker, detached] of [
