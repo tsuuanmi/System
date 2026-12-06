@@ -215,7 +215,12 @@ async function webAttempt(
       })
       if (found.ambiguous)
         return { failure: `${account.ref}: ${found.ambiguous.blocks} rendered blocks are labelled ${found.ambiguous.slot} (ambiguous)`, partial: kept }
-      evidence.set({ filled: found.filled, outsideChars: found.outside, ...(Object.keys(found.stripped).length ? { stripped: found.stripped } : {}) })
+      evidence.set({
+        filled: found.filled,
+        blocks: response.blocks.length,
+        outsideChars: found.outside,
+        ...(Object.keys(found.stripped).length ? { stripped: found.stripped } : {}),
+      })
       const outputs: Record<string, string> = {}
       for (const [slot, content] of Object.entries(found.contents)) outputs[slot] = await put(Buffer.from(content), mediaTypeOf(Buffer.from(content)))
       const captured = { outputs: { ...outputs, ...kept }, missing: found.missing, empty: found.empty }

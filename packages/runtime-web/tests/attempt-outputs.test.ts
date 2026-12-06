@@ -15,7 +15,8 @@ test('an output is filled verbatim from the rendered block that carries its name
   const { artifacts, result } = await run({ answer: '````review\n' + REVIEW + '\n````', copied: () => '' }, ['review'])
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(await text(artifacts, result.outputs.review!), REVIEW)
-  assert.deepEqual((await evidenceOf(artifacts, result)).filled, { review: 'block' })
+  const evidence = await evidenceOf(artifacts, result)
+  assert.deepEqual([evidence.filled, evidence.blocks], [{ review: 'block' }, 1])
 })
 
 // WW5d (live 2026-11-08): the site shows "~~~~report" as paragraph text and its Copy escapes the Markdown.
@@ -27,7 +28,9 @@ test('outputs are filled from the rendered text when the site shows the fences a
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(await text(artifacts, result.outputs.report!), 'The capital of France is Paris. [s1]')
   assert.equal(await text(artifacts, result.outputs.sources!), '[{"id":"s1","url":"https://en.wikipedia.org/wiki/Paris"}]')
-  assert.deepEqual((await evidenceOf(artifacts, result)).filled, { report: 'rendered', sources: 'rendered' })
+  // No code block was rendered: the evidence tells this answer from one shown whole inside a block.
+  const evidence = await evidenceOf(artifacts, result)
+  assert.deepEqual([evidence.filled, evidence.blocks], [{ report: 'rendered', sources: 'rendered' }, 0])
 })
 
 // Live on gemini.google.com (2026-12-06): the page shows no fence name, so a map says its blocks come in the order asked.
