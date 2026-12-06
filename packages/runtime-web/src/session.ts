@@ -150,6 +150,8 @@ export class BrowserSession {
     return (this.disposing ??= (async () => {
       this.disposed = true
       this.reserved = undefined
+      // A session that never started its Chrome still ends only after the one before it: the next session waits for this end.
+      await this.before
       await this.starting?.catch(() => undefined)
       if (this.current) await this.end(this.current)
     })())
@@ -266,6 +268,7 @@ export class BrowserSession {
     if (running) throw new Error(`${running} attempt(s) are running in the Account's browser; sign in once they have ended, or cancel them`)
     this.reserved = reason
     try {
+      await this.before
       await this.starting?.catch(() => undefined)
       if (this.current) await this.end(this.current)
     } catch (error) {
