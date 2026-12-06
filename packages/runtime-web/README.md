@@ -259,8 +259,11 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
   else from a labelled fenced block in the rendered text (CommonMark fences; the first of a name wins). Two rendered
   blocks of one name are ambiguous and fail; so do a missing or empty block and more than `maxOutsideChars` outside the
   blocks. The map's `answer.leakedTokens` are removed from an output's edges only.
-- **A send** the page never shows is `send_unknown` and is never repeated. The Site's own error in the answer fails the
-  attempt at once, retryable by `work retry`, never by this Runtime.
+- **A send** whose click or key was made and that the page never shows is `send_unknown` and is never repeated; one that
+  failed before the click sent nothing and fails as what stopped it. The Site's own error in the answer fails the
+  attempt at once. While an answer is awaited, a session that ended, a challenge or the Site's error page ends the wait
+  as `signed_out`, `challenge` or `site_error`; an answer that is running, with or without text yet, restarts the
+  `answer` clock.
 - **Evidence** (`web-evidence@1`, [evidence.ts](src/evidence.ts)) is written before Chrome starts and rewritten
   atomically at each stage: stage times, `promptSendAttempted` and `promptSubmitted`, the failed stage and its kind, the
   model and Power seen and selected (`modelSelected`), how each output was filled, the session's page counts (`pages`),
@@ -369,5 +372,7 @@ unknown: the website reports none.
   extended 2026-11-07; PROP-0005, retired).
 - **Out of scope:** automating sign-in, getting round a bot check (the human clears one), a headless mode, file upload
   and any Site's API.
-- **No automatic retry.** A prompt is never resent; a retry is System's `work retry`, and a quarantined Account leaves
-  it only through `system workers recheck`.
+- **No retry inside an attempt.** This Runtime never sends a prompt twice. A step is attempted again, in a new chat,
+  only by its Workflow's own [`retry`](../../docs/architecture/workflow-composition.md) (a failure the attempt marked
+  retryable: a missing or empty output block, or an Account that left routing) or by `work retry`. A quarantined
+  Account leaves it only through `system workers recheck`.

@@ -166,6 +166,8 @@ export interface ActOptions {
    * because a signed-out page is where they run; they check their own stop conditions.
    */
   guards?: boolean
+  /** Called once, just before the action's click, key or text reaches the page: a failure before it changed nothing there. */
+  onPerform?: () => void
 }
 
 const TICK_MS = 100
@@ -404,6 +406,7 @@ export class UiEngine {
       if (guarded) await this.checkGuards()
       if (spec.fallback && options.allowFallback !== false) {
         const on = await this.resolve(spec.fallback.on, resolveMs)
+        options.onPerform?.()
         await on.locator.press(spec.fallback.press)
         await this.verify(id, spec, verifyMs, baselines)
         return
@@ -414,6 +417,7 @@ export class UiEngine {
     }
 
     await this.require(target.locator, spec, resolveMs)
+    options.onPerform?.()
     await this.perform(spec, target.locator, args, guarded)
     await this.verify(id, spec, verifyMs, baselines)
   }

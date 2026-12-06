@@ -165,6 +165,75 @@ test("a code block's text never starts with the header label the page also shows
   ])
 })
 
+/** A prompt sent on a fake whose answer comes only once `release` is called; the baseline of the wait. */
+async function sentAndHeld(timeouts: Record<string, number> = {}) {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  opened.push(async () => release())
+  const made = await start({ held: () => gate }, timeouts)
+  const { procedures } = made
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'ok', sent.reason)
+  return { ...made, baseline: sent.value!, release }
+}
+
+test('while an answer is awaited, a session that ended or the Site’s own error page ends the wait at once, each as its own kind', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const out = await sentAndHeld()
+  await out.page.evaluate(() => {
+    document.getElementById('composer')!.remove()
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<form data-logged-out><input aria-label="Ask anything"></form><button data-login-button>Get started</button>',
+    )
+  })
+  const signedOut = await out.procedures.waitForAnswer(out.baseline)
+  assert.deepEqual([signedOut.status, signedOut.evidence.kind, signedOut.evidence.error], ['failed', 'signed-out', 'reauth_required'], signedOut.reason)
+
+  const broken = await sentAndHeld()
+  await broken.page.evaluate(() => {
+    document.body.innerHTML = '<main><h1>Something went wrong</h1><p role="alert">An error occurred. Please try again later.</p></main>'
+  })
+  const errored = await broken.procedures.waitForAnswer(broken.baseline)
+  assert.deepEqual([errored.status, errored.evidence.kind, errored.evidence.error], ['failed', 'error-page', 'overloaded'], errored.reason)
+})
+
+test('an answer that is running with no text yet is progress: the wait goes on past the idle clock', { skip, timeout: 60_000 }, async () => {
+  const { procedures, baseline, release } = await sentAndHeld({ answer: 1.5 })
+  setTimeout(release, 4000)
+  const waited = await procedures.waitForAnswer(baseline)
+  assert.equal(waited.status, 'ok', waited.reason)
+})
+
+test('a send that fails before its click or key reached the page is rejected at once: nothing was sent', { skip, timeout: 60_000 }, async () => {
+  const { fake, page: tab, procedures } = await start({}, { sendAck: 20 })
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  // The Send control is on the page and never becomes usable.
+  await tab.evaluate(() => ((document.getElementById('send') as HTMLButtonElement).disabled = true))
+  const sent = await procedures.send()
+  assert.deepEqual([sent.status, sent.evidence.outcome, sent.evidence.error], ['failed', 'rejected', 'ui_drift'], sent.reason)
+  assert.equal(fake.sent.length, 0)
+})
+
 // Live on gemini.google.com (2026-12-06): seven answers in a row on one Account were a finished turn that held only one of these sentences.
 test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
   const { map } = shippedSite('gemini')

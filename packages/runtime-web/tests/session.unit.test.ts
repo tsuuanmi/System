@@ -13,6 +13,7 @@ import type { BrowserContext } from 'patchright-core'
 import { TIMEOUT_DEFAULTS } from '../src/config.ts'
 import type { Display } from '../src/display.ts'
 import { Failure } from '../src/failure.ts'
+import { launchBounded } from '../src/launch.ts'
 import { BrowserSession, sessionOf } from '../src/session.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
 
@@ -578,4 +579,35 @@ test('sessionOf hands a session that was disposed to no one: the next one is new
   const tab = await next.tab()
   tab.check()
   await tab.release()
+})
+
+test('a launch abandoned at its clock is closed when it comes up late, and a close that fails then is not an unhandled rejection', async () => {
+  const unhandled: unknown[] = []
+  const note = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', note)
+  try {
+    let closes = 0
+    let arrive!: () => void
+    const late = new Promise<BrowserContext>((resolve) => {
+      arrive = () =>
+        resolve({
+          close: async () => {
+            closes += 1
+            throw new Error('Target page, context or browser has been closed')
+          },
+        } as unknown as BrowserContext)
+    })
+    const web = { profileDir: join(root, 'late-launch'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.05, launchGrace: 0.05 } }
+    await assert.rejects(
+      launchBounded(() => late, web, { display: ':stand-in', pid: 0, env: {}, stop: async () => {} }),
+      /did not return within/,
+    )
+    arrive()
+    await settle()
+    await settle()
+    assert.equal(closes, 1)
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', note)
+  }
 })
