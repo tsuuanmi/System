@@ -43,7 +43,7 @@ interface WorkSummary {
   rateLimitedAttempts: number
   operatorTouches: number
   touches: string[]
-  /** Every failure and touch with its classification; `outsideFailures + changeFailures + unknownFailures === failures.length`. */
+  /** Every failure and touch with its classification; `outsideFailures + changeFailures + unknownFailures + unrecordedFailures === failures.length`. */
   failures: Failure[]
   /** fclass-1: holds that only wait for the Operator's Approval (a Gate path change); not failures. Absent when none. */
   approvalHolds?: number
@@ -51,6 +51,8 @@ interface WorkSummary {
   changeFailures: number
   /** Failures whose cause System cannot place: neither Outside nor a failure of the change. */
   unknownFailures: number
+  /** Failures of a record written before `failure@1` (no fields); apart from `unknownFailures`. */
+  unrecordedFailures: number
   /** `inputTokens` is the total; fresh input counts only attempts that split their cache use. */
   usage: {
     inputTokens: number
@@ -102,8 +104,9 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
     failures,
     ...(approvalHolds ? { approvalHolds } : {}),
     outsideFailures: failures.filter((f) => f.outside).length,
-    changeFailures: failures.filter((f) => !f.outside && !f.unknown).length,
+    changeFailures: failures.filter((f) => !f.outside && !f.unknown && !f.unrecorded).length,
     unknownFailures: failures.filter((f) => f.unknown).length,
+    unrecordedFailures: failures.filter((f) => f.unrecorded).length,
     usage,
   }
 }

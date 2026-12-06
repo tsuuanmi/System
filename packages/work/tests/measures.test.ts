@@ -214,7 +214,7 @@ test('a reworded reason does not change the class of a failure', () => {
   assert.deepEqual(r.recurringFailureRate, { rate: 1 / 2, recurring: 1, failures: 2 })
 })
 
-test('a record without failure fields is one unknown class, though its reason reads like a check failure', () => {
+test('a record without failure fields is unrecorded, counted apart and neither recurring nor unknown', () => {
   const r = rangeReport(
     [
       record('p', 'failed', [admitted(T('15')), verdictFail(T('15', '00:00:01'), unit('t1')), terminal(T('15', '01:00:00'), 'failed')]),
@@ -222,8 +222,10 @@ test('a record without failure fields is one unknown class, though its reason re
     ],
     { since: '2026-11-15' },
   )
-  assert.equal(r.unknownFailures, 2)
-  assert.deepEqual(r.recurringClasses, [{ class: 'unknown', count: 2, example: 'work:q' }])
+  assert.equal(r.unrecordedFailures, 2)
+  assert.equal(r.unknownFailures, 0)
+  assert.deepEqual(r.recurringFailureRate, { rate: 'unknown', recurring: 0, failures: 0 })
+  assert.deepEqual(r.recurringClasses, [])
 })
 
 test('the same check on the same test recurs; two tests of one check do not; unknown is counted apart', () => {
@@ -245,9 +247,15 @@ test('the same check on the same test recurs; two tests of one check do not; unk
     { since: '2026-11-15' },
   )
   assert.deepEqual(differ.recurringFailureRate, { rate: 0, recurring: 0, failures: 2 })
-  const unknown = rangeReport([work('p', '15', [attempt(T('15', '00:00:01'), 1, 'strange')]), work('q', '16', [attempt(T('16', '00:00:01'), 1, 'strange')])], {
-    since: '2026-11-15',
-  })
+  const unknown = rangeReport(
+    [
+      work('p', '15', [attempt(T('15', '00:00:01'), 1, 'strange', { kind: 'check' })]),
+      work('q', '16', [attempt(T('16', '00:00:01'), 1, 'strange', { kind: 'check' })]),
+    ],
+    {
+      since: '2026-11-15',
+    },
+  )
   assert.equal(unknown.unknownFailures, 2)
   assert.deepEqual(unknown.recurringFailureRate, { rate: 'unknown', recurring: 0, failures: 0 })
 })
@@ -256,7 +264,7 @@ test('recurringClasses: classes seen 2+ times, by count, latest example, top 10,
   const work = (name: string, day: string, reasons: Unnumbered[]) =>
     record(name, 'failed', [admitted(T(day)), ...reasons, terminal(T(day, '01:00:00'), 'failed')])
   const fail = (day: string, t: string) => verdictFail(T(day, '00:00:01'), unit(t), unitF(t))
-  const strange = (day: string) => attempt(T(day, '00:00:02'), 1, 'strange')
+  const strange = (day: string) => attempt(T(day, '00:00:02'), 1, 'strange', { kind: 'check' })
   const r = rangeReport(
     [
       work('p', '15', [fail('15', 't1'), fail('15', 't2'), strange('15')]),

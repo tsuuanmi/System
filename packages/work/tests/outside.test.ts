@@ -24,7 +24,7 @@ const kinds: [FailureFields['kind'], string | undefined][] = [
 test('a failure kind is its Outside cause; a check or a no-change is not Outside', () => {
   for (const [kind, cause] of kinds) assert.equal(outsideCause({ kind }), cause, kind)
   assert.equal(outsideCause(undefined), undefined)
-  assert.equal(attemptCause(undefined), 'unknown', 'no fields: unknown')
+  assert.equal(attemptCause(undefined), 'unrecorded', 'no fields: unrecorded')
   assert.equal(attemptCause({ kind: 'check', check: 'unit' }), 'unknown')
   assert.equal(attemptCause({ kind: 'quota' }), 'quota')
 })

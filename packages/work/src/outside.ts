@@ -1,7 +1,7 @@
 /**
  * Whether a recorded failure is an Outside failure (GLOSSARY): machine load, an Account's quota or sign-in, a Host restart or a lost
  * attempt, a conflict with other work at publish, a slow Host. Read from the failure's fields (`failure.ts`), never from the reason text:
- * a record without fields is `unknown` to the report. A verdict is Outside only when its Verifier says `load` (the base fails the check too).
+ * a record without fields is `unrecorded` to the report. A verdict is Outside only when its Verifier says `load` (the base fails the check too).
  */
 import type { FailureFields, FailureKind } from './failure.ts'
 import type { WorkEvent } from './record.ts'
@@ -58,8 +58,9 @@ export function outsideCause(failure: FailureFields | undefined, from?: 'verdict
   return OUTSIDE_OF_KIND[failure.kind]
 }
 
-/** The cause of a failed Worker attempt's fields for the report: an Outside cause, or `unknown` (no fields, or neither Outside nor a failure of the change). */
-export const attemptCause = (failure: FailureFields | undefined): OutsideCause | 'unknown' => outsideCause(failure) ?? 'unknown'
+/** The cause of a failed Worker attempt's fields for the report: an Outside cause, `unrecorded` (no fields: a record written before them), or `unknown` (fields that are neither Outside nor a failure of the change). */
+export const attemptCause = (failure: FailureFields | undefined): OutsideCause | 'unknown' | 'unrecorded' =>
+  outsideCause(failure) ?? (failure ? 'unknown' : 'unrecorded')
 
 /** The failure of a hold by that count: its cause as the kind (`quota`, `restart` or `attach`). */
 export const outsideHoldFailure = (run: OutsideRun): FailureFields | undefined =>

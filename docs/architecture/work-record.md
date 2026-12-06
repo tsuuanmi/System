@@ -40,7 +40,7 @@ and `terminal` events (and in `verdict@1`, an additive optional field, so no ver
 controller's own failures carry `noChange` on `observed` and `hold` (`approval`, `inconclusive`)
 on `terminal`. `outside.ts` and `failureClass` (measures.ts) read the fields and never a reason's words, so
 a rewording changes no class and no hold. A record written before the fields (including the
-retired `cause` and `rateLimited` marks, which still load) has no `failure` and classes `unknown`;
+retired `cause` and `rateLimited` marks, which still load) has no `failure` and classes `unrecorded` (counted apart, never recurring; `unknown` is a failure with fields System could not place);
 nothing is read back from its text. A failed attempt whose `failure.kind` is `toolchain` or
 `adapter` keeps the step `pending` in `fold` so the controller tries another Account.
 

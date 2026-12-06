@@ -46,9 +46,10 @@ export interface RangeReport {
   works: number
   /** Works accepted (`succeeded`) over Works ended (`succeeded`, `failed`, `cancelled`; a running or held Work has not ended). */
   verifiedSuccessRate: { rate: number | Unknown; accepted: number; ended: number }
-  /** Failures (not operator touches) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause are counted apart (`unknownFailures`), in neither. */
+  /** Failures (not operator touches) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause (`unknownFailures`) and of `unrecorded` ones (records before `failure@1`: `unrecordedFailures`) are counted apart, in neither. */
   recurringFailureRate: { rate: number | Unknown; recurring: number; failures: number }
   unknownFailures: number
+  unrecordedFailures: number
   /** fclass-1: holds that only waited for the Operator's Approval (a Gate path change); they are no failure round and are in neither `recurringFailureRate` nor `recurringClasses`. */
   approvalHolds: number
   /** The active core's lines (.ts of packages/work/src and packages/artifacts/src on `dev`) at the range's start and end; `unknown` without git. A trend (ADR-0015). */
@@ -129,6 +130,7 @@ export function rangeReport(
   let failures = 0
   let recurring = 0
   let unknownFailures = 0
+  let unrecordedFailures = 0
   let approvalHolds = 0
   let knownCostUsd = 0
   let worksWithUnknownCost = 0
@@ -176,11 +178,12 @@ export function rangeReport(
     approvalHolds += summary.approvalHolds ?? 0
     const counted = summary.failures.filter((f) => f.kind !== 'touch')
     unknownFailures += counted.filter((f) => f.unknown).length
-    const classes = counted.filter((f) => !f.unknown).map(failureClass)
+    unrecordedFailures += counted.filter((f) => f.unrecorded).length
+    const classes = counted.filter((f) => !f.unknown && !f.unrecorded).map(failureClass)
     failures += classes.length
     recurring += classes.filter((c) => seen.has(c)).length
     for (const c of classes) seen.add(c)
-    for (const f of counted) {
+    for (const f of counted.filter((f) => !f.unrecorded)) {
       const c = failureClass(f)
       const t = tally.get(c)
       tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
@@ -233,6 +236,7 @@ export function rangeReport(
     works: inRange.length,
     activeCoreLines: activeCoreLines ?? 'unknown',
     unknownFailures,
+    unrecordedFailures,
     approvalHolds,
     recurringClasses,
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },

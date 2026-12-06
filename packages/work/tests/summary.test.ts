@@ -60,6 +60,7 @@ test('a Work run straight through needs no operator touch; observed usage is sum
     outsideFailures: 0,
     changeFailures: 0,
     unknownFailures: 0,
+    unrecordedFailures: 0,
     usage: {
       inputTokens: 100,
       cacheReadTokens: 0,
@@ -278,31 +279,33 @@ const held = (reason: string, awaiting?: string): Unnumbered => ({
 
 function failures(
   events: Unnumbered[],
-  expected: { event: string; kind: string; reason: string; failure?: Fields; outside?: string; unknown?: true }[],
+  expected: { event: string; kind: string; reason: string; failure?: Fields; outside?: string; unknown?: true; unrecorded?: true }[],
   outsideFailures: number,
   changeFailures: number,
   unknownFailures = 0,
+  unrecordedFailures = 0,
 ): void {
   const summary = summarize(record(events))
-  assert.deepEqual(summary, { ...summary, failures: expected, outsideFailures, changeFailures, unknownFailures })
+  assert.deepEqual(summary, { ...summary, failures: expected, outsideFailures, changeFailures, unknownFailures, unrecordedFailures })
   assert.ok('outsideFailures' in summary && typeof summary.outsideFailures === 'number')
   assert.ok('changeFailures' in summary && typeof summary.changeFailures === 'number')
-  assert.equal(summary.outsideFailures + summary.changeFailures + summary.unknownFailures, expected.length)
+  assert.equal(summary.outsideFailures + summary.changeFailures + summary.unknownFailures + summary.unrecordedFailures, expected.length)
   assert.deepEqual(summarize(record(events)), summary, 'the same recorded events give the same classification')
 }
 
 const quota: Fields = { kind: 'quota' }
 const unitX: Fields = { kind: 'check', check: 'unit', test: 'a.test.ts "x"' }
 
-test('a failed attempt is classed by its failure fields; one without fields is unknown, whatever its reason says', () => {
+test('a failed attempt is classed by its failure fields; one without fields is unrecorded, whatever its reason says', () => {
   failures(
     [failedAttempt('anything', quota), failedAttempt('Your workspace is out of credits'), failedAttempt('tests failed: 3 assertions', { kind: 'adapter' })],
     [
       { event: 'observed#0', kind: 'attempt', reason: 'anything', failure: quota, outside: 'quota' },
-      { event: 'observed#1', kind: 'attempt', reason: 'Your workspace is out of credits', unknown: true },
+      { event: 'observed#1', kind: 'attempt', reason: 'Your workspace is out of credits', unrecorded: true },
       { event: 'observed#2', kind: 'attempt', reason: 'tests failed: 3 assertions', failure: { kind: 'adapter' }, outside: 'adapter' },
     ],
     2,
+    0,
     0,
     1,
   )
@@ -351,16 +354,17 @@ test('a lost attempt is an Outside restart failure tied to its event', () => {
   )
 })
 
-test('a verdict with fields is a failure of the change, or load when its Verifier says the base fails it too; without fields it is unknown', () => {
+test('a verdict with fields is a failure of the change, or load when its Verifier says the base fails it too; without fields it is unrecorded', () => {
   failures(
     [verdict('inconclusive', 'x', { kind: 'load', check: 'unit' }), verdict('fail', 'y', unitX), verdict('fail', 'the base fails it too (base abc)')],
     [
       { event: 'verified#0', kind: 'verdict', reason: 'x', failure: { kind: 'load', check: 'unit' }, outside: 'load' },
       { event: 'verified#1', kind: 'verdict', reason: 'y', failure: unitX },
-      { event: 'verified#2', kind: 'verdict', reason: 'the base fails it too (base abc)', unknown: true },
+      { event: 'verified#2', kind: 'verdict', reason: 'the base fails it too (base abc)', unrecorded: true },
     ],
     1,
     1,
+    0,
     1,
   )
 })
@@ -389,9 +393,10 @@ test('an inconclusive hold inherits the fields and class of its verdict', () => 
   failures(
     [verdict('inconclusive', 'z'), hold],
     [
-      { event: 'verified#0', kind: 'verdict', reason: 'z', unknown: true },
-      { event: 'terminal#1', kind: 'hold', reason, unknown: true },
+      { event: 'verified#0', kind: 'verdict', reason: 'z', unrecorded: true },
+      { event: 'terminal#1', kind: 'hold', reason, unrecorded: true },
     ],
+    0,
     0,
     0,
     2,
@@ -419,10 +424,11 @@ test("failed publishes: a conflict is Outside; the check failed on the merge is 
     [
       { event: 'effect-observed#0', kind: 'publish', reason: conflict, outside: 'conflict' },
       { event: 'effect-observed#1', kind: 'publish', reason: 'r', failure: docs },
-      { event: 'effect-observed#2', kind: 'publish', reason: 'publish failed unexpectedly', unknown: true },
+      { event: 'effect-observed#2', kind: 'publish', reason: 'publish failed unexpectedly', unrecorded: true },
     ],
     1,
     1,
+    0,
     1,
   )
 })
@@ -431,16 +437,17 @@ for (const [reason, failure] of [
   ['Your workspace is out of credits', quota],
   ['tests failed: 3 assertions', undefined],
 ] as const) {
-  const outside = failure ? 'quota' : 'unknown'
+  const outside = failure ? 'quota' : 'unrecorded'
   test(`a human retry inherits the preceding ${outside} failure`, () => {
-    const classification = failure ? { failure, outside: 'quota' as const } : { unknown: true as const }
+    const classification = failure ? { failure, outside: 'quota' as const } : { unrecorded: true as const }
     failures(
       [failedAttempt(reason, failure), { type: 'reopened', at, caller: human, stepId: 'task', reason: 'retried by the operator' }],
       [
         { event: 'observed#0', kind: 'attempt', reason, ...classification },
-        { event: 'reopened#1', kind: 'touch', reason: 'retried by the operator', ...(failure ? { outside: 'quota' as const } : { unknown: true as const }) },
+        { event: 'reopened#1', kind: 'touch', reason: 'retried by the operator', ...(failure ? { outside: 'quota' as const } : { unrecorded: true as const }) },
       ],
       failure ? 2 : 0,
+      0,
       0,
       failure ? 0 : 2,
     )
@@ -474,15 +481,16 @@ test('a clean run has no failures of either class', () => {
   )
 })
 
-test('an old record without fields (a cause, a rateLimited mark, a hold text) classes unknown and still summarizes', () => {
+test('an old record without fields (a cause, a rateLimited mark, a hold text) classes unrecorded and still summarizes', () => {
   const old = { ...failedAttempt('the site did not take the paste'), cause: 'attach', rateLimited: true } as Unnumbered
   const approval = held('verification passed; awaiting operator approval', 'accept')
   failures(
     [old, approval],
     [
-      { event: 'observed#0', kind: 'attempt', reason: 'the site did not take the paste', unknown: true },
-      { event: 'terminal#1', kind: 'hold', reason: 'verification passed; awaiting operator approval', unknown: true },
+      { event: 'observed#0', kind: 'attempt', reason: 'the site did not take the paste', unrecorded: true },
+      { event: 'terminal#1', kind: 'hold', reason: 'verification passed; awaiting operator approval', unrecorded: true },
     ],
+    0,
     0,
     0,
     2,
