@@ -15,7 +15,7 @@ session on a website, driven as a Worker through a genuine headed Chrome on a pr
 [@system/runtime-cli](../runtime-cli/README.md) do not depend on it and work when it is off. It injects
 `capabilities`, `artifacts` and `subprocess` (DSH), provides no service and reads no other Runtime's service or config
 ([ADR-0018](../../docs/decisions/ADR-0018-runtimes-plug-into-the-worker-registry.md) decision 3). Its browser
-dependencies (`patchright-core`, `@puppeteer/browsers`, `@novnc/novnc`, `ws`, `ajv`, `yaml`) are this package's alone.
+dependencies (`patchright-core`, `@novnc/novnc`, `ws`, `ajv`, `yaml`) are this package's alone.
 
 No Site is named in the code. A **Site** is a UI map file: [ui/chatgpt.ui.yaml](ui/chatgpt.ui.yaml) ships, and the row's
 `sites` lists more. The code runs fixed control flow (the Procedures of [src/driver](src/driver/README.md)) over the
@@ -82,8 +82,11 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   move](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web)).
 
 The Chrome is `chromePath`, else `CHROME_PATH`, else a system Chrome found by name on `PATH` that is no older than the
-engine's Chromium, else the pinned Chrome for Testing ([chrome.lock.json](chrome.lock.json)), installed under
-`$DSH_HOME/system/browsers` on first use ([chrome.ts](src/chrome.ts)). The Account's state is in
+engine's Chromium, else the managed Chrome: Google's own package of the version pinned in
+[chrome.lock.json](chrome.lock.json), fetched, held to the lock's sha256 and unpacked with `dpkg-deb` under
+`$DSH_HOME/system/browsers` on first use, never installed ([chrome.ts](src/chrome.ts)). It is Google's Chrome and not
+Chrome for Testing because a Site sees the difference. The lock has a package for `linux-x64` only: elsewhere, or
+with no `dpkg-deb`, install Chrome and name it. The Account's state is in
 `$DSH_HOME/system/web/<site>/<name>`; a `profileDir` replaces that directory.
 
 ### Invisible, never headless
@@ -281,7 +284,7 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
 | [`src/sites.ts`](src/sites.ts) | The Site registry: shipped maps and the row's `sites` |
 | [`src/session.ts`](src/session.ts) | `BrowserSession`: one Chrome per Account, a tab per attempt, the compose lock |
 | [`src/launch.ts`](src/launch.ts) | Chrome on a profile |
-| [`src/chrome.ts`](src/chrome.ts) | Which Chrome; installs the pinned Chrome for Testing |
+| [`src/chrome.ts`](src/chrome.ts) | Which Chrome; unpacks the pinned Google Chrome |
 | [`src/display.ts`](src/display.ts) | The private Xvfb; VNC server lookup |
 | [`src/login.ts`](src/login.ts) | Sign-in: cookie import, manual window |
 | [`src/remote-login.ts`](src/remote-login.ts) | `--remote` login: Xvfb, VNC and noVNC behind a token |

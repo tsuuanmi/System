@@ -1,10 +1,16 @@
 /**
  * Which Chrome the `web` Runtime runs (chrome.ts): the configured path,
  * `CHROME_PATH`, a system Chrome as new as the engine's Chromium, else the pinned
- * managed build. No browser is started and nothing is downloaded: the installer is injected.
+ * managed build, Google's own package. No browser is started and nothing leaves the machine: the package is a stand-in
+ * built here and served from this process.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -25,7 +31,7 @@ function fakeChrome(name: string, version: string): string {
 
 test('the engine is Chromium 140 or newer, and the pin is not older than it', () => {
   assert.ok(engineChromiumMajor() >= 140)
-  assert.ok(Number(CHROME_LOCK.buildId.split('.')[0]) >= engineChromiumMajor())
+  assert.ok(Number(CHROME_LOCK.version.split('.')[0]) >= engineChromiumMajor())
 })
 
 test('the choice is the configured path, CHROME_PATH, a recent system Chrome, then the managed build', () => {
@@ -54,22 +60,65 @@ test('the choice is the configured path, CHROME_PATH, a recent system Chrome, th
 test('the managed Chrome is installed once, on first use, with one install for concurrent callers', async () => {
   const dir = join(root, 'managed')
   let installs = 0
-  const install = async (o: { buildId: string; cacheDir: string }) => {
+  const install = async (_: unknown, into: string) => {
     installs++
-    assert.equal(o.buildId, CHROME_LOCK.buildId)
     await new Promise((resolve) => setTimeout(resolve, 50))
-    return { executablePath: managedChromePath(o.cacheDir) }
+    mkdirSync(into)
   }
-  const paths = await Promise.all([installManagedChrome({ dir, install: install as never }), installManagedChrome({ dir, install: install as never })])
+  const paths = await Promise.all([installManagedChrome({ dir, install }), installManagedChrome({ dir, install })])
   assert.equal(installs, 1)
   assert.deepEqual(paths, [managedChromePath(dir), managedChromePath(dir)])
   await assert.rejects(
     installManagedChrome({
       dir: join(root, 'fails'),
-      install: (async () => {
+      install: async () => {
         throw new Error('offline\nmore')
-      }) as never,
+      },
     }),
-    /could not install Chrome for Testing .*: offline$/,
+    /could not install Google Chrome .*: offline$/,
   )
+})
+
+// Operator, 2026-12-06: the managed Chrome is Google's own, not Chrome for Testing (gemini.google.com loads whole far more often in it).
+test("the managed Chrome is Google's own package: fetched, held to the lock's sha256 and unpacked, never installed; one that differs leaves nothing", async () => {
+  // A package shaped like Google's, whose Chrome is a script.
+  const tree = join(root, 'package')
+  mkdirSync(join(tree, 'DEBIAN'), { recursive: true })
+  mkdirSync(join(tree, 'opt', 'google', 'chrome'), { recursive: true })
+  writeFileSync(
+    join(tree, 'DEBIAN', 'control'),
+    'Package: google-chrome-stable\nVersion: 999.0.1.2-1\nArchitecture: all\nMaintainer: test\nDescription: a stand-in\n',
+  )
+  writeFileSync(join(tree, 'opt', 'google', 'chrome', 'chrome'), '#!/bin/sh\necho "Google Chrome 999.0.1.2"\n')
+  chmodSync(join(tree, 'opt', 'google', 'chrome', 'chrome'), 0o755)
+  const deb = join(root, 'stand-in.deb')
+  execFileSync('dpkg-deb', ['--build', '--root-owner-group', tree, deb], { stdio: 'ignore' })
+  const bytes = readFileSync(deb)
+  let fetched = 0
+  const server = createServer((_, response) => {
+    fetched++
+    response.setHeader('content-type', 'application/vnd.debian.binary-package').end(bytes)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  after(() => void server.close())
+  const here = `${process.platform}-${process.arch}`
+  const lock = (sha256: string) => ({
+    version: '999.0.1.2',
+    packages: { [here]: { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/chrome.deb`, sha256, executable: 'opt/google/chrome/chrome' } },
+  })
+  const good = lock(createHash('sha256').update(bytes).digest('hex'))
+
+  const dir = join(root, 'own')
+  const path = await installManagedChrome({ dir, lock: good })
+  assert.equal(path, managedChromePath(dir, good))
+  assert.match(execFileSync(path, ['--version'], { encoding: 'utf8' }), /^Google Chrome 999\.0\.1\.2/)
+  assert.deepEqual(readdirSync(join(dir, 'google-chrome')), ['999.0.1.2'], 'the package and what it was unpacked into are gone')
+  await installManagedChrome({ dir, lock: good })
+  assert.equal(fetched, 1, 'a Chrome that is there is not fetched again')
+
+  const other = join(root, 'differs')
+  await assert.rejects(installManagedChrome({ dir: other, lock: lock('0'.repeat(64)) }), /could not install Google Chrome 999\.0\.1\.2 .*sha256/)
+  assert.deepEqual(readdirSync(join(other, 'google-chrome')), [])
+
+  await assert.rejects(installManagedChrome({ dir: join(root, 'elsewhere'), lock: { version: '999.0.1.2', packages: {} } }), /no package for .*chromePath/)
 })

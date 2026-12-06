@@ -278,8 +278,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Two web tests that failed in GitHub's runs on trees where they had passed have their causes fixed (#781): a Chrome that died as a tab opened left
   a rejection nobody awaited inside patchright (patched, [patches](patches/README.md); Item webflaky-1's first fix had changed the session), and
   the cancel test raced a clock. Release `b478586c` carries the patch, and the Host loads it at its next start (Item depver-1).
-  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), whether the managed Chrome should be
-  Google's own rather than Chrome for Testing.
+  The managed Chrome is Google's own (operator, 2026-12-06): [chrome.lock.json](packages/runtime-web/chrome.lock.json) pins Google's package of
+  155.0.8059.39 with its sha256, and the Runtime fetches, checks and unpacks it with `dpkg-deb` (`@puppeteer/browsers` is gone). The version stays
+  the one the profiles have, so none is upgraded; the current stable is a change of the lock on its own, because a newer Chrome upgrades a profile
+  for good. The Accounts no longer need `chromePath`.
+  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step).
 
 ## 4. Future, not current gates
 

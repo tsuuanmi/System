@@ -1,7 +1,7 @@
 /**
  * `CHROME` and `skipHeaded` for the tests that need a headed Chrome on a private
  * Xvfb. CHROME is the Chrome the Runtime itself would choose (chrome.ts); where
- * there is no recent one, the pinned Chrome for Testing is installed once into a
+ * there is no recent one, the pinned Google Chrome is unpacked once into a
  * cache shared by every test process of the user (`SYSTEM_TEST_BROWSERS`, default
  * `<tmp>/system-test-browsers-<uid>`), so a throwaway HOME does not download it
  * again. A browser that cannot start is a failure, not a skip: a test that
