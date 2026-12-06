@@ -5,7 +5,7 @@ import { isQuotaLimited, vendorFailure } from '../src/vendor-text.ts'
 
 // The vendor-text exception (adapters/README.md): the one file that reads a vendor's message into failure fields.
 for (const [reason, expected] of [
-  ['codex/default exit 1: Your workspace is out of credits. Add credits to continue.', true],
+  ['codex/1 exit 1: Your workspace is out of credits. Add credits to continue.', true],
   ['fake: 429 Too Many Requests', true],
   ['claude usage limit reached; rate limit resets at 5pm', true],
   ['usage limit reached', true],

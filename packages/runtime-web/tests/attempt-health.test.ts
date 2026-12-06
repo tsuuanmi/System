@@ -19,7 +19,7 @@ let count = 0
 function healthy(config: ReturnType<typeof web>, extra: Parameters<typeof account>[1] = {}) {
   const dir = join(root, `account-${count++}`)
   const notices: string[] = []
-  const health = new AccountHealth(dir, 'web/chatgpt/default', { log: (line) => notices.push(line) })
+  const health = new AccountHealth(dir, 'web/chatgpt/1', { log: (line) => notices.push(line) })
   return { health, notices, dir, acc: account({ ...config, profileDir: join(dir, 'profile') }, { health, maxConcurrentAttempts: 2, ...extra }) }
 }
 const saved = async (dir: string, health: AccountHealth) => {

@@ -811,7 +811,7 @@ test('a Work record written before M4 (no criteria, no new event fields) still p
         attemptId: 'attempt:1',
         executor: 'worker',
         capability: 'code-write',
-        selected: 'claude-code/default',
+        selected: 'claude-code/1',
         candidates: [],
         inputs: { input },
       },
@@ -824,7 +824,7 @@ test('a Work record written before M4 (no criteria, no new event fields) still p
         status: 'succeeded',
         outputs: { result: out },
         usage: { state: 'unknown' },
-        worker: { ref: 'claude-code/default', account: 'default', command: '/x/claude', version: '2.1.311' },
+        worker: { ref: 'claude-code/1', account: '1', command: '/x/claude', version: '2.1.311' },
       },
       { type: 'terminal', seq: 3, at: 't', outcome: 'succeeded', reason: 'every step succeeded', results: { 'task.result': out } },
     ],
@@ -869,7 +869,7 @@ test('a record whose admitted event has a Goal and an orchestrator caller (writt
         attemptId: 'attempt:1',
         executor: 'worker',
         capability: 'code-write',
-        selected: 'claude-code/default',
+        selected: 'claude-code/1',
         candidates: [],
         inputs: { input },
       },
@@ -1345,7 +1345,7 @@ test('a Worker failure is tried afresh only when the Worker says so, and with no
 })
 
 test('a missing-output failure marked retryable is tried once more, and the Work fails when the second attempt misses too', async () => {
-  const reason = 'web/chatgpt/default wrote no output block for sources'
+  const reason = 'web/chatgpt/1 wrote no output block for sources'
   for (const secondMisses of [false, true]) {
     let n = 0
     const h = harness({

@@ -24,7 +24,7 @@ The Procedures read the rendered answer, its text and its code blocks as the pag
 button: what Copy puts on the clipboard is not what the page shows.
 
 Everything else (modes, attachment chips, the Site's own clocks in `settings`, passive network signals, error rules,
-what the Site puts over its page in `overlays`, the control tokens a Site leaks into its text) is in the schema, with a description of each key. Elements are ordered
+what the Site puts over its page in `overlays`, the control tokens a Site leaks into its text, blocks a Site shows without their name) is in the schema, with a description of each key. Elements are ordered
 candidates: the first that matches is used, and a later one that matches reports the earlier ones as drifted.
 
 ## Changing a map

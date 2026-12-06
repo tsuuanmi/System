@@ -364,7 +364,7 @@ test('work trace prints the trace in order and --json prints the same as data; a
         kind: 'attempt',
         stepId: 'implement',
         attemptId: 'a1',
-        account: 'claude-code/default',
+        account: 'claude-code/1',
         model: 'sonnet',
         startedAt: '2026-11-28T00:00:01.000Z',
         durationMs: 1200,

@@ -340,7 +340,7 @@ async function accountsOf(account: Record<string, unknown>, path?: string) {
   const was = process.env.PATH
   if (path !== undefined) process.env.PATH = path
   try {
-    apply(ctx as never, { accounts: [{ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], chromePath: CHROME, ...account }] })
+    apply(ctx as never, { accounts: [{ ref: 'web/chatgpt/1', site: 'chatgpt', capabilities: ['research'], chromePath: CHROME, ...account }] })
   } finally {
     process.env.PATH = was
   }

@@ -225,6 +225,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   (`ui-map@1.12`): a page in the Account's own language, where no English name matched and a finished sign-in read as an unknown page (`site.homeQuery`,
   and an `auth.account` that reads the link, not the label); a tip whose backdrop took every click (`overlays`; a click now ends by `settings.clickMs` as
   the map's drift); a mode picker drawn seconds after the composer. The signed-in menu lists Auto, Everyday help, Deeper analysis, Code & complex work.
+  Release `65ca5681` (2026-12-06) carries it; with it every Account is named by its number (operator, 2026-12-06: `claude-code/1` to `4`, `codex/1`,
+  `2`, `antigravity/1`, `2`, `web/chatgpt/1`, `2`, `web/gemini/1` to `3`; no `default`), each keeping its directory by `claudeHome`, `codexHome`,
+  `agyHome` or `profileDir`, and the bundled Accounts are `claude-code/1` and `codex/1`. Two Works at once on one Account: both accepted on
+  `web/chatgpt/2`; on `web/gemini/1` both tabs ran their turns to the end (model selected, answer read) and all four attempts failed on the outputs,
+  because Gemini shows a fence's name nowhere and writes a URL in JSON as a Markdown link to itself (`ui-map@1.13`: `answer.blocksInOrder`; a JSON
+  output keeps such a URL alone).
   Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
 
 ## 4. Future, not current gates

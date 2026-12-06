@@ -24,7 +24,7 @@ before(async () => {
     `- id: runtime-cli
   config:
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [research]
         command: ${fakeAgent}

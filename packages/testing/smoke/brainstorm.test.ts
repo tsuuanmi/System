@@ -71,8 +71,8 @@ before(async () => {
     join(home, 'profiles', 'system', 'cordis.patch.yml'),
     `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.map((a) => ({ ...a, command: fakeAgent })) })}\n`,
   )
-  mkdirSync(join(home, 'system', 'codex', 'default'), { recursive: true })
-  writeFileSync(join(home, 'system', 'codex', 'default', 'auth.json'), '{}')
+  mkdirSync(join(home, 'system', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'system', 'codex', '1', 'auth.json'), '{}')
   // The Host reads its credentials when it starts: store the token, then start it again.
   await cli.start()
   assert.equal(cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake-token\n', terminal: true }).status, 0)
@@ -112,9 +112,9 @@ test('a brief yields two independent proposals and a synthesis of exactly those 
   assert.deepEqual(
     dispatched(record).map((e) => [e.stepId, e.selected]),
     [
-      ['idea-a', 'claude-code/default'],
-      ['idea-b', 'codex/default'],
-      ['synthesis', 'claude-code/default'],
+      ['idea-a', 'claude-code/1'],
+      ['idea-b', 'codex/1'],
+      ['synthesis', 'claude-code/1'],
     ],
   )
   const a = record.state.steps['idea-a']!.outputs.proposal!
@@ -126,7 +126,7 @@ test('a brief yields two independent proposals and a synthesis of exactly those 
     [{ brief: input }, { brief: input }, { brief: input, 'proposal-a': a, 'proposal-b': b }],
   )
   const workId = ran.stdout.trim()
-  assert.deepEqual([a, b, summary].map(producers), [[['claude-code/default', workId]], [['codex/default', workId]], [['claude-code/default', workId]]])
+  assert.deepEqual([a, b, summary].map(producers), [[['claude-code/1', workId]], [['codex/1', workId]], [['claude-code/1', workId]]])
   assert.equal(text(a), '# proposal by claude')
   assert.equal(text(b), '# proposal by codex')
   assert.equal(text(summary), `# summary by claude\n## proposal-a\n${text(a)}\n## proposal-b\n${text(b)}`)
@@ -180,10 +180,10 @@ test('a stop after the first proposal reuses it: the retry runs only the second 
   assert.deepEqual(
     dispatched(done).map((e) => [e.stepId, e.selected]),
     [
-      ['idea-a', 'claude-code/default'],
-      ['idea-b', 'codex/default'],
-      ['idea-b', 'codex/default'],
-      ['synthesis', 'claude-code/default'],
+      ['idea-a', 'claude-code/1'],
+      ['idea-b', 'codex/1'],
+      ['idea-b', 'codex/1'],
+      ['synthesis', 'claude-code/1'],
     ],
   )
   assert.equal(done.state.steps['idea-a']!.outputs.proposal, first, 'the first proposal is the same Artifact, not generated again')

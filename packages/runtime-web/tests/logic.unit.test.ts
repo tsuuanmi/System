@@ -281,3 +281,34 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
   assert.ok(error.message.startsWith('web/x/y'), error.message)
   assert.equal(error.stage, 'auth')
 })
+
+const blk = (label: string, code: string) => ({ label, code })
+// Live on gemini.google.com (2026-12-06): a fence's name is shown nowhere, every block is headed "Code snippet".
+const UNNAMED = { text: 'Code snippet\nA [s1]\n\nCode snippet\n{"a":1}', blocks: [blk('Code snippet', 'A [s1]'), blk('Code snippet', '{"a":1}')] }
+
+test('fillOutputs: on a Site that shows no fence name the blocks fill the outputs in the order asked, only when there are exactly as many', () => {
+  const found = fillOutputs(UNNAMED, ['report', 'sources'], [], { inOrder: true })
+  assert.deepEqual(found.contents, { report: 'A [s1]', sources: '{"a":1}' })
+  assert.deepEqual([found.filled, found.missing, found.outside], [{ report: 'order', sources: 'order' }, [], 0])
+  // Not asked of the Site: the blocks stay unnamed.
+  assert.deepEqual(fillOutputs(UNNAMED, ['report', 'sources'], []).missing, ['report', 'sources'])
+  // One block more or less than the outputs: which is which is not known.
+  assert.deepEqual(fillOutputs(UNNAMED, ['report'], [], { inOrder: true }).missing, ['report'])
+  assert.deepEqual(fillOutputs(UNNAMED, ['report', 'sources', 'notes'], [], { inOrder: true }).missing, ['report', 'sources', 'notes'])
+  // A block that carries a name is taken by its name, and nothing by order.
+  const named = fillOutputs({ text: '', blocks: [blk('sources', '{"a":1}'), blk('Code snippet', 'A')] }, ['report', 'sources'], [], { inOrder: true })
+  assert.deepEqual([named.filled, named.missing], [{ sources: 'block' }, ['report']])
+})
+
+test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a Markdown link to itself', () => {
+  const linked =
+    '{"sources": [{"id": "s1", "url": "[https://en.wikipedia.org/wiki/France](https://en.wikipedia.org/wiki/France)", "quote": "see [1](https://a.example)"}]}'
+  const found = fillOutputs(
+    { text: '', blocks: [blk('sources', linked), blk('report', 'Read [https://a.example](https://a.example).')] },
+    ['report', 'sources'],
+    [],
+  )
+  assert.equal(found.contents.sources, '{"sources": [{"id": "s1", "url": "https://en.wikipedia.org/wiki/France", "quote": "see [1](https://a.example)"}]}')
+  // Markdown is left as it is: there the link is the Site's answer.
+  assert.equal(found.contents.report, 'Read [https://a.example](https://a.example).')
+})

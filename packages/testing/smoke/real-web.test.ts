@@ -1,12 +1,12 @@
 /**
  * Credential-gated: one Research Work on the operator's own signed-in
- * `web/chatgpt/default` profile (`system workers login web/chatgpt/default`),
+ * `web/chatgpt/1` profile (`system workers login web/chatgpt/1`),
  * in a throwaway home whose only account is that one. Skipped unless
  * SYSTEM_REAL_WEB=1. Opens a real chat on chatgpt.com.
  *
  *   SYSTEM_REAL_WEB=1 node --test packages/testing/smoke/real-web.test.ts
  *
- * The profile is $SYSTEM_WEB_PROFILE, else $DSH_HOME/system/web/chatgpt/default
+ * The profile is $SYSTEM_WEB_PROFILE, else $DSH_HOME/system/web/chatgpt/1
  * of the operator's home (~/.dsh unless DSH_HOME is set).
  */
 import assert from 'node:assert/strict'
@@ -17,7 +17,7 @@ import { writeFileSync } from 'node:fs'
 import { systemCli } from '../support/cli.ts'
 
 const enabled = process.env.SYSTEM_REAL_WEB === '1'
-const profile = process.env.SYSTEM_WEB_PROFILE || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system', 'web', 'chatgpt', 'default')
+const profile = process.env.SYSTEM_WEB_PROFILE || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'system', 'web', 'chatgpt', '1')
 const cli = systemCli('system-real-web')
 const { home } = cli
 const system = (args: string[], input?: string) => cli.run(args, { input, timeoutMs: 1_200_000 })
@@ -31,7 +31,7 @@ before(async () => {
   disabled: false
   config:
     accounts:
-      - ref: web/chatgpt/default
+      - ref: web/chatgpt/1
         runtime: web
         site: chatgpt
         capabilities: [research, web.search, web.browse]
@@ -45,8 +45,8 @@ after(async () => {
   await cli.stop()
 })
 
-test('a Research Work runs on web/chatgpt/default and its sources are checked', { skip: !enabled && 'set SYSTEM_REAL_WEB=1', timeout: 1_500_000 }, () => {
-  assert.match(system(['workers']).stdout, /web\/chatgpt\/default\s+available/)
+test('a Research Work runs on web/chatgpt/1 and its sources are checked', { skip: !enabled && 'set SYSTEM_REAL_WEB=1', timeout: 1_500_000 }, () => {
+  assert.match(system(['workers']).stdout, /web\/chatgpt\/1\s+available/)
   const question = system(['task', 'new', '--text', 'What is the capital of France? Cite one page that says so.']).stdout.trim().split('\n').at(-1)!
   const ran = system([
     'work',
@@ -61,6 +61,6 @@ test('a Research Work runs on web/chatgpt/default and its sources are checked', 
     events: { type: string; worker?: { ref: string }; status?: string; stepId?: string }[]
   }
   const observed = record.events.filter((e) => e.type === 'observed' && e.stepId === 'investigate')
-  assert.equal(observed.at(-1)?.worker?.ref, 'web/chatgpt/default')
+  assert.equal(observed.at(-1)?.worker?.ref, 'web/chatgpt/1')
   assert.equal(observed.at(-1)?.status, 'succeeded')
 })

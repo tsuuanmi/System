@@ -209,7 +209,9 @@ async function webAttempt(
         { producer },
       )
       const kept = { conversation: conversation.id }
-      const found = fillOutputs({ text: response.output_text, blocks: response.blocks }, request.outputs, map.answer.leakedTokens)
+      const found = fillOutputs({ text: response.output_text, blocks: response.blocks }, request.outputs, map.answer.leakedTokens, {
+        inOrder: map.answer.blocksInOrder === true,
+      })
       if (found.ambiguous)
         return { failure: `${account.ref}: ${found.ambiguous.blocks} rendered blocks are labelled ${found.ambiguous.slot} (ambiguous)`, partial: kept }
       evidence.set({ filled: found.filled, outsideChars: found.outside, ...(Object.keys(found.stripped).length ? { stripped: found.stripped } : {}) })

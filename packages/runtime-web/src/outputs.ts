@@ -76,6 +76,25 @@ export function stripLanguageLabel(content: string): string {
   return rest
 }
 
+/**
+ * A JSON output without the Markdown a Site writes around a URL (gemini.google.com, live 2026-12-06): where a URL is written as a
+ * link to itself, `[https://a](https://a)`, the URL alone is kept. Only when the content is JSON before and after; a link whose
+ * text is not its address is the Site's answer and stays.
+ */
+export function unlinkUrls(content: string): string {
+  const isJson = (text: string): boolean => {
+    try {
+      JSON.parse(text)
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (!isJson(content)) return content
+  const plain = content.replace(/\[(https?:\/\/[^\]\s"\\]+)\]\(\1\)/g, '$1')
+  return plain !== content && isJson(plain) ? plain : content
+}
+
 /** How many characters of the Markdown, whitespace ignored, are outside the blocks that fill `slots` (WW5c). */
 export function outsideChars(markdown: string, slots: readonly string[]): number {
   return readBlocks(markdown, slots).outside.replace(/\s/g, '').length
@@ -105,8 +124,8 @@ export interface FilledOutputs {
   contents: Record<string, string>
   missing: string[]
   empty: string[]
-  /** Where each output came from: the rendered block that carries its name, or the rendered text's own fences. */
-  filled: Record<string, 'block' | 'rendered'>
+  /** Where each output came from: the rendered block that carries its name, the rendered text's own fences, or the blocks in the order asked. */
+  filled: Record<string, 'block' | 'rendered' | 'order'>
   /** Characters of the answer, whitespace ignored, outside the output blocks: many means an output may be cut short. */
   outside: number
   /** Per output, the leaked tokens removed from its edges. */
@@ -117,15 +136,18 @@ export interface FilledOutputs {
 
 /**
  * Fill each of `slots` from the answer: the rendered code block labelled with its name, verbatim; when no block names
- * any slot (the Site showed the fences as text), the fenced blocks of the rendered text. The Site's leaked control
- * tokens are removed at each output's edges, and a JSON output never starts with its block's language label.
+ * any slot (the Site showed the fences as text), the fenced blocks of the rendered text. With `inOrder` (the map's
+ * `answer.blocksInOrder`: the Site shows a fence's name nowhere), when neither found an output and there are exactly as
+ * many rendered blocks as outputs, the blocks in the order the outputs were asked. The Site's leaked control tokens are
+ * removed at each output's edges, a JSON output never starts with its block's language label, and its URLs are plain.
  */
 export function fillOutputs(
   answer: { text: string; blocks: ReadonlyArray<{ label: string; code: string }> },
   slots: readonly string[],
   leakedTokens: readonly string[],
+  options: { inOrder?: boolean } = {},
 ): FilledOutputs {
-  const filled: Record<string, 'block' | 'rendered'> = {}
+  const filled: Record<string, 'block' | 'rendered' | 'order'> = {}
   let contents: Record<string, string> = {}
   let missing: string[] = []
   for (const slot of slots) {
@@ -142,18 +164,25 @@ export function fillOutputs(
       for (const slot of Object.keys(shown.blocks)) filled[slot] = 'rendered'
     }
   }
+  const inOrder = options.inOrder === true && !Object.keys(contents).length && answer.blocks.length === slots.length
+  if (inOrder) {
+    missing = []
+    slots.forEach((slot, index) => ([contents[slot], filled[slot]] = [answer.blocks[index]!.code, 'order']))
+  }
   // Filled from rendered blocks, the text is the page's own (no fences): what is outside is what is not a block's label or code.
-  const outside = Object.values(filled).includes('block')
-    ? unblocked(
-        answer.text,
-        answer.blocks.filter((block) => filled[block.label] === 'block'),
-      )
-    : outsideChars(answer.text, slots)
+  const outside = inOrder
+    ? unblocked(answer.text, answer.blocks)
+    : Object.values(filled).includes('block')
+      ? unblocked(
+          answer.text,
+          answer.blocks.filter((block) => filled[block.label] === 'block'),
+        )
+      : outsideChars(answer.text, slots)
   const stripped: Record<string, string[]> = {}
   for (const [slot, content] of Object.entries(contents)) {
     const clean = stripLeaked(content, leakedTokens)
     if (clean.removed.length) stripped[slot] = clean.removed
-    contents[slot] = stripLanguageLabel(clean.content)
+    contents[slot] = unlinkUrls(stripLanguageLabel(clean.content))
   }
   // An output with no content (only whitespace) fails like a missing one, naming it.
   const empty = Object.keys(contents).filter((slot) => !contents[slot]!.trim())

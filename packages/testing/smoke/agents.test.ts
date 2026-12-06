@@ -45,21 +45,21 @@ before(async () => {
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         label: main Claude
         capabilities: [repo.write]
         command: ${fakeAgent}
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
-      - ref: codex/default
+      - ref: codex/1
         runtime: codex
         capabilities: [repo.write]
         command: ${fakeAgent}
-        codexHome: codex/default
+        codexHome: codex/1
 `,
   )
-  mkdirSync(join(home, 'system', 'codex', 'default'), { recursive: true })
-  writeFileSync(join(home, 'system', 'codex', 'default', 'auth.json'), '{}')
+  mkdirSync(join(home, 'system', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'system', 'codex', '1', 'auth.json'), '{}')
   // The Host reads its credentials when it starts: store the token, then start it again.
   await cli.start()
   assert.equal(cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake-token\n', terminal: true }).status, 0)
@@ -84,15 +84,15 @@ const newTask = (text: string) => {
 
 test('both configured accounts are registered, with the CLI version', () => {
   const out = system(['workers'])
-  assert.match(out.stdout, /registered: claude-code\/default, codex\/default/)
-  assert.match(out.stdout, /claude-code\/default\s+available\s+0\.0\.0-fake \(Claude Code\)/)
+  assert.match(out.stdout, /registered: claude-code\/1, codex\/1/)
+  assert.match(out.stdout, /claude-code\/1\s+available\s+0\.0\.0-fake \(Claude Code\)/)
 })
 
 test('sign-in and recheck of an Account whose Runtime has none are refused by name, through the real Host (ADR-0018 decision 2)', () => {
   for (const args of [
-    ['login', 'claude-code/default'],
-    ['login', 'claude-code/default', '--remote'],
-    ['recheck', 'claude-code/default'],
+    ['login', 'claude-code/1'],
+    ['login', 'claude-code/1', '--remote'],
+    ['recheck', 'claude-code/1'],
   ]) {
     const ran = cli.run(['workers', ...args], { terminal: true })
     assert.equal(ran.status, 1, args.join(' '))
@@ -117,8 +117,8 @@ test('a direct Task runs Claude Code in its own worktree and records the exact r
   const record = show(ran.stdout.trim())
   const observed = record.events.find((e) => e.type === 'observed')!
   assert.deepEqual(observed.worker, {
-    ref: 'claude-code/default',
-    account: 'default',
+    ref: 'claude-code/1',
+    account: '1',
     command: fakeAgent,
     version: '0.0.0-fake (Claude Code)',
     servedModels: ['served-default', 'served-subagent'],
@@ -137,7 +137,7 @@ test('a direct Task runs Claude Code in its own worktree and records the exact r
 test('cancel from another process stops the attempt, keeps its partial tree, and Codex takes over', { timeout: 120_000 }, async () => {
   const ready = join(cli.home, 'agent-ready')
   const input = newTask(`FAKE:sleep FAKE:edit FAKE:ready=${ready}`)
-  const submit = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--worker', 'claude-code/default', '--input', input])
+  const submit = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--worker', 'claude-code/1', '--input', input])
   // Wait for the Work to be admitted and dispatched.
   let workId = ''
   for (let i = 0; i < 1200 && !workId; i++) {
@@ -167,13 +167,13 @@ test('cancel from another process stops the attempt, keeps its partial tree, and
   const partial = tree(partialId)
   assert.equal(gitRaw(gitRepo, 'show', `${partial.commit}:PARTIAL.md`), 'half done\n')
 
-  const retried = system(['work', 'retry', workId, '--worker', 'codex/default', '--reason', 'take over'])
+  const retried = system(['work', 'retry', workId, '--worker', 'codex/1', '--reason', 'take over'])
   assert.equal(retried.status, 0, retried.stderr)
   const done = show(workId)
   assert.equal(done.state.status, 'succeeded')
   assert.deepEqual(
     done.events.filter((e) => e.type === 'dispatched').map((e) => e.selected),
-    ['claude-code/default', 'codex/default'],
+    ['claude-code/1', 'codex/1'],
   )
   assert.equal(done.events.filter((e) => e.type === 'dispatched')[1]!.inputs!.previous, partialId)
   const final = tree(done.state.steps.task.outputs.result!)
@@ -203,7 +203,7 @@ test('system workers shows free when idle and busy while a Work is running', { t
 
   const ready = join(cli.home, 'workers-busy-ready')
   const input = newTask(`FAKE:sleep FAKE:ready=${ready}`)
-  const submit = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--worker', 'claude-code/default', '--input', input])
+  const submit = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--worker', 'claude-code/1', '--input', input])
   let workId = ''
   for (let i = 0; i < 1200 && !workId; i++) {
     await new Promise((r) => setTimeout(r, 100))
@@ -220,8 +220,8 @@ test('system workers shows free when idle and busy while a Work is running', { t
       .trimEnd()
       .split(/\n(?=\S)/)
       .slice(1, -1)
-    const claude = blocks.find((b) => b.startsWith('claude-code/default'))!
-    const codex = blocks.find((b) => b.startsWith('codex/default'))!
+    const claude = blocks.find((b) => b.startsWith('claude-code/1'))!
+    const codex = blocks.find((b) => b.startsWith('codex/1'))!
     assert.match(claude, new RegExp(`^  busy: ${workId} - \\(-\\) step task since `, 'm'))
     assert.match(codex, /^  free$/m)
   } finally {
@@ -232,10 +232,10 @@ test('system workers shows free when idle and busy while a Work is running', { t
 
 test('workers lists an Account with its label and provider account, and no secret', () => {
   const out = system(['workers'])
-  assert.match(out.stdout, /claude-code\/default[^\n]*main Claude/)
+  assert.match(out.stdout, /claude-code\/1[^\n]*main Claude/)
   assert.equal(out.status, 0, out.stderr)
   assert.doesNotMatch(out.stdout, /\[[^\]\n]*\bprimary\b/)
-  assert.match(out.stdout, /codex\/default[^\n]*provider account/i)
+  assert.match(out.stdout, /codex\/1[^\n]*provider account/i)
   assert.doesNotMatch(out.stdout, /fake-token/)
 })
 
@@ -247,7 +247,7 @@ test('workers shows each account quota or why it is unreadable, never for its CL
     .trimEnd()
     .split(/\n(?=\S)/)
     .slice(1)
-  for (const ref of ['claude-code/default', 'codex/default']) {
+  for (const ref of ['claude-code/1', 'codex/1']) {
     const block = blocks.find((line) => line.startsWith(ref))
     assert.ok(block, `${ref} is listed`)
     assert.match(block, /^  quota: unreadable - /m)

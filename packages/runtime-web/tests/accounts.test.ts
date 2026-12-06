@@ -67,12 +67,12 @@ const reasons = (listings: Listing[]) => listings.map((l) => l.status().reason)
 
 test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
   const { listings } = mount([
-    { ref: 'web/chatgpt/default', label: 'main' },
+    { ref: 'web/chatgpt/1', label: 'main' },
     { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] },
   ])
   assert.deepEqual(
     listings.map((l) => l.ref),
-    ['web/chatgpt/default', 'web/chatgpt/second'],
+    ['web/chatgpt/1', 'web/chatgpt/second'],
   )
   const [first, second] = listings.map((l) => l.status())
   // `site.<id>` is how a Workflow step names the provider it wants.

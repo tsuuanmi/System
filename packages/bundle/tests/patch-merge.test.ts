@@ -38,10 +38,8 @@ const agents = (overlay: string) =>
 const refs = (config: ReturnType<typeof agents>) => config.accounts.map((a) => a.ref)
 
 test('an overlay account with a ref the bundle has changes only the fields it names', () => {
-  const config = agents(
-    '- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/default\n        capabilities: [repo.write, brainstorm.idea-b, research]\n',
-  )
-  assert.deepEqual(refs(config), ['claude-code/default', 'codex/default'])
+  const config = agents('- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/1\n        capabilities: [repo.write, brainstorm.idea-b, research]\n')
+  assert.deepEqual(refs(config), ['claude-code/1', 'codex/1'])
   const codex = config.accounts[1]!
   assert.deepEqual(codex.capabilities, ['repo.write', 'brainstorm.idea-b', 'research'], 'a list of names is replaced whole')
   assert.equal(codex.models?.standard, 'gpt-6.1-sol', "what the overlay does not name stays the bundle's")
@@ -50,19 +48,19 @@ test('an overlay account with a ref the bundle has changes only the fields it na
 
 test("an overlay account with a new ref is added after the bundle's; a scalar replaces; null removes a field", () => {
   const config = agents(
-    '- id: runtime-cli\n  config:\n    attemptTimeoutMinutes: 30\n    accounts:\n      - ref: claude-code/second\n        runtime: claude-code\n        capabilities: [research]\n      - ref: claude-code/default\n        models: null\n',
+    '- id: runtime-cli\n  config:\n    attemptTimeoutMinutes: 30\n    accounts:\n      - ref: claude-code/second\n        runtime: claude-code\n        capabilities: [research]\n      - ref: claude-code/1\n        models: null\n',
   )
-  assert.deepEqual(refs(config), ['claude-code/default', 'codex/default', 'claude-code/second'])
+  assert.deepEqual(refs(config), ['claude-code/1', 'codex/1', 'claude-code/second'])
   assert.equal(config.attemptTimeoutMinutes, 30)
   assert.equal('models' in config.accounts[0]!, false)
 })
 
 test('$patch: delete removes an account; $patch: replace takes the overlay whole, as before', () => {
-  assert.deepEqual(refs(agents('- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/default\n        $patch: delete\n')), ['claude-code/default'])
+  assert.deepEqual(refs(agents('- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/1\n        $patch: delete\n')), ['claude-code/1'])
   const replaced = agents(
-    '- id: runtime-cli\n  config:\n    $patch: replace\n    accounts:\n      - ref: claude-code/default\n        runtime: claude-code\n        capabilities: [research]\n',
+    '- id: runtime-cli\n  config:\n    $patch: replace\n    accounts:\n      - ref: claude-code/1\n        runtime: claude-code\n        capabilities: [research]\n',
   )
-  assert.deepEqual(replaced, { accounts: [{ ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }] })
+  assert.deepEqual(replaced, { accounts: [{ ref: 'claude-code/1', runtime: 'claude-code', capabilities: ['research'] }] })
 })
 
 test("other entries are untouched, and an entry without config still takes the overlay's", () => {

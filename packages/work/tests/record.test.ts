@@ -35,7 +35,7 @@ test('a limited observation keeps the attempt and folds to pending; plain and ol
     status: 'failed' as const,
     outputs: {},
     usage: { state: 'unknown' as const },
-    reason: 'codex/default exit 1: Your workspace is out of credits. Add credits to continue.',
+    reason: 'codex/1 exit 1: Your workspace is out of credits. Add credits to continue.',
   }
   // Structural extension compiles against the old event union as well.
   const limited = { ...observed, limited: true as const }
@@ -168,11 +168,11 @@ test('a waiting event marks the step until its dispatch; it is not a failure and
 })
 
 test('observed worker.scope validates and folds identically to records without it', () => {
-  const withoutScope = { seq: 2, at, ...observed(2, 'task', { worker: { ref: 'codex/default', version: '0.1' } }) } as WorkEvent
+  const withoutScope = { seq: 2, at, ...observed(2, 'task', { worker: { ref: 'codex/1', version: '0.1' } }) } as WorkEvent
   const withScope = {
     seq: 2,
     at,
-    ...observed(2, 'task', { worker: { ref: 'codex/default', version: '0.1', scope: { sandbox: 'workspace-write' } } }),
+    ...observed(2, 'task', { worker: { ref: 'codex/1', version: '0.1', scope: { sandbox: 'workspace-write' } } }),
   } as WorkEvent
   assert.equal(eventSchema.safeParse(withoutScope).success, true)
   assert.equal(eventSchema.safeParse(withScope).success, true)

@@ -36,7 +36,7 @@ process with no working `bwrap`; a new layer test file is added to its list.
 ## Environment switches
 
 - `SYSTEM_REAL_AGENTS=1` enables `real-agents.test.ts`: the operator's real Claude Code and Codex accounts.
-- `SYSTEM_REAL_WEB=1` enables `real-web.test.ts`: the operator's signed-in `web/chatgpt/default` profile.
+- `SYSTEM_REAL_WEB=1` enables `real-web.test.ts`: the operator's signed-in `web/chatgpt/1` profile.
 - `SYSTEM_SKIP_HEADED=1` skips the headed-Chrome tests, for a host with no Xvfb.
 
 Without its switch a credential-gated file skips itself, so `smoke` stays offline.

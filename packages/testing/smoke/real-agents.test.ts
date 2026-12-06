@@ -49,8 +49,8 @@ before(async () => {
   git('add', '.')
   git('commit', '--quiet', '-m', 'base')
   const workers = system(['workers'])
-  assert.match(workers.stdout, /claude-code\/default\s+available/, workers.stdout)
-  assert.match(workers.stdout, /codex\/default\s+available/, workers.stdout)
+  assert.match(workers.stdout, /claude-code\/1\s+available/, workers.stdout)
+  assert.match(workers.stdout, /codex\/1\s+available/, workers.stdout)
 })
 
 after(async () => {
@@ -75,7 +75,7 @@ test('Claude Code makes a real change, captured as an exact commit with observed
   const result = tree(record.state.steps.task.outputs.result!)
   assert.match(fileAt(result.commit, 'HELLO.md'), /hello from System/)
   const observed = record.events.find((e) => e.type === 'observed')!
-  assert.equal(observed.worker?.ref, 'claude-code/default')
+  assert.equal(observed.worker?.ref, 'claude-code/1')
   assert.deepEqual([observed.worker?.tier, observed.worker?.model], ['economy', 'haiku'])
   assert.equal(observed.usage?.state, 'observed')
   assert.ok((observed.usage?.inputTokens ?? 0) > 0)
@@ -109,7 +109,7 @@ test('a cancelled Claude Code attempt is taken over by Codex from its partial tr
   assert.equal(cancelled.state.status, 'cancelled')
   const partial = tree(cancelled.state.steps.task.partial!.result!)
 
-  const retried = system(['work', 'retry', workId, '--worker', 'codex/default', '--reason', 'real takeover test'])
+  const retried = system(['work', 'retry', workId, '--worker', 'codex/1', '--reason', 'real takeover test'])
   assert.equal(retried.status, 0, retried.stderr + retried.stdout)
   const done = show(workId)
   const final = tree(done.state.steps.task.outputs.result!)
@@ -119,8 +119,8 @@ test('a cancelled Claude Code attempt is taken over by Codex from its partial tr
   assert.deepEqual(
     observed.map((e) => [e.worker?.ref, e.status]),
     [
-      ['claude-code/default', 'cancelled'],
-      ['codex/default', 'succeeded'],
+      ['claude-code/1', 'cancelled'],
+      ['codex/1', 'succeeded'],
     ],
   )
   assert.equal(observed[1]!.usage?.state, 'observed')

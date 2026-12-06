@@ -21,12 +21,12 @@ So one account is changed, added or removed alone:
 - id: runtime-cli
   config:
     accounts:
-      - ref: codex/default                # change: only what is named
+      - ref: codex/1                # change: only what is named
         capabilities: [develop.implement, brainstorm.idea-b]
-      - ref: codex/second                 # add
+      - ref: codex/2                 # add
         runtime: codex
         capabilities: [brainstorm.idea-b]
-      - ref: claude-code/default          # remove
+      - ref: claude-code/1          # remove
         $patch: delete
 ```
 
@@ -73,6 +73,10 @@ Account refs and labels, and the refusal of two accounts on one provider account
 4. Restart the Host and check `system workers`: the new ref is `available`.
 
 The old ref is retired: do not give it to another Account. Records keep it.
+
+The bundled Accounts were `claude-code/default` and `codex/default` until the release after `fa5741a`; they are
+`claude-code/1` and `codex/1`. A profile that names the old refs renames its rows as above, or the old refs become
+Accounts of their own beside the bundled ones.
 
 An Account whose quota read fails with an authentication error (Antigravity
 "authentication failed" or "Authentication required", Claude Code "Please run /login",
@@ -122,7 +126,7 @@ with `<item>:` at the start of a subject). Approving a Gate path or a
 release and System's own retries are not acts. Conversation with a caller session is not seen by System
 and not counted.
 
-Each Account (a `runtime-cli` account such as `claude-code/default`) runs one
+Each Account (a `runtime-cli` account such as `claude-code/1`) runs one
 attempt at a time; other steps and Works that need it wait in the Host, unless
 another Account offers the same capabilities and has a free slot, which takes
 the step. `system work report` shows the time a Work waited for a slot
@@ -143,7 +147,7 @@ restart the Host:
   config:
     maxConcurrentAttempts: 1      # every account; default 1
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         maxConcurrentAttempts: 2  # this account only
 ```
 
@@ -188,9 +192,9 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
    ```json
    [
      {
-       "ref": "antigravity/a1",
+       "ref": "antigravity/1",
        "runtime": "antigravity",
-       "agyHome": "antigravity/a1",
+       "agyHome": "antigravity/1",
        "quotaGroup": "gemini",
        "capabilities": ["develop.implement"],
        "models": {
@@ -200,9 +204,9 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
        }
      },
      {
-       "ref": "antigravity/a1-3p",
+       "ref": "antigravity/2",
        "runtime": "antigravity",
-       "agyHome": "antigravity/a1",
+       "agyHome": "antigravity/1",
        "quotaGroup": "3p",
        "capabilities": ["develop.implement"],
        "models": {
@@ -239,7 +243,7 @@ account in its own `config`, then restart the Host:
     maxConcurrentAttempts: 1                  # attempts at once on each web Account; default 1
     sites: [web/sites/example.ui.yaml]        # optional: UI map files of more Sites, named <site>.ui.yaml
     accounts:
-      - ref: web/chatgpt/default
+      - ref: web/chatgpt/1
         site: chatgpt
         capabilities: [research]
         maxConcurrentAttempts: 2              # this Account only
@@ -266,11 +270,11 @@ the Chrome path exists; that says nothing about the sign-in. It is `unavailable`
 with a reason that names what is missing.
 
 **Sign in, once.** Three ways:
-- `system workers login web/chatgpt/default --cookies <file>`: a JSON export from
+- `system workers login web/chatgpt/1 --cookies <file>`: a JSON export from
   a browser extension, or a Netscape `cookies.txt`, of chatgpt.com from your
   own signed-in browser. Delete the file yourself when done: it is as good as a
   password. Which cookies are kept: the [runtime-web README](../../packages/runtime-web/README.md).
-- `system workers login web/chatgpt/default --remote`: for a server with no
+- `system workers login web/chatgpt/1 --remote`: for a server with no
   display, and for a Cloudflare challenge. See below.
 - With neither, on a machine with a display: a window opens on the **Host's**
   `DISPLAY` (a user service has none unless you run
@@ -280,7 +284,7 @@ Each prints `signed in`, or `not signed in:` and why (exit 1), never a cookie
 value. A sign-in takes the Account's whole browser: it is refused while attempts run, and the Account takes no attempt until it ends.
 
 **Sign in over SSH (`--remote`).** On the server, as the user that runs the
-Host, `system workers login web/chatgpt/default --remote` prints three steps:
+Host, `system workers login web/chatgpt/1 --remote` prints three steps:
 run the `ssh -L ...` line on your own machine (replace the host with the name
 you reach the server by if it differs), open the URL in your browser, sign in
 and clear any "verify you are human" check yourself (System never clicks it),
