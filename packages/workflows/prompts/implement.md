@@ -14,17 +14,17 @@ build and typecheck, and fix your change until they pass. Do not run the
 repository's full test suite or its other checks: the checks step runs
 them after you.
 
-If the repository has scripts/docs.py (tools/docs.py until its scripts move: use that path below), before you finish run the cheap docs
-checks the Verifier runs: `python3 scripts/docs.py check`,
-`python3 scripts/docs.py sync --check` and
-`python3 scripts/docs.py impact <base>`, where
+If the repository has .system/checks.yaml with Preflight checks (`preflight: true`), before you finish run
+`system checks preflight --base <base>`, where
 <base> is the commit the workspace lists as "the working directory starts
-from commit X" (the Task's base, or the new tip on a reopen). Fix every
-finding by updating the doc; waive one only with a reason the Task allows, as
+from commit X" (the Task's base, or the new tip on a reopen), and fix the
+change until it passes: it runs the cheap checks (docs, statusmd, format,
+lint, typecheck) that your files select, and its results are never evidence.
+A docs finding is fixed by updating the doc; waive one only with a reason the Task allows, as
 a git trailer `Docs-Unchanged: <path> — <reason>` of a commit you make in the working
 directory (`git commit -m` with the trailer after a blank line; System keeps the trailers of
 your commits in the commit it records).
-A repository with neither is not affected. This does not lift the
+A repository without them is not affected. This does not lift the
 rule against running the full suite or the other checks.
 
 A bug fix starts with a test that reproduces the bug. Test the risky

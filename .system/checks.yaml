@@ -34,12 +34,14 @@ gates:
   - scripts/tests/package-layers.test.ts
 checks:
   - name: docs
+    preflight: true
     # Item dc-1: the covered-path impact check against the base the checks were pinned from (SYSTEM_CHECK_BASE, set by the verifier);
     # a `Docs-Unchanged: <path> — <reason>` trailer of a commit in the range waives a doc (ADR-0019). Unset (a local run), it is skipped.
     run: python3 scripts/docs.py check && python3 scripts/docs.py sync --check && bash scripts/smoke_bootstrap.sh && { [ -z "$SYSTEM_CHECK_BASE" ] || python3 scripts/docs.py impact "$SYSTEM_CHECK_BASE"; }
     reads: [base]
     timeoutSeconds: 600
   - name: statusmd
+    preflight: true
     # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). No install needed: it
     # imports only the parser file, so a change to STATUS.md alone runs it.
     run: node packages/work/bin/check-status.ts STATUS.md
@@ -63,10 +65,12 @@ checks:
     timeoutSeconds: 1200
     paths: *code
   - name: typecheck
+    preflight: true
     run: corepack pnpm typecheck
     timeoutSeconds: 900
     paths: *code
   - name: lint
+    preflight: true
     on: [pull_request, release]
     # Item fl-10 (Escaped defect 4): only `@typescript-eslint/no-floating-promises` and `@typescript-eslint/return-await` ('in-try-catch'), over the sources and tests.
     run: node scripts/lint-affected.ts
@@ -74,6 +78,7 @@ checks:
     timeoutSeconds: 900
     paths: *code
   - name: format
+    preflight: true
     on: [pull_request, release]
     # Operator, 2026-12-03: code formatting is Biome's (biome.json, formatter only; ESLint keeps its two type-aware rules). `biome ci` reads the
     # whole tree (about 0.6 s for 440 files, so no affected-file selection) and fails naming each file that `corepack pnpm format` would change.
