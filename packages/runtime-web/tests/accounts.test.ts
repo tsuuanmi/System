@@ -114,6 +114,12 @@ test('an Account the row refuses is listed unavailable with its reason, register
   assert.equal(fine!.available, true)
 })
 
+test('an Account of each shipped Site offers `web.search` and `web.browse`, so a step that prefers a Site that reads the web takes any of them', () => {
+  const { workers } = mount([{}, { ref: 'web/gemini/a1', site: 'gemini' }])
+  for (const worker of workers) assert.deepEqual(worker.capabilities.filter((c) => c.startsWith('web.')).sort(), ['web.browse', 'web.search'], worker.ref)
+  assert.equal(workers.length, 2)
+})
+
 test('maxConcurrentAttempts is 1 by default, the row sets it for every Account and an Account overrides it', () => {
   const { workers } = mount([{}, { maxConcurrentAttempts: 3 }])
   assert.deepEqual(
