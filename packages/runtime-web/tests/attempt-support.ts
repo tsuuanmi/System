@@ -58,7 +58,7 @@ export function web(fake: FakeChatGpt, extra: Partial<WebConfig> = {}): WebConfi
   }
 }
 export const account = (config: WebConfig, extra: Partial<WebAccount> = {}): WebAccount => ({
-  ref: 'web/chatgpt/default',
+  ref: 'web/chatgpt/1',
   capabilities: ['research'],
   command: CHROME,
   version: async () => 'fake',

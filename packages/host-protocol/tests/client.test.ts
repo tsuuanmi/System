@@ -118,7 +118,7 @@ test('login --remote waits and cancels over the operator socket, which is the on
     },
   })
   let shown = 0
-  const done = hostClient({ open: host.open, err: () => {} }).loginRemote('web/chatgpt/default', () => {
+  const done = hostClient({ open: host.open, err: () => {} }).loginRemote('web/chatgpt/1', () => {
     shown++
   })
   for (let i = 0; i < 100 && !host.sent.some((s) => s.method === 'workers.loginWait'); i++) await new Promise((r) => setTimeout(r, 10))

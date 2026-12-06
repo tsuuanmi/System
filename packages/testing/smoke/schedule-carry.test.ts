@@ -21,7 +21,7 @@ const ACCOUNTS = `- id: runtime-cli
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [develop.implement]
         command: ${fakeAgent}

@@ -46,7 +46,7 @@ before(async () => {
     maxConcurrentAttempts: 2
     sites: [${second}]
     accounts:
-      - ref: web/chatgpt/default
+      - ref: web/chatgpt/1
         site: chatgpt
         capabilities: [research]
         url: ${signedIn}/
@@ -84,10 +84,10 @@ const cookies = (dir: string) => {
 
 test('login imports a cookie file, reports the signed-in state and prints no cookie value', { skip, timeout: 120_000 }, () => {
   const dir = mkdtempSync(join(home, 'cookies-'))
-  const ran = human(['workers', 'login', 'web/chatgpt/default', '--cookies', cookies(dir)])
+  const ran = human(['workers', 'login', 'web/chatgpt/1', '--cookies', cookies(dir)])
   assert.equal(ran.status, 0, ran.stderr + ran.stdout)
   assert.match(ran.stdout, /imported 1 cookie\(s\)/)
-  assert.match(ran.stdout, /web\/chatgpt\/default: signed in/)
+  assert.match(ran.stdout, /web\/chatgpt\/1: signed in/)
   assert.doesNotMatch(ran.stdout + ran.stderr, /SECRET-COOKIE-VALUE/)
   assert.ok(existsSync(join(dir, 'cookies.json')), "the operator's file is left alone")
 })
@@ -107,10 +107,10 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
     events: { type: string; worker?: { ref: string } }[]
   }
   assert.equal(record.state.status, 'succeeded')
-  assert.equal(record.events.find((e) => e.type === 'observed')?.worker?.ref, 'web/chatgpt/default')
+  assert.equal(record.events.find((e) => e.type === 'observed')?.worker?.ref, 'web/chatgpt/1')
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
   const workers = system(['workers'])
-  assert.match(workers.stdout, /web\/chatgpt\/default\s+available/)
+  assert.match(workers.stdout, /web\/chatgpt\/1\s+available/)
 })
 
 test('the row settings reach a real Host: an Account on a Site listed in `sites`, with its own maxConcurrentAttempts, runs a Work', {
@@ -133,9 +133,9 @@ test('recheck passes on the signed-in account; on the walled one it fails and `s
   skip,
   timeout: 120_000,
 }, () => {
-  const passed = human(['workers', 'recheck', 'web/chatgpt/default'])
+  const passed = human(['workers', 'recheck', 'web/chatgpt/1'])
   assert.equal(passed.status, 0, passed.stderr + passed.stdout)
-  assert.match(passed.stdout, /web\/chatgpt\/default: ready: .*nothing was sent/)
+  assert.match(passed.stdout, /web\/chatgpt\/1: ready: .*nothing was sent/)
   const failed = human(['workers', 'recheck', 'web/chatgpt/anon'])
   assert.equal(failed.status, 1)
   assert.match(failed.stdout, /web\/chatgpt\/anon: not ready \(needs-sign-in\)/)
@@ -143,7 +143,7 @@ test('recheck passes on the signed-in account; on the walled one it fails and `s
     system(['workers']).stdout,
     /web\/chatgpt\/anon\s+unavailable .*- needs sign-in since \d\d:\d\d: run `system workers login web\/chatgpt\/anon --remote`, then `system workers recheck web\/chatgpt\/anon`/,
   )
-  assert.match(system(['workers']).stdout, /web\/chatgpt\/default\s+available/)
+  assert.match(system(['workers']).stdout, /web\/chatgpt\/1\s+available/)
 })
 
 // The remote login needs a VNC server (x11vnc or x0vncserver) as well.
@@ -152,7 +152,7 @@ test('login --remote prints the tunnel and the address, serves noVNC behind the 
   skip: skipRemote,
   timeout: 120_000,
 }, async () => {
-  const running = cli.runAsync(['workers', 'login', 'web/chatgpt/default', '--remote'], { terminal: true })
+  const running = cli.runAsync(['workers', 'login', 'web/chatgpt/1', '--remote'], { terminal: true })
   try {
     let url: string | undefined
     for (const end = Date.now() + 60_000; !url && Date.now() < end; ) {
@@ -167,7 +167,7 @@ test('login --remote prints the tunnel and the address, serves noVNC behind the 
     assert.equal((await fetch(`${url}save`, { method: 'POST', headers: { origin: new URL(url).origin } })).status, 200)
     const ended = await running.done
     assert.equal(ended.status, 0, ended.stderr + ended.stdout)
-    assert.match(ended.stdout, /web\/chatgpt\/default: signed in/)
+    assert.match(ended.stdout, /web\/chatgpt\/1: signed in/)
   } finally {
     running.child.kill('SIGKILL')
   }

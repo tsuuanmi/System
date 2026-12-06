@@ -51,19 +51,19 @@ account also needs `quotaGroup` (`gemini` or `3p`) and may set `agyHome`. Exampl
     attemptBudget: {inputTokens: 30000000, minutes: 45}
     quotaCeilingPercent: 80
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         label: me@example.com
-        claudeHome: claude/default
+        claudeHome: claude/1
         capabilities: [develop.implement, research]
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
         models: {economy: haiku, standard: sonnet, frontier: opus}
         maxConcurrentAttempts: 2
         # sandbox: true
-      - ref: codex/default
+      - ref: codex/1
         runtime: codex
         capabilities: [code.tests]
-        codexHome: codex/default
+        codexHome: codex/1
 ```
 
 ### The `web` Runtime

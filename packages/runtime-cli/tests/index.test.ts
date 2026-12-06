@@ -38,7 +38,7 @@ test('an account reports the model of each tier it configures, in tier order, fr
 })
 
 test('an Account of a Runtime this row has no adapter for (web belongs to the runtime-web row, which the profile check enforces) is refused as unknown', async () => {
-  const { accounts, registered } = await cliMount([{ ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research'] }])
+  const { accounts, registered } = await cliMount([{ ref: 'web/chatgpt/1', runtime: 'web', site: 'chatgpt', capabilities: ['research'] }])
   assert.deepEqual([accounts[0].available, registered], [false, []])
   assert.match(accounts[0].reason, /unknown runtime web/)
 })
@@ -170,7 +170,7 @@ test('the listing shows label and provider account from the first moment, and no
 })
 
 test('a ref without a rename stays valid', async () => {
-  const { accounts } = await cliMount([claude('claude-code/default')])
+  const { accounts } = await cliMount([claude('claude-code/1')])
   assert.equal(accounts[0].available, true)
 })
 

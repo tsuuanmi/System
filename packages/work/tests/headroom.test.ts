@@ -110,7 +110,7 @@ test('equal headroom and attempts go to registration order', async () => {
 })
 test('unreadable Accounts tie by fewest attempts, then registration order', async () => {
   assert.equal(
-    (await rank([candidate('default', { unreadable: 'x' }, 344), candidate('c2', { unreadable: 'x' }, 4), candidate('c3', { unreadable: 'x' }, 4)])).selected,
+    (await rank([candidate('c1', { unreadable: 'x' }, 344), candidate('c2', { unreadable: 'x' }, 4), candidate('c3', { unreadable: 'x' }, 4)])).selected,
     'c2',
   )
 })

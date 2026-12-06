@@ -53,7 +53,7 @@ function repo(): string {
 
 function account(runtime: 'claude-code' | 'codex', extra: Partial<Account> = {}): Account {
   return {
-    ref: `${runtime}/default`,
+    ref: `${runtime}/1`,
     runtime,
     capabilities: ['repo.write', 'research'],
     command: fake,
@@ -125,8 +125,8 @@ test('a code change is captured from the working tree as one pinned commit on th
       'claude-code modelUsage (includes subagents) over 1 result(s) (inputTokens is fresh; total adds cache_creation and cache_read); cost is a client-side API-equivalent estimate',
   })
   assert.deepEqual(result.executor, {
-    ref: 'claude-code/default',
-    account: 'default',
+    ref: 'claude-code/1',
+    account: '1',
     command: fake,
     version: 'fake',
     servedModels: ['served-default', 'served-subagent'],
@@ -739,7 +739,7 @@ test('an agent error fails the attempt with its message', async () => {
   const worker = agentWorker(account('codex', { codexHome: join(root, 'codex-account') }), artifacts, processSpawner, join(root, 'attempts-8'))
   const result = await worker.run(request({ question: await task(artifacts, 'FAKE:fail') }, ['report']))
   assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /codex\/default exit 1: scripted failure/)
+  assert.match(result.reason!, /codex\/1 exit 1: scripted failure/)
 })
 
 test('Codex takes over cancelled Claude work from the partial Artifact, in one Work history, with no transcript', async () => {
@@ -798,7 +798,7 @@ test('Codex takes over cancelled Claude work from the partial Artifact, in one W
 
   // Codex takes over: same Work and task, new attempt, starting from Claude's partial tree
   // (the fake only sleeps while PARTIAL.md is absent).
-  const done = await controller.retry(admitted.id, { worker: 'codex/default', caller: { type: 'human', operatorId: 't' }, reason: 'take over' })
+  const done = await controller.retry(admitted.id, { worker: 'codex/1', caller: { type: 'human', operatorId: 't' }, reason: 'take over' })
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   const final = treeOf(artifacts, done.state.steps.implement!.outputs.change!)
   assert.equal(final.parent, treeOf(artifacts, partialId).commit, 'the takeover started from the partial commit')
@@ -807,7 +807,7 @@ test('Codex takes over cancelled Claude work from the partial Artifact, in one W
   const dispatched = done.events.filter((e) => e.type === 'dispatched')
   assert.deepEqual(
     dispatched.map((e) => e.type === 'dispatched' && e.selected),
-    ['claude-code/default', 'codex/default'],
+    ['claude-code/1', 'codex/1'],
   )
   const second = dispatched[1]
   assert.equal(second?.type === 'dispatched' && second.inputs.previous, partialId)

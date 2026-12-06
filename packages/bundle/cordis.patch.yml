@@ -57,7 +57,8 @@
 
     # Agent CLI accounts as Workers (ADR-0004, ADR-0005). An account whose CLI
     # or credential is missing is skipped with its reason (`system workers`).
-    # One entry per account; routing takes the first capable one. Brainstorm
+    # One entry per account, named by its number (`<runtime>/<n>`); routing is by
+    # headroom (packages/runtime-cli/README.md). Brainstorm
     # roles (packages/workflows/brainstorm.yaml) are capabilities too: the two
     # independent proposals go to different providers.
     - id: runtime-cli
@@ -70,7 +71,7 @@
         # optional wall-clock backstop (none by default).
         attemptStallMinutes: 60
         accounts:
-          - ref: claude-code/default
+          - ref: claude-code/1
             runtime: claude-code
             capabilities: [develop.implement, research, brainstorm.idea-a, brainstorm.synthesis]
             tokenRef: CLAUDE_CODE_OAUTH_TOKEN
@@ -79,10 +80,10 @@
               economy: haiku
               standard: sonnet
               frontier: opus
-          - ref: codex/default
+          - ref: codex/1
             runtime: codex
             capabilities: [brainstorm.idea-b]
-            codexHome: codex/default
+            codexHome: codex/1
             # From the models Codex 0.166.0 lists for this account, by their descriptions.
             models:
               economy: gpt-6-luna

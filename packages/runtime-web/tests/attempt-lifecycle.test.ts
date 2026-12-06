@@ -32,7 +32,7 @@ test('a launch that never returns fails at the launch clock, kills the Chrome it
     return new Promise(() => {})
   })
   const notices: string[] = []
-  const health = new AccountHealth(join(root, 'health-launch'), 'web/chatgpt/default', { log: (line) => notices.push(line) })
+  const health = new AccountHealth(join(root, 'health-launch'), 'web/chatgpt/1', { log: (line) => notices.push(line) })
   const { artifacts } = memory()
   try {
     const result = await webWorker(account(config, { session, health }), artifacts, join(root, 'attempts')).run(

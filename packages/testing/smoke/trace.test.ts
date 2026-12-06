@@ -45,7 +45,7 @@ before(async () => {
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [repo.write, develop.implement, tier.standard]
         command: ${fakeAgent}
@@ -75,7 +75,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
 
   const traced = await system(['work', 'trace', workId])
   assert.equal(traced.status, 0, traced.stderr)
-  assert.match(traced.stdout, /claude-code\/default/)
+  assert.match(traced.stdout, /claude-code\/1/)
   assert.match(traced.stdout, /two-edits/)
   assert.match(traced.stdout, /need two edits/)
   assert.match(traced.stdout, /reopened implement/)
@@ -102,7 +102,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
     data.timeline.map((e) => e.kind),
     ['attempt', 'skipped', 'verdict', 'reopened', 'attempt', 'skipped', 'verdict', 'terminal'],
   )
-  assert.equal(data.timeline[0]!.account, 'claude-code/default')
+  assert.equal(data.timeline[0]!.account, 'claude-code/1')
   assert.equal(data.timeline[2]!.verdict, 'fail')
   assert.equal(data.timeline[2]!.failedChecks![0]!.name, 'two-edits')
   assert.match(data.timeline[2]!.failedChecks![0]!.stderrTail, /need two edits/)
