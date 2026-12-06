@@ -257,8 +257,9 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
   an attachment chip; the Procedures accept either and fail anything else in `attach`. Inputs under the map's
   `attachMinChars` stay in one part.
 - **Outputs.** Each slot is a block labelled with its name, filled from the rendered code block that carries the name,
-  else from a labelled fenced block in the rendered text (CommonMark fences; the first of a name wins). Two rendered
-  blocks of one name are ambiguous and fail; so do a missing or empty block and more than `maxOutsideChars` outside the
+  else from a labelled fenced block in the rendered text (CommonMark fences; the first of a name wins). When that leaves
+  an output missing, a fence line the page joined to the line next to it is taken apart and the text read once more
+  (`joined` in the evidence). Two rendered blocks of one name are ambiguous and fail; so do a missing or empty block and more than `maxOutsideChars` outside the
   blocks. The map's `answer.leakedTokens` are removed from an output's edges only.
 - **A send** whose click or key was made and that the page never shows is `send_unknown` and is never repeated; one that
   failed before the click sent nothing and fails as what stopped it. The Site's own error in the answer fails the

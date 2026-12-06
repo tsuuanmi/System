@@ -40,8 +40,8 @@ interface EvidenceData {
   promptSubmitted: boolean
   /** What the site made of the prompt's body: text in the composer, or attachment chips and how many; none for a one-part prompt. */
   attach?: { outcome: 'text' | 'attachment'; chips: number }
-  /** How each required output was filled: from the rendered block that carries its name, or (the site showed the fences as text) the answer's rendered text (WW5d). `text`, the Markdown of the removed driver's Copy, is in older records only. */
-  filled?: Record<string, 'block' | 'text' | 'rendered' | 'order'>
+  /** How each required output was filled: from the rendered block that carries its name, or (the site showed the fences as text) the answer's rendered text (WW5d; `joined` when a fence line had to be taken apart from the line next to it). `text`, the Markdown of the removed driver's Copy, is in older records only. */
+  filled?: Record<string, 'block' | 'text' | 'rendered' | 'joined' | 'order'>
   /** Per output, each leaked token removed from its edges, once per removal (WW6b: the UI map's `answer.leakedTokens`); only outputs that had one. */
   stripped?: Record<string, string[]>
   /** The model and Power level the page showed before anything was selected, read and never set (WW8a); null when unreadable or the Site has no such control. */

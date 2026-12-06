@@ -36,6 +36,39 @@ export function parseBlocks(markdown: string, slots: readonly string[]): { block
 }
 
 /**
+ * The rendered text with the fences of `slots` each on a line of its own. A page that shows the fences as text may join a fence
+ * line to the line next to it (chatgpt.com, live 2026-12-07): the closing line of one output and the opening line of the next
+ * as one run (`~~~~~~~~sources`), the content's first line after the name (`~~~~sources{`) and its last before the closing run
+ * (`}~~~~`). Only a run that names one of `slots` is taken apart, and a closing run only inside such a block.
+ */
+function unjoin(text: string, slots: readonly string[]): string {
+  const lines: string[] = []
+  let open: { char: string; length: number } | undefined
+  for (const line of text.split('\n')) {
+    const start = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    const run = start?.[1] ?? ''
+    const slot = start ? slots.find((name) => start[2]!.startsWith(name) && !/^\w/.test(start[2]!.slice(name.length))) : undefined
+    if (slot && (!open || (run[0] === open.char && run.length >= open.length + 3))) {
+      // Inside a block the run is its closing line and the next block's opening line.
+      if (open) lines.push(run.slice(0, open.length))
+      const opening = open ? run.slice(open.length) : run
+      const rest = start![2]!.slice(slot.length)
+      lines.push(opening + slot, ...(rest.trim() ? [rest] : []))
+      open = { char: run[0]!, length: opening.length }
+      continue
+    }
+    const end = open ? /^(.*?)(`+|~+)\s*$/.exec(line) : undefined
+    if (open && end && end[2]![0] === open.char && end[2]!.length >= open.length) {
+      lines.push(...(end[1]!.trim() ? [end[1]!] : []), end[2]!)
+      open = undefined
+      continue
+    }
+    lines.push(line)
+  }
+  return lines.join('\n')
+}
+
+/**
  * An output without the control tokens its site leaks (the UI map's `answer.leakedTokens`), removed only where one sits at the very
  * start or end (whitespace around it ignored), repeatedly; one inside the content is kept. `removed` lists each removal; content
  * with none is returned as it was (WW6b).
@@ -124,8 +157,8 @@ export interface FilledOutputs {
   contents: Record<string, string>
   missing: string[]
   empty: string[]
-  /** Where each output came from: the rendered block that carries its name, the rendered text's own fences, or the blocks in the order asked. */
-  filled: Record<string, 'block' | 'rendered' | 'order'>
+  /** Where each output came from: the rendered block that carries its name, the rendered text's own fences (`joined`: taken apart from the line next to them first), or the blocks in the order asked. */
+  filled: Record<string, 'block' | 'rendered' | 'joined' | 'order'>
   /** Characters of the answer, whitespace ignored, outside the output blocks: many means an output may be cut short. */
   outside: number
   /** Per output, the leaked tokens removed from its edges. */
@@ -136,7 +169,8 @@ export interface FilledOutputs {
 
 /**
  * Fill each of `slots` from the answer: the rendered code block labelled with its name, verbatim; when no block names
- * any slot (the Site showed the fences as text), the fenced blocks of the rendered text. With `inOrder` (the map's
+ * any slot (the Site showed the fences as text), the fenced blocks of the rendered text, read once more with its joined fence
+ * lines taken apart when an output is missing. With `inOrder` (the map's
  * `answer.blocksInOrder`: the Site shows a fence's name nowhere), when neither found an output and there are exactly as
  * many rendered blocks as outputs, the blocks in the order the outputs were asked. The Site's leaked control tokens are
  * removed at each output's edges, a JSON output never starts with its block's language label, and its URLs are plain.
@@ -147,7 +181,7 @@ export function fillOutputs(
   leakedTokens: readonly string[],
   options: { inOrder?: boolean } = {},
 ): FilledOutputs {
-  const filled: Record<string, 'block' | 'rendered' | 'order'> = {}
+  const filled: FilledOutputs['filled'] = {}
   let contents: Record<string, string> = {}
   let missing: string[] = []
   for (const slot of slots) {
@@ -156,12 +190,18 @@ export function fillOutputs(
     if (named.length) [contents[slot], filled[slot]] = [named[0]!.code, 'block']
     else missing.push(slot)
   }
-  if (!Object.keys(contents).length && !escapedMarkdown(answer.text)) {
-    const shown = parseBlocks(answer.text, slots)
+  let text = answer.text
+  if (!Object.keys(contents).length && !escapedMarkdown(text)) {
+    let shown = parseBlocks(text, slots)
+    // An output is missing: the page may have joined its fence line to the line next to it.
+    const apart = shown.missing.length ? unjoin(text, slots) : text
+    const again = apart === text ? shown : parseBlocks(apart, slots)
+    const joined = again.missing.length < shown.missing.length
+    if (joined) [text, shown] = [apart, again]
     if (Object.keys(shown.blocks).length) {
       contents = shown.blocks
       missing = shown.missing
-      for (const slot of Object.keys(shown.blocks)) filled[slot] = 'rendered'
+      for (const slot of Object.keys(shown.blocks)) filled[slot] = joined ? 'joined' : 'rendered'
     }
   }
   const inOrder = options.inOrder === true && !Object.keys(contents).length && answer.blocks.length === slots.length
@@ -177,7 +217,7 @@ export function fillOutputs(
           answer.text,
           answer.blocks.filter((block) => filled[block.label] === 'block'),
         )
-      : outsideChars(answer.text, slots)
+      : outsideChars(text, slots)
   const stripped: Record<string, string[]> = {}
   for (const [slot, content] of Object.entries(contents)) {
     const clean = stripLeaked(content, leakedTokens)
