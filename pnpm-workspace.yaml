@@ -21,3 +21,4 @@ patchedDependencies:
   '@deepseek-ai/dsh-sandbox-local@0.2.2-rc.5': patches/@deepseek-ai__dsh-sandbox-local@0.2.2-rc.5.patch
   '@deepseek-ai/dsh-storage-sqlite@0.2.2-rc.5': patches/@deepseek-ai__dsh-storage-sqlite@0.2.2-rc.5.patch
   '@deepseek-ai/dsh@0.2.2-rc.5': patches/@deepseek-ai__dsh@0.2.2-rc.5.patch
+  patchright-core@1.63.0: patches/patchright-core@1.63.0.patch

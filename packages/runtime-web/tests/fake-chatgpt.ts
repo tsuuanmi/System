@@ -133,6 +133,8 @@ export interface FakeOptions {
   copied?: (markdown: string) => string
   /** Delay before streaming starts, in ms. */
   thinkMs?: number
+  /** An answer waits for what this returns for its prompt before it streams: a test orders the answer after a step of its own, not by a clock. */
+  held?: (prompt: string) => Promise<unknown> | undefined
   /**
    * The answer's text is streamed (none for an empty `answer`), then the site gives up like the live one
    * (2026-11-07): the answer holds only "This response couldn’t load", with no Copy and nothing running.
@@ -701,6 +703,7 @@ export class FakeChatGpt {
       sendTestId: '',
       answer: 'OK',
       thinkMs: 300,
+      held: () => undefined,
       models: ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'],
       lockedModels: [],
       researchMs: 1500,
@@ -824,6 +827,7 @@ export class FakeChatGpt {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'set-cookie': `session_refresh=${this.sent.length}; Path=/; Max-Age=3600` })
       this.streams.add(res)
       res.write(`data: ${JSON.stringify({ conversationId: id })}\n\n`)
+      await this.options.held(sent.prompt)
       await new Promise((resolve) => setTimeout(resolve, this.options.thinkMs))
       for (const word of answer.split(/(?<= )/)) {
         res.write(`data: ${JSON.stringify({ delta: word })}\n\n`)
