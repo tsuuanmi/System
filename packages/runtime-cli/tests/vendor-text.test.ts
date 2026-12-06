@@ -29,6 +29,7 @@ test('vendorFailure turns a vendor message into fields: quota, signed out, toolc
   assert.deepEqual(vendorFailure('Your workspace is out of credits'), { kind: 'quota', cause: 'vendor-text' })
   assert.equal(vendorFailure('Invalid API key · Please run /login')?.kind, 'signed-out')
   assert.equal(vendorFailure('only /usr/bin/node v10.19.0 is present')?.kind, 'toolchain')
+  assert.equal(vendorFailure(`the shell could not start: ${'bw' + 'rap'}: command not found`)?.kind, 'toolchain')
   assert.equal(vendorFailure('invalid model selection')?.kind, 'adapter')
   assert.equal(vendorFailure('tests failed: 3 assertions'), undefined)
   assert.equal(vendorFailure(undefined), undefined)
