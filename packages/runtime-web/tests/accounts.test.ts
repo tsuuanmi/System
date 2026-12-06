@@ -185,6 +185,16 @@ test('a `timeouts` key that is not a clock is refused: a misspelt clock would si
   )
 })
 
+test('`keepChromeSeconds` is a number of seconds, 0 or more, on the Account or the row; anything else is refused', () => {
+  const { listings, workers } = mount([{ keepChromeSeconds: -1 }, { keepChromeSeconds: 0 }, { keepChromeSeconds: 600 }, {}], { keepChromeSeconds: 300 })
+  assert.match(reasons(listings)[0]!, /keepChromeSeconds is -1; it must be a number of seconds, 0 or more/)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a1', 'web/chatgpt/a2', 'web/chatgpt/a3'],
+  )
+  assert.match(reasons(mount([{}], { keepChromeSeconds: Number.NaN }).listings)[0]!, /keepChromeSeconds is NaN/)
+})
+
 test('two Accounts on one profile directory: the second is refused, a profile being one Chrome and one health record', () => {
   const { listings, workers } = mount([{ profileDir: 'web/shared' }, { profileDir: 'web/shared/' }, { profileDir: 'web/own' }])
   assert.match(reasons(listings)[1]!, /profileDir .*web\/shared is the profile of web\/chatgpt\/a0/)
