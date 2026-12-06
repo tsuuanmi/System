@@ -247,8 +247,9 @@ After a merge the code on disk is newer than the code a Host runs, and every
 new client is refused. The Host restarts itself, and never interrupts an
 attempt to do it.
 
-- **Noticing.** A timer (`CLOCKS.upgradePollMs`, 10 s) recomputes the code-version hash,
-  a few hundred small files, of the code it was started as: an install's
+- **Noticing.** A timer (`CLOCKS.upgradePollMs`, 10 s) recomputes the code-version hash
+  (built code, behaviour files including `pnpm-lock.yaml`, and UI maps, so a dependency-only release also restarts the
+  Host) of the code it was started as: an install's
   `current` link (`SYSTEM_CODE`), so `system update` switching it is new code,
   or the checkout. Not `fs.watch`: a build deletes and rewrites
   `lib/`, which loses watches on Linux, and it needs a debounce anyway. A

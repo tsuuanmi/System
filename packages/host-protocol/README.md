@@ -60,7 +60,9 @@ await serving.stop()                                // server, then the Host cor
 - **Handshake.** The first request must be `host.hello` with
   `{ version, caller }`, where `caller` is `{ type: "human" | "agent", operatorId }`. `version` is
   the code version (`VERSION`): a short sha256 over the built `lib/**/*.js`
-  of the System packages, the bundle's `cordis.patch.yml` and the shipped UI maps (`runtime-web/ui/*.yaml`, `*.json`; a
+  of the System packages, the bundle's `cordis.patch.yml`, `pnpm-lock.yaml` (dependency versions and patch hashes),
+  the Workflow files (`packages/workflows/*.yaml`), the unbuilt package scripts (`packages/*/bin/**/*.mjs`) and the
+  shipped UI maps (`runtime-web/ui/*.yaml`, `*.json`; a
   map is code, WW6f), computed once when the Host starts and by each
   client for its own files. Another version is refused with an error that says
   `restart the Host: systemctl --user restart system` (or restart `system host`). When the Host runs the code on disk
