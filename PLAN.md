@@ -273,7 +273,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Gemini asks in a temporary chat (operator, 2026-12-06): the map binds the signed-in page's toggle, so `temporaryChat` is on for a Gemini Account
   unless it says otherwise. The page that comes up without its picker is without that toggle too, so a turn now opens the Site once more when the
   chat cannot be entered, as it did for the model menu. Asked once through `ask` on `web/gemini/2`, a Work's prompt was answered with both blocks
-  in a temporary chat (21 s; the address stays the home's).
+  in a temporary chat (21 s; the address stays the home's). On release `f058a81f`, three Works at once, one on each Gemini Account, were accepted
+  in a temporary chat (their stored conversations say so).
+  Two web tests that failed in GitHub's runs on trees where they had passed have their causes fixed (#781): a Chrome that died as a tab opened left
+  a rejection nobody awaited inside patchright (patched, [patches](patches/README.md); Item webflaky-1's first fix had changed the session), and
+  the cancel test raced a clock. Release `b478586c` carries the patch, and the Host loads it at its next start (Item depver-1).
   Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), whether the managed Chrome should be
   Google's own rather than Chrome for Testing.
 
