@@ -259,8 +259,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   more, each of five such pages had the picker. Deeper analysis gave its error on `web/gemini/2` and `web/gemini/3` too (eleven of eleven through
   System, about 2 s after the send), so it is no one Account's state; why is still not known. Not tried: a branded Chrome of the current version on
   the server.
+  An Account may now keep its Chrome between attempts (operator, 2026-12-06): `keepChromeSeconds` on the row or the Account, 0 by default; the
+  profile sets it once the release carries it.
   Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), a branded current Chrome on the
-  server, a Chrome kept up between attempts, a temporary chat (not bound: Gemini Works use a normal chat).
+  server, a temporary chat (not bound: Gemini Works use a normal chat).
 
 ## 4. Future, not current gates
 

@@ -52,6 +52,12 @@ const wrong: { id: string; config: unknown; message: RegExp }[] = [
     config: { accounts: [{ ref: 'web/chatgpt/1', capabilities: [], cooldownSeconds: 'soon' }] },
     message: /cooldownSeconds/,
   },
+  { id: 'runtime-web', config: { keepChromeSeconds: 'always' }, message: /keepChromeSeconds expected number but got always/ },
+  {
+    id: 'runtime-web',
+    config: { accounts: [{ ref: 'web/chatgpt/1', capabilities: [], keepChromeSeconds: 'always' }] },
+    message: /keepChromeSeconds/,
+  },
 ]
 
 for (const { id, config, message } of wrong) {

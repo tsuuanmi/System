@@ -72,7 +72,7 @@ accepted them the same day, with a first trial on real Sites ([PLAN.md](../../PL
 6. **One Chrome per Account, one tab per attempt.** A `BrowserSession`
    ([session.ts](../../packages/runtime-web/src/session.ts)) owns the Account's Xvfb and Chrome. The first attempt
    starts them; each attempt takes a tab; the last tab to close ends Chrome and Xvfb, so an Account with one slot
-   behaves as before. `maxConcurrentAttempts` (row default, Account override; 1 by default) is how many attempts an
+   behaves as before (since 2026-12-06 an Account may keep them up for `keepChromeSeconds`, below). `maxConcurrentAttempts` (row default, Account override; 1 by default) is how many attempts an
    Account runs at once. Composing is one at a time per Account: from the mode check to the sent prompt showing as a
    turn, one tab holds the Account's compose lock and is the window's front tab, because the model, the Power level
    and the mode may be shared between tabs. Opening the page, the sign-in check, the wait for the answer and reading
@@ -105,8 +105,8 @@ for one, because only composing (about 3.3 s) is serialized.
   labelled block of the rendered page, more than `maxOutsideChars` outside the blocks fails the attempt, and a prompt
   whose send was not seen is never sent again. The Workflow's verifier then judges the Artifact itself, bound to its ID.
   The canary (a scheduled Work per Account) measures the rate over time and is the gate for raising concurrency.
-- **Not decided here:** a repair turn when a block is missing, a Chrome kept between attempts, and how many tabs a real
-  Site tolerates. Each needs a measurement on the live Site first.
+- **Not decided here:** a repair turn when a block is missing and how many tabs a real Site tolerates. Each needs a
+  measurement on the live Site first.
 
 ## Alternatives considered
 
@@ -120,8 +120,10 @@ for one, because only composing (about 3.3 s) is serialized.
 - **A copy of the profile per attempt** for parallel attempts: rejected, Sites rotate session cookies and two Chromes
   on copies sign each other out.
 - **A window per attempt:** not needed, tabs measured as visible (Context).
-- **A Chrome kept between attempts** (PLAN section 4): not done. It needs an idle clock and a recovery path for a
-  Chrome that dies between attempts; the trigger there (measurement) has not fired.
+- **A Chrome kept between attempts:** left out of the decision until measured, then added as an Account setting
+  (operator, 2026-12-06): `keepChromeSeconds`, 0 by default, is the idle clock, and a kept Chrome that died is replaced
+  at the next tab like one that died under its tabs. The measurement is in [PLAN.md](../../PLAN.md) (WW): on Gemini
+  12 of 87 loads on a Chrome that had just started came up without the mode picker, and 0 of 96 in a Chrome that stays up.
 - **A model that repairs the map when a Procedure fails:** rejected again. A selector a model guessed on a signed-in
   page, then typed into, is an unreviewed change of what is sent to the Site.
 
