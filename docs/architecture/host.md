@@ -377,6 +377,11 @@ effects against that branch, not the configured base ([operations](../operations
 of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
 names the `merge_group` event, and its publish merges into the configured base.
 
+A verify step with `merge: true` checks the merge of the change with the tip of the Batch branch its Task names, else of
+the integration branch ([ADR-0027](../decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md) decision 1). The effect intent carries that checked
+merge (`checkedMerge`, the first evidence of the last passing required verdict), and the publisher pushes it only while
+the tip is still its parent (decision 2).
+
 For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` checks whether each named Item's merge
 commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
 `work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
