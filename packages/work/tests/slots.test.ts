@@ -244,7 +244,10 @@ test('a lost attempt confirmed gone at the next start frees its slot at once; on
   const f = fixture()
   const home = newHome()
   const first = await f.startHost(home)
-  const { id } = await first.submit(f.admission('brainstorm.yaml'))
+  // idea-b runs on CODEX alone here, so it waits for that Account's slot.
+  const admission = f.admission('brainstorm.yaml')
+  ;(admission.spec.steps.find((s) => s.id === 'idea-b') as { capabilities: string[] }).capabilities.push('tier.economy')
+  const { id } = await first.submit(admission)
   f.hold('idea-a')
   f.hold('idea-b')
   const running = first.run(id)

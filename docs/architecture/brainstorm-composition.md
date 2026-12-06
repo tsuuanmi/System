@@ -1,7 +1,7 @@
 ---
 type: architecture
 status: active
-reviewed: 2026-11-06
+reviewed: 2026-12-07
 decided-by: [ADR-0002, ADR-0003]
 covers: [packages/workflows/brainstorm.yaml]
 ---
@@ -16,7 +16,7 @@ and [ADR-0003](../decisions/ADR-0003-artifact-ids-and-verification-contracts.md)
 ```text
                    Work input: brief Artifact ID
                          /              \
-       idea-a (Claude)                       idea-b (Codex)
+       idea-a (one Provider)             idea-b (another, if free)
              |                                    |
      proposal Artifact ID A               proposal Artifact ID B
                          \              /
@@ -26,7 +26,7 @@ and [ADR-0003](../decisions/ADR-0003-artifact-ids-and-verification-contracts.md)
 ```
 
 This diagram denotes **data dependencies**. The Host runs the two ideas at
-once, on different Accounts ([Host](host.md#attempts-and-slots)). Independent
+once ([Host](host.md#attempts-and-slots)). Independent
 `idea-a` and `idea-b` receive **only the same brief Artifact ID**,
 not each other's output; `synthesis` depends on both and receives
 both exact proposal IDs and the brief. The current
@@ -37,11 +37,14 @@ the Workflow graph into TypeScript or create a standalone Brainstorm engine.
 Three *Worker attempts* do not mean three provider implementations or
 independently running agent sessions. The DSH
 [bundle account configuration](../../packages/bundle/cordis.patch.yml)
-maps `brainstorm.idea-a` to Claude Code, `brainstorm.idea-b` to Codex,
-and `brainstorm.synthesis` to Claude Code. The
-[registry](../../packages/work/src/registry.ts)
-selects the capable account with a free slot and the most quota headroom, and fails preflight when a required
-capability is missing. Configurable role labels are an **initial routing
+gives `brainstorm.idea` to Claude Code and to Codex, and `brainstorm.synthesis`
+to Claude Code; a profile may give `brainstorm.idea` to any number of Accounts
+(operator, 2026-12-07: one Role for both proposals, not one per Account). Each
+proposal's `preferOtherProvider` names the other, so the
+[registry](../../packages/work/src/registry.ts) takes for the second one an
+Account of another Provider than the first one's when one can take it
+([rule 0](../../packages/runtime-cli/README.md#routing-by-headroom)), and
+preflight fails when no Account has the Role. Configurable role labels are an **initial routing
 policy**, not a new class of Worker.
 
 ## Handoff, status and model provenance
@@ -61,8 +64,10 @@ policy**, not a new class of Worker.
    The real B2 demonstration observed Claude Haiku and a Codex account
    with the requested `gpt-6-luna`; Codex did **not** disclose its
    actual served model. Do not infer it from the requested tier.
-6. Absence of a required second provider must be an explicit admission
-   refusal, not an unnoticed fallback to two Claude attempts.
+6. A second Provider is preferred, not required (operator, 2026-12-07; it was
+   an admission refusal before): when no Account of another Provider can take
+   a proposal, one of the same Provider does, and the `dispatched` event says
+   so in the chosen candidate's reason, so the fallback is never unnoticed.
 
 The live run was evaluated in RES-0008 ([retired](../governance/retired.md); the findings are below).
 

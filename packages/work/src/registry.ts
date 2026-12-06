@@ -139,6 +139,8 @@ export interface WorkerPort {
   /** A stable name, recorded in routing decisions. */
   ref: string
   capabilities: readonly string[]
+  /** The Account's Provider (GLOSSARY), as its Runtime names it (`openai`, `google`); absent: not known, and never the same as another's. */
+  provider?: string
   /** The Account's view for `system workers`; absent: available, with these capabilities. */
   status?(): WorkerStatus | Promise<WorkerStatus>
   /** The version of the Runtime's tool, asked when listed; absent: none shown. */
@@ -386,6 +388,7 @@ export class Capabilities {
    * ties, those Accounts included, go to the fewest `attempts` that UTC day, then registration order. Without readings that is the first registered.
    * `only`: the one Worker allowed (`system work submit --worker`, or a takeover by `system work retry --worker`).
    * `limited`: Accounts that just failed an attempt on quota or credits are passed over (reason `limited: ...`), and the step waits when no other is left.
+   * `otherThan`: the Providers the steps named by the step's `preferOtherProvider` were dispatched to; while an Account of another Provider can take the step now, the choice is among those alone.
    * Capable Workers but none free: `selected` is absent and `full` is set. All free ones over the ceiling: `selected` is absent and `quotaWait` is set.
    */
   routeWorker(
@@ -399,6 +402,7 @@ export class Capabilities {
     excluded: ReadonlySet<string> = new Set(),
     /** route-1: the step failed retryable earlier on these Accounts and Runtimes (`runtimes` maps each capable Account to its Runtime). */
     failed?: { accounts: ReadonlySet<string>; runtimes: ReadonlySet<string>; runtimeOf: ReadonlyMap<string, string> },
+    otherThan: ReadonlySet<string> = new Set(),
   ): Route<WorkerPort> {
     const rankable = this.rankable(needs, only, free)
     const passedOver = rankable.filter((w) => limited.has(w.ref))
@@ -412,9 +416,6 @@ export class Capabilities {
         })),
       )
     const pool = rankable.filter((w) => !limited.has(w.ref) && !excluded.has(w.ref))
-    // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
-    const preferred = prefer ? pool.filter((w) => w.capabilities.includes(prefer)) : []
-    const first = preferred.length ? rank(preferred) : undefined
     // route-1: an Account of a Runtime that did not fail the step, then one that did not fail it itself, then the rest.
     const tierOf = (w: WorkerPort) => {
       if (!failed) return 0
@@ -422,15 +423,28 @@ export class Capabilities {
       if (!(runtime && failed.runtimes.has(runtime)) && !failed.accounts.has(w.ref)) return 0
       return failed.accounts.has(w.ref) ? 2 : 1
     }
-    let ranking = first?.selected ? first : rank(pool)
-    if (!first?.selected && failed)
-      for (const tier of [0, 1, 2]) {
-        const ranked = rank(pool.filter((w) => tierOf(w) === tier))
-        if (ranked.selected) {
-          ranking = ranked
-          break
+    const choose = (from: WorkerPort[]) => {
+      // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
+      const preferred = prefer ? from.filter((w) => w.capabilities.includes(prefer)) : []
+      const first = preferred.length ? rank(preferred) : undefined
+      if (first?.selected) return first
+      if (failed)
+        for (const tier of [0, 1, 2]) {
+          const ranked = rank(from.filter((w) => tierOf(w) === tier))
+          if (ranked.selected) return ranked
         }
-      }
+      return rank(from)
+    }
+    // Another Provider first: the choice among the Accounts of the others, when one of them can take the step now.
+    const others = otherThan.size ? pool.filter((w) => !(w.provider !== undefined && otherThan.has(w.provider))) : []
+    const apart = others.length && others.length < pool.length ? choose(others) : undefined
+    const ranking = apart?.selected ? apart : choose(pool)
+    const named = [...otherThan].sort().join(', ')
+    const otherPreferred = (w: WorkerPort) =>
+      apart?.selected && !others.includes(w) ? `capable; an Account of another Provider than ${named} preferred` : undefined
+    // The step went to a Provider it prefers not to share: the record says so.
+    const sameProvider = (w: WorkerPort) =>
+      w.provider !== undefined && otherThan.has(w.provider) ? `; no Account of another Provider than ${named} could take the step` : ''
     let full = false
     const candidates = this.workers.map((w) => {
       const missing = needs.filter((c) => !w.capabilities.includes(c))
@@ -442,7 +456,7 @@ export class Capabilities {
       }
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
-      const reason = ranking.reasons[w.ref] ?? `capable; ${prefer} Account preferred`
+      const reason = ranking.reasons[w.ref] ?? otherPreferred(w) ?? `capable; ${prefer} Account preferred`
       const tier = tierOf(w)
       if (ranking.selected !== w.ref && tier > 0 && failed)
         return {
@@ -450,7 +464,7 @@ export class Capabilities {
           selected: false,
           reason: tier === 2 ? 'failed earlier on this step (retryable)' : `Runtime ${failed.runtimeOf.get(w.ref)} failed earlier on this step (retryable)`,
         }
-      return { ref: w.ref, selected: ranking.selected === w.ref, reason }
+      return ranking.selected === w.ref ? { ref: w.ref, selected: true, reason: reason + sameProvider(w) } : { ref: w.ref, selected: false, reason }
     })
     const selected = rankable.find((w) => w.ref === ranking.selected)
     return {

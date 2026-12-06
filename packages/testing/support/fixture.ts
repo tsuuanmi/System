@@ -152,9 +152,10 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
   const remote: Fixture['remote'] = { state: 'absent' }
   const next: Verdict['verdict'][] = []
   const capabilities = new Capabilities()
-  const worker = (ref: string, offered: string[]) =>
+  const worker = (ref: string, provider: string, offered: string[]) =>
     capabilities.registerWorker({
       ref,
+      provider,
       capabilities: offered,
       maxConcurrentAttempts: options.slots,
       async gone(attemptId) {
@@ -191,10 +192,11 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
         }
       },
     })
-  worker(CLAUDE, ['repo.write', 'develop.implement', 'tier.standard', 'research', 'web.search', 'brainstorm.idea-a', 'brainstorm.synthesis'])
-  worker(CODEX, ['brainstorm.idea-b'])
+  worker(CLAUDE, 'anthropic', ['repo.write', 'develop.implement', 'tier.standard', 'research', 'web.search', 'brainstorm.idea', 'brainstorm.synthesis'])
+  // `tier.economy` is CODEX's alone: a test adds it to a step that must run there.
+  worker(CODEX, 'openai', ['brainstorm.idea', 'tier.economy'])
   // A second Account offering what the first does, registered after it: the route for a step whose first capable Account is full.
-  if (options.spare) worker(SPARE, ['brainstorm.idea-a'])
+  if (options.spare) worker(SPARE, 'anthropic', ['brainstorm.idea'])
   capabilities.registerVerifier({
     ref: 'fake-verifier',
     version: '1',

@@ -2,8 +2,8 @@
  * Brainstorm (PLAN.md B1, and the B2 recovery checks that need no model) on
  * the real profile: the bundle's own accounts, with only their CLI pointed at
  * the fake (packages/runtime-cli/tests/fake-agent.mjs). Two proposals from the
- * brief alone on different providers, then a synthesis of both exact
- * proposal Artifacts; no verifier.
+ * brief alone, on Accounts of two Providers while the Host has them, then a
+ * synthesis of both exact proposal Artifacts; no verifier.
  */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -31,6 +31,7 @@ type Event = {
   at: string
   stepId?: string
   selected?: string
+  candidates?: { ref: string; selected: boolean; reason: string }[]
   inputs?: Record<string, string>
   status?: string
   outputs?: Record<string, string>
@@ -96,10 +97,9 @@ async function submitting(input: string): Promise<{ workId: string; submit: Runn
   return { workId, submit }
 }
 
-test('the bundle gives each Brainstorm role to one provider: the two proposals never share one', () => {
+test('the bundle gives the idea Role to Accounts of two Providers, so the two proposals need not share one', () => {
   const holders = (role: string) => accounts.filter((a) => a.capabilities.includes(role)).map((a) => a.runtime)
-  assert.deepEqual(holders('brainstorm.idea-a'), ['claude-code'])
-  assert.deepEqual(holders('brainstorm.idea-b'), ['codex'])
+  assert.deepEqual(holders('brainstorm.idea'), ['claude-code', 'codex'])
   assert.equal(holders('brainstorm.synthesis').length, 1)
 })
 
@@ -177,12 +177,15 @@ test('a stop after the first proposal reuses it: the retry runs only the second 
   assert.equal(retried.status, 0, retried.stderr)
   const done = show(workId)
   assert.equal(done.state.status, 'succeeded')
+  // Which Account takes which proposal goes by Headroom; the two are of two Providers, and the retry keeps idea-b off idea-a's.
+  const [a, b] = dispatched(done).map((e) => e.selected)
+  assert.deepEqual([a, b].sort(), ['claude-code/1', 'codex/1'])
   assert.deepEqual(
     dispatched(done).map((e) => [e.stepId, e.selected]),
     [
-      ['idea-a', 'claude-code/1'],
-      ['idea-b', 'codex/1'],
-      ['idea-b', 'codex/1'],
+      ['idea-a', a],
+      ['idea-b', b],
+      ['idea-b', b],
       ['synthesis', 'claude-code/1'],
     ],
   )
@@ -258,18 +261,23 @@ test('editing the Workflow file after admission changes nothing for an admitted 
   assert.deepEqual(Object.keys(after.state.steps), ['idea-a', 'idea-b', 'synthesis'])
 })
 
-test('without a Codex account the Work is refused before any Worker runs: no same-provider substitute', { timeout: 300_000 }, async () => {
+test('without a Codex account both proposals come from the Claude Account, and the second one says no other Provider could take it', {
+  timeout: 300_000,
+}, async () => {
   const noCodex = join(home, 'no-codex.yml')
   writeFileSync(
     noCodex,
     `- id: runtime-cli\n  config: ${JSON.stringify({ $patch: 'replace', accounts: accounts.filter((a) => a.runtime !== 'codex').map((a) => ({ ...a, command: fakeAgent })) })}\n`,
   )
-  const before = system(['work', 'list']).stdout.trim().split('\n').filter(Boolean).length
-  const input = brief('FAKE:outputs')
   await cli.start({ args: ['--patch', noCodex] })
-  const ran = system(['work', 'submit', '--workflow', BRAINSTORM, '--input', input])
-  assert.equal(ran.status, 1)
-  assert.match(ran.stderr, /step idea-b needs Worker capability brainstorm\.idea-b, which no enabled Worker provides/)
-  assert.equal(ran.stdout.trim(), '')
-  assert.equal(system(['work', 'list']).stdout.trim().split('\n').filter(Boolean).length, before, 'no Work was admitted')
+  const ran = system(['work', 'submit', '--workflow', BRAINSTORM, '--input', brief('FAKE:outputs')])
+  assert.equal(ran.status, 0, ran.stderr)
+  const ideas = dispatched(show(ran.stdout.trim())).filter((e) => e.stepId !== 'synthesis')
+  assert.deepEqual(
+    ideas.map((e) => e.selected),
+    ['claude-code/1', 'claude-code/1'],
+  )
+  const reasons = ideas.map((e) => e.candidates!.find((c) => c.selected)!.reason)
+  assert.doesNotMatch(reasons[0]!, /another Provider/)
+  assert.match(reasons[1]!, /; no Account of another Provider than anthropic could take the step$/)
 })

@@ -283,6 +283,7 @@ function summarize(output: string): AttemptSummary {
 
 export const claudeCode: CliAdapter = {
   runtime: 'claude-code',
+  provider: 'anthropic',
   defaultCommand: 'claude',
   async preflight(account) {
     // The credential is checked before anything is prepared: without it there is nothing to run.
