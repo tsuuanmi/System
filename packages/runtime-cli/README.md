@@ -240,6 +240,8 @@ it.
 |---|---|
 | [`src/index.ts`](src/index.ts) | The Cordis row: exports only `apply`, `name`, `inject`, `Config`; accounts, DSH subprocess and credentials |
 | [`src/agent.ts`](src/agent.ts) | One account as a `WorkerPort`, behind a `Spawner` seam |
+| [`src/prompt.ts`](src/prompt.ts) | The Worker prompt text (`prompt()`) |
+| [`src/reopen.ts`](src/reopen.ts) | The layout of a reopened step's inputs (`reopen`): the failure files and the carry-over of a previous change, which `runAttempt` calls |
 | [`src/runtimes.ts`](src/runtimes.ts) | `RUNTIME_ABILITIES`, the `Invocation` and `Parsed` types, the attempt's base environment |
 | [`src/adapters/`](src/adapters/README.md) | One adapter per CLI Runtime and the registry; `final-result.ts` is the shared final-result schema |
 | [`src/quota.ts`](src/quota.ts), [`src/quota/`](src/quota/README.md) | Shared quota part and one reader per vendor |
@@ -332,7 +334,7 @@ the credential-gated `packages/testing/smoke/real-agents.test.ts`. The synthetic
 ### Direct consumer
 
 This row starts Claude Code, Codex and Antigravity for each attempt and passes them the Worker prompt, written by
-`prompt()` in [`@system/attempt`](../attempt/src/workspace.ts), and the flags of each adapter's `invocation()`.
+`prompt()` in [`src/prompt.ts`](src/prompt.ts), and the flags of each adapter's `invocation()`.
 
 - **The prompt**, in this order: "You are a Worker for System, a work control plane. Complete this one step, then
   stop."; the step ID; the Task's instructions (`(no written instructions; use the inputs)` when there are none); the

@@ -17,7 +17,6 @@ import {
   attemptPolicy,
   exited,
   minutesToMs,
-  prompt,
   readIdentity,
   realHost,
   runAttempt,
@@ -29,6 +28,8 @@ import {
 } from '@system/attempt'
 import type { QuotaEvent, QuotaReport } from './quota.ts'
 import type { Runtime } from './runtimes.ts'
+import { prompt } from './prompt.ts'
+import { reopen } from './reopen.ts'
 import { vendorFailure } from './vendor-text.ts'
 
 export interface Account {
@@ -173,6 +174,7 @@ async function attempt(
       stallMs: minutesToMs(account.attemptStallMinutes),
       cancelReason: 'cancelled; the agent was stopped',
       log: () => stdout(),
+      reopen,
       prompt: () => promptText,
       turn: async (ctx) => {
         const { ws } = ctx

@@ -42,11 +42,13 @@ prompt as Artifacts and captures the declared outputs.
 
 ### Workspace
 
-`Workspace`, `prepare`, `capture`, `cleanup`, `prompt`, `mediaTypeOf` ([workspace.ts](src/workspace.ts)): the attempt
+`Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf` ([workspace.ts](src/workspace.ts)): the attempt
 directory
 (`home/`, read-only `in/`, `out/`, and `work/`, a detached worktree of the input commit), and `linkDependencies`
 ([dependencies.ts](src/dependencies.ts)): a sandboxed attempt's `node_modules`, linked from a cache keyed by the base's
-lockfile hash.
+lockfile hash. The workspace knows nothing of a Work's steps: the prompt text and the layout of a reopened step's inputs
+(the failure files, the carry-over of a previous change, given to `runAttempt` as `Reopen`) are runtime-cli's
+([prompt.ts](../runtime-cli/src/prompt.ts), [reopen.ts](../runtime-cli/src/reopen.ts)).
 
 ### Sandbox policy
 
@@ -92,7 +94,7 @@ check and of a Worker alike; `scripts/node-bin.ts` prints it.
 | File | Role |
 |---|---|
 | [`src/lifecycle.ts`](src/lifecycle.ts) | `runAttempt`, `TurnContext` |
-| [`src/workspace.ts`](src/workspace.ts) | `Workspace`, `prepare`, `capture`, `cleanup`, `prompt`, `mediaTypeOf` |
+| [`src/workspace.ts`](src/workspace.ts) | `Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf`, `Reopen` |
 | [`src/dependencies.ts`](src/dependencies.ts) | `linkDependencies` |
 | [`src/sandbox.ts`](src/sandbox.ts) | `attemptPolicy`, `sandboxPolicy`, `startCommand`, `realHost` |
 | [`src/spawner.ts`](src/spawner.ts) | `subprocessSpawner`, `lazyVersion`, `CAPTURE_CUT_MARKER` |

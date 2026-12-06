@@ -40,7 +40,9 @@ import {
 } from '@system/work'
 import { CHECK_RUN_KIND, checkRunSchema } from '../../testing/support/check-run.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { CAPTURE_CUT_MARKER, cleanup, lazyVersion, prepare, prompt, subprocessSpawner } from '@system/attempt'
+import { CAPTURE_CUT_MARKER, cleanup, lazyVersion, prepare, subprocessSpawner } from '@system/attempt'
+import { prompt } from '../src/prompt.ts'
+import { reopen } from '../src/reopen.ts'
 
 const fake = join(dirname(fileURLToPath(import.meta.url)), 'fake-agent.mjs')
 const root = mkdtempSync(join(tmpdir(), 'system-agents-'))
@@ -441,7 +443,7 @@ test('a repo.write attempt in a repository with .system/checks.yaml is told to r
   git(withChecks, 'commit', '--quiet', '-m', 'checks')
   const told = async (repository: string, capabilities: string[], name: string) => {
     const req = { ...request({ task: await task(artifacts, 'do it', repository) }, ['change']), capabilities }
-    const ws = await prepare(artifacts, req, join(root, name))
+    const ws = await prepare(artifacts, req, join(root, name), undefined, reopen)
     try {
       const text = prompt(ws, req)
       if (text.includes('`.system/checks.yaml`')) assert.match(text, /focused tests.*build.*typecheck/s)
@@ -458,7 +460,7 @@ test('a repo.write attempt in a repository with .system/checks.yaml is told to r
 test('the prompt of a repo.write attempt names no fixed time cap for a command', async () => {
   const { artifacts } = memory()
   const req = { ...request({ task: await task(artifacts, 'do it', repo()) }, ['change']), capabilities: ['repo.write'] }
-  const ws = await prepare(artifacts, req, join(root, 'ws-nocap'))
+  const ws = await prepare(artifacts, req, join(root, 'ws-nocap'), undefined, reopen)
   try {
     const text = prompt(ws, req)
     assert.ok(text.includes('foreground'))
@@ -969,7 +971,7 @@ for (const withBase of [true, false]) {
       })
     ).id
     const req = request({ task: input, previous, ...(withBase ? { base, failure } : {}) }, ['change'])
-    const ws = await prepare(artifacts, req, join(root, `ws-publish-${withBase}`))
+    const ws = await prepare(artifacts, req, join(root, `ws-publish-${withBase}`), undefined, reopen)
     try {
       const commit = treeOf(artifacts, withBase ? base : previous).commit
       assert.equal(ws.base?.commit, commit)
@@ -1014,7 +1016,7 @@ for (const conflict of [false, true]) {
     commitAll('tip')
     const base = await put()
     const req = request({ task: input, previous, base }, ['change'])
-    const ws = await prepare(artifacts, req, join(root, `ws-carry-${conflict}`))
+    const ws = await prepare(artifacts, req, join(root, `ws-carry-${conflict}`), undefined, reopen)
     try {
       const status = gitRaw(ws.work, 'status', '--porcelain')
       const text = prompt(ws, req)
@@ -1077,7 +1079,7 @@ test("a reopen after a failing check has each failing check's command, exit code
     })
   ).id
   const req = request({ task: input, failure: verdict }, ['change'])
-  const ws = await prepare(artifacts, req, join(root, 'ws-failure'))
+  const ws = await prepare(artifacts, req, join(root, 'ws-failure'), undefined, reopen)
   try {
     const files = readdirSync(ws.inputs).filter((f) => f.startsWith('failure-'))
     assert.equal(files.length, 1, files.join())
@@ -1095,7 +1097,7 @@ test('the prompt of a step reopened with a reason has a section with it, after t
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...GIT_TREE_KIND, content: gitTreeSchema })
   const input = await task(artifacts, 'fix it', repo())
   const req = { ...request({ task: input }, ['change']), reopenReason: 'also handle the empty case' }
-  const ws = await prepare(artifacts, req, join(root, 'ws-reason'))
+  const ws = await prepare(artifacts, req, join(root, 'ws-reason'), undefined, reopen)
   try {
     const text = prompt(ws, req)
     assert.match(text, /Why this step runs again:\nalso handle the empty case\n/)
@@ -1155,7 +1157,7 @@ test('a check that failed only for leftover processes has a failure file for the
       producer,
     })
   ).id
-  const ws = await prepare(artifacts, request({ task: input, failure: verdict }, ['change']), join(root, 'ws-leftovers'))
+  const ws = await prepare(artifacts, request({ task: input, failure: verdict }, ['change']), join(root, 'ws-leftovers'), undefined, reopen)
   try {
     const files = readdirSync(ws.inputs).filter((f) => f.startsWith('failure-'))
     assert.equal(files.length, 1, files.join())

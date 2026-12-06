@@ -1,6 +1,6 @@
 /**
- * A `code.required-checks` check in DSH's Sandbox (`ctx.sandbox.confine`, ADR-0023, Item sbx-6; `release.install-check` is not confined, Item sbx-7): the policy is the Attempt's builder of
- * runtime-cli (`attemptPolicy`) with the check's scratch directory as the Attempt root, so the worktree and the scratch HOME are writable,
+ * A `code.required-checks` check in DSH's Sandbox (`ctx.sandbox.confine`, ADR-0023, Item sbx-6; `release.install-check` is not confined, Item sbx-7): the policy is the Attempt's builder (`attemptPolicy` of @system/attempt)
+ * with the check's scratch directory as the Attempt root, so the worktree and the scratch HOME are writable,
  * the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only and the network is kept.
  * A Sandbox that is not mounted, cannot start or enforces less than `full` refuses the check (cause `load`): it never runs unconfined.
  */
