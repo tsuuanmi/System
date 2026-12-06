@@ -28,7 +28,10 @@ class FakePage {
     this.context = context
     this.stuck = stuck
   }
+  /** A close that never returns: a Chrome that is alive and answers nothing. */
+  hangs = false
   async close(): Promise<void> {
+    if (this.hangs) await new Promise(() => {})
     if (this.stuck) throw new Error('the page does not close')
     this.closed = true
     this.context.open.delete(this)
@@ -54,7 +57,10 @@ class FakeContext extends EventEmitter {
   }
   /** When set, the `page` event of a page the session opens comes after `newPage()` has returned. */
   lateEvents = false
+  /** How many more pages the context opens; after them `newPage()` never returns. */
+  opens = Infinity
   async newPage(): Promise<FakePage> {
+    if (this.opens-- <= 0) await new Promise(() => {})
     if (!this.lateEvents) return this.arrive()
     const page = new FakePage(this)
     this.open.add(page)
@@ -80,7 +86,15 @@ class FakeContext extends EventEmitter {
 let count = 0
 /** A session whose Chrome is `contexts` in turn (a function is called at launch; an Error is a launch that fails). */
 function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeContext>)>) {
-  const state = { launches: 0, displays: 0, stopped: 0, closeSeconds: TIMEOUT_DEFAULTS.close as number, stopFails: false, keepChromeSeconds: 0 }
+  const state = {
+    launches: 0,
+    displays: 0,
+    stopped: 0,
+    closeSeconds: TIMEOUT_DEFAULTS.close as number,
+    launchSeconds: TIMEOUT_DEFAULTS.launch as number,
+    stopFails: false,
+    keepChromeSeconds: 0,
+  }
   const made = new BrowserSession({
     web: {
       profileDir: join(root, `profile-${count++}`),
@@ -88,7 +102,7 @@ function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeCon
         return state.keepChromeSeconds
       },
       get timeouts() {
-        return { ...TIMEOUT_DEFAULTS, close: state.closeSeconds }
+        return { ...TIMEOUT_DEFAULTS, close: state.closeSeconds, launch: state.launchSeconds }
       },
     },
     subprocess: realSubprocess(),
@@ -280,6 +294,35 @@ test('a page that cannot be closed fails the launch when it was restored, and th
     (error: Failure) => error.code === 'browser_failed',
   )
   await tab.release()
+})
+
+test('a Chrome that is up and does not open a tab within the launch clock is ended, and the tab opens in a new one', async () => {
+  const hung = new FakeContext()
+  // Its blank page at launch opens; the tab after it never does.
+  hung.opens = 1
+  const fresh = new FakeContext()
+  const { session: s, state } = session(hung, fresh)
+  state.launchSeconds = 0.1
+  const tab = await s.tab()
+  assert.equal(hung.ended, true)
+  assert.equal(state.launches, 2)
+  assert.ok(fresh.pages().includes(tab.page as never))
+  await tab.release()
+  // Two in a row: the failure says what happened, and is the browser's.
+  const [first, second] = [new FakeContext(), new FakeContext()]
+  first.opens = second.opens = 1
+  const twice = session(first, second)
+  twice.state.launchSeconds = 0.1
+  await assert.rejects(twice.session.tab(), (error: Failure) => error.code === 'browser_failed' && /did not open a tab within 0\.1 s/.test(error.message))
+})
+
+test('a restored page whose close never returns fails the launch at the close clock', async () => {
+  const dirty = new FakeContext(1)
+  dirty.pages()[0]!.hangs = true
+  const { session: s, state } = session(dirty)
+  state.closeSeconds = 0.1
+  await assert.rejects(s.tab(), (error: Failure) => error.code === 'browser_failed' && /could not be closed/.test(error.message))
+  assert.equal(dirty.ended, true)
 })
 
 test('a browser that ended under its tabs fails their check, and the next tab starts a new one', async () => {
@@ -578,6 +621,34 @@ test('sessionOf hands a session that was disposed to no one: the next one is new
   assert.equal(next.busy(), undefined)
   const tab = await next.tab()
   tab.check()
+  await tab.release()
+})
+
+test('the session after a disposed one starts its Chrome only once the old Chrome has ended: a profile is one Chrome at a time', async () => {
+  const old = new FakeContext()
+  let exit!: () => void
+  old.exits = new Promise<void>((resolve) => (exit = resolve))
+  const contexts = [old, new FakeContext()]
+  let launches = 0
+  const options = {
+    // The Account keeps its Chrome, so it is the dispose that ends it.
+    web: { profileDir: join(root, 'reloaded-profile'), keepChromeSeconds: 600, timeouts: { ...TIMEOUT_DEFAULTS } },
+    subprocess: realSubprocess(),
+    display: async (): Promise<Display> => ({ display: ':stand-in', pid: 0, env: {}, stop: async () => {} }),
+    launcher: async () => contexts[launches++] as unknown as BrowserContext,
+  }
+  const first = sessionOf(options)
+  await (await first.tab()).release()
+  // The row is reloaded: its disposer does not wait for the old Chrome, and a Work is dispatched to the new row at once.
+  const disposed = first.dispose()
+  const opening = sessionOf(options).tab()
+  await settle()
+  await settle()
+  assert.equal(launches, 1, 'no second Chrome on the profile while the first one is closing')
+  exit()
+  await disposed
+  const tab = await opening
+  assert.equal(launches, 2)
   await tab.release()
 })
 

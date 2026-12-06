@@ -288,6 +288,61 @@ test("the shipped Gemini map reads Gemini's own error sentence in place of an an
   assert.equal((await read('Paris is the capital of France.')).value?.text, 'Paris is the capital of France.')
 })
 
+test('an answer that left the page between the count and the read is a failed read, not an error of the code', { skip, timeout: 60_000 }, async () => {
+  const { map } = shippedSite('gemini')
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  await tab.setContent('<user-query>Anything</user-query><model-response><message-content><p>An answer.</p></message-content></model-response>')
+  // The turn is counted, then the page changes under the read: the answer no longer resolves.
+  procedures.engine.resolve = async () => {
+    throw new ProviderError('ui_drift', 'the element is gone')
+  }
+  const read = await procedures.readAnswer({ turns: 0, userTurns: 0 })
+  assert.deepEqual([read.status, read.evidence.turns], ['failed', 1], read.reason)
+})
+
+test("a tier asked of a Site with no Power control is the request's fault, not a drift of the map", { skip, timeout: 60_000 }, async () => {
+  const { map } = shippedSite('gemini')
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  const asked = await procedures.selectPower('frontier')
+  assert.deepEqual([asked.status, asked.evidence.error], ['failed', 'invalid_input'], asked.reason)
+  assert.equal((await procedures.selectPower()).status, 'ok', 'no tier asked: nothing to select')
+})
+
+// The map format has said so since `ui-map@1.4`; nothing read the rule.
+test("an error rule of the map `on: answer` fails the read of an answer that shows it, as the rule's kind; an earlier answer does not count", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const shipped = shippedSite('gemini').map
+  const map: UiMap = {
+    ...shipped,
+    elements: { ...shipped.elements, 'answer.limit': { cardinality: 'many', candidates: [{ text: { en: '^You have reached your limit' } }] } },
+    errors: [...shipped.errors, { when: { visible: 'answer.limit' }, kind: 'quota_exhausted', on: 'answer' }],
+  }
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  const turn = (text: string) => `<user-query>Anything</user-query><model-response><message-content><p>${text}</p></message-content></model-response>`
+  await tab.setContent(turn('You have reached your limit for today.') + turn('Paris is the capital of France.'))
+  assert.equal((await procedures.readAnswer({ turns: 1, userTurns: 1 })).value?.text, 'Paris is the capital of France.')
+  await tab.setContent(turn('Paris is the capital of France.') + turn('You have reached your limit for today.'))
+  const limited = await procedures.readAnswer({ turns: 1, userTurns: 1 })
+  assert.deepEqual([limited.status, limited.evidence.error], ['failed', 'quota_exhausted'], limited.reason)
+})
+
 // Live on gemini.google.com (2026-12-06, signed in): the toggle is the button of `temp-chat-button`; on, it is named "Turn off temporary chat"
 // and the chat window has `is-temporary-chat`. The address stays the home's.
 test("the shipped Gemini map enters Gemini's temporary chat, and an Account of the Site asks in one unless it says otherwise", {
