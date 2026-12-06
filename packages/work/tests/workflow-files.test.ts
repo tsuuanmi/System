@@ -87,3 +87,12 @@ test('a bare old Workflow name is refused naming the new one (wf-4); the new nam
     assert.match(readWorkflowFile(now).workflow, new RegExp(`^id: ${now}$`, 'm'))
   }
 })
+
+test('a file named by `instructions: { file }` is sent with the Workflow', () => {
+  const dir = fresh()
+  mkdirSync(join(dir, 'prompts'))
+  writeFileSync(join(dir, 'prompts', 'i.md'), 'Do it.\n')
+  const text =
+    'schema: system.workflow/v1\nid: h\nversion: 1\nsteps:\n  - id: w\n    capabilities: [a.b]\n    outputs: [r]\n    instructions: { file: prompts/i.md }\n'
+  assert.deepEqual(usedFiles(text, dir), { 'prompts/i.md': 'Do it.\n' })
+})

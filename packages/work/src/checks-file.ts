@@ -19,7 +19,7 @@ export const CHECK_EVENTS = ['pull_request', 'merge_group', 'release'] as const
 
 /** The top-level keys of a checks file and the keys of one check: the one place that lists them. The schemas below must have exactly these keys (`satisfies`), and criteria-pins.test.ts reads them from `main` (Escaped defect 7: a file uses only keys the last release knows). */
 export const CHECKS_FILE_KEYS = ['checks', 'afterInstall', 'gates', 'parallel'] as const
-export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red', 'setup', 'reads'] as const
+export const CHECK_KEYS = ['name', 'run', 'timeoutSeconds', 'paths', 'on', 'red', 'setup', 'reads', 'preflight'] as const
 export const checkSchema = z
   .object({
     name: z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -39,6 +39,8 @@ export const checkSchema = z
       .array(z.enum(['base', 'release']))
       .min(1)
       .optional(),
+    /** ADR-0027 decision 4 (Preflight): a cheap check a Worker runs inside its Attempt with `system checks preflight` before it hands over the change; it never replaces the check of the checks step. Do not use it in this repository's own file until the release after the one that adds it (Escaped defect 7). */
+    preflight: z.boolean().optional(),
   } satisfies Record<(typeof CHECK_KEYS)[number], z.ZodTypeAny>)
   .strict()
 export const checksFileSchema = z

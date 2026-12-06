@@ -214,6 +214,8 @@ export const eventSchema = z.discriminatedUnion('type', [
       failure: failureSchema.optional(),
       /** A pass that followed a failed run of the same change (failure.ts `flakySchema`): the one place flaky is read from. Records of older releases carry only `rerunOf`. */
       flaky: flakySchema.optional(),
+      /** A conflict with the base's tip (`failure.kind` `conflict`): the git-tree Artifact of the tip, the base the reopened step starts from. */
+      base: contentIdSchema.optional(),
     })
     .strict(),
   z

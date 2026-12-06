@@ -79,7 +79,17 @@ const verifyStepOf = <E extends z.ZodType>(event: E) =>
       result: z.literal('satisfied').optional(),
       /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
       /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
-      verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: event.optional() }).strict(),
+      verify: z
+        .object({
+          capability,
+          subject: ref,
+          criteria: z.string().min(1),
+          inputs: z.record(slot, ref).optional(),
+          event: event.optional(),
+          /** ADR-0027 decision 1: the verifier judges the merge of the subject with the base's current tip (a Workflow whose effect step merges); a conflict fails the step and reopens its Worker step on the tip. */
+          merge: z.literal(true).optional(),
+        })
+        .strict(),
     })
     .strict()
 const verifyStep = verifyStepOf(z.enum(EVENTS))
@@ -128,6 +138,25 @@ const usesStep = z
   })
   .strict()
 
+/** The path of an instructions file, beside the Workflow file (ADR-0027): names of letters, digits, `.`, `_` and `-`, joined by `/`, no `..`. */
+const INSTRUCTIONS_FILE = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/i
+/** In a Workflow file a Worker step's instructions may be `{ file }`, read and pinned as text at admission. */
+const fileWorkerStep = workerStep.extend({
+  instructions: z
+    .union([
+      workerStep.shape.instructions.unwrap(),
+      z
+        .object({
+          file: z
+            .string()
+            .regex(INSTRUCTIONS_FILE)
+            .refine((f) => !f.split('/').includes('..')),
+        })
+        .strict(),
+    ])
+    .optional(),
+})
+
 /** A step of a resolved spec: every Sub-workflow joined. */
 export const stepSchema = z.union([workerStep, verifyStep, effectStep, acceptStep])
 
@@ -137,7 +166,7 @@ const workflowSchema = z
     id: z.string().regex(ID),
     version: z.number().int().positive(),
     steps: z
-      .array(z.union([workerStep, fileVerifyStep, effectStep, acceptStep, usesStep]))
+      .array(z.union([fileWorkerStep, fileVerifyStep, effectStep, acceptStep, usesStep]))
       .min(1)
       .max(MAX_STEPS),
   })
@@ -420,6 +449,19 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
   for (const s of workflow.steps) {
     if (s.id.includes('.')) problems.push(`step ${s.id}: a step ID has no "." (IDs under a step come from its uses)`)
     if (!('uses' in s)) {
+      if ('instructions' in s && typeof s.instructions === 'object') {
+        const file = s.instructions.file
+        try {
+          if (!files) throw new WorkflowError([`no Workflow files were given`])
+          const text = files(file)
+          if (!text.length || text.length > 8 * 1024) throw new WorkflowError([`must hold 1 to ${8 * 1024} characters`])
+          joined.push({ ...s, instructions: text } as Step)
+        } catch (error) {
+          if (!(error instanceof WorkflowError)) throw error
+          problems.push(...error.problems.map((problem) => `step ${s.id} instructions file ${file}: ${problem}`))
+        }
+        continue
+      }
       joined.push(s as Step)
       continue
     }

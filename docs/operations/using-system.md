@@ -98,6 +98,15 @@ stderr). `task new --item` is refused when the Item has no line in
 `STATUS.md` on `dev`; it and `work submit` are refused for a Blocked Item unless
 `--force`. Works do not edit `STATUS.md`: done is derived.
 
+## Preflight
+
+`system checks preflight [--base <ref>]` runs, in the current directory and with
+no Host, the checks marked `preflight: true` in `.system/checks.yaml` that
+their `paths` select for the files changed against the base, and exits 1 if one
+fails. It is not a Verdict and nothing is recorded; the checks step still runs
+every check ([ADR-0027](../decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md)
+decision 4).
+
 ## The branches of a repository
 
 A repository may have `.system/repository.yaml` naming its branches. Every key is

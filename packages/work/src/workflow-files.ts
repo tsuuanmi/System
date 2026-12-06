@@ -1,4 +1,4 @@
-/** Workflow files as a caller sends them: the file or bundled name, and the Sub-workflow files it uses. */
+/** Workflow files as a caller sends them: the file or bundled name, and the Sub-workflow and instructions files it uses. */
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -8,10 +8,22 @@ import { parseWorkflow } from './contract.ts'
 /** The Workflow files `text` uses (Sub-workflows), and the ones they use, read from `dir` once each, by name; one not beside it is left to the Host (`workflows/` at the input's base commit, else the Host's own). A file that does not parse is sent as it is: the Host says why. */
 export function usedFiles(text: string, dir: string, found: Record<string, string> = {}): Record<string, string> {
   let names: string[]
+  let texts: string[]
   try {
-    names = parseWorkflow(text).steps.flatMap((s) => ('uses' in s ? [s.uses] : []))
+    const steps = parseWorkflow(text).steps
+    names = steps.flatMap((s) => ('uses' in s ? [s.uses] : []))
+    texts = steps.flatMap((s) => ('instructions' in s && typeof s.instructions === 'object' ? [s.instructions.file] : []))
   } catch {
     return found
+  }
+  // An instructions file is text, not a Workflow: sent as it is, not read for more.
+  for (const name of texts) {
+    if (Object.hasOwn(found, name)) continue
+    try {
+      found[name] = readFileSync(join(dir, name), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
   }
   for (const name of names) {
     if (Object.hasOwn(found, name)) continue

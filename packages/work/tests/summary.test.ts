@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 import { failureClass } from '../src/failures.ts'
-import { summarize } from '../src/summary.ts'
+import { duration, summarize } from '../src/summary.ts'
 
 const human = { type: 'human' as const, operatorId: 'tan' }
 const agent = { type: 'agent' as const, operatorId: 'tan' }
@@ -532,4 +532,130 @@ test('fclass-1: a hold that waits for the Approval of a Gate path change is no f
   )
   assert.deepEqual(s.failures, [])
   assert.equal(s.approvalHolds, 1)
+})
+
+test('speed-1: duration over succeeded Works gives median, p90, part medians and reopened share', () => {
+  const min = (m: number) => new Date(Date.UTC(2026, 10, 6, 0, m, 0)).toISOString()
+  const wDisp = (m: number, attemptId: string): Unnumbered => ({
+    type: 'dispatched',
+    at: min(m),
+    stepId: 'task',
+    attemptId,
+    executor: 'worker',
+    capability: 'code-write',
+    selected: 'w',
+    candidates: [],
+    inputs: {},
+  })
+  const wObs = (m: number, attemptId: string): Unnumbered => ({
+    type: 'observed',
+    at: min(m),
+    stepId: 'task',
+    attemptId,
+    status: 'succeeded',
+    outputs: {},
+    usage: { state: 'unknown' },
+  })
+  const vDisp = (m: number, attemptId: string): Unnumbered => ({
+    type: 'dispatched',
+    at: min(m),
+    stepId: 'verify',
+    attemptId,
+    executor: 'verifier',
+    capability: 'repo.checks',
+    selected: 'v',
+    candidates: [],
+    inputs: {},
+  })
+  const vDone = (m: number, attemptId: string, v: 'pass' | 'fail'): Unnumbered => ({
+    type: 'verified',
+    at: min(m),
+    stepId: 'verify',
+    attemptId,
+    subject: id('b'),
+    criteria: 'c',
+    verdict: v,
+    reason: v,
+  })
+  const effIn = (m: number, operationId: string): Unnumbered => ({
+    type: 'effect-intended',
+    at: min(m),
+    stepId: 'publish',
+    operationId,
+    capability: 'git.publish',
+    subject: id('b'),
+    params: {},
+    provider: { ref: 'p', version: '1' },
+  })
+  const effOut = (m: number, operationId: string): Unnumbered => ({
+    type: 'effect-observed',
+    at: min(m),
+    stepId: 'publish',
+    operationId,
+    state: 'applied',
+    reason: 'merged',
+  })
+  const adm = (m: number): Unnumbered => ({
+    type: 'admitted',
+    at: min(m),
+    caller: agent,
+    specId: id('a'),
+    source: { kind: 'direct-task' },
+  })
+  const term = (m: number, outcome: 'succeeded' | 'failed'): Unnumbered => ({
+    type: 'terminal',
+    at: min(m),
+    outcome,
+    reason: outcome,
+    results: {},
+  })
+
+  // 10 minutes: wait 1, worker 4, verify 3, effect 2
+  const r10 = record([adm(0), wDisp(1, 'a1'), wObs(5, 'a1'), vDisp(5, 'v1'), vDone(8, 'v1', 'pass'), effIn(8, 'o1'), effOut(10, 'o1'), term(10, 'succeeded')])
+  // 12 minutes: wait 2, worker 5, verify 4, effect 1
+  const r12 = record([adm(0), wDisp(2, 'a1'), wObs(7, 'a1'), vDisp(7, 'v1'), vDone(11, 'v1', 'pass'), effIn(11, 'o1'), effOut(12, 'o1'), term(12, 'succeeded')])
+  // 30 minutes (reopened): wait 3, worker 10+5=15, verify 6+3=9, effect 3
+  const r30 = record([
+    adm(0),
+    wDisp(3, 'a1'),
+    wObs(13, 'a1'),
+    vDisp(13, 'v1'),
+    vDone(19, 'v1', 'fail'),
+    { type: 'reopened', at: min(19), automatic: true, stepId: 'task', reason: 'retry' },
+    wDisp(19, 'a2'),
+    wObs(24, 'a2'),
+    vDisp(24, 'v2'),
+    vDone(27, 'v2', 'pass'),
+    effIn(27, 'o1'),
+    effOut(30, 'o1'),
+    term(30, 'succeeded'),
+  ])
+  // Failed Work (100 min) must be excluded.
+  const rFailed = record([adm(0), wDisp(1, 'a1'), wObs(100, 'a1'), term(100, 'failed')], 'failed')
+
+  assert.deepEqual(duration([r10, r12, r30, rFailed]), {
+    works: 3,
+    medianMinutes: 12,
+    p90Minutes: 30,
+    parts: {
+      firstDispatchWaitMinutes: 2,
+      workerAttemptsMinutes: 5,
+      verifyAttemptsMinutes: 4,
+      effectMinutes: 2,
+    },
+    reopenedShare: 1 / 3,
+  })
+
+  assert.deepEqual(duration([rFailed]), {
+    works: 0,
+    medianMinutes: 'unknown',
+    p90Minutes: 'unknown',
+    parts: {
+      firstDispatchWaitMinutes: 'unknown',
+      workerAttemptsMinutes: 'unknown',
+      verifyAttemptsMinutes: 'unknown',
+      effectMinutes: 'unknown',
+    },
+    reopenedShare: 'unknown',
+  })
 })

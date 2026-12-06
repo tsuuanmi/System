@@ -11,7 +11,7 @@ Data plus a small reader, with no Cordis row. Workflow definitions are **data** 
 files read at admission and pinned as a `workflow-spec@1` Artifact. Editing a file changes future admissions only.
 `src/index.ts` is the one reader of them: `bundledWorkflowPath(name)`, `isWorkflowName` and the names an old Workflow
 had; it finds the files beside itself, or under `SYSTEM_CODE` (an install's `current` link). It does not parse or
-compile a Workflow: `readWorkflowFile` (a file or bundled name, with the Sub-workflow files it uses) is
+compile a Workflow: `readWorkflowFile` (a file or bundled name, with the Sub-workflow and instructions files it uses) is
 `@system/work/workflow-files`, and the compiler and the controller are [work](../work/README.md). Governing documents:
 [ADR-0002](../../docs/decisions/ADR-0002-work-primitive-configured-workflows.md) and
 [workflow composition](../../docs/architecture/workflow-composition.md).
@@ -74,6 +74,7 @@ capabilities: a step needing one is refused at admission.
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml`,
 `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
+- [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
 - [develop.yaml](develop.yaml) — the default for any change to a repository: `implement` (`repo.write`,
   `develop.implement`, `tier.standard`; works test-first: the tests for the new behaviour fail for the right reason,
   then the code, the existing tests that pin changed behaviour updated, the repository's checks run before it

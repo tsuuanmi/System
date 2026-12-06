@@ -463,6 +463,51 @@ test('merge: a held check leaves main alone and names the merge commit; once tha
   assert.equal(done.detail.mergeCommit, merge)
 })
 
+/** ADR-0027 decision 2 (speed-4): a checked merge (here the held one, a git-tree Artifact whose parent is the tip it was made on) as the checks step leaves it. */
+async function checkedMergeWorld() {
+  fresh()
+  const artifacts = store()
+  const w = setup()
+  const first = await subjectOf(artifacts, w.work)
+  w.run('checkout', '--quiet', '--detach', 'HEAD~1')
+  writeFileSync(join(w.work, 'OTHER.md'), 'other\n')
+  w.run('add', '.')
+  w.run('commit', '--quiet', '-m', 'other')
+  const second = await subjectOf(artifacts, w.work)
+  assert.equal((await queue(artifacts).publisher.apply(intent(first, merging, 'work:1111-aaaa'))).state, 'applied')
+  const held: EffectOutcome & { held?: string } = await queue(artifacts, [{ verdict: 'hold', reason: 'x' }]).publisher.apply(intent(second, merging))
+  const merge = (artifacts.content(held.held!, 'git-tree') as { commit: string }).commit
+  return { ...w, artifacts, second, checkedMerge: held.held!, merge }
+}
+
+test('merge: a publish whose base tip is unchanged pushes the checked merge and runs no check', async () => {
+  const w = await checkedMergeWorld()
+  const { publisher, checked } = queue(w.artifacts)
+  const done = await publisher.apply({ ...intent(w.second, merging), checkedMerge: w.checkedMerge })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.equal(checked.length, 0)
+  assert.equal(w.remoteRef('main'), w.merge)
+  assert.match(done.reason, /pushed the checked merge/)
+})
+
+test('merge: a publish whose base tip moved checks a new merge once', async () => {
+  const w = await checkedMergeWorld()
+  const other = w.work + '-other'
+  git(w.work, 'clone', '--quiet', `file://${w.bare}`, other)
+  git(other, 'config', 'user.email', 't@t')
+  git(other, 'config', 'user.name', 't')
+  writeFileSync(join(other, 'MOVED.md'), 'moved\n')
+  git(other, 'add', '.')
+  git(other, 'commit', '--quiet', '-m', 'moved')
+  git(other, 'push', '--quiet', 'origin', 'main')
+  const { publisher, checked } = queue(w.artifacts)
+  const done = await publisher.apply({ ...intent(w.second, merging), checkedMerge: w.checkedMerge })
+  assert.equal(done.state, 'applied', done.reason)
+  assert.equal(checked.length, 1)
+  assert.notEqual(w.remoteRef('main'), w.merge)
+  assert.doesNotMatch(done.reason, /pushed the checked merge/)
+})
+
 /**
  * Item gate-1: the base holds `.system/checks.yaml` with `gates` (a list of globs); main moves on by editing a line far from the
  * gates, so the change merges cleanly; the change, made on the base, rewrites `.system/checks.yaml` through `edit` (when given) and writes `files`.
