@@ -31,6 +31,34 @@ test('a request is answered as a response: status, site, output_text, the links 
   assert.equal(profileLockPid(config.profileDir), undefined)
 })
 
+// Live on gemini.google.com (2026-12-06): the first load after Chrome starts sometimes never draws the mode picker; the next load has it.
+test('a page that comes up without its model menu is opened once more before anything is typed; one that stays so fails as drift, nothing sent', {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  // The wait for the menu's control, short: each case waits it out before the page is opened again.
+  const open = MAP.actions[MAP.model.open]!
+  const quick = { ...CHATGPT, map: { ...MAP, actions: { ...MAP.actions, [MAP.model.open]: { ...open, timeouts: { ...open.timeouts, resolveMs: 1000 } } } } }
+  const once = await site({ pickerMissingLoads: 1 })
+  const config = web(once)
+  const healed = await ask(
+    { site: quick, web: config, session: new BrowserSession({ web: config, subprocess: realSubprocess() }) },
+    { input: 'Explain the fake topic.', model: 'GPT-6' },
+  )
+  assert.equal(healed.status, 'completed', JSON.stringify(healed.error))
+  assert.equal(healed.model, 'GPT-6')
+  assert.deepEqual([once.pickerMissingShown, once.sent.length], [1, 1])
+
+  const always = await site({ pickerMissingLoads: 99 })
+  const stuck = web(always)
+  const failed = await ask(
+    { site: quick, web: stuck, session: new BrowserSession({ web: stuck, subprocess: realSubprocess() }) },
+    { input: 'Explain the fake topic.', model: 'GPT-6' },
+  )
+  assert.deepEqual([failed.status, failed.error?.code, failed.error?.stage], ['failed', 'ui_drift', 'model'])
+  assert.deepEqual([always.pickerMissingShown, always.sent.length], [2, 0], 'one more load, never a third')
+})
+
 test('a request the Account cannot serve fails as invalid_request without starting a browser: another Site, a prompt over the Site’s size', async () => {
   const config = idleConfig('profile-ask')
   const { session, state } = standInSession(config)

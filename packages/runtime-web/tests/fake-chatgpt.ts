@@ -181,6 +181,8 @@ export interface FakeOptions {
   report?: string
   /** Whether the account has a model picker (default true); without one the driver refuses to send. */
   modelPicker?: boolean
+  /** The first this many app pages come up without the model picker, the next ones with it (live on gemini.google.com 2026-12-06: a first load that never drew its mode picker). */
+  pickerMissingLoads?: number
   /** The model menu is already open when the page loads (a previous attempt left it so). */
   menuOpen?: boolean
   /** The Power levels, lowest first (default five). */
@@ -637,6 +639,8 @@ export class FakeChatGpt {
   readonly deleteRequests: string[] = []
   /** Error pages served so far (`errorPages`). */
   errorPagesShown = 0
+  /** App pages served without the model picker so far (`pickerMissingLoads`). */
+  pickerMissingShown = 0
   /** Device checks of a `deviceBound` session, in order: whether each passed. */
   readonly deviceChecks: boolean[] = []
   /** Sessions signed in at `/signin` and the device key each was bound to. */
@@ -701,6 +705,7 @@ export class FakeChatGpt {
       clarify: false,
       features: ['deep-research', 'web-search', 'image-generation'],
       modelPicker: true,
+      pickerMissingLoads: 0,
       menuOpen: false,
       powers: ['Instant', 'Low', 'Medium', 'High', 'Max'],
       powerStuck: false,
@@ -902,7 +907,10 @@ export class FakeChatGpt {
       return void res.end(ERROR_PAGE)
     }
     const match = /^\/c\/([0-9a-f-]+)$/.exec(url.pathname)
-    const page = html(this.options, match ? this.conversations.get(match[1]!) : undefined, match && this.deleted.has(match[1]!) ? match[1] : undefined, [
+    const bare = this.pickerMissingShown < this.options.pickerMissingLoads
+    if (bare) this.pickerMissingShown++
+    const options = bare ? { ...this.options, modelPicker: false } : this.options
+    const page = html(options, match ? this.conversations.get(match[1]!) : undefined, match && this.deleted.has(match[1]!) ? match[1] : undefined, [
       ...this.conversations.keys(),
     ])
     res.end(this.options.deviceBound ? page.replace('<head>', `<head>${DEVICE_CHECK}`) : page)

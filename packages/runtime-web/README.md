@@ -239,7 +239,9 @@ entry: [index.ts](src/index.ts) exports only the row.
 ends: `launch` (a tab), `open`, `auth`, `mode`, `observe`, `model` (only when a model is named), `power`, `insert`,
 `attach` (only for a two-part prompt), `send`, `wait`, `read`, `close`. [turn.ts](src/turn.ts) runs them through the
 Procedures; `requireSignedIn` and `enterChat` are also what login and recheck run, so there is one page logic. `mode`
-selects Chat (Work spends the Codex quota and is refused) and a temporary chat when asked.
+selects Chat (Work spends the Codex quota and is refused) and a temporary chat when asked. A page whose model menu does
+not open in `observe` is opened once more before anything is typed (`reloaded` in the evidence): a load does not
+always finish.
 
 - **The prompt** has a header (role line, step, instructions, the output-format request), typed in the composer, and a
   body (the inputs and context, fenced and named), pasted after it. The Site may keep a long paste as text or turn it into
