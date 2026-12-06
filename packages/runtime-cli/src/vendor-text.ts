@@ -15,7 +15,8 @@ const SIGNED_OUT =
   /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth token (?:has )?expired|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
-const TOOLCHAIN = /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+/i
+const TOOLCHAIN =
+  /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+|\bbwrap\b.*(?:not found|no such file|failed)|(?:not found|no such file).*\bbwrap\b/i
 
 /** The CLI refused the model name it was given. */
 const ADAPTER = /invalid model selection/i

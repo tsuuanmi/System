@@ -17,8 +17,10 @@ import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
 const SCHEMA_FILE = 'final-result.schema.json'
 const RESULT_FILE = 'final-result.json'
 
-function invocation({ command, ws, prompt, model, env }: InvocationInput): Invocation {
-  const mode = 'workspace-write'
+function invocation({ command, ws, prompt, model, env, sandbox }: InvocationInput): Invocation {
+  // Codex's own shell sandbox is bubblewrap, which is not on the PATH inside System's Sandbox (and cannot nest in it): every shell command failed "bwrap not found" and
+  // Attempts ended exit 0 with nothing done (codexsbx-1). Inside ours the boundary is ours (sandbox.ts), so Codex's own is off; outside it stays workspace-write.
+  const mode = sandbox ? 'danger-full-access' : 'workspace-write'
   const dir = ws.root ?? ws.work
   return {
     argv: [
