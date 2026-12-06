@@ -60,14 +60,10 @@ function ok(args) {
 const taskFor = (text) => ok(['task', 'new', '--text', text]).trim()
 const canaryTask = () => taskFor(QUESTION)
 
-/** The Accounts of the web runtime that are registered Workers, from `system workers`. */
+/** The Accounts of the web runtime that are registered Workers, from `system workers --json`. */
 function accounts() {
-  const lines = ok(['workers']).split('\n')
-  const registered = (lines.find((l) => l.startsWith('registered:')) ?? '').slice('registered:'.length).split(',').map((r) => r.trim()).filter(Boolean)
-  return lines.flatMap((line) => {
-    const [ref] = line.trim().split(/\s+/)
-    return /\(web\)\s*$/.test(line) && registered.includes(ref) ? [ref] : []
-  })
+  const { registered, accounts: listed } = JSON.parse(ok(['workers', '--json']))
+  return listed.filter((account) => account.runtime === 'web' && registered.includes(account.ref)).map((account) => account.ref)
 }
 
 /** The Runtime was `chatgpt-web` with refs `chatgpt-web/<name>` until WW-rename; old Work records keep them, and the report counts them as the Account `web/chatgpt/<name>`. */

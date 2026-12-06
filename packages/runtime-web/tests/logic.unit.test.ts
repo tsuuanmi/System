@@ -256,6 +256,31 @@ test('fillOutputs counts the characters outside the blocks, strips and records a
   assert.deepEqual([shown.contents, shown.filled, shown.outside], [{ report: 'A' }, { report: 'rendered' }, 0])
 })
 
+// chatgpt.com showed the fences as text with a fence line joined to the line next to it (live 2026-12-07, work:74f52a8c): the
+// closing line of one output and the opening line of the next as one run of tildes, in one answer the content's first and last lines too.
+test('fillOutputs: fences the page joined to the line next to them fill their outputs, marked `joined`; an answer that reads as it is stays as it was', () => {
+  const report = '\nHTTP/3 runs on QUIC. [s1]\n'
+  const joined = `~~~~report\n${report}\n~~~~~~~~sources\n{\n"sources": []\n}\n~~~~`
+  const glued = `~~~~report\n${report}\n~~~~~~~~sources{\n"sources": []\n}~~~~`
+  for (const text of [joined, glued]) {
+    const found = fillOutputs({ text, blocks: [] }, ['report', 'sources'], [])
+    assert.deepEqual(
+      [found.contents, found.missing, found.filled, found.outside],
+      [{ report, sources: '{\n"sources": []\n}' }, [], { report: 'joined', sources: 'joined' }, 0],
+      text,
+    )
+  }
+  // One output asked: the same text reads as it is, so the long line is the report's own.
+  const one = fillOutputs({ text: joined, blocks: [] }, ['report'], [])
+  assert.deepEqual([one.filled, one.contents.report], [{ report: 'rendered' }, joined.split('\n').slice(1, -1).join('\n')])
+  // No joined fence names the missing output: nothing is read twice.
+  const missing = fillOutputs({ text: '~~~~report\nA\n~~~~', blocks: [] }, ['report', 'sources'], [])
+  assert.deepEqual([missing.missing, missing.filled], [['sources'], { report: 'rendered' }])
+  // A name that only starts like an output's is not that output.
+  const other = fillOutputs({ text: '~~~~report\nA\n~~~~~~~~sources2\nB\n~~~~', blocks: [] }, ['report', 'sources'], [])
+  assert.deepEqual([other.missing, other.filled], [['sources'], { report: 'rendered' }])
+})
+
 test('askError gives each failure its code: a ProviderError by its kind, attach, a timeout by its stage, a Failure its own', () => {
   const provider = (kind: ProviderErrorKind, extra?: { attach: true }) => new ProviderError(kind, 'boom', extra)
   const kinds: Array<[ProviderErrorKind, AskErrorCode]> = [
