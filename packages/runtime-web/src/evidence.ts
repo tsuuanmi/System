@@ -47,8 +47,8 @@ interface EvidenceData {
   /** The model and Power level the page showed before anything was selected, read and never set (WW8a); null when unreadable or the Site has no such control. */
   model?: string | null
   powerBefore?: string | null
-  /** Why the Site was opened once more before anything was typed, when it was: the page came up without the model menu. */
-  reloaded?: 'model menu'
+  /** Why the Site was opened once more before anything was typed, when it was: the page came up without the model menu, or its chat could not be entered. */
+  reloaded?: 'model menu' | 'chat'
   /** The model the request asked for, as the page showed it once selected. */
   modelSelected?: string
   /** The tier the step asked (the middle one when it asked none), the number of Power levels the menu showed, and the level shown once it was selected (WW8b); each set when known, `power` only after the read-back. */

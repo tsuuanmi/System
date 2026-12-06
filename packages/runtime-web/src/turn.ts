@@ -157,16 +157,29 @@ export async function genericTurn(port: TurnPort): Promise<{ text: string; block
     const queued = Date.now()
     const baseline = await port.compose(async () => {
       evidence.set({ composeWaitMs: Date.now() - queued })
-      await staged('mode', () => enterChat(procedures, map, port.temporary))
+      // A page that came up without a control it needs is opened once more, as a person would, and once in a turn: nothing is typed yet.
+      let reopened = false
+      const reopen = async (missing: NonNullable<typeof evidence.data.reloaded>): Promise<boolean> => {
+        if (reopened) return false
+        reopened = true
+        port.note(`the ${missing} did not open: the page is opened once more`)
+        evidence.set({ reloaded: missing })
+        await page.goto(web.url, { waitUntil: 'domcontentloaded' })
+        await requireSignedIn(procedures, page, map)
+        return true
+      }
+      await staged('mode', async () => {
+        try {
+          await enterChat(procedures, map, port.temporary)
+        } catch (error) {
+          if (!(error instanceof ProviderError && error.kind === 'ui_drift') || !(await reopen('chat'))) throw error
+          await enterChat(procedures, map, port.temporary)
+        }
+      })
       // Read-only (WW8a): the model and Power as the page shows them, the menu closed again; an unreadable value is null and never fails the attempt.
       await staged('observe', async () => {
         let seen = await procedures.observeModel()
-        // A page that came up without its model menu is opened once more, as a person would: nothing is typed yet.
-        if (seen.evidence.menu === false) {
-          port.note('the model menu did not open: the page is opened once more')
-          evidence.set({ reloaded: 'model menu' })
-          await page.goto(web.url, { waitUntil: 'domcontentloaded' })
-          await requireSignedIn(procedures, page, map)
+        if (seen.evidence.menu === false && (await reopen('model menu'))) {
           await enterChat(procedures, map, port.temporary)
           seen = await procedures.observeModel()
         }
