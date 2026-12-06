@@ -86,7 +86,7 @@ test('plan.yaml compiles to one read-only Worker step writing items', () => {
   assert.match(step.instructions ?? '', /Done when/)
 })
 
-test("the bundled Workflows directory holds exactly the canonical Workflow files, and no subdirectory but the reader's own", () => {
+test("the bundled Workflows directory holds exactly the canonical Workflow files, and no subdirectory but the reader's own and the prompts", () => {
   const dir = join(repo, 'packages', 'workflows')
   const entries = readdirSync(dir, { withFileTypes: true })
   assert.deepEqual(
@@ -111,7 +111,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
     entries
       .filter((e) => e.isDirectory())
       .map((e) => e.name)
-      .filter((n) => !['lib', 'src', 'tests'].includes(n)),
+      .filter((n) => !['lib', 'src', 'tests', 'prompts'].includes(n)),
     [],
   )
 })
@@ -693,4 +693,23 @@ test('a top-level Workflow cannot read $with', () => {
     problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: c, event: $with.event }\n`).join(';'),
     /\$with\.event/,
   )
+})
+
+const fileInstructions = (instructions: string) => `schema: system.workflow/v1
+id: fi
+version: 1
+steps:
+  - id: write
+    capabilities: [web.search]
+    outputs: [report]
+    instructions: ${instructions}
+`
+
+test('instructions: { file } is read through the files and pinned in the spec; a missing file or a path out of the directory refuses admission (ADR-0027)', () => {
+  const spec = resolve(parseWorkflow(fileInstructions('{ file: prompts/x.md }')), available, files({ 'prompts/x.md': 'Say hi.\n' }))
+  assert.equal((spec.steps[0] as { instructions?: string }).instructions, 'Say hi.\n')
+  assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available, files({})), /x\.md/)
+  assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available), /x\.md/)
+  assert.throws(() => parseWorkflow(fileInstructions('{ file: ../x.md }')), /file/)
+  assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available, files({ 'x.md': '' })), /x\.md/)
 })
