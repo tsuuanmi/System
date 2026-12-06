@@ -172,6 +172,7 @@ patchedDependencies:
   '@deepseek-ai/dsh-sandbox-local@0.2.2-rc.5': 42b5aea298b79f1a595129dea54c91a68a36a0c96e5b9e78119927d9f37881ce
   '@deepseek-ai/dsh-storage-sqlite@0.2.2-rc.5': 92eaef6deb62c00974ffb59aa6c942625be23e6d8dbcde753a1fd476b39f3ff7
   '@deepseek-ai/dsh@0.2.2-rc.5': 1a5c745a94e90f2759306f2620aeb36c95488e78b90e456315e5f025cfe450a1
+  patchright-core@1.63.0: 0da668aeb2a157e00b5374004cc073950bd2cde8d86b703ab9f87fe9d67ebee4
 
 importers:
 
@@ -550,7 +551,7 @@ importers:
         version: 8.20.0
       patchright-core:
         specifier: 1.63.0
-        version: 1.63.0
+        version: 1.63.0(patch_hash=0da668aeb2a157e00b5374004cc073950bd2cde8d86b703ab9f87fe9d67ebee4)
       ws:
         specifier: 8.22.0
         version: 8.22.0
@@ -11342,7 +11343,7 @@ snapshots:
 
   partial-json@0.1.7: {}
 
-  patchright-core@1.63.0: {}
+  patchright-core@1.63.0(patch_hash=0da668aeb2a157e00b5374004cc073950bd2cde8d86b703ab9f87fe9d67ebee4): {}
 
   path-exists@4.0.0: {}
 

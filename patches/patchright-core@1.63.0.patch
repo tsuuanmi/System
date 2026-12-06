@@ -1,0 +1,14 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index a8815ac09d0e0ad9d0b291e9ed6ae98b9bba2130..3b06cf41b7abd07f1b85b0a09bd8eb7d433c0544 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -39366,7 +39366,8 @@ var init_crPage = __esm({
+         this.updateOffline();
+         this.updateExtraHTTPHeaders();
+         this.updateHttpCredentials();
+-        this._networkManager.setRequestInterception(true);
++        this._networkManager.setRequestInterception(true).catch(() => {
++        });
+         this.initScriptTag = import_crypto16.default.randomBytes(20).toString("hex");
+         this._mainFrameSession = new FrameSession(this, client, targetId, null);
+         this._sessions.set(targetId, this._mainFrameSession);

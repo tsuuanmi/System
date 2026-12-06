@@ -50,6 +50,17 @@ in [pnpm-workspace.yaml](../pnpm-workspace.yaml)) on every install.
   Drop it when DSH's policy has these fields itself. Still needed on rc.5: the
   policy has only `workspaceRoot` and `writableRoots`.
 
+- `patchright-core@1.63.0.patch` — a new page's constructor (`CRPage`, `lib/coreBundle.js`) calls
+  `setRequestInterception(true)` and neither awaits nor catches it, so a Chrome that ends while that call is on
+  its way leaves a rejection nobody awaits ("Protocol error (Network.setCacheDisabled): … session closed"). DSH
+  ends the process on one, so the Host would stop with a Chrome that died just after a tab opened. The patch
+  adds the `.catch` the package's own `updateRequestInterception` has. Test:
+  `packages/runtime-web/tests/session.test.ts` "a Chrome that dies under two tabs fails both…", which failed with
+  that error in GitHub runs 47647863676 and 47666810015 (Item webflaky-1, whose first fix changed the session and
+  not this). It is red on the unpatched package whenever the test has one processor
+  (`taskset -c 0 node --test …`: 25 runs of 25, and none of 25 with the patch); every step of the session
+  succeeds in both. Drop the patch when patchright catches the call itself (not raised upstream yet).
+
 ## Upgrading DSH
 
 When the pinned DSH version changes, each patch above is re-made for the new
