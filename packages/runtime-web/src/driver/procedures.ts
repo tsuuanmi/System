@@ -1,8 +1,8 @@
 /**
  * The generic Procedures of a website Worker (PLAN WW step 2): fixed control flow over the UI engine,
- * bound to one Site by its map (`ui-map@1.7`: `site`, `modes`, `answer`, `settings`, with the states
- * `auth.*` and `site.error-page` and the actions `composer.clear/insert/attach/send` named by
- * convention). No Site is named here; a Site is a map and a page.
+ * bound to one Site by its map (`ui-map@1.10`: `site`, `modes`, `answer`, `attach`, `settings` and the
+ * `auth`, `composer` and `model` bindings, which name the states, actions and elements used here).
+ * No Site and no id is named here; a Site is a map and a page.
  *
  * Each Procedure returns a typed result and throws only for a caller's abort: `ok`; `failed`, the
  * page positively showed why (or nothing was done); `unknown`, what happened is not known, so the
@@ -15,7 +15,7 @@ import { ProviderError } from './core/errors.ts'
 import { sleep } from './core/util.ts'
 import { linksIn, preWrapText } from './ui-ops/answers.ts'
 import { type EngineOptions, UiEngine } from './ui-ops/engine.ts'
-import type { UiMap } from './ui-ops/map.ts'
+import { attachBinding, BINDING_TABLE, type UiMap } from './ui-ops/map.ts'
 
 export type Status = 'ok' | 'failed' | 'unknown'
 
@@ -81,25 +81,86 @@ async function expected<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
 /** Kinds the engine raises before it acts (a guard), so nothing was sent. */
 const GUARD_KINDS = new Set(['challenge', 'reauth_required', 'invalid_input', 'quota_exhausted'])
 
-const AUTH = ['auth.signed-in', 'auth.signed-out', 'auth.login-page', 'auth.challenge', 'site.error-page'] as const
-const ACTIONS = ['composer.clear', 'composer.insert', 'composer.send'] as const
-
 /** The tiers a step may ask of a Site's Power control (WW8b): the lowest level, the middle one, the highest. */
 export type PowerTier = 'economy' | 'standard' | 'frontier'
 
+/** One id a map names for the Procedures: where it is named (`role`, a dotted path), what it must be, and whether the map defines it. */
+export interface Binding {
+  role: string
+  kind: 'state' | 'action' | 'element'
+  /** The id; empty when the map names none of a binding the Procedures require. */
+  id: string
+  /** A Site cannot be used without it. */
+  required: boolean
+  /** The map defines `id` under its states, actions or elements (by `kind`). */
+  bound: boolean
+}
+
+/** The bindings a Site cannot do without; every other binding is optional and the Procedures work around its absence. */
+const REQUIRED = new Set(['auth.signedIn', 'composer.clear', 'composer.insert', 'composer.send'])
+
+/** Every id of the map that the Procedures use: the site, modes, answer and attach sections and `auth`, `composer` and `model`. */
+export function bindings(map: UiMap): Binding[] {
+  const defined = { state: map.states, action: map.actions, element: map.elements }
+  const list: Binding[] = []
+  const add = (role: string, kind: Binding['kind'], id: string | undefined, required: boolean): void => {
+    list.push({ role, kind, id: id ?? '', required, bound: id !== undefined && !!defined[kind][id] })
+  }
+  const optional = (role: string, kind: Binding['kind'], id: string | undefined): void => {
+    if (id !== undefined) add(role, kind, id, false)
+  }
+  optional('site.temporaryChat', 'action', map.site?.temporaryChat?.action)
+  if (map.modes) {
+    add('modes.switch', 'element', map.modes.switch, true)
+    add('modes.required', 'state', map.modes.required, true)
+    map.modes.forbidden?.forEach((id, index) => add(`modes.forbidden[${index}]`, 'state', id, true))
+    optional('modes.select', 'action', map.modes.select)
+  }
+  const { answer } = map
+  add('answer.turn', 'element', answer.turn, true)
+  add('answer.userTurn', 'element', answer.userTurn, true)
+  optional('answer.code', 'element', answer.code)
+  optional('answer.codeLabel', 'element', answer.codeLabel)
+  optional('answer.running', 'state', answer.running)
+  optional('answer.done', 'state', answer.done)
+  optional('answer.error', 'state', answer.error)
+  const attach = attachBinding(map)
+  add('attach.chip', 'element', attach.chip, false)
+  add('attach.adding', 'element', attach.adding, false)
+  for (const [section, keys] of Object.entries(BINDING_TABLE)) {
+    for (const [key, [kind]] of Object.entries(keys)) {
+      const role = `${section}.${key}`
+      add(role, kind, (map[section as keyof typeof BINDING_TABLE] as Record<string, string>)[key], REQUIRED.has(role))
+    }
+  }
+  return list
+}
+
+/** Whether the map defines every one of these bindings (by role). */
+const bindsAll = (map: UiMap, roles: string[]): boolean => {
+  const list = bindings(map)
+  return roles.every((role) => list.find((b) => b.role === role)?.bound)
+}
+
 /** Whether the map binds a Power control (WW8b): the menu's actions and the slider with its status. Without one a Site offers no tiers. */
 export const bindsPower = (map: UiMap): boolean =>
-  !!(
-    map.site?.powerReading &&
-    map.actions['model.open'] &&
-    map.actions['model.close'] &&
-    map.elements['model.menu'] &&
-    map.elements['model.power'] &&
-    map.elements['model.power-status']
-  )
+  !!map.site?.powerReading && bindsAll(map, ['model.open', 'model.close', 'model.menu', 'model.power', 'model.powerStatus'])
+
+/** Whether the map binds a model menu whose model can be chosen by name: open, close, the list, each option and the selected one. */
+export const bindsModel = (map: UiMap): boolean =>
+  bindsAll(map, ['model.open', 'model.close', 'model.showModels', 'model.menu', 'model.option', 'model.selected'])
+
+/** Whether `url` is on `origin`: the same scheme, host and port, never a longer host that begins with it. A URL that does not parse is elsewhere. */
+export function atOrigin(url: string, origin: string): boolean {
+  try {
+    return new URL(url).origin === new URL(origin).origin
+  } catch {
+    return false
+  }
+}
 
 /** The status's text as the map's `site.powerReading` reads it (the level's name, its position, the total); undefined when it reads otherwise. */
-function powerReading(map: UiMap, text: string): { power: string; level: number; total: number } | undefined {
+export function powerReading(map: UiMap, text: string): { power: string; level: number; total: number } | undefined {
   const m = new RegExp(map.site!.powerReading!).exec(text)
   return m ? { power: m[1]!.trim(), level: Number(m[2]), total: Number(m[3]) } : undefined
 }
@@ -108,10 +169,7 @@ function powerReading(map: UiMap, text: string): { power: string; level: number;
 export function bindingProblems(map: UiMap): string[] {
   const problems: string[] = []
   if (!map.site) problems.push('site: missing (origin)')
-  if (!map.states['auth.signed-in']) problems.push('states: auth.signed-in is missing')
-  for (const id of ACTIONS) if (!map.actions[id]) problems.push(`actions: ${id} is missing`)
-  if (!map.answer.turn) problems.push('answer.turn: missing')
-  if (!map.answer.userTurn) problems.push('answer.userTurn: missing')
+  for (const b of bindings(map)) if (b.required && !b.bound) problems.push(b.id ? `${b.role}: ${b.kind} ${b.id} is not defined` : `${b.role}: missing`)
   if (map.answer.codeLabel && !map.answer.code) problems.push('answer.codeLabel: needs answer.code')
   return problems
 }
@@ -150,17 +208,24 @@ export class Procedures {
     return this.options.origin ?? this.map.site!.origin
   }
 
+  /** The page a new chat starts on: the map's `site.homePath`, else the root. */
+  private get home(): string {
+    return this.map.site!.homePath ?? '/'
+  }
+
   /** Signed in (the composer shows), or why not: signed out (positive evidence only), a challenge, the site's error page, or unknown. */
   checkAuth(): Promise<Result> {
     return expected(async () => {
       const { engine, map } = this
-      if (!this.page.url().startsWith(this.origin)) await this.page.goto(`${this.origin}/`, { waitUntil: 'domcontentloaded' })
-      const known = AUTH.filter((id) => map.states[id])
-      const seen = (): Promise<string | undefined> =>
-        (async () => {
-          for (const id of known) if (id !== 'auth.login-page' && (await engine.state(id))) return id
-          return undefined
-        })()
+      const { auth } = map
+      if (!atOrigin(this.page.url(), this.origin)) await this.page.goto(`${this.origin}${this.home}`, { waitUntil: 'domcontentloaded' })
+      const holds = async (id: string): Promise<boolean> => !!map.states[id] && (await engine.state(id))
+      // A challenge or an error page that shows beside the app is what the page is: they are looked for first.
+      const order = [auth.challenge, auth.errorPage, auth.signedIn, auth.signedOut]
+      const seen = async (): Promise<string | undefined> => {
+        for (const id of order) if (await holds(id)) return id
+        return undefined
+      }
       const idleMs = this.options.readyMs ?? map.settings.readyMs
       const started = Date.now()
       let deadline = started + idleMs
@@ -173,17 +238,17 @@ export class Procedures {
       }
       if (!first) return unknown('the page showed neither the app nor a sign-in page in time', { auth: 'unknown' })
       // A challenge or an error page is neither: only the operator, or a later try, can help.
-      if (first === 'auth.challenge') return failed('the site shows a challenge', { auth: 'challenge' })
-      if (first === 'site.error-page') return failed("the site's own error page shows in place of the app", { auth: 'error-page', retryable: true })
-      if (first === 'auth.signed-in' && !(await engine.state('auth.signed-out'))) return done({ auth: 'signed-in' })
-      if (await engine.state('auth.login-page')) return failed('signed out', { auth: 'signed-out' })
+      if (first === auth.challenge) return failed('the site shows a challenge', { auth: 'challenge' })
+      if (first === auth.errorPage) return failed("the site's own error page shows in place of the app", { auth: 'error-page', retryable: true })
+      if (first === auth.signedIn && !(await holds(auth.signedOut))) return done({ auth: 'signed-in' })
+      if (await holds(auth.loginPage)) return failed('signed out', { auth: 'signed-out' })
       // Only a logged-out home: the app may paint that shell before its session loads, and a false sign-out costs the operator a re-login.
-      const held = await engine.waitFor({ state: 'auth.signed-in' }, map.settings.signedOutHoldMs).then(
+      const held = await engine.waitFor({ state: auth.signedIn }, map.settings.signedOutHoldMs).then(
         () => true,
         () => false,
       )
       if (held) return done({ auth: 'signed-in', held: true })
-      if (await engine.state('auth.signed-out')) return failed('signed out', { auth: 'signed-out' })
+      if (await holds(auth.signedOut)) return failed('signed out', { auth: 'signed-out' })
       return unknown('the page showed neither the app nor a sign-in page in time', { auth: 'unknown' })
     })
   }
@@ -195,32 +260,36 @@ export class Procedures {
    */
   openChat(options: { temporary?: 'required' | 'preferred' } = {}): Promise<Result> {
     return expected(async () => {
-      if (!(await this.newChat())) await this.page.goto(`${this.origin}/`, { waitUntil: 'domcontentloaded' })
+      if (!(await this.newChat())) await this.page.goto(`${this.origin}${this.home}`, { waitUntil: 'domcontentloaded' })
       const wanted = options.temporary
       if (!wanted) return done({ temporary: false })
       const entry = this.map.site!.temporaryChat
-      const refuse = (why: string): Result =>
+      const refuse = (why: string, kind?: string): Result =>
         wanted === 'required'
-          ? failed(`a temporary chat is required: ${why}`, { temporary: false, required: true })
+          ? failed(`a temporary chat is required: ${why}`, {
+              temporary: false,
+              required: true,
+              ...(kind ? { error: kind } : {}),
+            })
           : done({ temporary: false, downgraded: why })
       if (!entry) return refuse('the site has none')
       try {
         await this.engine.act(entry.action)
       } catch (error) {
         if (!(error instanceof ProviderError)) throw error
-        return refuse(error.message)
+        return refuse(error.message, error.kind)
       }
       return done({ temporary: true })
     })
   }
 
-  /** The page is the Site's home with no turn on it. */
+  /** The page is the Site's home (`site.homePath`) with no turn on it. */
   private async newChat(): Promise<boolean> {
     try {
       const url = new URL(this.page.url())
       return (
         url.origin === new URL(this.origin).origin &&
-        url.pathname === '/' &&
+        url.pathname === this.home &&
         (await this.engine.count(this.map.answer.turn!)) === 0 &&
         (await this.engine.count(this.map.answer.userTurn!)) === 0
       )
@@ -288,18 +357,35 @@ export class Procedures {
     return { required: await this.engine.state(modes.required) }
   }
 
+  /** Open the model menu unless it already shows. */
+  private async openMenu(): Promise<void> {
+    if ((await this.engine.count(this.map.model.menu)) === 0) await this.engine.act(this.map.model.open)
+  }
+
+  /** Close the model menu if it shows, verified gone; the engine's error when it stays. Anything that is not the page's doing is thrown. */
+  private async closeMenu(): Promise<ProviderError | undefined> {
+    try {
+      if ((await this.engine.count(this.map.model.menu)) > 0) await this.engine.act(this.map.model.close)
+      return undefined
+    } catch (error) {
+      if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
+      return error
+    }
+  }
+
   /**
-   * The model and Power the Site shows, read and never set (WW8a). Bound by the map's `model.open` and `model.close` actions
-   * and its `model.power-status` (text beginning with the level) and `model.selected` (the checked model) elements; a Site
-   * without them has none to read, and both values are null. A menu already open is read as it is. The menu is closed
-   * again by `model.close` when it shows, which verifies it gone: a menu that stays open is `failed`, with whatever was read kept in the
-   * value. A value that cannot be read is null.
+   * The model and Power the Site shows, read and never set (WW8a). Bound by the map's `model` section: the actions `open`
+   * and `close`, and the elements `powerStatus` (text beginning with the level) and `selected` (the checked model, with
+   * `showModels` to list them); a Site without them has none to read, and both values are null. A menu already open is read
+   * as it is. The menu is closed again when it shows, which verifies it gone: a menu that stays open is `failed`, with
+   * whatever was read kept in the value. A value that cannot be read is null.
    */
   observeModel(): Promise<Result<{ model: string | null; power: string | null }>> {
     return expected(async () => {
       const { engine, map } = this
+      const { model } = map
       const seen: { model: string | null; power: string | null } = { model: null, power: null }
-      if (!map.actions['model.open'] || !map.actions['model.close'] || !map.elements['model.menu']) return done({ observed: false }, seen)
+      if (!map.actions[model.open] || !map.actions[model.close] || !map.elements[model.menu]) return done({ observed: false }, seen)
       const level = async (id: string): Promise<string | null> => {
         if (!map.elements[id]) return null
         // The first line, and the first clause of it ("<level>, <n> of <total>."): names, never the page's text around them.
@@ -307,22 +393,75 @@ export class Procedures {
         return text.split('\n')[0]!.split(',')[0]!.trim() || null
       }
       try {
-        if ((await engine.count('model.menu')) === 0) await engine.act('model.open')
-        seen.power = await level('model.power-status')
-        if (map.elements['model.selected'] && map.actions['model.show-models']) {
-          await engine.act('model.show-models')
-          seen.model = await level('model.selected')
+        await this.openMenu()
+        seen.power = await level(model.powerStatus)
+        if (map.elements[model.selected] && map.actions[model.showModels]) {
+          await engine.act(model.showModels)
+          seen.model = await level(model.selected)
         }
       } catch (error) {
         if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
       }
+      const stuck = await this.closeMenu()
+      if (stuck) return { ...failed<typeof seen>(`the model menu did not close: ${stuck.message}`, { observed: true }), value: seen }
+      return done(
+        {
+          observed: true,
+          model: seen.model !== null,
+          power: seen.power !== null,
+        },
+        seen,
+      )
+    })
+  }
+
+  /**
+   * Choose a model by its name (the caller's configured value). The menu is opened when it is closed and its list shown; the
+   * options' names are each one's own first visible line, trimmed, and the one equal to `name` ignoring case and outer
+   * whitespace is clicked (an exact comparison, no pattern). The click is verified by reading the selected model's name; the
+   * menu is then closed and verified gone, on every path where it can be. Nothing is typed. A map that binds no model menu, or a
+   * list without that name (the names it offers are in the evidence), is `failed` with `error: invalid_input`.
+   */
+  selectModel(name: string): Promise<Result<{ model: string | null }>> {
+    return expected(async () => {
+      const { engine, map } = this
+      const { model } = map
+      if (!bindsModel(map)) return failed(`the map binds no model menu, so model ${name} cannot be selected`, { selected: false, error: 'invalid_input' })
+      const firstLine = (text: string): string => text.split('\n')[0]!.trim()
+      const wanted = name.trim().toLowerCase()
+      // The menu open with its list showing; choosing a model may close the list or the menu.
+      const showList = async (): Promise<void> => {
+        await this.openMenu()
+        if ((await engine.count(model.option)) === 0) await engine.act(model.showModels)
+      }
+      let outcome: Result<{ model: string | null }>
       try {
-        if ((await engine.count('model.menu')) > 0) await engine.act('model.close')
+        await showList()
+        const offered = (await engine.texts(model.option)).map(firstLine)
+        const index = offered.findIndex((offer) => offer.toLowerCase() === wanted)
+        if (index < 0) {
+          outcome = failed(`the model menu offers no ${name}; it offers: ${offered.join(', ')}`, { selected: false, error: 'invalid_input', offered })
+        } else {
+          await engine.clickMatch(model.option, index)
+          await showList()
+          const now = firstLine(await engine.text(model.selected))
+          outcome =
+            now.toLowerCase() === wanted
+              ? done({ selected: true }, { model: now })
+              : failed(`the model menu shows ${now || 'no model'} as selected after ${offered[index]} was chosen`, { selected: false })
+        }
       } catch (error) {
         if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
-        return { ...failed<typeof seen>(`the model menu did not close: ${error.message}`, { observed: true }), value: seen }
+        outcome = failed(error.message, { selected: false, error: error.kind })
       }
-      return done({ observed: true, model: seen.model !== null, power: seen.power !== null }, seen)
+      const stuck = await this.closeMenu()
+      return stuck
+        ? failed(`the model menu did not close: ${stuck.message}`, {
+            ...outcome.evidence,
+            selected: false,
+            error: stuck.kind,
+          })
+        : outcome
     })
   }
 
@@ -341,26 +480,21 @@ export class Procedures {
           ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false })
           : done({ selected: false }, { power: null, level: null, total: null })
       }
-      const reading = async () => powerReading(map, await engine.text('model.power-status').catch(() => ''))
-      const closeMenu = async (): Promise<string | undefined> => {
-        try {
-          if ((await engine.count('model.menu')) > 0) await engine.act('model.close')
-          return undefined
-        } catch (error) {
-          if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
-          return `the model menu did not close: ${error.message}`
-        }
-      }
-      let outcome: Result<{ power: string | null; level: number | null; total: number | null }>
+      const reading = async () => powerReading(map, await engine.text(map.model.powerStatus).catch(() => ''))
+      let outcome: Result<{
+        power: string | null
+        level: number | null
+        total: number | null
+      }>
       try {
-        if ((await engine.count('model.menu')) === 0) await engine.act('model.open')
+        await this.openMenu()
         let now = await reading()
         if (!now || now.total < 1) {
           outcome = failed('the Power level cannot be read', { selected: false })
         } else {
           const { total } = now
           const target = tier === 'economy' ? 1 : tier === 'frontier' ? total : Math.ceil(total / 2)
-          const control = (await engine.resolve('model.power', map.settings.resolveMs)).locator
+          const control = (await engine.resolve(map.model.power, map.settings.resolveMs)).locator
           await control.focus()
           // At most one step per level; a slider that does not move ends the loop, and the read-back below says so.
           for (let step = 0; now && now.level !== target && step < total; step++) {
@@ -387,16 +521,21 @@ export class Procedures {
         if (!(error instanceof ProviderError) || error.kind === 'aborted') throw error
         outcome = failed(error.message, { selected: false, error: error.kind })
       }
-      const stuck = await closeMenu()
-      return stuck ? failed(stuck, { ...outcome.evidence, selected: false }) : outcome
+      const stuck = await this.closeMenu()
+      return stuck
+        ? failed(`the model menu did not close: ${stuck.message}`, {
+            ...outcome.evidence,
+            selected: false,
+          })
+        : outcome
     })
   }
 
   /** Empty the composer, then insert the instructions; the engine reads the text back and fails when it differs. */
   insertInstructions(text: string): Promise<Result> {
     return expected(async () => {
-      await this.engine.act('composer.clear')
-      await this.engine.act('composer.insert', { text })
+      await this.engine.act(this.map.composer.clear)
+      await this.engine.act(this.map.composer.insert, { text })
       return done({ chars: text.length })
     })
   }
@@ -407,8 +546,9 @@ export class Procedures {
    */
   attachText(body: string, header: string): Promise<Result<{ outcome: 'text' | 'attachment' }>> {
     return expected(async () => {
-      if (!this.map.actions['composer.attach']) return failed('the map declares no way to attach text', { attached: false })
-      const { outcome, chips } = await this.engine.attachText('composer.attach', body, header, this.map.settings.attachWaitMs)
+      const { attach } = this.map.composer
+      if (!this.map.actions[attach]) return failed('the map declares no way to attach text', { attached: false })
+      const { outcome, chips } = await this.engine.attachText(attach, body, header, this.map.settings.attachWaitMs)
       return done({ outcome, chips, chars: body.length }, { outcome })
     })
   }
@@ -432,13 +572,13 @@ export class Procedures {
         if (now.forbidden) return failed(`rejected before sending: a forbidden mode holds (${now.forbidden})`, { outcome: 'rejected', mode: 'forbidden' })
         if (!now.required) return failed('rejected before sending: the required mode is not verified', { outcome: 'rejected', mode: 'unverified' })
       }
-      const spec = map.actions['composer.send']!
+      const spec = map.actions[map.composer.send]!
       if (!spec.fallback && (await engine.count(spec.target)) === 0)
         return failed('rejected before sending: the send control is not on the page', { outcome: 'rejected' })
       const baseline = await this.baseline()
       let thrown: unknown
       try {
-        await engine.act('composer.send')
+        await engine.act(map.composer.send)
       } catch (error) {
         if (!(error instanceof ProviderError)) throw error
         thrown = error
@@ -494,8 +634,9 @@ export class Procedures {
         if (container && answer.error && (await engine.stateIn(answer.error, container))) {
           return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
         }
-        if (map.states['auth.challenge'] && (await engine.state('auth.challenge'))) return failed('the site shows a challenge', { kind: 'challenge', turns })
-        if (map.states['site.error-page'] && (await engine.state('site.error-page')))
+        if (map.states[map.auth.challenge] && (await engine.state(map.auth.challenge)))
+          return failed('the site shows a challenge', { kind: 'challenge', turns })
+        if (map.states[map.auth.errorPage] && (await engine.state(map.auth.errorPage)))
           return failed("the site's own error page shows", { kind: 'error-page', retryable: true, turns })
         const text = container ? await this.textOf(container) : ''
         if (!container || !text) {

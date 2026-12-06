@@ -8,16 +8,16 @@
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext, Cookie } from 'patchright-core'
 import type { SignInReport as LoginReport } from '@system/work/contract'
+import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
-import { shippedMap } from './driver/index.ts'
-import { authState, chatGptDriver, clockMs, launch, navigationMs, type WebConfig } from './chatgpt.ts'
+import type { UiMap } from './driver/index.ts'
+import { closeBrowser, launch, profileLockPid } from './launch.ts'
+import { authState, proceduresOf } from './turn.ts'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** How long an imported session cookie lives in the profile. */
 const SESSION_COOKIE_DAYS = 30
-/** The domains of the shipped site whose cookies an import keeps: the UI map's `site.cookieDomains`. */
-const defaultDomains = (): readonly string[] => shippedMap().site?.cookieDomains ?? []
 
 const domainOf = (domain: string, allowed: readonly string[]) =>
   allowed.some((d) => domain.replace(/^\./, '') === d || domain.replace(/^\./, '').endsWith(`.${d}`))
@@ -25,8 +25,8 @@ const domainOf = (domain: string, allowed: readonly string[]) =>
 type ImportedCookie = Omit<Cookie, 'sameSite'> & { sameSite?: Cookie['sameSite'] }
 const SAME_SITE: Record<string, Cookie['sameSite']> = { no_restriction: 'None', none: 'None', lax: 'Lax', strict: 'Strict' }
 
-/** A cookie file the operator exported from their own browser: a JSON list (browser extensions) or Netscape text. Only cookies of `domains` are kept. */
-export function parseCookies(text: string, domains: readonly string[] = defaultDomains()): { cookies: ImportedCookie[]; skipped: number } {
+/** A cookie file the operator exported from their own browser: a JSON list (browser extensions) or Netscape text. Only cookies of `domains` (the UI map's `site.cookieDomains`) are kept. */
+export function parseCookies(text: string, domains: readonly string[]): { cookies: ImportedCookie[]; skipped: number } {
   const all: ImportedCookie[] = []
   const trimmed = text.trim()
   if (/^[[{]/.test(trimmed)) {
@@ -82,6 +82,8 @@ interface LoginOptions {
   cookieDomains?: string[]
   /** How long a manual sign-in waits, in milliseconds; default the account's `timeouts.login`. */
   waitMs?: number
+  /** Only for tests: what starts Chrome (default `launch`). */
+  launcher?: typeof launch
 }
 
 /** The `Display` for a window the operator can see on their own `DISPLAY`. */
@@ -94,30 +96,47 @@ export async function keepSessionCookies(context: BrowserContext): Promise<void>
   if (session.length) await context.addCookies(session.map((c) => ({ ...c, expires: lifetime })))
 }
 
+/** What could not be verified about closing Chrome goes into the report's detail. */
+export const noted = (report: LoginReport, unverified: string | undefined): LoginReport =>
+  unverified ? { ...report, detail: `${report.detail} (${unverified})` } : report
+
 /** Open the profile headed on `display`, load the page and say whether it is signed in. Nothing is typed or clicked. */
-export async function checkSignedIn(web: WebConfig, display: Display): Promise<LoginReport> {
+export async function checkSignedIn(web: WebConfig, map: UiMap, display: Display): Promise<LoginReport> {
   const context = await launch(web, display)
+  const pid = profileLockPid(web.profileDir)
+  let report: LoginReport
+  let unverified: string | undefined
   try {
     const page = context.pages()[0] ?? (await context.newPage())
     await page.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
-    return await authState(chatGptDriver(web), page)
+    const procedures = proceduresOf(page, web, map)
+    try {
+      report = await authState(procedures, map)
+    } finally {
+      procedures.dispose()
+    }
   } finally {
-    await context.close().catch(() => {})
+    unverified = await closeBrowser(context, pid, clockMs(web, 'close'))
   }
+  return noted(report, unverified)
 }
 
 /** Sign the profile in, by cookies or by hand in a visible window, then report whether it is signed in. A cookie value is never part of the report. */
-export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, options: LoginOptions = {}): Promise<LoginReport> {
+export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, map: UiMap, options: LoginOptions = {}): Promise<LoginReport> {
   if (options.cookies === undefined && !options.display)
     throw new Error(
       'no display is available for a manual sign-in (DISPLAY is not set): import cookies (system workers login <account> --cookies <file>) or sign in remotely (--remote)',
     )
-  const parsed = options.cookies === undefined ? undefined : parseCookies(options.cookies, options.cookieDomains)
+  const parsed = options.cookies === undefined ? undefined : parseCookies(options.cookies, options.cookieDomains ?? map.site?.cookieDomains ?? [])
   // The same headed browser as an attempt, on its own Xvfb unless the operator's display is given for a manual sign-in.
   const display = options.display ? visible(options.display) : await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
   let context: BrowserContext | undefined
+  let pid: number | undefined
+  let unverified: string | undefined
+  let report: LoginReport
   try {
-    context = await launch(web, display)
+    context = await (options.launcher ?? launch)(web, display)
+    pid = profileLockPid(web.profileDir)
     // Chrome forgets a session cookie when it closes, and the next attempt is a new launch: give it a lifetime.
     const lifetime = Math.floor(Date.now() / 1000) + SESSION_COOKIE_DAYS * 86400
     if (parsed) await context.addCookies(parsed.cookies.map((c) => (c.expires === -1 ? { ...c, expires: lifetime } : c)))
@@ -128,25 +147,22 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, op
     context.on('close', () => {
       closed = true
     })
-    const driver = chatGptDriver(web)
-    let state = await authState(driver, page)
+    const procedures = proceduresOf(page, web, map)
+    let state = await authState(procedures, map)
     while (!parsed && !state.signedIn && !closed && Date.now() < deadline) {
       await sleep(1000)
-      // Only a composer sends the page to the driver's full check: it loads the site's home, which would pull the operator off a sign-in page.
-      if (
-        await driver
-          .engine(page)
-          .state('auth.signed-in')
-          .catch(() => false)
-      )
-        state = await authState(driver, page).catch(() => state)
+      // Only a composer sends the page to the full check: it loads the site's home, which would pull the operator off a sign-in page.
+      if (await procedures.engine.state(map.auth.signedIn).catch(() => false)) state = await authState(procedures, map).catch(() => state)
     }
+    procedures.dispose()
     // Let the session reach the profile before the window closes.
     if (state.signedIn && !parsed) await sleep(3000)
     const imported = parsed ? { imported: parsed.cookies.length, skipped: parsed.skipped } : {}
-    return { ...state, ...imported }
+    report = { ...state, ...imported }
   } finally {
-    await context?.close().catch(() => {})
+    // Bounded by the close clock, and the Chrome this process started is killed when it will not exit.
+    if (context) unverified = await closeBrowser(context, pid, clockMs(web, 'close'))
     await display.stop()
   }
+  return noted(report, unverified)
 }

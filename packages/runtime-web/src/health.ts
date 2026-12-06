@@ -15,7 +15,7 @@ import type { WorkerPort } from '@system/work/contract'
 export type HealthState = 'ready' | 'cooling' | 'needs-sign-in' | 'challenged'
 
 interface HealthRecord {
-  schema: 'chatgpt-web-account@1'
+  schema: 'web-account@1'
   state: HealthState
   /** What moved the Account to this state, in words. */
   reason?: string
@@ -25,6 +25,8 @@ interface HealthRecord {
   cooldownUntil?: string
   /** Site errors in a row, cleared by a success; the cooldown grows with it. */
   consecutive: number
+  /** When the last site error that counted was recorded (ISO time): attempts that started before it belong to the same incident. */
+  lastSiteError?: string
   lastSuccess?: string
   /** The last notice given: the state it announced, when, and its text. */
   lastNotice?: { state: HealthState; at: string; text: string }
@@ -59,7 +61,9 @@ export function classify(failure: Failure): Exclude<HealthState, 'ready'> | unde
   return undefined
 }
 
-const SCHEMA = 'chatgpt-web-account@1'
+const SCHEMA = 'web-account@1'
+/** N-1: the record's name before ADR-0026, which the previous release wrote; remove it (and its read below) in the release after the one that ships ADR-0026. */
+const PREVIOUS_SCHEMA = 'chatgpt-web-account@1'
 const STATES: readonly string[] = ['ready', 'cooling', 'needs-sign-in', 'challenged']
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
@@ -92,9 +96,10 @@ export class AccountHealth {
 
   private read(): HealthRecord | undefined {
     try {
-      const found = JSON.parse(readFileSync(this.file, 'utf8')) as HealthRecord
-      return found?.schema === SCHEMA && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive)
-        ? found
+      const found = JSON.parse(readFileSync(this.file, 'utf8')) as Omit<HealthRecord, 'schema'> & { schema: string }
+      const known = found?.schema === SCHEMA || found?.schema === PREVIOUS_SCHEMA
+      return known && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive)
+        ? { ...found, schema: SCHEMA }
         : undefined
     } catch {
       return undefined
@@ -120,24 +125,42 @@ export class AccountHealth {
     return `cooling down since ${when} after ${reason}, until ${hhmm(Date.parse(cooldownUntil!))}; it ends by itself`
   }
 
-  /** An attempt succeeded: the site works, so a cooldown and the count of errors end. A quarantine stays: only a recheck leaves it. */
-  success(): void {
+  /** Whether an attempt that started at `startedAt` was already running when the last site error was recorded: it says nothing new about the Site. */
+  private sameIncident(startedAt: number): boolean {
+    return this.data.lastSiteError !== undefined && startedAt < Date.parse(this.data.lastSiteError)
+  }
+
+  /**
+   * An attempt that started at `startedAt` succeeded: the site works, so a cooldown and the count of errors end. A quarantine
+   * stays: only a recheck leaves it. One that was already running when the site error was recorded ends nothing.
+   */
+  success(startedAt: number = this.now()): void {
     const at = new Date(this.now()).toISOString()
     this.unavailable()
+    if (this.sameIncident(startedAt)) {
+      this.data = { ...this.data, lastSuccess: at }
+      return this.save()
+    }
     this.data = { ...this.data, consecutive: 0, lastSuccess: at }
     if (this.data.state === 'cooling') this.enter('ready', undefined, 'ready again after a success')
     else this.save()
   }
 
-  /** An attempt failed: the state it leads to, if any. */
-  failure(failure: Failure): void {
+  /** An attempt that started at `startedAt` failed: the state it leads to, if any. Site errors of attempts that ran at the same time count once. */
+  failure(failure: Failure, startedAt: number = this.now()): void {
     const to = classify(failure)
     if (!to) return
     this.unavailable()
     if (to === 'cooling') {
+      if (this.sameIncident(startedAt)) return
       const consecutive = this.data.consecutive + 1
       const seconds = this.settings.cooldownSeconds[Math.min(consecutive - 1, this.settings.cooldownSeconds.length - 1)] ?? 120
-      this.data = { ...this.data, consecutive, cooldownUntil: new Date(this.now() + seconds * 1000).toISOString() }
+      this.data = {
+        ...this.data,
+        consecutive,
+        lastSiteError: new Date(this.now()).toISOString(),
+        cooldownUntil: new Date(this.now() + seconds * 1000).toISOString(),
+      }
       // A quarantine is not softened by a cooldown.
       if (this.data.state === 'needs-sign-in' || this.data.state === 'challenged') return this.save()
       this.enter('cooling', failure.kind === 'quota_exhausted' ? 'a suspected rate limit' : 'a site error')
@@ -188,10 +211,10 @@ export class AccountHealth {
   }
 }
 
-/** `system workers`' reason for an Account that is not ready, if it is not. */
-export const unavailableReason = (health: AccountHealth): string | undefined => health.unavailable()
-
-/** The Worker as routing sees it: while its Account is not ready it offers no capability (so it is skipped, and `available()` leaves its capabilities out), and stays registered for a Work that names it. */
-export function healthWorker(port: WorkerPort, health: AccountHealth): WorkerPort {
-  return Object.create(port, { capabilities: { get: () => (health.unavailable() ? [] : port.capabilities), enumerable: true } }) as WorkerPort
+/**
+ * The Worker as routing sees it: while `unavailable` gives a reason (its Account is not ready, a sign-in holds its browser) it
+ * offers no capability, so it is skipped and `available()` leaves its capabilities out; it stays registered for a Work that names it.
+ */
+export function unavailableWorker(port: WorkerPort, unavailable: () => string | undefined): WorkerPort {
+  return Object.create(port, { capabilities: { get: () => (unavailable() ? [] : port.capabilities), enumerable: true } }) as WorkerPort
 }

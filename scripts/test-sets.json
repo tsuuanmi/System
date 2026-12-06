@@ -10,13 +10,17 @@
     "packages/testing/smoke/publish.test.ts"
   ],
   "web": [
-    "packages/runtime-web/tests/chatgpt-a.test.ts",
-    "packages/runtime-web/tests/chatgpt-b.test.ts",
-    "packages/runtime-web/tests/chatgpt-c.test.ts",
-    "packages/runtime-web/tests/chatgpt-health.test.ts",
+    "packages/runtime-web/tests/session.test.ts",
+    "packages/runtime-web/tests/attempt-happy.test.ts",
+    "packages/runtime-web/tests/attempt-outputs.test.ts",
+    "packages/runtime-web/tests/attempt-lifecycle.test.ts",
+    "packages/runtime-web/tests/attempt-parallel.test.ts",
+    "packages/runtime-web/tests/attempt-ask.test.ts",
+    "packages/runtime-web/tests/attempt-health.test.ts",
     "packages/runtime-web/tests/chrome.test.ts",
     "packages/runtime-web/tests/remote-login.test.ts",
-    "packages/runtime-web/tests/driver.test.ts",
+    "packages/runtime-web/tests/procedures.test.ts",
+    "packages/runtime-web/tests/site-check.test.ts",
     "packages/runtime-web/tests/conformance.test.ts",
     "packages/testing/smoke/chatgpt-web.test.ts"
   ],

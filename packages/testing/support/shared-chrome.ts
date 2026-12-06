@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
 import { CHROME, skipHeaded } from './headed.ts'
-import { launch, webDefaults } from '../../runtime-web/src/chatgpt.ts'
+import { TIMEOUT_DEFAULTS } from '../../runtime-web/src/config.ts'
+import { launch } from '../../runtime-web/src/launch.ts'
 import { realSubprocess } from './process.ts'
 import { startXvfb, type Display } from '../../runtime-web/src/display.ts'
 
@@ -26,7 +27,7 @@ async function shared(): Promise<BrowserContext> {
   return (launching ??= (async () => {
     display = await startXvfb(realSubprocess())
     starts.xvfb++
-    context = await launch({ ...webDefaults(join(root, 'profile')), executablePath: CHROME }, display)
+    context = await launch({ profileDir: join(root, 'profile'), executablePath: CHROME, timeouts: { ...TIMEOUT_DEFAULTS } }, display)
     starts.chrome++
     return context
   })())

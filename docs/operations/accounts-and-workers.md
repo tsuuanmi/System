@@ -147,9 +147,12 @@ restart the Host:
         maxConcurrentAttempts: 2  # this account only
 ```
 
-A web account always runs one attempt at a time: the `runtime-cli` row's value does not
-apply to it, and an own value other than 1 makes it unavailable. Codex accounts
-share one `auth.json`; it is copied in, copied back and read for quota one at a time per
+A web Account can run several attempts at once: each is a tab of the Account's one Chrome. Set
+`maxConcurrentAttempts` in the `runtime-web` row (every web Account) or in one Account's entry; the
+`runtime-cli` row's value does not apply to it. Composing a prompt is one tab at a time, so the gain is the
+wait for the answer ([runtime-web README](../../packages/runtime-web/README.md#concurrency-one-chrome-a-tab-per-attempt)).
+
+Codex accounts share one `auth.json`; it is copied in, copied back and read for quota one at a time per
 home, so with several attempts at once the last refresh is the one kept.
 
 A Host that stops with attempts running holds their Account slots until the
@@ -233,17 +236,24 @@ account in its own `config`, then restart the Host:
 - id: runtime-web
   disabled: false
   config:
+    maxConcurrentAttempts: 1                  # attempts at once on each web Account; default 1
+    sites: [web/sites/example.ui.yaml]        # optional: UI map files of more Sites, named <site>.ui.yaml
     accounts:
       - ref: web/chatgpt/default
-        runtime: web
         site: chatgpt
         capabilities: [research]
+        maxConcurrentAttempts: 2              # this Account only
+        models: { economy: '<menu name>', standard: '<menu name>', frontier: '<menu name>' }
 ```
+
+`sites` lists UI map files for Sites beyond the shipped one (a file with the id of a shipped Site replaces it); a path
+is relative to `$DSH_HOME/system` unless absolute. `models` names the model to select for a step of each tier, by the
+name the Site's menu shows; a tier without a name keeps the model the Site has selected.
 
 The web Runtime declares `web.browse`, so the research Workflow prefers a web account over other capable accounts.
 
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
-defaults (an unknown site is refused with the list of shipped sites: today `chatgpt`).
+defaults (an unknown site is refused with the list of Sites: today the shipped one is `chatgpt`).
 
 With the row off there are no web Accounts: `system workers` lists none, and `system workers login`
 or `recheck` of a web ref says it is not registered. The row reads no other row's config.
@@ -267,7 +277,7 @@ with a reason that names what is missing.
   `systemctl --user import-environment DISPLAY` and restart it). Sign in by hand.
 
 Each prints `signed in`, or `not signed in:` and why (exit 1), never a cookie
-value. Do not log in while an attempt of the account runs: Chrome holds the profile.
+value. A sign-in takes the Account's whole browser: it is refused while attempts run, and the Account takes no attempt until it ends.
 
 **Sign in over SSH (`--remote`).** On the server, as the user that runs the
 Host, `system workers login web/chatgpt/default --remote` prints three steps:
@@ -283,7 +293,7 @@ x11vnc`) or TigerVNC's `x0vncserver` (`apt install tigervnc-scraping-server`).
 Without root, unpack the packages into the home directory and put a wrapper script on the `PATH`.
 
 **Account states.** `system workers` shows any state but `ready` as `unavailable` with what to do (states,
-quarantine and recheck: the [runtime-web README](../../packages/runtime-web/README.md#account-health-ww6d)). After
+quarantine and recheck: the [runtime-web README](../../packages/runtime-web/README.md#account-health)). After
 `needs-sign-in` or `challenged`, log in again with `--remote`, then `system workers recheck web/chatgpt/<name>` and
 retry the Work with `work retry`: no prompt is resent automatically.
 

@@ -356,11 +356,21 @@ a Provider.
 _Avoid_: provider (for the product), website type
 
 **UI map**:
-The configuration of one Site: its elements, its page states, and how each
-Procedure is done on its interface. A new Site is a new UI map, not new code.
+The configuration of one Site, one file: its elements, its page states, and how
+each Procedure is done on its interface. A new Site is a new UI map, not new code.
 _Avoid_: selectors file, driver
 
 **Procedure**:
 An operation every Site has, such as opening a chat, sending, waiting for the
 answer or reading it; the UI map says how it is done on a given Site.
 _Avoid_: action, step (a step is part of a Workflow)
+
+**Browser session**:
+The one Chrome of a web Account, on a display nobody sees; each attempt that
+runs on the Account is a tab of it, and it ends with its last tab.
+_Avoid_: browser pool, headless browser
+
+**Chrome profile**:
+The browser's own directory of one web Account, holding one signed-in
+identity on one Site. Each web Account has its own; two never share one.
+_Avoid_: profile (alone, which is the operator's configuration of System), browser data

@@ -14,9 +14,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { discoverChrome, installManagedChrome } from '../../runtime-web/src/chrome.ts'
-import { before, after } from 'node:test'
-import { realSubprocess } from './process.ts'
-import { findXvfb, startXvfb, type Display } from '../../runtime-web/src/display.ts'
+import { findXvfb } from '../../runtime-web/src/display.ts'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -70,31 +68,3 @@ function reason(): string | false {
 }
 
 export const skipHeaded = reason()
-
-/**
- * One private Xvfb for the whole test file (web-3b): started before the file's tests and stopped after them, and exported as `DISPLAY` and `XAUTHORITY`,
- * which `acquireDisplay` (the Worker's attempts, `webLogin`) uses instead of starting an Xvfb of its own. Call it once at the top of a file.
- * `started.xvfb` counts the Xvfb it started.
- */
-export const shared: { display?: Display; xvfb: number } = { xvfb: 0 }
-export function useSharedDisplay(): void {
-  if (skipHeaded) return
-  const was: Record<string, string | undefined> = {}
-  before(async () => {
-    shared.display = await startXvfb(realSubprocess())
-    shared.xvfb++
-    // The private Xvfb takes only its authority cookie, which the Chrome of an attempt inherits from the environment.
-    for (const [key, value] of Object.entries(shared.display.env)) {
-      was[key] = process.env[key]
-      process.env[key] = value
-    }
-  })
-  after(async () => {
-    for (const [key, value] of Object.entries(was)) {
-      if (value === undefined) delete process.env[key]
-      else process.env[key] = value
-    }
-    await shared.display?.stop()
-    if (process.env.SYSTEM_TEST_COUNT) console.error(`xvfb-starts ${shared.xvfb}`)
-  })
-}

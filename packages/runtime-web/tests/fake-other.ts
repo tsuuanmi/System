@@ -8,7 +8,11 @@
  * - a code block's label is its own element above the `pre`, not part of it;
  * - a pasted text stays text, unless it is longer than `attachOver`: then it becomes a file chip (a list item whose own text is
  *   the start of the pasted text, not an aria-label) after a moment, shown in the list as "Reading file…" meanwhile;
- * - every send is a `POST /api/send` the fake counts, and the page shows the user's turn only after it answers.
+ * - the app is at `/app`, not at `/` (the map's `site.homePath`); `/` is a landing page with no composer;
+ * - a model menu of its own: a button opens it, a link shows the list, a choice returns to the menu (the list hides), Escape closes
+ *   it; each option is two lines (its name, then a description);
+ * - every send is a `POST /api/send` the fake counts with the model it went out under, and the page shows the user's turn only
+ *   after it answers.
  * Answers are Markdown-ish: ``` fences become labelled blocks, `[text](url)` a link, each other line a paragraph.
  */
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
@@ -32,11 +36,21 @@ export interface OtherOptions {
   plainBlocks?: boolean
   /** A paste over this many characters becomes a file chip (0: never; default 0). */
   attachOver?: number
+  /** The challenge shows beside the signed-in app. */
+  challengeWithApp?: boolean
+  /** The site's own error page shows beside the signed-in app. */
+  errorWithApp?: boolean
+  /** The models the menu lists, the first selected (default Nova, Quill, Basalt). */
+  models?: string[]
 }
+
+const LANDING = '<!doctype html><title>Other</title><main><h1>Welcome</h1><p>Nothing to ask here.</p></main>'
 
 export class FakeOther {
   /** Prompts the site received, in order. */
   readonly sent: string[] = []
+  /** The model each of those prompts went out under. */
+  readonly models: string[] = []
   private server: Server | undefined
   private readonly options: Required<OtherOptions>
   origin = ''
@@ -52,6 +66,9 @@ export class FakeOther {
       challenge: false,
       attachOver: 0,
       plainBlocks: false,
+      challengeWithApp: false,
+      errorWithApp: false,
+      models: ['Nova', 'Quill', 'Basalt'],
       ...options,
     }
   }
@@ -73,20 +90,28 @@ export class FakeOther {
     if (url.pathname === '/api/send' && req.method === 'POST') {
       let body = ''
       for await (const chunk of req) body += String(chunk)
-      const prompt = (JSON.parse(body) as { prompt: string }).prompt
+      const { prompt, model } = JSON.parse(body) as {
+        prompt: string
+        model: string
+      }
       this.sent.push(prompt)
+      this.models.push(model)
       const answer = typeof this.options.answer === 'function' ? this.options.answer(prompt) : this.options.answer
       return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ answer }))
     }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(this.page())
+    res
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end(url.pathname === '/' && this.options.signedIn && !this.options.challenge ? LANDING : this.page())
   }
 
   private page(): string {
-    const { signedIn, thinkMs, statusLagMs, failAnswer, dropSend, challenge, attachOver, plainBlocks } = this.options
+    const { signedIn, thinkMs, statusLagMs, failAnswer, dropSend, challenge, attachOver, plainBlocks, challengeWithApp, errorWithApp, models } = this.options
     if (challenge) return '<!doctype html><title>Just a moment</title><main><h1>Checking your browser</h1></main>'
     if (!signedIn) return '<!doctype html><title>Welcome</title><main><h1>Welcome back</h1><a class="signin" href="/login">Sign in to continue</a></main>'
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Other</title>
-<style>.lbl{font:12px monospace;color:#555} pre{margin:0 0 8px} #status{min-height:1em}</style></head><body><main>
+<style>.lbl{font:12px monospace;color:#555} pre{margin:0 0 8px} #status{min-height:1em}</style></head><body><main>${challengeWithApp ? '<h1>Checking your browser</h1>' : ''}${errorWithApp ? '<p class="broken">The site is having trouble.</p>' : ''}
+<div id="picker"><button type="button" id="model-btn" aria-expanded="false">Model: <span id="model-name"></span></button>
+<div id="model-menu" hidden><a href="#" id="show-models">Choose another model</a><ul id="model-list" hidden></ul></div></div>
 <section id="log"></section>
 <p id="status" role="status"></p>
 <form id="composer"><ul id="files"></ul><textarea id="box" rows="3" placeholder="Ask anything"></textarea><button type="submit" class="go">Submit</button></form>
@@ -103,6 +128,17 @@ function render(text) {
   }
   return html
 }
+const models = ${JSON.stringify(models)}
+let model = models[0]
+function renderModels() {
+  $('model-name').textContent = model
+  $('model-list').innerHTML = models.map((m) => '<li><button type="button" class="opt" aria-selected="' + (m === model) + '"><span>' + esc(m) + '</span><em style="display:block">about ' + esc(m) + '</em></button></li>').join('')
+  for (const [i, button] of document.querySelectorAll('#model-list .opt').entries()) button.onclick = () => { model = models[i]; $('model-list').hidden = true; renderModels() }
+}
+renderModels()
+$('model-btn').onclick = () => { const open = $('model-menu').hidden; $('model-menu').hidden = !open; $('model-btn').setAttribute('aria-expanded', String(open)); $('model-list').hidden = true }
+$('show-models').onclick = (event) => { event.preventDefault(); $('model-list').hidden = false }
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { $('model-menu').hidden = true; $('model-btn').setAttribute('aria-expanded', 'false') } })
 const attached = []
 $('box').addEventListener('paste', (event) => {
   const pasted = event.clipboardData.getData('text/plain')
@@ -125,7 +161,7 @@ $('composer').addEventListener('submit', async (event) => {
   $('box').value = ''
   attached.length = 0
   $('files').textContent = ''
-  const res = await fetch('/api/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
+  const res = await fetch('/api/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, model }) })
   const { answer } = await res.json()
   if (${JSON.stringify(dropSend)}) return
   const me = document.createElement('article')

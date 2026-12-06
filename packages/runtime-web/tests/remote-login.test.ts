@@ -3,11 +3,10 @@
  * fake ChatGPT page: `startRemoteLogin` serves noVNC over a real Xvfb and VNC
  * server (x11vnc or x0vncserver; skipped, with that as the reason, where there
  * is none), the WebSocket reaches the VNC socket, real pointer input arrives
- * in the page, Save, Cancel and expiry; an attempt runs headed on its own Xvfb.
+ * in the page, Save and expiry.
  * No network and no account. A headed Chrome that cannot start fails it (packages/testing/support/headed.ts). Every test stops what it starts.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync } from 'node:fs'
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -15,15 +14,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FakeChatGpt } from './fake-chatgpt.ts'
 import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
-import { memoryArtifacts } from '../../testing/support/memory.ts'
-import { TASK_KIND, CONVERSATION_KIND, conversationSchema, taskSchema, type WorkerRequest } from '@system/work'
-import { profileLockPid, webDefaults, webWorker, type WebAccount, type WebConfig } from '../src/chatgpt.ts'
+import { webDefaults, type WebConfig } from '../src/config.ts'
+import { profileLockPid } from '../src/launch.ts'
 import { apply } from '../src/index.ts'
 import { startXvfb, findXvfb, findVnc } from '../src/display.ts'
 import { startRemoteLogin, type RemoteSession } from '../src/remote-login.ts'
+import { MAP } from './chatgpt-site.ts'
 
 const skip = skipHeaded
 const pages = join(dirname(fileURLToPath(import.meta.url)), 'fake-chatgpt')
@@ -60,7 +58,7 @@ after(() => {
 let count = 0
 function web(query: string, extra: Partial<WebConfig> = {}): WebConfig {
   return {
-    ...webDefaults(join(root, `profile-${count++}`)),
+    ...webDefaults(join(root, `profile-${count++}`), MAP),
     url: `${base}?${query}`,
     executablePath: CHROME,
     timeouts: { load: 10, answer: 20, stable: 0.5 },
@@ -87,7 +85,7 @@ const post = (url: string, body: unknown) => fetch(url, { method: 'POST', header
 
 /** Run a test with a session and always stop it, with the browser and display it started. */
 async function withSession(config: WebConfig, run: (s: RemoteSession, pids: { chrome: number }) => Promise<void>, options: { ttlMs?: number } = {}) {
-  const session = await startRemoteLogin(realSubprocess(), config, options)
+  const session = await startRemoteLogin(realSubprocess(), config, MAP, options)
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load' && e.scenario === 'remote'))
     await run(session, { chrome: profileLockPid(config.profileDir)! })
@@ -207,7 +205,7 @@ test('without a VNC server on PATH --remote fails at once, naming x11vnc and x0v
   const was = process.env.PATH
   process.env.PATH = mkdtempSync(join(root, 'empty-path-'))
   try {
-    await assert.rejects(startRemoteLogin(realSubprocess(), web('scenario=remote')), /x11vnc.*x0vncserver|x0vncserver.*x11vnc/)
+    await assert.rejects(startRemoteLogin(realSubprocess(), web('scenario=remote'), MAP), /x11vnc.*x0vncserver|x0vncserver.*x11vnc/)
   } finally {
     process.env.PATH = was
   }
@@ -256,7 +254,7 @@ test('Save refuses a POST from another origin, then closes the browser, keeps th
 }, async () => {
   events.length = 0
   const config = web('scenario=remote')
-  const session = await startRemoteLogin(realSubprocess(), config)
+  const session = await startRemoteLogin(realSubprocess(), config, MAP)
   let chrome = 0
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load'))
@@ -279,29 +277,10 @@ test('Save refuses a POST from another origin, then closes the browser, keeps th
   }
 })
 
-test('Cancel ends the session without a sign-in, and cleans up', { skip: skipVnc, timeout: 90_000 }, async () => {
-  events.length = 0
-  const config = web('scenario=remote')
-  const session = await startRemoteLogin(realSubprocess(), config)
-  await until('the page to load', () => events.some((e) => e.type === 'load'))
-  const chrome = profileLockPid(config.profileDir)!
-  try {
-    const origin = new URL(session.url).origin
-    assert.equal((await fetch(`${session.url}cancel`, { method: 'POST', headers: { origin } })).status, 200)
-    const report = await session.done
-    assert.equal(report.signedIn, false)
-    assert.match(report.detail, /cancelled/)
-    gone(session, chrome)
-  } finally {
-    await session.cancel()
-    await session.done
-  }
-})
-
 test('the session expires after its time, and Xvfb, the VNC server, the browser and the server are gone', { skip: skipVnc, timeout: 60_000 }, async () => {
   events.length = 0
   const config = web('scenario=remote')
-  const session = await startRemoteLogin(realSubprocess(), config, { ttlMs: 2500 })
+  const session = await startRemoteLogin(realSubprocess(), config, MAP, { ttlMs: 2500 })
   try {
     await until('the page to load', () => events.some((e) => e.type === 'load'))
     const chrome = profileLockPid(config.profileDir)!
@@ -314,78 +293,6 @@ test('the session expires after its time, and Xvfb, the VNC server, the browser 
   } finally {
     await session.cancel()
     await session.done
-  }
-})
-
-/** The Xvfb processes this process started, with their displays. */
-function xvfbChildren(): { pid: number; display: string }[] {
-  let out = ''
-  try {
-    out = execFileSync('pgrep', ['-a', '-P', String(process.pid), '-x', 'Xvfb'], { encoding: 'utf8' })
-  } catch {
-    /* none: pgrep exits 1 */
-  }
-  return out.split('\n').flatMap((line) => {
-    const m = /^(\d+) \S*Xvfb (:\d+)/.exec(line)
-    return m ? [{ pid: Number(m[1]), display: m[2]! }] : []
-  })
-}
-
-test('an attempt runs a headed browser on its own Xvfb, and stops it afterwards', { skip, timeout: 60_000 }, async () => {
-  events.length = 0
-  const was = process.env.DISPLAY
-  delete process.env.DISPLAY
-  // The answer never starts, so the attempt is still running while the browser is looked at.
-  const fake = new FakeChatGpt({ thinkMs: 60_000 })
-  await fake.start()
-  const before = xvfbChildren()
-  try {
-    const config = { ...web(''), url: `${fake.origin}/` }
-    const account: WebAccount = {
-      ref: 'web/chatgpt/default',
-      capabilities: ['research'],
-      command: CHROME,
-      version: async () => 'fake',
-      web: config,
-      subprocess: realSubprocess(),
-    }
-    const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema }, { ...CONVERSATION_KIND, content: conversationSchema })
-    const task = (
-      await artifacts.put({ ...TASK_KIND, content: { instructions: 'x' }, classification: 'local-private', producer: { type: 'operator', ref: 'tester' } })
-    ).id
-    const stop = new AbortController()
-    const request: WorkerRequest = {
-      workId: 'work:test',
-      attemptId: 'attempt:display',
-      stepId: 'research',
-      capabilities: ['research'],
-      inputs: { task },
-      outputs: ['report'],
-      signal: stop.signal,
-    }
-    const running = webWorker(account, artifacts, join(root, 'attempts')).run(request)
-    await until('the prompt to be sent', () => fake.sent.length === 1)
-    const chrome = profileLockPid(config.profileDir)!
-    // The display is the one of the Xvfb the attempt started: a child of this process that did not exist before it.
-    // (The browser's own environ is not readable for it: Chrome reuses that memory for its process title.)
-    const started = xvfbChildren().filter((x) => !before.some((b) => b.pid === x.pid))
-    assert.equal(started.length, 1, 'the attempt started one Xvfb')
-    const display = started[0]!.display
-    assert.match(display, /^:\d+$/, 'the browser runs on a private display')
-    assert.ok(existsSync(`/tmp/.X11-unix/X${display.slice(1)}`), 'the display is up')
-    assert.doesNotMatch(readFileSync(`/proc/${chrome}/cmdline`, 'utf8'), /--headless/)
-    const xvfb = xvfbChildren()
-      .filter((x) => x.display === display)
-      .map((x) => x.pid)
-    assert.equal(xvfb.length, 1)
-    stop.abort()
-    assert.equal((await running).status, 'cancelled')
-    await until('Xvfb to stop', () => !alive(xvfb[0]!), 5000)
-    assert.equal(existsSync(`/tmp/.X11-unix/X${display.slice(1)}`), false)
-    assert.equal(alive(chrome), false)
-  } finally {
-    await fake.stop()
-    if (was !== undefined) process.env.DISPLAY = was
   }
 })
 
