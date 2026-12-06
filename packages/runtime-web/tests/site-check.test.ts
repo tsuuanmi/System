@@ -95,11 +95,12 @@ test('a map whose model-list toggle matches nothing: the CLI names that role and
   assert.equal(report.bindings.find((b) => b.role === 'model.power')?.status, 'ok')
   assert.equal(report.bindings.find((b) => b.role === 'composer.input')?.status, 'ok')
   assert.equal(report.models, null)
-  assert.ok(report.snapshot && report.snapshot.dom.length > 0)
+  // The whole page, not the size a failure's evidence is cut to: the element that replaced the drifted one may be anywhere.
+  assert.ok(report.snapshot && report.snapshot.dom.length > 0 && !report.snapshot.truncated)
   assert.equal(fake.sent.length, 0)
 })
 
-test('a signed-out page reports the sign-in state and checks nothing else', { skip: skipHeaded }, async () => {
+test('a signed-out page reports the sign-in state with a snapshot and checks nothing else', { skip: skipHeaded }, async () => {
   const fake = await fakeSite({ loggedOutHome: true })
   const web: WebConfig = { ...webDefaults(profile(), CHATGPT.map), url: `${fake.origin}/`, executablePath: CHROME }
   const report = await siteCheck({ site: CHATGPT, web, session: new BrowserSession({ web, subprocess: realSubprocess() }) })
@@ -110,6 +111,8 @@ test('a signed-out page reports the sign-in state and checks nothing else', { sk
     assert.equal(b.reason, 'not signed in', b.role)
   }
   assert.equal(report.bindings.find((b) => b.role === 'auth.signedOut')?.reason, 'holds')
+  // A page that is not the signed-in one comes with its structure: a map that misreads the sign-in state is repaired from it.
+  assert.ok(report.snapshot && !report.snapshot.truncated)
 })
 
 test('a map that does not load exits 2 and starts no browser', async () => {

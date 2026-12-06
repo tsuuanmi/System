@@ -2,7 +2,8 @@
 
 A Site is one file here, `<site>.ui.yaml` (or `.yml`, `.json`), checked against [ui-map.v1.json](ui-map.v1.json), the
 only description of the format. The code names no Site: a new Site is a new map, not new code. [chatgpt.ui.yaml](chatgpt.ui.yaml)
-is the shipped map of chatgpt.com. [fake-other.ui.yaml](../tests/fake-other.ui.yaml) is the map of an invented Site, unlike
+is the shipped map of chatgpt.com; [gemini.ui.yaml](gemini.ui.yaml) is a draft for gemini.google.com (its first lines say
+what is not checked yet). [fake-other.ui.yaml](../tests/fake-other.ui.yaml) is the map of an invented Site, unlike
 ChatGPT in every way the Procedures could lean on, which proves that a map and a page are enough.
 
 ## What a Site's file names
@@ -31,7 +32,7 @@ candidates: the first that matches is used, and a later one that matches reports
 When a Site changed its page or its models, or a new Site is wanted, follow the skill
 [`.agents/skills/site-map/SKILL.md`](../../../.agents/skills/site-map/SKILL.md). Its first tool is the checker,
 `node packages/runtime-web/src/site-check.ts --map <file> --profile <dir>` ([src/site-check.ts](../src/site-check.ts)),
-which says which bindings no longer hold on the live Site and prints a structure-only snapshot to repair from.
+which says which bindings no longer hold on the live Site and prints a structure-only snapshot (class names kept) to repair from.
 
 ## Format version
 

@@ -38,6 +38,7 @@ const other: Fixture = {
       ...(scenario.attachChip ? { attachOver: 100 } : {}),
       ...(scenario.plainBlocks ? { plainBlocks: true } : {}),
       ...(scenario.answer ? { answer: scenario.answer } : {}),
+      modelsInMenu: scenario.modelsInMenu ?? false,
     })
     await fake.start()
     opened.push(() => fake.stop())
@@ -51,7 +52,10 @@ const chatgpt: Fixture = {
   shows: { model: 'Latest', power: 'Instant' },
   levels: ['Instant', 'Low', 'Medium', 'High', 'Max'],
   models: ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'],
-  unsupported: { 'error page beside the app': 'the fake ChatGPT shows its error page only in place of the app, as its map defines the state' },
+  unsupported: {
+    'error page beside the app': 'the fake ChatGPT shows its error page only in place of the app, as its map defines the state',
+    'select model, listed in the menu': 'the fake ChatGPT lists its models only behind the toggle, as chatgpt.com does',
+  },
   async start(scenario: Scenario) {
     const fake = new FakeChatGpt({
       thinkMs: scenario.slow ? 1500 : 300,
