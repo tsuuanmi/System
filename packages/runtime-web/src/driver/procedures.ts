@@ -480,7 +480,7 @@ export class Procedures {
       const { engine, map } = this
       if (!bindsPower(map)) {
         return tier
-          ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false })
+          ? failed(`the map binds no Power control, so tier ${tier} cannot be selected`, { selected: false, error: 'invalid_input' })
           : done({ selected: false }, { power: null, level: null, total: null })
       }
       const reading = async () => powerReading(map, await engine.text(map.model.powerStatus).catch(() => ''))
@@ -696,9 +696,13 @@ export class Procedures {
       const { answer } = map
       const turns = await engine.count(answer.turn!)
       if (turns <= baseline.turns) return failed('there is no answer after the baseline', { turns, baseline: baseline.turns })
-      const container = (await this.container())!
+      const container = await this.container()
+      // Counted a moment ago and no longer found: the page changed under the read.
+      if (!container) return failed('the answer is no longer on the page', { turns, baseline: baseline.turns })
       if (answer.error && (await engine.stateIn(answer.error, container)))
         return failed('site error: the answer did not load', { kind: 'site-error', retryable: true, turns })
+      // The map's error rules `on: answer` (the Site answered with its usage limit, say): the turn fails as the rule's kind.
+      await engine.answerErrors(container)
       const text = await this.textOf(container)
       const { blocks, labels } = await this.blocksOf(container)
       const links = [...(await linksIn(container))].map(([href, label]) => ({ href, text: label }))
