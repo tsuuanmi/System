@@ -1,7 +1,7 @@
 ---
 id: ADR-0027
 type: decision
-status: proposed
+status: accepted
 date: 2026-12-06
 summary: "A Work's checks step checks the merge of its change with the integration branch's current tip, the `merge_group` tier included, and the publish step pushes that checked merge when the tip has not moved, re-checking only when it has; a Worker runs the Preflight checks (`preflight: true`) inside its Attempt before it hands over the change, which is never evidence."
 related: [ADR-0008, ADR-0014, ADR-0003, ADR-0020]
@@ -9,8 +9,8 @@ related: [ADR-0008, ADR-0014, ADR-0003, ADR-0020]
 
 # A Work checks its merge with the integration tip
 
-Settled by the operator on 2026-12-06 (Intent `3b9b6939783e`). It is proposed until the Items of `m/speed` are
-merged and the Operator approves their release. Then it is accepted.
+Settled by the operator on 2026-12-06 (Intent `3b9b6939783e`). Accepted on 2026-12-06 with release `d5f4f354`, which
+the Operator approved and which carries the Items of `m/speed`.
 
 ## Context
 

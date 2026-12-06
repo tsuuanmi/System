@@ -1171,7 +1171,11 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   const all = own.checks.map((c) => c.name).filter((name) => name !== 'secrets')
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
-  const main = all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools')
+  const main = all.filter(
+    (name) => name !== 'web' && name !== 'statusmd' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools' && name !== 'references',
+  )
+  // The references check (Item refchk-1) has its own `paths`: a package's src, tsconfig.build.json or package.json (what build-references.test.ts reads).
+  const ordered = (names: string[]) => all.filter((name) => names.includes(name))
   const withUpgrade = (names: string[]) => all.filter((name) => names.includes(name) || name === 'upgrade')
   // The tools check (Item tt-1) has its own `paths`: scripts/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
   const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
@@ -1183,28 +1187,31 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   )
   assert.deepEqual(
     run(['.system/checks.yaml']),
-    all.filter((name) => name !== 'web'),
+    all.filter((name) => name !== 'web' && name !== 'references'),
   )
   assert.deepEqual(
     run(['packages/install/bin/service.mjs']),
-    all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools'),
+    all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools' && name !== 'references'),
   )
-  assert.deepEqual(
-    run(['packages/bundle/src/index.ts']),
-    all.filter((name) => main.includes(name) || name === 'install-guide'),
-  )
+  assert.deepEqual(run(['packages/bundle/src/index.ts']), ordered([...main, 'references', 'install-guide']))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh'])
     assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
   // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
   assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
   assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
   // Item speed-3: `upgrade` selects the install, Host and update-path files only (the Host and its protocol, the install, the bundle's profile), no longer all of work, verifiers, cli and workflows.
-  assert.deepEqual(run(['packages/host-protocol/src/host.ts']), withUpgrade([...main, 'install-guide']))
-  for (const file of ['packages/work/src/controller.ts', 'packages/verifiers/src/checks.ts', 'packages/workflows/checks.yaml'])
-    assert.deepEqual(run([file]), main, file)
+  assert.deepEqual(run(['packages/host-protocol/src/host.ts']), withUpgrade([...main, 'references', 'install-guide']))
+  for (const file of ['packages/work/src/controller.ts', 'packages/verifiers/src/checks.ts'])
+    assert.deepEqual(run([file]), ordered([...main, 'references']), file)
+  assert.deepEqual(run(['packages/workflows/checks.yaml']), main)
+  // Item refchk-1: a change to an import or a build reference runs the test that reads them (att-1's import of @system/git without its reference broke `build` on dev).
+  for (const file of ['packages/runtime-cli/src/reopen.ts', 'packages/runtime-cli/tsconfig.build.json', 'packages/runtime-cli/package.json'])
+    assert.ok(run([file]).includes('references'), file)
+  assert.ok(!run(['packages/runtime-cli/README.md']).includes('references') && !run(['packages/runtime-cli/tests/reopen.test.ts']).includes('references'))
   for (const file of ['packages/testing/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
-  for (const file of ['packages/runtime-web/src/driver/procedures.ts', 'packages/runtime-web/src/ask.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
+  for (const file of ['packages/runtime-web/src/driver/procedures.ts', 'packages/runtime-web/src/ask.ts'])
+    assert.deepEqual(run([file]), ordered([...main, 'references', 'web']), file)
   for (const file of ['packages/testing/smoke/chatgpt-web.test.ts', 'packages/testing/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
   for (const file of ['packages/testing/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)

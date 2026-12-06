@@ -88,6 +88,20 @@ function abortable<T>(run: Promise<T>, signal: AbortSignal | undefined): Promise
   })
 }
 
+function isSessionClosed(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TargetClosedError' || error.message.includes('session closed'))
+}
+
+function isClosed(gen: Generation, error: unknown): boolean {
+  return (
+    gen.dead ||
+    gen.ended !== undefined ||
+    (gen.pid !== undefined && exited(gen.pid)) ||
+    gen.context.browser?.()?.isConnected() === false ||
+    isSessionClosed(error)
+  )
+}
+
 const DISPOSED = "the Account's browser session ended with its row (the Host stopped or the row was unloaded)"
 
 export class BrowserSession {
@@ -140,60 +154,73 @@ export class BrowserSession {
 
   /** A new tab of the Account's Chrome, which is started when it is not up. An abort ends the wait, never a launch others wait for. */
   async tab(signal?: AbortSignal): Promise<Tab> {
-    if (this.disposed) throw new Failure(DISPOSED, 'browser_failed')
-    if (this.reserved) throw new Failure(`${this.reserved}; no attempt starts on the Account until it ends`, 'browser_failed')
-    this.pending += 1
-    let gen: Generation
-    try {
-      gen = await abortable(this.up(signal), signal)
-      gen.tabs += 1
-      if (this.disposed) {
-        await this.leave(gen)
-        throw new Failure(DISPOSED, 'browser_failed')
+    for (let replaced = false; ; replaced = true) {
+      if (this.disposed) throw new Failure(DISPOSED, 'browser_failed')
+      if (this.reserved) throw new Failure(`${this.reserved}; no attempt starts on the Account until it ends`, 'browser_failed')
+      this.pending += 1
+      let gen: Generation
+      try {
+        gen = await abortable(this.up(signal), signal)
+        gen.tabs += 1
+        if (this.disposed) {
+          await this.leave(gen)
+          throw new Failure(DISPOSED, 'browser_failed')
+        }
+      } catch (error) {
+        if (!replaced && !this.disposed && !signal?.aborted && isSessionClosed(error)) {
+          continue
+        }
+        throw error
+      } finally {
+        this.pending -= 1
+        this.endIfIdle()
       }
-    } finally {
-      this.pending -= 1
-      this.endIfIdle()
-    }
-    const shared = gen.tabs > 1
-    let page: Page
-    try {
-      page = await this.open(gen)
-    } catch (error) {
-      await this.leave(gen)
-      throw gen.dead ? new Failure("the Account's browser ended before the tab opened", 'browser_failed') : error
-    }
-    let released: Promise<string | undefined> | undefined
-    return {
-      page,
-      shared,
-      facts: () => ({ ...gen.facts }),
-      check: () => {
-        if (gen.facts.closeFailed)
-          throw new Failure(
-            `${gen.facts.closeFailed} page(s) the session did not open could not be closed; the tab is not alone with the Site`,
-            'browser_failed',
-          )
-        if (gen.dead || gen.ended) throw new Failure("the Account's browser ended while the tab was open", 'browser_failed')
-      },
-      compose: (signal, run) =>
-        this.compose(signal, async () => {
-          await within(clockMs(this.options.web, 'close'), page.bringToFront())
-          return run()
-        }),
-      release: () =>
-        (released ??= (async () => {
-          const closed =
-            gen.dead ||
-            (await within(clockMs(this.options.web, 'close'), page.close()).then(
-              () => true,
-              () => gen.dead,
-            ))
-          // A tab that will not close may still hold the Site: the whole browser ends, and with it the Account's other tabs.
-          const forced = closed ? undefined : await this.end(gen)
-          const ended = await this.leave(gen)
-          return closed ? ended : `the tab did not close, so the Account's browser was ended${forced ? `; ${forced}` : ''}`
-        })()),
+      const shared = gen.tabs > 1
+      let page: Page
+      try {
+        page = await this.open(gen)
+      } catch (error) {
+        const closed = isClosed(gen, error)
+        if (closed) await this.end(gen)
+        await this.leave(gen)
+        if (!replaced && closed) {
+          signal?.throwIfAborted()
+          continue
+        }
+        throw gen.dead ? new Failure("the Account's browser ended before the tab opened", 'browser_failed') : error
+      }
+      let released: Promise<string | undefined> | undefined
+      return {
+        page,
+        shared,
+        facts: () => ({ ...gen.facts }),
+        check: () => {
+          if (gen.facts.closeFailed)
+            throw new Failure(
+              `${gen.facts.closeFailed} page(s) the session did not open could not be closed; the tab is not alone with the Site`,
+              'browser_failed',
+            )
+          if (gen.dead || gen.ended) throw new Failure("the Account's browser ended while the tab was open", 'browser_failed')
+        },
+        compose: (signal, run) =>
+          this.compose(signal, async () => {
+            await within(clockMs(this.options.web, 'close'), page.bringToFront())
+            return run()
+          }),
+        release: () =>
+          (released ??= (async () => {
+            const closed =
+              gen.dead ||
+              (await within(clockMs(this.options.web, 'close'), page.close()).then(
+                () => true,
+                () => gen.dead,
+              ))
+            // A tab that will not close may still hold the Site: the whole browser ends, and with it the Account's other tabs.
+            const forced = closed ? undefined : await this.end(gen)
+            const ended = await this.leave(gen)
+            return closed ? ended : `the tab did not close, so the Account's browser was ended${forced ? `; ${forced}` : ''}`
+          })()),
+      }
     }
   }
 
@@ -239,7 +266,7 @@ export class BrowserSession {
       if (this.disposed) throw new Failure(DISPOSED, 'browser_failed')
       const gen = this.current
       if (!gen) return (this.starting ??= this.start())
-      if (!gen.ended && !gen.dead) return gen
+      if (!gen.ended && !gen.dead && (gen.pid === undefined || !exited(gen.pid))) return gen
       await this.end(gen)
       signal?.throwIfAborted()
     }

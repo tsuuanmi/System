@@ -20,3 +20,17 @@ test('a bare name is a name; a path is not', () => {
 test('an unknown name lists the bundled ones', () => {
   assert.throws(() => bundledWorkflowPath('nope'), /the bundled Workflows are .*develop/)
 })
+
+test('develop.yaml and maintain.yaml tell the Worker to run the Preflight, not the hand-listed docs commands (ADR-0027 decision 4)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const texts = [
+    ['develop.yaml', readFileSync(join(bundledWorkflowsDir(), 'prompts/implement.md'), 'utf8')],
+    ['maintain.yaml', readFileSync(join(bundledWorkflowsDir(), 'maintain.yaml'), 'utf8')],
+  ]
+  for (const [name = '', text = ''] of texts) {
+    assert.match(text, /system checks preflight --base <base>/, `${name} runs the Preflight`)
+    assert.doesNotMatch(text, /docs\.py (check|sync)/, `${name} no longer lists the docs commands`)
+    assert.match(text, /rule against running the full suite/, `${name} keeps the rule against the full suite`)
+  }
+  assert.match(readFileSync(join(bundledWorkflowsDir(), 'develop.yaml'), 'utf8'), /prompts\/implement\.md/)
+})

@@ -320,3 +320,26 @@ test('git runs hardened and never inherits a repository selector from the proces
     rm(dirname(dir), dirname(other.dir))
   }
 })
+
+test('batch-1: a worktree with MERGE_HEAD is captured as a commit whose parents are the base and the merged commit', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-merge-${Date.now()}`)
+  try {
+    sh(dir, 'switch', '-q', '-c', 'm/x')
+    writeFileSync(join(dir, 'b.txt'), 'two\n')
+    sh(dir, 'add', '.')
+    sh(dir, 'commit', '-qm', 'branch work')
+    const branch = sh(dir, 'rev-parse', 'HEAD')
+    sh(dir, 'switch', '-q', '--detach', base)
+    await addWorktree(dir, wt, base)
+    sh(wt, 'merge', '--no-commit', '--no-ff', 'm/x')
+    const captured = await captureTree(dir, wt, base, 'integrate\n\nItem: x')
+    assert.equal(captured.parent, base)
+    assert.deepEqual((await git(dir, ['rev-list', '--parents', '-n1', captured.commit])).trim().split(' ').slice(1), [base, branch])
+    assert.equal(await git(dir, ['show', `${captured.commit}:b.txt`]), 'two\n')
+    assert.equal(await isAncestor(dir, branch, captured.commit), true)
+    await removeWorktree(dir, wt)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
+})

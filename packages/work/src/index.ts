@@ -165,7 +165,7 @@ export class WorkService {
     const items = await milestoneItems(repo, branch)
     const instructions = [
       `Integrate Batch ${branch} into ${integrationBranch}.`,
-      `Merge \`${remote}/${branch}\` into this tree: the working directory is the tip of ${remote}/${integrationBranch}. Run \`git merge --squash ${remote}/${branch}\`, resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
+      `Merge \`${remote}/${branch}\` into this tree: the working directory is the tip of ${remote}/${integrationBranch}. Run \`git merge --no-commit --no-ff ${remote}/${branch}\` (not --squash: the branch's commits must become ancestors of the result), resolve every conflict so that the result keeps what both sides mean, and leave the result in the working tree (do not commit; System captures it).`,
       `Change nothing else. System then runs the checks of the merge_group event on the result and merges it into ${integrationBranch} only when they pass.`,
       `Items merged into ${branch} since it was cut: ${items.length ? items.join(', ') : 'none found'}.`,
     ].join('\n\n')
