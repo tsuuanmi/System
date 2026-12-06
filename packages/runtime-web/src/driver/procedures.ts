@@ -78,9 +78,6 @@ async function expected<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
   }
 }
 
-/** Kinds the engine raises before it acts (a guard), so nothing was sent. */
-const GUARD_KINDS = new Set(['challenge', 'reauth_required', 'invalid_input', 'quota_exhausted'])
-
 /** The tiers a step may ask of a Site's Power control (WW8b): the lowest level, the middle one, the highest. */
 export type PowerTier = 'economy' | 'standard' | 'frontier'
 
@@ -567,8 +564,9 @@ export class Procedures {
 
   /**
    * Send what the composer holds. `accepted`: the page shows a new user turn. `rejected`: nothing was sent (a forbidden or
-   * unverified mode, no send control, a guard of the map). `unknown`: it may have been sent and nothing shows it; the caller
-   * must not send it again. The baseline of the answer is taken here, before the click.
+   * unverified mode, no send control, a guard of the map, any failure before the click or the key). `unknown`: the click or
+   * the key was made and nothing shows a new turn; the caller must not send it again. The baseline of the answer is taken
+   * here, before the click.
    */
   send(): Promise<Result<Baseline>> {
     return expected(async () => {
@@ -583,19 +581,19 @@ export class Procedures {
         return failed('rejected before sending: the send control is not on the page', { outcome: 'rejected' })
       const baseline = await this.baseline()
       let thrown: unknown
+      let pressed = false
       try {
-        await engine.act(map.composer.send)
+        await engine.act(map.composer.send, {}, { onPerform: () => void (pressed = true) })
       } catch (error) {
         if (!(error instanceof ProviderError)) throw error
+        // Before the click or the key, nothing was sent, whatever failed; after it, it may have been.
+        if (!pressed && error.kind !== 'aborted') return failed(`rejected before sending: ${error.message}`, { outcome: 'rejected', error: error.kind })
         thrown = error
       }
       const acknowledged = async (): Promise<boolean> => (await engine.count(map.answer.userTurn!).catch(() => 0)) > baseline.userTurns
       const until = Date.now() + map.settings.sendAckMs
       for (;;) {
         if (await acknowledged()) return done({ outcome: 'accepted', userTurns: baseline.userTurns + 1 }, baseline)
-        // A guard of the map fires before the click: nothing was sent.
-        if (thrown instanceof ProviderError && GUARD_KINDS.has(thrown.kind))
-          return failed(`rejected before sending: ${thrown.message}`, { outcome: 'rejected', error: thrown.kind })
         if (Date.now() >= until || this.page.isClosed()) break
         await sleep(100)
       }
@@ -610,8 +608,9 @@ export class Procedures {
 
   /**
    * The newest answer, once it is new (after the baseline) and finished. Each poll, in this order: the site's own error in the
-   * answer (`failed`, retryable: never read as an answer), a challenge or error page, a running marker (not finished), the done
-   * marker when the map has one, then the text holding for `answerStableMs`. The deadline is `unknown`: it may still come.
+   * answer (`failed`, retryable: never read as an answer), a challenge, the error page or a session that ended (each `failed` in
+   * its own kind), a running marker (not finished, with or without text yet), the done marker when the map has one, then the
+   * text holding for `answerStableMs`. The deadline is `unknown`: it may still come.
    */
   waitForAnswer(baseline: Baseline, options: WaitOptions = {}): Promise<Result<{ text: string }>> {
     return expected(async () => {
@@ -631,6 +630,7 @@ export class Procedures {
       let since = 0
       let phase = 'no new turn'
       let turns = baseline.turns
+      let signedOutSince: number | undefined
       for (;;) {
         options.signal?.throwIfAborted()
         const seenTurns = turns
@@ -643,15 +643,21 @@ export class Procedures {
         if (map.states[map.auth.challenge] && (await engine.state(map.auth.challenge)))
           return failed('the site shows a challenge', { kind: 'challenge', turns })
         if (map.states[map.auth.errorPage] && (await engine.state(map.auth.errorPage)))
-          return failed("the site's own error page shows", { kind: 'error-page', retryable: true, turns })
+          return failed("the site's own error page shows", { kind: 'error-page', error: 'overloaded', retryable: true, turns })
+        // A session that ended meanwhile, once it has held as long as the sign-in check asks: a false sign-out costs the operator a re-login.
+        if (map.states[map.auth.signedOut] && (await engine.state(map.auth.signedOut))) {
+          signedOutSince ??= Date.now()
+          if (Date.now() - signedOutSince >= settings.signedOutHoldMs)
+            return failed('signed out while the answer was awaited', { kind: 'signed-out', error: 'reauth_required', turns })
+        } else signedOutSince = undefined
         const text = container ? await this.textOf(container) : ''
-        if (!container || !text) {
-          candidate = undefined
-          phase = container ? 'empty answer' : 'no new turn'
-        } else if (answer.running && (await engine.state(answer.running))) {
+        if (answer.running && (await engine.state(answer.running))) {
           candidate = undefined
           phase = 'running'
           moved()
+        } else if (!container || !text) {
+          candidate = undefined
+          phase = container ? 'empty answer' : 'no new turn'
         } else if (answer.done && !(await engine.state(answer.done))) {
           candidate = undefined
           phase = 'not marked done'

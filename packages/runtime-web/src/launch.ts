@@ -190,10 +190,8 @@ export async function launchBounded(launcher: typeof launch, web: LaunchConfig, 
   } catch (error) {
     const pid = profileLockPid(web.profileDir)
     if (pid !== undefined && pid !== before && processAlive(pid) && parentOf(pid) === process.pid) killChrome(pid)
-    void started.then(
-      (late) => late.close(),
-      () => {},
-    )
+    // Nothing waits for the late context: neither its launch failing nor its close failing may reach the process.
+    void started.then((late) => late.close()).catch(() => {})
     throw error
   } finally {
     clearTimeout(timer)
