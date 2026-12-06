@@ -107,3 +107,110 @@ export function summarize(record: WorkRecord, later?: LaterPass): WorkSummary {
     usage,
   }
 }
+
+export interface DurationReport {
+  works: number
+  medianMinutes: number | 'unknown'
+  p90Minutes: number | 'unknown'
+  parts: {
+    firstDispatchWaitMinutes: number | 'unknown'
+    workerAttemptsMinutes: number | 'unknown'
+    verifyAttemptsMinutes: number | 'unknown'
+    effectMinutes: number | 'unknown'
+  }
+  reopenedShare: number | 'unknown'
+}
+
+const MS_PER_MINUTE = 60_000
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2
+}
+
+function p90(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.max(0, Math.ceil(0.9 * sorted.length) - 1)]!
+}
+
+function workParts(record: WorkRecord) {
+  const admitted = record.events.find((e) => e.type === 'admitted')
+  const terminal = record.events.findLast((e) => e.type === 'terminal')
+  if (!admitted || !terminal) return undefined
+  const admittedMs = Date.parse(admitted.at)
+  const firstDispatch = record.events.find((e) => e.type === 'dispatched')
+  const workerStarts = new Map<string, number>()
+  const verifyStarts = new Map<string, number>()
+  const effectStarts = new Map<string, number>()
+  let workerMs = 0
+  let verifyMs = 0
+  let effectMs = 0
+  let reopened = false
+  for (const event of record.events) {
+    if (event.type === 'reopened') reopened = true
+    else if (event.type === 'dispatched') {
+      const target = event.executor === 'worker' ? workerStarts : verifyStarts
+      target.set(event.attemptId, Date.parse(event.at))
+    } else if (event.type === 'observed') {
+      const start = workerStarts.get(event.attemptId)
+      if (start !== undefined) workerMs += Math.max(0, Date.parse(event.at) - start)
+    } else if (event.type === 'verified') {
+      const start = verifyStarts.get(event.attemptId)
+      if (start !== undefined) verifyMs += Math.max(0, Date.parse(event.at) - start)
+    } else if (event.type === 'attempt-lost') {
+      const atMs = Date.parse(event.at)
+      const wStart = workerStarts.get(event.attemptId)
+      if (wStart !== undefined) workerMs += Math.max(0, atMs - wStart)
+      const vStart = verifyStarts.get(event.attemptId)
+      if (vStart !== undefined) verifyMs += Math.max(0, atMs - vStart)
+    } else if (event.type === 'effect-intended') {
+      effectStarts.set(event.operationId, Date.parse(event.at))
+    } else if (event.type === 'effect-observed') {
+      const start = effectStarts.get(event.operationId)
+      if (start !== undefined) effectMs += Math.max(0, Date.parse(event.at) - start)
+    }
+  }
+  return {
+    totalMinutes: Math.max(0, Date.parse(terminal.at) - admittedMs) / MS_PER_MINUTE,
+    firstDispatchWaitMinutes: firstDispatch ? Math.max(0, Date.parse(firstDispatch.at) - admittedMs) / MS_PER_MINUTE : 0,
+    workerAttemptsMinutes: workerMs / MS_PER_MINUTE,
+    verifyAttemptsMinutes: verifyMs / MS_PER_MINUTE,
+    effectMinutes: effectMs / MS_PER_MINUTE,
+    reopened,
+  }
+}
+
+/** speed-1: duration over the Works that ended `succeeded`: median, p90, part medians (minutes) and reopened share. */
+export function duration(records: readonly WorkRecord[]): DurationReport {
+  const parts = records
+    .filter((r) => r.state.status === 'succeeded')
+    .map(workParts)
+    .filter((p): p is NonNullable<typeof p> => p !== undefined)
+  if (parts.length === 0) {
+    return {
+      works: 0,
+      medianMinutes: 'unknown',
+      p90Minutes: 'unknown',
+      parts: {
+        firstDispatchWaitMinutes: 'unknown',
+        workerAttemptsMinutes: 'unknown',
+        verifyAttemptsMinutes: 'unknown',
+        effectMinutes: 'unknown',
+      },
+      reopenedShare: 'unknown',
+    }
+  }
+  const totals = parts.map((p) => p.totalMinutes)
+  return {
+    works: parts.length,
+    medianMinutes: median(totals),
+    p90Minutes: p90(totals),
+    parts: {
+      firstDispatchWaitMinutes: median(parts.map((p) => p.firstDispatchWaitMinutes)),
+      workerAttemptsMinutes: median(parts.map((p) => p.workerAttemptsMinutes)),
+      verifyAttemptsMinutes: median(parts.map((p) => p.verifyAttemptsMinutes)),
+      effectMinutes: median(parts.map((p) => p.effectMinutes)),
+    },
+    reopenedShare: parts.filter((p) => p.reopened).length / parts.length,
+  }
+}

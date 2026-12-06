@@ -467,3 +467,25 @@ test('w1: status --json and workers --json print the Host data as JSON and nothi
   assert.deepEqual(JSON.parse(status.out), data)
   assert.deepEqual(calls, [{ repository: '/r', item: 'a-1' }])
 })
+
+test('speed-1: work report --since prints duration median, p90, parts and reopened share on stderr', async () => {
+  const report = {
+    works: 3,
+    duration: {
+      works: 3,
+      medianMinutes: 12,
+      p90Minutes: 30,
+      parts: {
+        firstDispatchWaitMinutes: 2,
+        workerAttemptsMinutes: 5,
+        verifyAttemptsMinutes: 4,
+        effectMinutes: 2,
+      },
+      reopenedShare: 1 / 3,
+    },
+  }
+  const res = await system(['work', 'report', '--since', '2026-11-18T00:00:00Z'], fakeHost({ 'work.report': () => report }))
+  assert.equal(res.code, 0)
+  assert.deepEqual(JSON.parse(res.out), report)
+  assert.match(res.err, /duration \(3 succeeded\): median 12\.0m, p90 30\.0m \(wait 2\.0m, worker 5\.0m, verify 4\.0m, effect 2\.0m\); reopened 33%/)
+})

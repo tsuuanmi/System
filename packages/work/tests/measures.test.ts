@@ -639,3 +639,19 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
 test('unassistedRate is unknown with no Item that ended', () => {
   assert.deepEqual(rangeReport([OLD], { since: '2026-11-15' }).unassistedRate, { rate: 'unknown', unassisted: 0, ended: 0, assisted: [] })
 })
+
+test('speed-1: rangeReport includes duration over succeeded Works in the range', () => {
+  const r = rangeReport([A, B, C, D, OLD], { since: '2026-11-15' })
+  assert.deepEqual(r.duration, {
+    works: 2,
+    medianMinutes: 120,
+    p90Minutes: 180,
+    parts: {
+      firstDispatchWaitMinutes: 1 / 60,
+      workerAttemptsMinutes: 1 / 60,
+      verifyAttemptsMinutes: 0,
+      effectMinutes: 0,
+    },
+    reopenedShare: 0,
+  })
+})
