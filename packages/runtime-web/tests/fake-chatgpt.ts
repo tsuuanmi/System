@@ -76,6 +76,8 @@ export interface FakeOptions {
   signOutAfterMs?: number
   /** This long after load a challenge heading appears (0: never). */
   challengeAfterMs?: number
+  /** A challenge heading shows from the first paint, beside the signed-in app. */
+  challengeShown?: boolean
   /** Clicking Chat does nothing (the driver must refuse to send). */
   chatToggleBroken?: boolean
   signedIn?: boolean
@@ -437,6 +439,7 @@ if (options.signOutAfterMs) setTimeout(() => {
   $('composer').remove()
   document.body.insertAdjacentHTML('beforeend', '<form data-logged-out><input aria-label="Ask anything"></form><button data-login-button>Get started</button>')
 }, options.signOutAfterMs)
+if (options.challengeShown) document.body.insertAdjacentHTML('beforeend', '<h1>Verify you are human</h1>')
 if (options.challengeAfterMs) setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<h1>Verify you are human</h1>'), options.challengeAfterMs)
 $('mode-chat').onclick = () => { if (!options.chatToggleBroken) mode = 'chat'; render() }
 $('mode-work').onclick = () => { mode = 'work'; render() }
@@ -642,6 +645,7 @@ export class FakeChatGpt {
       modeFlipToWorkMs: 0,
       signOutAfterMs: 0,
       challengeAfterMs: 0,
+      challengeShown: false,
       codeWidget: false,
       literalFences: false,
       bareSnippets: false,

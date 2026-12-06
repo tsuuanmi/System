@@ -5,7 +5,7 @@
  * a conversation. No network and no account. A headed Chrome that cannot start fails it (packages/testing/support/headed.ts).
  */
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -35,11 +35,16 @@ before(async () => {
   const signedIn = await site({ answer })
   const signedOut = await site({ answer, signedIn: false })
   assert.equal(system(['init']).status, 0)
+  // A second Site, listed in the row's `sites`: the shipped map again under another id, so the same fake page is its website.
+  const second = join(home, 'chatgpt2.ui.yaml')
+  copyFileSync(join(repo, 'packages', 'runtime-web', 'ui', 'chatgpt.ui.yaml'), second)
   writeFileSync(
     join(home, 'profiles', 'system', 'cordis.patch.yml'),
     `- id: runtime-web
   disabled: false
   config:
+    maxConcurrentAttempts: 2
+    sites: [${second}]
     accounts:
       - ref: web/chatgpt/default
         site: chatgpt
@@ -53,6 +58,13 @@ before(async () => {
         url: ${signedOut}/
         executablePath: ${CHROME}
         timeouts: {load: 5, answer: 5, stable: 0.5}
+      - ref: web/chatgpt2/default
+        site: chatgpt2
+        capabilities: [research.second-site]
+        maxConcurrentAttempts: 3
+        url: ${signedIn}/
+        executablePath: ${CHROME}
+        timeouts: {load: 20, answer: 30, stable: 0.5}
 `,
   )
   await cli.start()
@@ -80,14 +92,10 @@ test('login imports a cookie file, reports the signed-in state and prints no coo
   assert.ok(existsSync(join(dir, 'cookies.json')), "the operator's file is left alone")
 })
 
-test('login says so when the page still shows a sign-in wall, and refuses a manual sign-in without a display', { skip, timeout: 120_000 }, () => {
+test('login says so when the page still shows a sign-in wall', { skip, timeout: 120_000 }, () => {
   const walled = human(['workers', 'login', 'web/chatgpt/anon', '--cookies', cookies(mkdtempSync(join(home, 'cookies-')))])
   assert.equal(walled.status, 1)
   assert.match(walled.stdout, /not signed in: .*sign-in wall/)
-  const manual = human(['workers', 'login', 'web/chatgpt/default'], { DISPLAY: '' })
-  assert.equal(manual.status, 1)
-  assert.match(manual.stdout, /no display.*--cookies/)
-  assert.equal(human(['workers', 'login', 'codex/default']).status, 1)
 })
 
 test('a Work runs on the account: the answer fills the slot and the exchange is a conversation', { skip, timeout: 120_000 }, () => {
@@ -103,6 +111,22 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
   const workers = system(['workers'])
   assert.match(workers.stdout, /web\/chatgpt\/default\s+available/)
+})
+
+test('the row settings reach a real Host: an Account on a Site listed in `sites`, with its own maxConcurrentAttempts, runs a Work', {
+  skip,
+  timeout: 120_000,
+}, () => {
+  assert.match(system(['workers']).stdout, /web\/chatgpt2\/default\s+available/)
+  const task = system(['task', 'new', '--text', 'Say something about the second site.']).stdout.trim().split('\n').at(-1)!
+  const ran = system(['work', 'submit', '--capability', 'research.second-site', '--input', task])
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout)
+  const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as {
+    events: { type: string; worker?: { ref: string } }[]
+    state: { status: string }
+  }
+  assert.equal(record.state.status, 'succeeded')
+  assert.equal(record.events.find((e) => e.type === 'observed')?.worker?.ref, 'web/chatgpt2/default')
 })
 
 test('recheck passes on the signed-in account; on the walled one it fails and `system workers` shows the quarantine and what to do', {

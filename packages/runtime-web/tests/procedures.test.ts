@@ -1,0 +1,122 @@
+/**
+ * What login, recheck and every attempt rely on, through the generic Procedures on ChatGPT's map and its fake page (fake-chatgpt.ts): a mode
+ * switch that renders late, a session that ends or a challenge that appears while the mode is verified, the logged-out shell of an app that
+ * is still loading its session, the Site's error page, the bounded and redacted page diagnostics, and a code block's text without its label.
+ * The whole contract on any Site is conformance.test.ts. One tab of the file's shared Chrome per case. Headed Chrome on a private Xvfb; `test:web`.
+ */
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import type { Page } from 'patchright-core'
+import { skipHeaded } from '../../testing/support/headed.ts'
+import { page, release } from '../../testing/support/shared-chrome.ts'
+import { webDefaults } from '../src/config.ts'
+import { pageDiagnostics, ProviderError } from '../src/driver/index.ts'
+import { enterChat, proceduresOf, requireSignedIn } from '../src/turn.ts'
+import { MAP } from './chatgpt-site.ts'
+import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
+
+const skip = skipHeaded
+const opened: Array<() => Promise<unknown>> = []
+after(async () => {
+  for (const close of opened) await close()
+})
+
+/** A fake site with `options`, a tab of the shared Chrome, and the Procedures of the map on it, on short clocks (seconds). */
+async function start(options: FakeOptions = {}, timeouts: Record<string, number> = {}) {
+  const fake = new FakeChatGpt({ thinkMs: 100, ...options })
+  await fake.start()
+  const tab = await page()
+  const web = webDefaults('/unused', MAP)
+  const configured = { ...web, url: `${fake.origin}/`, timeouts: { ...web.timeouts, load: 8, mode: 1.5, stable: 0.4, answer: 20, ...timeouts } }
+  const procedures = proceduresOf(tab, configured, MAP)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+    () => fake.stop(),
+  )
+  return { fake, page: tab, procedures }
+}
+const failure = (kind: string, message: RegExp) => (error: unknown) => error instanceof ProviderError && error.kind === kind && message.test(error.message)
+/** The mode the page shows as pressed. */
+const pressed = (tab: Page) => tab.locator('#mode-chat').getAttribute('aria-pressed')
+
+test('a mode switch that renders late is waited for; the page is left in Chat and nothing is sent', { skip, timeout: 60_000 }, async () => {
+  const { fake, page: tab, procedures } = await start({ modeSwitchDelayMs: 1000 }, { mode: 8 })
+  await requireSignedIn(procedures, tab, MAP)
+  await enterChat(procedures, MAP, false)
+  assert.equal(await pressed(tab), 'true', 'the page started on Work: it was switched to Chat')
+  assert.equal(fake.sent.length, 0)
+})
+
+test('a session that ends, or a challenge that appears, while the mode is verified is named as such', { skip, timeout: 60_000 }, async () => {
+  const out = await start({ modeSwitch: false, signOutAfterMs: 300 })
+  await assert.rejects(enterChat(out.procedures, MAP, false), failure('reauth_required', /while the mode was verified/))
+  const challenged = await start({ modeSwitch: false, challengeAfterMs: 300 })
+  await assert.rejects(enterChat(challenged.procedures, MAP, false), failure('challenge', /while the mode is verified/))
+})
+
+test('the logged-out shell that flashes before the session loads is held and reads signed in; a logged-out home with no composer reads signed out', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const flash = await start({ logoutFlashMs: 1500 })
+  await requireSignedIn(flash.procedures, flash.page, MAP)
+  const home = await start({ loggedOutHome: true })
+  const started = Date.now()
+  await assert.rejects(requireSignedIn(home.procedures, home.page, MAP), failure('reauth_required', /signed out/))
+  assert.ok(Date.now() - started >= MAP.settings.signedOutHoldMs - 200, 'decided before the hold')
+})
+
+test("the Site's own error page is loaded once more before anything is typed", { skip, timeout: 60_000 }, async () => {
+  const { fake, page: tab, procedures } = await start({ errorPages: 1 })
+  await requireSignedIn(procedures, tab, MAP)
+  assert.equal(fake.errorPagesShown, 1)
+  assert.equal(fake.sent.length, 0)
+})
+
+test('the diagnostics of a page are bounded and keep structure only: no value, query, text or attribute value of the page is in them', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const { fake, page: tab } = await start({ modeSwitch: false })
+  await tab.goto(`${fake.origin}/`)
+  await tab.evaluate(() => {
+    const search = document.querySelector('input[type=search]') as HTMLInputElement
+    search.setAttribute('value', 'SECRET-VALUE')
+    search.value = 'SECRET-VALUE'
+    document.querySelector('#input')!.textContent = 'SECRET-DRAFT'
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<a href="/x?token=SECRET-TOKEN#frag">l</a><script>var SECRET_SCRIPT = 1</script>' +
+        '<section data-testid="turn" data-secret-name="SECRET-DATA" title="SECRET-TITLE" id="SECRET-ID" role="log" aria-label="Chat log"><p>SECRET-TEXT me@example.com</p></section>' +
+        '<p>pad</p>'.repeat(5000),
+    )
+  })
+  const found = await pageDiagnostics(tab, MAP)
+  assert.match(found.url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
+  assert.deepEqual(found.uiMap, { revision: MAP.uiRevision, hash: MAP.hash })
+  assert.ok(found.dom.length <= 20_000 && found.truncated)
+  assert.doesNotMatch(JSON.stringify(found), /SECRET|example\.com/)
+  assert.match(found.dom, /data-testid="turn"/)
+  assert.match(found.dom, /aria-label="Chat log"/)
+  assert.match(found.dom, /data-secret-name="\[text:11\]"/, 'a data-* name stays, its value is a length')
+})
+
+test("a code block's text never starts with the header label the page also shows (web-1)", { skip, timeout: 60_000 }, async () => {
+  const { procedures } = await start({ codeWidget: true, labelInCode: true, answer: () => 'Here.\n```JSON\n{"sources": []}\n```\n```report\nplain\n```' })
+  const ok = <T>(result: { status: string; value?: T; reason?: string }): T => {
+    assert.equal(result.status, 'ok', `${result.status} ${result.reason ?? ''}`)
+    return result.value as T
+  }
+  ok(await procedures.checkAuth())
+  ok(await procedures.ensureMode())
+  ok(await procedures.openChat())
+  ok(await procedures.insertInstructions('Give blocks'))
+  const baseline = ok(await procedures.send())
+  ok(await procedures.waitForAnswer(baseline))
+  const read = ok(await procedures.readAnswer(baseline))
+  assert.deepEqual(read.blocks, [
+    { label: 'JSON', code: '{"sources": []}' },
+    { label: 'report', code: 'plain' },
+  ])
+})

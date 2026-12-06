@@ -1,47 +1,29 @@
 /**
- * Shared by the chatgpt-*.test.ts files: the fake site, the account and request builders and the scratch directory.
+ * Shared by the attempt-*.test.ts files: the fake site, the account and request builders and the scratch directory.
  * The tests are split over files so the runner runs them in separate processes at the same time (web-2).
+ * An attempt always runs on a private Xvfb the Account's browser session starts, so no file needs a display of its own.
  */
 import assert from 'node:assert/strict'
-import { realSubprocess } from '../../testing/support/process.ts'
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { after } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
-import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
-import { CHROME, skipHeaded, shared, useSharedDisplay } from '../../testing/support/headed.ts'
-import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { CONVERSATION_KIND, TASK_KIND, conversationSchema, taskSchema, type Conversation, type WorkerRequest, type WorkerResult } from '@system/work'
-import {
-  CHROME_ARGS,
-  IGNORED_DEFAULT_ARGS,
-  chromeTmpdir,
-  launch,
-  launchTimeoutMs,
-  parseBlocks,
-  prepareProfile,
-  stripLanguageLabel,
-  stripLeaked,
-  unblocked,
-  profileLockPid,
-  singleTab,
-  webAttempt,
-  webDefaults,
-  webPrompt,
-  webWorker,
-  type WebAccount,
-  type WebConfig,
-} from '../src/chatgpt.ts'
-import { startXvfb } from '../src/display.ts'
-import { parseCookies, webLogin } from '../src/chatgpt-login.ts'
+import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
+import { TIMEOUT_DEFAULTS, webDefaults, type WebConfig } from '../src/config.ts'
+import type { Display } from '../src/display.ts'
+import { BrowserSession } from '../src/session.ts'
+import type { launch } from '../src/launch.ts'
+import { webWorker, type WebAccount } from '../src/worker.ts'
+import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
+import { CHATGPT } from './chatgpt-site.ts'
 
 export const skip = skipHeaded
-useSharedDisplay()
-/** The file's shared display. */
-export const sharedDisplay = () => shared.display!
-export const root = mkdtempSync(join(tmpdir(), 'system-chatgpt-'))
+export const root = mkdtempSync(join(tmpdir(), 'system-attempt-'))
 const fakes: FakeChatGpt[] = []
 /**
  * The fake site with these options, stopped after the file's tests. The Procedures never press Copy: the page shows the code widget
@@ -68,7 +50,7 @@ export const memory = () => memoryArtifacts({ ...TASK_KIND, content: taskSchema 
 
 export function web(fake: FakeChatGpt, extra: Partial<WebConfig> = {}): WebConfig {
   return {
-    ...webDefaults(join(root, `profile-${next()}`)),
+    ...webDefaults(join(root, `profile-${next()}`), CHATGPT.map),
     url: `${fake.origin}/`,
     executablePath: CHROME,
     timeouts: { load: 10, answer: 20, stable: 0.5 },
@@ -80,6 +62,7 @@ export const account = (config: WebConfig, extra: Partial<WebAccount> = {}): Web
   capabilities: ['research'],
   command: CHROME,
   version: async () => 'fake',
+  site: CHATGPT,
   web: config,
   subprocess: realSubprocess(),
   ...extra,
@@ -139,11 +122,12 @@ export async function run(
   const fake = await site({ answer: blocks(...outputs), ...options })
   more.started?.(fake)
   const { artifacts } = memory()
-  const worker = webWorker(account(web(fake, more.config), more.extra), artifacts, join(root, 'attempts'))
+  const config = web(fake, more.config)
+  const worker = webWorker(account(config, more.extra), artifacts, join(root, 'attempts'))
   const result = await worker.run(
     request({ task: await task(artifacts, more.instructions ?? 'Explain the fake topic.', more.note) }, outputs, more.signal, more.tier),
   )
-  return { artifacts, result, fake }
+  return { artifacts, result, fake, config }
 }
 export const text = async (artifacts: Artifacts, id: string) => Buffer.from(await artifacts.readBytes(id)).toString('utf8')
 export const conversationOf = (artifacts: Artifacts, result: WorkerResult, slot: 'outputs' | 'partial' = 'outputs') => {
@@ -151,5 +135,60 @@ export const conversationOf = (artifacts: Artifacts, result: WorkerResult, slot:
   if (read.state !== 'stored') throw new Error('not stored')
   return { occurrences: read.occurrences, content: read.envelope.content as Conversation }
 }
-export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 export const evidenceOf = async (artifacts: Artifacts, result: WorkerResult) => JSON.parse(await text(artifacts, result.partial!.evidence!))
+/** Polls a condition: the way a test waits, never a fixed sleep. */
+export const eventually = async (what: () => boolean | Promise<boolean>, message: string) => {
+  for (let i = 0; i < 400; i++) {
+    if (await what()) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert.fail(message)
+}
+
+/**
+ * An Account's browser session on stand-ins: no Chrome and no Xvfb start. `launcher` is what starts Chrome (the default
+ * throws, so a test that must not reach it fails there); `stopped` counts the displays that were ended.
+ */
+export function standInSession(config: WebConfig, launcher?: typeof launch) {
+  const state = { launches: 0, stopped: 0 }
+  const session = new BrowserSession({
+    web: config,
+    subprocess: realSubprocess(),
+    display: async (): Promise<Display> => ({
+      display: ':stand-in',
+      pid: 0,
+      env: {},
+      stop: async () => {
+        state.stopped += 1
+      },
+    }),
+    launcher: async (...args) => {
+      state.launches += 1
+      if (!launcher) throw new Error('the launcher must not be called')
+      return launcher(...args)
+    },
+  })
+  return { session, state }
+}
+/** A launch config for a test that starts no Chrome. */
+export const idleConfig = (name: string): WebConfig => ({
+  ...webDefaults(join(root, name), CHATGPT.map),
+  timeouts: { ...TIMEOUT_DEFAULTS },
+})
+
+/** A stand-in for a Chrome the launcher started: a process of its own group that holds the profile's lock, as Chrome's SingletonLock does. */
+export function standInChrome(profileDir: string): number {
+  const child = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  mkdirSync(profileDir, { recursive: true })
+  symlinkSync(`host-${child.pid}`, join(profileDir, 'SingletonLock'))
+  return child.pid!
+}
+export const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}

@@ -10,9 +10,12 @@ import { delimiter, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { chromeMajor } from '../src/chrome.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
-import { launch, webDefaults } from '../src/chatgpt.ts'
-import { acquireDisplay, startXvfb } from '../src/display.ts'
+import { webDefaults } from '../src/config.ts'
+import { launch } from '../src/launch.ts'
+import { startXvfb } from '../src/display.ts'
+import { BrowserSession } from '../src/session.ts'
 import { startRemoteLogin } from '../src/remote-login.ts'
+import { MAP } from './chatgpt-site.ts'
 
 const REFUSED = /a browser launch was refused: SYSTEM_NO_BROWSER is set \(this test belongs in test:web\)/
 const root = mkdtempSync(join(tmpdir(), 'system-no-browser-'))
@@ -47,20 +50,20 @@ after(() => {
 
 test('Xvfb is not started', { timeout: 10_000 }, async () => {
   await assert.rejects(startXvfb(realSubprocess()), REFUSED)
-  await assert.rejects(acquireDisplay(realSubprocess()), REFUSED)
   assert.equal(existsSync(ran), false)
 })
 
-test('Chrome is not started, not even to ask its version', { timeout: 10_000 }, async () => {
+test('Chrome is not started, not even to ask its version, and a tab of a browser session starts no Xvfb either', { timeout: 10_000 }, async () => {
   const chrome = stand('chrome')
   assert.throws(() => chromeMajor(chrome), REFUSED)
-  const web = webDefaults(join(root, 'profile'))
+  const web = webDefaults(join(root, 'profile'), MAP)
   await assert.rejects(launch({ ...web, executablePath: chrome }, { display: ':1', pid: 0, env: { DISPLAY: ':1' }, stop: async () => {} }), REFUSED)
+  await assert.rejects(new BrowserSession({ web: { ...web, executablePath: chrome }, subprocess: realSubprocess() }).tab(), REFUSED)
   assert.equal(existsSync(ran), false)
 })
 
 test('a remote login starts nothing', { timeout: 10_000 }, async () => {
-  await assert.rejects(startRemoteLogin(realSubprocess(), webDefaults(join(root, 'profile'))), REFUSED)
+  await assert.rejects(startRemoteLogin(realSubprocess(), webDefaults(join(root, 'profile'), MAP), MAP), REFUSED)
   assert.equal(existsSync(ran), false)
 })
 

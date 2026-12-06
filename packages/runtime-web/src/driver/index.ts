@@ -1,5 +1,15 @@
-// What `@system/runtime-web` imports, and no more.
-export { ChatGptWebDriver, shippedMap, shippedMapProblem, type PageDiagnostics } from './driver.ts'
+// What `@system/runtime-web` imports of its page logic, and no more.
+export { pageDiagnostics, type PageDiagnostics } from './diagnostics.ts'
 export { ProviderError, type ProviderErrorKind } from './core/errors.ts'
-export type { UiMap } from './ui-ops/map.ts'
-export { bindsPower, Procedures, type PowerTier, type Result } from './procedures.ts'
+export { loadUiMap, type UiMap } from './ui-ops/map.ts'
+export {
+  bindings,
+  bindingProblems,
+  bindsModel,
+  bindsPower,
+  powerReading,
+  Procedures,
+  type Binding,
+  type PowerTier,
+  type Result,
+} from './procedures.ts'

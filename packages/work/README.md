@@ -243,7 +243,7 @@ lost attempts are all Worker attempts confirmed gone by `settle()`, with no effe
 A `drive` dispatches every ready step (pending, every `dependsOn` succeeded) whose Account routing chooses has a free
 slot (a capable Account that is full, or over its quota ceiling, is passed over for the next one; see the
 [agents README](../runtime-cli/README.md#routing-by-headroom)), in Workflow file order, then waits for an attempt to
-report or a slot to be freed. An Account is a Worker's `ref`; a `WorkerPort` offers `maxConcurrentAttempts` (absent means 1; set per Account in the `runtime-cli` row) and an optional `gone(attemptId)`. It also carries the Account's view for
+report or a slot to be freed. An Account is a Worker's `ref`; a `WorkerPort` offers `maxConcurrentAttempts` (absent means 1; set per Account in the `runtime-cli` or `runtime-web` row) and an optional `gone(attemptId)`. It also carries the Account's view for
 `system workers`: `status()`, `quota()` and `version()`
 ([ADR-0018](../../docs/decisions/ADR-0018-runtimes-plug-into-the-worker-registry.md) decision 1), read by
 `Capabilities.accounts()`, and optionally `signIn(step)` and `recheck()`

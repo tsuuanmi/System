@@ -7,9 +7,9 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it, mock } from 'node:test'
 import type { Page } from 'patchright-core'
 import { ProviderError } from '../src/driver/core/errors.ts'
-import { shippedMap } from '../src/driver/driver.ts'
 import { Procedures } from '../src/driver/procedures.ts'
 import { UiEngine } from '../src/driver/ui-ops/engine.ts'
+import { MAP } from './chatgpt-site.ts'
 
 const fakePage = { on: () => {}, off: () => {}, removeListener: () => {}, isClosed: () => false } as unknown as Page
 
@@ -43,7 +43,7 @@ describe('waitForAnswer: the idle limit restarts on progress, the backstop does 
     settings: { answerTimeoutMs: number; answerBackstopMs: number },
     script: (poll: number) => { turns: number; text: string; running: boolean },
   ) {
-    const map = shippedMap()
+    const map = MAP
     const p = new Procedures(fakePage, { ...map, settings: { ...map.settings, answerPollMs: 100, answerStableMs: 300, ...settings } })
     let poll = 0
     let now = script(0)
@@ -60,20 +60,18 @@ describe('waitForAnswer: the idle limit restarts on progress, the backstop does 
     return p
   }
 
-  it('is not cut while the text keeps changing, though the whole wait is longer than the idle limit', async () => {
+  it('is not cut while the text keeps changing or the answer keeps running, though the whole wait is longer than the idle limit', async () => {
     mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     // 40 polls of 100 ms with new text each time: 4 s, four times the 1 s idle limit; then the text holds and the answer is done.
-    const p = procedures({ answerTimeoutMs: 1000, answerBackstopMs: 60_000 }, (poll) => ({ turns: 1, text: `text ${Math.min(poll, 40)}`, running: false }))
-    const result = await drive(p.waitForAnswer({ turns: 0, userTurns: 1 }), 100, 20_000)
-    assert.equal(result.status, 'ok')
-  })
-
-  it('is not cut while the answer is running, and ends when it stops moving for the idle limit', async () => {
-    mock.timers.enable({ apis: ['Date', 'setTimeout'] })
-    const p = procedures({ answerTimeoutMs: 1000, answerBackstopMs: 600_000 }, (poll) => ({ turns: 1, text: 'thinking', running: poll < 50 }))
-    const result = await drive(p.waitForAnswer({ turns: 0, userTurns: 1 }), 100, 20_000)
-    // Running for 5 s, then finished with its text holding: an answer, not a timeout.
-    assert.equal(result.status, 'ok')
+    const changing = procedures({ answerTimeoutMs: 1000, answerBackstopMs: 60_000 }, (poll) => ({
+      turns: 1,
+      text: `text ${Math.min(poll, 40)}`,
+      running: false,
+    }))
+    assert.equal((await drive(changing.waitForAnswer({ turns: 0, userTurns: 1 }), 100, 20_000)).status, 'ok')
+    // Running for 5 s with its text holding, then finished: an answer, not a timeout.
+    const running = procedures({ answerTimeoutMs: 1000, answerBackstopMs: 600_000 }, (poll) => ({ turns: 1, text: 'thinking', running: poll < 50 }))
+    assert.equal((await drive(running.waitForAnswer({ turns: 0, userTurns: 1 }), 100, 20_000)).status, 'ok')
   })
 
   it('ends when nothing moves for the idle limit', async () => {
@@ -97,7 +95,7 @@ describe('waitFor: a page still loading is progress', () => {
   afterEach(() => mock.timers.reset())
 
   function engine(holdsAfter: number) {
-    const e = new UiEngine(fakePage, shippedMap())
+    const e = new UiEngine(fakePage, MAP)
     let polls = 0
     ;(e as unknown as Record<string, unknown>).evaluate = async () => ++polls > holdsAfter
     return e
@@ -124,7 +122,7 @@ describe('waitFor: a page still loading is progress', () => {
 
   it('ends at once when the page is closed, though the backstop is hours away', async () => {
     const closed = { ...fakePage, isClosed: () => true } as unknown as Page
-    const e = new UiEngine(closed, shippedMap())
+    const e = new UiEngine(closed, MAP)
     await assert.rejects(
       e.waitFor({ visible: 'composer.input' }, 3_600_000, new Map(), { active: async () => true, backstopMs: 86_400_000 }),
       (err: unknown) => err instanceof ProviderError && err.kind === 'session_broken',

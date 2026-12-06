@@ -202,7 +202,22 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 - The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
 - The Website Worker is off for now (operator, 2026-12-02): the `runtime-web` row is `disabled: true` in `~/.system/profile.yml`
   because it is not used; the Workflows that need its capabilities (`brainstorm`, `research`) have no Account meanwhile.
-  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`), to be reworked in one pass then (a `BrowserSession` for Xvfb and Chrome among it).
+  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`).
+- The Website Worker was reworked in one pass on 2026-12-06 ([ADR-0026](docs/decisions/ADR-0026-website-workers-are-a-ui-map-and-a-tab.md), accepted, carried directly
+  by the operator's session): no Site in code (a Site is a UI map file with every binding named), one request as `ask` in the shape of OpenAI's Responses API
+  with one set of error codes, a `BrowserSession` per Account whose tabs are the attempts (`maxConcurrentAttempts`), always on a private Xvfb, and a map check
+  with the `site-map` skill for a Site that changed. The row stays off in the operator's profile; no Gemini or DeepSeek map is shipped.
+  Trend of `packages/runtime-web` against `9f38739f` ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)): source `.ts` 5,108 → 6,283 lines
+  (the session, `ask` and the Site checker are new), test `.ts` 5,528 → 5,530 lines and 157 → 133 test declarations, 35 of the 133 for those new parts,
+  the package's Markdown 681 → 491 lines; the `web` check 130 tests in 160 s → 108 in about 125 s on the same machine.
+- The Website Worker's first trial on real Sites (operator, 2026-12-06), in this order: release the rework and turn the row on with the two ChatGPT Accounts;
+  write `packages/runtime-web/ui/gemini.ui.yaml` against the live Site with the Site checker (no fake page and no conformance for it until it has passed
+  the trial) and register three Gemini Accounts, each its own Chrome profile, with no Role and with `models` named from the live menu; then three rounds of
+  five `research` Works sent at once with the canary's question, each pinned to one Account (`--worker <ref>`, one tab per Account), started only when no
+  other Work holds a web Account. It passes when at least 14 of the 15 Worker steps are accepted by the citation verifier, no Account goes to
+  `needs-sign-in` or `challenged`, and five at once finish sooner than five in a row. After a pass: two tabs per Account under the same criteria, and Roles
+  for the Gemini Accounts. After a fail: fix from the evidence of the failed Works and run all 15 again. Not built: an OpenAI-compatible HTTP endpoint in
+  front of `ask` (nothing calls it; looked at again after the trial).
 
 ## 4. Future, not current gates
 

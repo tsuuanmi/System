@@ -7,9 +7,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { shippedMap } from '../src/driver/index.ts'
-import { SITES, TIMEOUT_DEFAULTS, chromeTmpdir, clockMs, launchTimeoutMs, navigationMs, procedureMap, webDefaults } from '../src/chatgpt.ts'
+import { TIMEOUT_DEFAULTS, clockMs, launchTimeoutMs, navigationMs, procedureMap, webDefaults } from '../src/config.ts'
+import { chromeTmpdir } from '../src/launch.ts'
 import { systemChromes } from '../src/chrome.ts'
+import { MAP } from './chatgpt-site.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-clocks-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -31,8 +32,9 @@ function withEnv(values: Record<string, string | undefined>, body: () => void): 
 }
 
 test('the defaults are generous and come from one place', () => {
-  const web = webDefaults(join(root, 'p'))
+  const web = webDefaults(join(root, 'p'), MAP)
   assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS })
+  assert.ok(TIMEOUT_DEFAULTS.close > 0, 'a tab closing has a clock of its own')
   assert.ok(TIMEOUT_DEFAULTS.load >= 120 && TIMEOUT_DEFAULTS.answer >= 1800 && TIMEOUT_DEFAULTS.launch >= 120 && TIMEOUT_DEFAULTS.backstop >= 6 * 3600)
   assert.ok(TIMEOUT_DEFAULTS.screenshot >= 30 && TIMEOUT_DEFAULTS.diagnostics >= 30 && TIMEOUT_DEFAULTS.launchGrace >= 10)
   // An account's own number wins, in seconds; one that sets none gets the default.
@@ -42,22 +44,17 @@ test('the defaults are generous and come from one place', () => {
 })
 
 test('a navigation is bounded by the loading backstop, not by the idle page clock', () => {
-  const web = webDefaults(join(root, 'p'))
+  const web = webDefaults(join(root, 'p'), MAP)
   assert.equal(navigationMs({ ...web, timeouts: { ...web.timeouts, load: 1.5 } }), TIMEOUT_DEFAULTS.loadBackstop * 1000)
   assert.equal(navigationMs({ ...web, timeouts: { ...web.timeouts, loadBackstop: 90 } }), 90_000)
 })
 
 test("the Procedures get the account's idle limit and backstops as the map's settings", () => {
-  const web = webDefaults(join(root, 'p'))
-  const { settings } = procedureMap({ ...web, timeouts: { ...web.timeouts, answer: 600, backstop: 7200, loadBackstop: 900 } }, shippedMap())
+  const web = webDefaults(join(root, 'p'), MAP)
+  const { settings } = procedureMap({ ...web, timeouts: { ...web.timeouts, answer: 600, backstop: 7200, loadBackstop: 900 } }, MAP)
   assert.equal(settings.answerTimeoutMs, 600_000)
   assert.equal(settings.answerBackstopMs, 7_200_000)
   assert.equal(settings.loadBackstopMs, 900_000)
-})
-
-test("the site's home is the UI map's origin, not a literal of this package", () => {
-  assert.equal(SITES.chatgpt!.url, `${shippedMap().site!.origin}/`)
-  assert.equal(webDefaults(join(root, 'p')).url, SITES.chatgpt!.url)
 })
 
 test('a system Chrome is found on PATH by its names, in order, wherever PATH puts it', () => {

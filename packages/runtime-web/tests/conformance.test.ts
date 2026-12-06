@@ -1,17 +1,17 @@
 /**
  * The Procedure contract (conformance.ts) on two Sites, each a map and a fake page: the invented hostile Site
- * (fake-other.ts, ui/fake-other.ui.yaml) and ChatGPT's map on its fake page. Headed Chrome on a private Xvfb; no network.
+ * (fake-other.ts, fake-other.ui.yaml) and ChatGPT's map on its fake page. Headed Chrome on a private Xvfb; no network.
  * Belongs to `test:web`.
  */
 import { readFileSync } from 'node:fs'
 import { after } from 'node:test'
 import { skipHeaded } from '../../testing/support/headed.ts'
 import { page, release } from '../../testing/support/shared-chrome.ts'
-import { shippedMap } from '../src/driver/driver.ts'
 import { loadUiMap } from '../src/driver/ui-ops/map.ts'
 import { conformance, type Fixture, type Scenario } from './conformance.ts'
 import { FakeChatGpt } from './fake-chatgpt.ts'
 import { FakeOther } from './fake-other.ts'
+import { MAP } from './chatgpt-site.ts'
 
 const skip = skipHeaded
 const opened: Array<() => Promise<unknown>> = []
@@ -23,12 +23,16 @@ const env = { skip, page, release }
 
 const other: Fixture = {
   name: 'fake-other (hostile)',
-  map: loadUiMap(readFileSync(new URL('../ui/fake-other.ui.yaml', import.meta.url), 'utf8')),
+  map: loadUiMap(readFileSync(new URL('./fake-other.ui.yaml', import.meta.url), 'utf8')),
+  shows: { model: 'Nova', power: null },
+  models: ['Nova', 'Quill', 'Basalt'],
   async start(scenario: Scenario) {
     const fake = new FakeOther({
       ...(scenario.slow ? { thinkMs: 1500 } : {}),
       signedIn: !scenario.signedOut,
       challenge: scenario.challenge ?? false,
+      challengeWithApp: scenario.challengeWithApp ?? false,
+      errorWithApp: scenario.errorWithApp ?? false,
       failAnswer: scenario.siteError ?? false,
       dropSend: scenario.loseSend ?? false,
       ...(scenario.attachChip ? { attachOver: 100 } : {}),
@@ -37,15 +41,17 @@ const other: Fixture = {
     })
     await fake.start()
     opened.push(() => fake.stop())
-    return { origin: fake.origin, stop: () => fake.stop(), sent: () => fake.sent.length }
+    return { origin: fake.origin, stop: () => fake.stop(), sent: () => fake.sent.length, models: () => fake.models }
   },
 }
 
 const chatgpt: Fixture = {
   name: 'chatgpt-web',
-  map: shippedMap(),
+  map: MAP,
   shows: { model: 'Latest', power: 'Instant' },
   levels: ['Instant', 'Low', 'Medium', 'High', 'Max'],
+  models: ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'],
+  unsupported: { 'error page beside the app': 'the fake ChatGPT shows its error page only in place of the app, as its map defines the state' },
   async start(scenario: Scenario) {
     const fake = new FakeChatGpt({
       thinkMs: scenario.slow ? 1500 : 300,
@@ -55,6 +61,7 @@ const chatgpt: Fixture = {
       codeWidget: !scenario.plainBlocks,
       signedIn: !scenario.signedOut,
       captcha: scenario.challenge ?? false,
+      challengeShown: scenario.challengeWithApp ?? false,
       loadFailure: scenario.siteError ?? false,
       dropSend: scenario.loseSend ?? false,
       ...(scenario.attachChip ? { attachOver: 100, attachAddingMs: 300 } : {}),
@@ -66,7 +73,7 @@ const chatgpt: Fixture = {
     })
     await fake.start()
     opened.push(() => fake.stop())
-    return { origin: fake.origin, stop: () => fake.stop(), sent: () => fake.sent.length }
+    return { origin: fake.origin, stop: () => fake.stop(), sent: () => fake.sent.length, models: () => fake.sent.map((sent) => sent.model) }
   },
 }
 

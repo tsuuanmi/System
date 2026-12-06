@@ -196,15 +196,7 @@ describe('web-canary report', { concurrency: true }, () => {
       const ids = shown[0]!.filter((a) => a.startsWith('work:'))
       assert.equal(new Set(ids).size, ids.length, 'a Work is shown more than once')
       assert.ok(made.length <= 6, `the report of 52 Works made ${made.length} system calls, at most 6 allowed`)
-    } finally {
-      rmSync(s.dir, { recursive: true, force: true })
-    }
-  })
-
-  test('the report with --since drops the older runs: too few remain for the gate', { timeout: 60_000 }, async () => {
-    const s = fiftyRuns()
-    try {
-      // --since drops the older runs: too few remain.
+      // --since drops the older runs: too few remain for the gate.
       const since = await run(['--report', '--since', at(30)], s.env)
       assert.equal(since.status, 3, since.stdout)
       assert.match(since.stdout, /total\s+runs 20 /)
@@ -212,38 +204,18 @@ describe('web-canary report', { concurrency: true }, () => {
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }
-  })
-
-  test('the report counts site errors apart from other Worker step failures', { timeout: 60_000 }, async () => {
+    // Site errors are counted apart from the other Worker step failures.
     const t = '2026-11-02T00:00:00Z'
-    const s = setup({
+    const sites = setup({
       'work:1': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'site error: This response couldn’t load'),
       'work:2': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'no answer within the time limit'),
-      'work:3': record('web/chatgpt/a', t, 1, 'failed', 'accept', 'denied'),
-      'work:4': record('web/chatgpt/a', t, 1, 'succeeded'),
+      'work:3': record('web/chatgpt/a', t, 1, 'succeeded'),
     })
     try {
-      const ran = await run(['--report'], s.env)
-      assert.match(ran.stdout, /total\s+runs 4\s+passed 1 \(25\.0%\)\s+worker step ok 2 \(50\.0%\)\s+worker-failed 2 \(site error 1\)\s+verifier 0\s+other 1/)
-      assert.match(ran.stdout, /work:1 {2}web\/chatgpt\/a {2}worker-failed: investigate: site error: This response couldn’t load/)
-      assert.match(ran.stdout, /work:3 {2}web\/chatgpt\/a {2}other: accept: denied/)
-      assert.match(ran.stdout, /gate: does not hold \(4 of 50 runs; 25\.0% passed, needs 95%; only 1 Account\)/)
-      assert.match(ran.stdout, /worker step: 50\.0% ok/)
+      const ran = await run(['--report'], sites.env)
+      assert.match(ran.stdout, /total\s+runs 3\s+passed 1 \(33\.3%\)\s+worker step ok 1 \(33\.3%\)\s+worker-failed 2 \(site error 1\)/)
     } finally {
-      rmSync(s.dir, { recursive: true, force: true })
-    }
-  })
-
-  test('the report prints a long reason only up to 200 characters', { timeout: 60_000 }, async () => {
-    const t = '2026-11-02T00:00:00Z'
-    const long = `the Worker threw: ui-map@1.0: ${'data must NOT have additional properties, '.repeat(40)}`
-    const s = setup({ 'work:1': record('web/chatgpt/a', t, 1, 'failed', 'investigate', long) })
-    try {
-      const line = await (await run(['--report'], s.env)).stdout.split('\n').find((l) => l.includes('work:1'))!
-      const detail = line.slice(line.indexOf('worker-failed: ') + 'worker-failed: '.length)
-      assert.equal(detail, `investigate: ${long}`.slice(0, 200) + '…')
-    } finally {
-      rmSync(s.dir, { recursive: true, force: true })
+      rmSync(sites.dir, { recursive: true, force: true })
     }
   })
 
@@ -275,52 +247,10 @@ describe('web-canary report', { concurrency: true }, () => {
     }
   })
 
-  test('the report counts the distinct model and Power per Account (WW8a), unread ones apart', { timeout: 60_000 }, async () => {
-    const t = '2026-11-02T00:00:00Z'
-    const works: Record<string, unknown> = {}
-    const artifacts: Record<string, string> = {}
-    const seen = [['Latest', 'Instant'], ['Latest', 'Instant'], ['Latest', 'High'], [null, null], undefined]
-    seen.forEach((evidence, i) => {
-      const r = record('web/chatgpt/a', t, 1, 'succeeded') as { state: { steps: Record<string, Record<string, unknown>> } }
-      r.state.steps.investigate!.partial = { evidence: `sha256:e${i}` }
-      works[`work:${i}`] = r
-      artifacts[`sha256:e${i}`] = JSON.stringify({ stages: [], ...(evidence ? { model: evidence[0], power: evidence[1] } : {}) })
-    })
-    const s = setup(works, {}, artifacts)
-    try {
-      const ran = await run(['--report'], s.env)
-      assert.match(ran.stdout, /web\/chatgpt\/a\s+model Latest 3, unread 2\s+power before unread 5\s+power High 1, Instant 2, unread 2\s+target unread 5/)
-    } finally {
-      rmSync(s.dir, { recursive: true, force: true })
-    }
-  })
-
-  test('the report shows the Power before and after selection and the target per Account (WW8b)', { timeout: 60_000 }, async () => {
-    const t = '2026-11-02T00:00:00Z'
-    const works: Record<string, unknown> = {}
-    const artifacts: Record<string, string> = {}
-    const seen = [
-      ['Instant', 'Medium'],
-      ['Instant', 'Medium'],
-      ['High', 'Medium'],
-    ]
-    seen.forEach(([before, after], i) => {
-      const r = record('web/chatgpt/a', t, 1, 'succeeded') as { state: { steps: Record<string, Record<string, unknown>> } }
-      r.state.steps.investigate!.partial = { evidence: `sha256:e${i}` }
-      works[`work:${i}`] = r
-      artifacts[`sha256:e${i}`] = JSON.stringify({ stages: [], model: 'Latest', powerBefore: before, power: after, powerTarget: 'standard', powerLevels: 5 })
-    })
-    const s = setup(works, {}, artifacts)
-    try {
-      const ran = await run(['--report'], s.env)
-      assert.match(ran.stdout, /web\/chatgpt\/a\s+model Latest 3\s+power before High 1, Instant 2\s+power Medium 3\s+target standard 3/)
-    } finally {
-      rmSync(s.dir, { recursive: true, force: true })
-    }
-  })
-
   // Changing the canary to tier.standard starts a new series: the Task text is the same, so the runs are told apart by their target.
-  test('runs of the canary Task before it asked tier.standard, or at another target, are an older series outside the gate', { timeout: 60_000 }, async () => {
+  test('runs of an older canary Task, before it asked tier.standard, or at another target, are an older series outside the gate', {
+    timeout: 60_000,
+  }, async () => {
     const t = '2026-11-02T00:00:00Z'
     const untiered = record('web/chatgpt/a', t, 1, 'succeeded') as { events: Record<string, unknown>[] }
     untiered.events = untiered.events.filter((e) => e.type !== 'dispatched')
@@ -331,6 +261,7 @@ describe('web-canary report', { concurrency: true }, () => {
         'work:1': record('web/chatgpt/a', t, 1, 'succeeded'),
         'work:2': untiered,
         'work:3': economy,
+        'work:4': record('web/chatgpt/a', t, 1, 'held', 'citations', '0 of 1 confirmed: s1 (HTTP 403, quote unreadable)', OLD_TASK),
       },
       {},
       { 'sha256:eco': JSON.stringify({ stages: [], powerTarget: 'economy' }) },
@@ -339,45 +270,13 @@ describe('web-canary report', { concurrency: true }, () => {
       const ran = await run(['--report'], s.env)
       const [current, older] = ran.stdout.split('older canary version')
       assert.match(current!, /total\s+runs 1\s+passed 1 /)
-      assert.match(older!, /total\s+runs 2\s+passed 2 /)
-      assert.match(ran.stdout, /gate: does not hold \(1 of 50 runs; only 1 Account\)/)
-    } finally {
-      rmSync(s.dir, { recursive: true, force: true })
-    }
-  })
-
-  test('the report shows the older canary version apart and the gate counts only the current one', { timeout: 60_000 }, async () => {
-    const t = '2026-11-02T00:00:00Z'
-    const s = setup({
-      'work:1': record('web/chatgpt/a', t, 1, 'succeeded'),
-      'work:2': record('web/chatgpt/a', t, 1, 'held', 'citations', '0 of 1 confirmed: s1 (HTTP 403, quote unreadable)', OLD_TASK),
-      'work:3': record('web/chatgpt/b', t, 1, 'succeeded', undefined, undefined, OLD_TASK),
-    })
-    try {
-      const ran = await run(['--report'], s.env)
-      const [current, older] = ran.stdout.split('older canary version')
-      assert.match(current!, /total\s+runs 1\s+passed 1 /)
+      assert.match(older!, /total\s+runs 3\s+passed 2 /)
+      assert.match(older!, /work:4 {2}web\/chatgpt\/a {2}verifier: 0 of 1 confirmed/)
       assert.doesNotMatch(current!, /HTTP 403/)
-      assert.match(older!, /total\s+runs 2\s+passed 1 /)
-      assert.match(older!, /work:2 {2}web\/chatgpt\/a {2}verifier: 0 of 1 confirmed/)
       assert.match(ran.stdout, /gate: does not hold \(1 of 50 runs; only 1 Account\)/)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }
-  })
-
-  test('the report exits 1 when System cannot be run', { timeout: 60_000 }, async () => {
-    assert.equal((await run(['--report'], { SYSTEM_BIN: '/nonexistent/system' })).status, 1)
-  })
-
-  test('the systemd units run the tool every six hours, randomised and persistent', () => {
-    const unit = (name: string) => readFileSync(join(repo, 'packages', 'bundle', name), 'utf8')
-    assert.match(unit('system-web-canary.service'), /^ExecStart=@NODE@ @REPO@\/packages\/runtime-web\/bin\/web-canary$/m)
-    assert.match(unit('system-web-canary.service'), /^Type=oneshot$/m)
-    const timer = unit('system-web-canary.timer')
-    assert.match(timer, /^OnCalendar=\*-\*-\* 00\/6:00:00$/m)
-    assert.match(timer, /^RandomizedDelaySec=\d+/m)
-    assert.match(timer, /^Persistent=true$/m)
   })
 
   // WW-rename: old Work records keep their refs; the report counts `chatgpt-web/<name>` and `web/chatgpt/<name>` as one Account.

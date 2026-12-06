@@ -1,37 +1,24 @@
 # @system/runtime-web tests
 
-Most of these run a real headed Chrome on Xvfb, so `corepack pnpm test` leaves them out; `corepack pnpm test:web` runs them. `test:web` lists only files that start a browser: [web-check-guard.test.ts](web-check-guard.test.ts) (unit) fails for a listed file that does not use `packages/test-support/headed.ts` (or the marker `packages/test-support/browser-test.ts`), so a logic-only test goes in a `<name>.unit.test.ts` file that `corepack pnpm test` runs (web-3a). [chatgpt-logic.unit.test.ts](chatgpt-logic.unit.test.ts) holds the pure tests of the chatgpt Worker (block parsing, prompt, cookies, launch flags and clock, profile preparation, moved from chatgpt-a/b); [canary-report.unit.test.ts](canary-report.unit.test.ts) the report of `packages/runtime-web/bin/web-canary` (moved from `packages/testing/smoke/web-canary.test.ts`).
-[no-browser.test.ts](no-browser.test.ts) is the exception: it runs in `test` and shows that `SYSTEM_NO_BROWSER=1` refuses every browser launch.
+Two sets. `corepack pnpm test` runs every `*.test.ts` that starts no browser, with `SYSTEM_NO_BROWSER=1` (any launch of Chrome or Xvfb throws at once). `corepack pnpm test:web` runs the files listed in the `web` set of [scripts/test-sets.json](../../../scripts/test-sets.json): they start a headed Chrome on a private Xvfb, against a fake site, with no network and no account (a Chrome that cannot start fails them, see [test support](../../testing/support/README.md)). [web-check-guard.test.ts](web-check-guard.test.ts) fails for a listed file that does not use the headed helper, so a logic-only test goes in a `*.unit.test.ts` file. A test that needs a browser belongs in `web`; one that needs none must run under `SYSTEM_NO_BROWSER=1`.
 
-[chatgpt-a.test.ts](chatgpt-a.test.ts), [chatgpt-b.test.ts](chatgpt-b.test.ts) and [chatgpt-c.test.ts](chatgpt-c.test.ts) (one file split in three so the runner runs them in separate processes at once, web-2; shared helpers in [chatgpt-support.ts](chatgpt-support.ts)) run the `web` Runtime against System 1's
-fake ChatGPT site ([fake-chatgpt.ts](fake-chatgpt.ts); scenarios
-are its options; the Chrome the Runtime chooses, headed on a private Xvfb; a Chrome that cannot start fails them, see [test support](../../testing/support/README.md)).
-Its WW1 tests seed a disposable profile with tabs and relaunch it after a clean close and after a SIGKILL, check the one-working-tab invariant (a late page is closed too), the launch clock (a launcher that never returns, with its Chrome killed, and one that fails), a held profile that is never launched, a launch that fails while another Chrome holds the profile, a close that leaves the process or cannot identify it, a late page that will not close, the stage and limit a timeout names, send attempted against confirmed, and the evidence record of good, failed, cancelled and timed-out attempts. [fake-chatgpt/](fake-chatgpt) is a small page for the remote sign-in tests only.
-Every attempt test runs on the generic Procedures, the only page logic (WW2-iv).
-[health.test.ts](health.test.ts) (no browser, so it is in `corepack pnpm test`) covers the circuit breaker (WW6d): each transition, a failure of the Host's that leaves the state alone, one notice per change, the state surviving a restart, and routing that skips an Account in quarantine and uses the other; [chatgpt-health.test.ts](chatgpt-health.test.ts) runs it around attempts on the fake site (a sign-in wall, a challenge, a site error and a success, a failed launch) and covers the recheck (passes, fails on a wall or a challenge, a held profile).
-[subprocess.unit.test.ts](subprocess.unit.test.ts) shows that the display and the remote sign-in spawn through the DSH subprocess service (`ctx.subprocess`): no `node:child_process` import, an Xvfb spawned through it and gone after `stop`.
-[chrome.test.ts](chrome.test.ts) covers the Chrome choice and its install with an injected installer. [remote-login.test.ts](remote-login.test.ts)
-runs the remote sign-in against that page over a real Xvfb and VNC server
-(skipped with the reason where there is none): the token, the WebSocket reaching
-the VNC socket of the whole screen, real pointer input reaching the page, Save,
-Cancel, expiry, and that Xvfb, the VNC server and the browser are gone after;
-and the failure at once without a VNC server on `PATH`, an attempt on its own Xvfb, Xvfbs started together from one display number, and the refusal
-without Xvfb, of an unknown site, a ref that does not fit it and a second slot ([accounts.test.ts](accounts.test.ts)).
+## Without a browser
 
-The booted profile is covered by [packages/testing/smoke/chatgpt-web.test.ts](../../testing/smoke/README.md) (the row on), [packages/testing/smoke/web-worker-off.test.ts](../../testing/smoke/web-worker-off.test.ts) (the row off: no web Accounts), and the website by the credential-gated `packages/testing/smoke/real-web.test.ts`.
+- [accounts.test.ts](accounts.test.ts): the row's config through `apply` (listing, capabilities and tiers, the Workers it registers, `sites`, `maxConcurrentAttempts`, `models`, `url`, `timeouts`, `profileDir`) and what a refused Account looks like.
+- [health.test.ts](health.test.ts): the circuit breaker of an Account (WW6d): what a failure means, the transitions, attempts that ran at once, the notices, the state file across a restart, and routing that skips a quarantined Account.
+- [logic.unit.test.ts](logic.unit.test.ts): the pure parts of the Worker: the outputs of an answer (`parseBlocks`, `fillOutputs`), the prompt, the error of a response (`askError`, `failureOf`), cookies, launch flags and profile preparation.
+- [clocks.unit.test.ts](clocks.unit.test.ts), [site-text.test.ts](site-text.test.ts), [progress.test.ts](progress.test.ts): the clocks and Chrome lookup; the Site's text living in its map and nowhere in `src`; a wait that is not cut while there is progress.
+- [session.unit.test.ts](session.unit.test.ts), [procedures-map.test.ts](procedures-map.test.ts), [ui-engine.unit.test.ts](ui-engine.unit.test.ts): the browser session on a stand-in (its end with the row included), the UI map format, and two pieces of the UI engine.
+- [sign-in-close.unit.test.ts](sign-in-close.unit.test.ts): a Chrome that hangs while closing never hangs a sign-in: the close is bounded by the `close` clock and the Chrome is killed.
+- [subprocess.unit.test.ts](subprocess.unit.test.ts), [no-browser.test.ts](no-browser.test.ts): the display and remote sign-in spawn through the DSH subprocess service; `SYSTEM_NO_BROWSER=1` refuses every launch.
+- [canary-report.unit.test.ts](canary-report.unit.test.ts): the report of `bin/web-canary`, on a fake `system`.
 
-## The page logic (`src/driver`)
+## With a browser (`web`)
 
-[engine.test.ts](engine.test.ts) is System 1's
-UI engine spec on `node:test`: map loading and overlay and the readback diff. [driver.test.ts](driver.test.ts) runs the driver's `checkAuth`, `open` (the awaited Chat/Work switch) and `diagnostics` against
-[fake-chatgpt.ts](fake-chatgpt.ts), System 1's stand-in for chatgpt.com (its
-header lists the live traps it reproduces), in a headed Chrome on a private
-Xvfb. [serve-fake-chatgpt.ts](serve-fake-chatgpt.ts) serves the fake from its
-own process, for tests that block their event loop. The fake's `modeSwitch`, `modeSwitchDelayMs`, `modeFlipToWorkMs`, `signOutAfterMs` and `challengeAfterMs` reproduce a switch that is late, absent, or changes, and a session that ends or a challenge that appears while it is awaited. The Runtime's attempts are tested by the paragraphs above.
+- [procedures.test.ts](procedures.test.ts): the Procedures that login, recheck and every attempt run: a late mode switch, a session that ends or a challenge while the mode is verified, the logged-out shell, the Site's error page, the redacted diagnostics, a code block without its label. [conformance.test.ts](conformance.test.ts) runs the whole contract ([conformance.ts](conformance.ts)) on two Sites.
+- `attempt-*.test.ts` (one file split so the runner runs them in separate processes, shared helpers in [attempt-support.ts](attempt-support.ts)), [session.test.ts](session.test.ts), [site-check.test.ts](site-check.test.ts): the Worker's attempts, the session on a real Chrome and the Site checker.
+- [chrome.test.ts](chrome.test.ts) (the Chrome choice and its install, injected installer), [remote-login.test.ts](remote-login.test.ts) (the remote sign-in over a real Xvfb and VNC server, skipped with the reason where there is none).
 
-[conformance.ts](conformance.ts) is the Procedure contract as a suite over any map and
-fake page; [conformance.test.ts](conformance.test.ts) runs it (headed Chrome, `test:web`) on
-[fake-other.ts](fake-other.ts), an invented hostile Site (no temporary chat, no mode switch,
-a plain textarea, a status element instead of a Stop button, its error inside the answer, the
-code label above the code, a long paste kept as a file chip labelled by its text), and on ChatGPT's map and fake. [procedures-map.test.ts](procedures-map.test.ts)
-(unit, no Chrome) is the `ui-map@1.7` schema and validation.
+The fakes: [fake-chatgpt.ts](fake-chatgpt.ts) (System 1's stand-in for chatgpt.com; its options are the scenarios; [serve-fake-chatgpt.ts](serve-fake-chatgpt.ts) serves it from its own process), [fake-other.ts](fake-other.ts) with [fake-other.ui.yaml](fake-other.ui.yaml) (an invented hostile Site), [fake-chatgpt/](fake-chatgpt) (a small page for the remote sign-in).
+
+The booted profile is covered by [chatgpt-web.test.ts](../../testing/smoke/chatgpt-web.test.ts) (the row on, through a real Host) and [web-worker-off.test.ts](../../testing/smoke/web-worker-off.test.ts) (the row off); the website itself by the credential-gated `real-web.test.ts` there.

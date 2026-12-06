@@ -205,10 +205,3 @@ export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayCl
     throw error
   }
 }
-
-/** What a browser runs on: the operator's own `DISPLAY` when one is set, else a private Xvfb. */
-export async function acquireDisplay(subprocess: SubprocessRuntime, clocks: DisplayClocks = {}): Promise<Display> {
-  const own = process.env.DISPLAY
-  if (own) return { display: own, pid: 0, env: { DISPLAY: own }, stop: async () => {} }
-  return startXvfb(subprocess, clocks)
-}

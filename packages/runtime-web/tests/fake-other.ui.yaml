@@ -1,8 +1,8 @@
 # The map of tests/fake-other.ts, an invented Site made unlike chatgpt.com on purpose (WW2-ii): it is the proof that
 # the generic Procedures need only a map and a page. It has no temporary chat (no `site.temporaryChat`), no mode
-# switch (no `modes`), a plain textarea, no Stop button (a status element: "Generating…" / "Done"), its error inside
+# switch (no `modes`), no Power control, its app away from `/`, a plain textarea, no Stop button (a status element: "Generating…" / "Done"), its error inside
 # the answer, the code label in its own element above the code, and a long paste turned into a file chip labelled by its text.
-schema: ui-map@1.7
+schema: ui-map@1.10
 provider: fake-other
 uiRevision: '2026-11-08'
 locales: [en]
@@ -10,7 +10,29 @@ locales: [en]
 site:
   # A test serves the fake on a free port and gives that origin to the Procedures.
   origin: 'http://127.0.0.1'
-  conversationUrl: '^/chat/([0-9a-f]+)$'
+  # The app is not at `/` here: `/` redirects nowhere and shows a landing page.
+  homePath: '/app'
+
+# The whole mapping the Procedures use. None of these ids is a convention name: the code reads them from here.
+auth:
+  signedIn: state.ready
+  signedOut: state.signed-out
+  loginPage: state.login-wall
+  challenge: state.human-check
+  errorPage: state.broken
+composer:
+  input: box.prompt
+  clear: box.wipe
+  insert: box.fill
+  attach: box.paste
+  send: box.submit
+model:
+  open: picker.open
+  close: picker.close
+  showModels: picker.list
+  menu: picker.menu
+  option: picker.option
+  selected: picker.current
 
 settings:
   modeReadyMs: 1000
@@ -44,10 +66,10 @@ elements:
   auth.challenge:
     candidates:
       - { role: heading, name: { en: '^Checking your browser$' } }
-  composer.input:
+  box.prompt:
     candidates:
       - { css: 'textarea#box' }
-  composer.send:
+  box.send-button:
     candidates:
       - { css: 'button.go' }
   composer.file:
@@ -58,6 +80,30 @@ elements:
   composer.file-reading:
     candidates:
       - { css: '#files li.reading' }
+  page.broken:
+    description: The site's own error page, which can show beside the app.
+    candidates:
+      - { css: 'p.broken' }
+  picker.menu:
+    candidates:
+      - { css: '#model-menu' }
+  picker.option:
+    description: One button per model; its first line is the name, the line under it a description.
+    scope: picker.menu
+    cardinality: many
+    candidates:
+      - { css: '#model-list button.opt' }
+  picker.current:
+    scope: picker.menu
+    candidates:
+      - { css: '#model-list button.opt[aria-selected="true"]' }
+  picker.button:
+    candidates:
+      - { css: 'button#model-btn' }
+  picker.list-link:
+    scope: picker.menu
+    candidates:
+      - { css: 'a#show-models' }
   turn.user:
     cardinality: many
     candidates:
@@ -87,40 +133,60 @@ elements:
       - { css: '.blk > .lbl' }
 
 actions:
-  composer.clear:
-    do: clearText
-    target: composer.input
-    require: [editable]
-    verify: { visible: composer.input }
+  picker.open:
+    do: click
+    target: picker.button
+    verify: { visible: picker.menu }
     sideEffect: reversible
     timeouts: { resolveMs: 3000, verifyMs: 2000 }
-  composer.insert:
-    do: pasteText
-    target: composer.input
-    require: [editable]
-    verify: { visible: composer.input }
-    sideEffect: none
+  picker.close:
+    do: press
+    key: Escape
+    target: picker.button
+    verify: { hidden: picker.menu }
+    sideEffect: reversible
     timeouts: { resolveMs: 3000, verifyMs: 2000 }
-  composer.attach:
-    do: attachText
-    target: composer.input
-    require: [editable]
-    verify: { visible: composer.input }
-    sideEffect: none
-    timeouts: { resolveMs: 3000, verifyMs: 2000 }
-  composer.send:
+  picker.list:
     do: click
-    target: composer.send
+    target: picker.list-link
+    verify: { visible: picker.option }
+    sideEffect: reversible
+    timeouts: { resolveMs: 3000, verifyMs: 2000 }
+  box.wipe:
+    do: clearText
+    target: box.prompt
+    require: [editable]
+    verify: { visible: box.prompt }
+    sideEffect: reversible
+    timeouts: { resolveMs: 3000, verifyMs: 2000 }
+  box.fill:
+    do: pasteText
+    target: box.prompt
+    require: [editable]
+    verify: { visible: box.prompt }
+    sideEffect: none
+    timeouts: { resolveMs: 3000, verifyMs: 2000 }
+  box.paste:
+    do: attachText
+    target: box.prompt
+    require: [editable]
+    verify: { visible: box.prompt }
+    sideEffect: none
+    timeouts: { resolveMs: 3000, verifyMs: 2000 }
+  box.submit:
+    do: click
+    target: box.send-button
     require: [enabled]
     verify: { countIncreased: turn.user }
     sideEffect: irreversible
     timeouts: { resolveMs: 3000, verifyMs: 1000 }
 
 states:
-  auth.signed-in: { visible: composer.input }
-  auth.login-page: { allOf: [{ visible: auth.login }, { not: { visible: composer.input } }] }
-  auth.signed-out: { state: auth.login-page }
-  auth.challenge: { visible: auth.challenge }
+  state.ready: { visible: box.prompt }
+  state.login-wall: { allOf: [{ visible: auth.login }, { not: { visible: box.prompt } }] }
+  state.signed-out: { state: state.login-wall }
+  state.human-check: { visible: auth.challenge }
+  state.broken: { visible: page.broken }
   answer.running: { visible: status.generating }
   answer.finished: { visible: status.done }
   answer.site-error: { visible: answer.error }

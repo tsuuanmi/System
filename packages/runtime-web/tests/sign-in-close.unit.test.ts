@@ -1,0 +1,105 @@
+/**
+ * A Chrome that hangs while it closes never hangs a sign-in: the close is bounded by the Account's `close` clock, and
+ * the Chrome this process started is killed (launch.ts `closeBrowser`, shared with the session). Stand-in browsers;
+ * the real ones are in remote-login.test.ts and attempt-happy.test.ts.
+ */
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { WebSocketServer } from 'ws'
+import { processAlive } from '@system/attempt'
+import { TIMEOUT_DEFAULTS, type WebConfig } from '../src/config.ts'
+import type { Display } from '../src/display.ts'
+import { closeBrowser } from '../src/launch.ts'
+import { webLogin } from '../src/login.ts'
+import { serve } from '../src/remote-login.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
+import { MAP } from './chatgpt-site.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'system-signin-close-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+/** A Chrome whose `close()` never returns. */
+function hanging(extra: Record<string, unknown> = {}) {
+  const state = { closes: 0 }
+  const context = {
+    close: () => {
+      state.closes += 1
+      return new Promise<void>(() => {})
+    },
+    on: () => {},
+    pages: () => [],
+    addCookies: async () => {},
+    newPage: async () => ({ goto: async () => Promise.reject(new Error('the page did not load')) }),
+    ...extra,
+  }
+  return { context, state }
+}
+const config = (name: string): WebConfig => ({
+  profileDir: join(root, name),
+  temporaryChat: false,
+  url: 'http://127.0.0.1:9/',
+  timeouts: { ...TIMEOUT_DEFAULTS, close: 0.1 },
+  maxOutsideChars: 200,
+})
+/** A process that stands for Chrome: its own process group, which ignores nothing but never exits by itself. */
+function chromeStandIn(): number {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  return child.pid!
+}
+
+test('closeBrowser: a Chrome that never closes is killed after the close clock, and the report says so', async () => {
+  const pid = chromeStandIn()
+  const { context } = hanging()
+  const unverified = await closeBrowser(context as never, pid, 100)
+  assert.match(unverified ?? '', new RegExp(`${pid} did not exit when it was closed; it was killed`))
+  assert.equal(processAlive(pid), false, 'the Chrome is gone')
+})
+
+test('a manual or cookie sign-in whose Chrome never closes ends within the close clock', async () => {
+  const { context, state } = hanging()
+  const cookie = JSON.stringify([{ name: 'a', value: 'b', domain: '127.0.0.1' }])
+  await assert.rejects(
+    webLogin(realSubprocess(), config('login'), MAP, {
+      cookies: cookie,
+      display: ':stand-in',
+      cookieDomains: ['127.0.0.1'],
+      launcher: async () => context as never,
+    }),
+    /the page did not load/,
+  )
+  assert.equal(state.closes, 1, 'the close was asked for, and the sign-in did not wait for it')
+})
+
+test('a remote sign-in whose Chrome never closes ends within the close clock, killing the Chrome it started', async () => {
+  const pid = chromeStandIn()
+  const { context } = hanging()
+  const server = createServer()
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const display: Display = { display: ':stand-in', pid: 0, env: {}, stop: async () => {} }
+  const vnc = { stop: async () => {} }
+  const session = serve(
+    config('remote'),
+    MAP,
+    {
+      display,
+      context: context as never,
+      pid,
+      vnc: vnc as never,
+      socketDir: mkdtempSync(join(root, 'sock-')),
+      server,
+      wss: new WebSocketServer({ noServer: true }),
+    },
+    {},
+  )
+  await session.cancel()
+  const report = await session.done
+  assert.match(report.detail, /cancelled/)
+  assert.match(report.detail, new RegExp(`${pid} did not exit when it was closed; it was killed`))
+  assert.equal(processAlive(pid), false)
+})
