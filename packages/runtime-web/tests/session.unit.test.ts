@@ -652,6 +652,64 @@ test('the session after a disposed one starts its Chrome only once the old Chrom
   await tab.release()
 })
 
+test('a session disposed before it ever started its Chrome still stands between the old Chrome and the next session, and a sign-in waits for the old Chrome too', async () => {
+  const old = new FakeContext()
+  let exit!: () => void
+  old.exits = new Promise<void>((resolve) => (exit = resolve))
+  const contexts = [old, new FakeContext()]
+  let launches = 0
+  const options = {
+    web: { profileDir: join(root, 'reloaded-twice-profile'), keepChromeSeconds: 600, timeouts: { ...TIMEOUT_DEFAULTS } },
+    subprocess: realSubprocess(),
+    display: async (): Promise<Display> => ({ display: ':stand-in', pid: 0, env: {}, stop: async () => {} }),
+    launcher: async () => contexts[launches++] as unknown as BrowserContext,
+  }
+  const first = sessionOf(options)
+  await (await first.tab()).release()
+  // The row is reloaded twice in a row while the old Chrome is still closing: the session between them never had a tab.
+  const disposed = first.dispose()
+  void sessionOf(options).dispose()
+  const third = sessionOf(options)
+  // A sign-in runs its own Chrome on the profile: it is given the browser only once the old Chrome has ended.
+  let reserved = false
+  const reserving = third.reserve('a sign-in').then((release) => {
+    reserved = true
+    return release
+  })
+  await settle()
+  await settle()
+  assert.equal(reserved, false, 'no sign-in on the profile while the old Chrome is closing')
+  exit()
+  await disposed
+  ;(await reserving)()
+  const tab = await third.tab()
+  assert.equal(launches, 2)
+  await tab.release()
+  // The same with a tab asked at once of the third session.
+  const again = new FakeContext()
+  let leave!: () => void
+  again.exits = new Promise<void>((resolve) => (leave = resolve))
+  const more = [again, new FakeContext()]
+  let started = 0
+  const other = {
+    ...options,
+    web: { ...options.web, profileDir: join(root, 'reloaded-twice-tab-profile') },
+    launcher: async () => more[started++] as unknown as BrowserContext,
+  }
+  const one = sessionOf(other)
+  await (await one.tab()).release()
+  const ended = one.dispose()
+  void sessionOf(other).dispose()
+  const opening = sessionOf(other).tab()
+  await settle()
+  await settle()
+  assert.equal(started, 1, 'no second Chrome on the profile while the first one is closing')
+  leave()
+  await ended
+  await (await opening).release()
+  assert.equal(started, 2)
+})
+
 test('a launch abandoned at its clock is closed when it comes up late, and a close that fails then is not an unhandled rejection', async () => {
   const unhandled: unknown[] = []
   const note = (reason: unknown) => unhandled.push(reason)

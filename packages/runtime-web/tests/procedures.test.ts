@@ -262,6 +262,47 @@ test('an answer that stands with nothing running and no done marker ends the wai
   assert.match(waited.reason!, /answer\.done/)
 })
 
+test('an answer that still grows without its done marker is progress on a map with no running marker: the wait goes on until the marker shows', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  // No running marker, and a done marker the test draws itself once the text has grown for longer than the idle clock.
+  const { running: _running, ...answer } = MAP.answer
+  const unmarked: UiMap = {
+    ...MAP,
+    elements: { ...MAP.elements, 'answer.mark': { candidates: [{ css: '#marked-done' }] } },
+    states: { ...MAP.states, 'answer.marked': { visible: 'answer.mark' } },
+    answer: { ...answer, done: 'answer.marked' },
+  }
+  const { page: tab, procedures } = await start({}, { answer: 2 }, unmarked)
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'ok', sent.reason)
+  await tab.evaluate(() => {
+    let words = 0
+    const timer = setInterval(() => {
+      const said = [...document.querySelectorAll('h4')].filter((heading) => heading.textContent?.startsWith('ChatGPT said')).at(-1)
+      if (!said?.nextElementSibling) return
+      words += 1
+      said.nextElementSibling.append(` word${words}`)
+      if (words < 16) return
+      clearInterval(timer)
+      document.body.insertAdjacentHTML('beforeend', '<i id="marked-done">done</i>')
+    }, 300)
+  })
+  const waited = await procedures.waitForAnswer(sent.value!)
+  assert.equal(waited.status, 'ok', waited.reason)
+  assert.match(waited.value!.text, /word16$/)
+})
+
 // Live on gemini.google.com (2026-12-06): seven answers in a row on one Account were a finished turn that held only one of these sentences.
 test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
   const { map } = shippedSite('gemini')

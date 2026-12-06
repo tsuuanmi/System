@@ -264,10 +264,11 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
 - **A send** whose click or key was made and that the page never shows is `send_unknown` and is never repeated; one that
   failed before the click sent nothing and fails as what stopped it. The Site's own error in the answer fails the
   attempt at once. While an answer is awaited, a session that ended, a challenge or the Site's error page ends the wait
-  as `signed_out`, `challenge` or `site_error`; an answer that is running, with or without text yet, restarts the
-  `answer` clock. An answer that stands with nothing running and no done marker until that clock ends is `ui_drift`:
-  the map's `answer.done` no longer matching is likelier than a slow Site. A map's error rule `on: answer` (the Site
-  answering with its usage limit, say) fails the read as the rule's kind; no shipped map has one yet.
+  as `signed_out`, `challenge` or `site_error`; an answer that is running, with or without text yet, or whose text
+  still grows, restarts the `answer` clock. An answer that stands with nothing running and no done marker until that
+  clock ends is `ui_drift`: the map's `answer.done` no longer matching is likelier than a slow Site. A map's error rule
+  `on: answer` (the Site answering with its usage limit, say) fails the read as the rule's kind; no shipped map has one
+  yet.
 - **Evidence** (`web-evidence@1`, [evidence.ts](src/evidence.ts)) is written before Chrome starts and rewritten
   atomically at each stage: stage times, `promptSendAttempted` and `promptSubmitted`, the failed stage and its kind, the
   model and Power seen and selected (`modelSelected`), how each output was filled and how many code blocks the page
