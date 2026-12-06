@@ -2,8 +2,9 @@
 # model menu, a sent prompt and its answer were checked there. Signed in (two Accounts, one in English and one in
 # Vietnamese), the checker holds on the home page. Not bound yet: the temporary chat a signed-in page offers.
 # The `overlays` rule was seen to work once (the tip does not come back on an Account that dismissed it).
-# Two Works at once on one signed-in Account ran their turns to the end (2026-12-06); none is accepted yet: the
-# answers of the later runs were the Site's own error sentences (`answer.error`).
+# Two Works at once on one signed-in Account were accepted in the Everyday help mode (2026-12-06). That day Deeper
+# analysis answered with the Site's own error sentences (`answer.error`), and Code & complex work was not in the
+# Account's plan: choosing it opens an upgrade dialog over the page (not bound).
 # When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
 schema: ui-map@1.13
 provider: gemini-web
