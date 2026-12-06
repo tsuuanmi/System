@@ -270,7 +270,8 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
   answering with its usage limit, say) fails the read as the rule's kind; no shipped map has one yet.
 - **Evidence** (`web-evidence@1`, [evidence.ts](src/evidence.ts)) is written before Chrome starts and rewritten
   atomically at each stage: stage times, `promptSendAttempted` and `promptSubmitted`, the failed stage and its kind, the
-  model and Power seen and selected (`modelSelected`), how each output was filled, the session's page counts (`pages`),
+  model and Power seen and selected (`modelSelected`), how each output was filled and how many code blocks the page
+  rendered (`blocks`), the session's page counts (`pages`),
   `sharedBrowser` and `composeWaitMs`. Counts, times and versions only: no cookie, prompt or answer text.
 - **The browser.** [session.ts](src/session.ts) closes any page it did not open (a restored tab, a popup); a page that
   will not close fails the open tabs. [launch.ts](src/launch.ts) prepares the profile (cookies and storage are never
