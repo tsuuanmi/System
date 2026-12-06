@@ -257,12 +257,20 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   up so (the page cancels a batch of its own requests in its first second), and 0 of 96 loads in a Chrome that stays up (eight in a row, twelve
   times). It is not the engine's default switches (2 of 16 without them, 1 of 16 with) and not QUIC (3 of 16 with it off, 2 of 16 on); opened once
   more, each of five such pages had the picker. Deeper analysis gave its error on `web/gemini/2` and `web/gemini/3` too (eleven of eleven through
-  System, about 2 s after the send), so it is no one Account's state; why is still not known. Not tried: a branded Chrome of the current version on
-  the server.
-  An Account may now keep its Chrome between attempts (operator, 2026-12-06): `keepChromeSeconds` on the row or the Account, 0 by default; the
-  profile sets it once the release carries it.
-  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), a branded current Chrome on the
-  server, a temporary chat (not bound: Gemini Works use a normal chat).
+  System, about 2 s after the send), so it is no one Account's state.
+  Google's own Chrome was then tried on the server (operator, 2026-12-06; its packages unpacked under `$DSH_HOME/system/browsers/google-chrome`, not
+  installed): 0 of 36 loads on a Chrome that had just started came up without the picker with Google Chrome 158 and 0 of 24 with Google Chrome 155,
+  against 14 of 107 with Chrome for Testing 155 that day. So it is the brand, not the version (a branded Chrome sends `Google Chrome` in
+  `sec-ch-ua`; WebGL and WebGPU stay absent). The three Gemini Accounts are set to Google Chrome 155 with `chromePath` in the profile: the version
+  their profiles already have, so the managed Chrome can still open them (158 would upgrade a profile for good, and an unpacked copy does not
+  update itself).
+  Deeper analysis does not follow the browser, the Account or the prompt: after eleven errors of eleven it answered three times of four with each
+  Chrome on `web/gemini/1` between 13:36 and 13:46 UTC (a one-line prompt), then with neither; a one-line prompt failed on `web/gemini/3` like a
+  Work's. It is the Site's state for these Accounts at that hour, so the tiers stay on Auto.
+  An Account may now keep its Chrome between attempts (operator, 2026-12-06): `keepChromeSeconds` on the row or the Account, 0 by default. The
+  profile sets 600; on release `296fc219` two Works in a row on `web/gemini/3` were served by one Chrome process, both accepted.
+  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), whether the managed Chrome should be
+  Google's own rather than Chrome for Testing, a temporary chat (not bound: Gemini Works use a normal chat).
 
 ## 4. Future, not current gates
 
