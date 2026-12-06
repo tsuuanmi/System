@@ -162,7 +162,7 @@ test("a code block's text never starts with the header label the page also shows
   ])
 })
 
-// Live on gemini.google.com (2026-12-06): five answers in a row on one Account were a finished turn that held only one of these sentences.
+// Live on gemini.google.com (2026-12-06): seven answers in a row on one Account were a finished turn that held only one of these sentences.
 test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
   const { map } = shippedSite('gemini')
   const tab = await page()
@@ -180,6 +180,7 @@ test("the shipped Gemini map reads Gemini's own error sentence in place of an an
   for (const sentence of [
     "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
     'I encountered an error doing what you asked. Could you try again?',
+    'Sorry, something went wrong. Please try your request again.',
   ]) {
     const failed = await read(sentence)
     assert.deepEqual([failed.status, failed.evidence.kind, failed.evidence.retryable], ['failed', 'site-error', true], sentence)

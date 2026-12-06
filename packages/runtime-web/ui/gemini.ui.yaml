@@ -154,12 +154,13 @@ elements:
       - { css: 'model-response message-actions' }
   answer.error:
     description: >-
-      The Site's own error in place of an answer, looked for inside the newest answer only. Live 2026-12-06: five
-      answers in a row on one Account were a finished turn that held one of these two sentences and nothing else.
+      The Site's own error in place of an answer, looked for inside the newest answer only. Live 2026-12-06: seven
+      answers in a row on one Account were a finished turn that held one of these three sentences and nothing else.
     cardinality: many
     candidates:
       - { text: { en: '^I.m having a hard time fulfilling your request' } }
       - { text: { en: '^I encountered an error doing what you asked' } }
+      - { text: { en: '^Sorry, something went wrong\. Please try your request again' } }
       - { css: '[role="alert"]' }
   answer.code:
     cardinality: many
