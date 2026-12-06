@@ -38,7 +38,7 @@ export function parseBlocks(markdown: string, slots: readonly string[]): { block
 /**
  * The rendered text with the fences of `slots` each on a line of its own. A page that shows the fences as text may join a fence
  * line to the line next to it (chatgpt.com, live 2026-12-07): the closing line of one output and the opening line of the next
- * as one run (`~~~~~~~~sources`), the content's first line after the name (`~~~~sources{`) and its last before the closing run
+ * as one run (`~~~~~~~~sources`), a JSON output's first line after the name (`~~~~sources{`) and its last before the closing run
  * (`}~~~~`). Only a run that names one of `slots` is taken apart, and a closing run only inside such a block.
  */
 function unjoin(text: string, slots: readonly string[]): string {
@@ -47,7 +47,8 @@ function unjoin(text: string, slots: readonly string[]): string {
   for (const line of text.split('\n')) {
     const start = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
     const run = start?.[1] ?? ''
-    const slot = start ? slots.find((name) => start[2]!.startsWith(name) && !/^\w/.test(start[2]!.slice(name.length))) : undefined
+    // The name alone, or a JSON output's first line right after it: nothing else was seen joined, and `report-notes` is another name.
+    const slot = start ? slots.find((name) => start[2]!.startsWith(name) && /^\s*$|^[{[]/.test(start[2]!.slice(name.length))) : undefined
     if (slot && (!open || (run[0] === open.char && run.length >= open.length + 3))) {
       // Inside a block the run is its closing line and the next block's opening line.
       if (open) lines.push(run.slice(0, open.length))
@@ -57,9 +58,12 @@ function unjoin(text: string, slots: readonly string[]): string {
       open = { char: run[0]!, length: opening.length }
       continue
     }
-    const end = open ? /^(.*?)(`+|~+)\s*$/.exec(line) : undefined
-    if (open && end && end[2]![0] === open.char && end[2]!.length >= open.length) {
-      lines.push(...(end[1]!.trim() ? [end[1]!] : []), end[2]!)
+    // The closing run is counted back from the line's end.
+    const body = line.trimEnd()
+    let at = body.length
+    while (open && at > 0 && body[at - 1] === open.char) at -= 1
+    if (open && body.length - at >= open.length) {
+      lines.push(...(body.slice(0, at).trim() ? [body.slice(0, at)] : []), body.slice(at))
       open = undefined
       continue
     }

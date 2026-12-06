@@ -276,9 +276,17 @@ test('fillOutputs: fences the page joined to the line next to them fill their ou
   // No joined fence names the missing output: nothing is read twice.
   const missing = fillOutputs({ text: '~~~~report\nA\n~~~~', blocks: [] }, ['report', 'sources'], [])
   assert.deepEqual([missing.missing, missing.filled], [['sources'], { report: 'rendered' }])
-  // A name that only starts like an output's is not that output.
-  const other = fillOutputs({ text: '~~~~report\nA\n~~~~~~~~sources2\nB\n~~~~', blocks: [] }, ['report', 'sources'], [])
-  assert.deepEqual([other.missing, other.filled], [['sources'], { report: 'rendered' }])
+  // A name that only starts like an output's is not that output, whatever follows it; only JSON was seen joined after a name.
+  for (const label of ['sources2', 'sources-notes', 'sources.json', 'sources:']) {
+    const other = fillOutputs({ text: `~~~~report\nA\n~~~~~~~~${label}\nB\n~~~~`, blocks: [] }, ['report', 'sources'], [])
+    assert.deepEqual([other.missing, other.filled], [['sources'], { report: 'rendered' }], label)
+  }
+  const first = fillOutputs({ text: '~~~~report-notes\nN\n~~~~~~~~sources\n[]\n~~~~', blocks: [] }, ['report', 'sources'], [])
+  assert.deepEqual([first.missing, first.contents], [['report', 'sources'], {}])
+  // A line of a megabyte of tildes that is no fence is read in a moment (the closing run is found from the line's end).
+  const started = Date.now()
+  fillOutputs({ text: `~~~~report\n${'~'.repeat(1_000_000)}x\n~~~~`, blocks: [] }, ['report', 'sources'], [])
+  assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`)
 })
 
 test('askError gives each failure its code: a ProviderError by its kind, attach, a timeout by its stage, a Failure its own', () => {
