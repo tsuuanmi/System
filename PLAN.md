@@ -231,10 +231,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `web/chatgpt/2`; on `web/gemini/1` both tabs ran their turns to the end (model selected, answer read) and all four attempts failed on the outputs,
   because Gemini shows a fence's name nowhere and writes a URL in JSON as a Markdown link to itself (`ui-map@1.13`: `answer.blocksInOrder`; a JSON
   output keeps such a URL alone). Release `2db52717` (2026-12-06) carries it, and the rerun on `web/gemini/1` did not reach it: five answers in a
-  row were one of Gemini's own two error sentences (now candidates of `answer.error`, so such an answer is a `site_error` and the Account cools
-  down; why Gemini answered so is not known), and one attempt met a page with no mode picker. About one read-only load in three came up so, on
+  row were one of Gemini's own error sentences (now candidates of `answer.error`, so such an answer is a `site_error` and the Account cools
+  down), and one attempt met a page with no mode picker. About one read-only load in three came up so, on
   both Accounts, most often the first after Chrome starts, and the next load had the picker: a turn whose model menu does not open now opens the
-  Site once more before anything is typed (`reloaded` in the evidence). No Gemini Work is accepted yet.
+  Site once more before anything is typed (`reloaded` in the evidence). Release `e785412c` (2026-12-06) carries both; two Works at once on
+  `web/gemini/1` then got two more error answers: one read as `site_error` (the Account cooled down for two minutes), one a third sentence, added
+  since. Why Gemini answers so is not known: the prompt is byte for byte the one it answered with both blocks at 09:53 UTC, and the seven error
+  answers since 10:32 UTC came whether the Works were sent together, alone or 48 minutes later. No Gemini Work is accepted yet, and no more are
+  sent to that Account until the operator has looked at it.
   Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
 
 ## 4. Future, not current gates
