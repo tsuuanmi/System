@@ -84,6 +84,7 @@ controller, replay, per-step retry, slots and budgets apply as written.
 `develop.yaml`, `maintain.yaml`, `merge.yaml` and `land.yaml` (no Worker step) share one tail this way:
 [`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
 (`ship.checks`, `ship.publish`) with `with: { event: ... }`; each keeps its own accept.
+`merge.yaml`'s Worker merges a Batch branch with `git merge --no-commit --no-ff`, and `captureTree` records a real merge commit (second parent `MERGE_HEAD`), so the branch's commits are ancestors of `dev` and of a release: their `Docs-Unchanged:` trailers count in the integration Work, and their Items are released with it.
 The CLI sends the used files it finds beside the using file; the Host reads the rest
 ([runbook](../operations/using-system.md#using-system-from-an-agent)).
 

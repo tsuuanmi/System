@@ -91,7 +91,7 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `r
 - [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8,
   [using System](../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>`
   and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its
-  working directory is the tip of `dev`) runs `git merge --squash` of the branch and resolves conflicts, `ship`
+  working directory is the tip of `dev`) runs `git merge --no-commit --no-ff` of the branch (a real merge: `captureTree` records it with `MERGE_HEAD` as second parent, so the branch's commits, their `Docs-Unchanged:` trailers and their Items' release state reach `dev`) and resolves conflicts, `ship`
   (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into
   `dev` (`merge: true`; `retry` on `ship.publish`, once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
 - [land.yaml](land.yaml) — Land (land-1, [GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no

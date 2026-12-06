@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
+import { addWorktree, captureTree, isAncestor } from '@system/git'
+import { git as sh, makeRepo } from '../../testing/support/repo.ts'
 import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
 /** The gate over a fake STATUS.md reader and a fake record list: no git repository anywhere. */
@@ -218,4 +222,32 @@ test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an
   gate = hostOn(true) // the Host that runs the release holding a-1
   await gate.checkTask('a-2', REPO)
   assert.match((await decide('a-2'))!.note, /^\[ \] a-2 Second - todo: nobody\n/)
+})
+
+test('batch-1: an Item whose Work merged into a Batch branch is released once a released integration commit has that branch as an ancestor', async () => {
+  const r = makeRepo({ files: { 'a.txt': 'one\n' } })
+  const wt = join(r.root, 'wt')
+  try {
+    const dev = sh(r.dir, 'rev-parse', 'HEAD')
+    sh(r.dir, 'switch', '-q', '-c', 'm/x')
+    writeFileSync(join(r.dir, 'b.txt'), 'two\n')
+    sh(r.dir, 'add', '.')
+    sh(r.dir, 'commit', '-qm', 'a-1 work')
+    const mergeCommit = sh(r.dir, 'rev-parse', 'HEAD')
+    sh(r.dir, 'switch', '-q', '--detach', dev)
+    await addWorktree(r.dir, wt, dev)
+    sh(wt, 'merge', '--no-commit', '--no-ff', 'm/x')
+    const integration = (await captureTree(r.dir, wt, dev, 'integrate m/x')).commit
+    const statusText = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', ''].join('\n')
+    const records: WorkRecord[] = [mergedWork('work:a1', { item: { id: 'a-1', repository: REPO }, at: '2026-11-30T00:00:00.000Z', mergeCommit })]
+    const gate = new ItemGate({
+      records: () => records,
+      claims: memoryClaims(),
+      readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
+      releaseHolds: (_repo, commit) => isAncestor(r.dir, commit, integration),
+    })
+    await gate.checkTask('a-2', REPO)
+  } finally {
+    rmSync(r.root, { recursive: true, force: true })
+  }
 })

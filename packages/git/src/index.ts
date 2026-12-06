@@ -154,7 +154,9 @@ export async function addWorktree(repository: string, path: string, commit: stri
 
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted),
- * as one commit on `base`; an unchanged worktree is `base` itself.
+ * as one commit on `base`; an unchanged worktree is `base` itself. A worktree in the middle of a merge (`MERGE_HEAD`, from
+ * `git merge --no-commit --no-ff`) is recorded as a merge commit: its second parent is the commit `MERGE_HEAD` names (batch-1),
+ * so the merged branch's commits are ancestors of the result.
  */
 export async function captureTree(repository: string, worktree: string, base: string, message: string): Promise<CapturedTree> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
@@ -171,9 +173,10 @@ export async function captureTree(repository: string, worktree: string, base: st
       .map((l) => l.trim())
       .filter(Boolean)
     // sysfix-1: a waiver alone (same tree) is still a change, so it is recorded rather than lost as "no change".
-    if (tree === baseTree && !waivers.length) return { repository, commit: base, tree, parent: base }
+    const merged = await verify(worktree, 'MERGE_HEAD^{commit}')
+    if (tree === baseTree && !waivers.length && !merged) return { repository, commit: base, tree, parent: base }
     const full = waivers.length ? `${message}\n${[...new Set(waivers)].map((w) => `Docs-Unchanged: ${w}`).join('\n')}` : message
-    const commit = (await inside(['commit-tree', tree, '-p', base, '-m', full])).trim()
+    const commit = (await inside(['commit-tree', tree, '-p', base, ...(merged ? ['-p', merged] : []), '-m', full])).trim()
     return { repository, commit, tree, parent: base }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
