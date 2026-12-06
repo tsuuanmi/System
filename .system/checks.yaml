@@ -106,6 +106,12 @@ checks:
     run: node --test scripts/tests/package-layers.test.ts
     timeoutSeconds: 300
     paths: *code
+  - name: references
+    # Item refchk-1: scripts/tests/build-references.test.ts reads packages/*/src imports and packages/*/tsconfig.build.json, so a change to an
+    # import or a build reference runs it (att-1 added an import of @system/git without the reference and broke `build` on dev).
+    run: node --test scripts/tests/build-references.test.ts
+    timeoutSeconds: 300
+    paths: [packages/*/src/**, packages/*/tsconfig.build.json, packages/*/package.json, '!**/*.md']
   - name: smoke
     on: [pull_request, release]
     # Item ckt-3 (ADR-0021 decision 2): the core set of booted-profile smoke tests (`system` against throwaway DSH homes,
