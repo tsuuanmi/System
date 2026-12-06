@@ -51,7 +51,7 @@ export {
 export { ITEM_ID } from './status-parse.ts'
 export { WorkError } from './errors.ts'
 export { WorkflowError } from './workflow.ts'
-export { pin } from './git.ts'
+export { pin, fetchOrigin } from './git.ts'
 export { dshHome, dshHomeFromEnv, installDir, systemPath } from './home.ts'
 export { describeCpuPressure } from './pressure.ts'
 export { isAccountRetryableOutside } from './outside.ts'

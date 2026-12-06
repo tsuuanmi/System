@@ -41,7 +41,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit, GitError, isAncestor, listTree, readAt, resolve } from '@system/git'
+import { git as runGit, GitError, isAncestor, listTree, mergeTree, readAt, resolve } from '@system/git'
 import {
   batchPattern,
   BATCH_SHAPE,
@@ -93,16 +93,6 @@ interface PublishDeps {
 
 /** How many times the merge queue follows a base that keeps moving before it gives up. */
 const MERGE_ROUNDS = 3
-
-/** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
-async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
-  try {
-    return { tree: (await runGit(repository, ['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit])).trim().split('\n')[0]! }
-  } catch (error) {
-    if (error instanceof GitError && error.exitCode === 1) return { conflicts: error.stdout.trim().split('\n').slice(1).filter(Boolean) }
-    throw error
-  }
-}
 
 /** Build or cache output by name, whatever any .gitignore says. */
 const BUILD_OUTPUT = /(^|\/)(__pycache__|node_modules)\/|\.pyc$|(^|\/)\.DS_Store$/

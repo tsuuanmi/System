@@ -177,6 +177,9 @@ export interface VerifyRequest {
   earlier?: string[]
   /** The event the verification runs on (GitHub Actions' event names, `on:` of a check); set by the caller, such as the merge queue's `merge_group`; absent: the verifier's own default. */
   event?: 'pull_request' | 'merge_group' | 'release'
+  /** The step `merge`s (ADR-0027 decision 1): the verifier judges the merge of the subject with the current tip of the base it will be merged into, `base` (a Batch branch the Task names) or the integration branch. */
+  merge?: boolean
+  base?: string
 }
 
 /**
@@ -200,6 +203,8 @@ export interface VerifyResult {
   cause?: PortCause
   /** The checks of `.system/checks.yaml` a `code.required-checks` run left out because its `paths` do not match the change; recorded with the verified event, so a reader never parses `reason`. */
   skipped?: string[]
+  /** A `fail` because the subject conflicts with the base's current tip (`failure.kind` is `conflict`): the git-tree Artifact of that tip, the base the step that made the subject is reopened on. */
+  base?: string
 }
 
 interface CriteriaRequest {

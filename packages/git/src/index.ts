@@ -256,6 +256,16 @@ export async function isAncestor(repo: string, a: string, b: string): Promise<bo
   }
 }
 
+/** `git merge-tree --write-tree` of `commit` into `tip`: the merged tree, or the files in conflict (exit 1); any other failure throws. */
+export async function mergeTree(repo: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
+  try {
+    return { tree: (await git(repo, ['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit])).trim().split('\n')[0]! }
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return { conflicts: error.stdout.trim().split('\n').slice(1).filter(Boolean) }
+    throw error
+  }
+}
+
 /**
  * Remove the worktree at `path` and its registration, locked or not, its directory present or not (`--force` twice). It never runs a
  * repository-wide `git worktree prune`: from a Sandbox that hides other worktrees, that would drop theirs.
