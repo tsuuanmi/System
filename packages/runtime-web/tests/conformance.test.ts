@@ -39,6 +39,7 @@ const other: Fixture = {
       ...(scenario.plainBlocks ? { plainBlocks: true } : {}),
       ...(scenario.answer ? { answer: scenario.answer } : {}),
       modelsInMenu: scenario.modelsInMenu ?? false,
+      ...(scenario.tip ? { tip: scenario.tip } : {}),
     })
     await fake.start()
     opened.push(() => fake.stop())
@@ -55,6 +56,10 @@ const chatgpt: Fixture = {
   unsupported: {
     'error page beside the app': 'the fake ChatGPT shows its error page only in place of the app, as its map defines the state',
     'select model, listed in the menu': 'the fake ChatGPT lists its models only behind the toggle, as chatgpt.com does',
+    'tip over the page': 'the fake ChatGPT puts nothing over its page, and its map has no `overlays`',
+    'tip under the click': 'the fake ChatGPT puts nothing over its page, and its map has no `overlays`',
+    'tip under the send': 'the fake ChatGPT puts nothing over its page, and its map has no `overlays`',
+    'tip the map does not know': 'the fake ChatGPT puts nothing over its page, and its map has no `overlays`',
   },
   async start(scenario: Scenario) {
     const fake = new FakeChatGpt({

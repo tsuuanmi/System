@@ -26,7 +26,7 @@ settings:
   readyMs: 120000
   loadBackstopMs: 1800000
   resolveMs: 15000
-  clickMs: 10000
+  clickMs: 30000
   verifyMs: 30000
 
 # WW2-ii: what the generic Procedures (src/procedures.ts) bind to.

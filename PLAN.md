@@ -221,7 +221,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Step 2 so far: the draft `gemini.ui.yaml` (`ui-map@1.11`) holds on Gemini's public page with no Account: the checker, a short prompt and a 9.7 KB prompt
   answered through `ask`. That page showed three things the format assumed from ChatGPT, now fixed: a model menu that is itself the list (no
   `showModels`), no element while a paste is taken (`attach.adding`), and an editor that rewrites a paste (list lines become list items), so Gemini's
-  prompt is inserted as text. Open until the three Accounts are signed in: `auth.account`, the names a signed-in menu lists, a temporary chat.
+  prompt is inserted as text. Release `04f4e387` registered the three Accounts. Two are signed in (2026-12-06), and their pages showed three more things
+  (`ui-map@1.12`): a page in the Account's own language, where no English name matched and a finished sign-in read as an unknown page (`site.homeQuery`,
+  and an `auth.account` that reads the link, not the label); a tip whose backdrop took every click (`overlays`; a click now ends by `settings.clickMs` as
+  the map's drift); a mode picker drawn seconds after the composer. The signed-in menu lists Auto, Everyday help, Deeper analysis, Code & complex work.
+  Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
 
 ## 4. Future, not current gates
 
