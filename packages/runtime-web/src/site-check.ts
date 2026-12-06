@@ -71,7 +71,7 @@ export interface SiteCheckReport {
   powerLevels: number | null
   /** The roles that drifted or are missing. */
   drifted: string[]
-  /** The page's structure, present only when something drifted. */
+  /** The page's structure, present when something drifted or the page is not the signed-in one. */
   snapshot?: PageDiagnostics
 }
 
@@ -322,7 +322,9 @@ async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedu
   const done = list.map((b) => checks.get(b.role)!)
   const drifted = done.filter((c) => c.status === 'drifted' || c.status === 'missing').map((c) => c.role)
   const at = new URL(page.url())
-  const snapshot = drifted.length ? await pageDiagnostics(page, map).catch(() => undefined) : undefined
+  // The whole page with its class names: what a selector is repaired from. A failure's evidence keeps less (driver/diagnostics.ts).
+  const snapshot =
+    drifted.length || auth !== 'signed-in' ? await pageDiagnostics(page, map, { chars: Infinity, classes: true }).catch(() => undefined) : undefined
   return {
     schema: 'site-check@1',
     site: site.id,

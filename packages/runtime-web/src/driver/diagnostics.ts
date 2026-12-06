@@ -13,37 +13,51 @@ export interface PageDiagnostics {
 }
 const DIAGNOSTIC_DOM_CHARS = 20_000
 
+export interface DiagnosticsOptions {
+  /** The most characters of DOM kept; absent, the size a failure's evidence keeps. */
+  chars?: number
+  /** Keep class names as they are: what a selector is written from. Absent, a class is its length like any other value. */
+  classes?: boolean
+}
+
 /**
  * What the page shows, for a failure nobody watched: its URL without query, the viewport, the UI
- * map's version, and the DOM's structure (tags, roles, aria-labels, data-testid, attribute names) with
- * scripts, styles and input values taken out and every text node and other attribute value (URLs
- * included) replaced by its length (`[text:42]`), cut to a fixed size. No cookie or storage is read.
+ * map's version, and the body's structure: tags, attribute names, the values of role, aria-label and a test id, and a
+ * control's state (`type`, `aria-checked` and the like, when the value is one lowercase word). Scripts, styles, input
+ * values and the attributes a framework generates (a name that starts with `_`) are taken out; every text node and
+ * other attribute value (URLs included) is replaced by its length (`[text:42]`); the result is cut to a size. No
+ * cookie or storage is read.
  */
-export async function pageDiagnostics(page: Page, map: Pick<UiMap, 'uiRevision' | 'hash'>): Promise<PageDiagnostics> {
-  const captured = await page.evaluate((limit) => {
-    const root = document.documentElement.cloneNode(true) as HTMLElement
-    root.querySelectorAll('script,style,noscript,svg,link,meta,template,iframe').forEach((el) => el.remove())
-    root.querySelectorAll('input,textarea,select,[contenteditable]').forEach((el) => {
-      el.textContent = ''
-    })
-    // Structure only: tags, attribute names, and the values of role, aria-label and data-testid; every other value and every text node is its length.
-    for (const el of [root, ...root.querySelectorAll('*')]) {
-      for (const attr of [...el.attributes]) {
-        if (/^(on|style$|value$|checked$|srcset$)/.test(attr.name)) el.removeAttribute(attr.name)
-        else if (!/^(role|aria-label|data-testid)$/.test(attr.name) && attr.value !== '') el.setAttribute(attr.name, `[text:${attr.value.length}]`)
+export async function pageDiagnostics(page: Page, map: Pick<UiMap, 'uiRevision' | 'hash'>, options: DiagnosticsOptions = {}): Promise<PageDiagnostics> {
+  const captured = await page.evaluate(
+    ({ limit, classes }) => {
+      const root = document.documentElement.cloneNode(true) as HTMLElement
+      root.querySelectorAll('head,script,style,noscript,svg,link,meta,template,iframe').forEach((el) => el.remove())
+      root.querySelectorAll('input,textarea,select,[contenteditable]').forEach((el) => {
+        el.textContent = ''
+      })
+      const kept = /^(role|aria-label|data-testid|data-test-id)$/
+      const state = /^(type|contenteditable|aria-(checked|pressed|expanded|selected|disabled|haspopup|hidden))$/
+      for (const el of [root, ...root.querySelectorAll('*')]) {
+        for (const attr of [...el.attributes]) {
+          if (/^(on|_|style$|value$|checked$|srcset$)/.test(attr.name)) el.removeAttribute(attr.name)
+          else if (attr.value === '' || kept.test(attr.name) || (classes && attr.name === 'class')) continue
+          else if (!(state.test(attr.name) && /^[a-z]{1,12}$/.test(attr.value))) el.setAttribute(attr.name, `[text:${attr.value.length}]`)
+        }
       }
-    }
-    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = texts.nextNode(); node; node = texts.nextNode())
-      if ((node.nodeValue ?? '').trim() !== '') node.nodeValue = `[text:${node.nodeValue!.length}]`
-    const html = root.outerHTML
-    return {
-      html: html.slice(0, limit),
-      truncated: html.length > limit,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    }
-  }, DIAGNOSTIC_DOM_CHARS)
+      const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let node = texts.nextNode(); node; node = texts.nextNode())
+        if ((node.nodeValue ?? '').trim() !== '') node.nodeValue = `[text:${node.nodeValue!.length}]`
+      const html = root.outerHTML
+      return {
+        html: html.slice(0, limit),
+        truncated: html.length > limit,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }
+    },
+    { limit: options.chars ?? DIAGNOSTIC_DOM_CHARS, classes: options.classes ?? false },
+  )
   const at = new URL(page.url())
   return {
     url: `${at.origin}${at.pathname}`,

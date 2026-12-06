@@ -10,7 +10,7 @@
  *   the start of the pasted text, not an aria-label) after a moment, shown in the list as "Reading file…" meanwhile;
  * - the app is at `/app`, not at `/` (the map's `site.homePath`); `/` is a landing page with no composer;
  * - a model menu of its own: a button opens it, a link shows the list, a choice returns to the menu (the list hides), Escape closes
- *   it; each option is two lines (its name, then a description);
+ *   it; each option is two lines (its name, then a description); with `modelsInMenu` the menu is the list and a choice closes it;
  * - every send is a `POST /api/send` the fake counts with the model it went out under, and the page shows the user's turn only
  *   after it answers.
  * Answers are Markdown-ish: ``` fences become labelled blocks, `[text](url)` a link, each other line a paragraph.
@@ -42,6 +42,8 @@ export interface OtherOptions {
   errorWithApp?: boolean
   /** The models the menu lists, the first selected (default Nova, Quill, Basalt). */
   models?: string[]
+  /** The menu lists its models at once, with no link to show them, and a choice closes the menu. */
+  modelsInMenu?: boolean
 }
 
 const LANDING = '<!doctype html><title>Other</title><main><h1>Welcome</h1><p>Nothing to ask here.</p></main>'
@@ -69,6 +71,7 @@ export class FakeOther {
       challengeWithApp: false,
       errorWithApp: false,
       models: ['Nova', 'Quill', 'Basalt'],
+      modelsInMenu: false,
       ...options,
     }
   }
@@ -105,13 +108,14 @@ export class FakeOther {
   }
 
   private page(): string {
-    const { signedIn, thinkMs, statusLagMs, failAnswer, dropSend, challenge, attachOver, plainBlocks, challengeWithApp, errorWithApp, models } = this.options
+    const { signedIn, thinkMs, statusLagMs, failAnswer, dropSend, challenge, attachOver, plainBlocks, challengeWithApp, errorWithApp, models, modelsInMenu } =
+      this.options
     if (challenge) return '<!doctype html><title>Just a moment</title><main><h1>Checking your browser</h1></main>'
     if (!signedIn) return '<!doctype html><title>Welcome</title><main><h1>Welcome back</h1><a class="signin" href="/login">Sign in to continue</a></main>'
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Other</title>
 <style>.lbl{font:12px monospace;color:#555} pre{margin:0 0 8px} #status{min-height:1em}</style></head><body><main>${challengeWithApp ? '<h1>Checking your browser</h1>' : ''}${errorWithApp ? '<p class="broken">The site is having trouble.</p>' : ''}
 <div id="picker"><button type="button" id="model-btn" aria-expanded="false">Model: <span id="model-name"></span></button>
-<div id="model-menu" hidden><a href="#" id="show-models">Choose another model</a><ul id="model-list" hidden></ul></div></div>
+<div id="model-menu" hidden>${modelsInMenu ? '' : '<a href="#" id="show-models">Choose another model</a>'}<ul id="model-list" hidden></ul></div></div>
 <section id="log"></section>
 <p id="status" role="status"></p>
 <form id="composer"><ul id="files"></ul><textarea id="box" rows="3" placeholder="Ask anything"></textarea><button type="submit" class="go">Submit</button></form>
@@ -129,16 +133,18 @@ function render(text) {
   return html
 }
 const models = ${JSON.stringify(models)}
+const inMenu = ${modelsInMenu}
+const closeMenu = () => { $('model-menu').hidden = true; $('model-btn').setAttribute('aria-expanded', 'false') }
 let model = models[0]
 function renderModels() {
   $('model-name').textContent = model
   $('model-list').innerHTML = models.map((m) => '<li><button type="button" class="opt" aria-selected="' + (m === model) + '"><span>' + esc(m) + '</span><em style="display:block">about ' + esc(m) + '</em></button></li>').join('')
-  for (const [i, button] of document.querySelectorAll('#model-list .opt').entries()) button.onclick = () => { model = models[i]; $('model-list').hidden = true; renderModels() }
+  for (const [i, button] of document.querySelectorAll('#model-list .opt').entries()) button.onclick = () => { model = models[i]; $('model-list').hidden = true; if (inMenu) closeMenu(); renderModels() }
 }
 renderModels()
-$('model-btn').onclick = () => { const open = $('model-menu').hidden; $('model-menu').hidden = !open; $('model-btn').setAttribute('aria-expanded', String(open)); $('model-list').hidden = true }
-$('show-models').onclick = (event) => { event.preventDefault(); $('model-list').hidden = false }
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { $('model-menu').hidden = true; $('model-btn').setAttribute('aria-expanded', 'false') } })
+$('model-btn').onclick = () => { const open = $('model-menu').hidden; $('model-menu').hidden = !open; $('model-btn').setAttribute('aria-expanded', String(open)); $('model-list').hidden = !inMenu }
+if (!inMenu) $('show-models').onclick = (event) => { event.preventDefault(); $('model-list').hidden = false }
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu() })
 const attached = []
 $('box').addEventListener('paste', (event) => {
   const pasted = event.clipboardData.getData('text/plain')

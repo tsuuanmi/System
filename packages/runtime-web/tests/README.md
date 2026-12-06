@@ -15,7 +15,7 @@ Two sets. `corepack pnpm test` runs every `*.test.ts` that starts no browser, wi
 
 ## With a browser (`web`)
 
-- [procedures.test.ts](procedures.test.ts): the Procedures that login, recheck and every attempt run: a late mode switch, a session that ends or a challenge while the mode is verified, the logged-out shell, the Site's error page, the redacted diagnostics, a code block without its label. [conformance.test.ts](conformance.test.ts) runs the whole contract ([conformance.ts](conformance.ts)) on two Sites.
+- [procedures.test.ts](procedures.test.ts): the Procedures that login, recheck and every attempt run: a late mode switch, a session that ends or a challenge while the mode is verified, the logged-out shell, the Site's error page, the redacted diagnostics, an editor that rewrites a paste, a code block without its label. [conformance.test.ts](conformance.test.ts) runs the whole contract ([conformance.ts](conformance.ts)) on two Sites.
 - `attempt-*.test.ts` (one file split so the runner runs them in separate processes, shared helpers in [attempt-support.ts](attempt-support.ts)), [session.test.ts](session.test.ts), [site-check.test.ts](site-check.test.ts): the Worker's attempts, the session on a real Chrome and the Site checker.
 - [chrome.test.ts](chrome.test.ts) (the Chrome choice and its install, injected installer), [remote-login.test.ts](remote-login.test.ts) (the remote sign-in over a real Xvfb and VNC server, skipped with the reason where there is none).
 

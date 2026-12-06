@@ -192,8 +192,8 @@ routing's failure fields (`failureOf` in [src/worker.ts](src/worker.ts)): `rate_
 | `browser_failed` | Chrome did not start or ended, a profile held by another Chrome, a sign-in holds the browser | check `chromePath`, Xvfb and who holds the profile; `work retry` |
 | `failed` | anything else, for example a missing or empty output block, or more than `maxOutsideChars` (default 200) outside the output blocks | read the message and the attempt's `evidence` |
 
-A failed attempt keeps the page's `screenshot` and a structure-only `snapshot` (tags, attribute names, `role`,
-`aria-label` and `data-testid` values; text replaced by its length) as partial outputs. Every attempt keeps `evidence` and
+A failed attempt keeps the page's `screenshot` and a structure-only `snapshot` (tags, attribute names, the values of
+`role`, `aria-label`, a test id and a control's state; text replaced by its length) as partial outputs. Every attempt keeps `evidence` and
 `conversation` (a `conversation@1` of the prompt, answer and links, the provider named by the map's `site.name`). Usage is
 unknown: a website reports none.
 
@@ -295,7 +295,7 @@ The Procedures (`checkAuth`, `openChat`, `ensureMode`, `observeModel`, `selectMo
 `insertInstructions`, `attachText`, `send`, `waitForAnswer`, `readAnswer`) are fixed TypeScript over the UI engine, bound
 to a Site only by its map. The map's explicit sections `auth`, `composer` and `model` beside `site`, `modes`, `answer`
 and `attach` name every state, action and element the Procedures use; `bindings(map)` lists them. A map that leaves a
-binding undefined is refused before a browser opens. The format (`ui-map@1.10`) lives in
+binding undefined is refused before a browser opens. The format (`ui-map@1.11`) lives in
 [ui/ui-map.v1.json](ui/ui-map.v1.json) and [ui/README.md](ui/README.md). The conformance suite
 ([tests/conformance.ts](tests/conformance.ts)) runs the Procedures on any map and fake page; it runs on ChatGPT's map and
 on an invented hostile Site's.

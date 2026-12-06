@@ -200,13 +200,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   failed rounds, the docs check first; supply of Items; the research Worker; a Schedule that carries one Work, with the web canary as its first use. The
   Schedule runs at most 4 Works at once for the first week. The citation ratio policy stays until the operator has read work:b88bf2af.
 - The UI map's model-proposed healing is deleted (2026-12-02): it was disabled in code and never ran (`ui-map@1.9` drops the action's `heal` and the element's `fingerprint`).
-- The Website Worker is off for now (operator, 2026-12-02): the `runtime-web` row is `disabled: true` in `~/.system/profile.yml`
-  because it is not used; the Workflows that need its capabilities (`brainstorm`, `research`) have no Account meanwhile.
-  Turning it back on is that one line. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`).
+- The Website Worker's row was off in the operator's profile from 2026-12-02 (not used) to 2026-12-06; it is on again since release `47f972bf`
+  with the two ChatGPT Accounts. Everything of the Website Worker stays in `packages/runtime-web` (its page logic in `src/driver`).
 - The Website Worker was reworked in one pass on 2026-12-06 ([ADR-0026](docs/decisions/ADR-0026-website-workers-are-a-ui-map-and-a-tab.md), accepted, carried directly
   by the operator's session): no Site in code (a Site is a UI map file with every binding named), one request as `ask` in the shape of OpenAI's Responses API
   with one set of error codes, a `BrowserSession` per Account whose tabs are the attempts (`maxConcurrentAttempts`), always on a private Xvfb, and a map check
-  with the `site-map` skill for a Site that changed. The row stays off in the operator's profile; no Gemini or DeepSeek map is shipped.
+  with the `site-map` skill for a Site that changed. No DeepSeek map is shipped.
   Trend of `packages/runtime-web` against `9f38739f` ([ADR-0015](docs/decisions/ADR-0015-changeability-is-measured-not-budgeted.md)): source `.ts` 5,108 → 6,283 lines
   (the session, `ask` and the Site checker are new), test `.ts` 5,528 → 5,530 lines and 157 → 133 test declarations, 35 of the 133 for those new parts,
   the package's Markdown 681 → 491 lines; the `web` check 130 tests in 160 s → 108 in about 125 s on the same machine.
@@ -218,6 +217,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `needs-sign-in` or `challenged`, and five at once finish sooner than five in a row. After a pass: two tabs per Account under the same criteria, and Roles
   for the Gemini Accounts. After a fail: fix from the evidence of the failed Works and run all 15 again. Not built: an OpenAI-compatible HTTP endpoint in
   front of `ask` (nothing calls it; looked at again after the trial).
+  Step 1 is done (2026-12-06): release `47f972bf`, the Site checker clean on chatgpt.com, one real Work accepted on `web/chatgpt/second`.
+  Step 2 so far: the draft `gemini.ui.yaml` (`ui-map@1.11`) holds on Gemini's public page with no Account: the checker, a short prompt and a 9.7 KB prompt
+  answered through `ask`. That page showed three things the format assumed from ChatGPT, now fixed: a model menu that is itself the list (no
+  `showModels`), no element while a paste is taken (`attach.adding`), and an editor that rewrites a paste (list lines become list items), so Gemini's
+  prompt is inserted as text. Open until the three Accounts are signed in: `auth.account`, the names a signed-in menu lists, a temporary chat.
 
 ## 4. Future, not current gates
 
