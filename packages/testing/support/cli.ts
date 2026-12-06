@@ -69,7 +69,7 @@ export interface SystemCli {
   /** `$DSH_HOME/system/host.sock`. */
   socket: string
   /** Run `system <args>`; `input` is piped to stdin, or with `terminal` typed at a pseudo-terminal (script(1)), the only way to be a human (ADR-0011). */
-  run(args: string[], options?: { input?: string; env?: Record<string, string>; timeoutMs?: number; terminal?: boolean }): Ran
+  run(args: string[], options?: { input?: string; env?: Record<string, string>; cwd?: string; timeoutMs?: number; terminal?: boolean }): Ran
   /** Run `system <args>` without waiting for it; with `terminal` on a pseudo-terminal, as a human (stdin stays open). */
   runAsync(args: string[], options?: { env?: Record<string, string>; terminal?: boolean }): Running
   /**
@@ -115,6 +115,7 @@ export function systemCli(
       const ran = spawnSync(file, argv, {
         env: { ...env, ...options.env },
         input: options.input,
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
         encoding: 'utf8',
         timeout: options.timeoutMs ?? 600_000,
       })

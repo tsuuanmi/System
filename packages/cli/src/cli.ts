@@ -152,6 +152,17 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     if (!CONTENT_ID_RE.test(id)) throw new Error(`not an Artifact ID: ${id}`)
     return id
   }
+  program
+    .command('checks')
+    .description('the checks of .system/checks.yaml, run here')
+    .command('preflight')
+    .description(
+      'no Host: run the Preflight checks (preflight: true) that the files changed against the base select, in the current directory; one line per check, exit 1 if one fails. Not a Verdict; nothing is recorded',
+    )
+    .option('--base <ref>', 'what the change is measured against (default: the integration branch of .system/repository.yaml)')
+    .action((options: { base?: string }) => {
+      select(async () => (await import('./preflight.ts')).preflight(process.cwd(), options.base, io.out))
+    })
   const artifact = program.command('artifact').description('store and read immutable Artifacts by ID')
   artifact
     .command('put <file>')

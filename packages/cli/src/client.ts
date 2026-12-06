@@ -1,6 +1,6 @@
 /**
  * The thin client entry of `system` (PROP-0004 C6): every command but
- * `init`, `update`, `host` and `doctor` runs here (`bootstrap check` reads git alone and never connects), in a process that does not boot DSH
+ * `init`, `update`, `host` and `doctor` runs here (`bootstrap check` reads git alone and never connects; `checks preflight` never connects), in a process that does not boot DSH
  * and talks to the Host on `$DSH_HOME/system/host.sock`, and over `operator/host.sock` for an `operator` operation (ADR-0016).
  */
 import type { Caller } from '@system/work'
