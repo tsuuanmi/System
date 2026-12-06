@@ -1,5 +1,11 @@
 {
-  "$comment": "The managed Chrome installed on first use when no recent Chrome exists (PROP-0005). Ported from System 1's packages/plugins/browser-patchright/chrome.lock.json. Bump buildId in a PR; it must be a Chrome for Testing stable build no older than patchright-core's Chromium, and it must run on the operator's host (155.0.8059.39 runs on Ubuntu 20.04, glibc 2.31).",
-  "browser": "chrome",
-  "buildId": "155.0.8059.39"
+  "$comment": "The managed Chrome, unpacked on first use when no recent Chrome exists (PROP-0005): Google's own package, not Chrome for Testing (operator, 2026-12-06). Bump `version` and each package's `url` and `sha256` together in a PR. The version must be no older than patchright-core's Chromium and must run on the operator's host (155.0.8059.39 runs on Ubuntu 20.04, glibc 2.31). A newer Chrome upgrades a profile for good: an older one no longer opens it. Google keeps a version's package at its address for as long as it chooses.",
+  "version": "155.0.8059.39",
+  "packages": {
+    "linux-x64": {
+      "url": "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_155.0.8059.39-1_amd64.deb",
+      "sha256": "c58aa0f2cd66179c9f050e062c882d27aa9b9f8c2b7c73fee3498560b5ed0b38",
+      "executable": "opt/google/chrome/chrome"
+    }
+  }
 }
