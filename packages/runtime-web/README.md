@@ -263,7 +263,8 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
   failed before the click sent nothing and fails as what stopped it. The Site's own error in the answer fails the
   attempt at once. While an answer is awaited, a session that ended, a challenge or the Site's error page ends the wait
   as `signed_out`, `challenge` or `site_error`; an answer that is running, with or without text yet, restarts the
-  `answer` clock.
+  `answer` clock. An answer that stands with nothing running and no done marker until that clock ends is `ui_drift`:
+  the map's `answer.done` no longer matching is likelier than a slow Site.
 - **Evidence** (`web-evidence@1`, [evidence.ts](src/evidence.ts)) is written before Chrome starts and rewritten
   atomically at each stage: stage times, `promptSendAttempted` and `promptSubmitted`, the failed stage and its kind, the
   model and Power seen and selected (`modelSelected`), how each output was filled, the session's page counts (`pages`),

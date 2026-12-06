@@ -673,12 +673,19 @@ export class Procedures {
         if (Date.now() >= limit) break
         await sleep(Math.min(pollMs, Math.max(0, limit - Date.now())), options.signal)
       }
-      return unknown(
+      const ran =
         Date.now() >= started + backstopMs
           ? `no finished answer within the backstop of ${backstopMs} ms`
-          : `no finished answer, and nothing moved for ${timeoutMs} ms`,
-        { phase, turns, retryable: false },
-      )
+          : `no finished answer, and nothing moved for ${timeoutMs} ms`
+      // An answer stands, nothing runs and the done marker never showed: the map's marker no longer matching is the likelier cause than a slow Site.
+      if (phase === 'not marked done')
+        return unknown(`${ran}: the answer's text stands with nothing running, so \`answer.done\` of the map (${answer.done}) may no longer match the page`, {
+          phase,
+          turns,
+          retryable: false,
+          error: 'ui_drift',
+        })
+      return unknown(ran, { phase, turns, retryable: false })
     })
   }
 

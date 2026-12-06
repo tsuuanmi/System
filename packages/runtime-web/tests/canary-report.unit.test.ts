@@ -231,6 +231,9 @@ describe('web-canary report', { concurrency: true }, () => {
       artifacts[`sha256:e${i}`] = JSON.stringify({
         stages: [
           { stage: 'launch', status: 'ok', elapsedMs: i * 1000 },
+          // A turn's stages `model` and `power` have the names of two of the report's counts (seen on the Host on 2026-12-07: the report threw).
+          { stage: 'model', status: 'ok', elapsedMs: 4000 },
+          { stage: 'power', status: 'ok', elapsedMs: 3000 },
           { stage: 'wait', status: 'ok', elapsedMs: i * 10_000 },
           { stage: 'close', status: 'ok', elapsedMs: 5 },
         ],
@@ -274,6 +277,20 @@ describe('web-canary report', { concurrency: true }, () => {
       assert.match(older!, /work:4 {2}web\/chatgpt\/a {2}verifier: 0 of 1 confirmed/)
       assert.doesNotMatch(current!, /HTTP 403/)
       assert.match(ran.stdout, /gate: does not hold \(1 of 50 runs; only 1 Account\)/)
+    } finally {
+      rmSync(s.dir, { recursive: true, force: true })
+    }
+  })
+
+  // Seen on the Host on 2026-12-07: the records of the listed Works were more than Node's default 1 MiB for a child's output, and the report ended with ENOBUFS.
+  test('the report reads records of any size', { timeout: 60_000 }, async () => {
+    const t = '2026-11-08T00:00:00.000Z'
+    const large = record('web/chatgpt/a', t, 1, 'succeeded') as { events: Record<string, unknown>[] }
+    large.events[0]!.note = 'x'.repeat(3 * 1024 * 1024)
+    const s = setup({ 'work:1': large, 'work:2': record('web/chatgpt/b', t, 1, 'succeeded') })
+    try {
+      const ran = await run(['--report'], s.env)
+      assert.match(ran.stdout, /total\s+runs 2\s+passed 2 /, ran.stderr)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }

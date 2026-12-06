@@ -234,6 +234,34 @@ test('a send that fails before its click or key reached the page is rejected at 
   assert.equal(fake.sent.length, 0)
 })
 
+test('an answer that stands with nothing running and no done marker ends the wait as a drift of the map, not as a slow Site', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  // A done marker that no longer matches anything on the page.
+  const drifted: UiMap = {
+    ...MAP,
+    elements: { ...MAP.elements, 'answer.gone': { candidates: [{ css: '#no-such-marker' }] } },
+    states: { ...MAP.states, 'answer.never': { visible: 'answer.gone' } },
+    answer: { ...MAP.answer, done: 'answer.never' },
+  }
+  const { procedures } = await start({}, { answer: 2 }, drifted)
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'ok', sent.reason)
+  const waited = await procedures.waitForAnswer(sent.value!)
+  assert.deepEqual([waited.status, waited.evidence.phase, waited.evidence.error], ['unknown', 'not marked done', 'ui_drift'], waited.reason)
+  assert.match(waited.reason!, /answer\.done/)
+})
+
 // Live on gemini.google.com (2026-12-06): seven answers in a row on one Account were a finished turn that held only one of these sentences.
 test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
   const { map } = shippedSite('gemini')

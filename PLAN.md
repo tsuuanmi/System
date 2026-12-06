@@ -289,6 +289,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   other in the new step field `preferOtherProvider`, so the second goes to an Account of another Provider than the first one's when one can take
   it, and says so in its `dispatched` reason when none can (it was an admission refusal). A profile that still gives `brainstorm.idea-a` or `-b`
   has no Account for Brainstorm, and admission says which Role is missing. The Host's five web Accounts take `brainstorm.idea` and `research.lane`.
+  The canary's gate holds on the managed Google Chrome (2026-12-07, release `9e434fa4`): 50 runs since the change of Chrome, ten on each of the
+  five web Accounts, 48 accepted (96.0%), the Worker step succeeded in all 50; the two others are a `citations` verdict on a Gemini report. The
+  report itself had stopped working on the Host: the records had outgrown Node's 1 MiB for a child's output, and a turn's stages `model` and
+  `power` have the names of two of the report's counts. Both are fixed. On that release Brainstorm ran on two Providers (`work:1b81ca0e`: the
+  two proposals on `web/chatgpt/1` and `web/gemini/2`, the synthesis on `claude-code/1`, 89 s).
 
 ## 4. Future, not current gates
 
