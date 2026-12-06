@@ -1,6 +1,6 @@
 /**
  * The Account's `sandbox` option (ADR-0023, amending ADR-0016 decision 2; ADR-0016 decisions 3, 6): DSH's Sandbox (`ctx.sandbox.confine`) around a CLI Runtime's process, the same OS user.
- * Pure: the policy of an attempt is built from the host's facts (the passwd home, the repository's git directory), which are arguments; agent.ts confines.
+ * Pure: the policy of an attempt is built from the host's facts (the passwd home, the repository's git directory), which are arguments; runtime-cli's agent.ts confines.
  *
  * Hidden: the passwd home (not `$HOME`, which is the attempt's throwaway directory), so `~/.ssh` too, and the Host's state under `$DSH_HOME/system`.
  * Bound, and all that is bound (`/tmp` is the Sandbox's own tmpfs, so what the attempt needs from under it is bound too) (the one statement; adapters/README.md points here):

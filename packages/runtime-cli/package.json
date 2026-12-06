@@ -24,6 +24,7 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@system/artifacts": "workspace:*",
     "@system/attempt": "workspace:*",
+    "@system/git": "workspace:*",
     "@system/work": "workspace:*",
     "ajv": "8.20.0"
   },

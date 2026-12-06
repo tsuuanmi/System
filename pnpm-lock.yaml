@@ -505,6 +505,9 @@ importers:
       '@system/attempt':
         specifier: workspace:*
         version: link:../attempt
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
       '@system/work':
         specifier: workspace:*
         version: link:../work
