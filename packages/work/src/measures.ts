@@ -7,7 +7,7 @@ import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from '
 import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
 import { failureClass } from './failures.ts'
-import { assistingActs, summarize } from './summary.ts'
+import { assistingActs, duration, summarize, type DurationReport } from './summary.ts'
 import { factsOf } from './facts.ts'
 import type { DefectWithdrawal, EscapedDefect } from './operator-records.ts'
 import type { CoreLines } from './core-lines.ts'
@@ -84,6 +84,8 @@ export interface RangeReport {
   unassistedRate: { rate: number | Unknown; unassisted: number; ended: number; assisted: { item: string; works: string[]; acts: string[] }[] }
   /** Admission to acceptance of the accepted Works. */
   timeToVerifiedResolution: { medianMs: number | Unknown; p90Ms: number | Unknown; accepted: number }
+  /** speed-1: duration over the Works that ended `succeeded` in the range, in minutes, and share reopened at least once. */
+  duration: DurationReport
   /** rounds-1: reopened steps per Work and in total; `medianToPass`/`p90ToPass` are over the succeeded Works (rounds before success); `failedAfterCap` are the failed Works that were automatically reopened (develop.yaml `retry max`) and still failed. */
   reopenRounds: {
     total: number
@@ -275,6 +277,7 @@ export function rangeReport(
             p90Ms: percentile(resolution, 0.9),
             accepted,
           },
+    duration: duration(inRange),
     reopenRounds: {
       total: rounds.reduce((n, r) => n + r.rounds, 0),
       perWork: rounds,
