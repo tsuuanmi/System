@@ -19,16 +19,21 @@ interface StageRecord {
 }
 
 interface EvidenceData {
-  schema: 'chatgpt-web-evidence@1'
-  attempt: string
-  account: string
+  schema: 'web-evidence@1'
+  /** The attempt and the Account, when the request is an attempt's. */
+  attempt?: string
+  account?: string
   /** Chrome's version as the Account reports it. */
-  chrome: string | undefined
+  chrome?: string | undefined
   uiMap: { revision: string; hash: string }
-  launchTimeoutSeconds: number
+  launchTimeoutSeconds?: number
   viewport?: { width: number; height: number }
-  /** The pages Chrome came up with, how many were open before the first navigation, and how many were confirmed closed since (inherited, then late), and how many late ones would not close. */
-  pages?: { initial: number; beforeNavigation: number; closedInherited: number; closedLate: number; closeFailed: number }
+  /** The pages the Account's Chrome came up with, how many were confirmed closed since (inherited, then late), and how many late ones would not close: the browser's, so shared by the attempts that ran at the same time. */
+  pages?: { initial: number; closedInherited: number; closedLate: number; closeFailed: number }
+  /** Whether another attempt had a tab of the Account's Chrome when this one took its own. */
+  sharedBrowser?: boolean
+  /** How long the attempt waited for the Account's other attempts to finish composing, in milliseconds. */
+  composeWaitMs?: number
   /** True from the moment the send is attempted: a click that threw may still have sent, so a retry must not assume it did not. */
   promptSendAttempted: boolean
   /** True only once the page shows a user turn for the prompt: the site has it. False with `promptSendAttempted` is unknown, not "not sent". */
@@ -42,6 +47,8 @@ interface EvidenceData {
   /** The model and Power level the page showed before anything was selected, read and never set (WW8a); null when unreadable or the Site has no such control. */
   model?: string | null
   powerBefore?: string | null
+  /** The model the request asked for, as the page showed it once selected. */
+  modelSelected?: string
   /** The tier the step asked (the middle one when it asked none), the number of Power levels the menu showed, and the level shown once it was selected (WW8b); each set when known, `power` only after the read-back. */
   powerTarget?: 'economy' | 'standard' | 'frontier'
   powerLevels?: number
@@ -73,15 +80,16 @@ export interface Evidence {
 }
 
 export function createEvidence(
-  file: string,
+  file: string | undefined,
   initial: Omit<EvidenceData, 'schema' | 'promptSendAttempted' | 'promptSubmitted' | 'stages'>,
   now: () => number = Date.now,
   log: (line: string) => void = () => {},
 ): Evidence {
   const origin = now()
-  const data: EvidenceData = { schema: 'chatgpt-web-evidence@1', ...initial, promptSendAttempted: false, promptSubmitted: false, stages: [] }
+  const data: EvidenceData = { schema: 'web-evidence@1', ...initial, promptSendAttempted: false, promptSubmitted: false, stages: [] }
   let writing: Promise<void> = Promise.resolve()
   const flush = (): void => {
+    if (file === undefined) return
     const text = JSON.stringify(data)
     // In the order made; the record is also kept in memory and stored at the end, so a full disk must not end the attempt.
     writing = writing

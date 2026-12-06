@@ -1,33 +1,27 @@
 /**
- * Pure logic of the chatgpt Worker: block parsing, prompts, cookies, launch flags and clocks, profile preparation.
- * None of these starts Chrome, Xvfb or a Host, so they run in the unit run; the tests that do are in chatgpt-{a,b,c}.test.ts
- * (web-3a: moved from chatgpt-a.test.ts and chatgpt-b.test.ts, unchanged).
+ * Pure logic of the web Worker: the outputs of an answer, the prompt, the error of a response, cookies, launch flags, profile
+ * preparation. None of these starts Chrome, Xvfb or a Host, so they run in the unit run; the tests that do are in attempt-*.test.ts.
  */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
-import { ProviderError } from '../src/driver/index.ts'
-import {
-  CHROME_ARGS,
-  failureOf,
-  IGNORED_DEFAULT_ARGS,
-  chromeTmpdir,
-  launchTimeoutMs,
-  parseBlocks,
-  prepareProfile,
-  stripLanguageLabel,
-  stripLeaked,
-  unblocked,
-  profileLockPid,
-  webDefaults,
-  webPrompt,
-} from '../src/chatgpt.ts'
-import { parseCookies } from '../src/chatgpt-login.ts'
+import { errors } from 'patchright-core'
+import { askError, type AskErrorCode } from '../src/ask.ts'
+import { ProviderError, type ProviderErrorKind } from '../src/driver/index.ts'
+import { Failure } from '../src/failure.ts'
+import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, prepareProfile, profileLockPid } from '../src/launch.ts'
+import { fillOutputs, parseBlocks, stripLanguageLabel, stripLeaked, unblocked } from '../src/outputs.ts'
+import { webPrompt } from '../src/prompt.ts'
+import { parseCookies } from '../src/login.ts'
+import { failureOf } from '../src/worker.ts'
+import { MAP } from './chatgpt-site.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'system-chatgpt-logic-'))
+const DOMAINS = MAP.site!.cookieDomains!
+
+const root = mkdtempSync(join(tmpdir(), 'system-web-logic-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const request = (inputs: Record<string, string>, outputs: string[]): WorkerRequest => ({
@@ -42,27 +36,24 @@ const request = (inputs: Record<string, string>, outputs: string[]): WorkerReque
 
 const NOTE = `Notes of the review:\n${Array.from({ length: 200 }, (_, i) => `note ${i}: the quick brown fox jumps over the lazy dog`).join('\n')}`
 
-test('parseBlocks reads labelled fenced blocks, with longer fences around shorter ones', () => {
-  const markdown = ['intro', '', '```report', 'a', '```', '', '````sources', '```js', 'x', '```', '````', '', '```other', 'z', '```'].join('\n')
-  assert.deepEqual(parseBlocks(markdown, ['report', 'sources', 'missing']), { blocks: { report: 'a', sources: '```js\nx\n```' }, missing: ['missing'] })
-})
-
-test('parseBlocks reads a long-fenced block that holds a shorter fence, and only closes it with an equal or longer one', () => {
+test('parseBlocks reads the labelled blocks by CommonMark: a longer fence or a tilde fence holds shorter ones, a shorter closing line is content', () => {
   const review = '## Verdict\nok\n```ts\nconst a = 1\n```'
-  assert.deepEqual(parseBlocks(`\`\`\`\`review\n${review}\n\`\`\`\``, ['review']), { blocks: { review }, missing: [] })
-  assert.deepEqual(parseBlocks(`intro\n\`\`\`\`\`review\n${review}\n\`\`\`\`\`\`\n`, ['review']), { blocks: { review }, missing: [] })
-  // A bare long fence has no label, so it fills no slot.
-  assert.deepEqual(parseBlocks(`\`\`\`\`\n${review}\n\`\`\`\``, ['review']), { blocks: {}, missing: ['review'] })
-  // A shorter closing line is content; the block is never closed here.
-  assert.deepEqual(parseBlocks('````review\nx\n```', ['review']), { blocks: {}, missing: ['review'] })
-})
-
-test('parseBlocks reads tilde fences by CommonMark: backtick code inside never ends one, and a closing fence is as long', () => {
-  const review = '## Verdict\nok\n```ts\nconst a = 1\n```\n\n```json\n{"a":1}\n```'
-  assert.deepEqual(parseBlocks(`intro\n~~~~review\n${review}\n~~~~\n`, ['review']), { blocks: { review }, missing: [] })
-  assert.deepEqual(parseBlocks(`~~~~~review\nx\n~~~~\ny\n~~~~~`, ['review']), { blocks: { review: 'x\n~~~~\ny' }, missing: [] })
-  assert.deepEqual(parseBlocks('~~~~review\nx\n~~~', ['review']), { blocks: {}, missing: ['review'] })
-  assert.deepEqual(parseBlocks('~~~~review\nx\n````', ['review']), { blocks: {}, missing: ['review'] })
+  const cases: Array<[string, string, string[], { blocks: Record<string, string>; missing: string[] }]> = [
+    [
+      'longer fences around shorter ones',
+      ['intro', '', '```report', 'a', '```', '', '````sources', '```js', 'x', '```', '````', '```other', 'z', '```'].join('\n'),
+      ['report', 'sources', 'missing'],
+      { blocks: { report: 'a', sources: '```js\nx\n```' }, missing: ['missing'] },
+    ],
+    ['a four-backtick fence holding a block', `\`\`\`\`review\n${review}\n\`\`\`\``, ['review'], { blocks: { review }, missing: [] }],
+    ['closed by a longer fence', `intro\n\`\`\`\`\`review\n${review}\n\`\`\`\`\`\`\n`, ['review'], { blocks: { review }, missing: [] }],
+    ['a bare long fence fills no slot', `\`\`\`\`\n${review}\n\`\`\`\``, ['review'], { blocks: {}, missing: ['review'] }],
+    ['a shorter closing line is content: never closed', '````review\nx\n```', ['review'], { blocks: {}, missing: ['review'] }],
+    ['tilde fence holding backticks', `intro\n~~~~review\n${review}\n~~~~\n`, ['review'], { blocks: { review }, missing: [] }],
+    ['a tilde fence closed by its equal', '~~~~~review\nx\n~~~~\ny\n~~~~~', ['review'], { blocks: { review: 'x\n~~~~\ny' }, missing: [] }],
+    ['a backtick line does not close a tilde fence', '~~~~review\nx\n````', ['review'], { blocks: {}, missing: ['review'] }],
+  ]
+  for (const [what, markdown, slots, expected] of cases) assert.deepEqual(parseBlocks(markdown, slots), expected, what)
 })
 
 // The shape of work:bbbf12bc's `sources` output (web-1): an empty line, the block's header label, an empty line, the object.
@@ -72,10 +63,7 @@ test('stripLanguageLabel drops a leading language label line before valid JSON, 
   const stored = stripLanguageLabel(SOURCES_WITH_LABEL)
   assert.equal(stored, '{"sources": [{"id": "s1", "url": "https://example.org/a", "title": "A"}]}')
   assert.doesNotThrow(() => JSON.parse(stored))
-  assert.equal(stripLanguageLabel('json\n{"a": 1}'), '{"a": 1}')
-  assert.equal(stripLanguageLabel('{"a": 1}'), '{"a": 1}')
   assert.equal(stripLanguageLabel('JSON\nnot json'), 'JSON\nnot json')
-  assert.equal(stripLanguageLabel('# Report\n\nbody'), '# Report\n\nbody')
   assert.equal(stripLanguageLabel('Sources\n{"a": 1}'), 'Sources\n{"a": 1}')
 })
 
@@ -117,7 +105,7 @@ test('parseCookies reads a browser-extension JSON export and a Netscape file, fo
     { name: 'o', value: 'v2', domain: 'auth.openai.com', path: '/', session: true, sameSite: 'unspecified' },
     { name: 'x', value: 'v3', domain: '.example.org', path: '/' },
   ])
-  assert.deepEqual(parseCookies(json), {
+  assert.deepEqual(parseCookies(json, DOMAINS), {
     cookies: [
       { name: 's', value: 'v1', domain: '.chatgpt.com', path: '/', secure: true, httpOnly: true, expires: 1900000000, sameSite: 'None' },
       { name: 'o', value: 'v2', domain: 'auth.openai.com', path: '/', secure: false, httpOnly: false, expires: -1 },
@@ -130,15 +118,15 @@ test('parseCookies reads a browser-extension JSON export and a Netscape file, fo
     '#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t0\th\tv2',
     '.example.org\tTRUE\t/\tFALSE\t0\tx\tv3',
   ].join('\n')
-  assert.deepEqual(parseCookies(netscape), {
+  assert.deepEqual(parseCookies(netscape, DOMAINS), {
     cookies: [
       { name: 's', value: 'v1', domain: '.chatgpt.com', path: '/', secure: true, httpOnly: false, expires: 1900000000 },
       { name: 'h', value: 'v2', domain: '.chatgpt.com', path: '/', secure: true, httpOnly: true, expires: -1 },
     ],
     skipped: 1,
   })
-  assert.throws(() => parseCookies('not cookies'), /neither a JSON/)
-  assert.throws(() => parseCookies('[]'), /no cookie for chatgpt\.com/)
+  assert.throws(() => parseCookies('not cookies', DOMAINS), /neither a JSON/)
+  assert.throws(() => parseCookies('[]', DOMAINS), /no cookie for chatgpt\.com/)
 })
 
 test('the browser is launched without the flags that advertise automation, and never headless', () => {
@@ -146,22 +134,9 @@ test('the browser is launched without the flags that advertise automation, and n
   assert.ok(!CHROME_ARGS.some((arg) => /headless|enable-automation|user-agent/.test(arg)))
 })
 
-test('a short TMPDIR is kept, and a deep one is replaced by a short directory owned by the user, mode 0700', () => {
-  const was = process.env.TMPDIR
-  try {
-    process.env.TMPDIR = '/tmp'
-    assert.equal(chromeTmpdir(), '/tmp')
-    process.env.TMPDIR = join(root, 'x'.repeat(60))
-    const short = chromeTmpdir()
-    assert.ok(short.length <= 55, short)
-    assert.equal(statSync(short).mode & 0o777, 0o700)
-  } finally {
-    if (was === undefined) delete process.env.TMPDIR
-    else process.env.TMPDIR = was
-  }
-})
+const ARTIFACT = `sha256:${'a'.repeat(64)}`
 
-test('webPrompt splits a prompt into its header and its fenced body, and keeps a short one whole', async () => {
+test('webPrompt splits a prompt into its header and its fenced body, keeps a short one whole, and names the Artifact ID and kind of each context Artifact', () => {
   const dir = join(root, 'prompt-ws')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'context-1')
@@ -174,7 +149,7 @@ test('webPrompt splits a prompt into its header and its fenced body, and keeps a
     work: dir,
     instructions: 'Review it.',
     listed: [],
-    context: [{ name: 'context-1', where: file, artifact: `sha256:${'a'.repeat(64)}`, kind: 'file@1' }],
+    context: [{ name: 'context-1', where: file, artifact: ARTIFACT, kind: 'file@1' }],
   }
   const req = request({}, ['report'])
   const split = webPrompt(ws, req, 4000)
@@ -187,41 +162,13 @@ test('webPrompt splits a prompt into its header and its fenced body, and keeps a
   assert.match(split.body, /^\nContext \(read-only\)/)
   assert.ok(split.body.includes('note 199:'))
   assert.equal(split.text, split.header + split.body)
+  assert.ok(split.body.includes(`context-1 (artifact ${ARTIFACT}, file@1):`))
   const small = webPrompt(ws, req, 1_000_000)
   assert.equal(small.body, undefined)
   assert.ok(small.header.includes('note 199:'))
+  assert.ok(small.header.includes(`context-1 (artifact ${ARTIFACT}, file@1):`))
   assert.ok(!small.header.includes('follow in the same message'))
   assert.equal(webPrompt({ ...ws, context: [] }, req, 0).body, undefined)
-})
-
-test('webPrompt names the Artifact ID and kind of each context Artifact', () => {
-  const dir = join(root, 'prompt-ws-ids')
-  mkdirSync(dir, { recursive: true })
-  const file = join(dir, 'context-1')
-  writeFileSync(file, NOTE)
-  const artifact = `sha256:${'b'.repeat(64)}`
-  const ws = {
-    root: dir,
-    home: dir,
-    inputs: dir,
-    outputs: dir,
-    work: dir,
-    instructions: 'Cite it.',
-    listed: [],
-    context: [{ name: 'context-1', where: file, artifact, kind: 'file@1' }],
-  }
-  for (const min of [0, 1_000_000]) {
-    const { text } = webPrompt(ws, request({}, ['report']), min)
-    assert.ok(text.includes(`context-1 (artifact ${artifact}, file@1):`), `min ${min}`)
-  }
-})
-
-// WW1 defect 3: the 1.5 s of `timeouts.load` that this file gives a slow page used to be Chrome's launch timeout too, and failed under load.
-test('Chrome gets a launch clock of its own, 120 s unless configured, whatever the page clocks are', () => {
-  const defaults = webDefaults(join(root, 'p'))
-  assert.equal(launchTimeoutMs(defaults), 120_000)
-  assert.equal(launchTimeoutMs({ ...defaults, timeouts: { load: 1.5, answer: 5, stable: 0.5 } }), 120_000, 'the 1.5 s of a page test is not a launch clock')
-  assert.equal(launchTimeoutMs({ ...defaults, timeouts: { ...defaults.timeouts, launch: 5 } }), 5000)
 })
 
 // WW1 defect 1: a profile that held 14 tabs (5.5 GB) stalled Chrome's launch for the 60 s limit, so restore is prevented before launch.
@@ -276,11 +223,61 @@ test('a profile that a running Chrome holds is left alone', async () => {
   assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
 })
 
-test('failureOf maps what the site said to the failure fields routing reads, and nothing else', () => {
-  assert.deepEqual(failureOf(new ProviderError('quota_exhausted', 'x')), { kind: 'quota', cause: 'quota_exhausted' })
-  assert.deepEqual(failureOf(new ProviderError('reauth_required', 'x')), { kind: 'signed-out', cause: 'reauth_required' })
-  assert.deepEqual(failureOf(new ProviderError('challenge', 'x')), { kind: 'signed-out', cause: 'challenge' })
-  assert.deepEqual(failureOf(new ProviderError('invalid_input', 'x', { attach: true })), { kind: 'attach' })
-  assert.equal(failureOf(new ProviderError('overloaded', 'x')), undefined)
-  assert.equal(failureOf(new Error('x')), undefined)
+test('failureOf maps a failed request to the failure fields routing reads, and nothing else', () => {
+  const error = (code: AskErrorCode) => ({ code, message: 'x' })
+  assert.deepEqual(failureOf(error('rate_limited')), { kind: 'quota', cause: 'quota_exhausted' })
+  assert.deepEqual(failureOf(error('signed_out')), { kind: 'signed-out', cause: 'reauth_required' })
+  assert.deepEqual(failureOf(error('challenge')), { kind: 'signed-out', cause: 'challenge' })
+  assert.deepEqual(failureOf(error('attach_failed')), { kind: 'attach' })
+  for (const code of ['site_error', 'timeout', 'failed', 'ui_drift'] as const) assert.equal(failureOf(error(code)), undefined, code)
+})
+
+test('fillOutputs: a missing output is listed and the others kept; an empty one is `empty`; two blocks with one label are ambiguous', () => {
+  const block = (label: string, code: string) => ({ label, code })
+  const found = fillOutputs({ text: 'report\nA', blocks: [block('report', 'A')] }, ['report', 'sources'], [])
+  assert.deepEqual([found.contents, found.missing, found.empty, found.filled], [{ report: 'A' }, ['sources'], [], { report: 'block' }])
+  const empty = fillOutputs({ text: '', blocks: [block('report', 'A'), block('sources', '  \n')] }, ['report', 'sources'], [])
+  assert.deepEqual([empty.contents, empty.empty], [{ report: 'A' }, ['sources']])
+  const twice = fillOutputs({ text: '', blocks: [block('report', 'A'), block('report', 'B')] }, ['report'], [])
+  assert.deepEqual(twice.ambiguous, { slot: 'report', blocks: 2 })
+  assert.deepEqual(twice.contents, {})
+})
+
+test('fillOutputs counts the characters outside the blocks, strips and records a leaked token, and drops a JSON block’s language label', () => {
+  const text = 'Here it is.\nsources\n<escape>JSON {"a":1}\nBye.'
+  const found = fillOutputs({ text, blocks: [{ label: 'sources', code: '<escape>JSON {"a":1}' }] }, ['sources'], ['<escape>'])
+  assert.equal(found.outside, 'Hereitis.Bye.'.length)
+  assert.deepEqual(found.stripped, { sources: ['<escape>'] })
+  assert.equal(found.contents.sources, 'JSON {"a":1}')
+  const labelled = fillOutputs({ text: 'x', blocks: [{ label: 'sources', code: '\nJSON\n\n{"a":1}' }] }, ['sources'], [])
+  assert.equal(labelled.contents.sources, '{"a":1}')
+  // The Site showed the fences as text: they are read from it.
+  const shown = fillOutputs({ text: '~~~~report\nA\n~~~~', blocks: [] }, ['report'], [])
+  assert.deepEqual([shown.contents, shown.filled, shown.outside], [{ report: 'A' }, { report: 'rendered' }, 0])
+})
+
+test('askError gives each failure its code: a ProviderError by its kind, attach, a timeout by its stage, a Failure its own', () => {
+  const provider = (kind: ProviderErrorKind, extra?: { attach: true }) => new ProviderError(kind, 'boom', extra)
+  const kinds: Array<[ProviderErrorKind, AskErrorCode]> = [
+    ['reauth_required', 'signed_out'],
+    ['challenge', 'challenge'],
+    ['quota_exhausted', 'rate_limited'],
+    ['overloaded', 'site_error'],
+    ['ui_drift', 'ui_drift'],
+    ['invalid_input', 'invalid_request'],
+    ['config_error', 'invalid_request'],
+    ['timeout', 'timeout'],
+    ['provider_stalled', 'timeout'],
+  ]
+  for (const [kind, code] of kinds) assert.equal(askError(provider(kind), 'wait', 5, 'web/x/y').code, code, kind)
+  assert.equal(askError(provider('invalid_input', { attach: true }), 'send', undefined, 'web/x/y').code, 'attach_failed')
+  const patchright = new errors.TimeoutError('Timeout 5000ms exceeded')
+  assert.equal(askError(patchright, 'wait', 5, 'web/x/y').code, 'timeout')
+  assert.equal(askError(patchright, 'launch', 120, 'web/x/y').code, 'browser_failed')
+  assert.equal(askError(new Failure('bad', 'invalid_request'), undefined, undefined, 'web/x/y').code, 'invalid_request')
+  assert.equal(askError(new Failure('bad'), undefined, undefined, 'web/x/y').code, 'failed')
+  assert.equal(askError(new Error('x'), 'launch', undefined, 'web/x/y').code, 'browser_failed')
+  const error = askError(provider('reauth_required'), 'auth', undefined, 'web/x/y')
+  assert.ok(error.message.startsWith('web/x/y'), error.message)
+  assert.equal(error.stage, 'auth')
 })

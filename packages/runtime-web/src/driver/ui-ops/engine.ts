@@ -35,7 +35,6 @@ export interface DriftEvent {
   kind: 'fallback' | 'unresolved' | 'postcondition' | 'readback'
   /** The winning candidate (`fallback`), or -1. */
   candidate: number
-  source?: 'shipped' | 'overlay'
   mapHash: string
   outline?: UiOutline
   /** `readback`: where the text read back first differs from the text inserted (structure only). */
@@ -191,7 +190,7 @@ type Baselines = Map<string, number>
 export class UiEngine {
   readonly network: NetworkObserver
   private readonly drifted = new Set<string>()
-  private readonly texts = new Map<string, { text: string; since: number }>()
+  private readonly heldTexts = new Map<string, { text: string; since: number }>()
 
   // The three parameter properties of System 1 are plain fields here (`erasableSyntaxOnly`).
   private readonly page: Page
@@ -324,6 +323,24 @@ export class UiEngine {
     return counts
   }
 
+  /** The text of each visible match of an element, in page order, normalized; none when there is no match. */
+  async texts(id: string): Promise<string[]> {
+    const found = await this.tryResolve(id)
+    return found ? (await found.locator.filter({ visible: true }).allInnerTexts()).map(normalizeText) : []
+  }
+
+  /**
+   * Click the visible match at `index` (0-based, page order) of an element, after the map's guards. It checks nothing itself:
+   * the caller verifies by reading what the click was for.
+   */
+  async clickMatch(id: string, index: number): Promise<void> {
+    await this.checkGuards()
+    const { locator } = await this.resolve(id)
+    const matches = locator.filter({ visible: true })
+    if ((await matches.count()) <= index) throw drift(`${this.map.provider}: ${id} has no match number ${index + 1} to click`)
+    await matches.nth(index).click()
+  }
+
   /** Evaluate a named state now. */
   async state(id: string): Promise<boolean> {
     return this.evaluate({ state: id }, new Map())
@@ -438,7 +455,7 @@ export class UiEngine {
         return this.matchIn(id, spec, root, true)
       }
       const resolved = { locator: spec.cardinality === 'many' ? locator : visible, candidate: index }
-      if (index > 0) await this.reportDrift(id, 'fallback', index, candidate.source, resolved.locator)
+      if (index > 0) await this.reportDrift(id, 'fallback', index, resolved.locator)
       return resolved
     }
     return undefined
@@ -456,14 +473,7 @@ export class UiEngine {
    * body, its side navigation folded. It names the page's path, and for an unresolved element what
    * each candidate found. Evidence that cannot be read is left out; it never fails the turn.
    */
-  private async reportDrift(
-    element: string,
-    kind: DriftEvent['kind'],
-    candidate: number,
-    source?: 'shipped' | 'overlay',
-    found?: Locator,
-    readback?: ReadbackDiff,
-  ): Promise<void> {
+  private async reportDrift(element: string, kind: DriftEvent['kind'], candidate: number, found?: Locator, readback?: ReadbackDiff): Promise<void> {
     if (!this.options.onDrift || this.drifted.has(`${kind}\0${element}`)) return
     this.drifted.add(`${kind}\0${element}`)
     const spec = this.map.elements[element]
@@ -480,7 +490,6 @@ export class UiEngine {
       element,
       kind,
       candidate,
-      ...(source ? { source } : {}),
       mapHash: this.map.hash,
       ...(url ? { url } : {}),
       ...(matches ? { matches } : {}),
@@ -561,7 +570,7 @@ export class UiEngine {
         const value = await typedText(locator)
         if (lineText(value)) {
           const diff = readbackDiff('', value)
-          await this.reportDrift(spec.target, 'readback', -1, undefined, locator, diff)
+          await this.reportDrift(spec.target, 'readback', -1, locator, diff)
           throw new ProviderError(
             'ui_drift',
             `${this.map.provider}: ${spec.target} could not be cleared (${diff.readChars} characters, ${diff.readLines} lines still there)`,
@@ -597,7 +606,7 @@ export class UiEngine {
         if (lineText(value) !== lineText(text)) {
           // Outlined with where it differs (never the text), so a composer that rewrites a paste can be read.
           const diff = readbackDiff(text, value)
-          await this.reportDrift(spec.target, 'readback', -1, undefined, locator, diff)
+          await this.reportDrift(spec.target, 'readback', -1, locator, diff)
           throw new ProviderError(
             'ui_drift',
             `${this.map.provider}: ${spec.target} readback differs from the inserted text (${diff.insertedChars} characters inserted, ${diff.readChars} read back; ${diff.insertedLines} lines against ${diff.readLines}; first difference at line ${diff.line}, offset ${diff.offset}: ${diff.inserted} against ${diff.read}${diff.truncated ? '; cut short' : ''})`,
@@ -654,9 +663,9 @@ export class UiEngine {
       if (!found) return false
       const text = normalizeText(await found.locator.innerText())
       const now = Date.now()
-      const last = this.texts.get(condition.of)
+      const last = this.heldTexts.get(condition.of)
       if (!last || last.text !== text) {
-        this.texts.set(condition.of, { text, since: now })
+        this.heldTexts.set(condition.of, { text, since: now })
         return false
       }
       return now - last.since >= condition.stableTextMs

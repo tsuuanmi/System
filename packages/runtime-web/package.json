@@ -2,7 +2,7 @@
   "name": "@system/runtime-web",
   "version": "0.0.0",
   "private": true,
-  "description": "The web Runtime as its own, optional row: ChatGPT website accounts as System Workers through patchright on a genuine Chrome (PROP-0005, WW2a)",
+  "description": "The web Runtime as its own, optional row: Website Workers on any Site with a UI map (ChatGPT shipped), one Chrome per Account and a tab per attempt, through patchright (ADR-0026)",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

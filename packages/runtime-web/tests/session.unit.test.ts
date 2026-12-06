@@ -1,0 +1,493 @@
+/**
+ * The Account's browser session (session.ts) on a stand-in Chrome: which launch a tab gets, when the browser ends, what
+ * happens to pages the session did not open, the compose lock and the sign-in reservation. The same session on a real
+ * Chrome is in session.test.ts.
+ */
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import type { BrowserContext } from 'patchright-core'
+import { TIMEOUT_DEFAULTS } from '../src/config.ts'
+import type { Display } from '../src/display.ts'
+import { Failure } from '../src/failure.ts'
+import { BrowserSession, sessionOf } from '../src/session.ts'
+import { realSubprocess } from '../../testing/support/process.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'system-session-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+class FakePage {
+  closed = false
+  private readonly context: FakeContext
+  private readonly stuck: boolean
+  constructor(context: FakeContext, stuck = false) {
+    this.context = context
+    this.stuck = stuck
+  }
+  async close(): Promise<void> {
+    if (this.stuck) throw new Error('the page does not close')
+    this.closed = true
+    this.context.open.delete(this)
+  }
+  /** How many times the page was made the window's front tab; `frozen` is a window that never answers. */
+  fronted = 0
+  frozen = false
+  async bringToFront(): Promise<void> {
+    if (this.frozen) await new Promise(() => {})
+    this.fronted += 1
+  }
+}
+
+class FakeContext extends EventEmitter {
+  open = new Set<FakePage>()
+  ended = false
+  constructor(restored = 0, stuck = false) {
+    super()
+    for (let i = 0; i < restored; i++) this.open.add(new FakePage(this, stuck))
+  }
+  pages(): FakePage[] {
+    return [...this.open]
+  }
+  /** When set, the `page` event of a page the session opens comes after `newPage()` has returned. */
+  lateEvents = false
+  async newPage(): Promise<FakePage> {
+    if (!this.lateEvents) return this.arrive()
+    const page = new FakePage(this)
+    this.open.add(page)
+    setImmediate(() => this.emit('page', page))
+    return page
+  }
+  /** A page appears: the session's own through `newPage`, or one the Site or Chrome opened. */
+  arrive(stuck = false): FakePage {
+    const page = new FakePage(this, stuck)
+    this.open.add(page)
+    this.emit('page', page)
+    return page
+  }
+  /** When set, `close()` returns only once it resolves: a Chrome that takes its time to exit. */
+  exits: Promise<void> | undefined
+  async close(): Promise<void> {
+    await this.exits
+    this.ended = true
+    this.emit('close')
+  }
+}
+
+let count = 0
+/** A session whose Chrome is `contexts` in turn (a function is called at launch; an Error is a launch that fails). */
+function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeContext>)>) {
+  const state = { launches: 0, displays: 0, stopped: 0, closeSeconds: TIMEOUT_DEFAULTS.close as number, stopFails: false }
+  const made = new BrowserSession({
+    web: {
+      profileDir: join(root, `profile-${count++}`),
+      get timeouts() {
+        return { ...TIMEOUT_DEFAULTS, close: state.closeSeconds }
+      },
+    },
+    subprocess: realSubprocess(),
+    display: async (): Promise<Display> => {
+      state.displays += 1
+      return {
+        display: ':stand-in',
+        pid: 0,
+        env: {},
+        stop: async () => {
+          state.stopped += 1
+          if (state.stopFails) throw new Error('the display did not stop')
+        },
+      }
+    },
+    launcher: async () => {
+      const next = contexts[state.launches++]
+      if (next instanceof Error) throw next
+      return (typeof next === 'function' ? await next() : next) as unknown as BrowserContext
+    },
+  })
+  return { session: made, state }
+}
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+test('two tabs share one launch; the browser and its display end with the last tab, not the first', async () => {
+  const chrome = new FakeContext()
+  const { session: s, state } = session(chrome)
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  assert.equal(state.launches, 1)
+  assert.equal(state.displays, 1)
+  assert.notEqual(a.page, b.page)
+  assert.deepEqual([a.shared, b.shared].sort(), [false, true])
+  await a.release()
+  assert.equal(chrome.ended, false)
+  b.check()
+  await b.release()
+  await b.release()
+  assert.equal(chrome.ended, true)
+  assert.equal(state.stopped, 1)
+})
+
+test('a launch that fails reaches every waiter and is not kept: the next tab launches again', async () => {
+  const { session: s, state } = session(new Error('Chrome did not start'), new FakeContext())
+  const both = await Promise.allSettled([s.tab(), s.tab()])
+  assert.deepEqual(
+    both.map((r) => r.status === 'rejected' && (r.reason as Error).message),
+    ['Chrome did not start', 'Chrome did not start'],
+  )
+  assert.equal(state.launches, 1)
+  assert.equal(state.stopped, 1, 'the display of the failed launch is stopped')
+  const tab = await s.tab()
+  assert.equal(state.launches, 2)
+  await tab.release()
+})
+
+test('a caller that gives up while Chrome starts leaves no browser behind, and the launch still serves another caller', async () => {
+  const chrome = new FakeContext()
+  let up!: () => void
+  const { session: s, state } = session(() => new Promise<FakeContext>((resolve) => (up = () => resolve(chrome))), new FakeContext())
+  const stop = new AbortController()
+  const gaveUp = s.tab(stop.signal)
+  await settle()
+  stop.abort(new Error('cancelled'))
+  await assert.rejects(gaveUp, /cancelled/)
+  up()
+  await settle()
+  await settle()
+  assert.equal(chrome.ended, true, 'a Chrome nobody waits for is ended')
+  assert.equal(state.stopped, 1)
+  // The same, with a second caller still waiting: the launch is theirs.
+  const other = new FakeContext()
+  const { session: t } = session(() => new Promise<FakeContext>((resolve) => (up = () => resolve(other))))
+  const again = new AbortController()
+  const left = t.tab(again.signal)
+  const stays = t.tab()
+  await settle()
+  again.abort(new Error('cancelled'))
+  await assert.rejects(left, /cancelled/)
+  up()
+  const tab = await stays
+  assert.equal(other.ended, false)
+  await tab.release()
+  assert.equal(other.ended, true)
+})
+
+test('a tab asked for while the browser is ending waits for its exit and gets a new one, never the one that is ending', async () => {
+  const first = new FakeContext()
+  let exit!: () => void
+  first.exits = new Promise<void>((resolve) => (exit = resolve))
+  const second = new FakeContext()
+  const { session: s, state } = session(first, second)
+  const closing = (await s.tab()).release()
+  await settle()
+  const next = s.tab()
+  await settle()
+  assert.equal(state.launches, 1, 'no second Chrome on the profile while the first still runs')
+  exit()
+  const b = await next
+  await closing
+  assert.equal(state.launches, 2)
+  assert.equal(first.ended, true)
+  assert.equal(second.ended, false)
+  b.check()
+  await b.release()
+})
+
+test('a tab asked for while another is still closing shares the browser, which then stays up', async () => {
+  const chrome = new FakeContext()
+  const { session: s, state } = session(chrome)
+  const closing = (await s.tab()).release()
+  const b = await s.tab()
+  await closing
+  assert.equal(state.launches, 1)
+  assert.equal(chrome.ended, false)
+  b.check()
+  await b.release()
+  assert.equal(chrome.ended, true)
+})
+
+test('pages the session did not open are closed: restored ones at launch, later ones as they arrive', async () => {
+  const chrome = new FakeContext(3)
+  const restored = chrome.pages()
+  const { session: s } = session(chrome)
+  const tab = await s.tab()
+  assert.ok(restored.every((page) => page.closed))
+  const popup = chrome.arrive()
+  await settle()
+  assert.equal(popup.closed, true)
+  tab.check()
+  assert.deepEqual(tab.facts(), { initial: 3, closedInherited: 3, closedLate: 1, closeFailed: 0 })
+  assert.equal(chrome.pages().length, 2, "the session's blank page and the tab")
+  await tab.release()
+})
+
+test('a page that cannot be closed fails the launch when it was restored, and the open tabs when it arrives later', async () => {
+  const dirty = new FakeContext(1, true)
+  const { session: s, state } = session(dirty, new FakeContext())
+  await assert.rejects(s.tab(), (error: Failure) => error.code === 'browser_failed' && /could not be closed/.test(error.message))
+  assert.equal(dirty.ended, true)
+  assert.equal(state.stopped, 1)
+  const chrome = new FakeContext()
+  const { session: t } = session(chrome)
+  const tab = await t.tab()
+  chrome.arrive(true)
+  await settle()
+  assert.throws(
+    () => tab.check(),
+    (error: Failure) => error.code === 'browser_failed',
+  )
+  await tab.release()
+})
+
+test('a browser that ended under its tabs fails their check, and the next tab starts a new one', async () => {
+  const first = new FakeContext()
+  const { session: s, state } = session(first, new FakeContext())
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  await first.close()
+  assert.throws(
+    () => a.check(),
+    (error: Failure) => error.code === 'browser_failed',
+  )
+  assert.throws(
+    () => b.check(),
+    (error: Failure) => error.code === 'browser_failed',
+  )
+  const c = await s.tab()
+  assert.equal(state.launches, 2)
+  c.check()
+  await Promise.all([a.release(), b.release()])
+  c.check()
+  await c.release()
+  assert.equal(state.stopped, 2)
+})
+
+test('a tab that does not close ends the whole browser', async () => {
+  const chrome = new FakeContext()
+  const { session: s } = session(chrome)
+  const a = await s.tab()
+  const b = await s.tab()
+  ;(a.page as unknown as { close: () => Promise<void> }).close = async () => {
+    throw new Error('the page does not close')
+  }
+  assert.match((await a.release())!, /did not close/)
+  assert.equal(chrome.ended, true)
+  assert.throws(() => b.check())
+  await b.release()
+})
+
+test('composing is one tab at a time, in the order asked, in the front tab; a waiter that is cancelled does not hold the queue', async () => {
+  const { session: s } = session(new FakeContext())
+  const [a, b, c] = await Promise.all([s.tab(), s.tab(), s.tab()])
+  const order: string[] = []
+  let endFirst!: () => void
+  const first = a.compose(undefined, async () => {
+    order.push('first starts')
+    await new Promise<void>((resolve) => (endFirst = resolve))
+    order.push('first ends')
+  })
+  const stop = new AbortController()
+  const cancelled = b.compose(stop.signal, async () => {
+    order.push('cancelled ran')
+  })
+  const third = c.compose(undefined, async () => {
+    order.push('third starts')
+  })
+  await settle()
+  stop.abort(new Error('cancelled'))
+  await assert.rejects(cancelled, /cancelled/)
+  await settle()
+  assert.deepEqual(order, ['first starts'])
+  endFirst()
+  await Promise.all([first, third])
+  assert.deepEqual(order, ['first starts', 'first ends', 'third starts'])
+  const fronted = (tab: typeof a) => (tab.page as unknown as FakePage).fronted
+  assert.deepEqual([fronted(a), fronted(b), fronted(c)], [1, 0, 1])
+  // A composing that fails frees the lock.
+  await assert.rejects(
+    a.compose(undefined, async () => {
+      throw new Error('the composer drifted')
+    }),
+  )
+  await a.compose(undefined, async () => {})
+  await Promise.all([a.release(), b.release(), c.release()])
+})
+
+test('a tab that cannot be brought to the front fails at the close clock and frees the compose lock', async () => {
+  const { session: s, state } = session(new FakeContext())
+  state.closeSeconds = 0.05
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  ;(a.page as unknown as FakePage).frozen = true
+  let ran = false
+  await assert.rejects(
+    a.compose(undefined, async () => {
+      ran = true
+    }),
+    /timed out/,
+  )
+  assert.equal(ran, false)
+  await b.compose(undefined, async () => {})
+  await Promise.all([a.release(), b.release()])
+})
+
+test('while the browser is being ended for a tab that did not close, the other tabs no longer pass their check', async () => {
+  const chrome = new FakeContext()
+  let exit!: () => void
+  chrome.exits = new Promise<void>((resolve) => (exit = resolve))
+  const { session: s } = session(chrome)
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  ;(a.page as unknown as { close: () => Promise<void> }).close = async () => {
+    throw new Error('the page does not close')
+  }
+  const forced = a.release()
+  await settle()
+  assert.equal(chrome.ended, false)
+  assert.throws(
+    () => b.check(),
+    (error: Failure) => error.code === 'browser_failed',
+  )
+  exit()
+  await forced
+  await b.release()
+})
+
+test('a page that could not be closed ends that browser: the next tab starts a clean one', async () => {
+  const first = new FakeContext()
+  const { session: s, state } = session(first, new FakeContext())
+  const a = await s.tab()
+  first.arrive(true)
+  await settle()
+  await settle()
+  assert.equal(first.ended, true)
+  const b = await s.tab()
+  assert.equal(state.launches, 2)
+  b.check()
+  await Promise.all([a.release(), b.release()])
+})
+
+test('a caller that gives up while an ending browser exits starts no new one', async () => {
+  const first = new FakeContext()
+  let exit!: () => void
+  first.exits = new Promise<void>((resolve) => (exit = resolve))
+  const { session: s, state } = session(first, new FakeContext())
+  const closing = (await s.tab()).release()
+  await settle()
+  const stop = new AbortController()
+  const gaveUp = s.tab(stop.signal)
+  await settle()
+  stop.abort(new Error('cancelled'))
+  await assert.rejects(gaveUp, /cancelled/)
+  exit()
+  await closing
+  await settle()
+  await settle()
+  assert.equal(state.launches, 1)
+})
+
+test('a display that does not stop is reported by the release, and the session goes on', async () => {
+  const { session: s, state } = session(new FakeContext(), new FakeContext())
+  state.stopFails = true
+  assert.match((await (await s.tab()).release())!, /display did not stop/)
+  state.stopFails = false
+  const release = await s.reserve('a sign-in is running')
+  release()
+  await (await s.tab()).release()
+  assert.equal(state.launches, 2)
+})
+
+test('a page of the session’s own is never taken for a foreign one, whenever its event arrives', async () => {
+  const chrome = new FakeContext()
+  chrome.lateEvents = true
+  const { session: s } = session(chrome)
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  await settle()
+  await settle()
+  assert.equal((a.page as unknown as FakePage).closed, false)
+  assert.equal((b.page as unknown as FakePage).closed, false)
+  assert.equal(a.facts().closedLate, 0)
+  await Promise.all([a.release(), b.release()])
+})
+
+test('a sign-in takes the whole browser: refused while a tab is open, and no tab is given until it ends', async () => {
+  const { session: s, state } = session(new FakeContext(), new FakeContext())
+  const tab = await s.tab()
+  await assert.rejects(s.reserve('a sign-in is running'), /1 attempt\(s\) are running/)
+  await tab.release()
+  const release = await s.reserve('a sign-in is running')
+  assert.equal(s.busy(), 'a sign-in is running')
+  await assert.rejects(s.tab(), (error: Failure) => error.code === 'browser_failed' && /a sign-in is running/.test(error.message))
+  await assert.rejects(s.reserve('another'), /already/)
+  release()
+  assert.equal(s.busy(), undefined)
+  await (await s.tab()).release()
+  assert.equal(state.launches, 2)
+})
+
+test('disposing the session ends its Chrome and display under open tabs, which then fail with browser_failed; nothing starts after it', async () => {
+  const chrome = new FakeContext()
+  const { session: s, state } = session(chrome, new FakeContext())
+  const a = await s.tab()
+  const b = await s.tab()
+  await s.dispose()
+  assert.equal(chrome.ended, true, 'Chrome is closed')
+  assert.equal(state.stopped, 1, 'the display is stopped')
+  for (const tab of [a, b])
+    assert.throws(
+      () => tab.check(),
+      (e: Error) => e instanceof Failure && e.code === 'browser_failed',
+    )
+  await a.release()
+  await b.release()
+  assert.equal(state.stopped, 1)
+  await assert.rejects(s.tab(), (e: Error) => e instanceof Failure && e.code === 'browser_failed')
+  assert.equal(state.launches, 1, 'no Chrome starts after the dispose')
+  assert.ok(s.busy(), 'the session says why it is not available')
+})
+
+test('disposing a session whose Chrome is still starting leaves no browser behind, and releases a sign-in reservation', async () => {
+  let up!: (chrome: FakeContext) => void
+  const chrome = new FakeContext()
+  const { session: s, state } = session(() => new Promise<FakeContext>((resolve) => (up = resolve)))
+  const tab = s.tab().then(
+    () => 'tab',
+    (e: Error) => e,
+  )
+  await settle()
+  const disposing = s.dispose()
+  up(chrome)
+  await disposing
+  assert.equal(chrome.ended, true, 'the Chrome that came up after the dispose is ended')
+  assert.equal(state.stopped, 1)
+  assert.notEqual(await tab, 'tab')
+  const held = session()
+  const release = await held.session.reserve('a sign-in is running')
+  await held.session.dispose()
+  release()
+  assert.ok(held.session.busy(), 'a disposed session stays refused')
+})
+
+test('a Chrome that does not close when the session is disposed is killed at the close clock, not waited for', async () => {
+  const chrome = new FakeContext()
+  chrome.exits = new Promise(() => {})
+  const { session: s, state } = session(chrome)
+  state.closeSeconds = 0.05
+  await s.tab()
+  await s.dispose()
+  assert.equal(state.stopped, 1, 'the display is stopped although Chrome never answered')
+})
+
+test('sessionOf hands a session that was disposed to no one: the next one is new and has the new settings', async () => {
+  const options = (name: string, close: number) => ({
+    web: { profileDir: join(root, name), timeouts: { ...TIMEOUT_DEFAULTS, close } },
+    subprocess: realSubprocess(),
+    display: async (): Promise<Display> => ({ display: ':stand-in', pid: 0, env: {}, stop: async () => {} }),
+    launcher: async () => new FakeContext() as unknown as BrowserContext,
+  })
+  const first = sessionOf(options('shared-profile', 7))
+  assert.equal(sessionOf(options('shared-profile', 8)), first, 'a reload while attempts run keeps the session')
+  await first.dispose()
+  const next = sessionOf(options('shared-profile', 9))
+  assert.notEqual(next, first)
+  assert.equal(next.busy(), undefined)
+  const tab = await next.tab()
+  tab.check()
+  await tab.release()
+})

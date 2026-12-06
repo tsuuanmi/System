@@ -2,7 +2,7 @@
 # ChatGPT Web UI map (ui-map@1.0, ADR-0021). Checked against the live site on 2026-10-11
 # (a research note, now in Git history).
 # When the site changes, edit this file (and the fixture), not the driver code.
-schema: ui-map@1.9
+schema: ui-map@1.10
 provider: chatgpt-web
 uiRevision: '2026-10-11'
 locales: [en]
@@ -32,14 +32,37 @@ settings:
 # WW2-ii: what the generic Procedures (src/procedures.ts) bind to.
 site:
   origin: 'https://chatgpt.com'
-  # A conversation's page: its id from a path (with its query), and the path of a given id.
-  conversationUrl: '^/c/([0-9a-f-]{36})(?:[/?#]|$)'
-  conversationPath: '/c/{id}'
+  # ui-map@1.10: the provider as a stored conversation names it, and what every Account of the site can do.
+  name: ChatGPT
+  abilities: [web.search, web.browse]
   # The domains whose cookies a cookie import keeps.
   cookieDomains: ['chatgpt.com', 'openai.com']
   # The Power status "<level>, <n> of <total>.": the level's name, its position, the total.
   powerReading: '^\s*([^,\n]+),\s*(\d+)\s+of\s+(\d+)'
   temporaryChat: { action: temporary.enable }
+
+# ui-map@1.10: the whole mapping the Procedures use, in one place. Each id is defined below under states, actions or elements.
+auth:
+  signedIn: auth.signed-in
+  signedOut: auth.signed-out
+  loginPage: auth.login-page
+  challenge: auth.challenge
+  errorPage: site.error-page
+composer:
+  input: composer.input
+  clear: composer.clear
+  insert: composer.insert
+  attach: composer.attach
+  send: composer.send
+model:
+  open: model.open
+  close: model.close
+  showModels: model.show-models
+  menu: model.menu
+  option: model.option
+  selected: model.selected
+  power: model.power
+  powerStatus: model.power-status
 
 # Chat is the required mode and is verified by its own state: the Chat button pressed, or the temporary chat
 # that hides the switch (live: the switch is absent there). Work spends the Codex quota and is forbidden.

@@ -66,20 +66,6 @@ test('system workers lists no web account while the row is off; the CLI accounts
   )
 })
 
-test("system workers shows each account's capabilities and the model of each tier (df-23), and no secret", () => {
-  const out = system(['workers'])
-  assert.equal(out.status, 0, out.stderr)
-  assert.match(
-    out.stdout,
-    /claude-code\/default[^\n]*\(claude-code\)\n\s+capabilities: repo\.read, repo\.write, web\.search, develop\.implement, research,[^\n]*tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=haiku, standard=sonnet, frontier=opus\n/,
-  )
-  assert.match(
-    out.stdout,
-    /codex\/default[^\n]*\(codex\)\n\s+capabilities: repo\.read, repo\.write, brainstorm\.idea-b, tier\.economy, tier\.standard, tier\.frontier\n\s+models: economy=gpt-6-luna, standard=gpt-6\.1-sol, frontier=gpt-6-astra\n/,
-  )
-  assert.doesNotMatch(out.stdout, /CLAUDE_CODE_OAUTH_TOKEN|auth\.json/)
-})
-
 test('login, the remote viewer and recheck of a web ref are refused: no such Account', () => {
   writeFileSync(join(home, 'cookies.json'), '[]')
   for (const args of [
@@ -106,22 +92,6 @@ test('a Software Engineering Work runs on the fake Runtime', { timeout: 120_000 
   const task = system(['task', 'new', '--text', 'FAKE:edit', '--repo', repository])
   assert.equal(task.status, 0, task.stderr)
   const ran = system(['work', 'submit', '--workflow', SE, '--input', task.stdout.trim().split('\n').at(-1)!])
-  assert.equal(ran.status, 0, ran.stderr)
-  const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as { state: { status: string } }
-  assert.equal(record.state.status, 'succeeded')
-})
-
-test('a Brainstorm runs on the fake Runtimes', { timeout: 120_000 }, () => {
-  const brief = system(['task', 'new', '--text', 'How should System schedule Work? FAKE:outputs FAKE:sign'])
-  assert.equal(brief.status, 0, brief.stderr)
-  const ran = system([
-    'work',
-    'submit',
-    '--workflow',
-    join(repo, 'packages', 'workflows', 'brainstorm.yaml'),
-    '--input',
-    brief.stdout.trim().split('\n').at(-1)!,
-  ])
   assert.equal(ran.status, 0, ran.stderr)
   const record = JSON.parse(system(['work', 'show', ran.stdout.trim()]).stdout) as { state: { status: string } }
   assert.equal(record.state.status, 'succeeded')

@@ -53,14 +53,3 @@ test('stop removes the X socket and lock of an Xvfb that was killed instead of e
   assert.equal(existsSync(`/tmp/.X11-unix/X${number}`), false, 'the X socket is removed')
   assert.equal(existsSync(`/tmp/.X${number}-lock`), false, 'the X lock is removed')
 })
-
-test("a spawn the service refuses is the display's failure, and nothing is left running", {
-  skip: findXvfb() ? false : 'Xvfb is not installed',
-  timeout: 30_000,
-}, async () => {
-  delete process.env.SYSTEM_NO_BROWSER
-  const subprocess = nodeSubprocess()
-  subprocess.state.refuse = true
-  await assert.rejects(startXvfb(subprocess as never), /refuses to spawn/)
-  assert.equal(subprocess.spawned.length, 0)
-})

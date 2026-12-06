@@ -1,40 +1,49 @@
 /**
  * ADR-0018 decision 3: the `runtime-web` row owns its Accounts in its own `config.accounts` and registers its own Workers; it reads no other
- * Runtime's config, so there is nothing to hand over and nothing to wait for. A refused Account is listed with its reason and the others go on.
- * No browser: these are refused before one is looked for.
+ * Runtime's config. A refused Account is listed with its reason and the others go on. The row's config rules are asserted through `apply`.
+ * No browser: nothing here starts one.
  */
 import assert from 'node:assert/strict'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
-import { shippedMap } from '../src/driver/index.ts'
-import { offeredTiers } from '../src/chatgpt.ts'
-import { apply, type AccountConfig } from '../src/index.ts'
+import { after, test } from 'node:test'
+import type { WorkerPort } from '@system/work/contract'
+import { apply, type AccountConfig, type Config } from '../src/index.ts'
+import { offeredTiers } from '../src/worker.ts'
+import { MAP } from './chatgpt-site.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'system-accounts-'))
+after(() => rmSync(root, { recursive: true, force: true }))
 
 interface Listing {
   ref: string
-  status(): { runtime: string; available: boolean; reason: string; abilities?: string[]; capabilities: string[]; label?: string; note?: string }
-  quota?(fresh?: boolean): Promise<unknown>
+  status(): { runtime: string; available: boolean; reason: string; capabilities: string[]; label?: string }
 }
 
-/** Mount the row on a bare context with these Accounts; what it listed, which Workers it registered, and whether it read a service of another Runtime. */
-function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?: number } = {}, home = '/nonexistent') {
+/** Any executable: the row only needs the configured Chrome path to exist, nothing is launched. */
+const CHROME = process.execPath
+
+/** Mount the row on a bare context; what it listed, the Workers it registered, and the services it read. */
+function mount(accounts: Partial<AccountConfig>[], row: Omit<Config, 'accounts'> = {}) {
   const listings: Listing[] = []
-  const workers: string[] = []
+  const workers: WorkerPort[] = []
   const read: string[] = []
+  const effects: Array<() => void> = []
   const services: Record<string, unknown> = {
     capabilities: {
       registerListing: (listing: Listing) => {
         listings.push(listing)
         return () => {}
       },
-      registerWorker: (worker: { ref: string }) => {
-        workers.push(worker.ref)
+      registerWorker: (worker: WorkerPort) => {
+        workers.push(worker)
         return () => {}
       },
     },
     artifacts: {},
     subprocess: {},
-    dshHomePath: (...segments: string[]) => join(home, ...segments),
+    dshHomePath: (...segments: string[]) => join(root, ...segments),
   }
   const ctx = {
     get: (key: string) => {
@@ -42,41 +51,39 @@ function mount(accounts: Partial<AccountConfig>[], row: { attemptTimeoutMinutes?
       return services[key]
     },
     registry: { values: () => [] },
-    effect: () => {},
+    effect: (setup: () => () => void) => {
+      effects.push(setup())
+    },
     logger: () => ({ info() {}, error() {} }),
     provide: () => {},
   }
-  apply(ctx as never, { ...row, accounts: accounts.map((own) => ({ ref: 'web/chatgpt/default', site: 'chatgpt', capabilities: ['research'], ...own })) })
-  return { listings, workers, read }
+  apply(ctx as never, {
+    ...row,
+    accounts: accounts.map((own, i) => ({ ref: `web/chatgpt/a${i}`, site: 'chatgpt', capabilities: ['research'], chromePath: CHROME, ...own })),
+  })
+  return { listings, workers, read, unload: () => effects.forEach((dispose) => dispose()) }
 }
+const reasons = (listings: Listing[]) => listings.map((l) => l.status().reason)
 
 test('every Account of the row is listed from its own config, its capabilities the web abilities with what the profile grants', () => {
-  const { listings } = mount([{ label: 'main' }, { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] }])
+  const { listings } = mount([
+    { ref: 'web/chatgpt/default', label: 'main' },
+    { ref: 'web/chatgpt/second', capabilities: ['research.lane-b'] },
+  ])
   assert.deepEqual(
     listings.map((l) => l.ref),
     ['web/chatgpt/default', 'web/chatgpt/second'],
   )
   const [first, second] = listings.map((l) => l.status())
-  assert.deepEqual(
-    [first!.runtime, first!.abilities, first!.capabilities.slice(0, 3), first!.label],
-    ['web', undefined, ['web.search', 'web.browse', 'research'], 'main'],
-  )
-  // Both register, so each list may also hold the Tiers the installed map offers (none without one): the abilities and the grant come first.
-  assert.ok(
-    first!.capabilities.slice(3).every((c) => c.startsWith('tier.')),
-    first!.capabilities.join(', '),
-  )
-  assert.equal(second!.abilities, undefined)
-  assert.deepEqual(second!.capabilities.slice(0, 3), ['web.search', 'web.browse', 'research.lane-b'])
-  assert.ok(
-    second!.capabilities.slice(3).every((c) => c.startsWith('tier.')),
-    second!.capabilities.join(', '),
-  )
-})
-
-test('a web Account has no quota reader', async () => {
-  const { listings } = mount([{}])
-  assert.deepEqual(await listings[0]!.quota!(), { unreadable: 'a web account has no quota reader' })
+  // `site.<id>` is how a Workflow step names the provider it wants.
+  assert.deepEqual([first!.runtime, first!.label, first!.capabilities.slice(0, 4)], ['web', 'main', ['site.chatgpt', 'web.search', 'web.browse', 'research']])
+  assert.deepEqual(second!.capabilities.slice(0, 4), ['site.chatgpt', 'web.search', 'web.browse', 'research.lane-b'])
+  // The tiers the installed map offers come after the abilities and the grant.
+  for (const status of [first!, second!])
+    assert.ok(
+      status.capabilities.slice(4).every((c) => c.startsWith('tier.')),
+      status.capabilities.join(', '),
+    )
 })
 
 test("the row reads only the services it injects, never another Runtime's", () => {
@@ -85,39 +92,133 @@ test("the row reads only the services it injects, never another Runtime's", () =
 })
 
 test('an Account the row refuses is listed unavailable with its reason, registers no Worker, and the others are still tried', () => {
-  const { listings, workers } = mount([
-    { ref: 'web/gemini/default', site: 'gemini' },
-    { ref: 'web/default' },
-    { site: undefined },
-    { maxConcurrentAttempts: 2 },
-  ])
-  const reasons = listings.map((l) => l.status().reason)
-  assert.equal(reasons.length, 4)
-  assert.equal(reasons[0], 'unknown site gemini; the shipped sites are: chatgpt')
-  assert.match(reasons[1]!, /ref web\/default does not match site chatgpt/)
-  assert.equal(reasons[2], 'a web account names its site (site: chatgpt)')
+  const { listings, workers } = mount([{ ref: 'web/gemini/default', site: 'gemini' }, { ref: 'web/default' }, { site: undefined }, { ref: 'web/chatgpt/fine' }])
+  const [unknown, badRef, noSite, fine] = listings.map((l) => l.status())
+  assert.match(unknown!.reason, /gemini/)
+  assert.match(unknown!.reason, /chatgpt/, 'it names the registered sites')
+  assert.match(badRef!.reason, /web\/default/)
+  assert.match(noSite!.reason, /site/)
+  assert.deepEqual(
+    [unknown, badRef, noSite].map((s) => s!.available),
+    [false, false, false],
+  )
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/fine'],
+  )
+  assert.equal(fine!.available, true)
+})
+
+test('maxConcurrentAttempts is 1 by default, the row sets it for every Account and an Account overrides it', () => {
+  const { workers } = mount([{}, { maxConcurrentAttempts: 3 }])
+  assert.deepEqual(
+    workers.map((w) => w.maxConcurrentAttempts),
+    [1, 3],
+  )
+  const viaRow = mount([{}, { maxConcurrentAttempts: 4 }], { maxConcurrentAttempts: 2 })
+  assert.deepEqual(
+    viaRow.workers.map((w) => w.maxConcurrentAttempts),
+    [2, 4],
+  )
+})
+
+test('a maxConcurrentAttempts that is not a whole number of 1 or more is refused with a reason', () => {
+  const { listings, workers } = mount([{ maxConcurrentAttempts: 0 }, { maxConcurrentAttempts: 1.5 }])
   assert.deepEqual(workers, [])
-  assert.ok(listings.every((l) => !l.status().available))
+  for (const status of listings.map((l) => l.status())) {
+    assert.equal(status.available, false)
+    assert.match(status.reason, /maxConcurrentAttempts/)
+  }
 })
 
-test('a web Account runs one attempt at a time, whatever it says', () => {
-  const { listings } = mount([{ maxConcurrentAttempts: 2 }])
-  assert.match(listings[0]!.status().reason, /a web account runs one attempt at a time \(one Chrome profile\); maxConcurrentAttempts must be 1/)
+test('`sites` adds a Site: its Account registers, and a listed file that does not load refuses only its own Site’s Accounts', () => {
+  const dir = mkdtempSync(join(root, 'sites-'))
+  copyFileSync(new URL('./fake-other.ui.yaml', import.meta.url), join(dir, 'fake-other.ui.yaml'))
+  writeFileSync(join(dir, 'broken.ui.yaml'), 'schema: [not a map\n')
+  const { listings, workers } = mount(
+    [{ ref: 'web/fake-other/one', site: 'fake-other' }, { ref: 'web/broken/one', site: 'broken' }, { ref: 'web/chatgpt/one' }],
+    { sites: [join(dir, 'fake-other.ui.yaml'), join(dir, 'broken.ui.yaml')] },
+  )
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/fake-other/one', 'web/chatgpt/one'],
+  )
+  assert.match(reasons(listings)[1]!, /did not load/)
 })
 
-// WW8b: an Account offers the tiers when its Site map binds a Power control and the generic Procedures run it, as a CLI Account offers them from `models`.
+test('on a Site with no Power control the model is the level: an Account offers the tiers its `models` names, and none without them', () => {
+  const dir = mkdtempSync(join(root, 'sites-'))
+  copyFileSync(new URL('./fake-other.ui.yaml', import.meta.url), join(dir, 'fake-other.ui.yaml'))
+  const { workers } = mount(
+    [
+      { ref: 'web/fake-other/named', site: 'fake-other', models: { frontier: 'Deep', standard: 'Fast' } },
+      { ref: 'web/fake-other/plain', site: 'fake-other' },
+    ],
+    { sites: [join(dir, 'fake-other.ui.yaml')] },
+  )
+  assert.deepEqual(
+    workers.map((worker) => worker.capabilities.filter((c) => c.startsWith('tier.'))),
+    [['tier.standard', 'tier.frontier'], []],
+  )
+})
+
+test('a `models` key that is not a tier is refused', () => {
+  const { listings, workers } = mount([{ models: { fast: 'x' } as never }, { models: { frontier: 'Pro' } }])
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a1'],
+  )
+  assert.match(reasons(listings)[0]!, /fast/)
+})
+
+test('a `timeouts` key that is not a clock is refused: a misspelt clock would silently keep its default', () => {
+  const { listings, workers } = mount([{ timeouts: { anwser: 60 } as never }, { timeouts: { answer: 60, sendAck: 5 } }])
+  assert.match(reasons(listings)[0]!, /timeouts\.anwser is not a clock; the clocks are .*\banswer\b.*\bsendAck\b/)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a1'],
+  )
+})
+
+test('two Accounts on one profile directory: the second is refused, a profile being one Chrome and one health record', () => {
+  const { listings, workers } = mount([{ profileDir: 'web/shared' }, { profileDir: 'web/shared/' }, { profileDir: 'web/own' }])
+  assert.match(reasons(listings)[1]!, /profileDir .*web\/shared is the profile of web\/chatgpt\/a0/)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a0', 'web/chatgpt/a2'],
+  )
+})
+
+test('a url is https unless the host is this machine', () => {
+  const { listings, workers } = mount([{ url: 'http://example.com/' }, { url: 'http://127.0.0.1:9/' }, { url: 'https://example.com/' }])
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a1', 'web/chatgpt/a2'],
+  )
+  assert.match(reasons(listings)[0]!, /https/)
+})
+
+// WW8b: an Account offers the tiers when its Site map binds a Power control and the generic Procedures run it.
 test('a web account offers the three tiers when the map binds Power', () => {
-  const map = shippedMap()
-  assert.deepEqual(offeredTiers(map), ['tier.economy', 'tier.standard', 'tier.frontier'])
-  assert.deepEqual(offeredTiers({ ...map, actions: { ...map.actions, 'model.close': undefined as never } }), [], 'a map without the control')
-  const { 'model.power': _, ...elements } = map.elements
-  assert.deepEqual(offeredTiers({ ...map, elements }), [])
+  assert.deepEqual(offeredTiers(MAP), ['tier.economy', 'tier.standard', 'tier.frontier'])
+  const { 'model.power': _, ...elements } = MAP.elements
+  assert.deepEqual(offeredTiers({ ...MAP, elements }), [])
 })
 
 test('a registered web Worker reports the one list it is matched against, its Runtime abilities included (2026-12-01: `system workers` showed no web.search)', async () => {
-  const { webWorker } = await import('../src/chatgpt.ts')
-  const capabilities = ['web.search', 'web.browse', 'research.lane-b', 'tier.standard']
-  const port = webWorker({ ref: 'web/chatgpt/second', capabilities, command: 'chrome', maxConcurrentAttempts: 1 } as never, {} as never, '/nonexistent')
+  const { workers } = mount([{ capabilities: ['research.lane-b'] }])
+  const port = workers[0]!
   const status = await port.status!()
   assert.deepEqual(status.capabilities, port.capabilities)
+  assert.ok(port.capabilities.includes('web.search') && port.capabilities.includes('research.lane-b'))
+})
+
+test('unloading the row ends the browser session of each Account; mounting it again gives a session that works', async () => {
+  const profile = join(root, 'web', 'unload')
+  const first = mount([{ profileDir: profile }])
+  assert.equal((await first.workers[0]!.status!()).available, true)
+  first.unload()
+  assert.equal((await first.workers[0]!.status!()).available, false, 'the unloaded row’s session takes no tab')
+  const again = mount([{ profileDir: profile }])
+  assert.equal((await again.workers[0]!.status!()).available, true, 'the next apply of the same process gets a working session')
 })

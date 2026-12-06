@@ -1,20 +1,17 @@
 // Ported from System 1 (tsuuanmi/system @ f199a277): packages/ui-ops/src/map.ts. Changes: packages/runtime-web/README.md.
 /**
- * Load a provider's UI map (`ui-map@1.0`, schemas/ui-map.v1.json) and merge the local
- * overlay. Overlay candidates come after the shipped ones and are tagged, so the
- * shipped map always wins when it still works (docs/design/ui-operations.md).
+ * Load a Site's UI map (`ui/ui-map.v1.json`): check it against the schema, fill the `auth`, `composer` and `model`
+ * bindings the file leaves out with their conventional ids, refuse a name that is not defined, and give the map its content
+ * address. The ids the Procedures use are read from those bindings and nowhere else.
  */
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { type ContentId, contentId } from '../core/canonical.ts'
-import { parse, parseDocument } from 'yaml'
+import { parse } from 'yaml'
 
 export type Localized = Record<string, string>
 
 export type Candidate = { testId: string } | { role: string; name?: Localized; exact?: boolean } | { label: Localized } | { text: Localized } | { css: string }
-
-export type SourcedCandidate = Candidate & { source: 'shipped' | 'overlay' }
 
 export type Condition =
   | { visible: string }
@@ -37,7 +34,7 @@ export interface ElementSpec {
   frames?: 'main' | 'any'
   scope?: string
   cardinality?: 'one' | 'many'
-  candidates: SourcedCandidate[]
+  candidates: Candidate[]
 }
 
 export type SideEffect = 'none' | 'reversible' | 'irreversible'
@@ -84,6 +81,8 @@ export interface UiSettings {
   modeSettleMs: number
   /** A prompt's inputs shorter than this stay in its one part (`ui-map@1.6`): no attachment is made of a short text. */
   attachMinChars: number
+  /** `ui-map@1.10`: the most bytes of one prompt the site's chat takes. */
+  maxPromptBytes: number
   /** How long a pasted body may take to settle, as text in the composer or as one finished chip. */
   attachWaitMs: number
   /** How many of the body's first characters (whitespace collapsed) a chip's label must start with. */
@@ -112,6 +111,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   modeReadyMs: 60_000,
   modeSettleMs: 600,
   attachMinChars: 4000,
+  maxPromptBytes: 200 * 1024,
   attachWaitMs: 120_000,
   attachLabelChars: 24,
   signedOutHoldMs: 3000,
@@ -130,12 +130,14 @@ export const DEFAULT_SETTINGS: UiSettings = {
 /** The site itself (`ui-map@1.7`). */
 export interface UiSite {
   origin: string
-  /** A regular expression over a conversation page's path; its first group is the conversation's id. */
-  conversationUrl?: string
+  /** `ui-map@1.10`: the provider's name as a stored conversation records it; absent, the map's `provider`. */
+  name?: string
+  /** `ui-map@1.10`: the capabilities every Account of the site offers (`web.search`, `web.browse`); a map grants no Role and no Tier. */
+  abilities?: string[]
+  /** `ui-map@1.10`: the path of the page a new chat starts on; absent, `/`. */
+  homePath?: string
   /** The action that enters a temporary chat; absent, the site has none. */
   temporaryChat?: { action: string }
-  /** `ui-map@1.8`: a conversation's page path, with `{id}`. */
-  conversationPath?: string
   /** The domains whose cookies an import keeps. */
   cookieDomains?: string[]
   /** A regular expression over the Power status text; its groups are the level's name, its position and the total. */
@@ -181,13 +183,59 @@ export interface UiAnswer {
 }
 const DEFAULT_ANSWER: UiAnswer = { leakedTokens: [] }
 
+type BindingKind = 'state' | 'action' | 'element'
+
+/**
+ * The ids the Procedures read, by section: each key's kind and the conventional id a map that does not name it gets
+ * (`ui-map@1.10`). The schema describes each key; this is the only place that spells the ids.
+ */
+export const BINDING_TABLE = {
+  auth: {
+    signedIn: ['state', 'auth.signed-in'],
+    signedOut: ['state', 'auth.signed-out'],
+    loginPage: ['state', 'auth.login-page'],
+    challenge: ['state', 'auth.challenge'],
+    errorPage: ['state', 'site.error-page'],
+  },
+  composer: {
+    input: ['element', 'composer.input'],
+    clear: ['action', 'composer.clear'],
+    insert: ['action', 'composer.insert'],
+    attach: ['action', 'composer.attach'],
+    send: ['action', 'composer.send'],
+  },
+  model: {
+    open: ['action', 'model.open'],
+    close: ['action', 'model.close'],
+    showModels: ['action', 'model.show-models'],
+    menu: ['element', 'model.menu'],
+    option: ['element', 'model.option'],
+    selected: ['element', 'model.selected'],
+    power: ['element', 'model.power'],
+    powerStatus: ['element', 'model.power-status'],
+  },
+} as const satisfies Record<string, Record<string, readonly [BindingKind, string]>>
+
+type Section<S extends keyof typeof BINDING_TABLE> = Record<keyof (typeof BINDING_TABLE)[S], string>
+
+/** The states that tell what the page is: `signedIn` (the app shows), `signedOut`, `loginPage`, `challenge`, `errorPage`. */
+export type UiAuth = Section<'auth'>
+/** The composer: its `input` element and the actions that `clear` it, `insert` text, `attach` text and `send`. */
+export type UiComposer = Section<'composer'>
+/** The model menu: the actions that `open` and `close` it and `showModels`; its `menu`, each `option`, the `selected` one, and the Power slider with its status. */
+export type UiModel = Section<'model'>
+
 export interface UiMap {
-  schema: 'ui-map@1.0' | 'ui-map@1.1' | 'ui-map@1.2' | 'ui-map@1.3' | 'ui-map@1.4' | 'ui-map@1.5' | 'ui-map@1.6' | 'ui-map@1.7' | 'ui-map@1.8' | 'ui-map@1.9'
+  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
   provider: string
   uiRevision: string
   locales: string[]
   settings: UiSettings
   answer: UiAnswer
+  /** Always complete after load: what the file does not name is the conventional id (`BINDING_TABLE`). */
+  auth: UiAuth
+  composer: UiComposer
+  model: UiModel
   site?: UiSite
   modes?: UiModes
   attach?: UiAttach
@@ -196,7 +244,7 @@ export interface UiMap {
   network: Record<string, NetworkPattern>
   states: Record<string, Condition>
   errors: ErrorRule[]
-  /** Content address of the merged map, recorded with heals and diagnostics. */
+  /** Content address of the map, recorded with drift evidence and diagnostics. */
   hash: ContentId
 }
 
@@ -219,7 +267,18 @@ function assertMap(value: unknown): void {
   }
 }
 
-function references(map: Omit<UiMap, 'hash'>): string[] {
+/** The `auth`, `composer` and `model` sections as the file wrote them, whole: a key it leaves out is the conventional id. */
+function withDefaults(written: Partial<Record<keyof typeof BINDING_TABLE, Record<string, string>>>): { auth: UiAuth; composer: UiComposer; model: UiModel } {
+  const fill = (section: keyof typeof BINDING_TABLE): Record<string, string> =>
+    Object.fromEntries(Object.entries(BINDING_TABLE[section]).map(([key, [, id]]) => [key, written[section]?.[key] ?? id]))
+  return {
+    auth: fill('auth') as UiAuth,
+    composer: fill('composer') as UiComposer,
+    model: fill('model') as UiModel,
+  }
+}
+
+function references(map: Omit<UiMap, 'hash'>, written: Partial<Record<keyof typeof BINDING_TABLE, Record<string, string>>>): string[] {
   const missing: string[] = []
   const element = (id: string, where: string): void => {
     if (!map.elements[id]) missing.push(`${where}: unknown element ${id}`)
@@ -265,7 +324,6 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
     if (id && !map.states[id]) missing.push(`${where}: unknown state ${id}`)
   }
   action(map.site?.temporaryChat?.action, 'site.temporaryChat')
-  pattern(map.site?.conversationUrl, 'site.conversationUrl')
   if (map.modes) {
     element(map.modes.switch, 'modes.switch')
     state(map.modes.required, 'modes.required')
@@ -290,75 +348,56 @@ function references(map: Omit<UiMap, 'hash'>): string[] {
     ['error', answer.error],
   ] as const)
     state(id, `answer.${key}`)
+  // An id the file names itself must exist, even where the Procedures could do without it: a dangling name fails closed.
+  for (const [section, keys] of Object.entries(BINDING_TABLE)) {
+    for (const [key, [kind]] of Object.entries(keys)) {
+      const id = written[section as keyof typeof BINDING_TABLE]?.[key]
+      if (id === undefined) continue
+      const defined = kind === 'state' ? map.states : kind === 'action' ? map.actions : map.elements
+      if (!defined[id]) missing.push(`${section}.${key}: unknown ${kind} ${id}`)
+    }
+  }
   pattern(answer.prefix, 'answer.prefix')
   pattern(map.site?.powerReading, 'site.powerReading')
   return missing
 }
 
-/**
- * Parse and validate a shipped map (YAML or JSON text), then merge the overlay: candidates for
- * elements the map defines, after the shipped ones; elements it does not define; and error rules,
- * after the shipped ones (a site's usage-limit text, without a release; ADR-0034). The merged map
- * is validated again.
- */
-export function loadUiMap(text: string, overlayText?: string): UiMap {
+/** Parse and validate a map (YAML or JSON text), then fill its bindings; a dangling reference is refused. */
+export function loadUiMap(text: string): UiMap {
   const raw = parse(text) as Record<string, unknown>
   assertMap(raw)
-  const shipped = raw as unknown as Omit<UiMap, 'hash' | 'settings' | 'answer' | 'site' | 'modes' | 'attach' | 'actions' | 'network' | 'states' | 'errors'> &
+  const file = raw as unknown as Omit<UiMap, 'hash' | 'settings' | 'answer' | 'auth' | 'composer' | 'model' | 'actions' | 'network' | 'states' | 'errors'> &
     Partial<UiMap>
-  const elements: Record<string, ElementSpec> = {}
-  let overlayErrors: ErrorRule[] = []
-  for (const [id, e] of Object.entries(shipped.elements)) {
-    elements[id] = { ...e, candidates: e.candidates.map((c) => ({ ...c, source: 'shipped' as const })) }
-  }
-  if (overlayText) {
-    const overlay = (parse(overlayText) ?? {}) as {
-      elements?: Record<string, Omit<ElementSpec, 'candidates'> & { candidates?: Candidate[] }>
-      errors?: ErrorRule[]
-    }
-    for (const [id, e] of Object.entries(overlay.elements ?? {})) {
-      const target = elements[id]
-      if (target) for (const c of e.candidates ?? []) target.candidates.push({ ...c, source: 'overlay' })
-      else elements[id] = { ...e, candidates: (e.candidates ?? []).map((c) => ({ ...c, source: 'overlay' as const })) }
-    }
-    overlayErrors = overlay.errors ?? []
-  }
+  const written = { auth: file.auth, composer: file.composer, model: file.model }
   const map = {
-    schema: shipped.schema,
-    provider: shipped.provider,
-    uiRevision: shipped.uiRevision,
-    locales: shipped.locales,
-    settings: { ...DEFAULT_SETTINGS, ...shipped.settings },
-    answer: { ...DEFAULT_ANSWER, ...shipped.answer },
-    ...(shipped.site ? { site: shipped.site } : {}),
-    ...(shipped.modes ? { modes: shipped.modes } : {}),
-    ...(shipped.attach ? { attach: shipped.attach } : {}),
-    elements,
-    actions: shipped.actions ?? {},
-    network: shipped.network ?? {},
-    states: shipped.states ?? {},
-    errors: [...(shipped.errors ?? []), ...overlayErrors],
+    schema: file.schema,
+    provider: file.provider,
+    uiRevision: file.uiRevision,
+    locales: file.locales,
+    settings: { ...DEFAULT_SETTINGS, ...file.settings },
+    answer: { ...DEFAULT_ANSWER, ...file.answer },
+    ...withDefaults(written),
+    ...(file.site ? { site: file.site } : {}),
+    ...(file.modes ? { modes: file.modes } : {}),
+    ...(file.attach ? { attach: file.attach } : {}),
+    elements: file.elements,
+    actions: file.actions ?? {},
+    network: file.network ?? {},
+    states: file.states ?? {},
+    errors: file.errors ?? [],
   }
-  const missing = references(map)
+  const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
-  if (overlayText) assertMap({ ...raw, elements: stripSources(elements), errors: map.errors })
   return { ...map, hash: contentId(map) }
 }
 
-function stripSources(elements: Record<string, ElementSpec>): Record<string, unknown> {
-  const plain = (c: SourcedCandidate): Candidate => {
-    const copy: Partial<SourcedCandidate> = { ...c }
-    delete copy.source
-    return copy as Candidate
-  }
-  return Object.fromEntries(Object.entries(elements).map(([id, e]) => [id, { ...e, candidates: e.candidates.map(plain) }]))
-}
+const ATTACH_DEFAULTS = { chip: 'composer.attachment', adding: 'composer.attachment-adding' }
 
 /** The elements and the label source an attachment chip is read by: the map's `attach`, else the ChatGPT-shaped defaults. */
 export function attachBinding(map: Pick<UiMap, 'attach'>): { chip: string; adding: string; label: 'aria-label' | 'text' } {
   return {
-    chip: map.attach?.chip ?? 'composer.attachment',
-    adding: map.attach?.adding ?? 'composer.attachment-adding',
+    chip: map.attach?.chip ?? ATTACH_DEFAULTS.chip,
+    adding: map.attach?.adding ?? ATTACH_DEFAULTS.adding,
     label: map.attach?.label ?? 'aria-label',
   }
 }

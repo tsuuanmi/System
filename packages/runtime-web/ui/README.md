@@ -1,7 +1,38 @@
-# The ChatGPT UI map
+# The UI maps
 
-[chatgpt.ui.yaml](chatgpt.ui.yaml) is System 1's map of chatgpt.com
-(`ui-map@1.7`, last checked against the live site by System 1 on 2026-10-11):
-elements with ordered candidates, actions with postconditions, states,
-passive network signals and error rules. A site change is a change here. `answer.site-error` is the site's own error inside the newest answer (WW6a), polled during the wait.
-[ui-map.v1.json](ui-map.v1.json) is the schema it is loaded against. `settings` (added here, `ui-map@1.5`) holds the site's own clocks: how long the mode switch may take to render and how long its mode must hold. `attachMinChars`, `attachWaitMs` and `attachLabelChars` (`ui-map@1.6`) are the attach-text Procedure's: the size under which a prompt stays one part, how long a pasted body may take to settle, and how much of it a chip's label must start with. `answer.leakedTokens` (`ui-map@1.7`) lists the control tokens the site leaks into its text, removed at an output's start and end. `site`, `modes`, the rest of `answer` and the new settings (`ui-map@1.7`, WW2-ii) are what the generic Procedures bind to. `ui-map@1.9` drops the model-proposed self-heal (the action's `heal`, the element's `fingerprint`), which was disabled in code and never ran. `ui-map@1.8` moves the rest of the site's text out of the driver: `site.conversationPath`, `conversationApi`, `mutationRequest`, `loginPath`, `signInUrl`, `cookieDomains`, `powerReading`, `answer.userPrefix`, and the driver's clocks in `settings` (`answerBackstopMs`, `readyMs`, `loadBackstopMs`, `snapshotMs`, `resolveMs`, `verifyMs`, `clickMs`, `pageGapMs`, `signInMs`, `signInIdleMs`). The Power control (WW8b) is bound by the entries `model.open`, `model.close`, `model.menu`, `model.power` and `model.power-status`: with them all, the Site offers the tiers (`selectPower`); a map without them, such as the hostile Site's, offers none. [fake-other.ui.yaml](fake-other.ui.yaml) is the map of an invented hostile Site used to prove that a map and a page are enough.
+A Site is one file here, `<site>.ui.yaml` (or `.yml`, `.json`), checked against [ui-map.v1.json](ui-map.v1.json), the
+only description of the format. The code names no Site: a new Site is a new map, not new code. [chatgpt.ui.yaml](chatgpt.ui.yaml)
+is the shipped map of chatgpt.com. [fake-other.ui.yaml](../tests/fake-other.ui.yaml) is the map of an invented Site, unlike
+ChatGPT in every way the Procedures could lean on, which proves that a map and a page are enough.
+
+## What a Site's file names
+
+The generic Procedures read these and nothing else of the Site. Each entry names an element, an action or a state defined
+in the same file.
+
+| The Procedures need | The file names it in |
+|---|---|
+| The Site's URL (a new chat opens there) | `site.origin`, and `site.homePath` when the app is not at `/` |
+| The prompt box and how text goes into it | `composer.input`, `composer.clear`, `composer.insert`, `composer.attach` |
+| Send | `composer.send` |
+| The answer: its turns, its code blocks and their labels | `answer.turn`, `answer.userTurn`, `answer.code`, `answer.codeLabel` (and `answer.running`, `answer.done`, `answer.error`) |
+| Whether the Account is signed in | `auth.signedIn`, `auth.signedOut`, `auth.loginPage`, `auth.challenge`, `auth.errorPage` |
+| The model and the effort (Power) | `model.*`: the actions that open and close the menu, the list, each option, the selected one, the Power slider and its status |
+
+The Procedures read the rendered answer, its text and its code blocks as the page shows them. They never press a Copy
+button: what Copy puts on the clipboard is not what the page shows.
+
+Everything else (modes, attachment chips, the Site's own clocks in `settings`, passive network signals, error rules, the
+control tokens a Site leaks into its text) is in the schema, with a description of each key. Elements are ordered
+candidates: the first that matches is used, and a later one that matches reports the earlier ones as drifted.
+
+## Changing a map
+
+When a Site changed its page or its models, or a new Site is wanted, follow the skill
+[`.agents/skills/site-map/SKILL.md`](../../../.agents/skills/site-map/SKILL.md). Its first tool is the checker,
+`node packages/runtime-web/src/site-check.ts --map <file> --profile <dir>` ([src/site-check.ts](../src/site-check.ts)),
+which says which bindings no longer hold on the live Site and prints a structure-only snapshot to repair from.
+
+## Format version
+
+A file declares its version in `schema` (`ui-map@1.x`); the schema lists the versions it accepts.

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { startsBrowser } from '../../testing/support/browser-test.ts'
-import { CHROME_LOCK, discoverChrome, engineChromiumMajor, ensureChrome, installManagedChrome, managedChromePath } from '../src/chrome.ts'
+import { CHROME_LOCK, discoverChrome, engineChromiumMajor, installManagedChrome, managedChromePath } from '../src/chrome.ts'
 
 assert.ok(startsBrowser) // discoverChrome runs the stand-in `--version`: a browser start, so this file is in test:web
 const root = mkdtempSync(join(tmpdir(), 'system-chrome-'))
@@ -72,9 +72,4 @@ test('the managed Chrome is installed once, on first use, with one install for c
     }),
     /could not install Chrome for Testing .*: offline$/,
   )
-})
-
-test('a configured Chrome is used as it is, and nothing is installed for it', async () => {
-  const configured = fakeChrome('configured', '1.0.0.0')
-  assert.deepEqual(await ensureChrome(configured, join(root, 'never')), { path: configured, source: 'configured' })
 })

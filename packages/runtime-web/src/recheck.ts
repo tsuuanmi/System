@@ -1,15 +1,13 @@
 /**
- * The recheck of an Account that is not ready (WW6d): `system workers recheck <ref>`. It opens the profile headed on its own
- * Xvfb and runs what an attempt runs before it sends: the driver's `checkAuth`, the Chat mode and, when the Account asks for it,
+ * The recheck of an Account that is not ready (WW6d): `system workers recheck <ref>`. It takes a tab of the Account's browser (session.ts) and runs what an attempt runs before it sends: the sign-in check, the required mode and, when the Account asks for it,
  * the temporary chat. Nothing is typed and nothing is sent. The Account moves to `ready` only when they pass; it is the only way
  * out of `needs-sign-in` and `challenged`. What fails because of the Host (Chrome did not start, the profile is held) changes nothing.
  */
-import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import type { BrowserContext } from 'patchright-core'
-import { ProviderError } from './driver/index.ts'
-import { chatGptDriver, clockMs, launch, navigationMs, singleTab, type WebConfig } from './chatgpt.ts'
-import { startXvfb } from './display.ts'
+import { navigationMs, type WebConfig } from './config.ts'
+import { ProviderError, type UiMap } from './driver/index.ts'
 import { classify, type AccountHealth, type HealthState } from './health.ts'
+import type { BrowserSession, Tab } from './session.ts'
+import { enterChat, proceduresOf, requireSignedIn } from './turn.ts'
 
 export interface RecheckReport {
   ready: boolean
@@ -18,26 +16,29 @@ export interface RecheckReport {
   detail: string
 }
 
-interface RecheckOptions {
-  /** Only for tests: the launcher (default `launch`). */
-  launcher?: typeof launch
-}
-
-export async function recheck(subprocess: SubprocessRuntime, web: WebConfig, health: AccountHealth, options: RecheckOptions = {}): Promise<RecheckReport> {
+export async function recheck(session: BrowserSession, web: WebConfig, map: UiMap, health: AccountHealth): Promise<RecheckReport> {
   const report = (ready: boolean, detail: string): RecheckReport => ({ ready, state: health.record.state, detail })
-  const display = await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
-  let context: BrowserContext | undefined
+  let tab: Tab | undefined
   let reachedSite = false
   try {
-    context = await (options.launcher ?? launch)(web, display)
-    const { page } = await singleTab(context)
+    tab = await session.tab()
+    const { page } = tab
     page.setDefaultNavigationTimeout(navigationMs(web))
-    const driver = chatGptDriver(web)
-    // The driver's own opening: the site's home, the sign-in state, Chat mode, and the temporary chat when asked; it types nothing.
+    const procedures = proceduresOf(page, web, map)
+    // What an attempt does before it types: the site's home, the sign-in state, the required mode, and the temporary chat when asked.
     reachedSite = true
-    await driver.open(page, { conversation: web.temporaryChat ? 'temporary' : 'persistent' })
+    try {
+      await page.goto(web.url, { waitUntil: 'domcontentloaded' })
+      await requireSignedIn(procedures, page, map)
+      await tab.compose(undefined, () => enterChat(procedures, map, web.temporaryChat))
+    } finally {
+      procedures.dispose()
+    }
     health.recheckPassed()
-    return report(true, 'the Account is signed in, in Chat mode' + (web.temporaryChat ? ', in a temporary chat' : '') + '; nothing was sent')
+    return report(
+      true,
+      'the Account is signed in' + (map.modes ? ', in the required mode' : '') + (web.temporaryChat ? ', in a temporary chat' : '') + '; nothing was sent',
+    )
   } catch (error) {
     const reason = (error as Error).message.split('\n')[0] ?? 'failed'
     const kind = error instanceof ProviderError ? error.kind : undefined
@@ -45,7 +46,6 @@ export async function recheck(subprocess: SubprocessRuntime, web: WebConfig, hea
     if (reachedSite) health.failure({ kind, reachedSite })
     return report(false, reason + (reachedSite && !classify({ kind, reachedSite }) ? ' (the state is unchanged)' : ''))
   } finally {
-    await context?.close().catch(() => {})
-    await display.stop()
+    await tab?.release()
   }
 }

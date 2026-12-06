@@ -1,6 +1,6 @@
 /**
  * web-3a: the `web` check (`pnpm test:web`) is for tests that start a browser, Xvfb or a Host-driven site, so each file its
- * script lists must use the shared helper packages/testing/support/headed.ts (CHROME, skipHeaded) or the marker packages/testing/support/browser-test.ts, directly or through chatgpt-support.ts,
+ * script lists must use the shared helper packages/testing/support/headed.ts (CHROME, skipHeaded) or the marker packages/testing/support/browser-test.ts, directly or through attempt-support.ts,
  * which imports it. A logic-only test belongs in the unit run (a `*.unit.test.ts` file beside it, matched by `pnpm test`):
  * it runs in seconds on every change instead of waiting for the web check.
  */
@@ -16,19 +16,16 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const webFiles = (): string[] =>
   execFileSync(process.execPath, ['scripts/test-sets.ts', 'web'], { cwd: repo, encoding: 'utf8' }).split(/\s+/).filter(Boolean).sort()
 
-/** Whether the test file starts a browser through the shared helper: it imports it, or imports chatgpt-support.ts, which does. */
+/** Whether the test file starts a browser through the shared helper: it imports it, or imports attempt-support.ts, which does. */
 const usesHeadedHelper = (file: string): boolean =>
   /support\/(headed|browser-test)\.ts'/.test(readFileSync(join(repo, file), 'utf8')) ||
-  (/from '\.\/chatgpt-support\.ts'/.test(readFileSync(join(repo, file), 'utf8')) && usesHeadedHelper('packages/runtime-web/tests/chatgpt-support.ts'))
+  (/from '\.\/attempt-support\.ts'/.test(readFileSync(join(repo, file), 'utf8')) && usesHeadedHelper('packages/runtime-web/tests/attempt-support.ts'))
 
-test('test:web lists files, and every one exists', () => {
+test('test:web lists files that exist, and each starts a browser through the shared headed helper; a logic-only test belongs in the unit run', () => {
   const files = webFiles()
   assert.ok(files.length >= 5, `test:web matches ${files.length} files`)
   for (const file of files) assert.ok(existsSync(join(repo, file)), file)
-})
-
-test('every file the web check runs uses the shared headed-browser helper; a logic-only test belongs in the unit run', () => {
-  const logicOnly = webFiles().filter((file) => !usesHeadedHelper(file))
+  const logicOnly = files.filter((file) => !usesHeadedHelper(file))
   assert.deepEqual(
     logicOnly,
     [],

@@ -17,6 +17,9 @@ export type Case =
   | 'temporary'
   | 'signed out'
   | 'challenge'
+  | 'challenge beside the app'
+  | 'error page beside the app'
+  | 'temporary chat blocked by a challenge'
   | 'site error'
   | 'forbidden mode'
   | 'work composer'
@@ -30,6 +33,10 @@ export type Case =
   | 'observe model, menu left open'
   | 'select power'
   | 'select power, stuck'
+  | 'select model'
+  | 'select model, other case'
+  | 'select model, unknown'
+  | 'select model, unbound'
 
 /** What the page is made to do. A fixture maps each to its own page's options. */
 export interface Scenario {
@@ -55,6 +62,10 @@ export interface Scenario {
   labelledBlocks?: boolean
   /** Code blocks have no label at all (plain code, as the site shows an ordinary snippet). */
   plainBlocks?: boolean
+  /** The challenge shows beside the signed-in app. */
+  challengeWithApp?: boolean
+  /** The site's own error page shows beside the signed-in app. */
+  errorWithApp?: boolean
   /** The Site's model menu is open when the page loads. */
   menuOpen?: boolean
   /** The Site's Power control ignores the keys: it never leaves its first level. */
@@ -66,16 +77,20 @@ export interface RunningSite {
   stop(): Promise<void>
   /** Prompts the site received so far. */
   sent(): number
+  /** The model each of those prompts went out under. */
+  models(): string[]
 }
 
 export interface Fixture {
   name: string
   map: UiMap
   start(scenario: Scenario): Promise<RunningSite>
-  /** The model and Power the page shows; none when the Site has no such control (the observation is then skipped). */
-  shows?: { model: string; power: string }
+  /** The model and Power the page shows; none when the Site has neither control. */
+  shows?: { model: string | null; power: string | null }
   /** The Power levels the page offers, lowest first; none when the Site has no such control (a tier is then refused). */
   levels?: string[]
+  /** The models the page lists, in its order, the first selected; none when the Site has no model menu. */
+  models: string[]
   /** Cases the fixture cannot run yet, with why. */
   unsupported?: Partial<Record<Case, string>>
 }
@@ -180,7 +195,7 @@ export function conformance(fixture: Fixture, env: Env): void {
         on({ menuOpen }, async (p, site) => {
           await ready(p)
           assert.deepEqual(ok(await p.observeModel(), 'observeModel'), fixture.shows ?? { model: null, power: null })
-          if (map.elements['model.menu']) assert.equal(await p.engine.count('model.menu'), 0, 'no menu is left open')
+          if (map.elements[map.model.menu]) assert.equal(await p.engine.count(map.model.menu), 0, 'no menu is left open')
           ok(await p.insertInstructions('x'), 'insertInstructions')
           assert.equal(site.sent(), 0)
         }),
@@ -208,7 +223,7 @@ export function conformance(fixture: Fixture, env: Env): void {
           ['economy', 1],
         ] as const) {
           assert.deepEqual(ok(await p.selectPower(tier), `selectPower ${tier}`), { power: levels[level - 1], level, total: levels.length }, `${tier}`)
-          assert.equal(await p.engine.count('model.menu'), 0, 'the menu is closed')
+          assert.equal(await p.engine.count(map.model.menu), 0, 'the menu is closed')
         }
         ok(await p.insertInstructions('x'), 'insertInstructions')
         assert.equal(site.sent(), 0)
@@ -222,10 +237,67 @@ export function conformance(fixture: Fixture, env: Env): void {
         const result = await p.selectPower('frontier')
         assert.equal(result.status, 'failed')
         assert.match(result.reason!, /Power level 5 of 5 could not be set \(reads 1 of 5\)/)
-        assert.equal(await p.engine.count('model.menu'), 0, 'the menu is closed')
+        assert.equal(await p.engine.count(map.model.menu), 0, 'the menu is closed')
         assert.equal(site.sent(), 0)
       }),
     )
+
+    // The model is chosen by its name from the list the page shows, verified by reading it back; what the page then sends proves it.
+    run('select model', {}, () =>
+      on({}, async (p, site) => {
+        await ready(p)
+        const chosen = fixture.models[2]!
+        assert.deepEqual(ok(await p.selectModel(chosen), 'selectModel'), { model: chosen })
+        assert.equal(await p.engine.count(map.model.menu), 0, 'the menu is closed')
+        const baseline = await ask(p, 'Which model?')
+        assert.deepEqual(site.models(), [chosen])
+        ok(await p.waitForAnswer(baseline), 'waitForAnswer')
+        // A model already selected is selected again without a change.
+        assert.deepEqual(ok(await p.selectModel(chosen), 'selectModel again'), { model: chosen })
+        assert.equal(site.sent(), 1)
+      }),
+    )
+
+    run('select model, other case', {}, () =>
+      on({}, async (p, site) => {
+        await ready(p)
+        const chosen = fixture.models[1]!
+        assert.deepEqual(ok(await p.selectModel(`  ${chosen.toUpperCase()} `), 'selectModel'), { model: chosen })
+        await ask(p, 'Which model?')
+        assert.deepEqual(site.models(), [chosen])
+      }),
+    )
+
+    run('select model, unknown', {}, () =>
+      on({}, async (p, site) => {
+        await ready(p)
+        const result = await p.selectModel('No such model')
+        assert.equal(result.status, 'failed')
+        assert.deepEqual(result.evidence, { selected: false, error: 'invalid_input', offered: fixture.models })
+        assert.equal(result.reason, `the model menu offers no No such model; it offers: ${fixture.models.join(', ')}`)
+        assert.equal(await p.engine.count(map.model.menu), 0, 'the menu is closed')
+        // Nothing was typed or sent, and the model is the one the page started with.
+        assert.equal(site.sent(), 0)
+        await ask(p, 'Which model?')
+        assert.deepEqual(site.models(), [fixture.models[0]])
+      }),
+    )
+
+    run('select model, unbound', {}, () => {
+      const { [map.model.showModels]: _, ...actions } = map.actions
+      return on(
+        {},
+        async (p, site) => {
+          await ready(p)
+          const result = await p.selectModel('Anything')
+          assert.equal(result.status, 'failed')
+          assert.deepEqual(result.evidence, { selected: false, error: 'invalid_input' })
+          assert.equal(result.reason, 'the map binds no model menu, so model Anything cannot be selected')
+          assert.equal(site.sent(), 0)
+        },
+        { ...map, actions },
+      )
+    })
 
     run('attach', {}, () =>
       on({}, async (p) => {
@@ -288,6 +360,40 @@ export function conformance(fixture: Fixture, env: Env): void {
         assert.equal(auth.status, 'failed')
         assert.equal(auth.evidence.auth, 'challenge')
       }),
+    )
+
+    // A challenge that shows together with the app is the page's verdict: the app being there does not make it signed in.
+    run('challenge beside the app', {}, () =>
+      on({ challengeWithApp: true }, async (p) => {
+        const auth = await p.checkAuth()
+        assert.equal(auth.status, 'failed')
+        assert.equal(auth.evidence.auth, 'challenge')
+      }),
+    )
+
+    run('error page beside the app', {}, () =>
+      on({ errorWithApp: true }, async (p) => {
+        const auth = await p.checkAuth()
+        assert.equal(auth.status, 'failed')
+        assert.equal(auth.evidence.auth, 'error-page')
+      }),
+    )
+
+    // The action that enters the temporary chat is stopped by a guard of the map: the caller learns the kind, not only the message.
+    run('temporary chat blocked by a challenge', {}, () =>
+      on(
+        { challengeWithApp: true },
+        async (p) => {
+          const result = await p.openChat({ temporary: 'required' })
+          assert.equal(result.status, 'failed')
+          assert.equal(result.evidence.error, 'challenge')
+        },
+        {
+          ...map,
+          site: { ...map.site!, temporaryChat: { action: map.composer.clear } },
+          errors: [{ when: { state: map.auth.challenge }, kind: 'challenge' }],
+        },
+      ),
     )
 
     run('site error', {}, () =>

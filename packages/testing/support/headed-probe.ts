@@ -2,7 +2,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launch, webDefaults } from '../../runtime-web/src/chatgpt.ts'
+import { TIMEOUT_DEFAULTS } from '../../runtime-web/src/config.ts'
+import { launch } from '../../runtime-web/src/launch.ts'
 import { realSubprocess } from './process.ts'
 import { startXvfb } from '../../runtime-web/src/display.ts'
 
@@ -10,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'system-probe-'))
 const display = await startXvfb(realSubprocess())
 try {
   const context = await launch(
-    { ...webDefaults(join(dir, 'profile')), executablePath: process.env.CHROME_FOR_PROBE, timeouts: { load: 15, answer: 15, stable: 1 } },
+    { profileDir: join(dir, 'profile'), executablePath: process.env.CHROME_FOR_PROBE, timeouts: { ...TIMEOUT_DEFAULTS, load: 15, answer: 15, stable: 1 } },
     display,
   )
   await (context.pages()[0] ?? (await context.newPage())).goto('about:blank')
