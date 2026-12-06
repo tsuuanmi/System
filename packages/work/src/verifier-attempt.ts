@@ -80,6 +80,9 @@ export async function executeVerifier(
   core: Core,
   { workId, attemptId, step: s, verifier, subject, criteria, inputs, earlier, pin }: VerifierAttempt,
 ): Promise<VerifyResult> {
+  // A `merge` step judges the merge with the tip of the Batch branch the Task names, else of the integration branch.
+  const first = s.verify.merge ? core.require(workId).events[0] : undefined
+  const base = first?.type === 'admitted' && first.input ? core.specs.taskOf(first.input)?.task.branch : undefined
   // A changed pin refuses the step with `error` (the merge check holds instead, for an Approval).
   const asked = await askVerifier(core.specs, {
     verifier,
@@ -93,6 +96,7 @@ export async function executeVerifier(
       subject,
       criteria,
       ...(s.verify.event ? { event: s.verify.event } : {}),
+      ...(s.verify.merge ? { merge: true, ...(base ? { base } : {}) } : {}),
       ...(Object.keys(inputs).length ? { inputs } : {}),
       ...(earlier.length ? { earlier } : {}),
     },
@@ -125,6 +129,7 @@ export async function observeVerifier(
     ...(failure ? { failure } : {}),
     ...(bound.flaky ? { flaky: bound.flaky } : {}),
     ...(result.skipped ? { skipped: result.skipped } : {}),
+    ...(bound.verdict === 'fail' && result.base ? { base: result.base } : {}),
     verifier: { ref: verifier.ref, version: verifier.version },
   })
 }

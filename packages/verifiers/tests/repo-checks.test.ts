@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { checksFileSchema } from '@system/work/contract'
+import { checkSelected, checksFileSchema } from '@system/work/contract'
 
 const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
 const running = (word: string) => checks.filter((check) => new RegExp(`pnpm (${word})\\b`).test(check.run)).map((check) => check.name)
@@ -59,6 +59,18 @@ test('merge_group runs neither smoke, lint, secrets nor web', () => {
 test('inst-4: merge_group runs the update-path checks, upgrade and install-guide, so a Batch that breaks the update path fails before a Release', () => {
   const names = runsOn('merge_group')
   for (const name of ['upgrade', 'install-guide']) assert.ok(names.includes(name), name)
+})
+
+test('speed-3: upgrade and install-guide select the install, Host and update-path files, not the rest of the code', () => {
+  const selects = (name: string, file: string) => checkSelected(checks.find((check) => check.name === name)!, [file], 'merge_group')
+  for (const name of ['upgrade', 'install-guide']) {
+    for (const file of ['packages/install/src/index.ts', 'packages/host/src/index.ts', 'packages/cli/src/bin.ts'])
+      assert.ok(selects(name, file), `${name} ${file}`)
+    for (const file of ['packages/mcp/src/index.ts', 'packages/cli/src/program.ts', 'packages/workflows/ship.yaml', 'packages/effects/src/github.ts'])
+      assert.ok(!selects(name, file), `${name} ${file}`)
+  }
+  assert.ok(selects('install-guide', 'packages/bundle/cordis.patch.yml') && !selects('upgrade', 'packages/bundle/cordis.patch.yml'))
+  assert.ok(selects('upgrade', 'packages/work/src/releases.ts') && !selects('upgrade', 'packages/work/src/next-move.ts'))
 })
 
 test('release runs every check', () => {

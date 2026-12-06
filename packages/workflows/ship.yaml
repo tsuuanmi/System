@@ -2,6 +2,7 @@
 # merges that exact checked commit into the base (git.publish with merge: true, ADR-0008). Used by develop.yaml, maintain.yaml
 # and merge.yaml as a Sub-workflow (steps ship.checks and ship.publish); each keeps its own accept. The using step passes the
 # `event` whose checks run: `pull_request`, or `merge_group` for the integration Work (ckt-8).
+# The checks step is of the merge of the change with the base's tip (`merge: true`, packages/verifiers/README.md "Merge"); a conflict fails it and reopens the Worker step on the tip.
 # `system work retry --step ship.checks` verifies the same change again, as after fixing the Host's environment.
 schema: system.workflow/v1
 id: ship
@@ -13,6 +14,7 @@ steps:
       subject: $work.input
       criteria: repo-checks-v2
       event: $with.event
+      merge: true # ADR-0027: the checks judge the change merged with the base's current tip; publish merges the same way
   - id: publish
     dependsOn: [checks]
     effect:

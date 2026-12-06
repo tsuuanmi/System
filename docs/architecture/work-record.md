@@ -50,6 +50,8 @@ A flaky check is one more field, not words: a pass that followed a failed run of
 (removed in the release after this one); a Verifier's own re-run in such a record counts as
 not flaky, as it was never read from its reason.
 
+A `verified` event of a `fail` on a conflict with the base's tip (`merge: true`, ADR-0027) carries `base`, the git-tree Artifact of the tip; the automatic reopening of the Worker step copies it, as a refused publish's `detail.base` is, so the new attempt starts from the tip.
+
 **Attempt tool scope (scope-1).** An `observed` event's `worker` record may
 carry an optional `scope` describing the tool bounds the attempt ran with
 (permission mode, allowed and disallowed tools, sandbox mode, and the sha256

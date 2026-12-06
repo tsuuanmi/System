@@ -79,7 +79,17 @@ const verifyStepOf = <E extends z.ZodType>(event: E) =>
       result: z.literal('satisfied').optional(),
       /** `inputs` are further Artifacts the verifier is given beside the subject, such as the report a sources file belongs to. */
       /** `event` is the event the checks run on (`on:` of a check: ckt-8's integration Work runs `merge_group`); without it the verifier's own default. */
-      verify: z.object({ capability, subject: ref, criteria: z.string().min(1), inputs: z.record(slot, ref).optional(), event: event.optional() }).strict(),
+      verify: z
+        .object({
+          capability,
+          subject: ref,
+          criteria: z.string().min(1),
+          inputs: z.record(slot, ref).optional(),
+          event: event.optional(),
+          /** ADR-0027 decision 1: the verifier judges the merge of the subject with the base's current tip (a Workflow whose effect step merges); a conflict fails the step and reopens its Worker step on the tip. */
+          merge: z.literal(true).optional(),
+        })
+        .strict(),
     })
     .strict()
 const verifyStep = verifyStepOf(z.enum(EVENTS))
