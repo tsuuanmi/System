@@ -627,6 +627,7 @@ export class Procedures {
         deadline = Date.now() + timeoutMs
       }
       let candidate: string | undefined
+      let unmarked: string | undefined
       let since = 0
       let phase = 'no new turn'
       let turns = baseline.turns
@@ -661,6 +662,9 @@ export class Procedures {
         } else if (answer.done && !(await engine.state(answer.done))) {
           candidate = undefined
           phase = 'not marked done'
+          // Text that still grows is progress: a map with no running marker shows a stream no other way.
+          if (text !== unmarked) moved()
+          unmarked = text
         } else if (text !== candidate) {
           candidate = text
           since = Date.now()
