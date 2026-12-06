@@ -33,7 +33,7 @@ export interface WebAccountSettings {
   temporaryChat?: boolean
   /** The page to open (default: the home of the Site's UI map, `site.origin`). */
   url?: string
-  /** The Chrome to drive; default `CHROME_PATH`, a system Chrome (found on `PATH`) as new as the engine's Chromium, else the pinned Chrome for Testing, installed under $DSH_HOME/system/browsers on first use. */
+  /** The Chrome to drive; default `CHROME_PATH`, a system Chrome (found on `PATH`) as new as the engine's Chromium, else the pinned Google Chrome, unpacked under $DSH_HOME/system/browsers on first use. */
   chromePath?: string
   /** Seconds per stage, all optional with generous defaults (see `TIMEOUT_DEFAULTS` in config.ts): `load`, `answer`, `mode` are how long nothing may move; `backstop`, `loadBackstop`, `launch`, `launchGrace`, `attach`, `screenshot`, `diagnostics`, `login`, `remote`; `stable` is how long the answer's text must stay unchanged. */
   timeouts?: Partial<

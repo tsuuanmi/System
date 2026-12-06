@@ -106,6 +106,11 @@ export const CLOCK_TABLE = {
     kind: 'backstop',
     why: "how long one named test of `satisfied-tests-v1` may run (the verifiers row's `namedTestTimeoutSeconds`)",
   },
+  chromeDownloadStallMs: {
+    ms: 5 * minute,
+    kind: 'stall',
+    why: 'a fetch of the managed Chrome that receives no byte for this long is given up on; one that still receives is never cut',
+  },
   toolProbeBackstopMs: { ms: 30_000, kind: 'backstop', why: "how long a `<tool> --version` probe (a check's pnpm, the browser) may take before it is killed" },
   checkBackstopMs: { ms: 20_000, kind: 'backstop', why: "time past a check's `timeoutSeconds` before the abort signal ends a `timeout` that itself hangs" },
   checkKillAfterMs: { ms: 10_000, kind: 'backstop', why: '`timeout -k`: time after the interrupt before a check still running is killed' },
