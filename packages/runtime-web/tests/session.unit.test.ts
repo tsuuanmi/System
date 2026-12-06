@@ -260,6 +260,51 @@ test('a browser that ended under its tabs fails their check, and the next tab st
   assert.equal(state.stopped, 2)
 })
 
+test('a tab whose setup finds the session closed after a kill ends that browser and starts a new one', async () => {
+  const first = new FakeContext()
+  const second = new FakeContext()
+  const { session: s, state } = session(first, second)
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  // Chrome was killed, its 'close' event has not arrived yet, and the next newPage() sees a closed session.
+  first.newPage = async () => {
+    throw new Error('Protocol error (Network.setCacheDisabled): Internal server error, session closed')
+  }
+  const c = await s.tab()
+  assert.equal(state.launches, 2)
+  assert.equal(first.ended, true)
+  for (const tab of [a, b])
+    assert.throws(
+      () => tab.check(),
+      (error: Failure) => error.code === 'browser_failed',
+    )
+  c.check()
+  await Promise.all([a.release(), b.release(), c.release()])
+  assert.equal(second.ended, true)
+  assert.equal(state.stopped, 2)
+})
+
+test('a tab whose launch setup finds the session closed after a kill starts a new Chrome', async () => {
+  const first = new FakeContext()
+  const broken = new FakeContext()
+  let calls = 0
+  broken.newPage = async () => {
+    calls += 1
+    throw new Error('Protocol error (Network.setCacheDisabled): Internal server error, session closed')
+  }
+  const third = new FakeContext()
+  const { session: s, state } = session(first, broken, third)
+  const [a, b] = await Promise.all([s.tab(), s.tab()])
+  await first.close()
+  const c = await s.tab()
+  assert.equal(calls, 1)
+  assert.equal(state.launches, 3)
+  assert.equal(broken.ended, true)
+  c.check()
+  await Promise.all([a.release(), b.release(), c.release()])
+  assert.equal(third.ended, true)
+  assert.equal(state.stopped, 3)
+})
+
 test('a tab that does not close ends the whole browser', async () => {
   const chrome = new FakeContext()
   const { session: s } = session(chrome)
