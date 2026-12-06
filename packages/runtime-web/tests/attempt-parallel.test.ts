@@ -43,7 +43,10 @@ test('three attempts at once on one Account share one Chrome, and each gets the 
 })
 
 test('a cancelled attempt closes its own tab only: the other attempt of the Account still answers, then Chrome ends', { skip }, async () => {
-  const fake = await site({ answer: echo, thinkMs: 2500 })
+  // The answer to the attempt that is cancelled waits for the cancel. Timed, it came first on a slow machine, where the other
+  // prompt took longer to reach the page than the answer took (GitHub run 47665440993 of 2026-12-06: `succeeded`, not `cancelled`).
+  const { promise: afterCancel, resolve: answerNow } = Promise.withResolvers<void>()
+  const fake = await site({ answer: echo, held: (prompt) => (prompt.includes('topic alpha') ? afterCancel : undefined) })
   const { artifacts } = memory()
   const config = web(fake)
   const worker = webWorker(account(config, { maxConcurrentAttempts: 2 }), artifacts, join(root, 'attempts'))
@@ -52,7 +55,9 @@ test('a cancelled attempt closes its own tab only: the other attempt of the Acco
   const stays = worker.run(request({ task: await task(artifacts, 'Write about topic bravo.') }, ['report']))
   await eventually(() => fake.sent.length >= 2, 'both prompts reached the page')
   stop.abort()
-  const [first, second] = await Promise.all([cancelled, stays])
+  const first = await cancelled
+  answerNow()
+  const second = await stays
   assert.equal(first.status, 'cancelled')
   assert.equal(second.status, 'succeeded', second.reason)
   assert.equal(await text(artifacts, second.outputs.report!), 'about bravo')
