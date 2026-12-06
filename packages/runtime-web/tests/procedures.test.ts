@@ -91,6 +91,7 @@ test('the diagnostics of a page are bounded and keep structure only: no value, q
       '<a href="/x?token=SECRET-TOKEN#frag">l</a><script>var SECRET_SCRIPT = 1</script>' +
         '<section data-testid="turn" data-secret-name="SECRET-DATA" title="SECRET-TITLE" id="SECRET-ID" role="log" aria-label="Chat log"><p>SECRET-TEXT me@example.com</p></section>' +
         '<button data-test-id="send" class="send-button primary" aria-pressed="false" _ngcontent-ng-c1="">s</button>' +
+        '<a aria-label="Google Account: SECRET-NAME (secret.person@example.com)" role="button">a</a>' +
         '<p>pad</p>'.repeat(5000),
     )
   })
@@ -105,11 +106,21 @@ test('the diagnostics of a page are bounded and keep structure only: no value, q
   // A test id under either spelling and a control's state are structure; a framework's scoping attribute and the head are noise.
   assert.match(found.dom, /<button data-test-id="send" class="\[text:19\]" aria-pressed="false">/)
   assert.doesNotMatch(found.dom, /_ngcontent|<head>/)
+  // A label that holds an address is the account's own: what is before its colon stays, the rest is a length.
+  assert.match(found.dom, /<a aria-label="Google Account: \[text:\d+\]" role="button">/)
   // The Site checker's snapshot is for repairing a map: class names kept, and room for the whole page.
   const whole = await pageDiagnostics(tab, MAP, { chars: 1_000_000, classes: true })
   assert.equal(whole.truncated, false)
   assert.match(whole.dom, /<button data-test-id="send" class="send-button primary" aria-pressed="false">/)
   assert.doesNotMatch(JSON.stringify(whole), /SECRET|example\.com/)
+})
+
+test("a new chat is opened on the Site's home with the map's `homeQuery`", { skip, timeout: 60_000 }, async () => {
+  const queried: UiMap = { ...MAP, site: { ...MAP.site!, homeQuery: 'hl=en' } }
+  const { fake, page: tab, procedures } = await start({ modeSwitch: false }, {}, queried)
+  await tab.goto('about:blank')
+  assert.equal((await procedures.openChat()).status, 'ok')
+  assert.equal(tab.url(), `${fake.origin}/?hl=en`)
 })
 
 test('a Site whose editor rewrites a paste has its prompt inserted as text: the map says `insertText` for the header and for the body after it', {

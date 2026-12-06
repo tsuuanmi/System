@@ -1,6 +1,6 @@
 /**
  * The generic Procedures of a website Worker (PLAN WW step 2): fixed control flow over the UI engine,
- * bound to one Site by its map (`ui-map@1.11`: `site`, `modes`, `answer`, `attach`, `settings` and the
+ * bound to one Site by its map (`ui-map@1.12`: `site`, `modes`, `answer`, `attach`, `settings` and the
  * `auth`, `composer` and `model` bindings, which name the states, actions and elements used here).
  * No Site and no id is named here; a Site is a map and a page.
  *
@@ -15,7 +15,7 @@ import { ProviderError } from './core/errors.ts'
 import { sleep } from './core/util.ts'
 import { linksIn, preWrapText } from './ui-ops/answers.ts'
 import { type EngineOptions, UiEngine } from './ui-ops/engine.ts'
-import { attachBinding, BINDING_TABLE, type UiMap } from './ui-ops/map.ts'
+import { attachBinding, BINDING_TABLE, homeUrl, type UiMap } from './ui-ops/map.ts'
 
 export type Status = 'ok' | 'failed' | 'unknown'
 
@@ -220,7 +220,7 @@ export class Procedures {
     return expected(async () => {
       const { engine, map } = this
       const { auth } = map
-      if (!atOrigin(this.page.url(), this.origin)) await this.page.goto(`${this.origin}${this.home}`, { waitUntil: 'domcontentloaded' })
+      if (!atOrigin(this.page.url(), this.origin)) await this.page.goto(homeUrl(this.map, this.origin), { waitUntil: 'domcontentloaded' })
       const holds = async (id: string): Promise<boolean> => !!map.states[id] && (await engine.state(id))
       // A challenge or an error page that shows beside the app is what the page is: they are looked for first.
       const order = [auth.challenge, auth.errorPage, auth.signedIn, auth.signedOut]
@@ -262,7 +262,7 @@ export class Procedures {
    */
   openChat(options: { temporary?: 'required' | 'preferred' } = {}): Promise<Result> {
     return expected(async () => {
-      if (!(await this.newChat())) await this.page.goto(`${this.origin}${this.home}`, { waitUntil: 'domcontentloaded' })
+      if (!(await this.newChat())) await this.page.goto(homeUrl(this.map, this.origin), { waitUntil: 'domcontentloaded' })
       const wanted = options.temporary
       if (!wanted) return done({ temporary: false })
       const entry = this.map.site!.temporaryChat

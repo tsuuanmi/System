@@ -44,6 +44,8 @@ export interface ActionSpec {
   do: 'click' | 'insertText' | 'pasteText' | 'attachText' | 'clearText' | 'press' | 'setFiles' | 'select'
   target: string
   key?: string
+  /** Where a click lands on its target, from the target's top-left corner (`ui-map@1.12`); absent, its centre. */
+  at?: { x: number; y: number }
   require?: Array<'enabled' | 'editable'>
   fallback?: { press: string; on: string }
   verify: Condition
@@ -58,6 +60,12 @@ export interface NetworkPattern {
   contentType?: string
   open?: boolean
   header?: { name: string; equals?: string }
+}
+
+/** What the Site puts over its page that is no part of a request (`ui-map@1.12`): while `when` holds, the `dismiss` action removes it. */
+export interface OverlayRule {
+  when: Condition
+  dismiss: string
 }
 
 export interface ErrorRule {
@@ -123,7 +131,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   readyMs: 120_000,
   loadBackstopMs: 30 * 60_000,
   resolveMs: 15_000,
-  clickMs: 10_000,
+  clickMs: 30_000,
   verifyMs: 30_000,
 }
 
@@ -136,6 +144,8 @@ export interface UiSite {
   abilities?: string[]
   /** `ui-map@1.10`: the path of the page a new chat starts on; absent, `/`. */
   homePath?: string
+  /** `ui-map@1.12`: the query that page is opened with, for a Site that takes its interface language there (`hl=en`); absent, none. */
+  homeQuery?: string
   /** The action that enters a temporary chat; absent, the site has none. */
   temporaryChat?: { action: string }
   /** The domains whose cookies an import keeps. */
@@ -226,7 +236,7 @@ export type UiComposer = Section<'composer'>
 export type UiModel = Section<'model'>
 
 export interface UiMap {
-  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11}`
+  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}`
   provider: string
   uiRevision: string
   locales: string[]
@@ -243,6 +253,7 @@ export interface UiMap {
   actions: Record<string, ActionSpec>
   network: Record<string, NetworkPattern>
   states: Record<string, Condition>
+  overlays: OverlayRule[]
   errors: ErrorRule[]
   /** Content address of the map, recorded with drift evidence and diagnostics. */
   hash: ContentId
@@ -317,6 +328,7 @@ function references(map: Omit<UiMap, 'hash'>, written: Partial<Record<keyof type
   }
   for (const [id, s] of Object.entries(map.states)) walk(s, `states.${id}`)
   map.errors.forEach((e, i) => walk(e.when, `errors[${i}]`))
+  map.overlays.forEach((o, i) => walk(o.when, `overlays[${i}]`))
   const action = (id: string | undefined, where: string): void => {
     if (id && !map.actions[id]) missing.push(`${where}: unknown action ${id}`)
   }
@@ -324,6 +336,7 @@ function references(map: Omit<UiMap, 'hash'>, written: Partial<Record<keyof type
     if (id && !map.states[id]) missing.push(`${where}: unknown state ${id}`)
   }
   action(map.site?.temporaryChat?.action, 'site.temporaryChat')
+  map.overlays.forEach((o, i) => action(o.dismiss, `overlays[${i}]`))
   if (map.modes) {
     element(map.modes.switch, 'modes.switch')
     state(map.modes.required, 'modes.required')
@@ -366,7 +379,10 @@ function references(map: Omit<UiMap, 'hash'>, written: Partial<Record<keyof type
 export function loadUiMap(text: string): UiMap {
   const raw = parse(text) as Record<string, unknown>
   assertMap(raw)
-  const file = raw as unknown as Omit<UiMap, 'hash' | 'settings' | 'answer' | 'auth' | 'composer' | 'model' | 'actions' | 'network' | 'states' | 'errors'> &
+  const file = raw as unknown as Omit<
+    UiMap,
+    'hash' | 'settings' | 'answer' | 'auth' | 'composer' | 'model' | 'actions' | 'network' | 'states' | 'errors' | 'overlays'
+  > &
     Partial<UiMap>
   const written = { auth: file.auth, composer: file.composer, model: file.model }
   const map = {
@@ -385,10 +401,17 @@ export function loadUiMap(text: string): UiMap {
     network: file.network ?? {},
     states: file.states ?? {},
     errors: file.errors ?? [],
+    overlays: file.overlays ?? [],
   }
   const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
   return { ...map, hash: contentId(map) }
+}
+
+/** The page a new chat starts on, at `origin` (the Site's own unless an Account or a test gives another): the map's `site.homePath` and `site.homeQuery`. */
+export function homeUrl(map: Pick<UiMap, 'site'>, origin: string = map.site!.origin): string {
+  const { homePath, homeQuery } = map.site!
+  return `${origin}${homePath ?? '/'}${homeQuery ? `?${homeQuery}` : ''}`
 }
 
 const ATTACH_DEFAULTS = { chip: 'composer.attachment', adding: 'composer.attachment-adding' }

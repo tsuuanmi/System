@@ -22,7 +22,8 @@ export interface DiagnosticsOptions {
 
 /**
  * What the page shows, for a failure nobody watched: its URL without query, the viewport, the UI
- * map's version, and the body's structure: tags, attribute names, the values of role, aria-label and a test id, and a
+ * map's version, and the body's structure: tags, attribute names, the values of role, aria-label (one that holds an
+ * address is cut at its colon) and a test id, and a
  * control's state (`type`, `aria-checked` and the like, when the value is one lowercase word). Scripts, styles, input
  * values and the attributes a framework generates (a name that starts with `_`) are taken out; every text node and
  * other attribute value (URLs included) is replaced by its length (`[text:42]`); the result is cut to a size. No
@@ -41,7 +42,12 @@ export async function pageDiagnostics(page: Page, map: Pick<UiMap, 'uiRevision' 
       for (const el of [root, ...root.querySelectorAll('*')]) {
         for (const attr of [...el.attributes]) {
           if (/^(on|_|style$|value$|checked$|srcset$)/.test(attr.name)) el.removeAttribute(attr.name)
-          else if (attr.value === '' || kept.test(attr.name) || (classes && attr.name === 'class')) continue
+          else if (attr.name === 'aria-label' && attr.value.includes('@')) {
+            // A label that holds an address is the account's own ("Google Account: <name> (<address>)"): what is before its colon stays.
+            const colon = attr.value.indexOf(':')
+            const named = colon < 0 || attr.value.slice(0, colon).includes('@') ? '' : `${attr.value.slice(0, colon)}: `
+            el.setAttribute(attr.name, `${named}[text:${attr.value.length - named.length}]`)
+          } else if (attr.value === '' || kept.test(attr.name) || (classes && attr.name === 'class')) continue
           else if (!(state.test(attr.name) && /^[a-z]{1,12}$/.test(attr.value))) el.setAttribute(attr.name, `[text:${attr.value.length}]`)
         }
       }

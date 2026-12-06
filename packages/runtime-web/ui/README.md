@@ -13,7 +13,7 @@ in the same file.
 
 | The Procedures need | The file names it in |
 |---|---|
-| The Site's URL (a new chat opens there) | `site.origin`, and `site.homePath` when the app is not at `/` |
+| The Site's URL (a new chat opens there) | `site.origin`, `site.homePath` when the app is not at `/`, and `site.homeQuery` when the URL must say more (the page's language, say) |
 | The prompt box and how text goes into it | `composer.input`, `composer.clear`, `composer.insert`, `composer.attach` |
 | Send | `composer.send` |
 | The answer: its turns, its code blocks and their labels | `answer.turn`, `answer.userTurn`, `answer.code`, `answer.codeLabel` (and `answer.running`, `answer.done`, `answer.error`) |
@@ -23,8 +23,8 @@ in the same file.
 The Procedures read the rendered answer, its text and its code blocks as the page shows them. They never press a Copy
 button: what Copy puts on the clipboard is not what the page shows.
 
-Everything else (modes, attachment chips, the Site's own clocks in `settings`, passive network signals, error rules, the
-control tokens a Site leaks into its text) is in the schema, with a description of each key. Elements are ordered
+Everything else (modes, attachment chips, the Site's own clocks in `settings`, passive network signals, error rules,
+what the Site puts over its page in `overlays`, the control tokens a Site leaks into its text) is in the schema, with a description of each key. Elements are ordered
 candidates: the first that matches is used, and a later one that matches reports the earlier ones as drifted.
 
 ## Changing a map
