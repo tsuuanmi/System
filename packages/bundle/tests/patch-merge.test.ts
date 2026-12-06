@@ -38,10 +38,10 @@ const agents = (overlay: string) =>
 const refs = (config: ReturnType<typeof agents>) => config.accounts.map((a) => a.ref)
 
 test('an overlay account with a ref the bundle has changes only the fields it names', () => {
-  const config = agents('- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/1\n        capabilities: [repo.write, brainstorm.idea-b, research]\n')
+  const config = agents('- id: runtime-cli\n  config:\n    accounts:\n      - ref: codex/1\n        capabilities: [repo.write, brainstorm.idea, research]\n')
   assert.deepEqual(refs(config), ['claude-code/1', 'codex/1'])
   const codex = config.accounts[1]!
-  assert.deepEqual(codex.capabilities, ['repo.write', 'brainstorm.idea-b', 'research'], 'a list of names is replaced whole')
+  assert.deepEqual(codex.capabilities, ['repo.write', 'brainstorm.idea', 'research'], 'a list of names is replaced whole')
   assert.equal(codex.models?.standard, 'gpt-6.1-sol', "what the overlay does not name stays the bundle's")
   assert.equal(config.attemptStallMinutes, 60)
 })

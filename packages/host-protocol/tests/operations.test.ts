@@ -477,10 +477,7 @@ test('the same work.submit with the same commandId gives one Work, and another b
   assert.equal(a!.id, b!.id)
   assert.equal(again.id, a!.id)
   assert.equal(((await client.call('work.list')) as unknown[]).length, 1)
-  await assert.rejects(
-    client.call('work.submit', { ...params, capabilities: undefined, workflow: workflow.replace('version: 2', 'version: 3') }),
-    /different arguments/,
-  )
+  await assert.rejects(client.call('work.submit', { ...params, capabilities: undefined, workflow: `${workflow}\n# another body` }), /different arguments/)
 })
 
 test('work.events with a cursor returns only newer events, and the current status', async () => {
@@ -960,7 +957,7 @@ test('workers.list reports busy Accounts across repositories, skips verifier che
 
   f.hold('task')
   const w1 = (await client.call('work.submit', { capabilities: ['repo.write'], input: taskA, force: true })) as { id: string }
-  const w2 = (await client.call('work.submit', { capabilities: ['brainstorm.idea-b'], input: taskB, force: true })) as { id: string }
+  const w2 = (await client.call('work.submit', { capabilities: ['tier.economy'], input: taskB, force: true })) as { id: string }
   await f.arrived('task', 2)
 
   const during = (await client.call('workers.list')) as {

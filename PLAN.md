@@ -282,7 +282,13 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   155.0.8059.39 with its sha256, and the Runtime fetches, checks and unpacks it with `dpkg-deb` (`@puppeteer/browsers` is gone). The version stays
   the one the profiles have, so none is upgraded; the current stable is a change of the lock on its own, because a newer Chrome upgrades a profile
   for good. The Accounts no longer need `chromePath`.
-  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step).
+  The two-tab trial passed (2026-12-07, release `a4bf73a9`, every web Account on the managed Google Chrome 155 with `maxConcurrentAttempts: 2`): three
+  rounds of ten pinned `research` Works, two per Account at once, 30 of 30 accepted, a round in 63 to 95 s, no Account `needs-sign-in` or
+  `challenged`; in the round of one Work per Account before it, 4 of 5 (one `citations` verdict).
+  Roles (operator, 2026-12-07): one Role per part, not one per Account. Brainstorm's two proposals both ask `brainstorm.idea`, and each names the
+  other in the new step field `preferOtherProvider`, so the second goes to an Account of another Provider than the first one's when one can take
+  it, and says so in its `dispatched` reason when none can (it was an admission refusal). A profile that still gives `brainstorm.idea-a` or `-b`
+  has no Account for Brainstorm, and admission says which Role is missing. The Host's five web Accounts take `brainstorm.idea` and `research.lane`.
 
 ## 4. Future, not current gates
 

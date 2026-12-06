@@ -128,8 +128,8 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `r
   the Task's repository checkout, citing public repositories by pinned
   `raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` URLs. Use `research.yaml` for questions answered from
   the web, `research-source.yaml` for questions about a repository's source.
-- [brainstorm.yaml](brainstorm.yaml) — `idea-a` (`brainstorm.idea-a`) and `idea-b` (`brainstorm.idea-b`) each write a
-  `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
+- [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
+  other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.
 - [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the
   Task's context and the repository's `STATUS.md` and `PLAN.md`, and writes the output `items`: proposed Item lines

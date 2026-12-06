@@ -14,6 +14,7 @@ in the same file.
 | The Procedures need | The file names it in |
 |---|---|
 | The Site's URL (a new chat opens there) | `site.origin`, `site.homePath` when the app is not at `/`, and `site.homeQuery` when the URL must say more (the page's language, say) |
+| The Site's Provider (a step may prefer another Provider than a step before it) | `site.provider` |
 | The prompt box and how text goes into it | `composer.input`, `composer.clear`, `composer.insert`, `composer.attach` |
 | Send | `composer.send` |
 | The answer: its turns, its code blocks and their labels | `answer.turn`, `answer.userTurn`, `answer.code`, `answer.codeLabel` (and `answer.running`, `answer.done`, `answer.error`) |

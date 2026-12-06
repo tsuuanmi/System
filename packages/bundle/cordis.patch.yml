@@ -73,7 +73,7 @@
         accounts:
           - ref: claude-code/1
             runtime: claude-code
-            capabilities: [develop.implement, research, brainstorm.idea-a, brainstorm.synthesis]
+            capabilities: [develop.implement, research, brainstorm.idea, brainstorm.synthesis]
             tokenRef: CLAUDE_CODE_OAUTH_TOKEN
             # A step asks for a tier with the capability tier.<name>.
             models:
@@ -82,7 +82,7 @@
               frontier: opus
           - ref: codex/1
             runtime: codex
-            capabilities: [brainstorm.idea-b]
+            capabilities: [brainstorm.idea]
             codexHome: codex/1
             # From the models Codex 0.166.0 lists for this account, by their descriptions.
             models:

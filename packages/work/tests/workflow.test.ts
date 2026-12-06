@@ -117,7 +117,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
-  const roles: AvailableCapabilities = { ...available, workers: new Set(['brainstorm.idea-a', 'brainstorm.idea-b', 'brainstorm.synthesis']) }
+  const roles: AvailableCapabilities = { ...available, workers: new Set(['brainstorm.idea', 'brainstorm.synthesis']) }
   const spec = resolve(parseWorkflow(fixture('brainstorm.yaml')), roles)
   const step = (id: string) =>
     spec.steps.find((s) => s.id === id) as {
@@ -137,15 +137,23 @@ test('the Brainstorm file: two proposals from the brief alone, then a synthesis 
   assert.deepEqual(step('synthesis').inputs, { brief: '$work.input', 'proposal-a': '$steps.idea-a.proposal', 'proposal-b': '$steps.idea-b.proposal' })
   assert.deepEqual(
     ['idea-a', 'idea-b', 'synthesis'].map((id) => step(id).capabilities),
-    [['brainstorm.idea-a'], ['brainstorm.idea-b'], ['brainstorm.synthesis']],
+    [['brainstorm.idea'], ['brainstorm.idea'], ['brainstorm.synthesis']],
   )
   assert.notEqual(step('idea-a').instructions, step('idea-b').instructions, 'a stance per proposal')
   assert.ok(
     spec.steps.every((s) => 'capabilities' in s),
     'no verify, effect or accept step',
   )
-  const noCodex = { ...roles, workers: new Set(['brainstorm.idea-a', 'brainstorm.synthesis']) }
-  assert.deepEqual(problems(fixture('brainstorm.yaml'), noCodex), ['step idea-b needs Worker capability brainstorm.idea-b, which no enabled Worker provides'])
+  assert.deepEqual(
+    ['idea-a', 'idea-b'].map((id) => (step(id) as { preferOtherProvider?: string[] }).preferOtherProvider),
+    [['idea-b'], ['idea-a']],
+    'each proposal prefers another Provider than the other one',
+  )
+  const noIdea = { ...roles, workers: new Set(['brainstorm.synthesis']) }
+  assert.deepEqual(problems(fixture('brainstorm.yaml'), noIdea), [
+    'step idea-a needs Worker capability brainstorm.idea, which no enabled Worker provides',
+    'step idea-b needs Worker capability brainstorm.idea, which no enabled Worker provides',
+  ])
 })
 
 test('steps resolve in dependency order, file order among ready steps, with sorted dependsOn', () => {

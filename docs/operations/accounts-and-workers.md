@@ -22,10 +22,10 @@ So one account is changed, added or removed alone:
   config:
     accounts:
       - ref: codex/1                # change: only what is named
-        capabilities: [develop.implement, brainstorm.idea-b]
+        capabilities: [develop.implement, brainstorm.idea]
       - ref: codex/2                 # add
         runtime: codex
-        capabilities: [brainstorm.idea-b]
+        capabilities: [brainstorm.idea]
       - ref: claude-code/1          # remove
         $patch: delete
 ```

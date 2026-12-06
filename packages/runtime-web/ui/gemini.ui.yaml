@@ -6,7 +6,7 @@
 # analysis answered with the Site's own error sentences (`answer.error`), and Code & complex work was not in the
 # Account's plan: choosing it opens an upgrade dialog over the page (not bound).
 # When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
-schema: ui-map@1.13
+schema: ui-map@1.14
 provider: gemini-web
 uiRevision: '2026-12-06'
 locales: [en]
@@ -33,6 +33,7 @@ site:
   # The page is shown in the Account's own language unless the URL says otherwise; the names below are English.
   homeQuery: 'hl=en'
   name: Gemini
+  provider: google
   abilities: [web.search]
   cookieDomains: ['google.com']
   temporaryChat: { action: temporary.enable }

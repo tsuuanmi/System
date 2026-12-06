@@ -182,7 +182,7 @@ every Work-changing decision through a commit lane.
 |---|---|
 | [`src/workflow.ts`](src/workflow.ts) | Parse (`yaml`, duplicate keys refused), zod schema, Sub-workflows joined (`uses`, from the files `resolve` is given), preflight, resolve, and the direct Task's implicit spec. Pure. |
 | [`src/record.ts`](src/record.ts) | Event and state schemas and the pure `fold`. |
-| [`src/registry.ts`](src/registry.ts) | `Capabilities`: register Workers and verifiers, route by capability, then (for a step's `prefer` capability) by preference, then by quota headroom, with a reason for every candidate. The ranking is [`src/headroom.ts`](src/headroom.ts) (pure); the rule is in the [agents README](../runtime-cli/README.md#routing-by-headroom). |
+| [`src/registry.ts`](src/registry.ts) | `Capabilities`: register Workers and verifiers, route by capability, then (for a step's `preferOtherProvider` and `prefer`) by preference, then by quota headroom, with a reason for every candidate. The ranking is [`src/headroom.ts`](src/headroom.ts) (pure); the rule is in the [agents README](../runtime-cli/README.md#routing-by-headroom). |
 | [`src/controller.ts`](src/controller.ts) | `WorkController`: admit, replay, the record's `append` and `finish`, and one-line methods that call the concern modules below with itself as their `Core` ([`controller-types.ts`](src/controller-types.ts), with the controller's public types). No domain-specific branch. |
 | [`src/drive.ts`](src/drive.ts) | A Work's lock, the advance loop, drain and hold of Workers, cancel and retry. |
 | [`src/step-dispatch.ts`](src/step-dispatch.ts) | One turn: the next move, and each ready step sent to its Worker, verify or effect path. |

@@ -48,6 +48,8 @@ const workerStep = z
     capabilities: z.array(capability).min(1),
     /** A capability that ranks first: of the Accounts that can take the step now, those that also have it are chosen from alone, if any (ro-12). Not required: a Host with none still runs the step. */
     prefer: capability.optional(),
+    /** Worker steps this one should not share a Provider with: of the Accounts that can take the step now, those of a Provider none of the named steps was dispatched to are chosen from alone, if any. Not required. */
+    preferOtherProvider: z.array(id).min(1).optional(),
     inputs: z.record(slot, ref).optional(),
     outputs: z.array(slot).min(1),
     /** Outputs the Worker may write or leave out; a step that reads one has `when` naming it (Satisfied, ro-15). */
@@ -256,6 +258,10 @@ export function preflight(workflow: { steps: Step[] }, available: AvailableCapab
       if (dep === s.id) problems.push(`step ${s.id} depends on itself`)
       else if (!byId.has(dep)) problems.push(`step ${s.id} depends on unknown step ${dep}`)
     }
+    for (const other of (isWorkerStep(s) && s.preferOtherProvider) || []) {
+      if (other === s.id) problems.push(`step ${s.id} prefers another Provider than itself`)
+      else if (!byId.has(other)) problems.push(`step ${s.id} prefers another Provider than unknown step ${other}`)
+    }
   }
   if (problems.length) throw new WorkflowError(problems)
 
@@ -384,6 +390,7 @@ function rename(s: Step, id: (stepId: string) => string, ref: (value: string) =>
       ...s,
       ...ids,
       ...(s.retry ? { retry: { ...s.retry, onFail: s.retry.onFail.map(id) } } : {}),
+      ...(s.preferOtherProvider ? { preferOtherProvider: s.preferOtherProvider.map(id) } : {}),
       ...(s.inputs ? { inputs: Object.fromEntries(Object.entries(s.inputs).map(([k, v]) => [k, ref(v)])) } : {}),
     }
   if (isVerifyStep(s))

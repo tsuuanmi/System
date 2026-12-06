@@ -78,6 +78,7 @@ export function webWorker(account: WebAccount, artifacts: Artifacts, attemptsDir
     {
       ref: account.ref,
       capabilities: account.capabilities,
+      provider: account.site.map.site?.provider,
       maxConcurrentAttempts: account.maxConcurrentAttempts,
       status() {
         const reason = unavailable()

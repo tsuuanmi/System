@@ -195,6 +195,7 @@ async function writeSettings(home: string): Promise<void> {
 
 export const antigravity: CliAdapter = {
   runtime: 'antigravity',
+  provider: 'google',
   defaultCommand: 'agy',
   async preflight(account) {
     const home = account.agyHome
