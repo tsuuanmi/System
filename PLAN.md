@@ -237,8 +237,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Site once more before anything is typed (`reloaded` in the evidence). Release `e785412c` (2026-12-06) carries both; two Works at once on
   `web/gemini/1` then got two more error answers: one read as `site_error` (the Account cooled down for two minutes), one a third sentence, added
   since. Why Gemini answers so is not known: the prompt is byte for byte the one it answered with both blocks at 09:53 UTC, and the seven error
-  answers since 10:32 UTC came whether the Works were sent together, alone or 48 minutes later. No Gemini Work is accepted yet, and no more are
-  sent to that Account until the operator has looked at it.
+  answers since 10:32 UTC came whether the Works were sent together, alone or 48 minutes later. Typed by the operator by hand, the same prompt was answered, so each
+  mode was then asked once through `ask` (11:54 to 11:59 UTC): Auto and Everyday help answered with both blocks; Deeper analysis gave an error
+  sentence again (an eighth; by hand on the operator's own computer it answers, so the cause is in System's session with that mode and is not
+  known); Code & complex work is not in the Account's plan: choosing it opens an
+  upgrade dialog whose backdrop covers the page, which reads as drift of the picker today (open: name it in the map as a model the Account is not
+  offered). With the profile's `standard` tier on Everyday help (release `d03b3a0e`), two Works at once on `web/gemini/1` were both accepted on citations
+  (36 s and 70 s; the outputs filled in order, the URL plain): Gemini's first accepted Works. The operator then set every tier of the Gemini
+  Accounts to Auto for now (2026-12-06). The menu also has a "Thinking level" list, which nothing binds.
   Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
 
 ## 4. Future, not current gates
