@@ -74,6 +74,12 @@ export function intentOf(core: Core, record: WorkRecord, operationId: string): E
   const step = core.specOf(record).steps.find((s) => s.id === event.stepId)
   const { approvedMerge } = record.state.effects[operationId]!,
     changedTests = record.state.changedTests?.[event.subject]
+  // The checks step's merge (ADR-0027): the first evidence of the last passing verdict of a required verify step on this subject; the publisher accepts it only if it is a git-tree on the tip.
+  const verified = record.events.findLast(
+    (e) =>
+      e.type === 'verified' && e.verdict === 'pass' && e.subject === event.subject && step && isEffectStep(step) && step.effect.requires.includes(e.stepId),
+  )
+  const checkedMerge = verified?.type === 'verified' ? verified.evidence?.[0] : undefined
   return {
     operationId,
     workId: record.id,
@@ -83,6 +89,7 @@ export function intentOf(core: Core, record: WorkRecord, operationId: string): E
     params: event.params,
     required: step && isEffectStep(step) ? requiredOf(core, record, step) : [],
     ...(approvedMerge ? { approvedMerge } : {}),
+    ...(checkedMerge ? { checkedMerge } : {}),
     ...(changedTests ? { changedTests } : {}),
   }
 }

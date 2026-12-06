@@ -16,7 +16,7 @@ const reading = (five: number, seven?: number, resetsAt?: string): QuotaReport =
 })
 // These structural additions are the Worker port contract in the SC plan.
 // They compile on the old port too, without changing production code.
-type Account = Pick<WorkerPort, 'ref'> & {
+type Account = Pick<WorkerPort, 'ref' | 'status'> & {
   quota?: (fresh?: boolean) => Promise<QuotaReport>
   run?: (request: WorkerRequest) => Promise<WorkerResult | undefined>
 }
@@ -677,4 +677,51 @@ test('an old record with three lost attempts and no hold replays unchanged', asy
   assert.equal(f.controller.replay(f.id).matches, true)
   assert.deepEqual(f.record(), before)
   assert.equal(f.record().state.status, 'running')
+})
+
+test('route-1: a step reopened after a retryable failure goes to an Account of another Runtime', async (t) => {
+  const status = (runtime: string) => async () => ({ runtime, available: true, reason: 'ready', capabilities: ['research'] })
+  const f = await setup(
+    t,
+    [
+      // codex/1 has the most headroom, so it is first; it fails retryable. codex/2 would be next by headroom.
+      {
+        ref: 'codex/1',
+        status: status('codex'),
+        quota: async () => reading(5),
+        run: async () => ({ status: 'failed', outputs: {}, reason: 'exit 0, no findings', retryable: true }),
+      },
+      { ref: 'codex/2', status: status('codex'), quota: async () => reading(10) },
+      { ref: 'claude-code/1', status: status('claude-code'), quota: async () => reading(40) },
+    ],
+    undefined,
+    true,
+  )
+  const done = await f.run()
+  assert.equal(done.state.status, 'succeeded')
+  assert.deepEqual(
+    f.ran.map((r) => r.worker),
+    ['codex/1', 'claude-code/1'],
+  )
+  const second = dispatched(done)[1]!
+  assert.match(second.candidates.find((c) => c.ref === 'codex/2')!.reason, /Runtime codex failed/)
+})
+
+test('route-1: with no other Runtime, an Account that did not fail comes before one that did', async (t) => {
+  const status = async () => ({ runtime: 'codex', available: true, reason: 'ready', capabilities: ['research'] })
+  const f = await setup(
+    t,
+    [
+      { ref: 'codex/1', status, quota: async () => reading(5), run: async () => ({ status: 'failed', outputs: {}, reason: 'x', retryable: true }) },
+      { ref: 'codex/2', status, quota: async () => reading(50) },
+    ],
+    undefined,
+    true,
+  )
+  const done = await f.run()
+  assert.equal(done.state.status, 'succeeded')
+  assert.deepEqual(
+    f.ran.map((r) => r.worker),
+    ['codex/1', 'codex/2'],
+  )
 })

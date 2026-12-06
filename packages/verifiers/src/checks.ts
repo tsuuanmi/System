@@ -43,6 +43,7 @@ import { SandboxRefused, type SandboxGetter } from './confine.ts'
 import { decide, planChecks, wantedChecks } from './check-plan.ts'
 import { runCheck, anyWithHome, stopLeftovers, inDependencyOrder, missingEnvPath, nodeOn, pnpmOn, scratchOf, type CheckRunDeps } from './check-run.ts'
 import { reuseIndex } from './check-reuse.ts'
+import { mergeWithBase, type Merged } from './merge-with-base.ts'
 import { SATISFIED_TESTS, satisfiedTests } from './satisfied-tests.ts'
 import { nodeBin } from './reasons.ts'
 
@@ -177,8 +178,18 @@ export function requiredChecks({
     const treeId = artifacts.content<Task>(request.subject, TASK_KIND.kind)
       ? (artifacts.requireContent<Task>(request.subject, TASK_KIND.kind).base ?? '')
       : request.subject
-    const tree = artifacts.requireContent<GitTreeContent>(treeId, GIT_TREE_KIND.kind)
+    const subjectTree = artifacts.requireContent<GitTreeContent>(treeId, GIT_TREE_KIND.kind)
     const checks = resolveSetup(artifacts.requireContent<Checks>(request.criteria, CHECKS_KIND.kind))
+    // ADR-0027 decision 1: a `merge` step checks the change merged with the base's current tip; the tree below is then the merge commit (parent: the tip).
+    const merged: Merged =
+      request.merge && checks.name !== SATISFIED_TESTS && treeId === request.subject
+        ? await mergeWithBase(artifacts, subjectTree, request.base)
+        : { kind: 'alone' }
+    if (merged.kind === 'conflict') {
+      const reason = `the change conflicts with ${merged.branch} at ${merged.tip.slice(0, 12)}: ${merged.files.join(', ')}`
+      return { ...verdict('fail', reason, []), failure: { kind: 'conflict' }, base: merged.base }
+    }
+    const tree = merged.kind === 'merged' ? merged.tree : subjectTree
     // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
     const missing = missingEnvPath(givenEnv)
     if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
@@ -186,7 +197,7 @@ export function requiredChecks({
     const out = await checkout(tree.repository, tree.commit, scratch)
     if ('error' in out) return verdict('error', out.error, [])
     const worktree = out.worktree
-    const evidence: string[] = []
+    const evidence: string[] = merged.kind === 'merged' ? [merged.id] : []
     const failed: string[] = []
     /** The checks that failed on the change, in file order: the verdict's failure fields are the first one's. */
     const failedNames: string[] = []
@@ -210,7 +221,7 @@ export function requiredChecks({
       const node = nodeOn(path)
       // What a check sees as its base (SYSTEM_CHECK_BASE): the commit the checks were pinned from, unless that is the commit under check (a release,
       // pinned from itself), when it is the parent the tree names (the running release); else unit-affected and the impact check saw no change (2026-11-30).
-      const checkBase = tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
+      const checkBase = merged.kind === 'merged' ? merged.tip : tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
       const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '' })
       const runDeps: CheckRunDeps = {
         spawner,
@@ -282,7 +293,12 @@ export function requiredChecks({
       const asItIs = tree.commit === from && tree.commit === checks.source.commit
       const touched = asItIs
         ? []
-        : [...new Set([...(await diffNames(tree.repository, from, tree.commit)), ...(await diffNames(tree.repository, checks.source.commit, tree.commit))])]
+        : [
+            ...new Set([
+              ...(await diffNames(tree.repository, from, tree.commit)),
+              ...(merged.kind === 'merged' ? [] : await diffNames(tree.repository, checks.source.commit, tree.commit)),
+            ]),
+          ]
       // A check that failed in an earlier verdict of this verify step in the Work runs again, whatever the diff selects.
       const failedBefore = new Set<string>()
       for (const id of request.earlier ?? []) {
@@ -292,7 +308,8 @@ export function requiredChecks({
       }
       // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
       const event = request.event ?? eventOfCriteria(checks.name)
-      const selection = { checks: checks.checks, event, touched, asItIs, failedBefore }
+      // A merge is checked on the `merge_group` tier as well as the step's own (ADR-0027 decision 1; `lint`, `format` and `smoke` stay selected by the step's event).
+      const selection = { checks: checks.checks, event, ...(merged.kind === 'merged' ? { alsoOn: 'merge_group' as const } : {}), touched, asItIs, failedBefore }
       // Item chk-reuse-1: a check whose inputs are byte-identical to an earlier pass is not run again, on every event (Item inst-1).
       const reused = new Map<string, { run: string; verdict: string }>()
       for (const check of wantedChecks(selection)) {
@@ -377,6 +394,7 @@ export function requiredChecks({
       return { ...verdict('inconclusive', `no check ran: every check in ${CHECKS_FILE} is limited by paths the change does not touch`, evidence), skipped }
     }
     if (strays.length) failed.push(`left running by checks run at once, no check named: ${strays.join(', ')}`)
+    const mergeNote = merged.kind === 'merged' ? `the merge of ${subjectTree.commit} with ${merged.branch} at ${merged.tip}: ` : ''
     const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
     return {
       ...(failed.length
@@ -388,7 +406,7 @@ export function requiredChecks({
             failedNames[0],
           )
         : {
-            ...verdict('pass', `${flaky?.note ?? ''}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence),
+            ...verdict('pass', `${flaky?.note ?? ''}${mergeNote}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence),
             ...(flaky ? { flaky: { checks: flaky.checks } } : {}),
           }),
       skipped,

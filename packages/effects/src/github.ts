@@ -41,7 +41,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
-import { git as runGit, GitError, isAncestor, listTree, readAt, resolve } from '@system/git'
+import { git as runGit, GitError, isAncestor, listTree, mergeTree, readAt, resolve } from '@system/git'
 import {
   batchPattern,
   BATCH_SHAPE,
@@ -93,16 +93,6 @@ interface PublishDeps {
 
 /** How many times the merge queue follows a base that keeps moving before it gives up. */
 const MERGE_ROUNDS = 3
-
-/** `git merge-tree --write-tree`: the merged tree, or the files in conflict. */
-async function mergeTree(repository: string, tip: string, commit: string): Promise<{ tree: string } | { conflicts: string[] }> {
-  try {
-    return { tree: (await runGit(repository, ['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, commit])).trim().split('\n')[0]! }
-  } catch (error) {
-    if (error instanceof GitError && error.exitCode === 1) return { conflicts: error.stdout.trim().split('\n').slice(1).filter(Boolean) }
-    throw error
-  }
-}
 
 /** Build or cache output by name, whatever any .gitignore says. */
 const BUILD_OUTPUT = /(^|\/)(__pycache__|node_modules)\/|\.pyc$|(^|\/)\.DS_Store$/
@@ -424,15 +414,22 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       let commit = change
       let checkedOn: string | undefined
       let approvedMerge = false
+      let pushedChecked = false
       let verdicts: string[] = []
       let mergeSubject: string | undefined
       let skippedChecks: string[] | undefined
       // The merge commit an operator approved is pushed as it is while the base is still the tip it was made on; any other is checked.
       const approved = intent.approvedMerge ? approvedOn(intent.approvedMerge, tip) : undefined
+      // ADR-0027 decision 2: the merge the checks step checked is pushed as it is while the base is still its parent, and runs no check; it must hold the change.
+      const checkedCommit = !approved && intent.checkedMerge ? approvedOn(intent.checkedMerge, tip) : undefined
+      const pushChecked = checkedCommit && (await isAncestor(t.tree.repository, change, checkedCommit).catch(() => false)) ? checkedCommit : undefined
       if (!(await holds(t, tip, change))) {
         if (approved) {
           commit = approved
           approvedMerge = true
+        } else if (pushChecked) {
+          commit = pushChecked
+          pushedChecked = true
         } else {
           const merged = await mergeTree(t.tree.repository, tip, change)
           if ('conflicts' in merged) return rejected('conflict', tip, `merge conflict with ${t.base} at ${tip.slice(0, 12)}: ${merged.conflicts.join(', ')}`)
@@ -497,7 +494,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       }
       return {
         state: 'applied',
-        reason: `merged ${change} into ${t.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${skippedChecks ? `, re-check skipped: disjoint (${skippedChecks.join(', ')})` : ''}${approvedMerge ? ', approved by the operator' : ''}`,
+        reason: `merged ${change} into ${t.base} as ${commit}${checkedOn ? `, checked on its merge with ${checkedOn.slice(0, 12)}` : ''}${skippedChecks ? `, re-check skipped: disjoint (${skippedChecks.join(', ')})` : ''}${approvedMerge ? ', approved by the operator' : ''}${pushedChecked ? `, pushed the checked merge with ${tip.slice(0, 12)}` : ''}`,
         detail: { ...detail(t, pull, false, commit), ...(await deleteBranch(t)), ...(checkedOn ? { checkedOn } : {}), ...named(verdicts) },
       }
     }

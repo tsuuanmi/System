@@ -93,7 +93,7 @@ export function retryMove(record: Rec, spec: ResolvedSpec): Reopen | undefined {
   if (TERMINAL.has(record.state.status)) return undefined
   const { state, events } = record
   const workers = spec.steps.filter(isWorkerStep)
-  const reopen = (s: WorkerStep, reason: string, failure?: string): Reopen => {
+  const reopen = (s: WorkerStep, reason: string, failure?: string, base?: string): Reopen => {
     const previous = failure ? state.steps[s.id]!.outputs[s.outputs[0]!] : undefined
     return {
       move: 'reopen',
@@ -104,6 +104,7 @@ export function retryMove(record: Rec, spec: ResolvedSpec): Reopen | undefined {
         reason,
         ...(failure ? { failure } : {}),
         ...(previous ? { previous } : {}),
+        ...(base ? { base } : {}),
         reset: [s.id, ...dependentsOf(spec, s.id)],
       },
     }
@@ -121,7 +122,7 @@ export function retryMove(record: Rec, spec: ResolvedSpec): Reopen | undefined {
     if (verdictOf(state, spec, v.id) !== 'fail') continue
     const verified = events.findLast((e) => e.type === 'verified' && e.stepId === v.id)
     const nearest = target(v.id)
-    if (nearest && verified?.type === 'verified') return reopen(nearest, `${v.id} failed: ${verified.reason}`, verified.verdictId)
+    if (nearest && verified?.type === 'verified') return reopen(nearest, `${v.id} failed: ${verified.reason}`, verified.verdictId, verified.base)
   }
   // An effect step observed as a conflict or a failed merge check (`rejected`) reopens the Worker step that lists it, on the base's new tip; an unknown outcome never is.
   for (const e of spec.steps.filter(isEffectStep)) {

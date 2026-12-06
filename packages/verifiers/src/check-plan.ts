@@ -8,6 +8,8 @@ import type { Check } from './checks.ts'
 export interface PlanInput {
   checks: readonly Check[]
   event: CheckEvent
+  /** A second event whose checks run as well (a merge is checked on `merge_group` besides the step's event). */
+  alsoOn?: CheckEvent
   /** The files the change touches against its base; ignored for a commit checked as it is. */
   touched: readonly string[]
   /** The commit is checked as it is (it is the base its checks were pinned from): every check whose `on` names the event runs. */
@@ -30,8 +32,8 @@ export interface Plan {
 }
 
 /** Whether `check` is selected for `event` by the files the change touches. */
-const picked = ({ event, touched, asItIs }: Pick<PlanInput, 'event' | 'touched' | 'asItIs'>, check: Check): boolean =>
-  asItIs ? !check.on || check.on.includes(event) : checkSelected(check, touched, event)
+const picked = ({ event, alsoOn, touched, asItIs }: Pick<PlanInput, 'event' | 'alsoOn' | 'touched' | 'asItIs'>, check: Check): boolean =>
+  [event, ...(alsoOn ? [alsoOn] : [])].some((on) => (asItIs ? !check.on || check.on.includes(on) : checkSelected(check, touched, on)))
 
 /**
  * The checks a verify accounts for, before it looks for earlier passes to reuse. The setup checks (install, build) are wanted when a later

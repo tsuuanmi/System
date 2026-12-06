@@ -177,6 +177,9 @@ export interface VerifyRequest {
   earlier?: string[]
   /** The event the verification runs on (GitHub Actions' event names, `on:` of a check); set by the caller, such as the merge queue's `merge_group`; absent: the verifier's own default. */
   event?: 'pull_request' | 'merge_group' | 'release'
+  /** The step `merge`s (ADR-0027 decision 1): the verifier judges the merge of the subject with the current tip of the base it will be merged into, `base` (a Batch branch the Task names) or the integration branch. */
+  merge?: boolean
+  base?: string
 }
 
 /**
@@ -200,6 +203,8 @@ export interface VerifyResult {
   cause?: PortCause
   /** The checks of `.system/checks.yaml` a `code.required-checks` run left out because its `paths` do not match the change; recorded with the verified event, so a reader never parses `reason`. */
   skipped?: string[]
+  /** A `fail` because the subject conflicts with the base's current tip (`failure.kind` is `conflict`): the git-tree Artifact of that tip, the base the step that made the subject is reopened on. */
+  base?: string
 }
 
 interface CriteriaRequest {
@@ -244,6 +249,8 @@ export interface EffectIntent {
   required?: { capability: string; criteria: string; verifier?: { ref: string; version: string } }[]
   /** The merge commit (a git-tree Artifact) an operator approved after the provider held it (`EffectOutcome.held`): that commit goes in without a re-check. An approval of another commit is none. */
   approvedMerge?: string
+  /** ADR-0027 decision 2: the merge commit (a git-tree Artifact, parent the base's tip) the checks step checked and a required verdict names first in its evidence. Pushed as it is while the base's tip is still its parent; any other tip is merged and checked again. */
+  checkedMerge?: string
   /** tr-1: the existing tests the published change modified or deleted, from the Work record (not part of the recorded intent); a provider that writes a description lists them. Absent when the record holds no list for the subject, empty when the change touched no test. */
   changedTests?: { path: string; change: 'modified' | 'deleted'; reason: string }[]
 }
@@ -390,6 +397,8 @@ export class Capabilities {
     attempts: ReadonlyMap<string, number> = new Map(),
     prefer?: string,
     excluded: ReadonlySet<string> = new Set(),
+    /** route-1: the step failed retryable earlier on these Accounts and Runtimes (`runtimes` maps each capable Account to its Runtime). */
+    failed?: { accounts: ReadonlySet<string>; runtimes: ReadonlySet<string>; runtimeOf: ReadonlyMap<string, string> },
   ): Route<WorkerPort> {
     const rankable = this.rankable(needs, only, free)
     const passedOver = rankable.filter((w) => limited.has(w.ref))
@@ -406,7 +415,22 @@ export class Capabilities {
     // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
     const preferred = prefer ? pool.filter((w) => w.capabilities.includes(prefer)) : []
     const first = preferred.length ? rank(preferred) : undefined
-    const ranking = first?.selected ? first : rank(pool)
+    // route-1: an Account of a Runtime that did not fail the step, then one that did not fail it itself, then the rest.
+    const tierOf = (w: WorkerPort) => {
+      if (!failed) return 0
+      const runtime = failed.runtimeOf.get(w.ref)
+      if (!(runtime && failed.runtimes.has(runtime)) && !failed.accounts.has(w.ref)) return 0
+      return failed.accounts.has(w.ref) ? 2 : 1
+    }
+    let ranking = first?.selected ? first : rank(pool)
+    if (!first?.selected && failed)
+      for (const tier of [0, 1, 2]) {
+        const ranked = rank(pool.filter((w) => tierOf(w) === tier))
+        if (ranked.selected) {
+          ranking = ranked
+          break
+        }
+      }
     let full = false
     const candidates = this.workers.map((w) => {
       const missing = needs.filter((c) => !w.capabilities.includes(c))
@@ -419,6 +443,13 @@ export class Capabilities {
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
       const reason = ranking.reasons[w.ref] ?? `capable; ${prefer} Account preferred`
+      const tier = tierOf(w)
+      if (ranking.selected !== w.ref && tier > 0 && failed)
+        return {
+          ref: w.ref,
+          selected: false,
+          reason: tier === 2 ? 'failed earlier on this step (retryable)' : `Runtime ${failed.runtimeOf.get(w.ref)} failed earlier on this step (retryable)`,
+        }
       return { ref: w.ref, selected: ranking.selected === w.ref, reason }
     })
     const selected = rankable.find((w) => w.ref === ranking.selected)

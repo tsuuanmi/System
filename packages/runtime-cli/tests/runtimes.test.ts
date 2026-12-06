@@ -281,6 +281,14 @@ test('the Codex Runtime runs in the workspace-write sandbox, never a wider one, 
   assert.equal(argv[argv.indexOf('-o') + 1], join('/fake/home/.dsh/attempt', 'final-result.json'))
 })
 
+test("inside System's Sandbox Codex's own sandbox is off: its shell would need a second bubblewrap nested in ours (codexsbx-1)", () => {
+  const inside = adapterFor('codex')!.invocation({ command: 'codex', ws: sbWs, prompt: 'p', codeWrite: true, env: {}, sandbox: true })
+  assert.equal(inside.argv[inside.argv.indexOf('-s') + 1], 'danger-full-access')
+  assert.deepEqual(inside.scope, { sandbox: 'danger-full-access' })
+  const outside = adapterFor('codex')!.invocation({ command: 'codex', ws: sbWs, prompt: 'p', codeWrite: true, env: {} })
+  assert.equal(outside.argv[outside.argv.indexOf('-s') + 1], 'workspace-write')
+})
+
 test('Codex parse reads structured done and blocked outcomes from fixtures and fails on missing result', () => {
   const codexFixture = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', 'codex', name), 'utf8')
   const done = parseCodex(codexFixture('stream-done.jsonl'))

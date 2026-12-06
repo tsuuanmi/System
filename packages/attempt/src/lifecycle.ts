@@ -12,7 +12,7 @@ import type { Artifacts } from '@system/artifacts/contract'
 import type { FailureFields, PortCause, UsageObserved, WorkerRequest, WorkerResult } from '@system/work'
 import type { Dependencies } from './dependencies.ts'
 import { redactLog, redactString, redactValue } from './redact.ts'
-import { capture, cleanup, prepare, type Workspace } from './workspace.ts'
+import { capture, cleanup, prepare, type Reopen, type Workspace } from './workspace.ts'
 
 /** What the lifecycle gives a turn. */
 export interface TurnContext {
@@ -84,6 +84,8 @@ interface AttemptOptions {
   teardown?: () => Promise<void>
   /** A sandboxed attempt's cache of the base's built `node_modules` (dependencies.ts). */
   dependencies?: Dependencies
+  /** How a reopened step's inputs are laid out (the Runtime's; see `Reopen`); none lays out neither failure files nor a carried change. */
+  reopen?: Reopen
   turn: Turn
 }
 
@@ -133,7 +135,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     ).id
   let ws: Workspace | undefined
   try {
-    ws = await prepare(o.artifacts, request, o.dir, o.dependencies)
+    ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen)
     const ctx: TurnContext = {
       ws,
       signal: stopper.signal,

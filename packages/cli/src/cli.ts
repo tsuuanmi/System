@@ -152,6 +152,17 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     if (!CONTENT_ID_RE.test(id)) throw new Error(`not an Artifact ID: ${id}`)
     return id
   }
+  program
+    .command('checks')
+    .description('the checks of .system/checks.yaml, run here')
+    .command('preflight')
+    .description(
+      'no Host: run the Preflight checks (preflight: true) that the files changed against the base select, in the current directory; one line per check, exit 1 if one fails. Not a Verdict; nothing is recorded',
+    )
+    .option('--base <ref>', 'what the change is measured against (default: the integration branch of .system/repository.yaml)')
+    .action((options: { base?: string }) => {
+      select(async () => (await import('./preflight.ts')).preflight(process.cwd(), options.base, io.out))
+    })
   const artifact = program.command('artifact').description('store and read immutable Artifacts by ID')
   artifact
     .command('put <file>')
@@ -709,6 +720,29 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
           io.err(
             `system: cost per verified Work: ${typeof cost.usd === 'number' ? `$${cost.usd.toFixed(2)}` : cost.usd} over ${cost.acceptedWithKnownCost} of ${cost.accepted} accepted Works\n`,
           )
+        const dur = (
+          report as {
+            duration?: {
+              works: number
+              medianMinutes: number | string
+              p90Minutes: number | string
+              parts: {
+                firstDispatchWaitMinutes: number | string
+                workerAttemptsMinutes: number | string
+                verifyAttemptsMinutes: number | string
+                effectMinutes: number | string
+              }
+              reopenedShare: number | string
+            }
+          }
+        ).duration
+        if (dur) {
+          const fmtMin = (v: number | string) => (typeof v === 'number' ? `${v.toFixed(1)}m` : v)
+          const fmtShare = (v: number | string) => (typeof v === 'number' ? `${Math.round(v * 100)}%` : v)
+          io.err(
+            `system: duration (${dur.works} succeeded): median ${fmtMin(dur.medianMinutes)}, p90 ${fmtMin(dur.p90Minutes)} (wait ${fmtMin(dur.parts.firstDispatchWaitMinutes)}, worker ${fmtMin(dur.parts.workerAttemptsMinutes)}, verify ${fmtMin(dur.parts.verifyAttemptsMinutes)}, effect ${fmtMin(dur.parts.effectMinutes)}); reopened ${fmtShare(dur.reopenedShare)}\n`,
+          )
+        }
         io.out(`${JSON.stringify(sinceUtc ? { ...(report as object), sinceUtc } : report, null, 2)}\n`)
         return 0
       })

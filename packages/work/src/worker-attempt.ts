@@ -9,7 +9,7 @@ import type { WorkerPort } from './registry.ts'
 import type { WorkRecord } from './record.ts'
 import type { ResolvedSpec, Step } from './workflow.ts'
 import type { Core, WorkerAttempt, WorkerExecution } from './controller-types.ts'
-import { isJudged, pick, failedOutsideAccounts, waited } from './controller-helpers.ts'
+import { isJudged, pick, failedOutsideAccounts, retryableFailedAccounts, waited } from './controller-helpers.ts'
 import type { FailureFields } from './failure.ts'
 import type { QuotaReading } from './headroom.ts'
 
@@ -34,6 +34,7 @@ export async function dispatchWorker(
   // The readings are taken here, once, and recorded with the choice: replay reads the record, never the provider.
   const capable = core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))
   const readings = await readQuotas(core, capable)
+  const failed = await failedOnStep(core, record, s.id, capable)
   const route = core.accounts.route(
     core.capabilities,
     { workId: record.id, stepId: s.id, key: waitKey },
@@ -43,6 +44,7 @@ export async function dispatchWorker(
     readings,
     s.prefer,
     excluded,
+    failed,
   )
   if (route.cpuWait) {
     // psi-1: shown durably once; running attempts go on, the step is routed again at the next retry.
@@ -91,6 +93,22 @@ export async function dispatchWorker(
     record,
     attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) },
   }
+}
+
+/** route-1: where the step failed retryable before; absent when it did not, so a first dispatch reads no status. */
+async function failedOnStep(core: Core, record: WorkRecord, stepId: string, capable: readonly WorkerPort[]) {
+  const accounts = retryableFailedAccounts(record, stepId)
+  if (accounts.size === 0) return undefined
+  const runtimeOf = new Map<string, string>()
+  for (const w of new Set([...capable, ...[...accounts].map((ref) => core.capabilities.workerFor(ref)).filter((w): w is WorkerPort => !!w)])) {
+    try {
+      const status = await w.status?.()
+      if (status) runtimeOf.set(w.ref, status.runtime)
+    } catch {
+      // An Account whose status cannot be read has no known Runtime: it is ranked by its own failures only.
+    }
+  }
+  return { accounts, runtimes: new Set([...accounts].map((ref) => runtimeOf.get(ref)).filter((r): r is string => !!r)), runtimeOf }
 }
 
 /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */

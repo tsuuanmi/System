@@ -1179,7 +1179,7 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   assert.deepEqual(run(['STATUS.md']), ['docs', 'statusmd'])
   assert.deepEqual(
     run(['packages/work/src/status-parse.ts']),
-    all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'tools'),
+    all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'upgrade' && name !== 'tools'),
   )
   assert.deepEqual(
     run(['.system/checks.yaml']),
@@ -1198,9 +1198,10 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
   assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
   assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
-  for (const file of ['packages/work/src/controller.ts', 'packages/host-protocol/src/host.ts', 'packages/verifiers/src/checks.ts'])
-    assert.deepEqual(run([file]), withUpgrade(main), file)
-  assert.deepEqual(run(['packages/workflows/checks.yaml']), withUpgrade(main))
+  // Item speed-3: `upgrade` selects the install, Host and update-path files only (the Host and its protocol, the install, the bundle's profile), no longer all of work, verifiers, cli and workflows.
+  assert.deepEqual(run(['packages/host-protocol/src/host.ts']), withUpgrade([...main, 'install-guide']))
+  for (const file of ['packages/work/src/controller.ts', 'packages/verifiers/src/checks.ts', 'packages/workflows/checks.yaml'])
+    assert.deepEqual(run([file]), main, file)
   for (const file of ['packages/testing/smoke/work.test.ts', 'docs/requirements/purpose.md']) assert.deepEqual(run([file]), main, file)
   // The Website Worker's headed-browser tests run only when the web Runtime, its driver, its test or the headed helper change (PLAN WW).
   for (const file of ['packages/runtime-web/src/driver/procedures.ts', 'packages/runtime-web/src/ask.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)

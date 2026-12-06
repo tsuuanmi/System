@@ -53,6 +53,20 @@ export function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<s
   return excluded
 }
 
+/** route-1: the Accounts on which `stepId` already failed retryable, over the whole record (a reopen does not forget them). */
+export function retryableFailedAccounts(record: WorkRecord, stepId: string): Set<string> {
+  const accountByAttempt = new Map<string, string>()
+  const failed = new Set<string>()
+  for (const event of record.events) {
+    if (event.type === 'dispatched' && event.stepId === stepId && event.executor === 'worker') accountByAttempt.set(event.attemptId, event.selected)
+    else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && event.retryable && !event.limited) {
+      const ref = accountByAttempt.get(event.attemptId)
+      if (ref) failed.add(ref)
+    }
+  }
+  return failed
+}
+
 /** A turn that dispatched at most one attempt: `settle` is how to finish it. */
 export function attemptTurn(core: Core, record: WorkRecord, settle: (() => Promise<WorkRecord>) | undefined): Turn {
   return { record, settles: settle ? [settle] : [], epoch: core.epoch }

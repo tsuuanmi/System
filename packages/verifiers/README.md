@@ -147,6 +147,19 @@ select the check), a check that failed earlier in the Work runs again, and `inst
 check chosen needs them. A run where no check is chosen is `inconclusive`. Which checks each event runs is
 [ADR-0014](../../docs/decisions/ADR-0014-checks-in-tiers-by-event.md) decision 2.
 
+### Merge
+
+(ADR-0027 decisions 1 and 3, Item speed-3) A verify step with `merge: true` (`ship.yaml`'s `checks`, the step before an effect that merges) judges the
+change merged with the base's current tip, not the change alone. The verifier fetches the base (the Batch branch the Task names, else the integration
+branch of `.system/repository.yaml`), builds the same merge the publish step builds (`mergeTree` of `@system/git`: a commit whose parents are the tip, then
+the change), stores it as a `git-tree` Artifact whose parent is the tip and puts that Artifact first in the verdict's evidence; every check runs on that
+commit, so a check-run's `commit` is the merge commit. The verdict's subject stays the change, which is what the effect step requires a `pass` on.
+The checks are those of the step's event **and** of `merge_group`, so a Work's checks step also runs `smoke-full`, `upgrade` and `install-guide` where
+their `paths` select the files the merge changes against the tip (`.system/checks.yaml` keeps `upgrade` and `install-guide` to the install, Host and update-path files for that reason).
+A base that has not moved after the change (its tip is an ancestor of the change) or a repository with no remote is checked as it is. A conflict is a
+`fail` with `failure.kind: conflict`, naming the files; the result's `base` is the Artifact of the tip, recorded on the `verified` event, and the Worker
+step the Workflow's `retry.onFail` names is reopened on that tip with its previous change, as a refused publish does.
+
 ### Paths
 
 (decision 5) A check with `paths` (globs, as GitHub Actions' `paths` filter, matched by `path.matchesGlob`) runs only
