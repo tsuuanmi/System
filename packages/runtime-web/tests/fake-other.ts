@@ -11,6 +11,8 @@
  * - the app is at `/app`, not at `/` (the map's `site.homePath`); `/` is a landing page with no composer;
  * - a model menu of its own: a button opens it, a link shows the list, a choice returns to the menu (the list hides), Escape closes
  *   it; each option is two lines (its name, then a description); with `modelsInMenu` the menu is the list and a choice closes it;
+ * - with `tip`, a tip about a feature over the middle of the page, on a veil that covers the whole page and takes every click;
+ *   a click on the veil removes both, and Escape does not;
  * - every send is a `POST /api/send` the fake counts with the model it went out under, and the page shows the user's turn only
  *   after it answers.
  * Answers are Markdown-ish: ``` fences become labelled blocks, `[text](url)` a link, each other line a paragraph.
@@ -44,6 +46,8 @@ export interface OtherOptions {
   models?: string[]
   /** The menu lists its models at once, with no link to show them, and a choice closes the menu. */
   modelsInMenu?: boolean
+  /** A tip on a veil over the whole page: `shown` from the load on, `onHover` the first time the pointer reaches the model button, `onSendHover` the Submit button. */
+  tip?: 'shown' | 'onHover' | 'onSendHover' | 'none'
 }
 
 const LANDING = '<!doctype html><title>Other</title><main><h1>Welcome</h1><p>Nothing to ask here.</p></main>'
@@ -72,6 +76,7 @@ export class FakeOther {
       errorWithApp: false,
       models: ['Nova', 'Quill', 'Basalt'],
       modelsInMenu: false,
+      tip: 'none',
       ...options,
     }
   }
@@ -108,8 +113,21 @@ export class FakeOther {
   }
 
   private page(): string {
-    const { signedIn, thinkMs, statusLagMs, failAnswer, dropSend, challenge, attachOver, plainBlocks, challengeWithApp, errorWithApp, models, modelsInMenu } =
-      this.options
+    const {
+      signedIn,
+      thinkMs,
+      statusLagMs,
+      failAnswer,
+      dropSend,
+      challenge,
+      attachOver,
+      plainBlocks,
+      challengeWithApp,
+      errorWithApp,
+      models,
+      modelsInMenu,
+      tip,
+    } = this.options
     if (challenge) return '<!doctype html><title>Just a moment</title><main><h1>Checking your browser</h1></main>'
     if (!signedIn) return '<!doctype html><title>Welcome</title><main><h1>Welcome back</h1><a class="signin" href="/login">Sign in to continue</a></main>'
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Other</title>
@@ -117,6 +135,8 @@ export class FakeOther {
 <div id="picker"><button type="button" id="model-btn" aria-expanded="false">Model: <span id="model-name"></span></button>
 <div id="model-menu" hidden>${modelsInMenu ? '' : '<a href="#" id="show-models">Choose another model</a>'}<ul id="model-list" hidden></ul></div></div>
 <section id="log"></section>
+<div id="veil" hidden style="position:fixed;inset:0;z-index:10"></div>
+<div id="tip" role="tooltip" hidden style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:11;width:320px;height:200px;background:#eee">New: try another model</div>
 <p id="status" role="status"></p>
 <form id="composer"><ul id="files"></ul><textarea id="box" rows="3" placeholder="Ask anything"></textarea><button type="submit" class="go">Submit</button></form>
 </main><script>
@@ -145,6 +165,11 @@ renderModels()
 $('model-btn').onclick = () => { const open = $('model-menu').hidden; $('model-menu').hidden = !open; $('model-btn').setAttribute('aria-expanded', String(open)); $('model-list').hidden = !inMenu }
 if (!inMenu) $('show-models').onclick = (event) => { event.preventDefault(); $('model-list').hidden = false }
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu() })
+const showTip = () => { $('veil').hidden = false; $('tip').hidden = false }
+$('veil').onclick = () => { $('veil').hidden = true; $('tip').hidden = true }
+if (${JSON.stringify(tip)} === 'shown') showTip()
+if (${JSON.stringify(tip)} === 'onHover') $('model-btn').addEventListener('mouseover', showTip, { once: true })
+if (${JSON.stringify(tip)} === 'onSendHover') document.querySelector('button.go').addEventListener('mouseover', showTip, { once: true })
 const attached = []
 $('box').addEventListener('paste', (event) => {
   const pasted = event.clipboardData.getData('text/plain')

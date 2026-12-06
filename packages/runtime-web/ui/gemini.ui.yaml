@@ -1,8 +1,9 @@
 # Gemini (gemini.google.com) UI map. A DRAFT of 2026-12-06, from the Site's public page (no Account): the composer, the
-# model menu, a sent prompt and its answer were checked there. Not checked yet, because they need a signed-in Account:
-# `auth.account`, the models a signed-in menu lists, and a file chip.
+# model menu, a sent prompt and its answer were checked there. Signed in (two Accounts, one in English and one in
+# Vietnamese), the checker holds on the home page. Not bound yet: the temporary chat a signed-in page offers.
+# The `overlays` rule was seen to work once (the tip does not come back on an Account that dismissed it).
 # When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
-schema: ui-map@1.11
+schema: ui-map@1.12
 provider: gemini-web
 uiRevision: '2026-12-06'
 locales: [en]
@@ -19,13 +20,15 @@ settings:
   readyMs: 120000
   loadBackstopMs: 1800000
   resolveMs: 15000
-  clickMs: 10000
+  clickMs: 30000
   verifyMs: 30000
 
 site:
   origin: 'https://gemini.google.com'
   # `/` is a landing page; the app is at /app.
   homePath: '/app'
+  # The page is shown in the Account's own language unless the URL says otherwise; the names below are English.
+  homeQuery: 'hl=en'
   name: Gemini
   abilities: [web.search]
   cookieDomains: ['google.com']
@@ -66,16 +69,32 @@ answer:
   code: answer.code
   codeLabel: answer.code-label
 
+# A tip about a new feature (signed in, 2026-12-06): its backdrop covers the page and takes every click until it is
+# clicked itself; Escape does not close it. The tip is over part of the backdrop, so the click lands in a corner.
+overlays:
+  - when: { visible: tip.discovery }
+    dismiss: tip.dismiss
+
 elements:
-  auth.account:
-    description: The Google account control in the page's corner; only a signed-in page has it.
+  tip.discovery:
     candidates:
+      - { css: 'gem-discovery-tooltip' }
+      - { css: '[role="tooltip"].gem-discovery-tooltip-container' }
+  tip.backdrop:
+    candidates:
+      - { css: '.cdk-overlay-backdrop-showing' }
+  auth.account:
+    description: >-
+      The Google account control in the page's corner; only a signed-in page has it. Its link is the same in every
+      language (a sign-in may end on the page in the Account's own language), its label is not.
+    candidates:
+      - { css: 'a[href*="accounts.google.com/SignOutOptions"]' }
       - { css: 'a[aria-label^="Google Account"]' }
   auth.sign-in:
     description: The Sign in control of a signed-out page; the signed-out app still shows a composer.
     candidates:
-      - { role: link, name: { en: '^Sign in$' } }
       - { css: 'a[href*="accounts.google.com/ServiceLogin"]' }
+      - { role: link, name: { en: '^Sign in$' } }
   auth.captcha:
     candidates:
       - { css: 'form#captcha-form' }
@@ -144,12 +163,20 @@ elements:
       - { css: 'code-block .code-block-decoration > span' }
 
 actions:
+  tip.dismiss:
+    do: click
+    target: tip.backdrop
+    at: { x: 5, y: 5 }
+    verify: { hidden: tip.discovery }
+    sideEffect: reversible
+    timeouts: { resolveMs: 5000, verifyMs: 5000 }
   model.open:
     do: click
     target: composer.model
     verify: { visible: model.menu }
     sideEffect: reversible
-    timeouts: { resolveMs: 5000, verifyMs: 5000 }
+    # The mode picker is drawn some seconds after the composer (live 2026-12-06: over 5 s on one Account).
+    timeouts: { resolveMs: 60000, verifyMs: 5000 }
   model.close:
     do: press
     key: Escape

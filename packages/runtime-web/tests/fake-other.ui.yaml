@@ -2,7 +2,7 @@
 # the generic Procedures need only a map and a page. It has no temporary chat (no `site.temporaryChat`), no mode
 # switch (no `modes`), no Power control, its app away from `/`, a plain textarea, no Stop button (a status element: "Generating…" / "Done"), its error inside
 # the answer, the code label in its own element above the code, and a long paste turned into a file chip labelled by its text.
-schema: ui-map@1.10
+schema: ui-map@1.12
 provider: fake-other
 uiRevision: '2026-11-08'
 locales: [en]
@@ -35,6 +35,7 @@ model:
   selected: picker.current
 
 settings:
+  clickMs: 1500
   modeReadyMs: 1000
   signedOutHoldMs: 500
   sendAckMs: 1500
@@ -59,7 +60,18 @@ answer:
   code: answer.code
   codeLabel: answer.code-label
 
+# The Site's tip about a feature covers the page until its veil is clicked; the tip sits on the veil's middle.
+overlays:
+  - when: { visible: tip.box }
+    dismiss: tip.dismiss
+
 elements:
+  tip.box:
+    candidates:
+      - { css: '#tip' }
+  tip.veil:
+    candidates:
+      - { css: '#veil' }
   auth.login:
     candidates:
       - { css: 'a.signin' }
@@ -150,6 +162,13 @@ actions:
     do: click
     target: picker.list-link
     verify: { visible: picker.option }
+    sideEffect: reversible
+    timeouts: { resolveMs: 3000, verifyMs: 2000 }
+  tip.dismiss:
+    do: click
+    target: tip.veil
+    at: { x: 5, y: 5 }
+    verify: { hidden: tip.box }
     sideEffect: reversible
     timeouts: { resolveMs: 3000, verifyMs: 2000 }
   box.wipe:

@@ -6,7 +6,7 @@
  */
 import { ProviderError } from '../core/errors.ts'
 import { sleep } from '../core/util.ts'
-import type { Frame, Locator, Page } from 'patchright-core'
+import { errors, type Frame, type Locator, type Page } from 'patchright-core'
 import { toLocator } from './locate.ts'
 import { attachBinding, type ActionSpec, type Candidate, type Condition, type ElementSpec, type UiMap } from './map.ts'
 import { NetworkObserver } from './network.ts'
@@ -338,7 +338,7 @@ export class UiEngine {
     const { locator } = await this.resolve(id)
     const matches = locator.filter({ visible: true })
     if ((await matches.count()) <= index) throw drift(`${this.map.provider}: ${id} has no match number ${index + 1} to click`)
-    await matches.nth(index).click()
+    await this.click(matches.nth(index), id)
   }
 
   /** Evaluate a named state now. */
@@ -414,7 +414,7 @@ export class UiEngine {
     }
 
     await this.require(target.locator, spec, resolveMs)
-    await this.perform(spec, target.locator, args)
+    await this.perform(spec, target.locator, args, guarded)
     await this.verify(id, spec, verifyMs, baselines)
   }
 
@@ -507,9 +507,38 @@ export class UiEngine {
     }
   }
 
-  /** The map's `errors` conditions guard every action: a login surface or challenge stops it. */
+  /** The map's `errors` conditions guard every action: a login surface or challenge stops it. Then what covers the page is dismissed. */
   private async checkGuards(): Promise<void> {
     await this.checkErrors('act')
+    await this.dismissOverlays()
+  }
+
+  /** The map's `overlays`: each one that shows is dismissed by its action; whether any was. */
+  private async dismissOverlays(): Promise<boolean> {
+    let dismissed = false
+    for (const rule of this.map.overlays) {
+      if (!(await this.evaluate(rule.when, new Map()))) continue
+      await this.act(rule.dismiss, {}, { guards: false })
+      dismissed = true
+    }
+    return dismissed
+  }
+
+  /**
+   * A click that ends by the map's `clickMs`. A target that stays covered that long is tried once more after an overlay of the
+   * map was dismissed (it came while the click was on its way); otherwise it is the map's drift: the page has something the map
+   * does not know. `again` is false for the dismissing click itself and for an irreversible one.
+   */
+  private async click(locator: Locator, id: string, options: { at?: { x: number; y: number }; again?: boolean } = {}): Promise<void> {
+    const { clickMs } = this.map.settings
+    try {
+      await locator.click({ timeout: clickMs, ...(options.at ? { position: options.at } : {}) })
+    } catch (error) {
+      // Playwright's own class says the click ran out of time.
+      if (!(error instanceof errors.TimeoutError)) throw error
+      if (options.again !== false && (await this.dismissOverlays())) return this.click(locator, id, { ...options, again: false })
+      throw drift(`${this.map.provider}: ${id} could not be clicked in ${clickMs} ms: something covers it, or it never held still`)
+    }
   }
 
   /**
@@ -547,10 +576,13 @@ export class UiEngine {
     }
   }
 
-  private async perform(spec: ActionSpec, locator: Locator, args: ActArgs): Promise<void> {
+  private async perform(spec: ActionSpec, locator: Locator, args: ActArgs, guarded: boolean): Promise<void> {
+    // An irreversible click (a send) is made once: one that ran out of time may still have reached the Site.
+    const again = guarded && spec.sideEffect !== 'irreversible'
+    const click = (): Promise<void> => this.click(locator, spec.target, { ...(spec.at ? { at: spec.at } : {}), again })
     switch (spec.do) {
       case 'click':
-        await locator.click()
+        await click()
         return
       case 'press':
         await locator.press(spec.key ?? 'Enter')
@@ -564,7 +596,7 @@ export class UiEngine {
       case 'clearText': {
         // A site can keep an unsent draft across page loads (Gemini in a login profile, live
         // 2026-10-17): it is removed before a turn types anything, and must read back empty.
-        await locator.click()
+        await click()
         await locator.press('ControlOrMeta+A')
         await locator.press('Delete')
         const value = await typedText(locator)
@@ -582,7 +614,7 @@ export class UiEngine {
       case 'pasteText':
       case 'attachText': {
         const text = args.text ?? ''
-        await locator.click()
+        await click()
         // After anything already in the composer (a tool mention chip, or the prompt's header when this is its body).
         await locator.press('ControlOrMeta+End')
         const held = (await typedText(locator)).replace(/\n+$/, '')

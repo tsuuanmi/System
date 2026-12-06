@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { bindings, bindingProblems, bindsModel, bindsPower, atOrigin } from '../src/driver/procedures.ts'
+import { webDefaults } from '../src/config.ts'
 import { loadUiMap } from '../src/driver/ui-ops/map.ts'
 import { loadSites, shippedSite } from '../src/sites.ts'
 
@@ -109,6 +110,12 @@ describe('the bindings of a map', () => {
     // Gemini's menu is itself the list, so it has no `showModels` and still has its model chosen by name.
     assert.equal(bindsModel(shippedSite('gemini').map), true)
     assert.equal(bindsPower(shippedSite('gemini').map), false)
+  })
+
+  // Gemini shows its page in the Account's language; the map's names are English, so its home is opened in English.
+  it("an Account's default URL is the Site's home: its origin, `homePath` and `homeQuery`", () => {
+    assert.equal(webDefaults('/p', shippedSite('chatgpt').map).url, 'https://chatgpt.com/')
+    assert.equal(webDefaults('/p', shippedSite('gemini').map).url, 'https://gemini.google.com/app?hl=en')
   })
 
   it('a map binds a model menu with open, close, menu, option and selected; showModels only when the list is a second view', () => {

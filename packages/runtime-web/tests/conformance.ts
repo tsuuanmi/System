@@ -38,6 +38,10 @@ export type Case =
   | 'select model, unknown'
   | 'select model, listed in the menu'
   | 'select model, unbound'
+  | 'tip over the page'
+  | 'tip under the click'
+  | 'tip under the send'
+  | 'tip the map does not know'
 
 /** What the page is made to do. A fixture maps each to its own page's options. */
 export interface Scenario {
@@ -73,6 +77,8 @@ export interface Scenario {
   powerStuck?: boolean
   /** The Site's model menu lists its models at once: there is no second view to show. */
   modelsInMenu?: boolean
+  /** A tip on a veil covers the page: from the load on, or the first time the pointer reaches the model button. */
+  tip?: 'shown' | 'onHover' | 'onSendHover'
 }
 
 export interface RunningSite {
@@ -303,6 +309,55 @@ export function conformance(fixture: Fixture, env: Env): void {
         { ...map, actions },
       )
     })
+
+    // What the Site puts over its page is dismissed by the map's `overlays` rule before the action it would stop.
+    run('tip over the page', {}, () =>
+      on({ tip: 'shown' }, async (p, site) => {
+        await ready(p)
+        const chosen = fixture.models[1]!
+        assert.deepEqual(ok(await p.selectModel(chosen), 'selectModel'), { model: chosen })
+        await ask(p, 'Under a tip?')
+        assert.deepEqual(site.models(), [chosen])
+      }),
+    )
+
+    // The tip comes while the click is on its way: the click finds its target covered, the rule runs, and the click is made once more.
+    run('tip under the click', {}, () =>
+      on({ tip: 'onHover' }, async (p) => {
+        await ready(p)
+        const chosen = fixture.models[1]!
+        assert.deepEqual(ok(await p.selectModel(chosen), 'selectModel'), { model: chosen })
+      }),
+    )
+
+    // A send is never clicked twice: whether the covered click reached the Site is not known, so the outcome is unknown.
+    run('tip under the send', {}, () =>
+      on({ tip: 'onSendHover' }, async (p, site) => {
+        await ready(p)
+        ok(await p.insertInstructions('Sent once at most'), 'insertInstructions')
+        const sent = await p.send()
+        assert.deepEqual([sent.status, sent.evidence], ['unknown', { outcome: 'unknown', error: 'ui_drift' }])
+        assert.equal(site.sent(), 0)
+      }),
+    )
+
+    // Without a rule the covered click is the map's drift after `settings.clickMs`, not a wait the browser ends in its own time.
+    run('tip the map does not know', {}, () =>
+      on(
+        { tip: 'shown' },
+        async (p, site) => {
+          await ready(p)
+          const started = Date.now()
+          const result = await p.selectModel(fixture.models[1]!)
+          assert.equal(result.status, 'failed')
+          assert.equal(result.evidence.error, 'ui_drift')
+          assert.match(result.reason ?? '', /could not be clicked/)
+          assert.ok(Date.now() - started < 15_000, "ended by the map's own clock")
+          assert.equal(site.sent(), 0)
+        },
+        { ...map, overlays: [] },
+      ),
+    )
 
     run('select model, unbound', {}, () => {
       const { [map.model.option]: _, ...elements } = map.elements

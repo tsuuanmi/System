@@ -2,7 +2,7 @@
  * An Account's settings and clocks (PROP-0005): its Chrome profile, the page it opens and how long each stage may take.
  * Every clock is a number of seconds with a generous default; the UI map's `settings` hold the Site's own.
  */
-import type { UiMap } from './driver/index.ts'
+import { homeUrl, type UiMap } from './driver/index.ts'
 
 export interface WebConfig {
   /** The Chrome user-data directory: the signed-in session. Owner-only; never shared. */
@@ -69,9 +69,9 @@ export const navigationMs = (web: Pick<WebConfig, 'timeouts'>): number => clockM
 /** What a launch of Chrome reads of an Account's settings. */
 export type LaunchConfig = Pick<WebConfig, 'profileDir' | 'executablePath' | 'managedDir' | 'timeouts'>
 
-/** The settings of an Account that sets none: the Site's home (its map's `site.origin`), a temporary chat when the Site has one. */
+/** The settings of an Account that sets none: the Site's home (its map's `site`), a temporary chat when the Site has one. */
 export function webDefaults(profileDir: string, map: UiMap): WebConfig {
-  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: `${map.site!.origin}/`, timeouts: { ...TIMEOUT_DEFAULTS }, maxOutsideChars: 200 }
+  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: homeUrl(map), timeouts: { ...TIMEOUT_DEFAULTS }, maxOutsideChars: 200 }
 }
 
 /**

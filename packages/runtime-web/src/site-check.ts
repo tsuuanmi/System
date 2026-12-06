@@ -17,6 +17,7 @@ import {
   bindingProblems,
   bindings,
   bindsPower,
+  homeUrl,
   loadUiMap,
   pageDiagnostics,
   powerReading,
@@ -175,9 +176,10 @@ export async function siteCheck(options: SiteCheckOptions): Promise<SiteCheckRep
 
 async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedures: Procedures, signal: AbortSignal | undefined): Promise<SiteCheckReport> {
   const { engine } = procedures
-  const home = new URL(web.url)
-  if (home.pathname === '/') home.pathname = map.site!.homePath ?? '/'
-  await page.goto(home.href, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
+  // A bare origin (`--url` of a local fake) is opened at the map's home.
+  const given = new URL(web.url)
+  const home = given.pathname === '/' && !given.search ? homeUrl(map, given.origin) : given.href
+  await page.goto(home, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
   let result = await procedures.checkAuth()
   if (result.status === 'failed' && result.evidence.auth === 'error-page') {
     // As a turn does: the Site's own error page gets one more load.
