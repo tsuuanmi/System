@@ -245,7 +245,22 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   offered). With the profile's `standard` tier on Everyday help (release `d03b3a0e`), two Works at once on `web/gemini/1` were both accepted on citations
   (36 s and 70 s; the outputs filled in order, the URL plain): Gemini's first accepted Works. The operator then set every tier of the Gemini
   Accounts to Auto for now (2026-12-06). The menu also has a "Thinking level" list, which nothing binds.
-  Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
+  Step 3, the trial (2026-12-06, release `d5f4f354`, all five Accounts signed in, every Gemini tier on Auto): 14 of the 15 Worker steps were accepted
+  on citations (5, 4 and 5 of a round); every Account stayed `available`; a round took 49 to 55 s, where its five Works' own times add up to 183 to
+  213 s (five in a row were not run). It passes. The one failure (`web/gemini/3`, round 2) sent nothing: the page came up without its mode picker and
+  so did the page opened once more, the first time the second load did not have it (`ui_drift` at `model`; the screenshot shows the icons drawn and
+  the sidebar still loading).
+  The browser, looked at the same day because the operator saw the sign-in window draw its icons as their names: the Chrome the Host runs is the
+  managed Chrome for Testing 155.0.8059.39. It names itself to a site as `Chromium 155` with no `Google Chrome` brand (stable Chrome is 158; the
+  server's own Chrome on `PATH` is 95, too old to be chosen), has no WebGL or WebGPU on the Xvfb display, and reports 256 cores. The page without its
+  picker and the icons as names are one failure: on the signed-out page with an empty profile, 12 of 87 loads on a Chrome that had just started came
+  up so (the page cancels a batch of its own requests in its first second), and 0 of 96 loads in a Chrome that stays up (eight in a row, twelve
+  times). It is not the engine's default switches (2 of 16 without them, 1 of 16 with) and not QUIC (3 of 16 with it off, 2 of 16 on); opened once
+  more, each of five such pages had the picker. Deeper analysis gave its error on `web/gemini/2` and `web/gemini/3` too (eleven of eleven through
+  System, about 2 s after the send), so it is no one Account's state; why is still not known. Not tried: a branded Chrome of the current version on
+  the server.
+  Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), a branded current Chrome on the
+  server, a Chrome kept up between attempts, a temporary chat (not bound: Gemini Works use a normal chat).
 
 ## 4. Future, not current gates
 
