@@ -42,7 +42,7 @@ const log = fs.existsSync(process.env.FAKE_CALLS) ? JSON.parse(fs.readFileSync(p
 log.push(args)
 fs.writeFileSync(process.env.FAKE_CALLS, JSON.stringify(log))
 const [a, b] = args
-if (a === 'workers') process.stdout.write(db.workers)
+if (a === 'workers') process.stdout.write(b === '--json' ? db.workers : 'registered: web/chatgpt/a\\n')
 else if (a === 'task') process.stdout.write((args.at(-1).includes('Cite one page') ? db.oldTask : db.task) + '\\n')
 else if (a === 'work' && b === 'list') for (const [id, r] of Object.entries(db.works)) process.stdout.write(id + '  ' + r.state.status.padEnd(9) + '  sha256:spec\\n')
 else if (a === 'artifact' && b === 'cat') process.stdout.write(db.artifacts[args[2]])
@@ -60,14 +60,16 @@ else if (a === 'work' && b === 'submit') {
 
 const TASK = `sha256:${createHash('sha256').update('canary').digest('hex')}`
 const OLD_TASK = `sha256:${createHash('sha256').update('old canary').digest('hex')}`
-const WEB = [
-  'registered: web/chatgpt/a, web/chatgpt/b, claude-code/1',
-  'web/chatgpt/a   available   (web)',
-  'web/chatgpt/b   available   (web)',
-  'web/chatgpt/c   unavailable - no sign-in (web)',
-  'claude-code/1 available 2.1.0 (claude-code)',
-  '',
-].join('\n')
+// What `system workers --json` prints, reduced to what the canary reads: `c` is configured and not a registered Worker.
+const WEB = JSON.stringify({
+  registered: ['web/chatgpt/a', 'web/chatgpt/b', 'claude-code/1'],
+  accounts: [
+    { ref: 'web/chatgpt/a', runtime: 'web', available: true },
+    { ref: 'web/chatgpt/b', runtime: 'web', available: true },
+    { ref: 'web/chatgpt/c', runtime: 'web', available: false },
+    { ref: 'claude-code/1', runtime: 'claude-code', available: true },
+  ],
+})
 
 /**
  * A Work record as `work show` prints it, reduced to what the canary reads. `stage` is where it stopped:
