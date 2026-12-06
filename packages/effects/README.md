@@ -99,6 +99,7 @@ that holds the base's tip goes in as it is. Any other is merged with the tip by 
   the paths and that `system approve <work>` approves that commit (a change that already holds the tip is held too,
   without a check). When the tip's `.system/checks.yaml` is there but cannot be read for its gates (the format's parser
   refuses it, or git fails), every file of the change is held the same way (fail closed); no file at all is no gates.
+- **The checked merge** (ADR-0027 decision 2, speed-4) is pushed as it is (`checkedMerge`, the first evidence of the required verdict of a `merge` checks step) while the base's tip is still its parent, with no check; the reason says `pushed the checked merge`. A moved tip builds and checks a new merge as above.
 - **The approved commit** is pushed as it is (`approvedMerge`) while the base is still its parent, and an Approval given
   for another commit counts for nothing. A gate-path Approval is of the change's own commit (Item gate-3): when the base
   moved, the change is merged and its merge checks run again, and no second Approval is asked while the change's commit
