@@ -1,6 +1,6 @@
 # Gemini (gemini.google.com) UI map. A DRAFT of 2026-12-06, from the Site's public page (no Account): the composer, the
 # model menu, a sent prompt and its answer were checked there. Signed in (two Accounts, one in English and one in
-# Vietnamese), the checker holds on the home page. Not bound yet: the temporary chat a signed-in page offers.
+# Vietnamese), the checker holds on the home page, and the temporary chat is bound (2026-12-06, three Accounts).
 # The `overlays` rule was seen to work once (the tip does not come back on an Account that dismissed it).
 # Two Works at once on one signed-in Account were accepted in the Everyday help mode (2026-12-06). That day Deeper
 # analysis answered with the Site's own error sentences (`answer.error`), and Code & complex work was not in the
@@ -35,6 +35,7 @@ site:
   name: Gemini
   abilities: [web.search]
   cookieDomains: ['google.com']
+  temporaryChat: { action: temporary.enable }
 
 auth:
   signedIn: auth.signed-in
@@ -106,6 +107,16 @@ elements:
   site.error:
     candidates:
       - { text: { en: '^Something went wrong' } }
+  temporary.toggle:
+    description: >-
+      The temporary chat's button while it is off; on, the same button turns it off, so no candidate matches it then.
+    candidates:
+      - { role: button, name: { en: '^Turn on temporary chat$' } }
+      - { css: 'body:not(:has(chat-window.is-temporary-chat)) temp-chat-button button' }
+  temporary.on:
+    candidates:
+      - { css: 'chat-window.is-temporary-chat' }
+      - { role: button, name: { en: '^Turn off temporary chat$' } }
   composer.input:
     candidates:
       - { css: 'rich-textarea div.ql-editor[contenteditable="true"]' }
@@ -181,13 +192,21 @@ actions:
     verify: { hidden: tip.discovery }
     sideEffect: reversible
     timeouts: { resolveMs: 5000, verifyMs: 5000 }
+  # The address does not change in a temporary chat (live 2026-12-06): the chat window's own mark says it is one.
+  temporary.enable:
+    do: click
+    target: temporary.toggle
+    verify: { visible: temporary.on }
+    sideEffect: reversible
+    timeouts: { resolveMs: 15000, verifyMs: 5000 }
   model.open:
     do: click
     target: composer.model
     verify: { visible: model.menu }
     sideEffect: reversible
     # The mode picker is drawn with the composer, or not at all: the first load after Chrome starts sometimes never
-    # draws it, and the next load does (live 2026-12-06, both Accounts). A turn opens the Site once more for it.
+    # draws it or the temporary chat's button, and the next load does (live 2026-12-06). A turn opens the Site once
+    # more for either.
     timeouts: { resolveMs: 15000, verifyMs: 5000 }
   model.close:
     do: press
