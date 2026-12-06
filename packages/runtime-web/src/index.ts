@@ -60,6 +60,8 @@ export interface WebAccountSettings {
   maxOutsideChars?: number
   /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
   cooldownSeconds?: number[]
+  /** Seconds the Account's Chrome stays up with no tab open, so the next attempt finds it running; overrides the row's. 0 ends it with its last tab. */
+  keepChromeSeconds?: number
 }
 
 export interface AccountConfig extends WebAccountSettings {
@@ -83,6 +85,8 @@ export interface Config {
   attemptTimeoutMinutes?: number
   /** How many attempts run at once on each Account (default 1). */
   maxConcurrentAttempts?: number
+  /** Seconds each Account's Chrome stays up with no tab open (default 0: it ends with its last tab). */
+  keepChromeSeconds?: number
   /** UI map files of more Sites, or of a shipped Site's id to replace it: paths relative to $DSH_HOME/system unless absolute, each named `<site>.ui.yaml` (or `.ui.json`). Read when the row starts. */
   sites?: string[]
   accounts?: AccountConfig[]
@@ -113,10 +117,16 @@ const accountSchema = Schema.object({
   cooldownSeconds: Schema.array(Schema.number())
     .default(undefined as never)
     .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300]).'),
+  keepChromeSeconds: Schema.number().description(
+    'Seconds the Chrome of this account stays up with no tab open before it is ended, overriding the row setting; 0 ends it with its last tab.',
+  ),
 })
 export const Config: Schema<Config> = Schema.object({
   attemptTimeoutMinutes: Schema.number().description('Optional row-wide wall-clock backstop in minutes for one web attempt (none by default).'),
   maxConcurrentAttempts: Schema.number().description('Row-wide maximum number of concurrent attempts per account (default 1).'),
+  keepChromeSeconds: Schema.number().description(
+    'Row-wide seconds the Chrome of each account stays up with no tab open before it is ended (default 0: it ends with its last tab).',
+  ),
   sites: Schema.array(Schema.string())
     .default(undefined as never)
     .description(
@@ -239,6 +249,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       throw new Error(
         `maxConcurrentAttempts is ${maxConcurrentAttempts}; it must be a whole number, 1 or more (each attempt is a tab of the Account's one Chrome)`,
       )
+    const keepChromeSeconds = entry.keepChromeSeconds ?? config.keepChromeSeconds ?? 0
+    if (!(typeof keepChromeSeconds === 'number' && keepChromeSeconds >= 0))
+      throw new Error(`keepChromeSeconds is ${keepChromeSeconds}; it must be a number of seconds, 0 or more`)
     for (const tier of Object.keys(entry.models ?? {}))
       if (!(TIERS as readonly string[]).includes(tier)) throw new Error(`models.${tier} is not a tier; the tiers are ${TIERS.join(', ')}`)
     const name = entry.ref.split('/')[2] ?? 'default'
@@ -253,6 +266,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       ...defaults,
       ...(chromePath ? { executablePath: chromePath } : {}),
       managedDir: browsers,
+      keepChromeSeconds,
       temporaryChat: entry.temporaryChat ?? defaults.temporaryChat,
       url: entry.url ?? defaults.url,
       timeouts: { ...defaults.timeouts, ...entry.timeouts },

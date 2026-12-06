@@ -1,7 +1,8 @@
 /**
  * The browser of one Account (ADR-0026): one private Xvfb nobody sees and one headed Chrome on the Account's profile,
  * shared by every attempt that runs on the Account at the same time. An attempt takes a tab; the first tab starts the
- * display and Chrome, the last one to close ends them, so nothing runs between attempts. Chrome locks a profile, which
+ * display and Chrome, the last one to close ends them, so nothing runs between attempts, unless the Account keeps its
+ * Chrome (`keepChromeSeconds`): then they end once no tab was open for that long. Chrome locks a profile, which
  * is why the attempts of one Account share one Chrome instead of starting their own.
  *
  * What the session holds for its tabs: every page it did not open itself (a restored tab, a popup) is closed, and one
@@ -75,6 +76,8 @@ interface Generation {
   dead: boolean
   /** Set when the end begins; resolves once Chrome and the display are gone. */
   ended?: Promise<string | undefined>
+  /** The clock of a kept Chrome with no tab: it ends the browser unless a tab is taken first. */
+  idle?: NodeJS.Timeout
 }
 
 /** `run`, or the signal's reason as soon as it aborts; `run` itself goes on for whoever else waits for it. */
@@ -162,6 +165,7 @@ export class BrowserSession {
       try {
         gen = await abortable(this.up(signal), signal)
         gen.tabs += 1
+        clearTimeout(gen.idle)
         if (this.disposed) {
           await this.leave(gen)
           throw new Failure(DISPOSED, 'browser_failed')
@@ -372,15 +376,33 @@ export class BrowserSession {
 
   private async leave(gen: Generation): Promise<string | undefined> {
     gen.tabs -= 1
-    return gen.tabs === 0 && this.pending === 0 ? this.end(gen) : undefined
+    return this.unused(gen)
   }
 
   private endIfIdle(): void {
-    const gen = this.current
-    if (gen && !gen.ended && gen.tabs === 0 && this.pending === 0) void this.end(gen)
+    if (this.current) void this.unused(this.current)
+  }
+
+  /**
+   * A Chrome nobody has a tab of and nobody waits for is ended: at once, or, when the Account keeps its Chrome, once it
+   * has stayed so for `keepChromeSeconds` (a page loads whole far more often in a Chrome that is up than in one that has
+   * just started; PLAN.md, WW). What the end could not verify is the result only when it happens now.
+   */
+  private unused(gen: Generation): Promise<string | undefined> | undefined {
+    if (gen.ended || gen.tabs !== 0 || this.pending !== 0) return undefined
+    const keepMs = (this.options.web.keepChromeSeconds ?? 0) * 1000
+    if (!keepMs || gen.dead) return this.end(gen)
+    clearTimeout(gen.idle)
+    gen.idle = setTimeout(() => {
+      if (!gen.ended && gen.tabs === 0 && this.pending === 0) void this.end(gen)
+    }, keepMs)
+    // The clock alone never keeps the process alive: a row that is unloaded ends its Chrome itself (`dispose`).
+    gen.idle.unref()
+    return undefined
   }
 
   private end(gen: Generation): Promise<string | undefined> {
+    clearTimeout(gen.idle)
     return (gen.ended ??= this.shut(gen.context, gen.pid, gen.display).finally(() => {
       if (this.current === gen) this.current = undefined
     }))

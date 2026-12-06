@@ -4,7 +4,7 @@
  * Chrome is in session.test.ts.
  */
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,10 +79,13 @@ class FakeContext extends EventEmitter {
 let count = 0
 /** A session whose Chrome is `contexts` in turn (a function is called at launch; an Error is a launch that fails). */
 function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeContext>)>) {
-  const state = { launches: 0, displays: 0, stopped: 0, closeSeconds: TIMEOUT_DEFAULTS.close as number, stopFails: false }
+  const state = { launches: 0, displays: 0, stopped: 0, closeSeconds: TIMEOUT_DEFAULTS.close as number, stopFails: false, keepChromeSeconds: 0 }
   const made = new BrowserSession({
     web: {
       profileDir: join(root, `profile-${count++}`),
+      get keepChromeSeconds() {
+        return state.keepChromeSeconds
+      },
       get timeouts() {
         return { ...TIMEOUT_DEFAULTS, close: state.closeSeconds }
       },
@@ -125,6 +128,46 @@ test('two tabs share one launch; the browser and its display end with the last t
   await b.release()
   assert.equal(chrome.ended, true)
   assert.equal(state.stopped, 1)
+})
+
+test('an Account that keeps its Chrome: it stays up after the last tab and serves the next one; dying, a sign-in, a dispose or staying idle that long ends it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const [first, second, third, fourth] = [new FakeContext(), new FakeContext(), new FakeContext(), new FakeContext()]
+  const { session: s, state } = session(first, second, third, fourth)
+  state.keepChromeSeconds = 60
+  await (await s.tab()).release()
+  assert.deepEqual([first.ended, state.stopped], [false, 0])
+  const again = await s.tab()
+  assert.deepEqual([state.launches, again.shared], [1, false])
+  await again.release()
+  // A kept Chrome that died with no tab open is replaced at the next tab.
+  first.emit('close')
+  await (await s.tab()).release()
+  assert.deepEqual([state.launches, state.stopped, second.ended], [2, 1, false])
+  // A sign-in runs its own Chrome on the profile: the kept one is ended first.
+  const release = await s.reserve('a sign-in is running')
+  assert.deepEqual([second.ended, state.stopped], [true, 2])
+  release()
+  // Idle for as long as the Account keeps it, and not before: ended, and the next tab is a new launch.
+  const closed = once(third, 'close')
+  await (await s.tab()).release()
+  t.mock.timers.tick(59_000)
+  await settle()
+  assert.equal(third.ended, false)
+  t.mock.timers.tick(1_000)
+  await closed
+  await settle()
+  assert.deepEqual([state.launches, state.stopped], [3, 3])
+  // A tab taken while the clock runs stops it: the browser is not ended under that tab.
+  await (await s.tab()).release()
+  const held = await s.tab()
+  t.mock.timers.tick(60_000)
+  await settle()
+  held.check()
+  assert.deepEqual([state.launches, fourth.ended], [4, false])
+  await held.release()
+  await s.dispose()
+  assert.deepEqual([fourth.ended, state.stopped], [true, 4])
 })
 
 test('a launch that fails reaches every waiter and is not kept: the next tab launches again', async () => {

@@ -70,7 +70,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   is the full list of refusals: a ref that does not read `web/<site>/<name>` for its `site`, an unknown Site, a map that
   did not load (this refuses only that Site's Accounts), a `url` that is not https (loopback excepted), a tier that is
   not `economy`, `standard` or `frontier` in `models`, a `maxConcurrentAttempts` that is not a whole number of 1 or
-  more, a `timeouts` key that is not a clock, a bad clock or `cooldownSeconds`, a `profileDir` another Account
+  more, a `timeouts` key that is not a clock, a bad clock, `cooldownSeconds` or `keepChromeSeconds`, a `profileDir` another Account
   already has, no Xvfb on `PATH`, and a `chromePath` that does not exist. Every field, unit and default is on `Config`
   there.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
@@ -118,7 +118,11 @@ Chrome locks a profile, so an Account has one Chrome and each attempt is a tab o
 - Composing (from the mode to the send) is one tab at a time, and the composing tab is brought to the front: a click or
   keystroke in a tab behind another takes ten times as long. Opening the page, the sign-in check, the wait and the read
   run side by side.
-- The first tab starts the Xvfb and Chrome; the last tab to close ends both, so nothing runs between attempts. A cancel
+- The first tab starts the Xvfb and Chrome; the last tab to close ends both, so nothing runs between attempts, unless
+  the Account keeps its Chrome: with `keepChromeSeconds` (the row's value, an Account's own over it, default 0) both stay
+  up until no tab was open for that long, and the next attempt takes a tab of the Chrome that is up. A Site's page loads
+  whole far more often there than in a Chrome that has just started (measured on Gemini, [PLAN.md](../../PLAN.md) WW). A
+  sign-in ends a kept Chrome first; one that died is replaced at the next tab. A cancel
   closes only its tab. A Chrome that dies fails its tabs, and the next attempt starts a new one.
 - A sign-in (`system workers login`) takes the whole browser. It is refused while attempts run, and the Worker offers
   nothing while it runs.
@@ -210,7 +214,8 @@ map no longer hold, the models the menu offers and a snapshot of the page's stru
 node packages/runtime-web/src/site-check.ts --map <file.ui.yaml> --profile <dir> [--json]
 ```
 
-It runs without the Host and needs the profile unused, so no attempt may run on the Account meanwhile
+It runs without the Host and needs the profile unused, so no attempt may run on the Account meanwhile and no kept
+Chrome may be up (`keepChromeSeconds`)
 ([site-check.ts](src/site-check.ts)).
 
 -----
@@ -354,8 +359,6 @@ unknown: the website reports none.
   outside `modes`.
 - **Not qualified for the stable release.** The web Runtime is available but outside the gate of
   [stability.md](../../docs/requirements/stability.md).
-- **A Chrome is not kept between attempts.** The last tab to close ends it, so each run after an idle period pays the
-  launch.
 - **No public `ask` entry.** The package exports only the row; `ask` gets an entry when a caller outside the package
   needs one.
 - **Outside OpenAI's Terms of Use.** The `web` Runtime is outside OpenAI's Terms of Use for its web product; the operator

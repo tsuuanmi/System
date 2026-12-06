@@ -15,6 +15,8 @@ export interface WebConfig {
   executablePath?: string
   /** Where the managed Chrome is installed. */
   managedDir?: string
+  /** Seconds the Account's Chrome stays up with no tab open before it is ended; absent or 0, it ends with its last tab. */
+  keepChromeSeconds?: number
   /**
    * Seconds. Defaults are generous (`TIMEOUT_DEFAULTS`); a wait that sees progress is not cut while it continues, so
    * `load`, `answer` and `mode` are how long NOTHING may move, and `backstop` and `loadBackstop` are the wide limits of the whole wait.
@@ -66,8 +68,8 @@ export const launchTimeoutMs = (web: Pick<WebConfig, 'timeouts'>): number => clo
 /** A page navigation's limit: the wide backstop of a page that is still loading, not the idle `load` clock. */
 export const navigationMs = (web: Pick<WebConfig, 'timeouts'>): number => clockMs(web, 'loadBackstop')
 
-/** What a launch of Chrome reads of an Account's settings. */
-export type LaunchConfig = Pick<WebConfig, 'profileDir' | 'executablePath' | 'managedDir' | 'timeouts'>
+/** What a launch of Chrome, and the session that owns it, read of an Account's settings. */
+export type LaunchConfig = Pick<WebConfig, 'profileDir' | 'executablePath' | 'managedDir' | 'timeouts' | 'keepChromeSeconds'>
 
 /** The settings of an Account that sets none: the Site's home (its map's `site`), a temporary chat when the Site has one. */
 export function webDefaults(profileDir: string, map: UiMap): WebConfig {
