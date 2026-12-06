@@ -66,6 +66,8 @@ export interface FakeOptions {
   modeFlipToWorkMs?: number
   /** The composer takes a pasted text/plain as the live editor does (default true); false: the paste is ignored, only typed text goes in. */
   pasteTaken?: boolean
+  /** The composer rewrites a paste: a list line becomes a list item, its marker no longer text, as gemini.google.com's editor does (live 2026-12-06). Typed text stays as typed. */
+  listPaste?: boolean
   /** A pasted text over this many characters becomes an attachment chip, as on a Team workspace (live 2026-11-07), not composer text (0: never). */
   attachOver?: number
   /** The chip shows "Adding pasted text…" this long before it holds the text (default 0; a huge value: never done). */
@@ -471,6 +473,17 @@ $('input').addEventListener('paste', (e) => {
     return
   }
   $('input').dataset.pasted = String(Number($('input').dataset.pasted || 0) + 1)
+  if (options.listPaste) {
+    for (const line of pasted.split('\\n')) {
+      const item = /^(\\d+[.)]|[-*+]) (.*)$/.exec(line)
+      const kind = item ? (/\\d/.test(item[1]) ? 'OL' : 'UL') : 'P'
+      let list = $('input').lastElementChild
+      if (item && list?.tagName !== kind) list = $('input').appendChild(document.createElement(kind))
+      const block = item ? list.appendChild(document.createElement('li')) : $('input').appendChild(document.createElement('p'))
+      block.textContent = item ? item[2] : line
+    }
+    return void render()
+  }
   document.execCommand('insertText', false, e.clipboardData.getData('text/plain'))
 })
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!running && $('input').textContent.trim()) send() } })
@@ -638,6 +651,7 @@ export class FakeChatGpt {
       startOnWork: true,
       modeSwitch: true,
       pasteTaken: true,
+      listPaste: false,
       attachOver: 0,
       attachAddingMs: 0,
       attachWrongLabel: false,

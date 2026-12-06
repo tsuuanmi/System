@@ -92,9 +92,14 @@ test("the row reads only the services it injects, never another Runtime's", () =
 })
 
 test('an Account the row refuses is listed unavailable with its reason, registers no Worker, and the others are still tried', () => {
-  const { listings, workers } = mount([{ ref: 'web/gemini/default', site: 'gemini' }, { ref: 'web/default' }, { site: undefined }, { ref: 'web/chatgpt/fine' }])
+  const { listings, workers } = mount([
+    { ref: 'web/no-such-site/default', site: 'no-such-site' },
+    { ref: 'web/default' },
+    { site: undefined },
+    { ref: 'web/chatgpt/fine' },
+  ])
   const [unknown, badRef, noSite, fine] = listings.map((l) => l.status())
-  assert.match(unknown!.reason, /gemini/)
+  assert.match(unknown!.reason, /no-such-site/)
   assert.match(unknown!.reason, /chatgpt/, 'it names the registered sites')
   assert.match(badRef!.reason, /web\/default/)
   assert.match(noSite!.reason, /site/)

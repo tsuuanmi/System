@@ -1,0 +1,201 @@
+# Gemini (gemini.google.com) UI map. A DRAFT of 2026-12-06, from the Site's public page (no Account): the composer, the
+# model menu, a sent prompt and its answer were checked there. Not checked yet, because they need a signed-in Account:
+# `auth.account`, the models a signed-in menu lists, and a file chip.
+# When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
+schema: ui-map@1.11
+provider: gemini-web
+uiRevision: '2026-12-06'
+locales: [en]
+
+# Every clock is generous: a wait that sees progress is not cut while it continues.
+settings:
+  attachMinChars: 4000
+  attachWaitMs: 120000
+  attachLabelChars: 24
+  signedOutHoldMs: 3000
+  sendAckMs: 60000
+  answerTimeoutMs: 1800000
+  answerBackstopMs: 21600000
+  readyMs: 120000
+  loadBackstopMs: 1800000
+  resolveMs: 15000
+  clickMs: 10000
+  verifyMs: 30000
+
+site:
+  origin: 'https://gemini.google.com'
+  # `/` is a landing page; the app is at /app.
+  homePath: '/app'
+  name: Gemini
+  abilities: [web.search]
+  cookieDomains: ['google.com']
+
+auth:
+  signedIn: auth.signed-in
+  signedOut: auth.signed-out
+  loginPage: auth.login-page
+  challenge: auth.challenge
+  errorPage: site.error-page
+composer:
+  input: composer.input
+  clear: composer.clear
+  insert: composer.insert
+  attach: composer.attach
+  send: composer.send
+model:
+  open: model.open
+  close: model.close
+  menu: model.menu
+  option: model.option
+  selected: model.selected
+
+# Nothing is pasted, so no pasted text becomes a file; the chip is here for the count of files, which stays 0.
+attach:
+  chip: composer.file
+  label: text
+
+answer:
+  turn: turn.assistant
+  userTurn: turn.user
+  container: self
+  # A turn starts with a heading only a screen reader shows.
+  prefix: '^\s*Gemini said:?\s*'
+  running: turn.running
+  done: answer.finished
+  error: answer.site-error
+  code: answer.code
+  codeLabel: answer.code-label
+
+elements:
+  auth.account:
+    description: The Google account control in the page's corner; only a signed-in page has it.
+    candidates:
+      - { css: 'a[aria-label^="Google Account"]' }
+  auth.sign-in:
+    description: The Sign in control of a signed-out page; the signed-out app still shows a composer.
+    candidates:
+      - { role: link, name: { en: '^Sign in$' } }
+      - { css: 'a[href*="accounts.google.com/ServiceLogin"]' }
+  auth.captcha:
+    candidates:
+      - { css: 'form#captcha-form' }
+  site.error:
+    candidates:
+      - { text: { en: '^Something went wrong' } }
+  composer.input:
+    candidates:
+      - { css: 'rich-textarea div.ql-editor[contenteditable="true"]' }
+      - { role: textbox, name: { en: '^Enter a prompt' } }
+  composer.send-button:
+    candidates:
+      - { role: button, name: { en: '^Send message$' } }
+      - { css: 'button.send-button' }
+  composer.stop:
+    candidates:
+      - { role: button, name: { en: '^Stop (response|generating)' } }
+  composer.file:
+    cardinality: many
+    candidates:
+      - { css: 'uploader-file-preview' }
+  composer.model:
+    candidates:
+      - { css: 'button[data-test-id="bard-mode-menu-button"]' }
+      - { css: 'bard-mode-switcher button' }
+  model.menu:
+    description: The mode picker's menu; it lists the models at once, so the map has no `showModels`.
+    candidates:
+      - { css: 'gem-menu[data-test-id="gem-mode-menu"]' }
+      - { css: '[data-test-id="bard-mode-desktop-gem-menu"] [role="menu"]' }
+  model.option:
+    description: One item per model; its first line is the name, the line under it a description.
+    scope: model.menu
+    cardinality: many
+    candidates:
+      - { css: '[role="menuitemradio"]' }
+  model.selected:
+    scope: model.menu
+    candidates:
+      - { css: '[role="menuitemradio"][aria-checked="true"]' }
+  turn.user:
+    cardinality: many
+    candidates:
+      - { css: 'user-query' }
+  turn.assistant:
+    cardinality: many
+    candidates:
+      - { css: 'model-response' }
+  turn.assistant.done:
+    description: The row of actions under a finished answer.
+    cardinality: many
+    candidates:
+      - { css: 'model-response message-actions' }
+  answer.error:
+    cardinality: many
+    candidates:
+      - { css: '[role="alert"]' }
+  answer.code:
+    cardinality: many
+    candidates:
+      - { css: 'code-block code[data-test-id="code-content"]' }
+      - { css: 'pre code' }
+  answer.code-label:
+    cardinality: many
+    candidates:
+      - { css: 'code-block .code-block-decoration > span' }
+
+actions:
+  model.open:
+    do: click
+    target: composer.model
+    verify: { visible: model.menu }
+    sideEffect: reversible
+    timeouts: { resolveMs: 5000, verifyMs: 5000 }
+  model.close:
+    do: press
+    key: Escape
+    target: composer.model
+    verify: { hidden: model.menu }
+    sideEffect: reversible
+    timeouts: { resolveMs: 3000, verifyMs: 3000 }
+  composer.clear:
+    do: clearText
+    target: composer.input
+    require: [editable]
+    verify: { visible: composer.input }
+    sideEffect: reversible
+    timeouts: { resolveMs: 15000, verifyMs: 5000 }
+  # The editor rewrites a paste (live 2026-12-06): a line that starts with a list marker becomes a list item, and the
+  # line before the paste is joined into the first item. Text inserted as text stays as it is, so nothing is pasted.
+  composer.insert:
+    do: insertText
+    target: composer.input
+    require: [editable]
+    verify: { visible: composer.input }
+    sideEffect: none
+    timeouts: { resolveMs: 15000, verifyMs: 5000 }
+  composer.attach:
+    do: insertText
+    target: composer.input
+    require: [editable]
+    verify: { visible: composer.input }
+    sideEffect: none
+    timeouts: { resolveMs: 15000, verifyMs: 5000 }
+  composer.send:
+    do: click
+    target: composer.send-button
+    require: [enabled]
+    # An empty composer shows the microphone, not Send: Enter in the composer sends too.
+    fallback: { press: Enter, on: composer.input }
+    verify: { anyOf: [{ countIncreased: turn.user }, { visible: composer.stop }] }
+    sideEffect: irreversible
+    timeouts: { resolveMs: 5000, verifyMs: 60000 }
+
+states:
+  auth.signed-in: { allOf: [{ visible: auth.account }, { visible: composer.input }] }
+  auth.login-page: { url: '^https?://accounts\.google\.com/' }
+  auth.signed-out: { anyOf: [{ state: auth.login-page }, { allOf: [{ visible: auth.sign-in }, { not: { visible: auth.account } }] }] }
+  auth.challenge: { anyOf: [{ visible: auth.captcha }, { url: '/sorry/' }] }
+  site.error-page: { allOf: [{ visible: site.error }, { not: { visible: composer.input } }] }
+  turn.running: { visible: composer.stop }
+  answer.finished: { countAtLeast: { of: turn.assistant.done, as: turn.assistant } }
+  answer.site-error: { visible: answer.error }

@@ -101,9 +101,24 @@ describe('the bindings of a map', () => {
     assert.ok(lacking.some((p) => p.startsWith('composer.send')))
   })
 
-  it('a map binds a model menu only with all of open, close, showModels, menu, option and selected', () => {
+  // What ships must start: a shipped map that does not load or bind stops every Account of the row.
+  it('every shipped map loads and binds what the Procedures require', () => {
+    const { sites, problems } = loadSites()
+    assert.deepEqual([...problems], [])
+    for (const site of sites.values()) assert.deepEqual(bindingProblems(site.map), [], site.id)
+    // Gemini's menu is itself the list, so it has no `showModels` and still has its model chosen by name.
+    assert.equal(bindsModel(shippedSite('gemini').map), true)
+    assert.equal(bindsPower(shippedSite('gemini').map), false)
+  })
+
+  it('a map binds a model menu with open, close, menu, option and selected; showModels only when the list is a second view', () => {
     assert.equal(bindsModel(loadUiMap(MAP)), false)
-    assert.equal(bindsModel(shippedSite('chatgpt').map), true)
+    const chatgpt = shippedSite('chatgpt').map
+    assert.equal(bindsModel(chatgpt), true)
+    const { [chatgpt.model.showModels]: _, ...actions } = chatgpt.actions
+    assert.equal(bindsModel({ ...chatgpt, actions }), true)
+    const { [chatgpt.model.option]: __, ...elements } = chatgpt.elements
+    assert.equal(bindsModel({ ...chatgpt, elements }), false)
     assert.equal(bindsPower(shippedSite('chatgpt').map), true)
   })
 })

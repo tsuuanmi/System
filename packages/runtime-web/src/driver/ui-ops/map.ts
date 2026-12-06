@@ -160,7 +160,7 @@ export interface UiModes {
 export interface UiAttach {
   /** The element of one finished attachment, one match each. */
   chip: string
-  /** The element that shows while one is being added. */
+  /** The element that shows while one is being added; absent, the Site shows none. */
   adding?: string
   /** Where a chip's label (the start of the pasted text) is read: its `aria-label` (default) or its own text. */
   label?: 'aria-label' | 'text'
@@ -222,11 +222,11 @@ type Section<S extends keyof typeof BINDING_TABLE> = Record<keyof (typeof BINDIN
 export type UiAuth = Section<'auth'>
 /** The composer: its `input` element and the actions that `clear` it, `insert` text, `attach` text and `send`. */
 export type UiComposer = Section<'composer'>
-/** The model menu: the actions that `open` and `close` it and `showModels`; its `menu`, each `option`, the `selected` one, and the Power slider with its status. */
+/** The model menu: the actions that `open` and `close` it and, when the list is a second view, `showModels`; its `menu`, each `option`, the `selected` one, and the Power slider with its status. */
 export type UiModel = Section<'model'>
 
 export interface UiMap {
-  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
+  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11}`
   provider: string
   uiRevision: string
   locales: string[]
@@ -393,11 +393,11 @@ export function loadUiMap(text: string): UiMap {
 
 const ATTACH_DEFAULTS = { chip: 'composer.attachment', adding: 'composer.attachment-adding' }
 
-/** The elements and the label source an attachment chip is read by: the map's `attach`, else the ChatGPT-shaped defaults. */
-export function attachBinding(map: Pick<UiMap, 'attach'>): { chip: string; adding: string; label: 'aria-label' | 'text' } {
-  return {
-    chip: map.attach?.chip ?? ATTACH_DEFAULTS.chip,
-    adding: map.attach?.adding ?? ATTACH_DEFAULTS.adding,
-    label: map.attach?.label ?? 'aria-label',
-  }
+/**
+ * The elements and the label source an attachment chip is read by: the map's `attach`, else the ChatGPT-shaped defaults.
+ * A map with its own `attach` and no `adding` has none: its Site shows nothing while a paste is taken.
+ */
+export function attachBinding(map: Pick<UiMap, 'attach'>): { chip: string; adding: string | undefined; label: 'aria-label' | 'text' } {
+  if (!map.attach) return { ...ATTACH_DEFAULTS, label: 'aria-label' }
+  return { chip: map.attach.chip, adding: map.attach.adding, label: map.attach.label ?? 'aria-label' }
 }

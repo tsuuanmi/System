@@ -36,6 +36,7 @@ export type Case =
   | 'select model'
   | 'select model, other case'
   | 'select model, unknown'
+  | 'select model, listed in the menu'
   | 'select model, unbound'
 
 /** What the page is made to do. A fixture maps each to its own page's options. */
@@ -70,6 +71,8 @@ export interface Scenario {
   menuOpen?: boolean
   /** The Site's Power control ignores the keys: it never leaves its first level. */
   powerStuck?: boolean
+  /** The Site's model menu lists its models at once: there is no second view to show. */
+  modelsInMenu?: boolean
 }
 
 export interface RunningSite {
@@ -283,8 +286,26 @@ export function conformance(fixture: Fixture, env: Env): void {
       }),
     )
 
-    run('select model, unbound', {}, () => {
+    // A menu that is itself the list needs no `showModels`: the model is chosen and read back all the same.
+    run('select model, listed in the menu', {}, () => {
       const { [map.model.showModels]: _, ...actions } = map.actions
+      return on(
+        { modelsInMenu: true },
+        async (p, site) => {
+          await ready(p)
+          const chosen = fixture.models[1]!
+          assert.deepEqual(ok(await p.selectModel(chosen), 'selectModel'), { model: chosen })
+          assert.equal(await p.engine.count(map.model.menu), 0, 'the menu is closed')
+          assert.equal(ok(await p.observeModel(), 'observeModel').model, chosen)
+          await ask(p, 'Which model?')
+          assert.deepEqual(site.models(), [chosen])
+        },
+        { ...map, actions },
+      )
+    })
+
+    run('select model, unbound', {}, () => {
+      const { [map.model.option]: _, ...elements } = map.elements
       return on(
         {},
         async (p, site) => {
@@ -295,20 +316,25 @@ export function conformance(fixture: Fixture, env: Env): void {
           assert.equal(result.reason, 'the map binds no model menu, so model Anything cannot be selected')
           assert.equal(site.sent(), 0)
         },
-        { ...map, actions },
+        { ...map, elements },
       )
     })
 
+    // A map's `attach.adding` is optional: a Site that shows nothing while a paste is taken binds none, and the paste is still read.
     run('attach', {}, () =>
-      on({}, async (p) => {
-        await ready(p)
-        const header = 'Header line.\n'
-        ok(await p.insertInstructions(header), 'insertInstructions')
-        const body = 'Body line one.\nBody line two.\n'.repeat(5)
-        const outcome = ok(await p.attachText(body, header), 'attachText')
-        // What the page shows decides: these fakes keep a short paste as text.
-        assert.deepEqual(outcome, { outcome: 'text' })
-      }),
+      on(
+        {},
+        async (p) => {
+          await ready(p)
+          const header = 'Header line.\n'
+          ok(await p.insertInstructions(header), 'insertInstructions')
+          const body = 'Body line one.\nBody line two.\n'.repeat(5)
+          const outcome = ok(await p.attachText(body, header), 'attachText')
+          // What the page shows decides: these fakes keep a short paste as text.
+          assert.deepEqual(outcome, { outcome: 'text' })
+        },
+        map.attach ? { ...map, attach: { chip: map.attach.chip, ...(map.attach.label ? { label: map.attach.label } : {}) } } : map,
+      ),
     )
 
     // The Site's own chip (its element, its label where its map says), never the engine's idea of one.

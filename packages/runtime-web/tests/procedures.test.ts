@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
+import type { UiMap } from '../src/driver/ui-ops/map.ts'
 import { skipHeaded } from '../../testing/support/headed.ts'
 import { page, release } from '../../testing/support/shared-chrome.ts'
 import { webDefaults } from '../src/config.ts'
@@ -22,13 +23,13 @@ after(async () => {
 })
 
 /** A fake site with `options`, a tab of the shared Chrome, and the Procedures of the map on it, on short clocks (seconds). */
-async function start(options: FakeOptions = {}, timeouts: Record<string, number> = {}) {
+async function start(options: FakeOptions = {}, timeouts: Record<string, number> = {}, map: UiMap = MAP) {
   const fake = new FakeChatGpt({ thinkMs: 100, ...options })
   await fake.start()
   const tab = await page()
   const web = webDefaults('/unused', MAP)
   const configured = { ...web, url: `${fake.origin}/`, timeouts: { ...web.timeouts, load: 8, mode: 1.5, stable: 0.4, answer: 20, ...timeouts } }
-  const procedures = proceduresOf(tab, configured, MAP)
+  const procedures = proceduresOf(tab, configured, map)
   opened.push(
     async () => procedures.dispose(),
     () => release(tab),
@@ -89,6 +90,7 @@ test('the diagnostics of a page are bounded and keep structure only: no value, q
       'beforeend',
       '<a href="/x?token=SECRET-TOKEN#frag">l</a><script>var SECRET_SCRIPT = 1</script>' +
         '<section data-testid="turn" data-secret-name="SECRET-DATA" title="SECRET-TITLE" id="SECRET-ID" role="log" aria-label="Chat log"><p>SECRET-TEXT me@example.com</p></section>' +
+        '<button data-test-id="send" class="send-button primary" aria-pressed="false" _ngcontent-ng-c1="">s</button>' +
         '<p>pad</p>'.repeat(5000),
     )
   })
@@ -100,6 +102,33 @@ test('the diagnostics of a page are bounded and keep structure only: no value, q
   assert.match(found.dom, /data-testid="turn"/)
   assert.match(found.dom, /aria-label="Chat log"/)
   assert.match(found.dom, /data-secret-name="\[text:11\]"/, 'a data-* name stays, its value is a length')
+  // A test id under either spelling and a control's state are structure; a framework's scoping attribute and the head are noise.
+  assert.match(found.dom, /<button data-test-id="send" class="\[text:19\]" aria-pressed="false">/)
+  assert.doesNotMatch(found.dom, /_ngcontent|<head>/)
+  // The Site checker's snapshot is for repairing a map: class names kept, and room for the whole page.
+  const whole = await pageDiagnostics(tab, MAP, { chars: 1_000_000, classes: true })
+  assert.equal(whole.truncated, false)
+  assert.match(whole.dom, /<button data-test-id="send" class="send-button primary" aria-pressed="false">/)
+  assert.doesNotMatch(JSON.stringify(whole), /SECRET|example\.com/)
+})
+
+test('a Site whose editor rewrites a paste has its prompt inserted as text: the map says `insertText` for the header and for the body after it', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const { insert, attach } = MAP.composer
+  const typed: UiMap = {
+    ...MAP,
+    actions: { ...MAP.actions, [insert]: { ...MAP.actions[insert]!, do: 'insertText' }, [attach]: { ...MAP.actions[attach]!, do: 'insertText' } },
+  }
+  const { fake, page: tab, procedures } = await start({ listPaste: true, modeSwitch: false }, {}, typed)
+  await requireSignedIn(procedures, tab, typed)
+  const header = 'Do this.\n- out: a line'
+  assert.equal((await procedures.insertInstructions(header)).status, 'ok')
+  const taken = await procedures.attachText('\n1. first step\n2. second step\n- a bullet\n', header)
+  assert.deepEqual([taken.status, taken.value], ['ok', { outcome: 'text' }], taken.reason)
+  assert.equal(await tab.locator('#input li').count(), 0, 'nothing was pasted, so the editor made no list')
+  assert.equal(fake.sent.length, 0)
 })
 
 test("a code block's text never starts with the header label the page also shows (web-1)", { skip, timeout: 60_000 }, async () => {

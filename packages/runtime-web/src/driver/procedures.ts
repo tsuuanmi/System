@@ -1,6 +1,6 @@
 /**
  * The generic Procedures of a website Worker (PLAN WW step 2): fixed control flow over the UI engine,
- * bound to one Site by its map (`ui-map@1.10`: `site`, `modes`, `answer`, `attach`, `settings` and the
+ * bound to one Site by its map (`ui-map@1.11`: `site`, `modes`, `answer`, `attach`, `settings` and the
  * `auth`, `composer` and `model` bindings, which name the states, actions and elements used here).
  * No Site and no id is named here; a Site is a map and a page.
  *
@@ -126,7 +126,7 @@ export function bindings(map: UiMap): Binding[] {
   optional('answer.error', 'state', answer.error)
   const attach = attachBinding(map)
   add('attach.chip', 'element', attach.chip, false)
-  add('attach.adding', 'element', attach.adding, false)
+  optional('attach.adding', 'element', attach.adding)
   for (const [section, keys] of Object.entries(BINDING_TABLE)) {
     for (const [key, [kind]] of Object.entries(keys)) {
       const role = `${section}.${key}`
@@ -146,9 +146,11 @@ const bindsAll = (map: UiMap, roles: string[]): boolean => {
 export const bindsPower = (map: UiMap): boolean =>
   !!map.site?.powerReading && bindsAll(map, ['model.open', 'model.close', 'model.menu', 'model.power', 'model.powerStatus'])
 
-/** Whether the map binds a model menu whose model can be chosen by name: open, close, the list, each option and the selected one. */
-export const bindsModel = (map: UiMap): boolean =>
-  bindsAll(map, ['model.open', 'model.close', 'model.showModels', 'model.menu', 'model.option', 'model.selected'])
+/**
+ * Whether the map binds a model menu whose model can be chosen by name: open, close, the menu, each option and the selected
+ * one. `model.showModels` is bound only by a Site whose list is a second view of the menu; a menu that is itself the list has none.
+ */
+export const bindsModel = (map: UiMap): boolean => bindsAll(map, ['model.open', 'model.close', 'model.menu', 'model.option', 'model.selected'])
 
 /** Whether `url` is on `origin`: the same scheme, host and port, never a longer host that begins with it. A URL that does not parse is elsewhere. */
 export function atOrigin(url: string, origin: string): boolean {
@@ -375,8 +377,8 @@ export class Procedures {
 
   /**
    * The model and Power the Site shows, read and never set (WW8a). Bound by the map's `model` section: the actions `open`
-   * and `close`, and the elements `powerStatus` (text beginning with the level) and `selected` (the checked model, with
-   * `showModels` to list them); a Site without them has none to read, and both values are null. A menu already open is read
+   * and `close`, and the elements `powerStatus` (text beginning with the level) and `selected` (the checked model, after
+   * `showModels` when the map has it); a Site without them has none to read, and both values are null. A menu already open is read
    * as it is. The menu is closed again when it shows, which verifies it gone: a menu that stays open is `failed`, with
    * whatever was read kept in the value. A value that cannot be read is null.
    */
@@ -395,8 +397,8 @@ export class Procedures {
       try {
         await this.openMenu()
         seen.power = await level(model.powerStatus)
-        if (map.elements[model.selected] && map.actions[model.showModels]) {
-          await engine.act(model.showModels)
+        if (map.elements[model.selected]) {
+          if (map.actions[model.showModels]) await engine.act(model.showModels)
           seen.model = await level(model.selected)
         }
       } catch (error) {
@@ -416,7 +418,8 @@ export class Procedures {
   }
 
   /**
-   * Choose a model by its name (the caller's configured value). The menu is opened when it is closed and its list shown; the
+   * Choose a model by its name (the caller's configured value). The menu is opened when it is closed and its list shown (by
+   * `showModels`, when the map has it and no option shows); the
    * options' names are each one's own first visible line, trimmed, and the one equal to `name` ignoring case and outer
    * whitespace is clicked (an exact comparison, no pattern). The click is verified by reading the selected model's name; the
    * menu is then closed and verified gone, on every path where it can be. Nothing is typed. A map that binds no model menu, or a
@@ -432,7 +435,7 @@ export class Procedures {
       // The menu open with its list showing; choosing a model may close the list or the menu.
       const showList = async (): Promise<void> => {
         await this.openMenu()
-        if ((await engine.count(model.option)) === 0) await engine.act(model.showModels)
+        if (map.actions[model.showModels] && (await engine.count(model.option)) === 0) await engine.act(model.showModels)
       }
       let outcome: Result<{ model: string | null }>
       try {

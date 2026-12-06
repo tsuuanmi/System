@@ -255,7 +255,7 @@ export class UiEngine {
     let seen = ''
     let stuck = false
     for (const end = Date.now() + attachWaitMs; ; await sleep(TICK_MS)) {
-      const adding = (await this.count(addingId)) > 0
+      const adding = addingId !== undefined && (await this.count(addingId)) > 0
       const composer = lineText(await typedText(input))
       const chips = await this.tryResolve(chip)
       const labels = chips
@@ -583,8 +583,9 @@ export class UiEngine {
       case 'attachText': {
         const text = args.text ?? ''
         await locator.click()
-        // After anything already in the composer (such as a tool mention chip).
+        // After anything already in the composer (a tool mention chip, or the prompt's header when this is its body).
         await locator.press('ControlOrMeta+End')
+        const held = (await typedText(locator)).replace(/\n+$/, '')
         // A paste is one event the editor handles as one insertion (typing a 66 KB prompt into the live editor took 5.5 min);
         // an editor that does not handle it leaves it unprevented, and the text is typed instead.
         const pasted =
@@ -602,10 +603,11 @@ export class UiEngine {
         if (spec.do === 'attachText') return
         const value = await typedText(locator)
         // Editors turn line breaks into paragraphs and may change spacing; the lines and
-        // their characters must survive.
-        if (lineText(value) !== lineText(text)) {
+        // their characters must survive, after what the composer held (on its last line or on a new one).
+        const whole = [held + text, `${held}\n${text}`].find((expected) => lineText(expected) === lineText(value))
+        if (whole === undefined) {
           // Outlined with where it differs (never the text), so a composer that rewrites a paste can be read.
-          const diff = readbackDiff(text, value)
+          const diff = readbackDiff(held + text, value)
           await this.reportDrift(spec.target, 'readback', -1, locator, diff)
           throw new ProviderError(
             'ui_drift',
