@@ -263,10 +263,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   against 14 of 107 with Chrome for Testing 155 that day. So it is the brand, not the version (a branded Chrome sends `Google Chrome` in
   `sec-ch-ua`; WebGL and WebGPU stay absent). The three Gemini Accounts are set to Google Chrome 155 with `chromePath` in the profile: the version
   their profiles already have, so the managed Chrome can still open them (158 would upgrade a profile for good, and an unpacked copy does not
-  update itself).
+  update itself). With it on release `b07206e0`, six Works of six were accepted (three at once, twice), each Account's Chrome kept between its two.
   Deeper analysis does not follow the browser, the Account or the prompt: after eleven errors of eleven it answered three times of four with each
-  Chrome on `web/gemini/1` between 13:36 and 13:46 UTC (a one-line prompt), then with neither; a one-line prompt failed on `web/gemini/3` like a
-  Work's. It is the Site's state for these Accounts at that hour, so the tiers stay on Auto.
+  Chrome on `web/gemini/1` between 13:36 and 13:46 UTC (a one-line prompt), then with neither (and not at 14:41 with Google Chrome); a one-line
+  prompt failed on `web/gemini/3` like a Work's. It is the Site's state for these Accounts at that hour, so the tiers stay on Auto.
   An Account may now keep its Chrome between attempts (operator, 2026-12-06): `keepChromeSeconds` on the row or the Account, 0 by default. The
   profile sets 600; on release `296fc219` two Works in a row on `web/gemini/3` were served by one Chrome process, both accepted.
   Open: two tabs per Account under the same criteria and Roles for the Gemini Accounts (the trial's next step), whether the managed Chrome should be
