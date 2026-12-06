@@ -185,6 +185,12 @@ A step of a Workflow that runs Verifiers on a Worker step's output and
 records a Verdict for each; a Work goes on only on a pass.
 _Avoid_: test (a test is one thing a Check may run), gate
 
+**Preflight**:
+The cheap checks a Worker runs inside its Attempt before it hands over its
+change, so a Check fails less often. A Preflight is never a Verdict and is not
+evidence. See [ADR-0027](docs/decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md).
+_Avoid_: self-check, pre-verify, local check
+
 **Effect**:
 An external change a Workflow makes to the world, such as merging a commit,
 done by an effect step only after every required Verdict on the exact subject
