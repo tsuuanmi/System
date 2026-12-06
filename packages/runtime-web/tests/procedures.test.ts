@@ -12,6 +12,7 @@ import { skipHeaded } from '../../testing/support/headed.ts'
 import { page, release } from '../../testing/support/shared-chrome.ts'
 import { webDefaults } from '../src/config.ts'
 import { pageDiagnostics, ProviderError } from '../src/driver/index.ts'
+import { shippedSite } from '../src/sites.ts'
 import { enterChat, proceduresOf, requireSignedIn } from '../src/turn.ts'
 import { MAP } from './chatgpt-site.ts'
 import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
@@ -159,4 +160,29 @@ test("a code block's text never starts with the header label the page also shows
     { label: 'JSON', code: '{"sources": []}' },
     { label: 'report', code: 'plain' },
   ])
+})
+
+// Live on gemini.google.com (2026-12-06): five answers in a row on one Account were a finished turn that held only one of these sentences.
+test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
+  const { map } = shippedSite('gemini')
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  const read = async (answer: string) => {
+    await tab.setContent(
+      `<user-query>Anything</user-query><model-response><h2>Gemini said</h2><message-content><p>${answer}</p></message-content><message-actions><button aria-label="Copy"></button></message-actions></model-response>`,
+    )
+    return procedures.readAnswer({ turns: 0, userTurns: 0 })
+  }
+  for (const sentence of [
+    "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
+    'I encountered an error doing what you asked. Could you try again?',
+  ]) {
+    const failed = await read(sentence)
+    assert.deepEqual([failed.status, failed.evidence.kind, failed.evidence.retryable], ['failed', 'site-error', true], sentence)
+  }
+  assert.equal((await read('Paris is the capital of France.')).value?.text, 'Paris is the capital of France.')
 })

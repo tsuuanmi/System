@@ -160,7 +160,16 @@ export async function genericTurn(port: TurnPort): Promise<{ text: string; block
       await staged('mode', () => enterChat(procedures, map, port.temporary))
       // Read-only (WW8a): the model and Power as the page shows them, the menu closed again; an unreadable value is null and never fails the attempt.
       await staged('observe', async () => {
-        const seen = await procedures.observeModel()
+        let seen = await procedures.observeModel()
+        // A page that came up without its model menu is opened once more, as a person would: nothing is typed yet.
+        if (seen.evidence.menu === false) {
+          port.note('the model menu did not open: the page is opened once more')
+          evidence.set({ reloaded: 'model menu' })
+          await page.goto(web.url, { waitUntil: 'domcontentloaded' })
+          await requireSignedIn(procedures, page, map)
+          await enterChat(procedures, map, port.temporary)
+          seen = await procedures.observeModel()
+        }
         evidence.set({ model: seen.value?.model ?? null, powerBefore: seen.value?.power ?? null })
         if (seen.status !== 'ok') port.note(`model menu: ${seen.reason ?? seen.status}`)
       })

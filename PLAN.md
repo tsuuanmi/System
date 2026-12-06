@@ -224,13 +224,17 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   prompt is inserted as text. Release `04f4e387` registered the three Accounts. Two are signed in (2026-12-06), and their pages showed three more things
   (`ui-map@1.12`): a page in the Account's own language, where no English name matched and a finished sign-in read as an unknown page (`site.homeQuery`,
   and an `auth.account` that reads the link, not the label); a tip whose backdrop took every click (`overlays`; a click now ends by `settings.clickMs` as
-  the map's drift); a mode picker drawn seconds after the composer. The signed-in menu lists Auto, Everyday help, Deeper analysis, Code & complex work.
+  the map's drift). The signed-in menu lists Auto, Everyday help, Deeper analysis, Code & complex work.
   Release `65ca5681` (2026-12-06) carries it; with it every Account is named by its number (operator, 2026-12-06: `claude-code/1` to `4`, `codex/1`,
   `2`, `antigravity/1`, `2`, `web/chatgpt/1`, `2`, `web/gemini/1` to `3`; no `default`), each keeping its directory by `claudeHome`, `codexHome`,
   `agyHome` or `profileDir`, and the bundled Accounts are `claude-code/1` and `codex/1`. Two Works at once on one Account: both accepted on
   `web/chatgpt/2`; on `web/gemini/1` both tabs ran their turns to the end (model selected, answer read) and all four attempts failed on the outputs,
   because Gemini shows a fence's name nowhere and writes a URL in JSON as a Markdown link to itself (`ui-map@1.13`: `answer.blocksInOrder`; a JSON
-  output keeps such a URL alone).
+  output keeps such a URL alone). Release `2db52717` (2026-12-06) carries it, and the rerun on `web/gemini/1` did not reach it: five answers in a
+  row were one of Gemini's own two error sentences (now candidates of `answer.error`, so such an answer is a `site_error` and the Account cools
+  down; why Gemini answered so is not known), and one attempt met a page with no mode picker. About one read-only load in three came up so, on
+  both Accounts, most often the first after Chrome starts, and the next load had the picker: a turn whose model menu does not open now opens the
+  Site once more before anything is typed (`reloaded` in the evidence). No Gemini Work is accepted yet.
   Open: the third Account's sign-in, a temporary chat (not bound: Gemini Works use a normal chat), the trial itself.
 
 ## 4. Future, not current gates
