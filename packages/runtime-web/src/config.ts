@@ -20,7 +20,7 @@ export interface WebConfig {
   /**
    * Seconds. Defaults are generous (`TIMEOUT_DEFAULTS`); a wait that sees progress is not cut while it continues, so
    * `load`, `answer` and `mode` are how long NOTHING may move, and `backstop` and `loadBackstop` are the wide limits of the whole wait.
-   * `launch` bounds Chrome's start (it measures the host's load, not a page) and `launchGrace` is the margin after it for a launch that
+   * `launch` bounds Chrome's start and a tab opening in it (it measures the host's load, not a page) and `launchGrace` is the margin after it for a launch that
    * neither returns nor fails; `load`: the page showing nothing of the app; `loadBackstop`: a page still loading, and a navigation;
    * `mode`: the Chat/Work switch (unset: the UI map's own setting); `attach`: a pasted body settling (unset: the map's);
    * `answer`: no new text, running marker or turn; `backstop`: the whole wait for an answer; `stable`: how long the answer's text must stay
@@ -96,6 +96,13 @@ export function procedureMap(web: WebConfig, map: UiMap): UiMap {
   }
 }
 
+/** What `within` rejects with when its time ran out. */
+export class TimedOut extends Error {
+  constructor() {
+    super('timed out')
+  }
+}
+
 /** `run`, or an error after `ms`; the timer never outlives the call. */
 export async function within<T>(ms: number, run: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -103,7 +110,7 @@ export async function within<T>(ms: number, run: Promise<T>): Promise<T> {
     return await Promise.race([
       run,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('timed out')), ms)
+        timer = setTimeout(() => reject(new TimedOut()), ms)
       }),
     ])
   } finally {

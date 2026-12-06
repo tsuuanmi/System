@@ -13,7 +13,7 @@ import { resolve } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext, Page } from 'patchright-core'
 import { exited } from '@system/attempt'
-import { clockMs, within, type LaunchConfig } from './config.ts'
+import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
 import { closeBrowser, launch, launchBounded, profileLockPid } from './launch.ts'
@@ -117,9 +117,13 @@ export class BrowserSession {
   private reserved: string | undefined
   /** Set by `dispose`: the row that owned the session is gone; nothing starts on it again. */
   private disposed = false
+  private disposing: Promise<void> | undefined
+  private readonly before: Promise<void> | undefined
 
-  constructor(options: SessionOptions) {
+  /** `before`: the end of the profile's previous session, which this one's first Chrome waits for (a profile is one Chrome at a time). */
+  constructor(options: SessionOptions, before?: Promise<void>) {
     this.options = options
+    this.before = before
   }
 
   /** The Account's settings as its row has them now; a running Chrome keeps the ones it started with. */
@@ -142,11 +146,18 @@ export class BrowserSession {
    * their next check with `browser_failed`, a launch under way is ended when it lands, and no tab or sign-in starts on
    * the session again. `sessionOf` gives the next row a new session.
    */
-  async dispose(): Promise<void> {
-    this.disposed = true
-    this.reserved = undefined
-    await this.starting?.catch(() => undefined)
-    if (this.current) await this.end(this.current)
+  dispose(): Promise<void> {
+    return (this.disposing ??= (async () => {
+      this.disposed = true
+      this.reserved = undefined
+      await this.starting?.catch(() => undefined)
+      if (this.current) await this.end(this.current)
+    })())
+  }
+
+  /** The end of a disposed session's Chrome, however it went; absent while the session lives. */
+  ending(): Promise<void> | undefined {
+    return this.disposing?.catch(() => undefined)
   }
 
   /** The Chrome that holds the profile and is not this session's own (a previous Host's, the operator's), if one is alive. */
@@ -184,14 +195,16 @@ export class BrowserSession {
       try {
         page = await this.open(gen)
       } catch (error) {
-        const closed = isClosed(gen, error)
+        // Only `open`'s own clock raises a Failure: that Chrome is ended like one that closed, and the tab is tried once in a new one.
+        const hung = error instanceof Failure
+        const closed = hung || isClosed(gen, error)
         if (closed) await this.end(gen)
         await this.leave(gen)
         if (!replaced && closed) {
           signal?.throwIfAborted()
           continue
         }
-        throw gen.dead ? new Failure("the Account's browser ended before the tab opened", 'browser_failed') : error
+        throw !hung && gen.dead ? new Failure("the Account's browser ended before the tab opened", 'browser_failed') : error
       }
       let released: Promise<string | undefined> | undefined
       return {
@@ -292,6 +305,7 @@ export class BrowserSession {
 
   private async launch(): Promise<Generation> {
     const { web, subprocess } = this.options
+    await this.before
     // Always a display of the session's own: an attempt never shows on the Host's `DISPLAY`.
     const display = await (this.options.display ?? (() => startXvfb(subprocess, { startMs: clockMs(web, 'launch') })))()
     let context: BrowserContext | undefined
@@ -321,7 +335,7 @@ export class BrowserSession {
       await this.open(gen)
       const closes = await Promise.all(
         inherited.map((page) =>
-          page.close().then(
+          within(clockMs(web, 'close'), page.close()).then(
             () => true,
             () => false,
           ),
@@ -343,10 +357,14 @@ export class BrowserSession {
     const run = gen.queue.then(async () => {
       gen.opening = []
       let page: Page | undefined
+      const ms = clockMs(this.options.web, 'launch')
       try {
-        page = await gen.context.newPage()
+        page = await within(ms, gen.context.newPage())
         gen.own.add(page)
         return page
+      } catch (error) {
+        // A Chrome that is up and answers nothing: the caller ends it. A page that still arrives is closed as foreign.
+        throw error instanceof TimedOut ? new Failure(`the Account's Chrome did not open a tab within ${ms / 1000} s; it was ended`, 'browser_failed') : error
       } finally {
         const arrived = gen.opening ?? []
         gen.opening = undefined
@@ -428,6 +446,6 @@ export function sessionOf(options: SessionOptions): BrowserSession {
   let session = sessions.get(profile)
   // A session of a row that was unloaded is never handed on: it refuses every tab.
   if (session && !session.isDisposed()) session.configure(options)
-  else sessions.set(profile, (session = new BrowserSession(options)))
+  else sessions.set(profile, (session = new BrowserSession(options, session?.ending())))
   return session
 }

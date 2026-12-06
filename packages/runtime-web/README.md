@@ -116,8 +116,9 @@ Chrome locks a profile, so an Account has one Chrome and each attempt is a tab o
   Account; the Host's slots enforce it.
 - When the row is unloaded (the Host stops, or the row is reloaded) the Host does not cancel running attempts, so the row
   ends each Account's session itself: Chrome and the display are closed (killed, if Chrome will not exit) within the
-  `close` clock, open tabs fail with `browser_failed`, and the next load of the row gets a new session. Sign-ins close
-  their Chrome the same way.
+  `close` clock, open tabs fail with `browser_failed`, and the next load of the row gets a new session, whose Chrome
+  starts once the old one has ended. Sign-ins close their Chrome the same way.
+- A Chrome that is up and opens no tab within the `launch` clock is ended, and the tab is opened once in a new one.
 - Composing (from the mode to the send) is one tab at a time, and the composing tab is brought to the front: a click or
   keystroke in a tab behind another takes ten times as long. Opening the page, the sign-in check, the wait and the read
   run side by side.
@@ -138,7 +139,7 @@ Chrome locks a profile, so an Account has one Chrome and each attempt is a tab o
 No total-time limit cuts a wait that is still making progress. Every clock is in seconds, optional, with a generous
 default in `TIMEOUT_DEFAULTS` ([config.ts](src/config.ts)); the map's `settings` hold the Site's own, and an Account's
 number wins. The ones an operator changes: `load` (a page showing nothing of the app, 120), `answer` (nothing moves while
-an answer is awaited, 1800), `launch` (Chrome's start, 120), `login` and `remote` (a manual and a remote sign-in, 1800
+an answer is awaited, 1800), `launch` (Chrome's start, and a tab opening in a Chrome that is up, 120), `login` and `remote` (a manual and a remote sign-in, 1800
 and 3600). `attemptTimeoutMinutes` is an optional wall-clock backstop of one attempt, none by default.
 
 ### Sign-in and recovery
@@ -259,8 +260,13 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
   else from a labelled fenced block in the rendered text (CommonMark fences; the first of a name wins). Two rendered
   blocks of one name are ambiguous and fail; so do a missing or empty block and more than `maxOutsideChars` outside the
   blocks. The map's `answer.leakedTokens` are removed from an output's edges only.
-- **A send** the page never shows is `send_unknown` and is never repeated. The Site's own error in the answer fails the
-  attempt at once, retryable by `work retry`, never by this Runtime.
+- **A send** whose click or key was made and that the page never shows is `send_unknown` and is never repeated; one that
+  failed before the click sent nothing and fails as what stopped it. The Site's own error in the answer fails the
+  attempt at once. While an answer is awaited, a session that ended, a challenge or the Site's error page ends the wait
+  as `signed_out`, `challenge` or `site_error`; an answer that is running, with or without text yet, restarts the
+  `answer` clock. An answer that stands with nothing running and no done marker until that clock ends is `ui_drift`:
+  the map's `answer.done` no longer matching is likelier than a slow Site. A map's error rule `on: answer` (the Site
+  answering with its usage limit, say) fails the read as the rule's kind; no shipped map has one yet.
 - **Evidence** (`web-evidence@1`, [evidence.ts](src/evidence.ts)) is written before Chrome starts and rewritten
   atomically at each stage: stage times, `promptSendAttempted` and `promptSubmitted`, the failed stage and its kind, the
   model and Power seen and selected (`modelSelected`), how each output was filled, the session's page counts (`pages`),
@@ -369,5 +375,7 @@ unknown: the website reports none.
   extended 2026-11-07; PROP-0005, retired).
 - **Out of scope:** automating sign-in, getting round a bot check (the human clears one), a headless mode, file upload
   and any Site's API.
-- **No automatic retry.** A prompt is never resent; a retry is System's `work retry`, and a quarantined Account leaves
-  it only through `system workers recheck`.
+- **No retry inside an attempt.** This Runtime never sends a prompt twice. A step is attempted again, in a new chat,
+  only by its Workflow's own [`retry`](../../docs/architecture/workflow-composition.md) (a failure the attempt marked
+  retryable: a missing or empty output block, or an Account that left routing) or by `work retry`. A quarantined
+  Account leaves it only through `system workers recheck`.

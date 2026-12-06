@@ -195,6 +195,30 @@ test('`keepChromeSeconds` is a number of seconds, 0 or more, on the Account or t
   assert.match(reasons(mount([{}], { keepChromeSeconds: Number.NaN }).listings)[0]!, /keepChromeSeconds is NaN/)
 })
 
+test('`attemptTimeoutMinutes` is a number of minutes above 0, on the Account or the row; anything else is refused', () => {
+  const { listings, workers } = mount([{ attemptTimeoutMinutes: 0 }, { attemptTimeoutMinutes: -5 }, { attemptTimeoutMinutes: 90 }, {}])
+  assert.match(reasons(listings)[0]!, /attemptTimeoutMinutes is 0; it must be a number of minutes above 0/)
+  assert.match(reasons(listings)[1]!, /attemptTimeoutMinutes is -5/)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a2', 'web/chatgpt/a3'],
+  )
+  assert.match(reasons(mount([{}], { attemptTimeoutMinutes: Number.NaN }).listings)[0]!, /attemptTimeoutMinutes is NaN/)
+})
+
+test('one ref on two Accounts: neither registers, which of the two is meant being unknown', () => {
+  const { listings, workers } = mount([
+    { ref: 'web/chatgpt/same', profileDir: 'web/one' },
+    { ref: 'web/chatgpt/same', profileDir: 'web/two' },
+    { profileDir: 'web/three' },
+  ])
+  assert.deepEqual(reasons(listings).slice(0, 2), Array(2).fill('the ref web/chatgpt/same is given to 2 Accounts of this row; each Account has its own'))
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a2'],
+  )
+})
+
 test('two Accounts on one profile directory: the second is refused, a profile being one Chrome and one health record', () => {
   const { listings, workers } = mount([{ profileDir: 'web/shared' }, { profileDir: 'web/shared/' }, { profileDir: 'web/own' }])
   assert.match(reasons(listings)[1]!, /profileDir .*web\/shared is the profile of web\/chatgpt\/a0/)

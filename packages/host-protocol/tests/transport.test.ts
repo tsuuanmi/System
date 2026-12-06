@@ -468,6 +468,16 @@ test('the code version covers every workspace package, the Workflows and the bun
   assert.notEqual(codeVersionAt(dir), scripts, 'a change in an unbuilt bin script is an upgrade')
 })
 
+test('two code roots that differ only in pnpm-lock.yaml have different code versions (depver-1)', () => {
+  const a = root('same')
+  const b = root('same')
+  writeFileSync(join(a, 'pnpm-lock.yaml'), 'lockfileVersion: "9.0"\npatchedDependencies:\n  pkg@1.0.0: sha256-aaa\n')
+  writeFileSync(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: "9.0"\npatchedDependencies:\n  pkg@1.0.0: sha256-bbb\n')
+  assert.notEqual(codeVersionAt(a), codeVersionAt(b), 'a dependency or patch change in pnpm-lock.yaml changes the code version')
+  writeFileSync(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: "9.0"\npatchedDependencies:\n  pkg@1.0.0: sha256-aaa\n')
+  assert.equal(codeVersionAt(a), codeVersionAt(b), 'equal pnpm-lock.yaml files give the same code version')
+})
+
 test("the code root is SYSTEM_CODE when set (an install's current link), else this checkout", () => {
   assert.equal(codeRoot({ SYSTEM_CODE: '/home/tan/.system/current' }), '/home/tan/.system/current')
   assert.equal(codeRoot({}), fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, ''))

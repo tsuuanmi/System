@@ -42,7 +42,7 @@ const mjsFiles = (dir: string, at = ''): string[] =>
     e.isDirectory() ? mjsFiles(dir, join(at, e.name)) : e.name.endsWith('.mjs') ? [join(at, e.name)] : [],
   )
 
-/** Files besides the built code that change what the Host does: the bundle's Cordis patch, the Workflows read at run time and the packages' unbuilt scripts. */
+/** Files besides the built code that change what the Host does: the bundle's Cordis patch, `pnpm-lock.yaml` (dependency versions and patch hashes), the Workflows read at run time and the packages' unbuilt scripts. */
 const behaviourFilesOf = (root: string): string[] => {
   let workflows: string[] = []
   try {
@@ -65,7 +65,7 @@ const behaviourFilesOf = (root: string): string[] => {
         return []
       }
     })
-  return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), ...workflows, ...scripts]
+  return [join(root, 'packages', 'bundle', 'cordis.patch.yml'), join(root, 'pnpm-lock.yaml'), ...workflows, ...scripts]
 }
 
 /** The checkout this module sits in. */
@@ -77,7 +77,8 @@ const uiOf = (root: string): string => join(root, 'packages', 'runtime-web', 'ui
 /**
  * What identifies the code: a short sha256 over the built `.js` files of the
  * System packages, in a stable order, and the `extra` files that change
- * behaviour (the bundle's Cordis patch), and the UI maps in `ui` (`*.yaml`, `*.json`). A directory that is not built counts as
+ * behaviour (the bundle's Cordis patch, `pnpm-lock.yaml`, the Workflows and
+ * the unbuilt `bin` scripts), and the UI maps in `ui` (`*.yaml`, `*.json`). A directory that is not built counts as
  * empty. The Host and each client compute it from their own files, so a
  * Host still running old code refuses a client built from new code.
  */

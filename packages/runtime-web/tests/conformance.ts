@@ -557,8 +557,9 @@ export function conformance(fixture: Fixture, env: Env): void {
           const first = await ask(p, 'first question')
           assert.equal(ok(await p.waitForAnswer(first), 'first wait').text, 'The FIRST answer')
           const second = await ask(p, 'second question')
-          // The first answer, its done marker and its text still stand on the page: none of it is the new answer.
-          const early = await p.waitForAnswer(second, { timeoutMs: 800 })
+          // The first answer, its done marker and its text still stand on the page: none of it is the new answer. The
+          // backstop ends this wait, not the idle clock: where the page marks the new answer as running, that is progress.
+          const early = await p.waitForAnswer(second, { backstopMs: 800 })
           assert.equal(early.status, 'unknown', JSON.stringify(early))
           const waited = await p.waitForAnswer(second)
           assert.equal(waited.value?.text, 'The SECOND answer')

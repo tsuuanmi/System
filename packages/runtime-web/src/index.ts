@@ -236,9 +236,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     return checked.ready ? report : { ...report, signedIn: false, detail: `signed in, but ${checked.detail}` }
   }
 
+  // A ref is how an Account is routed, signed in and rechecked: two entries under one ref would be two Chromes answering to one name.
+  const given = new Map<string, number>()
+  for (const entry of config.accounts ?? []) given.set(entry.ref, (given.get(entry.ref) ?? 0) + 1)
   const register = (entry: AccountConfig) => {
     const problem = accountProblem(entry)
     if (problem) throw new Error(problem)
+    if (given.get(entry.ref)! > 1) throw new Error(`the ref ${entry.ref} is given to ${given.get(entry.ref)} Accounts of this row; each Account has its own`)
     // A map that did not load refuses the Accounts of its Site with that one reason (WW6f).
     const mapProblem = registry.problems.get(entry.site!)
     if (mapProblem) throw new Error(`the UI map did not load: ${mapProblem}`)
@@ -288,6 +292,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (!(Array.isArray(cooldownSeconds) && cooldownSeconds.length > 0 && cooldownSeconds.every((n) => typeof n === 'number' && n > 0)))
       throw new Error(`cooldownSeconds is ${JSON.stringify(cooldownSeconds)}; it must be a list of seconds above 0`)
     const attemptTimeoutMinutes = entry.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
+    if (attemptTimeoutMinutes !== undefined && !(typeof attemptTimeoutMinutes === 'number' && attemptTimeoutMinutes > 0))
+      throw new Error(`attemptTimeoutMinutes is ${attemptTimeoutMinutes}; it must be a number of minutes above 0 (leave it out for no limit)`)
     const healthSettings: HealthSettings = { cooldownSeconds }
     // The Account's state lives in its directory, beside the profile, and survives a restart.
     const health = new AccountHealth(web.profileDir, entry.ref, { log, settings: healthSettings })

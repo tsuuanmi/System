@@ -165,6 +165,103 @@ test("a code block's text never starts with the header label the page also shows
   ])
 })
 
+/** A prompt sent on a fake whose answer comes only once `release` is called; the baseline of the wait. */
+async function sentAndHeld(timeouts: Record<string, number> = {}) {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  opened.push(async () => release())
+  const made = await start({ held: () => gate }, timeouts)
+  const { procedures } = made
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'ok', sent.reason)
+  return { ...made, baseline: sent.value!, release }
+}
+
+test('while an answer is awaited, a session that ended or the Site’s own error page ends the wait at once, each as its own kind', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const out = await sentAndHeld()
+  await out.page.evaluate(() => {
+    document.getElementById('composer')!.remove()
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<form data-logged-out><input aria-label="Ask anything"></form><button data-login-button>Get started</button>',
+    )
+  })
+  const signedOut = await out.procedures.waitForAnswer(out.baseline)
+  assert.deepEqual([signedOut.status, signedOut.evidence.kind, signedOut.evidence.error], ['failed', 'signed-out', 'reauth_required'], signedOut.reason)
+
+  const broken = await sentAndHeld()
+  await broken.page.evaluate(() => {
+    document.body.innerHTML = '<main><h1>Something went wrong</h1><p role="alert">An error occurred. Please try again later.</p></main>'
+  })
+  const errored = await broken.procedures.waitForAnswer(broken.baseline)
+  assert.deepEqual([errored.status, errored.evidence.kind, errored.evidence.error], ['failed', 'error-page', 'overloaded'], errored.reason)
+})
+
+test('an answer that is running with no text yet is progress: the wait goes on past the idle clock', { skip, timeout: 60_000 }, async () => {
+  const { procedures, baseline, release } = await sentAndHeld({ answer: 1.5 })
+  setTimeout(release, 4000)
+  const waited = await procedures.waitForAnswer(baseline)
+  assert.equal(waited.status, 'ok', waited.reason)
+})
+
+test('a send that fails before its click or key reached the page is rejected at once: nothing was sent', { skip, timeout: 60_000 }, async () => {
+  const { fake, page: tab, procedures } = await start({}, { sendAck: 20 })
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  // The Send control is on the page and never becomes usable.
+  await tab.evaluate(() => ((document.getElementById('send') as HTMLButtonElement).disabled = true))
+  const sent = await procedures.send()
+  assert.deepEqual([sent.status, sent.evidence.outcome, sent.evidence.error], ['failed', 'rejected', 'ui_drift'], sent.reason)
+  assert.equal(fake.sent.length, 0)
+})
+
+test('an answer that stands with nothing running and no done marker ends the wait as a drift of the map, not as a slow Site', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  // A done marker that no longer matches anything on the page.
+  const drifted: UiMap = {
+    ...MAP,
+    elements: { ...MAP.elements, 'answer.gone': { candidates: [{ css: '#no-such-marker' }] } },
+    states: { ...MAP.states, 'answer.never': { visible: 'answer.gone' } },
+    answer: { ...MAP.answer, done: 'answer.never' },
+  }
+  const { procedures } = await start({}, { answer: 2 }, drifted)
+  for (const step of [
+    () => procedures.checkAuth(),
+    () => procedures.ensureMode(),
+    () => procedures.openChat(),
+    () => procedures.insertInstructions('Anything'),
+  ]) {
+    const result = await step()
+    assert.equal(result.status, 'ok', result.reason)
+  }
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'ok', sent.reason)
+  const waited = await procedures.waitForAnswer(sent.value!)
+  assert.deepEqual([waited.status, waited.evidence.phase, waited.evidence.error], ['unknown', 'not marked done', 'ui_drift'], waited.reason)
+  assert.match(waited.reason!, /answer\.done/)
+})
+
 // Live on gemini.google.com (2026-12-06): seven answers in a row on one Account were a finished turn that held only one of these sentences.
 test("the shipped Gemini map reads Gemini's own error sentence in place of an answer as the Site's error", { skip, timeout: 60_000 }, async () => {
   const { map } = shippedSite('gemini')
@@ -189,6 +286,61 @@ test("the shipped Gemini map reads Gemini's own error sentence in place of an an
     assert.deepEqual([failed.status, failed.evidence.kind, failed.evidence.retryable], ['failed', 'site-error', true], sentence)
   }
   assert.equal((await read('Paris is the capital of France.')).value?.text, 'Paris is the capital of France.')
+})
+
+test('an answer that left the page between the count and the read is a failed read, not an error of the code', { skip, timeout: 60_000 }, async () => {
+  const { map } = shippedSite('gemini')
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  await tab.setContent('<user-query>Anything</user-query><model-response><message-content><p>An answer.</p></message-content></model-response>')
+  // The turn is counted, then the page changes under the read: the answer no longer resolves.
+  procedures.engine.resolve = async () => {
+    throw new ProviderError('ui_drift', 'the element is gone')
+  }
+  const read = await procedures.readAnswer({ turns: 0, userTurns: 0 })
+  assert.deepEqual([read.status, read.evidence.turns], ['failed', 1], read.reason)
+})
+
+test("a tier asked of a Site with no Power control is the request's fault, not a drift of the map", { skip, timeout: 60_000 }, async () => {
+  const { map } = shippedSite('gemini')
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  const asked = await procedures.selectPower('frontier')
+  assert.deepEqual([asked.status, asked.evidence.error], ['failed', 'invalid_input'], asked.reason)
+  assert.equal((await procedures.selectPower()).status, 'ok', 'no tier asked: nothing to select')
+})
+
+// The map format has said so since `ui-map@1.4`; nothing read the rule.
+test("an error rule of the map `on: answer` fails the read of an answer that shows it, as the rule's kind; an earlier answer does not count", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const shipped = shippedSite('gemini').map
+  const map: UiMap = {
+    ...shipped,
+    elements: { ...shipped.elements, 'answer.limit': { cardinality: 'many', candidates: [{ text: { en: '^You have reached your limit' } }] } },
+    errors: [...shipped.errors, { when: { visible: 'answer.limit' }, kind: 'quota_exhausted', on: 'answer' }],
+  }
+  const tab = await page()
+  const procedures = proceduresOf(tab, webDefaults('/unused', map), map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+  )
+  const turn = (text: string) => `<user-query>Anything</user-query><model-response><message-content><p>${text}</p></message-content></model-response>`
+  await tab.setContent(turn('You have reached your limit for today.') + turn('Paris is the capital of France.'))
+  assert.equal((await procedures.readAnswer({ turns: 1, userTurns: 1 })).value?.text, 'Paris is the capital of France.')
+  await tab.setContent(turn('Paris is the capital of France.') + turn('You have reached your limit for today.'))
+  const limited = await procedures.readAnswer({ turns: 1, userTurns: 1 })
+  assert.deepEqual([limited.status, limited.evidence.error], ['failed', 'quota_exhausted'], limited.reason)
 })
 
 // Live on gemini.google.com (2026-12-06, signed in): the toggle is the button of `temp-chat-button`; on, it is named "Turn off temporary chat"
