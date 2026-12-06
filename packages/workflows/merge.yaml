@@ -17,8 +17,8 @@ steps:
     retry: { onFail: [ship.publish], max: 1 }
     instructions: |
       Your working directory is the tip of `dev`. The Task names the milestone branch to merge into it: run
-      `git merge --no-commit --no-ff <branch>` on it (not `--squash`: it needs no committer identity and commits
-      nothing), resolve every conflict so the result keeps what both sides mean, and leave the merged tree in the working directory
+      `git merge --no-commit --no-ff <branch>` on it (not `--squash`; it commits nothing, but git still wants a committer
+      identity: when there is none, pass any with `git -c user.name=... -c user.email=...`), resolve every conflict so the result keeps what both sides mean, and leave the merged tree in the working directory
       uncommitted with the merge in progress (System captures it as one merge commit on `dev`, its second parent the branch's tip, so
       the branch's commits are ancestors of `dev`). Change nothing the merge does not bring, and do not fix failing tests or checks: when they fail, System
       names the milestone's Items so a person can find the one that broke them.

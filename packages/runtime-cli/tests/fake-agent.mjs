@@ -189,7 +189,7 @@ if (has('env'))
 const merged = /Merge `(origin\/m\/[a-z0-9-]+)` into this tree/.exec(prompt)?.[1]
 if (merged)
   try {
-    execFileSync('git', ['merge', '--no-commit', '--no-ff', merged], { cwd, stdio: 'pipe' })
+    execFileSync('git', ['-c', 'user.name=worker', '-c', 'user.email=worker@invalid', 'merge', '--no-commit', '--no-ff', merged], { cwd, stdio: 'pipe' })
   } catch {
     /* conflicts stay in the tree, as a Worker would find them */
   }
