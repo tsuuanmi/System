@@ -188,6 +188,9 @@ says `signed-out` is an Outside failure with that cause.
 A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
 (headless tool denial, non-JSON structured final result, or invalid model selection) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
+A step reopened after a retryable failure (route-1) is routed first to an Account of a Runtime
+that did not fail it, then to an Account that did not fail it, and only then to one that did; the
+routing record's candidate reasons say which.
 Old records carry `rateLimited` on a failed step, which stays failed.
 `system work report` sums the waits and limits as `waitedForSlotMs` and
 `rateLimitedAttempts`. The wait is measured in the Host's memory, so a Host

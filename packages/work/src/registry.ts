@@ -390,6 +390,8 @@ export class Capabilities {
     attempts: ReadonlyMap<string, number> = new Map(),
     prefer?: string,
     excluded: ReadonlySet<string> = new Set(),
+    /** route-1: the step failed retryable earlier on these Accounts and Runtimes (`runtimes` maps each capable Account to its Runtime). */
+    failed?: { accounts: ReadonlySet<string>; runtimes: ReadonlySet<string>; runtimeOf: ReadonlyMap<string, string> },
   ): Route<WorkerPort> {
     const rankable = this.rankable(needs, only, free)
     const passedOver = rankable.filter((w) => limited.has(w.ref))
@@ -406,7 +408,22 @@ export class Capabilities {
     // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
     const preferred = prefer ? pool.filter((w) => w.capabilities.includes(prefer)) : []
     const first = preferred.length ? rank(preferred) : undefined
-    const ranking = first?.selected ? first : rank(pool)
+    // route-1: an Account of a Runtime that did not fail the step, then one that did not fail it itself, then the rest.
+    const tierOf = (w: WorkerPort) => {
+      if (!failed) return 0
+      const runtime = failed.runtimeOf.get(w.ref)
+      if (!(runtime && failed.runtimes.has(runtime)) && !failed.accounts.has(w.ref)) return 0
+      return failed.accounts.has(w.ref) ? 2 : 1
+    }
+    let ranking = first?.selected ? first : rank(pool)
+    if (!first?.selected && failed)
+      for (const tier of [0, 1, 2]) {
+        const ranked = rank(pool.filter((w) => tierOf(w) === tier))
+        if (ranked.selected) {
+          ranking = ranked
+          break
+        }
+      }
     let full = false
     const candidates = this.workers.map((w) => {
       const missing = needs.filter((c) => !w.capabilities.includes(c))
@@ -419,6 +436,13 @@ export class Capabilities {
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
       const reason = ranking.reasons[w.ref] ?? `capable; ${prefer} Account preferred`
+      const tier = tierOf(w)
+      if (ranking.selected !== w.ref && tier > 0 && failed)
+        return {
+          ref: w.ref,
+          selected: false,
+          reason: tier === 2 ? 'failed earlier on this step (retryable)' : `Runtime ${failed.runtimeOf.get(w.ref)} failed earlier on this step (retryable)`,
+        }
       return { ref: w.ref, selected: ranking.selected === w.ref, reason }
     })
     const selected = rankable.find((w) => w.ref === ranking.selected)
