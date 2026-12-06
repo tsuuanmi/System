@@ -224,7 +224,7 @@ test('a record stored before the failure schema still loads and folds: its cause
   }
   const parsed = workRecordSchema.parse(old)
   assert.deepEqual(
-    summarize(parsed).failures.map((f) => [f.kind, f.unknown, f.outside]),
+    summarize(parsed).failures.map((f) => [f.kind, f.unrecorded, f.outside]),
     [
       ['attempt', true, undefined],
       ['verdict', true, undefined],

@@ -48,7 +48,7 @@ test('flaky has one meaning: the Verifier re-run and another Work passing the sa
   assert.deepEqual([b.kind, b.cause, b.class], [a.kind, a.cause, a.class])
 })
 
-test('classify places a cause per failure: change, Outside, unknown; isChangeFailure reads it', () => {
+test('classify places a cause per failure: change, Outside, unrecorded, unknown; isChangeFailure reads it', () => {
   const change = build([admitted, verified('fail', id('1'), id('c'))])
   assert.deepEqual(
     classify(change).map((f) => [f.cause, f.class]),
@@ -64,7 +64,15 @@ test('classify places a cause per failure: change, Outside, unknown; isChangeFai
   const bare = build([admitted, verified('fail', id('1'), id('c'), { failure: undefined })])
   assert.deepEqual(
     classify(bare).map((f) => f.cause),
-    ['unknown'],
+    ['unrecorded'],
+  )
+  const odd = build([
+    admitted,
+    { type: 'observed', at, stepId: 'task', attemptId: 'a', status: 'failed', outputs: {}, reason: 'x', failure: { kind: 'check' } } as Unnumbered,
+  ])
+  assert.deepEqual(
+    classify(odd).map((f) => [f.cause, f.class]),
+    [['unknown', 'unknown']],
   )
   assert.equal(isChangeFailure(build([admitted], 'work:3', 'succeeded')), false)
 })

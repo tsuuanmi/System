@@ -394,8 +394,10 @@ export class Procedures {
         const text = await engine.text(id).catch(() => '')
         return text.split('\n')[0]!.split(',')[0]!.trim() || null
       }
+      let opened = false
       try {
         await this.openMenu()
+        opened = true
         seen.power = await level(model.powerStatus)
         if (map.elements[model.selected]) {
           if (map.actions[model.showModels]) await engine.act(model.showModels)
@@ -409,6 +411,7 @@ export class Procedures {
       return done(
         {
           observed: true,
+          menu: opened,
           model: seen.model !== null,
           power: seen.power !== null,
         },

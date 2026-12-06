@@ -194,7 +194,7 @@ Old records carry `rateLimited` on a failed step, which stays failed.
 restart starts it again. The report also classes each failure as an Outside
 failure or a failure of the change, from the recorded failure fields
 ([GLOSSARY](../../GLOSSARY.md); `packages/work/src/failure.ts` and `outside.ts`;
-a record written before the fields is `unknown`). For each `research.citation-check` verdict, the
+a record written before the fields is `unrecorded`). For each `research.citation-check` verdict, the
 report (`citations`) and `system work trace` give the sources confirmed, not
 confirmed and unreadable and the confirmed ratio against the criteria's
 minimum, read from the stored `citation-check` Artifact.

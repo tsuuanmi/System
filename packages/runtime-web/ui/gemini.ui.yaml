@@ -2,7 +2,8 @@
 # model menu, a sent prompt and its answer were checked there. Signed in (two Accounts, one in English and one in
 # Vietnamese), the checker holds on the home page. Not bound yet: the temporary chat a signed-in page offers.
 # The `overlays` rule was seen to work once (the tip does not come back on an Account that dismissed it).
-# Two Works at once on one signed-in Account ran their turns to the end (2026-12-06).
+# Two Works at once on one signed-in Account ran their turns to the end (2026-12-06); none is accepted yet: the
+# answers of the later runs were the Site's own error sentences (`answer.error`).
 # When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
 schema: ui-map@1.13
 provider: gemini-web
@@ -152,8 +153,13 @@ elements:
     candidates:
       - { css: 'model-response message-actions' }
   answer.error:
+    description: >-
+      The Site's own error in place of an answer, looked for inside the newest answer only. Live 2026-12-06: five
+      answers in a row on one Account were a finished turn that held one of these two sentences and nothing else.
     cardinality: many
     candidates:
+      - { text: { en: '^I.m having a hard time fulfilling your request' } }
+      - { text: { en: '^I encountered an error doing what you asked' } }
       - { css: '[role="alert"]' }
   answer.code:
     cardinality: many
@@ -178,8 +184,9 @@ actions:
     target: composer.model
     verify: { visible: model.menu }
     sideEffect: reversible
-    # The mode picker is drawn some seconds after the composer (live 2026-12-06: over 5 s on one Account).
-    timeouts: { resolveMs: 60000, verifyMs: 5000 }
+    # The mode picker is drawn with the composer, or not at all: the first load after Chrome starts sometimes never
+    # draws it, and the next load does (live 2026-12-06, both Accounts). A turn opens the Site once more for it.
+    timeouts: { resolveMs: 15000, verifyMs: 5000 }
   model.close:
     do: press
     key: Escape

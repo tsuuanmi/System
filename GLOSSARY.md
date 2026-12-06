@@ -32,7 +32,7 @@ The share of a quota window above which an Account takes no new step.
 _Avoid_: limit, threshold
 
 **Outside failure**:
-A failure, hold or operator touch of a Work caused by its surroundings (machine load, an Account's quota, a Host restart, a conflict with other work, a slow Host), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unknown`.
+A failure, hold or operator touch of a Work caused by its surroundings (machine load, an Account's quota, a Host restart, a conflict with other work, a slow Host), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring.
 _Avoid_: infra error, flake (a flake is one kind)
 
 **Process failure**:
@@ -184,6 +184,12 @@ _Avoid_: file, blob, output (an output is one use of an Artifact)
 A step of a Workflow that runs Verifiers on a Worker step's output and
 records a Verdict for each; a Work goes on only on a pass.
 _Avoid_: test (a test is one thing a Check may run), gate
+
+**Preflight**:
+The cheap checks a Worker runs inside its Attempt before it hands over its
+change, so a Check fails less often. A Preflight is never a Verdict and is not
+evidence. See [ADR-0027](docs/decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md).
+_Avoid_: self-check, pre-verify, local check
 
 **Effect**:
 An external change a Workflow makes to the world, such as merging a commit,
