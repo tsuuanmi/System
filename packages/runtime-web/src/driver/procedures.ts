@@ -1,6 +1,6 @@
 /**
  * The generic Procedures of a website Worker (PLAN WW step 2): fixed control flow over the UI engine,
- * bound to one Site by its map (`ui-map@1.13`: `site`, `modes`, `answer`, `attach`, `settings` and the
+ * bound to one Site by its map (`ui-map@1.14`: `site`, `modes`, `answer`, `attach`, `settings` and the
  * `auth`, `composer` and `model` bindings, which name the states, actions and elements used here).
  * No Site and no id is named here; a Site is a map and a page.
  *

@@ -140,6 +140,8 @@ export interface UiSite {
   origin: string
   /** `ui-map@1.10`: the provider's name as a stored conversation records it; absent, the map's `provider`. */
   name?: string
+  /** `ui-map@1.14`: the Site's Provider (GLOSSARY), the company its Accounts sign in with (`openai`, `google`); the map's own `provider` is the driver's name for the Site. */
+  provider?: string
   /** `ui-map@1.10`: the capabilities every Account of the site offers (`web.search`, `web.browse`); a map grants no Role and no Tier. */
   abilities?: string[]
   /** `ui-map@1.10`: the path of the page a new chat starts on; absent, `/`. */
@@ -238,7 +240,7 @@ export type UiComposer = Section<'composer'>
 export type UiModel = Section<'model'>
 
 export interface UiMap {
-  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13}`
+  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14}`
   provider: string
   uiRevision: string
   locales: string[]

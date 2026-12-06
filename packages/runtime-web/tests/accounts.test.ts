@@ -228,6 +228,14 @@ test('a registered web Worker reports the one list it is matched against, its Ru
   assert.ok(port.capabilities.includes('web.search') && port.capabilities.includes('research.lane-b'))
 })
 
+test("a web Worker's Provider is its Site's, as the UI map names it: OpenAI for ChatGPT, Google for Gemini", () => {
+  const { workers } = mount([{ ref: 'web/chatgpt/1' }, { ref: 'web/gemini/1', site: 'gemini' }])
+  assert.deepEqual(
+    workers.map((w) => w.provider),
+    ['openai', 'google'],
+  )
+})
+
 test('unloading the row ends the browser session of each Account; mounting it again gives a session that works', async () => {
   const profile = join(root, 'web', 'unload')
   const first = mount([{ profileDir: profile }])

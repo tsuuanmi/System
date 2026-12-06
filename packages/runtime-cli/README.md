@@ -165,8 +165,12 @@ the value; an Account with no `tokenRef` leaves only on a success); `not registe
 Among the accounts that have every capability of a step and a free slot (the rule is `rankByHeadroom` in
 [headroom.ts](../work/src/headroom.ts); the controller reads `quota()` of each, once per choice):
 
-0. If the step names `prefer` and any free, capable, unlimited account has that capability and is not over the ceiling,
-   only those are ranked; otherwise all are. Rules 1-5 apply within the group.
+0. If the step names `preferOtherProvider` and any free, capable, unlimited account of a Provider other than those
+   the named steps were last dispatched to can take it, only those accounts are ranked; otherwise all are, and the
+   chosen account's reason ends `; no Account of another Provider than <names> could take the step`. An account's
+   Provider is its Runtime's (`anthropic`, `openai`, `google`; a `web` account's is its Site's, the UI map's
+   `site.provider`). Within that group, if the step names `prefer` and any free, capable, unlimited account has that
+   capability and is not over the ceiling, only those are ranked; otherwise all are. Rules 1-5 apply within the group.
 1. The free account with the most headroom (100 minus its fuller window) takes the step; no account is preferred by
    name. An account at or over the ceiling in either window is not chosen.
 2. A tie goes to the account with the fewest attempts that UTC day, then registration order.

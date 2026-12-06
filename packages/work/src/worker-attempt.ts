@@ -45,6 +45,7 @@ export async function dispatchWorker(
     s.prefer,
     excluded,
     failed,
+    providersOf(core, record, s.preferOtherProvider),
   )
   if (route.cpuWait) {
     // psi-1: shown durably once; running attempts go on, the step is routed again at the next retry.
@@ -93,6 +94,17 @@ export async function dispatchWorker(
     record,
     attempt: { workId: record.id, attemptId, step: s, worker: route.selected, inputs, ...(takeover?.reason ? { reopenReason: takeover.reason } : {}) },
   }
+}
+
+/** The Providers of the Accounts the named steps were last dispatched to; a step not dispatched yet, or an Account without a Provider, names none. */
+function providersOf(core: Core, record: WorkRecord, steps: readonly string[] = []): Set<string> {
+  const providers = new Set<string>()
+  for (const stepId of steps) {
+    const last = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === stepId)
+    const provider = last?.type === 'dispatched' ? core.capabilities.workerFor(last.selected)?.provider : undefined
+    if (provider !== undefined) providers.add(provider)
+  }
+  return providers
 }
 
 /** route-1: where the step failed retryable before; absent when it did not, so a first dispatch reads no status. */

@@ -1,16 +1,18 @@
-# Brainstorm. Two Workers on different providers propose independently from
-# the same brief, each with its own stance (idea-a the pragmatist, idea-b the
-# skeptic); a third attempt compares the two exact proposals. Routing is
-# by role capability (brainstorm.idea-a, brainstorm.idea-b,
-# brainstorm.synthesis), which the profile gives to one account each. There is
+# Brainstorm. Two Workers propose independently from the same brief, each with
+# its own stance (idea-a the pragmatist, idea-b the skeptic); a third attempt
+# compares the two exact proposals. Routing is by Role (brainstorm.idea,
+# brainstorm.synthesis), which the profile gives to any number of Accounts;
+# each proposal prefers an Account of another Provider than the other one's,
+# and takes one of the same Provider only when no other can take it. There is
 # no verifier: a finished Work means the three outputs exist, not that their
 # content is right. Same schema and controller as the other Workflows.
 schema: system.workflow/v1
 id: brainstorm
-version: 2
+version: 3
 steps:
   - id: idea-a
-    capabilities: [brainstorm.idea-a]
+    capabilities: [brainstorm.idea]
+    preferOtherProvider: [idea-b]
     inputs:
       brief: $work.input
     outputs: [proposal]
@@ -27,7 +29,8 @@ steps:
       5. Open questions: what you do not know and would check first.
       Do not change any other file.
   - id: idea-b
-    capabilities: [brainstorm.idea-b]
+    capabilities: [brainstorm.idea]
+    preferOtherProvider: [idea-a]
     inputs:
       brief: $work.input
     outputs: [proposal]

@@ -171,6 +171,7 @@ export function keepRefreshedAuth(auth: { attempt: string; account: string; befo
 
 export const codex: CliAdapter = {
   runtime: 'codex',
+  provider: 'openai',
   defaultCommand: 'codex',
   async preflight(account) {
     const source = join(account.codexHome ?? '', 'auth.json')

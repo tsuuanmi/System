@@ -61,6 +61,8 @@ export interface ParseOptions {
 
 export interface CliAdapter {
   readonly runtime: Runtime
+  /** The Provider (GLOSSARY) that holds the sign-in of the Runtime's Accounts. */
+  readonly provider: string
   /** The CLI's name, resolved on PATH when the account names none. */
   readonly defaultCommand: string
   /** What accounts share one slot: those with the same key run one attempt at a time (antigravity: the resolved agyHome). Absent: the Account's ref is the key. */

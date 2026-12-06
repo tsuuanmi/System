@@ -93,6 +93,7 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
   return {
     ref: account.ref,
     capabilities: account.capabilities,
+    provider: adapterFor(account.runtime)?.provider,
     maxConcurrentAttempts: account.maxConcurrentAttempts,
     slotKey: adapterFor(account.runtime)?.slotKey?.(account),
     quotaCeilingPercent: account.quotaCeilingPercent,

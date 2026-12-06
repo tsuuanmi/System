@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
 import { adapterFor } from '../src/adapters/index.ts'
-import type { Account } from '../src/agent.ts'
+import { agentWorker, type Account } from '../src/agent.ts'
 import { RUNTIME_ABILITIES } from '../src/runtimes.ts'
 
 const src = join(import.meta.dirname, '..', 'src')
@@ -37,6 +37,13 @@ test('every adapter is registered under its own Runtime name and declares abilit
     assert.ok(RUNTIME_ABILITIES[runtime].length > 0)
   }
   assert.equal(adapterFor('unknown'), undefined)
+})
+
+test("an Account's Worker names the Provider of its Runtime: Anthropic, OpenAI, Google", () => {
+  assert.deepEqual(
+    (['claude-code', 'codex', 'antigravity'] as const).map((runtime) => agentWorker(account(runtime), {} as never, {} as never, '/unused').provider),
+    ['anthropic', 'openai', 'google'],
+  )
 })
 
 test('Claude Code preflight refuses without a token; with one it stages the token as the only variable', async () => {

@@ -166,7 +166,8 @@ Account has a free slot. The slot is reserved in the lane before `dispatched`
 is appended, and released when `observed` or `attempt-lost` is.
 
 Routing takes, among the capable Accounts **with a free slot**, the one with
-the most quota headroom (among those with the step's `prefer` capability, when
+the most quota headroom (among those of another Provider than the steps its
+`preferOtherProvider` names ran on, and those with its `prefer` capability, when
 any can take it; ties by attempts that UTC day; rules in the
 [agents README](../../packages/runtime-cli/README.md#routing-by-headroom)); a full
 Account is passed over (its candidate reason is `capable; no free slot`). The

@@ -2,7 +2,7 @@
 # ChatGPT Web UI map (ui-map@1.0, ADR-0021). Checked against the live site on 2026-10-11
 # (a research note, now in Git history).
 # When the site changes, edit this file (and the fixture), not the driver code.
-schema: ui-map@1.10
+schema: ui-map@1.14
 provider: chatgpt-web
 uiRevision: '2026-10-11'
 locales: [en]
@@ -34,6 +34,8 @@ site:
   origin: 'https://chatgpt.com'
   # ui-map@1.10: the provider as a stored conversation names it, and what every Account of the site can do.
   name: ChatGPT
+  # ui-map@1.14: the company the Site's Accounts sign in with.
+  provider: openai
   abilities: [web.search, web.browse]
   # The domains whose cookies a cookie import keeps.
   cookieDomains: ['chatgpt.com', 'openai.com']
