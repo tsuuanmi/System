@@ -183,6 +183,10 @@ export interface FakeOptions {
   modelPicker?: boolean
   /** The first this many app pages come up without the model picker, the next ones with it (live on gemini.google.com 2026-12-06: a first load that never drew its mode picker). */
   pickerMissingLoads?: number
+  /** Such a page is also without the temporary chat's button (live on gemini.google.com 2026-12-06, signed in). */
+  halfDrawn?: boolean
+  /** Whether the page has the temporary chat's button (default true). */
+  temporaryButton?: boolean
   /** The model menu is already open when the page loads (a previous attempt left it so). */
   menuOpen?: boolean
   /** The Power levels, lowest first (default five). */
@@ -369,7 +373,7 @@ function render() {
   $('mode-work').setAttribute('aria-pressed', String(mode === 'work'))
   $('input').setAttribute('aria-label', options.workComposer || mode === 'work' ? 'Work with ChatGPT' : 'Chat with ChatGPT')
   $('modes').hidden = temporary || !modesShown
-  $('temp').hidden = temporary
+  $('temp').hidden = temporary || options.temporaryButton === false
   $('temp-off').hidden = !temporary
   $('title').textContent = temporary ? 'Temporary chat' : 'Where should we begin?'
   const empty = !$('input').textContent.trim()
@@ -706,6 +710,8 @@ export class FakeChatGpt {
       features: ['deep-research', 'web-search', 'image-generation'],
       modelPicker: true,
       pickerMissingLoads: 0,
+      halfDrawn: false,
+      temporaryButton: true,
       menuOpen: false,
       powers: ['Instant', 'Low', 'Medium', 'High', 'Max'],
       powerStuck: false,
@@ -909,7 +915,7 @@ export class FakeChatGpt {
     const match = /^\/c\/([0-9a-f-]+)$/.exec(url.pathname)
     const bare = this.pickerMissingShown < this.options.pickerMissingLoads
     if (bare) this.pickerMissingShown++
-    const options = bare ? { ...this.options, modelPicker: false } : this.options
+    const options = bare ? { ...this.options, modelPicker: false, temporaryButton: !this.options.halfDrawn } : this.options
     const page = html(options, match ? this.conversations.get(match[1]!) : undefined, match && this.deleted.has(match[1]!) ? match[1] : undefined, [
       ...this.conversations.keys(),
     ])

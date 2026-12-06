@@ -5,6 +5,9 @@
  * The whole contract on any Site is conformance.test.ts. One tab of the file's shared Chrome per case. Headed Chrome on a private Xvfb; `test:web`.
  */
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import type { Page } from 'patchright-core'
 import type { UiMap } from '../src/driver/ui-ops/map.ts'
@@ -186,4 +189,33 @@ test("the shipped Gemini map reads Gemini's own error sentence in place of an an
     assert.deepEqual([failed.status, failed.evidence.kind, failed.evidence.retryable], ['failed', 'site-error', true], sentence)
   }
   assert.equal((await read('Paris is the capital of France.')).value?.text, 'Paris is the capital of France.')
+})
+
+// Live on gemini.google.com (2026-12-06, signed in): the toggle is the button of `temp-chat-button`; on, it is named "Turn off temporary chat"
+// and the chat window has `is-temporary-chat`. The address stays the home's.
+test("the shipped Gemini map enters Gemini's temporary chat, and an Account of the Site asks in one unless it says otherwise", {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const { map } = shippedSite('gemini')
+  const home = `<chat-window><temp-chat-button><gem-icon-button><button aria-label="Turn on temporary chat">x</button></gem-icon-button></temp-chat-button>
+    <rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea></chat-window>
+    <script>const b = document.querySelector('button'); b.onclick = () => { const on = document.querySelector('chat-window').classList.toggle('is-temporary-chat'); b.setAttribute('aria-label', on ? 'Turn off temporary chat' : 'Turn on temporary chat') }</script>`
+  const server = createServer((_, response) => response.setHeader('content-type', 'text/html').end(home)).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const tab = await page()
+  const web = webDefaults('/unused', map)
+  const procedures = proceduresOf(tab, { ...web, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/app?hl=en` }, map)
+  opened.push(
+    async () => procedures.dispose(),
+    () => release(tab),
+    async () => void server.close(),
+  )
+  assert.equal(web.temporaryChat, true)
+  const entered = await procedures.openChat({ temporary: 'required' })
+  assert.deepEqual([entered.status, entered.evidence.temporary, entered.reason], ['ok', true, undefined])
+  assert.equal(await tab.locator('chat-window.is-temporary-chat').count(), 1)
+  // Asked again on the same page, the toggle is not clicked a second time: that would leave the temporary chat.
+  await procedures.openChat({ temporary: 'required' })
+  assert.equal(await tab.locator('chat-window.is-temporary-chat').count(), 1)
 })
