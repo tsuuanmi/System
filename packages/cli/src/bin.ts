@@ -8,9 +8,9 @@
 // Under a Node older than 24.9 this file still has to load, to pick the newer Node: it statically imports only plain-JavaScript
 // modules of @system/install (service.mjs), and loads everything else after the choice.
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { constants, homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MIN_NODE, hostCommand, installEntry, installRoot, nodeChoice, supervise } from '@system/install/service'
 import { remoteUrl } from './remote-url.ts'
@@ -48,6 +48,13 @@ Move the install (~/.system, or SYSTEM_INSTALL) to the newest commit of main tha
 }
 const self = fileURLToPath(import.meta.url)
 const repo = resolve(dirname(self), '..', '..', '..')
+// `--version` and `-V`: the release's version, and its commit when it is a release of an install (`releases/<commit>`); no Host, no DSH.
+if (process.argv.length === 3 && (process.argv[2] === '--version' || process.argv[2] === '-V')) {
+  const { version } = JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string }
+  const commit = basename(dirname(repo)) === 'releases' ? ` ${basename(repo)}` : ''
+  process.stdout.write(`${version}${commit}\n`)
+  process.exit(0)
+}
 // A release of the install runs as the install's `current` link, so the profile, the unit and the Host's
 // look for new code all follow a switch of that link (`system update`); a checkout runs as itself.
 const install = installRoot(repo, existsSync)

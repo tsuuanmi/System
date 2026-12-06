@@ -58,6 +58,8 @@ What `system` does ([ADR-0004](../../docs/decisions/ADR-0004-mvp-0-operating-dec
   [install and update](../../docs/operations/install-and-update.md#install-and-start)). `--wait` defaults to 75 minutes.
 - `system init --help` and `system update --help` (and `-h`) print what the command does and its options, exit 0 and
   run nothing.
+- `system --version` (and `-V`) prints the release on one line, the version of this package and, for a release of an install
+  (`releases/<commit>`), its commit; exit 0, no Host.
 - `system mcp` serves MCP on stdio through the front of [`@system/mcp`](../mcp/README.md), which `bin.ts` loads.
 - `system host --supervise` (development, no systemd) stays as a small supervisor around `system host` and runs it
   again, through the install's launcher so a switched `current` is new code, after exit 75, the status of a Host that
