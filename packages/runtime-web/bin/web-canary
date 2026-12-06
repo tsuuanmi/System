@@ -45,7 +45,8 @@ function fail(message) {
 }
 
 function sys(args, timeout = 120_000) {
-  const ran = spawnSync(system, [...systemArgs, ...args], { encoding: 'utf8', timeout })
+  // The records of a Host grow without a bound the canary could name: Node's default for a child's output is 1 MiB.
+  const ran = spawnSync(system, [...systemArgs, ...args], { encoding: 'utf8', timeout, maxBuffer: Infinity })
   if (ran.error) fail(`cannot run ${system}: ${ran.error.message}`)
   return ran
 }
@@ -182,6 +183,8 @@ const quantile = (values, q) => values[Math.max(0, Math.ceil(q * values.length) 
 function stageTimes(runs) {
   const times = new Map()
   const without = new Map()
+  // The stages whose times are reported; a turn also has stages named `model` and `power`, which here are counts of what the page showed.
+  const TIMED = ['launch', 'wait']
   const empty = () => ({ launch: [], wait: [], model: new Map(), powerBefore: new Map(), power: new Map(), target: new Map() })
   for (const run of runs) {
     if (!run.evidence) {
@@ -195,7 +198,7 @@ function stageTimes(runs) {
       const value = (key === 'target' ? evidence.powerTarget : evidence[key]) ?? 'unread'
       byStage[key].set(value, (byStage[key].get(value) ?? 0) + 1)
     }
-    for (const stage of evidence.stages ?? []) if (stage.stage in byStage && typeof stage.elapsedMs === 'number') byStage[stage.stage].push(stage.elapsedMs / 1000)
+    for (const stage of evidence.stages ?? []) if (TIMED.includes(stage.stage) && typeof stage.elapsedMs === 'number') byStage[stage.stage].push(stage.elapsedMs / 1000)
     times.set(run.account, byStage)
   }
   process.stdout.write('stage times (s, median / p95 of runs with evidence)\n')
