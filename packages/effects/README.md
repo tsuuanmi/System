@@ -15,6 +15,11 @@ Workers never hold these credentials: the token comes from the DSH credential st
 merge queue calls the [verifiers](../verifiers/README.md) pinned at admission. Merge policy is
 [ADR-0008](../../docs/decisions/ADR-0008-dev-integration-branch.md).
 
+Effects and [`@system/git`](../git/README.md) are apart because git is a layer-0 library every package may call to read and
+capture, while effects is the layer-3 row that changes the world under the controller's effect records and the release
+hold ([ADR-0017](../../docs/decisions/ADR-0017-plugin-boundaries-follow-dsh-seams.md) decision 2,
+[ADR-0019](../../docs/decisions/ADR-0019-a-release-is-cut-at-a-commit.md), [ADR-0025](../../docs/decisions/ADR-0025-packages-sit-in-layers.md)).
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
