@@ -15,8 +15,8 @@ const row = (id: string) => bundle[0]!.insert.find((entry) => entry.id === id)!
 
 test('the shipped Accounts have the develop.implement Role, and grant no ability or old name', () => {
   const accounts = row('runtime-cli').config!.accounts!
-  const claude = accounts.find((account) => account.ref === 'claude-code/default')!
-  const codex = accounts.find((account) => account.ref === 'codex/default')!
+  const claude = accounts.find((account) => account.ref === 'claude-code/1')!
+  const codex = accounts.find((account) => account.ref === 'codex/1')!
   assert.ok(claude.capabilities!.includes('develop.implement'))
   assert.ok(!codex.capabilities!.includes('develop.implement'))
   assert.equal(

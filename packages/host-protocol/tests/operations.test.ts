@@ -721,7 +721,7 @@ test('workers.login, loginRemote, loginWait and recheck call the Worker found by
   const { open } = await started({
     setup: (f) => {
       f.capabilities.registerWorker({
-        ref: 'web/chatgpt/default',
+        ref: 'web/chatgpt/1',
         capabilities: ['research'],
         run: quiet,
         status: () => ({ runtime: 'web', available: true, reason: 'registered', capabilities: ['research'] }),
@@ -737,7 +737,7 @@ test('workers.login, loginRemote, loginWait and recheck call the Worker found by
         },
       })
       f.capabilities.registerWorker({
-        ref: 'codex/default',
+        ref: 'codex/1',
         capabilities: ['research'],
         run: quiet,
         status: () => ({ runtime: 'codex', available: true, reason: 'registered', capabilities: ['research'] }),
@@ -745,7 +745,7 @@ test('workers.login, loginRemote, loginWait and recheck call the Worker found by
     },
   })
   const operator = await open(human, 'operator')
-  const ref = 'web/chatgpt/default'
+  const ref = 'web/chatgpt/1'
   assert.deepEqual(await operator.call('workers.login', { ref, cookies: 'the file' }), { signedIn: true, detail: 'signed in', imported: 1, skipped: 0 })
   assert.deepEqual(await operator.call('workers.loginRemote', { ref }), {
     url: 'http://127.0.0.1:5/token/',
@@ -763,8 +763,8 @@ test('workers.login, loginRemote, loginWait and recheck call the Worker found by
     { step: 'wait', cancel: true },
     'recheck',
   ])
-  await assert.rejects(operator.call('workers.login', { ref: 'codex/default' }), /not supported by runtime codex/)
-  await assert.rejects(operator.call('workers.recheck', { ref: 'codex/default' }), /not supported by runtime codex/)
+  await assert.rejects(operator.call('workers.login', { ref: 'codex/1' }), /not supported by runtime codex/)
+  await assert.rejects(operator.call('workers.recheck', { ref: 'codex/1' }), /not supported by runtime codex/)
 })
 
 test('a running attempt shows its progress in work.show, and a quiet one sends a stall notice; the record keeps neither', { timeout: 120_000 }, async () => {

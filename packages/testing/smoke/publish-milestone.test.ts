@@ -36,7 +36,7 @@ test('a Work of an Item with (branch: m/demo) merges into m/demo, created from d
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [repo.write, develop.implement, tier.standard]
         command: ${fakeAgent}

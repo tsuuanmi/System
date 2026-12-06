@@ -290,7 +290,7 @@ test('cancelling a quota wait ends the Work and clears the live entry and retry'
   assert.equal(calls, before, 'cancelled waits leave no retry that reads quota')
 })
 
-const outOfCredits = 'codex/default exit 1: Your workspace is out of credits. Add credits to continue.'
+const outOfCredits = 'codex/1 exit 1: Your workspace is out of credits. Add credits to continue.'
 const fiveHourLimit = "claude-code/c4 exit 1: You've hit your 5-hour limit · resets 6pm (Asia/Ho_Chi_Minh)"
 const observations = (record: WorkRecord) => record.events.filter((event) => event.type === 'observed')
 

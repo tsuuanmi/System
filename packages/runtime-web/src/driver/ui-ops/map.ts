@@ -190,6 +190,8 @@ export interface UiAnswer {
   codeLabel?: string
   /** Literal strings the site leaks into its visible text: removed where they sit at the very start or end of an output. */
   leakedTokens: string[]
+  /** The Site shows a fence's name nowhere (`ui-map@1.13`): exactly as many code blocks as outputs asked are those outputs, in the order asked. */
+  blocksInOrder?: boolean
 }
 const DEFAULT_ANSWER: UiAnswer = { leakedTokens: [] }
 
@@ -236,7 +238,7 @@ export type UiComposer = Section<'composer'>
 export type UiModel = Section<'model'>
 
 export interface UiMap {
-  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}`
+  schema: `ui-map@1.${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13}`
   provider: string
   uiRevision: string
   locales: string[]

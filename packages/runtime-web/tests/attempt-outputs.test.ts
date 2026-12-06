@@ -30,6 +30,19 @@ test('outputs are filled from the rendered text when the site shows the fences a
   assert.deepEqual((await evidenceOf(artifacts, result)).filled, { report: 'rendered', sources: 'rendered' })
 })
 
+// Live on gemini.google.com (2026-12-06): the page shows no fence name, so a map says its blocks come in the order asked.
+test('on a Site whose map says so, unnamed blocks fill the outputs in the order asked', { skip, timeout: 60_000 }, async () => {
+  const answer = '~~~~\nThe capital of France is Paris. [s1]\n~~~~\n\n~~~~\n{"sources":[{"id":"s1"}]}\n~~~~'
+  const unnamed = await run({ answer, codeWidget: false }, ['report', 'sources'])
+  assert.equal(unnamed.result.status, 'failed')
+  const site = { ...CHATGPT, id: 'in-order', map: { ...MAP, answer: { ...MAP.answer, blocksInOrder: true } } }
+  const { artifacts, result } = await run({ answer, codeWidget: false }, ['report', 'sources'], { extra: { site } })
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(await text(artifacts, result.outputs.report!), 'The capital of France is Paris. [s1]')
+  assert.equal(await text(artifacts, result.outputs.sources!), '{"sources":[{"id":"s1"}]}')
+  assert.deepEqual((await evidenceOf(artifacts, result)).filled, { report: 'order', sources: 'order' })
+})
+
 // The real shape: a three-backtick `review` block that its own inner fence closes, the rest of the review after it.
 const CUT =
   '```review\n## 1. Verdict\n\nneeds changes\n\n```ts\nconst before = 1\n```\n\n## 2. Defects\n\n' +

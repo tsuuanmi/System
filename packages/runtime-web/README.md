@@ -51,7 +51,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
     maxConcurrentAttempts: 1                  # attempts at once on each Account (a tab each); default 1
     sites: [web/sites/example.ui.yaml]        # more Sites: a UI map file each, named <site>.ui.yaml
     accounts:
-      - ref: web/chatgpt/default              # web/<site>/<name>
+      - ref: web/chatgpt/1              # web/<site>/<name>
         site: chatgpt
         capabilities: [research]
         maxConcurrentAttempts: 3              # this Account only
@@ -295,7 +295,7 @@ The Procedures (`checkAuth`, `openChat`, `ensureMode`, `observeModel`, `selectMo
 `insertInstructions`, `attachText`, `send`, `waitForAnswer`, `readAnswer`) are fixed TypeScript over the UI engine, bound
 to a Site only by its map. The map's explicit sections `auth`, `composer` and `model` beside `site`, `modes`, `answer`
 and `attach` name every state, action and element the Procedures use; `bindings(map)` lists them. A map that leaves a
-binding undefined is refused before a browser opens. The format (`ui-map@1.12`) lives in
+binding undefined is refused before a browser opens. The format (`ui-map@1.13`) lives in
 [ui/ui-map.v1.json](ui/ui-map.v1.json) and [ui/README.md](ui/README.md). The conformance suite
 ([tests/conformance.ts](tests/conformance.ts)) runs the Procedures on any map and fake page; it runs on ChatGPT's map and
 on an invented hostile Site's.

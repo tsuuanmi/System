@@ -66,7 +66,7 @@ before(async () => {
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [repo.write, develop.implement, tier.standard, research, web.search]
         command: ${fakeAgent}

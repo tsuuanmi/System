@@ -8,7 +8,7 @@ import { parse } from 'yaml'
 import { profileMigration } from '../src/profile-migration.ts'
 
 const cli = { ref: 'claude-code/c2', runtime: 'claude-code', capabilities: ['develop.implement'], command: '/bin/claude' }
-const web = { ref: 'web/chatgpt/default', runtime: 'web', site: 'chatgpt', capabilities: ['research.lane-a'] }
+const web = { ref: 'web/chatgpt/1', runtime: 'web', site: 'chatgpt', capabilities: ['research.lane-a'] }
 
 /** The rows the refusal prints: the YAML after its first blank line. */
 const printed = (message: string): { id: string; disabled?: boolean; config?: { accounts?: { ref: string }[]; attemptTimeoutMinutes?: number } }[] =>
@@ -46,7 +46,7 @@ test('the old row ids are refused naming both rows, with the new rows to write',
   assert.equal(rows[1]!.disabled, false)
   assert.deepEqual(
     rows[1]!.config!.accounts!.map((a) => a.ref),
-    ['web/chatgpt/default'],
+    ['web/chatgpt/1'],
   )
   assert.doesNotMatch(message, /registerWaitSeconds: 10/, 'the 30 s and 60 s waits are gone')
 })
@@ -63,7 +63,7 @@ test('a web Account under the old agents row alone turns the web row on', () => 
 test('a web Account under the new CLI row is refused, and its row moves', () => {
   const message = profileMigration([{ id: 'runtime-cli', config: { accounts: [cli, web] } }])!
   assert.match(message, /runtime-cli/)
-  assert.match(message, /web\/chatgpt\/default/)
+  assert.match(message, /web\/chatgpt\/1/)
   const rows = printed(message)
   assert.deepEqual(
     rows.map((row) => row.id),
@@ -75,7 +75,7 @@ test('a web Account under the new CLI row is refused, and its row moves', () => 
   )
   assert.deepEqual(
     rows[1]!.config!.accounts!.map((a) => a.ref),
-    ['web/chatgpt/default'],
+    ['web/chatgpt/1'],
   )
 })
 

@@ -38,8 +38,8 @@ before(async () => {
   // The bundle's accounts on the fake CLI. No patch touches the runtime-web row.
   const accounts = row('runtime-cli').config!.accounts!.map((a) => ({ ...a, command: fakeAgent }))
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), `- id: runtime-cli\n  config: ${JSON.stringify({ accounts })}\n`)
-  mkdirSync(join(home, 'system', 'codex', 'default'), { recursive: true })
-  writeFileSync(join(home, 'system', 'codex', 'default', 'auth.json'), '{}')
+  mkdirSync(join(home, 'system', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'system', 'codex', '1', 'auth.json'), '{}')
   await cli.start()
   assert.equal(cli.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: 'fake-token\n', terminal: true }).status, 0)
   await cli.start()
@@ -57,26 +57,22 @@ test('the runtime-web row is off in the bundle', () => {
 test('system workers lists no web account while the row is off; the CLI accounts are available', () => {
   const out = system(['workers'])
   assert.equal(out.status, 0, out.stderr)
-  assert.match(out.stdout, /registered: claude-code\/default, codex\/default\n/)
+  assert.match(out.stdout, /registered: claude-code\/1, codex\/1\n/)
   assert.doesNotMatch(out.stdout, /web\//)
-  assert.match(
-    out.stdout,
-    /claude-code\/default\s+available.*\(claude-code\)\n/,
-    'the runtime ends each account line: packages/runtime-web/bin/web-canary reads it',
-  )
+  assert.match(out.stdout, /claude-code\/1\s+available.*\(claude-code\)\n/, 'the runtime ends each account line: packages/runtime-web/bin/web-canary reads it')
 })
 
 test('login, the remote viewer and recheck of a web ref are refused: no such Account', () => {
   writeFileSync(join(home, 'cookies.json'), '[]')
   for (const args of [
-    ['workers', 'login', 'web/chatgpt/default', '--cookies', join(home, 'cookies.json')],
-    ['workers', 'login', 'web/chatgpt/default', '--remote'],
-    ['workers', 'recheck', 'web/chatgpt/default'],
+    ['workers', 'login', 'web/chatgpt/1', '--cookies', join(home, 'cookies.json')],
+    ['workers', 'login', 'web/chatgpt/1', '--remote'],
+    ['workers', 'recheck', 'web/chatgpt/1'],
   ]) {
     // A human's commands: a pseudo-terminal, which merges stderr into stdout (ADR-0011).
     const ran = cli.run(args, { terminal: true })
     assert.equal(ran.status, 1)
-    assert.match(ran.stdout, /web\/chatgpt\/default/)
+    assert.match(ran.stdout, /web\/chatgpt\/1/)
   }
 })
 

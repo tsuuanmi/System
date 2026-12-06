@@ -2,8 +2,9 @@
 # model menu, a sent prompt and its answer were checked there. Signed in (two Accounts, one in English and one in
 # Vietnamese), the checker holds on the home page. Not bound yet: the temporary chat a signed-in page offers.
 # The `overlays` rule was seen to work once (the tip does not come back on an Account that dismissed it).
+# Two Works at once on one signed-in Account ran their turns to the end (2026-12-06).
 # When the Site changes, edit this file, not code: .agents/skills/site-map/SKILL.md.
-schema: ui-map@1.12
+schema: ui-map@1.13
 provider: gemini-web
 uiRevision: '2026-12-06'
 locales: [en]
@@ -68,6 +69,8 @@ answer:
   error: answer.site-error
   code: answer.code
   codeLabel: answer.code-label
+  # A fence's name is shown nowhere: every block is headed "Code snippet" or its language (live 2026-12-06).
+  blocksInOrder: true
 
 # A tip about a new feature (signed in, 2026-12-06): its backdrop covers the page and takes every click until it is
 # clicked itself; Escape does not close it. The tip is over part of the backdrop, so the click lands in a corner.

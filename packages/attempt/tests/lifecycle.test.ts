@@ -184,9 +184,9 @@ test('a declared output the turn did not write fails the attempt, naming it; one
   const web = await run(request(['sources']), async () => ({ captured: { outputs: {}, missing: ['sources'] } }), {
     outputNoun: 'block',
     files: false,
-    ref: 'web/chatgpt/default',
+    ref: 'web/chatgpt/1',
   })
-  assert.equal(web.result.reason, 'web/chatgpt/default wrote no output block for sources')
+  assert.equal(web.result.reason, 'web/chatgpt/1 wrote no output block for sources')
   assert.equal(web.result.retryable, true)
 })
 

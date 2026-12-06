@@ -61,11 +61,11 @@ else if (a === 'work' && b === 'submit') {
 const TASK = `sha256:${createHash('sha256').update('canary').digest('hex')}`
 const OLD_TASK = `sha256:${createHash('sha256').update('old canary').digest('hex')}`
 const WEB = [
-  'registered: web/chatgpt/a, web/chatgpt/b, claude-code/default',
+  'registered: web/chatgpt/a, web/chatgpt/b, claude-code/1',
   'web/chatgpt/a   available   (web)',
   'web/chatgpt/b   available   (web)',
   'web/chatgpt/c   unavailable - no sign-in (web)',
-  'claude-code/default available 2.1.0 (claude-code)',
+  'claude-code/1 available 2.1.0 (claude-code)',
   '',
 ].join('\n')
 

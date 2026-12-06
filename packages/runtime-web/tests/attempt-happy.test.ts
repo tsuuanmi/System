@@ -30,7 +30,7 @@ test('one prompt is sent in a temporary chat in Chat mode, each labelled block f
   assert.equal(fake.sent[0]!.temporary, true)
   assert.equal(fake.sent[0]!.mode, 'chat', 'the page started on Work: the driver switched it before anything was typed')
   assert.match(fake.sent[0]!.prompt, /a short note/)
-  assert.deepEqual(result.executor, { ref: 'web/chatgpt/default', account: 'chatgpt/default', command: CHROME, version: 'fake' })
+  assert.deepEqual(result.executor, { ref: 'web/chatgpt/1', account: 'chatgpt/1', command: CHROME, version: 'fake' })
   assert.equal(result.usage, undefined, 'the web UI shows no token counts')
   assert.deepEqual(Object.keys(result.partial ?? {}).sort(), ['conversation', 'evidence'])
   const evidence = await evidenceOf(artifacts, result)
@@ -45,7 +45,7 @@ test('one prompt is sent in a temporary chat in Chat mode, each labelled block f
   const { occurrences, content } = conversationOf(artifacts, result)
   assert.deepEqual(
     occurrences.map((o) => o.producer),
-    [{ type: 'worker', ref: 'web/chatgpt/default' }],
+    [{ type: 'worker', ref: 'web/chatgpt/1' }],
   )
   assert.match(content.asserted.url!, /^http:\/\/127\.0\.0\.1:\d+\/c\/[0-9a-f-]{36}\?temporary-chat=true$/)
   assert.deepEqual(content.asserted.context, ['ui-map:2026-10-11', 'temporary-chat'])

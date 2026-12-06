@@ -36,7 +36,7 @@ async function activate(id: string, config: unknown): Promise<unknown> {
   }
 }
 
-const account = { ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }
+const account = { ref: 'claude-code/1', runtime: 'claude-code', capabilities: ['research'] }
 const wrong: { id: string; config: unknown; message: RegExp }[] = [
   { id: 'runtime-cli', config: 'oops', message: /expected object but got oops/ },
   { id: 'runtime-cli', config: { accounts: [{ ...account, maxConcurrentAttempts: 'two' }] }, message: /maxConcurrentAttempts expected number but got two/ },
@@ -46,10 +46,10 @@ const wrong: { id: string; config: unknown; message: RegExp }[] = [
   { id: 'runtime-cli', config: { attemptTimeoutMinutes: 'soon' }, message: /attemptTimeoutMinutes expected number but got soon/ },
   { id: 'runtime-cli', config: { quotaCeilingPercent: '80' }, message: /quotaCeilingPercent expected number but got 80/ },
   { id: 'runtime-web', config: { attemptTimeoutMinutes: 'soon' }, message: /attemptTimeoutMinutes expected number but got soon/ },
-  { id: 'runtime-web', config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: 'research' }] }, message: /capabilities/ },
+  { id: 'runtime-web', config: { accounts: [{ ref: 'web/chatgpt/1', capabilities: 'research' }] }, message: /capabilities/ },
   {
     id: 'runtime-web',
-    config: { accounts: [{ ref: 'web/chatgpt/default', capabilities: [], cooldownSeconds: 'soon' }] },
+    config: { accounts: [{ ref: 'web/chatgpt/1', capabilities: [], cooldownSeconds: 'soon' }] },
     message: /cooldownSeconds/,
   },
 ]
@@ -83,12 +83,11 @@ test('an unset list, map or budget stays unset: the schema adds no [] or {} that
   const agents = await import('../../runtime-cli/src/index.ts')
   const web = await import('../../runtime-web/src/index.ts')
   const config = (agents.Config as unknown as { (value: unknown): any })({
-    accounts: [{ ref: 'claude-code/default', runtime: 'claude-code', capabilities: ['research'] }],
+    accounts: [{ ref: 'claude-code/1', runtime: 'claude-code', capabilities: ['research'] }],
   })
   const account = config.accounts[0]
   for (const field of ['models', 'attemptBudget']) assert.equal(account[field], undefined, field)
-  const webAccount = (web.Config as unknown as { (value: unknown): any })({ accounts: [{ ref: 'web/chatgpt/default', capabilities: ['research'] }] })
-    .accounts[0]
+  const webAccount = (web.Config as unknown as { (value: unknown): any })({ accounts: [{ ref: 'web/chatgpt/1', capabilities: ['research'] }] }).accounts[0]
   for (const field of ['cooldownSeconds', 'timeouts']) assert.equal(webAccount[field], undefined, field)
   assert.equal(config.attemptBudget, undefined)
   assert.equal(config.quota, undefined)

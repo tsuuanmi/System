@@ -48,7 +48,7 @@ export function createPublishEnv(prefix: string) {
   config:
     $patch: replace
     accounts:
-      - ref: claude-code/default
+      - ref: claude-code/1
         runtime: claude-code
         capabilities: [repo.write, develop.implement, tier.standard]
         command: ${fakeAgent}

@@ -112,7 +112,7 @@ async function setup(
   mkdirSync(join(agyHome, '.gemini', 'antigravity-cli'), { recursive: true })
   writeFileSync(join(agyHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'tok\n')
   const account: Account = {
-    ref: `${runtime}/default`,
+    ref: `${runtime}/1`,
     runtime,
     ...(runtime === 'antigravity' ? { agyHome } : {}),
     capabilities: ['repo.write'],
