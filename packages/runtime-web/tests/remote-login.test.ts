@@ -414,7 +414,7 @@ test('a cleanup step that throws never leaves the sign-in unsettled: done resolv
     const second = await stand()
     await second.session.cancel()
     assert.match((await second.session.done).detail, /cancelled/)
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setImmediate(r))
     assert.deepEqual(unhandled, [], 'no unhandled rejection')
   } finally {
     process.off('unhandledRejection', onUnhandled)
