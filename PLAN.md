@@ -337,7 +337,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Providers read a repository at a ref, each from its own angle, a frontier Worker writes one summary from their findings, and the caller
   reads that one Artifact. `research-lanes` gives the Role `research.lane` its Workflow: two lanes on two Providers answer one question,
   each with its own citation check, and a synthesis is checked again. Both new Workflows are tried as Workflow files on the Host before they
-  are bundled. Still open: the canary's units are not installed on the Host (its own two time limits, constants, are deleted, #807).
+  are bundled. Both were tried (`research-lanes`: 10 of 10 Works accepted, 59 to 104 s; `critique`: on packages/runtime-web, 295 s, 22
+  findings); the Items are `rsrcdel-1`, `webab-1`, `lanes-1` and `critique-1`, and the two tried files are commit `7dc49a97` of the
+  branch `trial/batch2-workflows`, deleted once the Items are done. Not settled:
+  [stability.md](docs/requirements/stability.md) still names `research-source` and qualifies only the two CLI Runtimes, while `research`
+  will run on the web Runtime alone; its frozen scope changes only by a new Intent of the Operator. Still open: the canary's units are not
+  installed on the Host (its own two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
 
