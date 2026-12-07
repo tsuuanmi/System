@@ -142,3 +142,13 @@ test('a remote sign-in whose Chrome never closes ends within the close clock, ki
   assert.match(report.detail, new RegExp(`${pid} did not exit when it was closed; it was killed`))
   assert.equal(processAlive(pid), false)
 })
+
+test('a sign-in whose launch never returns ends once the launch clock and its grace have passed', async () => {
+  const web: WebConfig = { ...config('launch-hang'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.1, launchGrace: 0.1, close: 0.1 } }
+  const started = Date.now()
+  await assert.rejects(
+    webLogin(realSubprocess(), web, MAP, { display: ':stand-in', launcher: () => new Promise(() => {}) }),
+    /launchPersistentContext did not return/,
+  )
+  assert.ok(Date.now() - started < 5000, 'the sign-in did not wait for the launch without end')
+})
