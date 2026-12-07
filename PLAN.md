@@ -325,7 +325,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   a map with no running marker, text that still grew without its done marker did not restart the `answer` clock (#804).
   Open for the operator after it: #791 needs `system release approve` (it changes two Workflows); a web Account has no quota reader, so
   routing ranks every Account with a readable Headroom before it once the preferred ones are full; the canary's units are not installed on the
-  Host, its own time limits are constants and its unit still says two Works; the Role `research.lane` is given to the web Accounts and no
+  Host (its own two time limits, constants, are deleted, #807); the Role `research.lane` is given to the web Accounts and no
   bundled Workflow asks for it.
 
 ## 4. Future, not current gates
