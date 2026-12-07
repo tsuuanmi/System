@@ -434,7 +434,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   four. Red-first, counted again as Intent `a095038f566e` asks, on 29 attempts: under the old prompt (batch 4) 2 of 9 attempts
   with the duty did not see the test fail first; under the prompt of `redfirst-1` (that night) none of 8, and the tests-only
   Items showed their tests red by removing the guarded line, in part. 13 of the 16 attempts still met a missing build on their
-  first test run and built then, not before. No mechanism is proposed.
+  first test run and built then, not before. No mechanism is proposed. The Critique of the four fixes (`a091ae42` to
+  `ad650e92`, work:0e467712, summary `sha256:2510c5652d93`) found nothing that makes the Host worse than `484e3313`, and the
+  upgrade rehearsal passed at `ad650e92`: the batch is the release PR #904. Left from it: the base of a Pass's Task can be three
+  minutes older than the remote's tip (`carrybase-3`); the update's wait starts again without a line in its log, and no test
+  shows the rule on a real Host (`updwait-3`). Left for a decision: whether an `UPGRADING` answer alone is progress, or the
+  drain must show its attempts ending. The update that installs this batch still runs the wait of `484e3313`.
 
 ## 4. Future, not current gates
 
