@@ -455,7 +455,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   use: from the operator's checkout, 163 commits behind, `system task new --item` with no `--ref` stored a Task whose base is
   the integration branch's tip, and the canary passed on the five web Accounts on `8b88d617`. The Pass of 05:00 then carried
   `webchrome-1` by itself from the integration branch's tip (work:83d29059: no conflict, no reopen, merged in seven minutes;
-  the checkout was 164 commits behind); it is on the integration branch and not released.
+  the checkout was 164 commits behind); it is on the integration branch and not released. Its Critique (work:ca36840c,
+  summary `sha256:1871b32e1431`) found that the fix removes the place before the rename is tried: two processes installing at
+  once could remove a whole Chrome. Every caller runs in the one Host process, so it does not show on the Host; it is not
+  released, an Escaped defect of the Item line, and `webchrome-2` goes first.
 
 ## 4. Future, not current gates
 
