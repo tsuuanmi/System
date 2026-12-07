@@ -34,7 +34,7 @@ export function prompt(ws: Workspace, request: WorkerRequest): string {
     ...(tree
       ? [
           `It is a git checkout of commit ${ws.base!.commit}. Make your changes there and leave them in the working tree:`,
-          `they are captured as the output "${tree}". You may commit (System records the working tree and keeps the Docs-Unchanged trailers of your commits); do not stash, push or open pull requests.`,
+          `they are captured as the output "${tree}". You may commit (System records the working tree and keeps the Docs-Unchanged lines of your commits); do not stash, push or open pull requests.`,
         ]
       : []),
     ...(files.length

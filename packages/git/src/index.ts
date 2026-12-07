@@ -167,14 +167,20 @@ export async function captureTree(repository: string, worktree: string, base: st
     await inside(['add', '--all', '--', '.'])
     const tree = (await inside(['write-tree'])).trim()
     const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
-    // rel-4: the `Docs-Unchanged:` trailers of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
-    const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%B']).catch(() => ''))
-      // waiver-2: git reads trailers from the last paragraph only, but a waiver line anywhere in a message is a waiver.
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.startsWith('Docs-Unchanged:'))
-      .map((l) => l.slice('Docs-Unchanged:'.length).trim())
-      .filter(Boolean)
+    // rel-4: the `Docs-Unchanged:` lines of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
+    // waiver-3: read as git reads a trailer (key in any case, continuation lines that begin with white space joined), but from a line anywhere in a message (waiver-2).
+    const lines = (await git(worktree, ['log', `${base}..HEAD`, '--format=%B']).catch(() => '')).split('\n')
+    const found: string[] = []
+    let open = false
+    for (const line of lines) {
+      const key = /^docs-unchanged:/i.exec(line)
+      if (key) {
+        found.push(line.slice(key[0].length).trim())
+        open = true
+      } else if (open && /^\s/.test(line) && line.trim()) found[found.length - 1] = `${found[found.length - 1]} ${line.trim()}`.trim()
+      else open = false
+    }
+    const waivers = found.filter(Boolean)
     // sysfix-1: a waiver alone (same tree) is still a change, so it is recorded rather than lost as "no change".
     const merged = await verify(worktree, 'MERGE_HEAD^{commit}')
     if (tree === baseTree && !waivers.length && !merged) return { repository, commit: base, tree, parent: base }

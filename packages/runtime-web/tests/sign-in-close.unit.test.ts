@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { WebSocketServer } from 'ws'
-import { processAlive } from '@system/attempt'
+import { processAlive, startOf } from '@system/attempt'
 import { TIMEOUT_DEFAULTS, type WebConfig } from '../src/config.ts'
 import type { Display } from '../src/display.ts'
 import { closeBrowser } from '../src/launch.ts'
@@ -59,6 +59,18 @@ test('closeBrowser: a Chrome that never closes is killed after the close clock, 
   const unverified = await closeBrowser(context as never, pid, 100)
   assert.match(unverified ?? '', new RegExp(`${pid} did not exit when it was closed; it was killed`))
   assert.equal(processAlive(pid), false, 'the Chrome is gone')
+})
+
+test('closeBrowser: a live child under the pid with another start time is not the Chrome: nothing is signalled, the exit counts as verified', async () => {
+  const pid = chromeStandIn()
+  try {
+    const { context } = hanging()
+    const unverified = await closeBrowser(context as never, pid, 100, `${startOf(pid)}0`)
+    assert.equal(unverified, undefined)
+    assert.equal(processAlive(pid), true, 'the other process was not killed')
+  } finally {
+    process.kill(-pid, 'SIGKILL')
+  }
 })
 
 test('closeBrowser: a process whose parent is not this process is never killed, and the report says so', async () => {
@@ -141,4 +153,14 @@ test('a remote sign-in whose Chrome never closes ends within the close clock, ki
   assert.match(report.detail, /cancelled/)
   assert.match(report.detail, new RegExp(`${pid} did not exit when it was closed; it was killed`))
   assert.equal(processAlive(pid), false)
+})
+
+test('a sign-in whose launch never returns ends once the launch clock and its grace have passed', async () => {
+  const web: WebConfig = { ...config('launch-hang'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.1, launchGrace: 0.1, close: 0.1 } }
+  const started = Date.now()
+  await assert.rejects(
+    webLogin(realSubprocess(), web, MAP, { display: ':stand-in', launcher: () => new Promise(() => {}) }),
+    /launchPersistentContext did not return/,
+  )
+  assert.ok(Date.now() - started < 5000, 'the sign-in did not wait for the launch without end')
 })

@@ -14,6 +14,7 @@ import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@syste
 import { adapterFor } from './adapters/index.ts'
 import {
   SANDBOX_LAYER_UNAVAILABLE,
+  attemptEnv,
   attemptPolicy,
   exited,
   minutesToMs,
@@ -188,7 +189,7 @@ async function attempt(
           prompt: text,
           model,
           codeWrite: writesRepository(request.capabilities),
-          env: staged.env,
+          env: account.sandbox ? attemptEnv(ws, staged.env) : staged.env,
           ...(account.sandbox ? { sandbox: account.sandbox } : {}),
         })
         executor.scope = invocation.scope

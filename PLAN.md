@@ -370,7 +370,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `sha256:f62b19d78664`) said it was not ready, and its release PR (#840) was closed: the profile-lock rule of `weblock-1` fails open
   (a live browser the rule cannot name loses its lock; the rule was the Item line's own), and the drift streak of `webdrift-1` is not
   consecutive. Both are Escaped defects, fixed by `weblock-2` and `webdrift-2` before the first part is cut again; `webpid-1` (a
-  reused pid is never killed) is in the second part. The canary's units are installed on the Host by the caller once
+  reused pid is never killed) is in the second part. The second Critique of the first part (`cf82f211`, summary
+  `sha256:dfd5de8419a4`) found both fixes holding and nothing that blocks; what it left is `weblock-3`, `waiver-3`, `websignin-2` and
+  `webfence-2`, in the second part. On its two open questions the operator settled (Intent `714b3815c10d`): a drift streak survives
+  its cooldown (`webdrift-3` pins it), and a `Docs-Unchanged:` line counts wherever it stands in a Worker's commit message. The
+  first Work of `sbxpre-1` failed and said why (the Sandbox cannot show a link); its line was rewritten and the second passed. The
+  canary's units are installed on the Host by the caller once
   `webcanary-1` and `webcanary-2` are released (its own
   two time limits, constants, are deleted, #807).
 

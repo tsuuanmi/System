@@ -38,7 +38,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import type { UiMap } from './driver/index.ts'
-import { chromeTmpdir, closeBrowser, launch, profileLockPid } from './launch.ts'
+import { chromeTmpdir, closeBrowser, launch, launchBounded, profileLockPid, startTimeOf } from './launch.ts'
 import { checkSignedIn, keepSessionCookies, noted } from './login.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } from './display.ts'
@@ -219,6 +219,7 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   let vnc: Vnc | undefined
   let context: BrowserContext | undefined
   let pid: number | undefined
+  let start: string | undefined
   let server: Server | undefined
   let wss: WebSocketServer | undefined
   try {
@@ -227,8 +228,9 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
         ? inetdVnc(subprocess, vncPath, display, socketDir)
         : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
     await vnc.ready()
-    context = await launch(web, display)
+    context = await launchBounded(launch, web, display)
     pid = profileLockPid(web.profileDir)
+    start = pid === undefined ? undefined : startTimeOf(pid)
     const first = context.pages()[0] ?? (await context.newPage())
     await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) }).catch(() => {})
     // The profile restores its last session's tabs: the sign-in page is the one in front.
@@ -240,11 +242,11 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
       server!.once('error', reject)
       server!.listen(0, LOOPBACK, resolve)
     })
-    return serve(web, map, { display, context, pid, vnc, socketDir, server, wss }, options)
+    return serve(web, map, { display, context, pid, start, vnc, socketDir, server, wss }, options)
   } catch (error) {
     server?.close()
     wss?.close()
-    if (context) await closeBrowser(context, pid, clockMs(web, 'close'))
+    if (context) await closeBrowser(context, pid, clockMs(web, 'close'), start)
     await vnc?.stop()
     await display.stop()
     rmSync(socketDir, { recursive: true, force: true })
@@ -257,6 +259,8 @@ interface Started {
   context: BrowserContext
   /** Chrome's process, from the profile's lock once it is up. */
   pid: number | undefined
+  /** Its start time when the pid was taken: a process with the pid and another start time is not it. */
+  start?: string | undefined
   vnc: Vnc
   socketDir: string
   server: Server
@@ -265,7 +269,7 @@ interface Started {
 
 /** The session over a started browser. Exported for tests with stand-ins. */
 export function serve(web: WebConfig, map: UiMap, started: Started, options: RemoteOptions): RemoteSession {
-  const { display, context, pid, vnc, socketDir, server, wss } = started
+  const { display, context, pid, start, vnc, socketDir, server, wss } = started
   const port = (server.address() as AddressInfo).port
   const origin = `http://${LOOPBACK}:${port}`
   const token = randomBytes(32).toString('base64url')
@@ -294,7 +298,7 @@ export function serve(web: WebConfig, map: UiMap, started: Started, options: Rem
         if (why === 'save') await keepSessionCookies(context).catch(() => {})
         // A clean close, so the profile keeps what the sign-in set (cf_clearance, the session).
         // Bounded by the close clock; the Chrome this process started is killed when it will not exit.
-        const unverified = await closeBrowser(context, pid, clockMs(web, 'close'))
+        const unverified = await closeBrowser(context, pid, clockMs(web, 'close'), start)
         if (why === 'save')
           return noted(
             await checkSignedIn(web, map, display).catch((error: Error) => ({

@@ -279,7 +279,7 @@ test('the prompt of a step with a tree output allows committing and forbids push
   assert.doesNotMatch(text, /Do not commit/)
   assert.match(
     text,
-    /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not stash, push or open pull requests/,
+    /You may commit \(System records the working tree and keeps the Docs-Unchanged lines of your commits\); do not stash, push or open pull requests/,
   )
 })
 

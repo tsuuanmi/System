@@ -372,15 +372,21 @@ test('fillOutputs: an output shown as fenced text fills a missing slot even when
   assert.deepEqual(joined.contents, { report: 'The report.', sources: '{\n"sources": []\n}' })
   assert.deepEqual([joined.missing, joined.filled, joined.outside], [[], { report: 'block', sources: 'joined' }, 0])
 
-  // Fenced text never replaces an output a named block already gave.
-  const kept = fillOutputs({ text: '~~~~report\nfrom fence\n~~~~\n~~~~sources\n[]\n~~~~', blocks: [blk('report', 'from block')] }, ['report', 'sources'], [])
-  assert.deepEqual(
-    [kept.contents, kept.filled],
-    [
-      { report: 'from block', sources: '[]' },
-      { report: 'block', sources: 'rendered' },
-    ],
+  // A fenced text and a rendered block that name one output are ambiguous: neither is chosen silently.
+  for (const text of ['~~~~report\nfrom fence\n~~~~\n~~~~sources\n[]\n~~~~', 'report\nfrom block\n~~~~report\nfrom fence\n~~~~\n~~~~~~~~sources\n[]\n~~~~']) {
+    const kept = fillOutputs({ text, blocks: [blk('report', 'from block')] }, ['report', 'sources'], [])
+    assert.deepEqual(kept.ambiguous, { slot: 'report', blocks: 2 })
+    assert.deepEqual([kept.contents, kept.filled], [{}, {}])
+  }
+
+  // The outside count of a mixed answer is the characters outside both blocks, and nothing of either.
+  const counted = fillOutputs(
+    { text: 'Hi.\nreport\nThe report\nlines.\n~~~~sources\n[1, 2]\n~~~~\nBye now.', blocks: [blk('report', 'The report\nlines.')] },
+    ['report', 'sources'],
+    [],
   )
+  assert.deepEqual(counted.contents, { report: 'The report\nlines.', sources: '[1, 2]' })
+  assert.equal(counted.outside, 'Hi.Byenow.'.length)
 
   // Two rendered blocks of one name stay ambiguous even when fenced text is present.
   const twice = fillOutputs({ text: '~~~~sources\n[]\n~~~~', blocks: [blk('report', 'A'), blk('report', 'B')] }, ['report', 'sources'], [])

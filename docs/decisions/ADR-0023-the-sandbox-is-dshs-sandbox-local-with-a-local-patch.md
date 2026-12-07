@@ -50,6 +50,11 @@ and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 i
 - A DSH release can change the patched file; the patch fails to apply and the bump stops until it is re-applied.
 - Only a machine whose runner can hide paths runs CLI Workers with the option on.
 - `code.required-checks`, a Worker's code, runs in the Sandbox with the same policy builder (Item sbx-6).
+- **What the Sandbox shows of the install (Item sbxpre-1):** when a PATH entry's `system` is the install's entry
+  (`<install>/bin/system`), the Attempt gets its own `system` first on PATH, a script in its throwaway home that runs the
+  release `current` names by its real path, and that release's real directory is read-only. The Sandbox cannot show the
+  `current` link (it mounts real paths), so the launcher would find no release; `profile.yml`, the state directory and every
+  other release stay hidden. This lets a sandboxed Attempt run `system checks preflight`.
 - **Exception (Item sbx-7): `release.install-check` runs outside the Sandbox.** Its commands are the released code the
   Operator approved, run against the Install; the Sandbox hides `~/.system/current`, the releases and the Host's socket
   under `$DSH_HOME/system`, so every afterInstall check failed ("no release is current") and the update switched back.
