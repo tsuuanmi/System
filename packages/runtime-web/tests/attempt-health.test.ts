@@ -85,3 +85,18 @@ test('recheck that fails with a first ui_drift leaves the Account ready and repo
   assert.equal(health.record.driftConsecutive, 1)
   assert.match(report.detail, /\(the state is unchanged\)$/)
 })
+
+test('recheck that fails on a cooling Account and renews its cooldown does not say the state is unchanged', { skip, timeout: 60_000 }, async () => {
+  const fake = await site({ chatToggleBroken: true })
+  const { acc, health } = healthy(web(fake))
+  for (let i = 0; i < 3; i++) health.failure({ failedStage: 'wait', kind: 'ui_drift', reachedSite: true })
+  assert.equal(health.record.state, 'cooling')
+  const before = { ...health.record }
+  const session = new BrowserSession({ web: acc.web, subprocess: realSubprocess() })
+  const report = await recheck(session, acc.web, MAP, health)
+  assert.equal(report.ready, false)
+  assert.equal(report.state, 'cooling')
+  assert.equal(health.record.consecutive, before.consecutive + 1)
+  assert.notEqual(health.record.cooldownUntil, before.cooldownUntil)
+  assert.doesNotMatch(report.detail, /the state is unchanged/)
+})
