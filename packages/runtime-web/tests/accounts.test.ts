@@ -76,8 +76,8 @@ test('every Account of the row is listed from its own config, its capabilities t
   )
   const [first, second] = listings.map((l) => l.status())
   // `site.<id>` is how a Workflow step names the provider it wants.
-  assert.deepEqual([first!.runtime, first!.label, first!.capabilities.slice(0, 4)], ['web', 'main', ['site.chatgpt', 'web.search', 'web.browse', 'research']])
-  assert.deepEqual(second!.capabilities.slice(0, 4), ['site.chatgpt', 'web.search', 'web.browse', 'research.lane-b'])
+  assert.deepEqual([first!.runtime, first!.label, first!.capabilities.slice(0, 3)], ['web', 'main', ['site.chatgpt', 'web.search', 'research']])
+  assert.deepEqual(second!.capabilities.slice(0, 3), ['site.chatgpt', 'web.search', 'research.lane-b'])
   // The tiers the installed map offers come after the abilities and the grant.
   for (const status of [first!, second!])
     assert.ok(
@@ -114,9 +114,9 @@ test('an Account the row refuses is listed unavailable with its reason, register
   assert.equal(fine!.available, true)
 })
 
-test('an Account of each shipped Site offers `web.search` and `web.browse`, so a step that prefers a Site that reads the web takes any of them', () => {
+test('an Account of each shipped Site offers exactly `web.search` among the `web.` capabilities', () => {
   const { workers } = mount([{}, { ref: 'web/gemini/a1', site: 'gemini' }])
-  for (const worker of workers) assert.deepEqual(worker.capabilities.filter((c) => c.startsWith('web.')).sort(), ['web.browse', 'web.search'], worker.ref)
+  for (const worker of workers) assert.deepEqual(worker.capabilities.filter((c) => c.startsWith('web.')).sort(), ['web.search'], worker.ref)
   assert.equal(workers.length, 2)
 })
 

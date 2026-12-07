@@ -18,6 +18,7 @@ import {
   type WorkerRequest,
   type WorkerResult,
 } from '../src/registry.ts'
+import { Slots } from '../src/slots.ts'
 import { WorkflowError, directTask, parseWorkflow, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -1640,4 +1641,133 @@ test("a Worker's failure is recorded with its failed attempt, and only a failed 
   assert.deepEqual(observed?.type === 'observed' ? observed.failure : undefined, { kind: 'attach' }, 'the port marker is recorded as the failure kind')
   assert.equal(observed?.type === 'observed' ? observed.cause : 'none', undefined, 'no legacy cause is written')
   assert.equal(done.id !== '', true)
+})
+
+function lanesHarness(failing: Set<string>) {
+  const specs = memorySpecs()
+  const dispatched: { stepId: string; ref: string }[] = []
+  const verified: { stepId: string; subject: string; inputs: Record<string, string> }[] = []
+  const h = harness({
+    specs,
+    verifier: {
+      async verify(request) {
+        verified.push({ stepId: request.stepId, subject: request.subject, inputs: request.inputs ?? {} })
+        const evidence = id(`evidence/${request.attemptId}`)
+        specs.stored.add(evidence)
+        const verdict = failing.delete(request.stepId) ? 'fail' : 'pass'
+        return { verdict, reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+      },
+    },
+  })
+  const worker = (ref: string, provider: string, capabilities: string[]): WorkerPort => ({
+    ref,
+    provider,
+    capabilities,
+    async run(request) {
+      dispatched.push({ stepId: request.stepId, ref })
+      h.calls.push(request)
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
+      return { status: 'succeeded', outputs }
+    },
+  })
+  h.capabilities.registerWorker(worker('web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']))
+  h.capabilities.registerWorker(worker('web/gemini/1', 'google', ['research.lane', 'web.search', 'tier.standard']))
+  h.capabilities.registerWorker(worker('claude-code/1', 'anthropic', ['research.synthesis', 'tier.frontier']))
+  const controller = new WorkController(h.table, specs, h.capabilities, undefined, new Slots(h.capabilities))
+  return { ...h, controller, dispatched, verified }
+}
+
+test('research-lanes: the lanes run on two Providers and the Work is accepted with the three checks', async () => {
+  const h = lanesHarness(new Set())
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const chosen = new Map(h.dispatched.map((d) => [d.stepId, d.ref]))
+  assert.notEqual(chosen.get('lane-a'), chosen.get('lane-b'))
+  assert.deepEqual(new Set([chosen.get('lane-a'), chosen.get('lane-b')]), new Set(['web/chatgpt/1', 'web/gemini/1']))
+  assert.equal(chosen.get('synthesis'), 'claude-code/1')
+  assert.equal(h.controller.replay(done.id).matches, true)
+})
+
+test('research-lanes: each citation check judges the sources and the report of the step that produced them', async () => {
+  const h = lanesHarness(new Set())
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const out = (step: string, slot: string) => done.state.steps[step]!.outputs[slot]!
+  const verified = (step: string) => h.verified.find((v) => v.stepId === step)
+  for (const [check, producer] of [
+    ['citations-a', 'lane-a'],
+    ['citations-b', 'lane-b'],
+    ['citations', 'synthesis'],
+  ] as const) {
+    assert.equal(verified(check)?.subject, out(producer, 'sources'), `${check} subject`)
+    assert.deepEqual(verified(check)?.inputs, { report: out(producer, 'report') }, `${check} report`)
+  }
+  assert.notEqual(out('lane-a', 'sources'), out('lane-b', 'sources'))
+  assert.notEqual(out('lane-a', 'sources'), out('synthesis', 'sources'))
+  const synthesis = h.calls.find((c) => c.stepId === 'synthesis')
+  assert.deepEqual(synthesis?.inputs['report-a'], out('lane-a', 'report'))
+  assert.deepEqual(synthesis?.inputs['sources-a'], out('lane-a', 'sources'))
+  assert.deepEqual(synthesis?.inputs['report-b'], out('lane-b', 'report'))
+  assert.deepEqual(synthesis?.inputs['sources-b'], out('lane-b', 'sources'))
+})
+
+test('research-lanes: a failing citations-a reopens lane-a and not lane-b', async () => {
+  const h = lanesHarness(new Set(['citations-a']))
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const count = (step: string) => h.dispatched.filter((d) => d.stepId === step).length
+  assert.equal(count('lane-a'), 2)
+  assert.equal(count('lane-b'), 1)
+  assert.equal(count('synthesis'), 1)
+  const reopened = done.events.filter((e) => e.type === 'reopened')
+  assert.equal(reopened.length, 1)
+})
+
+test('critique: the four findings run on three Providers and summary is among the Work outputs', async () => {
+  const h = lanesHarness(new Set())
+  const worker = (ref: string, provider: string, capabilities: string[]): WorkerPort => ({
+    ref,
+    provider,
+    capabilities,
+    async run(request) {
+      h.dispatched.push({ stepId: request.stepId, ref })
+      h.calls.push(request)
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          h.specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
+      return { status: 'succeeded', outputs }
+    },
+  })
+  h.capabilities.registerWorker(worker('claude-code/9', 'anthropic', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('codex/9', 'openai', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('gemini/9', 'google', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('claude-code/8', 'anthropic', ['critique.synthesis', 'repo.read', 'tier.frontier']))
+  const done = await runFixture(h, 'critique.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const finds = h.dispatched.filter((d) => d.stepId.startsWith('find-'))
+  assert.equal(finds.length, 4)
+  const providers = new Set(finds.map((d) => (d.ref.startsWith('claude') ? 'a' : d.ref.startsWith('codex') ? 'o' : 'g')))
+  assert.equal(providers.size, 3)
+  assert.ok(done.state.steps.synthesis!.outputs.summary)
+  const received = h.calls.find((c) => c.stepId === 'synthesis')?.inputs ?? {}
+  for (const [name, step] of [
+    ['findings-correctness', 'find-correctness'],
+    ['findings-design', 'find-design'],
+    ['findings-tests', 'find-tests'],
+    ['findings-risk', 'find-risk'],
+  ] as const) {
+    assert.equal(received[name], done.state.steps[step]!.outputs.findings, name)
+  }
+  assert.equal(new Set(['findings-correctness', 'findings-design', 'findings-tests', 'findings-risk'].map((n) => received[n])).size, 4)
+  assert.equal(h.controller.replay(done.id).matches, true)
 })

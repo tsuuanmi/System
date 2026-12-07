@@ -74,7 +74,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   already has, no Xvfb on `PATH`, and a `chromePath` that does not exist. Every field, unit and default is on `Config`
   there.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
-  Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search`, `web.browse`),
+  Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search`),
   the ones its entry lists and the tiers: `tier.economy`, `tier.standard` and `tier.frontier` when the map binds a
   Power control, else the tiers its `models` names ([Models and effort](#models-and-effort)).
 - **Row off:** there are no web Accounts, `system workers login` says the ref is not registered, and none of this
@@ -203,7 +203,8 @@ routing's failure fields (`failureOf` in [src/worker.ts](src/worker.ts)): `rate_
 A failed attempt keeps the page's `screenshot` and a structure-only `snapshot` (tags, attribute names, the values of
 `role`, `aria-label`, a test id and a control's state; text replaced by its length) as partial outputs. Every attempt keeps `evidence` and
 `conversation` (a `conversation@1` of the prompt, answer and links, the provider named by the map's `site.name`). Usage is
-unknown: a website reports none.
+unknown: a website reports none. The `screenshot` is the whole page as the signed-in person sees it: it can show the
+account's name and the titles of other conversations, so it stays on the Host and is never published.
 
 ### A changed Site
 
@@ -369,8 +370,8 @@ unknown: the website reports none.
   says what is not bound; the trial is in [PLAN.md](../../PLAN.md) (WW). No other Site has a map. The format's known gaps for other Sites are hypotheses: a separate reasoning section in the
   answer, effort chosen from a list or toggle instead of a slider, a home path under an account prefix, and toggles
   outside `modes`.
-- **Not qualified for the stable release.** The web Runtime is available but outside the gate of
-  [stability.md](../../docs/requirements/stability.md).
+- **Qualified for `research` only.** The web Runtime is inside the stable release gate of
+  [stability.md](../../docs/requirements/stability.md) for the `research` Workflow (Sites ChatGPT and Gemini); for any other Workflow it is not qualified.
 - **No public `ask` entry.** The package exports only the row; `ask` gets an entry when a caller outside the package
   needs one.
 - **Outside OpenAI's Terms of Use.** The `web` Runtime is outside OpenAI's Terms of Use for its web product; the operator

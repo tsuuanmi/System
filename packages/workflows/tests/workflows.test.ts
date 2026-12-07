@@ -21,6 +21,18 @@ test('an unknown name lists the bundled ones', () => {
   assert.throws(() => bundledWorkflowPath('nope'), /the bundled Workflows are .*develop/)
 })
 
+test('retired research-source is refused with the list of bundled names', () => {
+  assert.throws(
+    () => bundledWorkflowPath('research-source'),
+    (error: unknown) => {
+      assert.ok(error instanceof Error)
+      assert.match(error.message, /unknown workflow "research-source": the bundled Workflows are .*develop/)
+      assert.doesNotMatch(error.message, /the bundled Workflows are .*research-source/)
+      return true
+    },
+  )
+})
+
 test('develop.yaml and maintain.yaml tell the Worker to run the Preflight, not the hand-listed docs commands (ADR-0027 decision 4)', async () => {
   const { readFileSync } = await import('node:fs')
   const texts = [

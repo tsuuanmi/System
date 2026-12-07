@@ -1,0 +1,128 @@
+# Critique. Four Workers read one repository at a ref,
+# or one change against its base, each from one fixed angle and on Accounts of
+# several Providers; a frontier Worker checks their findings against the checkout
+# and writes one summary, the only Artifact the caller reads. There is no
+# verifier: a finished Work means the five outputs exist, not that they are
+# right. Routing is by Role (critique.finding, critique.synthesis).
+schema: system.workflow/v1
+id: critique
+version: 1
+steps:
+  - id: find-correctness
+    capabilities: [critique.finding, repo.read, tier.standard]
+    preferOtherProvider: [find-design, find-tests, find-risk]
+    retry: { onFail: [find-correctness], max: 1 }
+    inputs:
+      task: $work.input
+    outputs: [findings]
+    instructions: |
+      The Task says what to assess: the repository as checked out, or a change
+      (then the Task names the base to compare the checkout with, and
+      `git diff <base>...HEAD` shows the change). Read what you need; do not
+      change any file. You are one of four Workers, each with one angle; you
+      cannot see the others. Stay on your angle:
+      Correctness: behaviour that is wrong or will be wrong for some input, state or order of events (a bug, a race, an unhandled failure, a contract a caller relies on that is broken).
+      Write the output "findings" as Markdown, the most serious first, at most
+      ten. For each finding: a one-line title; where (path and line); what is
+      wrong and what it costs; the evidence (the code quoted, or the command
+      you ran and what it printed); how sure you are ("confirmed": you read or
+      ran it and it is so; "plausible": it needs a check you did not make);
+      and the direction of a fix in one sentence. Report what is there, not
+      what is usual: when your angle finds nothing, write "No findings from
+      this angle" and what you looked at.
+  - id: find-design
+    capabilities: [critique.finding, repo.read, tier.standard]
+    preferOtherProvider: [find-correctness, find-tests, find-risk]
+    retry: { onFail: [find-design], max: 1 }
+    inputs:
+      task: $work.input
+    outputs: [findings]
+    instructions: |
+      The Task says what to assess: the repository as checked out, or a change
+      (then the Task names the base to compare the checkout with, and
+      `git diff <base>...HEAD` shows the change). Read what you need; do not
+      change any file. You are one of four Workers, each with one angle; you
+      cannot see the others. Stay on your angle:
+      Design and simplicity: structure that makes the code hard to change or to understand (duplication, a layer or an option nothing needs, a name that misleads, a module that knows too much), and anything that goes against the repository's own written rules (AGENTS.md, CLAUDE.md, its decision records).
+      Write the output "findings" as Markdown, the most serious first, at most
+      ten. For each finding: a one-line title; where (path and line); what is
+      wrong and what it costs; the evidence (the code quoted, or the command
+      you ran and what it printed); how sure you are ("confirmed": you read or
+      ran it and it is so; "plausible": it needs a check you did not make);
+      and the direction of a fix in one sentence. Report what is there, not
+      what is usual: when your angle finds nothing, write "No findings from
+      this angle" and what you looked at.
+  - id: find-tests
+    capabilities: [critique.finding, repo.read, tier.standard]
+    preferOtherProvider: [find-correctness, find-design, find-risk]
+    retry: { onFail: [find-tests], max: 1 }
+    inputs:
+      task: $work.input
+    outputs: [findings]
+    instructions: |
+      The Task says what to assess: the repository as checked out, or a change
+      (then the Task names the base to compare the checkout with, and
+      `git diff <base>...HEAD` shows the change). Read what you need; do not
+      change any file. You are one of four Workers, each with one angle; you
+      cannot see the others. Stay on your angle:
+      Tests and evidence: behaviour no test pins, a test that cannot fail or that repeats another, a claim in the docs or the change description that nothing shows, a check that would pass with the feature broken.
+      Write the output "findings" as Markdown, the most serious first, at most
+      ten. For each finding: a one-line title; where (path and line); what is
+      wrong and what it costs; the evidence (the code quoted, or the command
+      you ran and what it printed); how sure you are ("confirmed": you read or
+      ran it and it is so; "plausible": it needs a check you did not make);
+      and the direction of a fix in one sentence. Report what is there, not
+      what is usual: when your angle finds nothing, write "No findings from
+      this angle" and what you looked at.
+  - id: find-risk
+    capabilities: [critique.finding, repo.read, tier.standard]
+    preferOtherProvider: [find-correctness, find-design, find-tests]
+    retry: { onFail: [find-risk], max: 1 }
+    inputs:
+      task: $work.input
+    outputs: [findings]
+    instructions: |
+      The Task says what to assess: the repository as checked out, or a change
+      (then the Task names the base to compare the checkout with, and
+      `git diff <base>...HEAD` shows the change). Read what you need; do not
+      change any file. You are one of four Workers, each with one angle; you
+      cannot see the others. Stay on your angle:
+      Operational and security risk: what can go wrong when this runs for real (data lost or corrupted, a secret or private data exposed, authority wider than needed, a failure that is silent, an upgrade or rollback that breaks, a cost that grows without bound).
+      Write the output "findings" as Markdown, the most serious first, at most
+      ten. For each finding: a one-line title; where (path and line); what is
+      wrong and what it costs; the evidence (the code quoted, or the command
+      you ran and what it printed); how sure you are ("confirmed": you read or
+      ran it and it is so; "plausible": it needs a check you did not make);
+      and the direction of a fix in one sentence. Report what is there, not
+      what is usual: when your angle finds nothing, write "No findings from
+      this angle" and what you looked at.
+  - id: synthesis
+    dependsOn: [find-correctness, find-design, find-tests, find-risk]
+    capabilities: [critique.synthesis, repo.read, tier.frontier]
+    retry: { onFail: [synthesis], max: 1 }
+    inputs:
+      task: $work.input
+      findings-correctness: $steps.find-correctness.findings
+      findings-design: $steps.find-design.findings
+      findings-tests: $steps.find-tests.findings
+      findings-risk: $steps.find-risk.findings
+    outputs: [summary]
+    instructions: |
+      Four Workers assessed what the Task names, each from one angle and
+      without seeing the others: the inputs "findings-correctness",
+      "findings-design", "findings-tests" and "findings-risk". You have the
+      same checkout; do not change any file. Before you rank a finding high,
+      check it against the checkout and say whether it holds.
+      Write the output "summary" as Markdown with these sections:
+      1. Outcome: two sentences on the state of what was assessed.
+      2. Findings: one list, the most serious first, the same finding from two
+         angles merged. For each: the title, where, the angles that reported
+         it, and "confirmed" (you checked it), "refuted" (you checked and it
+         does not hold, with why) or "not checked".
+      3. Disagreements: where two angles contradict each other, the strongest
+         argument on each side, and what would settle it. Do not invent a
+         consensus.
+      4. Not covered: what none of the four looked at and should have.
+      5. Next: what to do first, as concrete steps.
+      Keep every path and line the findings give, so the reader can act on the
+      summary alone.

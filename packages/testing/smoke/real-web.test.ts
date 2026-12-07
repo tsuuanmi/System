@@ -34,7 +34,7 @@ before(async () => {
       - ref: web/chatgpt/1
         runtime: web
         site: chatgpt
-        capabilities: [research, web.search, web.browse]
+        capabilities: [research]
         profileDir: ${profile}
 `,
   )

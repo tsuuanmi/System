@@ -254,7 +254,11 @@ account in its own `config`, then restart the Host:
 is relative to `$DSH_HOME/system` unless absolute. `models` names the model to select for a step of each tier, by the
 name the Site's menu shows; a tier without a name keeps the model the Site has selected.
 
-The web Runtime declares `web.browse`, so the research Workflow prefers a web account over other capable accounts.
+The web Runtime alone declares `web.search`, so the `research` Workflow needs the web Runtime enabled and one web Account signed in; a Host with none refuses a `research` Work at admission, naming `web.search`.
+
+The `research-lanes` Workflow needs two Roles: `research.lane` on the web Accounts (at best of two Providers, so the lanes run on two) and `research.synthesis` on **every** Claude Code Account (a Role is not tied to one Account: the one that is available takes the merge step). The bundle gives `research.synthesis` to the bundled Claude Code Account; give `research.lane` in the `capabilities` of each web Account, as `research` is above.
+
+The `critique` Workflow needs two Roles: `critique.finding` (four steps, each preferring another Provider than the others') and `critique.synthesis` on every Claude Code Account. The bundle gives `critique.finding` to every bundled Account and `critique.synthesis` to the bundled Claude Code Account. The share of each Provider among the four findings follows which Accounts hold `critique.finding` and their `maxConcurrentAttempts`.
 
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
 defaults (an unknown site is refused with the list of Sites: today the shipped one is `chatgpt`).

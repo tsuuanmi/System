@@ -8,7 +8,7 @@
 
 ## 0. Read and align
 
-**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`; Charter philosophy 14):**
+**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`, scope by `095ad8bd1a0c` of 2026-12-07; Charter philosophy 14):**
 use System on real Software Development and Scientific Research tasks and
 fix what they reveal, before new features. The gate a release passes to be
 called a stable release, its frozen scope and its window are in
@@ -130,6 +130,8 @@ The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `i
 
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 
+The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the last on 2026-11-30): it needed `web.search` and `repo.read` together, which no Account has once `web.search` belongs to the web Runtime alone; questions about a repository's source go to `critique` (critique-1) and web questions to `research`.
+
 ## 3. Open work
 
 Items are in [STATUS.md](STATUS.md); this section keeps only the decisions that still bind. Left to the operator (BS):
@@ -142,10 +144,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 - **EV (operator, 2026-11-18):** "reliable" means an evening's Works reach a correct terminal state with no operator
   present and nothing merges that its checks did not pass, judged by the existing measures; model judgement does not
   move into the Host (ADR-0012). A caller may submit Works that write nothing to a repository (research,
-  research-source, brainstorm, plan-items) without asking, at most 8 a round; a review round with fewer than 3 accepted
+  brainstorm, plan-items, critique) without asking, at most 8 a round; a review round with fewer than 3 accepted
   Items ends the self-improvement. Sandbox: ADR-0016's layer; it replaces
   Claude Code's own (sb-1). Reading Item state back from git waits for a second machine or a restore.
-  research.yaml keeps `prefer: web.browse`. One release per accepted batch.
+  One release per accepted batch. Before a caller asks for `system release approve` on a batch that changes code, it
+  runs `critique` on the batch's diff and gives the summary's Artifact ID with the request (operator, 2026-12-07).
 
 ### ID — Identity (decided 2026-11-21)
 
@@ -337,7 +340,25 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Providers read a repository at a ref, each from its own angle, a frontier Worker writes one summary from their findings, and the caller
   reads that one Artifact. `research-lanes` gives the Role `research.lane` its Workflow: two lanes on two Providers answer one question,
   each with its own citation check, and a synthesis is checked again. Both new Workflows are tried as Workflow files on the Host before they
-  are bundled. Still open: the canary's units are not installed on the Host (its own two time limits, constants, are deleted, #807).
+  are bundled. Both were tried (`research-lanes`: 10 of 10 Works accepted, 59 to 104 s; `critique`: on packages/runtime-web, 295 s, 22
+  findings); the Items are `rsrcdel-1`, `webab-1`, `lanes-1` and `critique-1`, and the two tried files are commit `7dc49a97` of the
+  branch `trial/batch2-workflows`, deleted once the Items are done. The second round of the same day: the stable release gate becomes
+  v2 (Intent `095ad8bd1a0c`: `research` is qualified on the web Runtime, `research-source` leaves the list; `stabgate-1` wrote it into
+  [stability.md](docs/requirements/stability.md)); the step field `prefer` is deleted (`prefer-1`); the
+  bundled Account rows carry the new Roles, on every Claude Code row and not on one Account; `runtime-web` stays off in the bundle. The
+  second run of `critique` gave two findings to Claude Code, one to Codex and one to Antigravity; its summary and the first share three
+  findings of 22 and 26, so one run does not cover a package. Ten findings the caller confirmed in the code are Items after the batch
+  (Intent `74c2c75bd48f`: `websignin-1`, `webcanary-1`, `webcanary-2`, `webconf-1`, `webfence-1`, `webtime-1`, `weblock-1`, `webkill-1`,
+  `weblaunch-1`, `webcool-1`). The third round (Intent `98cac3f7a376`): an Account whose page no longer fits its map cools down after
+  consecutive `ui_drift` failures, while a timeout or a stall still says nothing (`webdrift-1`); `cooldownSeconds` gets a longer default
+  (`webquota-1`); a failure's screenshot is kept and the README warns of what it shows. Two releases: batch 2 is `rsrcdel-1`, `webab-1`,
+  `prefer-1`, `lanes-1`, `critique-1` and `stabgate-1`, with the Operator's approval; batch 3 is the twelve runtime-web Items, released
+  by the caller. The Critique of batch 2's diff (summary `sha256:42fa2165b68b`) said it was not ready: a `research` Work of the last
+  release pinned a spec with `prefer`, which the new strict schema could no longer read (`specprefer-1`), and the new Workflows' tests
+  passed with a step rewired to the wrong Artifact (`lanestest-1`); both join batch 2. An Escaped defect of `webab-1`: a smoke test that
+  only `smoke-full` runs still expected `web.browse` (#818). The canary's units are installed on the Host by the caller once
+  `webcanary-1` and `webcanary-2` are released (its own
+  two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
 

@@ -10,8 +10,10 @@ related: [requirements/purpose, requirements/vision, ADR-0002, ADR-0003, ADR-001
 **The gate a release of System passes before it is called a stable
 release. No release has passed it, and nothing below has been measured
 against it.** The operator settled it on 2026-12-03 (Intent
-`701b95cf11b4`, "Stable release gate v1", which replaces `4068279a5e6d` of
-the same day with three facts corrected); a change to it is a new Intent.
+`701b95cf11b4`, "Stable release gate v1"); on 2026-12-07 Intent
+`095ad8bd1a0c`, "Stable release gate v2", replaced it for the table of the
+two use cases and the frozen scope, and for nothing else. A change to it
+is a new Intent.
 
 It does not change the release and approval mechanism of
 [ADR-0019](../decisions/ADR-0019-a-release-is-cut-at-a-commit.md) or the
@@ -39,7 +41,7 @@ Scientific Research, the behaviour of software is Software Development.
 | Use case | What is delivered | Evidence that counts |
 |---|---|---|
 | **Software Development** | A merged change that fixes a bug, adds a feature or maintains a repository | The repository's required checks on the exact commit, a test of the failing or negative case where one can be written, the merge re-check, an authorized publication |
-| **Scientific Research**, from sources | A report that answers a question, with its sources (`research`, `research-source`) | Quotations found at their URLs, and the operator's confirmation of what the report establishes |
+| **Scientific Research**, from sources | A report that answers a question, with its sources (`research`) | Quotations found at their URLs, and the operator's confirmation of what the report establishes |
 | **Scientific Research**, an analysis | A change in a repository: the code, the result and the text that states the finding (`develop`) | The repository's required checks re-running the analysis from an input identified by a hash in the repository |
 
 No analysis Workflow exists and none is added: an analysis is a change
@@ -48,12 +50,13 @@ other.
 
 ## Frozen scope
 
-- **Runtimes qualified:** `claude-code` and `codex`. Antigravity and the
-  web Runtime stay available and are not qualified: a defect of theirs
-  does not block the release.
-- **Workflows qualified:** `develop` (with `checks`, `ship` and `merge`),
-  `research` and `research-source`. `plan`, `brainstorm` and `maintain`
-  stay available and are not qualified.
+- **Runtimes qualified:** `claude-code` and `codex`, and the `web`
+  Runtime for the `research` Workflow only (the Sites ChatGPT and
+  Gemini): a defect of it that stops `research` blocks the release.
+  Antigravity stays available and is not qualified.
+- **Workflows qualified:** `develop` (with `checks`, `ship` and `merge`)
+  and `research`. `research-lanes`, `critique`, `plan`, `brainstorm` and
+  `maintain` stay available and are not qualified.
 - **Unattended execution:** in scope for Software Development, out of
   scope for Scientific Research.
 - **Outside the scope:** a structured Intent schema, a planner that admits

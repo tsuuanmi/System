@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { WorkflowError, directTask, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
+import { WorkflowError, directTask, isAcceptStep, isWorkerStep, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 import { retryMove } from '../src/next-move.ts'
 import { fold, type WorkEvent } from '../src/record.ts'
 
@@ -11,7 +11,7 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 
 const available: AvailableCapabilities = {
-  workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'web.browse', 'tier.standard']),
+  workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'tier.standard']),
   verifiers: new Set(['code.required-checks', 'research.citation-check']),
   effects: new Set(['git.publish']),
 }
@@ -45,6 +45,7 @@ test('both repository Workflow files parse and resolve with the same schema', ()
   )
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
+  assert.equal((research.steps.find((s) => s.id === 'investigate') as { prefer?: string }).prefer, undefined, 'webab-1')
 })
 
 test('research.yaml: a failing citations verdict reopens investigate once with the verdict as `failure`; a second one is the outcome', () => {
@@ -112,30 +113,6 @@ test('research.yaml: a failing citations verdict reopens investigate once with t
   assert.equal(again, undefined)
 })
 
-test('research-source.yaml compiles like research.yaml, has no prefer, and reads the repository checkout', () => {
-  const load = (file: string) => resolve(parseWorkflow(fixture(file)), available)
-  const web = load('research.yaml')
-  const source = load('research-source.yaml')
-  assert.equal(source.workflow.id, 'research-source')
-  assert.deepEqual(
-    source.steps.map((s) => s.id),
-    web.steps.map((s) => s.id),
-  )
-  const investigate = (spec: typeof web) =>
-    spec.steps.find((s) => s.id === 'investigate') as { prefer?: string; instructions?: string; capabilities: string[]; outputs: string[] }
-  assert.equal(investigate(web).prefer, 'web.browse', 'ro-12')
-  assert.equal(investigate(source).prefer, undefined)
-  assert.ok(!/^\s*prefer:/m.test(fixture('research-source.yaml')))
-  assert.deepEqual(investigate(source).capabilities, ['web.search', 'repo.read', 'tier.standard'])
-  assert.deepEqual(investigate(source).outputs, investigate(web).outputs)
-  assert.match(investigate(source).instructions ?? '', /raw\.githubusercontent\.com\/<owner>\/<repo>\/<commit>\/<path>/)
-  assert.deepEqual(
-    source.steps.filter((s) => s.id !== 'investigate'),
-    web.steps.filter((s) => s.id !== 'investigate'),
-    'verifier and criteria unchanged',
-  )
-})
-
 test('plan.yaml compiles to one read-only Worker step writing items', () => {
   const spec = resolve(parseWorkflow(fixture('plan.yaml')), available)
   assert.deepEqual(
@@ -164,12 +141,13 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
     [
       'brainstorm.yaml',
       'checks.yaml',
+      'critique.yaml',
       'develop.yaml',
       'land.yaml',
       'maintain.yaml',
       'merge.yaml',
       'plan.yaml',
-      'research-source.yaml',
+      'research-lanes.yaml',
       'research.yaml',
       'ship.yaml',
     ],
@@ -596,27 +574,16 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
   })
 }
 
-test('prefer rejects an invalid capability string', () => {
-  const yaml = `${base}  - id: a
-    capabilities: [web.search]
-    prefer: Bad_role!
-    outputs: [x]
-`
-  assert.throws(() => parseWorkflow(yaml), WorkflowError)
-})
-
-test('an unknown prefer capability is optional at resolution and carried into the pinned spec', () => {
+test('a step with `prefer` is refused at admission naming the field', () => {
   const yaml = `${base}  - id: a
     capabilities: [web.search]
     prefer: research.web
     outputs: [x]
 `
-  assert.equal(available.workers.has('research.web'), false)
-  let spec: ReturnType<typeof resolve> | undefined
-  assert.doesNotThrow(() => {
-    spec = resolve(parseWorkflow(yaml), available)
-  })
-  assert.equal(Reflect.get(spec!.steps[0]!, 'prefer'), 'research.web')
+  assert.throws(
+    () => parseWorkflow(yaml),
+    (error: Error) => error instanceof WorkflowError && /prefer/.test(error.message),
+  )
 })
 
 const OPTIONAL = `${base}  - id: implement
@@ -786,4 +753,51 @@ test('instructions: { file } is read through the files and pinned in the spec; a
   assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available), /x\.md/)
   assert.throws(() => parseWorkflow(fileInstructions('{ file: ../x.md }')), /file/)
   assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available, files({ 'x.md': '' })), /x\.md/)
+})
+
+test('research-lanes.yaml compiles: the two lanes name each other and accept requires the three checks', () => {
+  const lanes = {
+    workers: new Set(['research.lane', 'research.synthesis', 'web.search', 'tier.standard', 'tier.frontier']),
+    verifiers: new Set(['research.citation-check']),
+    effects: new Set<string>(),
+  }
+  const spec = resolve(parseWorkflow(fixture('research-lanes.yaml')), lanes)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['lane-a', 'citations-a', 'lane-b', 'citations-b', 'synthesis', 'citations', 'accept'],
+  )
+  const step = (id: string) => spec.steps.find((s) => s.id === id)
+  const lane = (id: string) => {
+    const s = step(id)
+    assert.ok(s && isWorkerStep(s), id)
+    return s
+  }
+  const accept = step('accept')
+  assert.ok(accept && isAcceptStep(accept))
+  assert.deepEqual(lane('lane-a').preferOtherProvider, ['lane-b'])
+  assert.deepEqual(lane('lane-b').preferOtherProvider, ['lane-a'])
+  assert.deepEqual([...accept.accept.requires].sort(), ['citations', 'citations-a', 'citations-b'])
+})
+
+test('critique.yaml compiles: each finding step names the other three and synthesis follows the four on the frontier tier', () => {
+  const roles = {
+    workers: new Set(['critique.finding', 'critique.synthesis', 'repo.read', 'tier.standard', 'tier.frontier']),
+    verifiers: new Set<string>(),
+    effects: new Set<string>(),
+  }
+  const spec = resolve(parseWorkflow(fixture('critique.yaml')), roles)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['find-correctness', 'find-design', 'find-tests', 'find-risk', 'synthesis'],
+  )
+  const step = (id: string) => {
+    const s = spec.steps.find((s) => s.id === id)
+    assert.ok(s && isWorkerStep(s), id)
+    return s
+  }
+  const finds = ['find-correctness', 'find-design', 'find-tests', 'find-risk']
+  for (const id of finds) assert.deepEqual([...(step(id).preferOtherProvider ?? [])].sort(), finds.filter((f) => f !== id).sort(), id)
+  const synthesis = step('synthesis')
+  assert.deepEqual([...(synthesis.dependsOn ?? [])].sort(), finds.slice().sort())
+  assert.ok(synthesis.capabilities.includes('tier.frontier'))
 })

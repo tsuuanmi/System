@@ -56,14 +56,14 @@ _Avoid_: model size, level
 
 **Ability**:
 A capability that says what an Account's Runtime can do, such as write to a
-repository checkout or browse a site; declared by the Runtime, not granted
+repository checkout or search the web (`web.search`, the web Runtime's alone); declared by the Runtime, not granted
 per Account.
 _Avoid_: permission, feature
 
 **Role**:
 A capability naming a step's part in a Workflow, given to one or more Accounts so
 that the step runs on one of them, such as a Brainstorm proposal or
-the development of a code change (`develop.implement`). A step's `prefer` names a role that ranks its Accounts first without requiring them, falling back to any other capable Account.
+the development of a code change (`develop.implement`).
 _Avoid_: persona, agent type
 
 ### Running and directing work
@@ -90,7 +90,7 @@ _Avoid_: user, admin, team
 **Software Development** and **Scientific Research**:
 The two primary use cases of the product (Charter, P2). The Workflows and
 tests that serve them keep their own names: Software Engineering (`develop`)
-and Research (`research`, `research-source`). A Work counts for one of the
+and Research (`research`). A Work counts for one of the
 two by what is accepted: a statement about the world (a number, a
 conclusion, a synthesis of sources) is Scientific Research, the behaviour
 of software is Software Development. So an analysis carried by `develop`

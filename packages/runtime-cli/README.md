@@ -76,7 +76,7 @@ row itself refuses it as `unknown runtime web`.
 ### Abilities and grants
 
 A Runtime's **abilities** are declared in code (`RUNTIME_ABILITIES` in `src/runtimes.ts`), not in the profile: Claude
-Code `repo.read`, `repo.write`, `web.search`; Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
+Code `repo.read`, `repo.write` (`web.search` is the web Runtime's alone); Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
 are its Runtime's abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and
 `workers.list` show that one list, the one a step is matched against. A pinned spec that names a capability that no
 longer exists still replays, as replay does not route; a new step needing it is refused at admission.
@@ -169,13 +169,12 @@ Among the accounts that have every capability of a step and a free slot (the rul
    the named steps were last dispatched to can take it, only those accounts are ranked; otherwise all are, and the
    chosen account's reason ends `; no Account of another Provider than <names> could take the step`. An account's
    Provider is its Runtime's (`anthropic`, `openai`, `google`; a `web` account's is its Site's, the UI map's
-   `site.provider`). Within that group, if the step names `prefer` and any free, capable, unlimited account has that
-   capability and is not over the ceiling, only those are ranked; otherwise all are. Rules 1-5 apply within the group.
+   `site.provider`). Rules 1-5 apply within the group.
 1. The free account with the most headroom (100 minus its fuller window) takes the step; no account is preferred by
    name. An account at or over the ceiling in either window is not chosen.
 2. A tie goes to the account with the fewest attempts that UTC day, then registration order.
 3. An account whose quota is `unreadable`, and every `web` account, ranks after all readable accounts of the group
-   `prefer` selects under the ceiling, but stays usable; ties among them follow rule 2.
+   under the ceiling, but stays usable; ties among them follow rule 2.
 4. All over the ceiling and none unreadable: the step does not start and spends no attempt. It shows `waiting: quota`
    with the earliest reset, and is tried again when a slot frees, at that reset, or every `CLOCKS.quotaRetryMs` (5
    minutes), whichever comes first.

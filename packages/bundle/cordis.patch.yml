@@ -60,7 +60,13 @@
     # One entry per account, named by its number (`<runtime>/<n>`); routing is by
     # headroom (packages/runtime-cli/README.md). Brainstorm
     # roles (packages/workflows/brainstorm.yaml) are capabilities too: the two
-    # independent proposals go to different providers.
+    # independent proposals go to different providers; so do the two lanes of
+    # packages/workflows/research-lanes.yaml (research.lane, which the operator gives
+    # to web Accounts; the web Runtime is off on a fresh install, so research-lanes
+    # does not run there); every Claude Code row
+    # holds research.synthesis, the one that is available takes the merge step.
+    # Every row holds critique.finding (packages/workflows/critique.yaml) and every
+    # Claude Code row critique.synthesis, so a fresh install runs `critique` at once.
     - id: runtime-cli
       name: '@system/runtime-cli'
       config:
@@ -73,7 +79,7 @@
         accounts:
           - ref: claude-code/1
             runtime: claude-code
-            capabilities: [develop.implement, research, brainstorm.idea, brainstorm.synthesis]
+            capabilities: [develop.implement, research, research.synthesis, brainstorm.idea, brainstorm.synthesis, critique.finding, critique.synthesis]
             tokenRef: CLAUDE_CODE_OAUTH_TOKEN
             # A step asks for a tier with the capability tier.<name>.
             models:
@@ -82,7 +88,7 @@
               frontier: opus
           - ref: codex/1
             runtime: codex
-            capabilities: [brainstorm.idea]
+            capabilities: [brainstorm.idea, critique.finding]
             codexHome: codex/1
             # From the models Codex 0.166.0 lists for this account, by their descriptions.
             models:

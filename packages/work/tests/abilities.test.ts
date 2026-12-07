@@ -5,8 +5,8 @@ import { directTask } from '../src/workflow.ts'
 
 const worker = (ref: string, capabilities: string[]): WorkerPort => ({ ref, capabilities, run: async () => ({ status: 'succeeded', outputs: {} }) })
 // The Accounts as the `agents` row builds them: the Runtime's abilities, plus what the profile grants.
-const web = worker('web/fake', ['web.search', 'web.browse', 'research', 'tier.standard'])
-const claude = worker('claude-code/fake', ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard'])
+const web = worker('web/fake', ['web.search', 'research', 'tier.standard'])
+const claude = worker('claude-code/fake', ['repo.read', 'repo.write', 'develop.implement', 'research', 'tier.standard'])
 const registry = (...ports: WorkerPort[]) => {
   const capabilities = new Capabilities()
   for (const port of ports) capabilities.registerWorker(port)
@@ -25,10 +25,11 @@ test('a Claude Code Account takes a step needing repo.write or develop.implement
   for (const need of ['repo.write', 'develop.implement', 'repo.read']) assert.equal(routed(capabilities, [need]), claude.ref, need)
 })
 
-test('the web Runtime abilities web.search and web.browse route', () => {
+test('web.search is the web Runtime alone: a Claude Code Account does not take it and nothing provides web.browse', () => {
   const capabilities = registry(claude, web)
-  assert.equal(routed(capabilities, ['web.browse']), web.ref)
-  assert.equal(routed(capabilities, ['web.search']), claude.ref)
+  assert.equal(routed(capabilities, ['web.search']), web.ref)
+  assert.equal(routed(capabilities, ['web.browse']), undefined)
+  assert.equal(routed(registry(claude), ['web.search']), undefined)
 })
 
 test('an old name is an unknown capability: no Account serves it, even one granted the new name', () => {
@@ -50,8 +51,8 @@ test('a profile granting code.develop no longer routes develop.implement', () =>
 
 test('preflight offers the new names only', () => {
   const { workers } = registry(claude, web).available()
-  for (const name of ['repo.write', 'develop.implement', 'web.browse']) assert.ok(workers.has(name), name)
-  for (const name of ['code-write', 'code.develop', 'research.web', 'web-search']) assert.ok(!workers.has(name), name)
+  for (const name of ['repo.write', 'develop.implement', 'web.search']) assert.ok(workers.has(name), name)
+  for (const name of ['code-write', 'code.develop', 'research.web', 'web-search', 'web.browse']) assert.ok(!workers.has(name), name)
   assert.ok(!registry(web).available().workers.has('repo.read'))
 })
 
@@ -63,10 +64,4 @@ test('a step needing code-write is refused at admission: no enabled Worker provi
   )
   assert.doesNotThrow(() => directTask(['repo.write', 'tier.standard'], false, capabilities.available()))
   assert.equal(capabilities.rankable(['code-write']).length, 0)
-})
-
-test('prefer does not match an old name', () => {
-  const capabilities = registry(claude, web)
-  const route = capabilities.routeWorker(['research'], undefined, undefined, undefined, undefined, undefined, 'research.web')
-  assert.notEqual(route.selected?.ref, web.ref)
 })

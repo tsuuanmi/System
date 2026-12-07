@@ -46,8 +46,6 @@ const workerStep = z
     id,
     dependsOn: z.array(id).optional(),
     capabilities: z.array(capability).min(1),
-    /** A capability that ranks first: of the Accounts that can take the step now, those that also have it are chosen from alone, if any (ro-12). Not required: a Host with none still runs the step. */
-    prefer: capability.optional(),
     /** Worker steps this one should not share a Provider with: of the Accounts that can take the step now, those of a Provider none of the named steps was dispatched to are chosen from alone, if any. Not required. */
     preferOtherProvider: z.array(id).min(1).optional(),
     inputs: z.record(slot, ref).optional(),
@@ -186,7 +184,7 @@ type FileStep = Workflow['steps'][number]
 type AnyStep = Step | UsesStep
 export const isWorkerStep = (s: AnyStep): s is WorkerStep => 'capabilities' in s
 export const isVerifyStep = (s: AnyStep): s is VerifyStep => 'verify' in s
-const isAcceptStep = (s: AnyStep): s is AcceptStep => 'accept' in s
+export const isAcceptStep = (s: AnyStep): s is AcceptStep => 'accept' in s
 export const isEffectStep = (s: AnyStep): s is EffectStep => 'effect' in s
 const isUsesStep = (s: AnyStep): s is UsesStep => 'uses' in s
 
