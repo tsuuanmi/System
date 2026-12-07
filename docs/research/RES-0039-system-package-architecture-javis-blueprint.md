@@ -117,7 +117,7 @@ Unlike Javis's generic chat-first orchestration, **System's Work identity, accep
 | Integration/evaluation test harness | `testing` | Negative tests and real-Host smoke with changed dependency/provider, not merely unit mocks |
 | Installation and rollback | `install` + `bootstrap` + `doctor` | Recovery and upgrade evidence, no automatic updater replacement |
 
-## 4. Conditional future overlay: **zero required new packages**
+## 4. Conditional future overlay: no new package required for existing Work guarantees
 
 The first intervention is **inside today's 19 packages**. Dashed elements are candidate behaviors, **not additional packages or deployed capabilities**.
 
@@ -146,6 +146,42 @@ flowchart TD
 
 A candidate package does **not** emerge solely because Javis has one. Examples that must **remain uncreated** unless separately justified: `@system/evidence` (duplicates immutable Artifacts/VerifierPort), `@system/agent-memory` (duplicates canonical Work state), `@system/job-queue` (duplicates Host/Work), `@system/tool-hub` (MCP front is not the Tool authority), `@system/model-router` (routing may fit a Worker adapter), `@system/code-mode` (could be a configured sandboxed capability). **These names are hypothetical anti-proposals, not work items.**
 
+### 4.1. New Knowledge & Obsidian packages **may** be appropriate
+
+The existing packages still own authoritative execution and verification; that does **not** mean all future capabilities must fit inside them. The operator permits new package proposals under Everything Is A Plugin when the capability has a distinct contract, lifecycle, testability and deployment boundary. Four **unimplemented** candidates are described in [RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md).
+
+| New candidate | Proposed layer | Boundary | Why it could earn a package |
+|---|---|---|---|
+| `@system/knowledge` | L1 pure library | Versioned Note/Source/ClaimRefs and provenance metadata; **no new Work/Artifact ledger** | Stable contract shared by independent vault adapters and retrieval |
+| `@system/obsidian` | L3 off-by-default DSH row | Read-only local Markdown vault adapter; optional CLI, URI and Headless sync bridges; operator-authorized write EffectPort | External filesystem lifecycle and scope/permission boundary |
+| `@system/recall` | L3 off-by-default DSH row | Disposable searchable index, bounded excerpts, source-path/hash citation | Independently rebuildable performance and retrieval lifecycle |
+| `@system/curation` | L3 off-by-default DSH row | Source→Wiki/Memory **proposal Artifact** under review; no auto-publish | Separate untrusted model evaluation and proposal lifecycle |
+
+**Potential total = 23 packages only if all four are separately justified and implemented.** These are *candidate package names* rather than current imports or declared DSH rows. The three proposed L3 rows communicate through lower-layer contracts or DSH injection and **must not import one another**.
+
+~~~mermaid
+flowchart LR
+  Vault["Existing user Obsidian vault<br/>Markdown · YAML · wikilinks · Bases"]
+  Obs["@system/obsidian<br/>NEW optional L3"]
+  K["@system/knowledge<br/>NEW library L1"]
+  Recall["@system/recall<br/>NEW optional L3"]
+  Curate["@system/curation<br/>NEW optional L3"]
+  Art["@system/artifacts<br/>EXISTING L0"]
+  Work["@system/work<br/>EXISTING L1"]
+  Verify["@system/verifiers<br/>EXISTING L3"]
+  Effects["@system/effects<br/>EXISTING L3"]
+  Vault -->|"scoped read"| Obs -->|"notes + hashes"| K
+  K -->|"validated refs"| Recall
+  Recall -->|"bounded source excerpts"| Work
+  Work --> Verify --> Art
+  Art -->|"explicit source refs"| Curate
+  Curate -->|"NoteProposal Artifact"| Art
+  Work --> Effects
+  Effects -.->|"authorized, reconciled write"| Obs
+~~~
+
+The arrows are **logical flow**, not TypeScript dependencies: an approved publish is under the existing `EffectPort` authority, not a direct grant to a Worker or to `@system/curation`. [RES-0042](RES-0042-obsidian-second-brain-vault-design.md) proposes an *opt-in* vault mapping for Software Development and Scientific Research, without relocating or overwriting existing Obsidian notes.
+
 ## 5. Conditions for *ever* making a package
 
 The package is justified only if an [Everything Is A Plugin](../architecture/plugin-composition-principles.md) seam exhibits **independent ownership, lifecycle, boundary, or conformance tests** not satisfied by an existing package. Before a package proposal:
@@ -170,4 +206,4 @@ Refer to the [stable release qualification](../requirements/stability.md) and [v
 
 ## 7. Reading guide
 
-[RES-0038](RES-0038-javis-os-package-lessons.md) gives the source-pinned mechanism analysis; [RES-0040](RES-0040-javis-adoption-evaluation.md) defines experiments. Current contracts are [packages](../../packages/README.md), [control-plane](../architecture/control-plane.md), [plugin boundaries](../architecture/plugin-composition-principles.md) and [ADR-0025](../decisions/ADR-0025-packages-sit-in-layers.md).
+[RES-0038](RES-0038-javis-os-package-lessons.md) gives the source-pinned mechanism analysis; [RES-0040](RES-0040-javis-adoption-evaluation.md) defines experiments; [RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md) proposes **new packages** and [RES-0042](RES-0042-obsidian-second-brain-vault-design.md) specifies the Obsidian Second Brain layout and safeguards. Current contracts are [packages](../../packages/README.md), [control-plane](../architecture/control-plane.md), [plugin boundaries](../architecture/plugin-composition-principles.md) and [ADR-0025](../decisions/ADR-0025-packages-sit-in-layers.md).

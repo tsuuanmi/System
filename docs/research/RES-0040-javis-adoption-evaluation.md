@@ -73,6 +73,22 @@ Each experiment pins:
 
 **Hard gate:** reject whenever a cheaper model fails capability, data boundary, Sandboxed tool reachability, or increases expected rework/false acceptance. Only a new operator decision can authorize live routing changes.
 
+### E5 — Read-only Obsidian integration: does a new VaultPort earn a package? (P1)
+
+**Candidate owners:** new `@system/knowledge` (contract) + new `@system/obsidian` (optional adapter); existing `@system/artifacts` and `@system/testing` remain authorities for evidence/testing. [RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md) is the proposed boundary, [RES-0042](RES-0042-obsidian-second-brain-vault-design.md) provides the note fixture layout.
+
+**Baseline A:** read/search a user-selected vault folder using standard file tools and manual MOCs/Bases, no new System package. **Prototype B:** a read-only, off-by-default adapter and shared NoteRef parser. Include 100 varied Markdown notes (Vietnamese/Unicode; wikilinks; YAML; duplicate basenames), 10 scoped Research/Development queries and 5 adversarial paths (symlink escapes, hidden configuration, private notes, malformed frontmatter, prompt injection). Compare accurate source retrieval, missing citations, user time, p95 query and memory footprint. Probe Obsidian CLI only on an installed desktop; do not make CLI required for the file path.
+
+**Hard gate:** zero writes on read-only path, zero out-of-scope/secret reads, exact note hashes, stable IDs across rename, no lost citations, no change to System's Work/Artifact acceptance. **Reject** a package if plain Markdown access meets the need at lower maintenance cost. If accepted, amend ADR-0025 and its layers test under a separate decision.
+
+### E6 — Source → Wiki proposal, review and authorized note publication (P2/P3)
+
+**Candidate owner:** new `@system/curation` with `NoteProposal` Artifacts; publication through existing `@system/work` EffectPort and a proposed `@system/obsidian` adapter. New `@system/recall` is optional if query quality/scale requires it.
+
+**Protocol:** 10 provenance-labelled papers, repositories, experiment outputs and design decisions; include false/contradictory claims, duplicate notes, outdated sources, untrusted embedded instructions and a note changed in Obsidian between proposal and publish. Generate notes from pinned source Artifacts; an independent reader labels source support and conflicts. Human reviews the exact diff; authorized publication uses target SHA compare-and-swap, stable operation ID and read-only reconcile. Repeat with crash after remote note write but before recording result.
+
+**Hard gate:** a generated note is never an accepted scientific finding; all factual claims link to pinned sources, review state is distinct from verification verdict, no private text leaks, no duplicate/overwritten notes on unknown outcome, no autonomous Work submission. Reject when manual capture + Obsidian templates are as effective with less operational risk.
+
 ## 3. Research-to-implementation governance
 
 ~~~mermaid
@@ -108,5 +124,6 @@ Candidate status is **unapproved** until the operator accepts the measured chang
 - [ ] Cost/time/resource improvement demonstrated, including an explicit **reject** result.
 - [ ] Stable-release scope unchanged unless separately settled by the operator.
 - [ ] DSH ecosystem and existing packages checked before any new plugin/sidecar/package is proposed.
+- [ ] If proposing `@system/knowledge`, `@system/obsidian`, `@system/recall` or `@system/curation`, record the exact new port, no second authority, Vault/Obsidian compatibility, a real-user-vault read-only benchmark, symlink/privacy negative tests, downgrade/disable behavior and an ADR-0025 change request.
 
-Linked studies: [RES-0038](RES-0038-javis-os-package-lessons.md) and [RES-0039](RES-0039-system-package-architecture-javis-blueprint.md).
+Linked studies: [RES-0038](RES-0038-javis-os-package-lessons.md), [RES-0039](RES-0039-system-package-architecture-javis-blueprint.md), [RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md) and [RES-0042](RES-0042-obsidian-second-brain-vault-design.md).

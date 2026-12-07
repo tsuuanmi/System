@@ -9,7 +9,7 @@ related: [RES-0026, RES-0027, RES-0031, RES-0034, RES-0035, ADR-0017, ADR-0025]
 
 # Javis OS: source-pinned package-level lessons for System
 
-**Research, not an ADR, acceptance rule, implementation change, or permission to add packages.** The goal is to use System for verified **Software Development** and **Scientific Research**, not to recreate the business/life assistant, chatbot, CRM or personal OS surface of Javis. The [stable release gate](../requirements/stability.md) is controlling: it freezes the qualification scope, and no research candidate delays it.
+**Research, not an ADR, acceptance rule or implementation change.** New package proposals are explicitly welcome under Everything Is A Plugin; adding them to the runtime still requires a separately reviewed, operator-approved decision and measured contract. The goal is to use System for verified **Software Development** and **Scientific Research**, not to recreate the business/life assistant, chatbot, CRM or personal OS surface of Javis. The [stable release gate](../requirements/stability.md) is controlling: it freezes the qualification scope, and no research candidate delays it.
 
 ## Scope and evidence
 
@@ -56,7 +56,7 @@ related: [RES-0026, RES-0027, RES-0031, RES-0034, RES-0035, ADR-0017, ADR-0025]
 - **No second authority** for Task/Work status, Artifact content, Effect receipt or approval. [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md) and [ADR-0003](../decisions/ADR-0003-artifact-ids-and-verification-contracts.md) remain binding.
 - **No extra agent loop, dashboard, Team chat, CRM, personal memory vault or automatic planner admitting Work.** System is a gate and ledger; a caller decides what Work to submit ([ADR-0012](../decisions/ADR-0012-host-carries-works-on-never-picks-items.md)).
 - **No false claim of verified scientific correctness.** [RES-0034](RES-0034-verification-production-readiness-audit.md) documents that `research.citation-check` checks quotation presence at source URLs, not whether a claim follows; an analysis is a `develop` Work whose pinned checks re-run it.
-- **No automatic new packages** based on attractive upstream names. [ADR-0025](../decisions/ADR-0025-packages-sit-in-layers.md) enforces 7 package layers and forbids cycles/upward imports.
+- **New packages are legitimate when they own independently verifiable capabilities, not when they simply mirror Javis file names.** [RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md) proposes `@system/knowledge`, `@system/obsidian`, `@system/recall` and `@system/curation`; [ADR-0025](../decisions/ADR-0025-packages-sit-in-layers.md) still enforces the current 7 package layers and forbids cycles/upward imports until amended by an operator-approved decision.
 - **No direct port across incompatible licenses, runtimes or trust boundaries** without a separate review. Javis is MIT, but source reuse still requires preservation of license notices and fit with DSH/TypeScript.
 
 ## 4. Decision-ready shortlist
@@ -70,6 +70,13 @@ related: [RES-0026, RES-0027, RES-0031, RES-0034, RES-0035, ADR-0017, ADR-0025]
 | 2 | Can routing reduce cost without weaker acceptance? | Shadow scorecard from existing Work/Verifier records | Enough strong outcome labels and no material increase in escaped defects |
 
 See [RES-0039](RES-0039-system-package-architecture-javis-blueprint.md) for the exact 19-package map and [RES-0040](RES-0040-javis-adoption-evaluation.md) for runnable experiment designs and rejection criteria.
+
+## 5. Second Brain and the Obsidian integration opportunity
+
+Javis separates [Sources, Wiki and Memory](https://javisos.com/en/docs/second-brain-memory-wiki/), indexes searchable notes through [memory_index.py](https://github.com/blogminhquy/javis-os/blob/9769ca2b10a4a9a08238c549ea5afb201ca775fb/server/memory_index.py) and [wiki_recall.py](https://github.com/blogminhquy/javis-os/blob/9769ca2b10a4a9a08238c549ea5afb201ca775fb/server/wiki_recall.py), proposes trusted writes through [learn.py](https://github.com/blogminhquy/javis-os/blob/9769ca2b10a4a9a08238c549ea5afb201ca775fb/server/learn.py), and uses Git/locks in [git_brain.py](https://github.com/blogminhquy/javis-os/blob/9769ca2b10a4a9a08238c549ea5afb201ca775fb/server/git_brain.py). Obsidian's official [Markdown vault](https://obsidian.md/help/data-storage), [Properties](https://obsidian.md/help/properties), [Bases](https://obsidian.md/help/bases), [CLI](https://obsidian.md/help/cli) and [Headless Sync](https://obsidian.md/help/sync/headless) provide practical existing infrastructure. This justifies *studying new, bounded packages*, not building a second canonical database or automatic AI self-learning.
+
+- **[RES-0041](RES-0041-javis-new-packages-knowledge-obsidian.md)** specifies possible independent packages, their contracts, lifecycle, permissions, layer placements and rejected alternatives.
+- **[RES-0042](RES-0042-obsidian-second-brain-vault-design.md)** proposes an opt-in Obsidian vault structure with note schemas, original source provenance, read-first integration and explicit publish approval.
 
 ## Primary references
 
