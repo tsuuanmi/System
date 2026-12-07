@@ -392,7 +392,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Critique of what followed (`951eaa12` to `a6cff409`, summary `sha256:90ac14ec2fcd`) found nothing that stops every Work and one
   thing weaker than the release before: the block removal of `webfence-3` can read an accepted answer as `ambiguous`. Its release PR
   (#870) is closed and `webfence-4` goes first; the rest of what it found is `sbxpre-4`. It also names the trade of `webpid-2`: a
-  Chrome whose command line or start time cannot be read is left running and holds its profile's lock, where it was killed before. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
+  Chrome whose command line or start time cannot be read is left running and holds its profile's lock, where it was killed before. The
+  second Critique of the batch (to `59b02ecb`, summary `sha256:0ec9c48373d6`) reproduced that the rule of `webfence-4` accepts an
+  answer with a real second fenced claim; its release PR (#877) is closed too. Two rules that guess where a block stands from the
+  text have each failed another case, so `webfence-5` returns the output reader to its released content and the README names the
+  limit; the tests the Critique missed are `sbxtest-1`. The batch also carries one line of packages/verifiers/src (`sbxpre-4` made
+  two inputs of the policy required), so its release waits for the Operator's `system release approve`. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
   were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
