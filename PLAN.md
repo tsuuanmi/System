@@ -403,9 +403,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   long publish re-check of another repository; the Host, once draining, kept refusing new attempts until that check ended
   (`updwait-1`; a Host that stops draining when an update switches back is not written as an Item). That night three read-only audits of packages/runtime-web at `e19c9970` (the rules of AGENTS.md, code
   nothing reads and the documents, the tests) were checked against the source and became `webdead-1`, `webdead-2`, `webtext-1`,
-  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: bounds the package holds as constants
-  and not in config (the display's start and grace clocks, the Chrome download's stall clock, the days a session cookie is kept),
-  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher. Batch 4 has been
+  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: the days a session cookie is kept
+  (a constant of packages/runtime-web/src/login.ts), a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the
+  display's launcher. The audit also named the display's start and grace clocks and the Chrome download's stall clock as
+  constants: wrong, they are defaults of the clocks table (packages/work/src/clocks.ts) since 2026-12-02; what the table's guard
+  does not see is a value written in place, nine of them (`clocks-2`). Batch 4 has been
   on the Host since 2026-12-08 00:11 (install `484e3313`; release check work:357445d8, install checks work:231e4d42), and use
   showed its two claims: the Preflight ran inside a sandboxed Attempt and passed (work:5cd52451), and an Attempt of a step that
   may not write the repository had its checkout and the git directory mounted read-only (a finding step of work:9a1e2c77). The caller's review of `webtext-1` found
@@ -471,7 +473,9 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   selection (the day the second Site was added), 2 on the answer wait under its old 900 s clock, 1 on an attachment, 1 signed
   out at the start, 1 on a site error. None failed on a challenge, on a sign-out during the answer wait, on a refused paste,
   on a profile held by another Chrome or on a wait that did not end, the states the open questions of the package's Critique
-  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded.
+  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded. A test of the web driver
+  failed twice in a day on changes that touch none of it; its root cause is a condition read that waits 30 s for an element
+  that has just gone, in the driver and not in the test (`webread-1`, first among the open Items).
 
 ## 4. Future, not current gates
 
