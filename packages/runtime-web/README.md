@@ -203,7 +203,8 @@ routing's failure fields (`failureOf` in [src/worker.ts](src/worker.ts)): `rate_
 A failed attempt keeps the page's `screenshot` and a structure-only `snapshot` (tags, attribute names, the values of
 `role`, `aria-label`, a test id and a control's state; text replaced by its length) as partial outputs. Every attempt keeps `evidence` and
 `conversation` (a `conversation@1` of the prompt, answer and links, the provider named by the map's `site.name`). Usage is
-unknown: a website reports none.
+unknown: a website reports none. The `screenshot` is the whole page as the signed-in person sees it: it can show the
+account's name and the titles of other conversations, so it stays on the Host and is never published.
 
 ### A changed Site
 
