@@ -420,7 +420,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   the Account; the ChatGPT map counts a `cf-mitigated: challenge` header on any response of the page; a paste the Site refuses
   counts as `ui_drift` toward a cooldown; a profile held by a Chrome of this host that this Host did not start fails every
   attempt at launch while the Account stays in routing; the answer wait's clocks in a UI map have no effect, the Runtime's
-  defaults being written over them; a refused canary run leaves no record, so the gate does not see an Account that left routing.
+  defaults being written over them; a refused canary run leaves no record, so the gate does not see an Account that left routing. The
+  Pass of 01:00 took `hostwait-1` and `weblaunch-2` by itself, and showed a defect of every Pass so far: a Task made for an Item
+  without a `ref` starts from the HEAD of the operator's checkout, that night 141 commits behind the integration branch
+  (`carrybase-1`); the Work of `hostwait-1` (work:8a9ff913) was held on a docs check that its stale base fails too, and waits
+  for the operator. Until `carrybase-1` is released the caller submits each new Item itself, from the remote's tip. A Pass starts
+  no Item whose line names a file that a running Item's line names, so such Items run one after the other.
 
 ## 4. Future, not current gates
 
