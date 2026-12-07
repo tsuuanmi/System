@@ -306,8 +306,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   48, 31 s; `claude-code/2` 9 of 9, taken when ChatGPT's four slots were full: Gemini's map does not declare `web.browse`, #791). Brainstorm:
   20 of 20, median 117 s. On the last release (from 06:12) 40 of 41 were accepted and none failed. Of the 171 web attempts in all Works from
   01:00 to 05:07, 165 succeeded, two were cancelled on purpose and four failed, all of one defect (below). Three Works failed `citations`
-  because the model listed a source it never cited (two on ChatGPT, one on Gemini); a verdict has no retry. One on Gemini is held: the
-  verifier read both pages and found too few of the quotes' words on them.
+  because the model listed a source it never cited (two on ChatGPT, one on Gemini); a verdict had no retry. `research` (version 9) now
+  reopens `investigate` once on a failing `citations`, with the verdict as its input `failure` (tried on the Host with a Workflow file: a
+  ChatGPT answer that failed for an uncited source passed on its second attempt). One on Gemini was held, the verifier having found too few
+  of the quotes' words on the two pages; the operator denied it.
   chatgpt.com shows the answer to one prompt in three ways, and which one is not the reader's doing: at the middle Power level, 44 of 88 answers
   had their outputs as labelled code blocks, 27 were the whole answer as text with its Markdown unrendered (read word for word), and 17 had
   their Markdown rendered with the fences as text. At the first level (Instant) 14 of 15 were blocks. Two Works at once on an Account, a `stable`
@@ -316,9 +318,8 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   apart (`joined` in the evidence), and the evidence counts the code blocks the page rendered (`blocks`), so the records tell the forms apart.
   From 05:07 to 07:45 the soak's 40 ChatGPT answers were read as 24 `block`, 11 `rendered` and 5 `joined`, and Gemini's 31 all as `order`:
   every one gave its outputs.
-  Open: an output read from the third form is the page's text, not the Markdown the model wrote (no headings or emphasis; a code example in
-  it comes with its widget's own words). Accept it as now, fail it for the Workflow's retry, or read the rendered answer back into Markdown:
-  not decided.
+  An output read from the third form is the page's text, not the Markdown the model wrote (no headings or emphasis; a code example in
+  it comes with its widget's own words). Decided (operator, 2026-12-07): it is accepted as it is; the outputs are whole and pass their check.
   Checked live that night, each accepted: a Work cancelled mid-turn on each Site (the tab closed within a second, the Account stayed in
   routing); `tier.economy` and `tier.frontier` on ChatGPT (Instant and High selected) and `tier.frontier` on Gemini (Auto); a step on a web
   Account whose inputs are two other web Workers' outputs (pasted as text on Gemini, one attachment chip on ChatGPT; its summary quoted both
@@ -329,10 +330,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   read as `report`; a megabyte line of tildes took the reader, which runs in the Host's process, more than 100 s). Reviews of #792 to #794
   found two more: a session disposed before it started its Chrome, and a sign-in, did not wait for the profile's old Chrome to end (#803); on
   a map with no running marker, text that still grew without its done marker did not restart the `answer` clock (#804).
-  Open for the operator after it: #791 needs `system release approve` (it changes two Workflows); a web Account has no quota reader, so
-  routing ranks every Account with a readable Headroom before it once the preferred ones are full; the canary's units are not installed on the
-  Host (its own two time limits, constants, are deleted, #807); the Role `research.lane` is given to the web Accounts and no
-  bundled Workflow asks for it.
+  Decided with the operator after it (2026-12-07). A web Account has no quota reader, so routing ranks every Account with a readable
+  Headroom before it once the preferred ones are full: accepted. `web.search` becomes an Ability of the web Runtime alone (Claude Code
+  loses it, `web.browse` is folded into it, `research` loses its `prefer`), so a research step waits for a web Account. `research-source`,
+  which needs `web.search` and `repo.read` together, is retired (11 Works, the last on 2026-11-30) for `critique`: four Workers of three
+  Providers read a repository at a ref, each from its own angle, a frontier Worker writes one summary from their findings, and the caller
+  reads that one Artifact. `research-lanes` gives the Role `research.lane` its Workflow: two lanes on two Providers answer one question,
+  each with its own citation check, and a synthesis is checked again. Both new Workflows are tried as Workflow files on the Host before they
+  are bundled. Still open: the canary's units are not installed on the Host (its own two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
 
