@@ -354,7 +354,7 @@ test('a tab whose setup finds the session closed after a kill ends that browser 
   const [a, b] = await Promise.all([s.tab(), s.tab()])
   // Chrome was killed, its 'close' event has not arrived yet, and the next newPage() sees a closed session.
   first.newPage = async () => {
-    throw new Error('Protocol error (Network.setCacheDisabled): Internal server error, session closed')
+    throw Object.assign(new Error('Protocol error (Network.setCacheDisabled)'), { name: 'TargetClosedError' })
   }
   const c = await s.tab()
   assert.equal(state.launches, 2)
@@ -376,7 +376,7 @@ test('a tab whose launch setup finds the session closed after a kill starts a ne
   let calls = 0
   broken.newPage = async () => {
     calls += 1
-    throw new Error('Protocol error (Network.setCacheDisabled): Internal server error, session closed')
+    throw Object.assign(new Error('Protocol error (Network.setCacheDisabled)'), { name: 'TargetClosedError' })
   }
   const third = new FakeContext()
   const { session: s, state } = session(first, broken, third)
