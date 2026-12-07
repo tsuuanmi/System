@@ -205,7 +205,11 @@ async function attempt(
           try {
             const confined = await confiner.confine(
               invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)),
-              attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host),
+              attemptPolicy(
+                ws,
+                { state: dirname(attemptsDir), command: account.command, env: invocation.env, writesRepository: writesRepository(request.capabilities) },
+                host,
+              ),
               ctx.signal,
             )
             if (confined.enforcement !== 'full')
