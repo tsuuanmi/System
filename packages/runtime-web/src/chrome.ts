@@ -172,16 +172,9 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
         const code = (error as NodeJS.ErrnoException).code
         if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error
         // Another process installed it first: a place with its executable is the answer and nothing is removed.
+        // Without its executable nothing is moved or deleted: only the install's own unpacked directory is ever removed.
         if (!existsSync(path)) {
-          // A place without its executable is not a Chrome (an interrupted delete, a full disk): moved aside by one rename, then replaced.
-          const aside = `${root}.${randomUUID()}.old`
-          renameSync(root, aside)
-          renameSync(part, root)
-          try {
-            rmSync(aside, { recursive: true, force: true })
-          } catch {
-            // Leftover only; the install is done.
-          }
+          throw new Error(`${root} holds no Chrome; remove it and the next launch installs one`)
         }
       }
       return path

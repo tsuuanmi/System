@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { startsBrowser } from '../../testing/support/browser-test.ts'
 import { CHROME_LOCK, discoverChrome, engineChromiumMajor, installManagedChrome, managedChromePath } from '../src/chrome.ts'
@@ -79,20 +79,21 @@ test('the managed Chrome is installed once, on first use, with one install for c
   )
 })
 
-test('a place left without its executable is not a Chrome: the install replaces it', async () => {
+test('a place without its executable is never removed: the install fails naming it', async () => {
   const dir = join(root, 'leftover')
-  const path = managedChromePath(dir)
   const place = join(dir, 'google-chrome', CHROME_LOCK.version)
   mkdirSync(place, { recursive: true })
-  writeFileSync(join(place, 'stray'), 'left by an interrupted delete')
+  writeFileSync(join(place, 'stray'), 'not made by this install')
   const install = async (_: unknown, into: string) => {
-    const executable = join(into, relative(place, path))
-    mkdirSync(dirname(executable), { recursive: true })
-    writeFileSync(executable, '#!/bin/sh\n')
+    mkdirSync(into, { recursive: true })
+    writeFileSync(join(into, 'mine'), 'x')
   }
-  assert.equal(await installManagedChrome({ dir, install }), path)
-  assert.ok(existsSync(path))
-  assert.equal(existsSync(join(place, 'stray')), false)
+  await assert.rejects(installManagedChrome({ dir, install }), (error: Error) => {
+    assert.ok(error.message.includes(place))
+    assert.match(error.message, /holds no Chrome/)
+    return true
+  })
+  assert.ok(existsSync(join(place, 'stray')))
 })
 
 test('a Chrome another process put at the place meanwhile is the answer and is not removed', async () => {
