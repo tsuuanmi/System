@@ -296,3 +296,22 @@ test('ckt-7: task.new refuses an Item whose (branch: ) is not m/<name>, and crea
     s.cleanup()
   }
 })
+
+test('carrybase-1: task.new with an Item and no ref starts from the remote integration tip; without an Item or with a ref it keeps HEAD or the ref', async () => {
+  const s = setup()
+  try {
+    const stale = git(s.local, 'rev-parse', 'HEAD')
+    const landed = s.land()
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const svc = new WorkService(undefined as never, artifacts, undefined as never)
+    const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
+    // a-2 has a line only on the remote tip: the checkout's HEAD would refuse it.
+    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller, [], 'a-2')).base!), landed)
+    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller)).base!), stale)
+    assert.equal(commitOf((await svc.newTask('x', s.local, stale, caller, [], 'a-1')).base!), stale)
+  } finally {
+    s.cleanup()
+  }
+})
