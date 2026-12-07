@@ -83,8 +83,6 @@ interface ChromeChoice {
 interface DiscoverOptions {
   standard?: readonly string[]
   managedDir?: string
-  /** Only for tests: how old a Chrome may be. */
-  minimum?: number
 }
 
 /** The Chrome to run: never undefined, because the managed build is installed by `ensureChrome` when it is the choice and is missing. */
@@ -95,7 +93,7 @@ export function discoverChrome(configured: string | undefined, options: Discover
   }
   const env = process.env.CHROME_PATH
   if (env && existsSync(env)) return { path: env, source: 'env' }
-  const minimum = options.minimum ?? engineChromiumMajor()
+  const minimum = engineChromiumMajor()
   for (const path of options.standard ?? systemChromes()) {
     if (existsSync(path) && (chromeMajor(path) ?? 0) >= minimum) return { path, source: 'system' }
   }

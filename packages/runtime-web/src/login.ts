@@ -80,8 +80,6 @@ interface LoginOptions {
   display?: string
   /** Only for tests: which cookie domains to keep. */
   cookieDomains?: string[]
-  /** How long a manual sign-in waits, in milliseconds; default the account's `timeouts.login`. */
-  waitMs?: number
   /** Only for tests: what starts Chrome (default `launch`). */
   launcher?: typeof launch
 }
@@ -140,7 +138,7 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, ma
     if (parsed) await context.addCookies(parsed.cookies.map((c) => (c.expires === -1 ? { ...c, expires: lifetime } : c)))
     const page = context.pages()[0] ?? (await context.newPage())
     await page.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) })
-    const deadline = Date.now() + (parsed ? 0 : (options.waitMs ?? clockMs(web, 'login')))
+    const deadline = Date.now() + (parsed ? 0 : clockMs(web, 'login'))
     let closed = false
     context.on('close', () => {
       closed = true
