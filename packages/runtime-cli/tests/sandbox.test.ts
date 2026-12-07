@@ -232,6 +232,40 @@ test('a runner that reports anything but full enforcement fails the attempt as a
   }
 })
 
+test('when giving the Attempt its variables and policy throws, the Attempt fails as a Sandbox failure with cause sandbox-layer', async () => {
+  const s = await setup((home) => ({
+    ...realHost(),
+    home: () => home,
+    release: () => {
+      throw new Error('disk full')
+    },
+  }))
+  try {
+    const result = await s.worker.run(s.request)
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, new RegExp(SANDBOX_LAYER_UNAVAILABLE))
+    assert.match(result.reason!, /disk full/)
+    assert.equal(result.failure?.kind, 'load')
+    assert.equal(result.failure?.cause, 'sandbox-layer')
+    assert.equal(result.usage, undefined, 'the agent never ran')
+  } finally {
+    s.close()
+  }
+})
+
+test('a step that does not write the repository creates no hooks directory in a git directory that has none; one that writes does', () => {
+  const dir = mkdtempSync(join(root, 'nohooks-'))
+  const common = join(dir, 'git')
+  mkdirSync(common)
+  const ws = { root: join(dir, 'a'), work: join(dir, 'a', 'work'), home: join(dir, 'a', 'home') } as Workspace
+  const host: SandboxHost = { home: () => join(dir, 'home'), gitCommonDir: () => common, release: () => undefined }
+  const input = { state: join(dir, 'state'), command: '/bin/sh', env: { PATH: '/usr/bin' } }
+  attemptSandbox(ws, { ...input, writesRepository: false }, host)
+  assert.ok(!existsSync(join(common, 'hooks')), 'read step: none created')
+  attemptSandbox(ws, { ...input, writesRepository: true }, host)
+  assert.ok(existsSync(join(common, 'hooks')), 'write step: an empty one')
+})
+
 test('an Account with the option and no sandbox service fails as an Outside failure', async () => {
   const s = await setup(
     (home) => ({ ...realHost(), home: () => home }),

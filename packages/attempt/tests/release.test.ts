@@ -1,6 +1,7 @@
 /** sbxpre-3: the Attempt's own `system` and the release it may read are the release the Host runs, never what `current` names at that moment. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -105,5 +106,15 @@ test("a `'` in the release's path is quoted in the script", () => {
     attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: f.PATH }, writesRepository: true }, f.host)
     const script = readFileSync(join(f.ws.home, '.system-bin', 'system'), 'utf8')
     assert.match(script, /it'\\''s-r1/)
+  })
+})
+
+test("a home that encloses the directory of the Host's Node mounts that directory read-only, with the release", () => {
+  const f = fixture('node-dir')
+  const nodeDir = dirname(realpathSync(process.execPath))
+  const host: SandboxHost = { ...f.host, home: () => dirname(nodeDir) }
+  withInstall(f.install, () => {
+    const { policy } = attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: f.PATH }, writesRepository: true }, host)
+    assert.ok(policy.readOnlyRoots.includes(nodeDir), `${nodeDir} in ${policy.readOnlyRoots}`)
   })
 })

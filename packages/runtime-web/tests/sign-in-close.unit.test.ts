@@ -14,7 +14,7 @@ import { WebSocketServer } from 'ws'
 import { processAlive, startOf } from '@system/attempt'
 import { TIMEOUT_DEFAULTS, type WebConfig } from '../src/config.ts'
 import type { Display } from '../src/display.ts'
-import { closeBrowser, launchBounded, startTimeOf } from '../src/launch.ts'
+import { closeBrowser, defaultProc, launchBounded, startTimeOf, type ProcReader } from '../src/launch.ts'
 import { webLogin } from '../src/login.ts'
 import { serve } from '../src/remote-login.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
@@ -265,4 +265,47 @@ test('launchBounded: returns the context with the lock pid and its start time re
       process.kill(-pid, 'SIGKILL')
     } catch {}
   }
+})
+
+/** A failed launch whose lock names a child of this process, with `/proc` read through `proc`: the child is left alone. */
+async function leftAlone(name: string, proc: (profileDir: string) => ProcReader) {
+  const web = config(name)
+  mkdirSync(web.profileDir, { recursive: true })
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', `--user-data-dir=${web.profileDir}`], { detached: true, stdio: 'ignore' })
+  child.unref()
+  const pid = child.pid!
+  const display: Display = { display: ':stand-in', pid: 0, env: {}, stop: async () => {} }
+  try {
+    await assert.rejects(
+      launchBounded(
+        async () => {
+          symlinkSync(`${hostname()}-${pid}`, join(web.profileDir, 'SingletonLock'))
+          throw new Error('launch failed')
+        },
+        web,
+        display,
+        proc(web.profileDir),
+      ),
+      /launch failed/,
+    )
+    await Promise.race([new Promise((r) => child.once('exit', r)), new Promise((r) => setTimeout(r, 100))])
+    assert.equal(child.signalCode, null, 'the child was not signalled')
+    assert.equal(processAlive(pid), true, 'the child was not killed')
+  } finally {
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {}
+  }
+}
+
+test('launchBounded: a failed launch whose lock names a child whose command line cannot be read leaves it alone', async () => {
+  await leftAlone('launch-cmdline-unreadable', () => ({ ...defaultProc, cmdline: () => undefined }))
+})
+
+test('launchBounded: a failed launch whose child has a relative --user-data-dir and an unreadable working directory leaves it alone', async () => {
+  await leftAlone('launch-cwd-unreadable', () => ({
+    ...defaultProc,
+    cmdline: () => ['chrome', '--user-data-dir=profile'],
+    cwd: () => undefined,
+  }))
 })
