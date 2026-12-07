@@ -19,7 +19,9 @@ Rules:
   repository. A new test script preloads it too.
 - A missing Chrome or Xvfb, or a Chrome that does not start, **fails** the file
   that imports [headed.ts](headed.ts) instead of skipping its tests: the checks
-  once passed on a host where those tests fail. `SYSTEM_SKIP_HEADED=1` skips them.
+  once passed on a host where those tests fail. `SYSTEM_SKIP_HEADED=1` skips them. The processes that
+  unpack the shared Chrome take a lock directory ([install-lock.ts](install-lock.ts)); a lock released while another process looks
+  at it is taken at the next try, not a crash.
 - [repo.ts](repo.ts) is the one git-repository builder: `makeRepo` (a work tree, optionally with a bare origin and clones) and
   `git(dir, ...args)` / `gitRaw` / `gitIn` for a directory made another way. A test never hand-rolls `execFileSync('git', ...)` with
   its own `-c user.*` or environment: identity, `commit.gpgsign=false` and the default branch live there, and the developer's global

@@ -3,6 +3,7 @@
 Unit tests of `@system/testing` itself (run by `corepack pnpm test`):
 
 - [smoke-sets.test.ts](smoke-sets.test.ts) — every smoke file is in exactly one of `smoke`, `smoke:full`, `test:web` and the install-guide check.
+- [install-lock.test.ts](install-lock.test.ts) — the browser-install lock ([install-lock.ts](../support/install-lock.ts)): a lock released between the refused take and the look at it is taken at the next try, a stale one is removed, a refusal other than `EEXIST` is thrown.
 - [layer-gate.test.ts](layer-gate.test.ts) — the layer tests' skip decision ([layer-gate.ts](../support/layer-gate.ts)).
 - [repo.test.ts](repo.test.ts) — the git-repository builder ([repo.ts](../support/repo.ts)), also under a hostile global git config.
 - [copy-release.test.ts](copy-release.test.ts) — `copyRelease` ([cli.ts](../support/cli.ts)) works where `/tmp` is another device.
