@@ -16,7 +16,8 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
-import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid } from './launch.ts'
+import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, type ProfileHolder } from './launch.ts'
+import { hostname } from 'node:os'
 
 export interface SessionOptions {
   web: LaunchConfig
@@ -163,9 +164,9 @@ export class BrowserSession {
   }
 
   /** The Chrome that holds the profile and is not this session's own (a previous Host's, the operator's), if one is alive. */
-  foreignHolder(): number | undefined {
-    const pid = profileHolder(this.options.web.profileDir)
-    return pid === undefined || pid === this.current?.pid ? undefined : pid
+  foreignHolder(): ProfileHolder | undefined {
+    const holder = profileHolder(this.options.web.profileDir)
+    return holder === undefined || (holder.host === hostname() && holder.pid === this.current?.pid) ? undefined : holder
   }
 
   /** A new tab of the Account's Chrome, which is started when it is not up. An abort ends the wait, never a launch others wait for. */

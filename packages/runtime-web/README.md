@@ -111,8 +111,11 @@ tiers its `models` names, and a step's tier selects that model and nothing else.
 ### Concurrency: one Chrome, a tab per attempt
 
 Chrome locks a profile, so an Account has one Chrome and each attempt is a tab of it ([session.ts](src/session.ts)).
-The profile is held only while its `SingletonLock` names this host and a process that is a Chrome (the kernel's
-`/proc/<pid>/comm`); any other lock, left by a reboot or a crash, is stale and is removed when the launch prepares the profile.
+The profile is held while its `SingletonLock` names a process that has it open. A lock is stale only when it names this
+host and either no process has its pid, or that process's command line (`/proc/<pid>/cmdline`) can be read and has no
+`--user-data-dir=` whose real path is the profile's; a stale lock (a reboot, a crash) is removed when the launch prepares the
+profile. Everything else is held and nothing is deleted: a lock of another host (the refusal names that host and the lock file, so a
+person can remove it) and a live process whose command line cannot be read.
 
 - `maxConcurrentAttempts` (the row's value, an Account's own value over it, default 1) attempts run at once on an
   Account; the Host's slots enforce it.
