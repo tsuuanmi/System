@@ -3,13 +3,13 @@
  * without the flags that advertise automation. The profile on disk is the Account's credential; Chrome's own lock
  * (`SingletonLock`) says which process holds it.
  */
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync } from 'node:fs'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, errors, type BrowserContext } from 'patchright-core'
 import { exited, parentOf, processAlive, startOf } from '@system/attempt'
-import { ensureChrome } from './chrome.ts'
+import { discoverChrome, ensureChrome } from './chrome.ts'
 import { clockMs, launchTimeoutMs, within, type LaunchConfig } from './config.ts'
 import type { Display } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
@@ -75,40 +75,95 @@ export function profileLockPid(profileDir: string): number | undefined {
   return lockOf(profileDir)?.pid
 }
 
-/** The arguments of a process (`/proc/<pid>/cmdline`: NUL-separated), or undefined when they cannot be read. */
-function commandLine(pid: number): string[] | undefined {
+/** What the lock check reads from `/proc/<pid>`: replaced in tests when a process's entry cannot be read. */
+export interface ProcReader {
+  cmdline(pid: number): string[] | undefined
+  cwd(pid: number): string | undefined
+  exe(pid: number): string | undefined
+}
+
+/** The default `/proc` reader. */
+export const defaultProc: ProcReader = {
+  cmdline(pid: number): string[] | undefined {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+        .split('\0')
+        .filter((arg) => arg !== '')
+    } catch {
+      return undefined
+    }
+  },
+  cwd(pid: number): string | undefined {
+    try {
+      return readlinkSync(`/proc/${pid}/cwd`)
+    } catch {
+      return undefined
+    }
+  },
+  exe(pid: number): string | undefined {
+    try {
+      return readlinkSync(`/proc/${pid}/exe`)
+    } catch {
+      return undefined
+    }
+  },
+}
+
+export interface ProfileHolderOptions {
+  executablePath?: string
+  managedDir?: string
+  proc?: ProcReader
+}
+
+/** Whether `a` and `b` are the same directory by device and inode; true when either cannot be read (so a lock holds). */
+function sameDirectory(a: string, b: string): boolean {
   try {
-    return readFileSync(`/proc/${pid}/cmdline`, 'utf8')
-      .split('\0')
-      .filter((arg) => arg !== '')
+    const sa = statSync(a)
+    const sb = statSync(b)
+    return sa.dev === sb.dev && sa.ino === sb.ino
+  } catch {
+    return true
+  }
+}
+
+function accountChromePath(options: ProfileHolderOptions): string | undefined {
+  try {
+    return discoverChrome(options.executablePath, { ...(options.managedDir ? { managedDir: options.managedDir } : {}) }).path
   } catch {
     return undefined
   }
 }
 
-const realOrSame = (path: string): string => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
-/** Whether a command line has a `--user-data-dir=` whose real path is the profile's (a relative one is the process's own working directory's). */
-function namesProfile(args: string[], pid: number, profileDir: string): boolean {
-  const wanted = realOrSame(resolve(profileDir))
-  let cwd: string | undefined
-  return args.some((arg) => {
-    if (!arg.startsWith('--user-data-dir=')) return false
-    const dir = arg.slice('--user-data-dir='.length)
-    if (!isAbsolute(dir) && cwd === undefined) {
-      try {
-        cwd = readlinkSync(`/proc/${pid}/cwd`)
-      } catch {
-        cwd = process.cwd()
-      }
+/**
+ * Whether a live process's command line names the profile (same device and inode as `profileDir`, or unreadable working directory / directory stat),
+ * or has no `--user-data-dir=` at all while its executable (`/proc/<pid>/exe`) is the Chrome this Account would run.
+ */
+function namesProfile(args: string[], pid: number, profileDir: string, options: ProfileHolderOptions, proc: ProcReader): boolean {
+  const dataDirs = args.filter((arg) => arg.startsWith('--user-data-dir=')).map((arg) => arg.slice('--user-data-dir='.length))
+  if (dataDirs.length === 0) {
+    const exe = proc.exe(pid)
+    if (exe === undefined) return true
+    const chrome = accountChromePath(options)
+    if (chrome === undefined) return false
+    try {
+      const a = statSync(exe)
+      const b = statSync(chrome)
+      return a.dev === b.dev && a.ino === b.ino
+    } catch {
+      return false
     }
-    return realOrSame(resolve(cwd ?? '/', dir)) === wanted
+  }
+  let cwd: string | undefined
+  let cwdRead = false
+  return dataDirs.some((dir) => {
+    if (!isAbsolute(dir)) {
+      if (!cwdRead) {
+        cwd = proc.cwd(pid)
+        cwdRead = true
+      }
+      if (cwd === undefined) return true
+    }
+    return sameDirectory(resolve(cwd ?? '/', dir), profileDir)
   })
 }
 
@@ -117,28 +172,29 @@ export type ProfileHolder = { host: string; pid: number }
 
 /**
  * Who holds the profile, if anyone: whatever its lock names, unless the lock is stale. A lock is stale only when it names this host
- * and either no process has its pid, or that process's command line can be read and has no `--user-data-dir=` that is the profile
- * (after a reboot or a crash the pid may belong to any process). A lock of another host and a process whose command line cannot be read hold.
+ * and either no process has its pid, or that process's command line can be read and names another `--user-data-dir=` (readable, with
+ * readable working directory when relative), or has no `--user-data-dir=` and its executable is not this Account's Chrome.
  */
-export function profileHolder(profileDir: string): ProfileHolder | undefined {
+export function profileHolder(profileDir: string, options: ProfileHolderOptions = {}): ProfileHolder | undefined {
   const lock = lockOf(profileDir)
   if (lock === undefined) return undefined
   if (lock.host !== hostname()) return lock
   if (!processAlive(lock.pid)) return undefined
-  const args = commandLine(lock.pid)
-  return args === undefined || namesProfile(args, lock.pid, profileDir) ? lock : undefined
+  const proc = options.proc ?? defaultProc
+  const args = proc.cmdline(lock.pid)
+  return args === undefined || namesProfile(args, lock.pid, profileDir, options, proc) ? lock : undefined
 }
 
 /** What a refusal says of a holder: the process on this host, or the other host and the lock file a person can remove. */
 export function holderText(profileDir: string, holder: ProfileHolder): string {
   return holder.host === hostname()
-    ? `a running Chrome (pid ${holder.pid})`
+    ? `a running Chrome (pid ${holder.pid}); the profile is free once that process ends`
     : `a lock of the host ${holder.host} (${join(profileDir, 'SingletonLock')}); remove that file if no Chrome runs there`
 }
 
 /** A lock with no live holder is removed (with Chrome's socket and cookie it points at), so Chrome starts on the profile. */
-function clearStaleLock(profileDir: string): void {
-  if (lockOf(profileDir) === undefined || profileHolder(profileDir) !== undefined) return
+function clearStaleLock(profileDir: string, options: ProfileHolderOptions = {}): void {
+  if (lockOf(profileDir) === undefined || profileHolder(profileDir, options) !== undefined) return
   for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) rmSync(join(profileDir, name), { force: true })
 }
 
@@ -169,9 +225,9 @@ export const IGNORED_DEFAULT_ARGS = ['--no-sandbox', '--password-store=basic', '
  * the flag stays and the sessions go. Cookies, Login Data, Local Storage, Session Storage and IndexedDB are
  * never touched. A profile a running Chrome holds is left alone.
  */
-export async function prepareProfile(dir: string): Promise<void> {
-  if (profileHolder(dir) !== undefined) return
-  clearStaleLock(dir)
+export async function prepareProfile(dir: string, options: ProfileHolderOptions = {}): Promise<void> {
+  if (profileHolder(dir, options) !== undefined) return
+  clearStaleLock(dir, options)
   const file = join(dir, 'Default', 'Preferences')
   let prefs: Record<string, Record<string, unknown>> | undefined
   try {
@@ -192,13 +248,14 @@ export async function prepareProfile(dir: string): Promise<void> {
  * no automation flags), reopening the last session so the profile's session-only cookies survive (its tabs do not:
  * `prepareProfile`). There is no headless mode: a real window is closer to the operator's own browser and is challenged less.
  */
-export const launch = async (web: LaunchConfig, display: Display): Promise<BrowserContext> => {
+export const launch = async (web: LaunchConfig, display: Display, proc: ProcReader = defaultProc): Promise<BrowserContext> => {
   refuseBrowser()
   // Another live Chrome on the profile: nothing is prepared and nothing is launched (it would hand the start to that Chrome).
-  const holder = profileHolder(web.profileDir)
+  const holderOptions: ProfileHolderOptions = { executablePath: web.executablePath, managedDir: web.managedDir, proc }
+  const holder = profileHolder(web.profileDir, holderOptions)
   if (holder !== undefined) throw new Error(`the profile ${web.profileDir} is held by ${holderText(web.profileDir, holder)}; not launching on it`)
   ensureProfile(web.profileDir)
-  await prepareProfile(web.profileDir)
+  await prepareProfile(web.profileDir, holderOptions)
   const chrome = await ensureChrome(web.executablePath, web.managedDir)
   return chromium.launchPersistentContext(web.profileDir, {
     executablePath: chrome.path,

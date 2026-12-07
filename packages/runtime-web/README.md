@@ -112,10 +112,10 @@ tiers its `models` names, and a step's tier selects that model and nothing else.
 
 Chrome locks a profile, so an Account has one Chrome and each attempt is a tab of it ([session.ts](src/session.ts)).
 The profile is held while its `SingletonLock` names a process that has it open. A lock is stale only when it names this
-host and either no process has its pid, or that process's command line (`/proc/<pid>/cmdline`) can be read and has no
-`--user-data-dir=` whose real path is the profile's; a stale lock (a reboot, a crash) is removed when the launch prepares the
+host and either no process has its pid, or that process's command line (`/proc/<pid>/cmdline`) can be read and names another
+`--user-data-dir=` (readable, with a readable working directory `/proc/<pid>/cwd` when relative, compared by device and inode), or has no `--user-data-dir=` and its executable (`/proc/<pid>/exe`) is not this Account's Chrome; a stale lock (a reboot, a crash) is removed when the launch prepares the
 profile. Everything else is held and nothing is deleted: a lock of another host (the refusal names that host and the lock file, so a
-person can remove it) and a live process whose command line cannot be read.
+person can remove it; `worker.ts` surfaces the same reason while `gone` stays false), a live process whose command line, working directory, or directory stat cannot be read, and a live process on this Account's Chrome without `--user-data-dir=`.
 
 - `maxConcurrentAttempts` (the row's value, an Account's own value over it, default 1) attempts run at once on an
   Account; the Host's slots enforce it.

@@ -3,15 +3,18 @@
  * can be read and names no `--user-data-dir` that is the profile. Everything else is held, and nothing is deleted.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { launch } from '../src/launch.ts'
+import { defaultProc, holderText, launch, type ProcReader } from '../src/launch.ts'
 import { webDefaults } from '../src/config.ts'
 import { BrowserSession } from '../src/session.ts'
+import { webWorker } from '../src/worker.ts'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
-import { MAP } from './chatgpt-site.ts'
+import { CHATGPT, MAP } from './chatgpt-site.ts'
 import { standInChrome } from './stand-in-chrome.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-profile-lock-'))
@@ -38,12 +41,13 @@ function reached(name: string, dir: string) {
 }
 
 /** `launch` with the browser guard off: it must refuse, or it reaches the Chrome of `reached`. */
-async function attempt(name: string, dir: string): Promise<{ error: Error; ran: boolean }> {
+async function attempt(name: string, dir: string, options: { executablePath?: string; proc?: ProcReader } = {}): Promise<{ error: Error; ran: boolean }> {
   const { ran, web } = reached(name, dir)
+  if (options.executablePath !== undefined) web.executablePath = options.executablePath
   const saved = process.env.SYSTEM_NO_BROWSER
   delete process.env.SYSTEM_NO_BROWSER
   try {
-    const error = await launch(web, display).then(
+    const error = await launch(web, display, options.proc).then(
       () => assert.fail('the launch must not succeed'),
       (e: Error) => e,
     )
@@ -111,4 +115,118 @@ test('a lock whose pid no process has is stale', { timeout: 30_000 }, async () =
   const { ran } = await attempt('no-process', dir)
   assert.equal(ran, true)
   assert.ok(!locked(dir))
+})
+
+test('(1) a live process with a relative --user-data-dir= whose /proc/<pid>/cwd cannot be read holds', { timeout: 30_000 }, async () => {
+  const dir = join(root, 'unreadable-cwd')
+  const elsewhere = join(root, 'elsewhere')
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(elsewhere, { recursive: true })
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', '--user-data-dir=sub'], {
+    cwd: elsewhere,
+    detached: true,
+    stdio: 'ignore',
+  })
+  child.unref()
+  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  try {
+    const { error, ran } = await attempt('unreadable-cwd', dir, {
+      proc: {
+        cmdline: () => ['node', '-e', '...', '--', '--user-data-dir=sub'],
+        cwd: () => undefined,
+        exe: () => process.execPath,
+      },
+    })
+    assert.match(error.message, /held/)
+    assert.equal(ran, false, 'the launch stopped before Chrome')
+    assert.ok(locked(dir), 'the lock stays')
+  } finally {
+    process.kill(child.pid!)
+  }
+})
+
+test('(2) a live process whose --user-data-dir= cannot be stat-ed holds', { timeout: 30_000 }, async () => {
+  const dir = join(root, 'unreadable-stat')
+  mkdirSync(dir, { recursive: true })
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', `--user-data-dir=${join(root, 'missing-data-dir')}`], {
+    detached: true,
+    stdio: 'ignore',
+  })
+  child.unref()
+  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  try {
+    const { error, ran } = await attempt('unreadable-stat', dir)
+    assert.match(error.message, /held/)
+    assert.equal(ran, false, 'the launch stopped before Chrome')
+    assert.ok(locked(dir), 'the lock stays')
+  } finally {
+    process.kill(child.pid!)
+  }
+})
+
+test('(3) a live process with no --user-data-dir= holds when its executable is the Chrome this Account would run', { timeout: 30_000 }, async () => {
+  const dir = join(root, 'default-dir-chrome')
+  mkdirSync(dir, { recursive: true })
+  const fakeChrome = join(root, 'account-chrome')
+  symlinkSync(realpathSync(process.execPath), fakeChrome)
+  const child = spawn(fakeChrome, ['-e', 'setTimeout(() => {}, 300000)'], {
+    detached: true,
+    stdio: 'ignore',
+  })
+  child.unref()
+  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  try {
+    const { error } = await attempt('default-dir-chrome', dir, { executablePath: fakeChrome })
+    assert.match(error.message, /held/)
+    assert.ok(locked(dir), 'the lock stays')
+  } finally {
+    process.kill(child.pid!)
+  }
+})
+
+test('(4) a live process whose command line cannot be read holds through launch and foreignHolder, keeping all three Singleton files', {
+  timeout: 30_000,
+}, async () => {
+  const dir = join(root, 'unreadable-cmdline')
+  mkdirSync(dir, { recursive: true })
+  symlinkSync(`${hostname()}-${process.pid}`, lockOf(dir))
+  writeFileSync(join(dir, 'SingletonCookie'), 'cookie')
+  writeFileSync(join(dir, 'SingletonSocket'), 'socket')
+  const proc: ProcReader = { ...defaultProc, cmdline: () => undefined }
+  const { error, ran } = await attempt('unreadable-cmdline', dir, { proc })
+  assert.match(error.message, /held/)
+  assert.equal(ran, false, 'the launch refused before Chrome ran')
+  assert.ok(locked(dir), 'SingletonLock stays')
+  assert.ok(existsSync(join(dir, 'SingletonCookie')), 'SingletonCookie stays')
+  assert.ok(existsSync(join(dir, 'SingletonSocket')), 'SingletonSocket stays')
+  assert.deepEqual(sessionOf(dir).foreignHolder(proc), { host: hostname(), pid: process.pid })
+})
+
+test('(5) holderText names the next step on the same host, and worker status explains a lock of another host when gone stays false', async () => {
+  const dir = join(root, 'worker-other-host')
+  mkdirSync(dir, { recursive: true })
+  const otherHost = `${hostname()}-elsewhere`
+  const sameHost = holderText(dir, { host: hostname(), pid: 4242 })
+  assert.match(sameHost, /4242/)
+  assert.match(sameHost, /free once that process ends/)
+
+  symlinkSync(`${otherHost}-${process.pid}`, lockOf(dir))
+  const worker = webWorker(
+    {
+      ref: 'web/chatgpt/lock-test',
+      capabilities: ['chat'],
+      command: '/bin/true',
+      version: async () => '1.0',
+      site: { ...CHATGPT, map: MAP },
+      web: webDefaults(dir, MAP),
+      subprocess: realSubprocess(),
+    },
+    memoryArtifacts().artifacts,
+    join(root, 'attempts'),
+  )
+  assert.equal(await worker.gone!('attempt-1'), false)
+  assert.deepEqual(worker.capabilities, [])
+  const status = await worker.status!()
+  assert.equal(status.available, false)
+  assert.ok(status.reason.includes(holderText(dir, { host: otherHost, pid: process.pid })), status.reason)
 })

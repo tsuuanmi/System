@@ -16,7 +16,7 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
-import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, startTimeOf, type ProfileHolder } from './launch.ts'
+import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, startTimeOf, type ProcReader, type ProfileHolder } from './launch.ts'
 import { hostname } from 'node:os'
 
 export interface SessionOptions {
@@ -166,8 +166,12 @@ export class BrowserSession {
   }
 
   /** The Chrome that holds the profile and is not this session's own (a previous Host's, the operator's), if one is alive. */
-  foreignHolder(): ProfileHolder | undefined {
-    const holder = profileHolder(this.options.web.profileDir)
+  foreignHolder(proc?: ProcReader): ProfileHolder | undefined {
+    const holder = profileHolder(this.options.web.profileDir, {
+      executablePath: this.options.web.executablePath,
+      managedDir: this.options.web.managedDir,
+      proc,
+    })
     return holder === undefined || (holder.host === hostname() && holder.pid === this.current?.pid) ? undefined : holder
   }
 
