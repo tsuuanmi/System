@@ -394,6 +394,25 @@ test('fillOutputs: an output shown as fenced text fills a missing slot even when
   assert.deepEqual(twice.contents, {})
 })
 
+test('fillOutputs: a fence inside a rendered block’s content is content, not a second claim on the output', () => {
+  const example = 'Example:\n~~~~report\nsample\n~~~~\nDone.'
+  // (1) the block's content holds a fenced example that carries the output's own name: accepted, content whole.
+  const inside = fillOutputs({ text: `report\n${example}`, blocks: [blk('report', example)] }, ['report'], [])
+  assert.equal(inside.ambiguous, undefined)
+  assert.deepEqual([inside.contents, inside.filled], [{ report: example }, { report: 'block' }])
+  // (2) a block whose code is one bare fence line that opens a fenced text for the same output is ambiguous.
+  const bare = fillOutputs({ text: 'report\n~~~~report\n~~~~report\nbody\n~~~~', blocks: [blk('report', '~~~~report')] }, ['report'], [])
+  assert.deepEqual(bare.ambiguous, { slot: 'report', blocks: 2 })
+})
+
+test('fillOutputs: a block’s code that is part of a real second fenced claim’s fence line stays ambiguous', () => {
+  const text = 'report\nCopy code\nreport\n~~~~report\nsecond\n~~~~'
+  for (const code of ['report', 'p']) {
+    const found = fillOutputs({ text, blocks: [blk('report', code)] }, ['report'], [])
+    assert.deepEqual(found.ambiguous, { slot: 'report', blocks: 2 }, code)
+  }
+})
+
 test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a Markdown link to itself', () => {
   const linked =
     '{"sources": [{"id": "s1", "url": "[https://en.wikipedia.org/wiki/France](https://en.wikipedia.org/wiki/France)", "quote": "see [1](https://a.example)"}]}'

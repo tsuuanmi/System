@@ -38,7 +38,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import type { UiMap } from './driver/index.ts'
-import { chromeTmpdir, closeBrowser, launch, launchBounded, profileLockPid, startTimeOf } from './launch.ts'
+import { chromeTmpdir, closeBrowser, launch, launchBounded, type LaunchedBrowser } from './launch.ts'
 import { checkSignedIn, keepSessionCookies, noted } from './login.ts'
 import { refuseBrowser } from './no-browser.ts'
 import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } from './display.ts'
@@ -217,9 +217,7 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   // The VNC socket shows and drives the login browser: it lives in a directory of mode 0700, under a TMPDIR short enough for a socket path.
   const socketDir = mkdtempSync(join(chromeTmpdir(), 'system-remote-login-'))
   let vnc: Vnc | undefined
-  let context: BrowserContext | undefined
-  let pid: number | undefined
-  let start: string | undefined
+  let launched: LaunchedBrowser | undefined
   let server: Server | undefined
   let wss: WebSocketServer | undefined
   try {
@@ -228,9 +226,8 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
         ? inetdVnc(subprocess, vncPath, display, socketDir)
         : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
     await vnc.ready()
-    context = await launchBounded(launch, web, display)
-    pid = profileLockPid(web.profileDir)
-    start = pid === undefined ? undefined : startTimeOf(pid)
+    launched = await launchBounded(launch, web, display)
+    const { context, pid, start } = launched
     const first = context.pages()[0] ?? (await context.newPage())
     await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) }).catch(() => {})
     // The profile restores its last session's tabs: the sign-in page is the one in front.
@@ -246,7 +243,7 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
   } catch (error) {
     server?.close()
     wss?.close()
-    if (context) await closeBrowser(context, pid, clockMs(web, 'close'), start)
+    if (launched) await closeBrowser(launched.context, launched.pid, clockMs(web, 'close'), launched.start)
     await vnc?.stop()
     await display.stop()
     rmSync(socketDir, { recursive: true, force: true })
@@ -260,7 +257,7 @@ interface Started {
   /** Chrome's process, from the profile's lock once it is up. */
   pid: number | undefined
   /** Its start time when the pid was taken: a process with the pid and another start time is not it. */
-  start?: string | undefined
+  start: string | undefined
   vnc: Vnc
   socketDir: string
   server: Server

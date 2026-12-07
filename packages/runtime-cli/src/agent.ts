@@ -14,8 +14,7 @@ import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@syste
 import { adapterFor } from './adapters/index.ts'
 import {
   SANDBOX_LAYER_UNAVAILABLE,
-  attemptEnv,
-  attemptPolicy,
+  attemptSandbox,
   exited,
   minutesToMs,
   readIdentity,
@@ -189,7 +188,7 @@ async function attempt(
           prompt: text,
           model,
           codeWrite: writesRepository(request.capabilities),
-          env: account.sandbox ? attemptEnv(ws, staged.env) : staged.env,
+          env: staged.env,
           ...(account.sandbox ? { sandbox: account.sandbox } : {}),
         })
         executor.scope = invocation.scope
@@ -203,9 +202,16 @@ async function attempt(
               fields: { kind: 'load', cause: 'sandbox-layer' },
             }
           try {
+            // The adapter built the PATH (baseEnv); the Attempt's own `system` goes first on it, and the policy is from the same release (sbxpre-2, sbxpre-3).
+            const given = attemptSandbox(
+              ws,
+              { state: dirname(attemptsDir), command: account.command, env: invocation.env, writesRepository: writesRepository(request.capabilities) },
+              host,
+            )
+            invocation.env = given.env
             const confined = await confiner.confine(
               invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)),
-              attemptPolicy(ws, { state: dirname(attemptsDir), command: account.command, env: invocation.env }, host),
+              given.policy,
               ctx.signal,
             )
             if (confined.enforcement !== 'full')

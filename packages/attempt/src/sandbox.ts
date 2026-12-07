@@ -5,7 +5,10 @@
  * Hidden: the passwd home (not `$HOME`, which is the attempt's throwaway directory), so `~/.ssh` too, and the Host's state under `$DSH_HOME/system`.
  * Bound, and all that is bound (`/tmp` is the Sandbox's own tmpfs, so what the attempt needs from under it is bound too) (the one statement; adapters/README.md points here):
  *  - the attempt's own directory, read-write;
- *  - the repository's git data read-write with its `config` and `hooks/` read-only over it (the attempt can commit, and cannot plant a hook the Host would run);
+ *  - for a step that writes the repository (`repo.write`, the default), the repository's git data read-write with its `config` and `hooks/`
+ *    read-only over it (the attempt can commit, and cannot plant a hook the Host would run); for a step that does not (`writesRepository: false`,
+ *    such as `repo.read`), the checkout (`ws.work`) is a read-only root over the attempt's directory and the common git directory is read-only
+ *    (neither writable; the outputs directory and the attempt's home stay writable);
  *  - read-only, from under the passwd home or `/tmp`: each PATH entry itself, plus what its own files need (`needsOf`: the directory of the real path of a link that
  *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory, and the real
  *    directory of an executable a `#!` script names with the `lib` beside it when the script names a path in it), and the Runtime's
@@ -13,8 +16,8 @@
  *  - read-only, the cache of the base's built `node_modules` that the attempt's worktree links (dependencies.ts);
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
- *  - an install's `system` on PATH (its real path is `<install>/bin/system`): the real directory of the release `current` names, and no more of the install
- *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptEnv`) runs that release's entry.
+ *  - an install's `system` on PATH (its real path is `<install>/bin/system`): the real directory of the release the Host runs (not `current`, which can move), and no more of the install
+ *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptSandbox`) runs that release's entry.
  * The network is kept.
  */
 import {
@@ -33,7 +36,8 @@ import {
   type Dirent,
 } from 'node:fs'
 import { userInfo } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gitSync } from '@system/git'
 import { installDir } from '@system/work/contract'
 import type { Workspace } from './workspace.ts'
@@ -44,11 +48,14 @@ export interface SandboxHost {
   home(): string
   /** The common git directory of the worktree at `work`, absolute, or undefined when it is not one. */
   gitCommonDir(work: string): string | undefined
+  /** The release the Host runs (`hostRelease`), for the PATH an Attempt gets. */
+  release(path: string | undefined): HostRelease | undefined
 }
 
 /** The real host. */
 export const realHost = (): SandboxHost => ({
   home: () => userInfo().homedir,
+  release: (path) => hostRelease(path),
   gitCommonDir(work) {
     try {
       return gitSync(work, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() || undefined
@@ -72,6 +79,8 @@ interface PolicyFacts {
   readOnly: string[]
   /** What the attempt's home links to (an Account's login), read-write. */
   readWrite: string[]
+  /** Whether the step writes the repository (`repo.write`). */
+  writesRepository: boolean
 }
 
 /** The policy of an attempt for DSH's Sandbox (`@deepseek-ai/dsh-sandbox-local`, with the System patch): the facts in `plan` as fields, nothing read. */
@@ -84,15 +93,16 @@ export interface AttemptPolicy {
   writableFiles: string[]
 }
 
-/** The Sandbox policy of an attempt: its root is the workspace, the git common dir is writable with its `config` and `hooks/` read-only over it. */
+/** The Sandbox policy of an attempt: its root is the workspace; when `writesRepository` is true, the git common dir is writable with its `config` and `hooks/` read-only over it, otherwise `ws.work` and the git common dir are read-only. */
 export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
-  const { common } = plan
+  const { common, writesRepository } = plan
+  const gitReadOnly = common ? (writesRepository ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [common.dir]) : []
   return {
     mode: 'workspace-write',
     workspaceRoot: ws.root,
-    additionalWritableRoots: common ? [common.dir] : [],
+    additionalWritableRoots: writesRepository && common ? [common.dir] : [],
     hiddenRoots: [plan.home, plan.state],
-    readOnlyRoots: [...plan.readOnly, ...(common ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [])],
+    readOnlyRoots: [...plan.readOnly, ...(writesRepository ? [] : [ws.work]), ...gitReadOnly],
     writableFiles: [...plan.readWrite],
   }
 }
@@ -216,12 +226,17 @@ export function startCommand(command: string, home: string): string {
   return isAbsolute(command) && hidden(home, command) && existsSync(command) ? realpathOrSelf(command) : command
 }
 
+/** What an attempt's policy is built from; `release` is what `hostRelease` found, or undefined (a check, which gets no `system`, ADR-0023). */
+interface AttemptInput {
+  state: string
+  command: string
+  env: Record<string, string>
+  writesRepository: boolean
+  release: HostRelease | undefined
+}
+
 /** The policy of an attempt: the facts are read here, and nothing runs. `command` is the Runtime's binary, `env` the variables it will get. */
-export function attemptPolicy(
-  ws: Workspace,
-  input: { state: string; command: string; env: Record<string, string> },
-  host: SandboxHost = realHost(),
-): AttemptPolicy {
+export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxHost = realHost()): AttemptPolicy {
   const home = host.home()
   // Under the hidden home: each PATH entry with what its own files need (`needsOf`), and the Runtime's binary by its real directory, no wider.
   const entries = (input.env.PATH ?? '')
@@ -229,8 +244,10 @@ export function attemptPolicy(
     .filter(isAbsolute)
     .filter((d) => hidden(home, d) && existsSync(d))
   const command = isAbsolute(input.command) && hidden(home, input.command) && existsSync(input.command) ? [realpathOrSelf(input.command)] : []
-  const release = installRelease(input.env.PATH)?.release
-  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...(release && hidden(home, release) ? [release] : [])])]
+  const release = input.release?.release
+  // The script runs the Host's own Node (`process.execPath`) and the release: both are read-only when they lie under the hidden home.
+  const own = release ? [release, dirname(realpathOrSelf(process.execPath))] : []
+  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...own.filter((d) => hidden(home, d) && existsSync(d))])]
   const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
     (d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
   )
@@ -242,14 +259,25 @@ export function attemptPolicy(
         .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
     ),
   ]
+  const writes = input.writesRepository
   const dir = host.gitCommonDir(ws.work)
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
-  if (dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
-  return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite })
+  if (writes && dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
+  return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite, writesRepository: writes })
 }
 
-/** The release `current` names of the install whose `bin/system` is on `path`, by real path, and its entry (the `bin` field of packages/cli/package.json, as the install's launcher reads it). */
-function installRelease(path: string | undefined): { release: string; entry: string } | undefined {
+/** The release the Host runs, with its entry (the `bin` field of packages/cli/package.json, as the install's launcher reads it). */
+export interface HostRelease {
+  release: string
+  entry: string
+}
+
+/**
+ * The release the running code lies in (sbxpre-3): the real path of this module (`moduleFile`), when it is under the real `<install>/releases`, and the
+ * install's `bin/system` is on `path`. Never the `current` link, which a `system update` moves while an Attempt is being built; a Host that runs from
+ * anywhere else (a checkout) has none. Resolved once per Attempt, and used for both the script and the read-only root.
+ */
+export function hostRelease(path: string | undefined, moduleFile: string = fileURLToPath(import.meta.url)): HostRelease | undefined {
   const install = installDir()
   const launcher = realpathOrSelf(join(install, 'bin', 'system'))
   if (
@@ -259,8 +287,11 @@ function installRelease(path: string | undefined): { release: string; entry: str
       .some((d) => realpathOrSelf(join(d, 'system')) === launcher && existsSync(launcher))
   )
     return undefined
+  const releases = realpathOrSelf(join(install, 'releases'))
+  const inside = relative(releases, realpathOrSelf(moduleFile))
+  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) return undefined
+  const release = join(releases, inside.split(sep)[0]!)
   try {
-    const release = realpathSync(join(install, 'current'))
     const bin = JSON.parse(readFileSync(join(release, 'packages', 'cli', 'package.json'), 'utf8')).bin
     const rel = typeof bin === 'string' ? bin : bin?.system
     const entry = typeof rel === 'string' ? join(release, 'packages', 'cli', rel) : undefined
@@ -271,16 +302,27 @@ function installRelease(path: string | undefined): { release: string; entry: str
 }
 
 /**
- * The variables of an attempt in the Sandbox: when a PATH entry's `system` is the install's entry, the Attempt gets its own `system` first on PATH, a script
- * in its throwaway home that runs the release `current` names by its real path (the hidden home hides the `current` link the install's launcher follows).
+ * The variables and the policy of an attempt in the Sandbox, from one release (`host.release`, resolved once): when the Host runs from an install's release,
+ * the Attempt gets its own `system` first on PATH, a script in its throwaway home that runs the release by its real path (the hidden home hides the `current`
+ * link the install's launcher follows) with the Host's own Node (`process.execPath`, not the first `node` on PATH, which is the repository's pinned Node),
+ * and the policy mounts that release and Node's directory read-only. Writing the script can throw (a file system failure): the caller ends the Attempt as a Sandbox failure.
  */
-export function attemptEnv(ws: Workspace, env: Record<string, string>): Record<string, string> {
-  const found = installRelease(env.PATH)
+export function attemptSandbox(
+  ws: Workspace,
+  input: Omit<AttemptInput, 'release'>,
+  host: SandboxHost = realHost(),
+): { env: Record<string, string>; policy: AttemptPolicy } {
+  const release = host.release(input.env.PATH)
+  return { env: attemptEnv(ws, input.env, release), policy: attemptPolicy(ws, { ...input, release }, host) }
+}
+
+function attemptEnv(ws: Workspace, env: Record<string, string>, found: HostRelease | undefined): Record<string, string> {
   if (!found) return env
   const dir = join(ws.home, '.system-bin')
   mkdirSync(dir, { recursive: true })
   const script = join(dir, 'system')
-  writeFileSync(script, `#!/bin/sh\nexec node '${found.entry.replaceAll("'", "'\\''")}' "$@"\n`)
+  const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
+  writeFileSync(script, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(found.entry)} "$@"\n`)
   chmodSync(script, 0o755)
   return { ...env, PATH: [dir, env.PATH].filter(Boolean).join(delimiter) }
 }

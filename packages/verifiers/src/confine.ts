@@ -31,7 +31,7 @@ export async function confine(
   const ws = { root: where.scratch, home: where.scratch, work: where.cwd } as Workspace
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
-    const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env })
+    const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
     const confined = await confiner.confine(argv, policy, where.signal)
     if (confined.enforcement !== 'full') throw new SandboxRefused(`the sandbox layer cannot start: the runner enforces ${confined.enforcement}, not full`)
     return confined.argv

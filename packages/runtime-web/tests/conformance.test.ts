@@ -1,5 +1,5 @@
 /**
- * The Procedure contract (conformance.ts) on two Sites, each a map and a fake page: the invented hostile Site
+ * The Procedure contract (conformance.ts) on three Sites, each a map and a fake page: the invented hostile Site
  * (fake-other.ts, fake-other.ui.yaml), and ChatGPT's and Gemini's shipped maps, each on its fake page. Headed Chrome on a private Xvfb; no network.
  * Belongs to `test:web`.
  */

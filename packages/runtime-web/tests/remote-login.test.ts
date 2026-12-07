@@ -386,7 +386,16 @@ test('a cleanup step that throws never leaves the sign-in unsettled: done resolv
       const session = serve(
         web('scenario=remote', { timeouts: { load: 10, answer: 20, stable: 0.5, close: 0.1 } }),
         MAP,
-        { display, context: context as never, pid: undefined, vnc: vnc as never, socketDir, server, wss: new WebSocketServer({ noServer: true }) },
+        {
+          display,
+          context: context as never,
+          pid: undefined,
+          start: undefined,
+          vnc: vnc as never,
+          socketDir,
+          server,
+          wss: new WebSocketServer({ noServer: true }),
+        },
         {},
       )
       return { session, server, socketDir }
@@ -456,8 +465,7 @@ test('a second remote sign-in of one Account goes through the entry a sign-in us
       const report = await worker!.signIn({ step: 'wait', cancel: true })
       assert.equal(report.signedIn, false)
       assert.match(report.detail, /cancelled/)
-      // The release runs once `done` settles; the Account is free for the next round.
-      await new Promise((r) => setTimeout(r, 50))
+      // The release is registered on `done` before `loginWait` awaits it: the Account is free when the report returns.
     }
   } finally {
     for (const dispose of disposers) await dispose()
