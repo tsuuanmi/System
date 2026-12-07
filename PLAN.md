@@ -366,7 +366,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   cannot run under the Sandbox, which hides the release the install's entry follows. The fourth round (Intent `0ba89dc64736`): a
   sandboxed Attempt reads that release, read-only (`sbxpre-1`); a step without `repo.write` gets a Sandbox that cannot write its
   checkout or the common git directory (`sbxro-1`, after batch 3); red-first is counted from the Workers' reports before any check of
-  it is proposed; batch 3 is released in two parts, the fixes of System first. The canary's units are installed on the Host by the caller once
+  it is proposed; batch 3 is released in two parts, the fixes of System first. The Critique of the first part (`53ec3702`, summary
+  `sha256:f62b19d78664`) said it was not ready, and its release PR (#840) was closed: the profile-lock rule of `weblock-1` fails open
+  (a live browser the rule cannot name loses its lock; the rule was the Item line's own), and the drift streak of `webdrift-1` is not
+  consecutive. Both are Escaped defects, fixed by `weblock-2` and `webdrift-2` before the first part is cut again; `webpid-1` (a
+  reused pid is never killed) is in the second part. The canary's units are installed on the Host by the caller once
   `webcanary-1` and `webcanary-2` are released (its own
   two time limits, constants, are deleted, #807).
 
