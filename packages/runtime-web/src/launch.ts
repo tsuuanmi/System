@@ -195,6 +195,7 @@ export async function closeBrowser(context: BrowserContext, pid: number | undefi
   await within(ms, context.close()).catch(() => undefined)
   if (pid === undefined) return 'the browser process was not identified (no profile lock holder after launch); its exit is unverified'
   if (await gone(pid, ms)) return undefined
+  if (parentOf(pid) !== process.pid) return `the browser process ${pid} is not a child of this process; it was not killed`
   killChrome(pid)
   await gone(pid, ms)
   return `the browser process ${pid} did not exit when it was closed; it was killed`
