@@ -95,6 +95,35 @@ test('a place left without its executable is not a Chrome: the install replaces 
   assert.equal(existsSync(join(place, 'stray')), false)
 })
 
+test('a Chrome another process put at the place meanwhile is the answer and is not removed', async () => {
+  const dir = join(root, 'raced')
+  const path = managedChromePath(dir)
+  const place = join(dir, 'google-chrome', CHROME_LOCK.version)
+  const install = async (_: unknown, into: string) => {
+    mkdirSync(into, { recursive: true })
+    writeFileSync(join(into, 'mine'), 'x')
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, '#!/bin/sh\n')
+    writeFileSync(join(place, 'marker'), 'the first process')
+  }
+  assert.equal(await installManagedChrome({ dir, install }), path)
+  assert.ok(existsSync(join(place, 'marker')))
+  assert.ok(existsSync(path))
+})
+
+test('a place whose executable exists is returned and nothing is installed', async () => {
+  const dir = join(root, 'present')
+  const path = managedChromePath(dir)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, '#!/bin/sh\n')
+  let installs = 0
+  const install = async () => {
+    installs++
+  }
+  assert.equal(await installManagedChrome({ dir, install }), path)
+  assert.equal(installs, 0)
+})
+
 // Operator, 2026-12-06: the managed Chrome is Google's own, not Chrome for Testing (gemini.google.com loads whole far more often in it).
 test("the managed Chrome is Google's own package: fetched, held to the lock's sha256 and unpacked, never installed; one that differs leaves nothing", async () => {
   // A package shaped like Google's, whose Chrome is a script.

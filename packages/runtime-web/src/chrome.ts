@@ -166,10 +166,23 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
       // Owner-only, whatever the process umask.
       mkdirSync(dirname(root), { recursive: true, mode: 0o700 })
       await (options.install ?? unpackPackage)(pkg, part)
-      if (!existsSync(path)) {
-        // A place without its executable is not a Chrome (an interrupted delete, a full disk): it would fail the rename at every launch.
-        rmSync(root, { recursive: true, force: true })
+      try {
         renameSync(part, root)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error
+        // Another process installed it first: a place with its executable is the answer and nothing is removed.
+        if (!existsSync(path)) {
+          // A place without its executable is not a Chrome (an interrupted delete, a full disk): moved aside by one rename, then replaced.
+          const aside = `${root}.${randomUUID()}.old`
+          renameSync(root, aside)
+          renameSync(part, root)
+          try {
+            rmSync(aside, { recursive: true, force: true })
+          } catch {
+            // Leftover only; the install is done.
+          }
+        }
       }
       return path
     })()
