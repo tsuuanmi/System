@@ -412,7 +412,15 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   that its Item line was wrong: the text `session closed` it took out of the session is Chrome's own protocol error (`webflaky-1`),
   so `webtext-2` restores it (an Escaped defect, before any release); whether such a text, which the browser gives with no code,
   is a fifth exception to the rule on English text is the operator's to say. The canary's run of 00:08 failed in 11 s because the
-  Host was upgrading (`hostwait-1`).
+  Host was upgrading (`hostwait-1`). A Critique of the whole of packages/runtime-web at `225149ae` (work:9a1e2c77,
+  summary `sha256:aaad0c53a9e3`, 25 findings, each checked against the source and its history before it became an Item) gave
+  `weblaunch-2` and `worklist-1`. Its first findings are about what quarantines or cools an Account and are the operator's to
+  settle, with the records as evidence (422 web attempts from 2026-11-28 to 2026-12-07: 19 failed, one `signed out`, no
+  challenge, none failed on 2026-12-07): a challenge read once and a sign-out held 3 s during the wait for an answer quarantine
+  the Account; the ChatGPT map counts a `cf-mitigated: challenge` header on any response of the page; a paste the Site refuses
+  counts as `ui_drift` toward a cooldown; a profile held by a Chrome of this host that this Host did not start fails every
+  attempt at launch while the Account stays in routing; the answer wait's clocks in a UI map have no effect, the Runtime's
+  defaults being written over them; a refused canary run leaves no record, so the gate does not see an Account that left routing.
 
 ## 4. Future, not current gates
 
