@@ -450,7 +450,19 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   (`carrybase-5`). Left for a decision, each older than this batch in another form: an Item is read more than once with nothing
   that compares the reads (the Gate's check, the Pass's instructions and Workflow, the Task's base, each retry); a failed fetch
   leaves a Task on the ref last fetched, with a note the Pass does not read; in a repository without a remote an Item's Task
-  starts from the local integration branch, not `HEAD`.
+  starts from the local integration branch, not `HEAD`. Batch 6 is on the Host since 2026-12-08 04:04 (install `82f5b6d0`,
+  release check work:66a34915, install checks work:8fe98a9f), by the first update that ran the wait of `updwait-2`. Checked by
+  use: from the operator's checkout, 163 commits behind, `system task new --item` with no `--ref` stored a Task whose base is
+  the integration branch's tip, and the canary passed on the five web Accounts on `8b88d617`. The Pass of 05:00 then carried
+  `webchrome-1` by itself from the integration branch's tip (work:83d29059: no conflict, no reopen, merged in seven minutes;
+  the checkout was 164 commits behind); it is on the integration branch and not released. Its Critique (work:ca36840c,
+  summary `sha256:1871b32e1431`) found that the fix removes the place before the rename is tried: two processes installing at
+  once could remove a whole Chrome. Every caller runs in the one Host process, so it does not show on the Host; it is not
+  released, an Escaped defect of the Item line, and `webchrome-2` goes first. The Critique of both (work:a801bbae, summary
+  `sha256:1305bbe9a4e9`) found the same kind of gap in the repair `webchrome-2` kept (a check, then a move and a delete, with
+  nothing held between them). A place without its executable was never seen in use, so `webchrome-3` takes the repair out: the
+  install deletes nothing but its own unpacked directory and says which place to remove. Whether to repair such a place by
+  itself is left for a decision.
 
 ## 4. Future, not current gates
 

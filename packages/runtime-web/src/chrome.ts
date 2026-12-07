@@ -166,7 +166,17 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
       // Owner-only, whatever the process umask.
       mkdirSync(dirname(root), { recursive: true, mode: 0o700 })
       await (options.install ?? unpackPackage)(pkg, part)
-      if (!existsSync(path)) renameSync(part, root)
+      try {
+        renameSync(part, root)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error
+        // Another process installed it first: a place with its executable is the answer and nothing is removed.
+        // Without its executable nothing is moved or deleted: only the install's own unpacked directory is ever removed.
+        if (!existsSync(path)) {
+          throw new Error(`${root} holds no Chrome; remove it and the next launch installs one`)
+        }
+      }
       return path
     })()
       .catch((error: Error) => {

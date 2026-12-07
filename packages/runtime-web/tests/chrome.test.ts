@@ -8,11 +8,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { startsBrowser } from '../../testing/support/browser-test.ts'
 import { CHROME_LOCK, discoverChrome, engineChromiumMajor, installManagedChrome, managedChromePath } from '../src/chrome.ts'
@@ -77,6 +77,52 @@ test('the managed Chrome is installed once, on first use, with one install for c
     }),
     /could not install Google Chrome .*: offline$/,
   )
+})
+
+test('a place without its executable is never removed: the install fails naming it', async () => {
+  const dir = join(root, 'leftover')
+  const place = join(dir, 'google-chrome', CHROME_LOCK.version)
+  mkdirSync(place, { recursive: true })
+  writeFileSync(join(place, 'stray'), 'not made by this install')
+  const install = async (_: unknown, into: string) => {
+    mkdirSync(into, { recursive: true })
+    writeFileSync(join(into, 'mine'), 'x')
+  }
+  await assert.rejects(installManagedChrome({ dir, install }), (error: Error) => {
+    assert.ok(error.message.includes(place))
+    assert.match(error.message, /holds no Chrome/)
+    return true
+  })
+  assert.ok(existsSync(join(place, 'stray')))
+})
+
+test('a Chrome another process put at the place meanwhile is the answer and is not removed', async () => {
+  const dir = join(root, 'raced')
+  const path = managedChromePath(dir)
+  const place = join(dir, 'google-chrome', CHROME_LOCK.version)
+  const install = async (_: unknown, into: string) => {
+    mkdirSync(into, { recursive: true })
+    writeFileSync(join(into, 'mine'), 'x')
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, '#!/bin/sh\n')
+    writeFileSync(join(place, 'marker'), 'the first process')
+  }
+  assert.equal(await installManagedChrome({ dir, install }), path)
+  assert.ok(existsSync(join(place, 'marker')))
+  assert.ok(existsSync(path))
+})
+
+test('a place whose executable exists is returned and nothing is installed', async () => {
+  const dir = join(root, 'present')
+  const path = managedChromePath(dir)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, '#!/bin/sh\n')
+  let installs = 0
+  const install = async () => {
+    installs++
+  }
+  assert.equal(await installManagedChrome({ dir, install }), path)
+  assert.equal(installs, 0)
 })
 
 // Operator, 2026-12-06: the managed Chrome is Google's own, not Chrome for Testing (gemini.google.com loads whole far more often in it).
