@@ -381,7 +381,7 @@ effects against that branch, not the configured base ([operations](../operations
 of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
 names the `merge_group` event, and its publish merges into the configured base.
 
-A Task for an Item with no `ref` and no Batch branch (carrybase-1, carrybase-2) starts from the commit its line was read at (`readStatus`, not fetched a second time), not the checkout's `HEAD`; a Task without an Item keeps `HEAD`.
+A Task for an Item with no `ref` and no Batch branch (carrybase-1 to carrybase-3) starts from the commit its line was read at (`readStatus` with a fetch of its own, never a reused one, and not fetched a second time; the Task's `note` is that read's), not the checkout's `HEAD`; a Task without an Item keeps `HEAD`.
 
 A verify step with `merge: true` checks the merge of the change with the tip of the Batch branch its Task names, else of
 the integration branch ([ADR-0027](../decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md) decision 1). The effect intent carries that checked

@@ -316,34 +316,49 @@ test('carrybase-1: task.new with an Item and no ref starts from the remote integ
   }
 })
 
-test('carrybase-2: task.new with an Item and no ref starts from the commit STATUS.md was read at without fetching again; no-remote and Batch branch keep their base', async () => {
-  const s = setup()
-  const noRemote = makeRepo({ branch: 'dev', files: { 'STATUS.md': STATUS_V1 } })
-  const batch = setup()
-  try {
-    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
-    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
-    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
-    const svc = new WorkService(undefined as never, artifacts, undefined as never)
-    const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
+function carrySvc() {
+  const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+  artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+  artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+  const svc = new WorkService(undefined as never, artifacts, undefined as never)
+  const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
+  return { svc, commitOf }
+}
 
-    // 1. Remote moves after STATUS.md was read, within readStatus's fetch window: base is the commit read, not the moved tip.
+test('carrybase-3: task.new with an Item and no ref reads fresh: a remote tip that moved after a readStatus is the base, and the note is that read', async () => {
+  const s = setup()
+  try {
+    const { svc, commitOf } = carrySvc()
     const atRead = s.land()
     const read = await readStatus(s.local)
     assert.equal(read.commit, atRead)
     const moved = s.land(`${STATUS_V2}- [ ] a-3 Third\n`)
     assert.notEqual(moved, atRead)
-    const made = await svc.newTask('x', s.local, undefined, caller, [], 'a-2')
-    assert.equal(commitOf(made.base!), atRead)
-    assert.equal(git(s.local, 'rev-parse', 'refs/remotes/origin/dev'), atRead, 'nothing fetched a second time')
+    const made = await svc.newTask('x', s.local, undefined, caller, [], 'a-3')
+    assert.equal(commitOf(made.base!), moved)
+    assert.match(made.note!, new RegExp(`origin/dev \\(${moved.slice(0, 12)}\\), fetched just now`))
+  } finally {
+    s.cleanup()
+  }
+})
 
-    // 2. Repository with no remote keeps its integration branch commit as base.
+test('carrybase-2: task.new with an Item in a repository with no remote keeps its integration branch commit as base', async () => {
+  const noRemote = makeRepo({ branch: 'dev', files: { 'STATUS.md': STATUS_V1 } })
+  try {
+    const { svc, commitOf } = carrySvc()
     const localDev = git(noRemote.dir, 'rev-parse', 'dev')
     const localMade = await svc.newTask('x', noRemote.dir, undefined, caller, [], 'a-1')
     assert.equal(commitOf(localMade.base!), localDev)
-    assert.equal(localMade.note, undefined)
+    assert.match(localMade.note!, /no origin\/dev here/)
+  } finally {
+    noRemote.cleanup()
+  }
+})
 
-    // 3. Item on a Batch branch with no ref keeps the Batch branch tip as base.
+test('carrybase-2: task.new with an Item on a Batch branch and no ref keeps the Batch branch tip as base', async () => {
+  const batch = setup()
+  try {
+    const { svc, commitOf } = carrySvc()
     const batchDev = batch.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
     await svc.newTask('x', batch.local, undefined, caller, [], 'a-1')
     git(batch.other, 'fetch', '-q', 'origin')
@@ -357,8 +372,6 @@ test('carrybase-2: task.new with an Item and no ref starts from the commit STATU
     const batchMade = await svc.newTask('x', batch.local, undefined, caller, [], 'a-1')
     assert.equal(commitOf(batchMade.base!), onBatch)
   } finally {
-    s.cleanup()
-    noRemote.cleanup()
     batch.cleanup()
   }
 })
