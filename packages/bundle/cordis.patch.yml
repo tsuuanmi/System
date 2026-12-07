@@ -61,7 +61,9 @@
     # headroom (packages/runtime-cli/README.md). Brainstorm
     # roles (packages/workflows/brainstorm.yaml) are capabilities too: the two
     # independent proposals go to different providers; so do the two lanes of
-    # packages/workflows/research-lanes.yaml (research.lane); every Claude Code row
+    # packages/workflows/research-lanes.yaml (research.lane, which the operator gives
+    # to web Accounts; the web Runtime is off on a fresh install, so research-lanes
+    # does not run there); every Claude Code row
     # holds research.synthesis, the one that is available takes the merge step.
     # Every row holds critique.finding (packages/workflows/critique.yaml) and every
     # Claude Code row critique.synthesis, so a fresh install runs `critique` at once.

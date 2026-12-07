@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { WorkflowError, directTask, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
+import { WorkflowError, directTask, isAcceptStep, isWorkerStep, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 import { retryMove } from '../src/next-move.ts'
 import { fold, type WorkEvent } from '../src/record.ts'
 
@@ -766,11 +766,17 @@ test('research-lanes.yaml compiles: the two lanes name each other and accept req
     spec.steps.map((s) => s.id),
     ['lane-a', 'citations-a', 'lane-b', 'citations-b', 'synthesis', 'citations', 'accept'],
   )
-  const step = (id: string) =>
-    spec.steps.find((s) => s.id === id) as unknown as { preferOtherProvider?: string[]; requires?: string[]; accept?: { requires: string[] } }
-  assert.deepEqual(step('lane-a').preferOtherProvider, ['lane-b'])
-  assert.deepEqual(step('lane-b').preferOtherProvider, ['lane-a'])
-  assert.deepEqual([...(step('accept').accept?.requires ?? step('accept').requires ?? [])].sort(), ['citations', 'citations-a', 'citations-b'])
+  const step = (id: string) => spec.steps.find((s) => s.id === id)
+  const lane = (id: string) => {
+    const s = step(id)
+    assert.ok(s && isWorkerStep(s), id)
+    return s
+  }
+  const accept = step('accept')
+  assert.ok(accept && isAcceptStep(accept))
+  assert.deepEqual(lane('lane-a').preferOtherProvider, ['lane-b'])
+  assert.deepEqual(lane('lane-b').preferOtherProvider, ['lane-a'])
+  assert.deepEqual([...accept.accept.requires].sort(), ['citations', 'citations-a', 'citations-b'])
 })
 
 test('critique.yaml compiles: each finding step names the other three and synthesis follows the four on the frontier tier', () => {
@@ -784,11 +790,14 @@ test('critique.yaml compiles: each finding step names the other three and synthe
     spec.steps.map((s) => s.id),
     ['find-correctness', 'find-design', 'find-tests', 'find-risk', 'synthesis'],
   )
-  type S = { id: string; dependsOn?: string[]; needs?: string[]; preferOtherProvider?: string[]; requires?: string[] }
-  const step = (id: string) => spec.steps.find((s) => s.id === id) as unknown as S
+  const step = (id: string) => {
+    const s = spec.steps.find((s) => s.id === id)
+    assert.ok(s && isWorkerStep(s), id)
+    return s
+  }
   const finds = ['find-correctness', 'find-design', 'find-tests', 'find-risk']
   for (const id of finds) assert.deepEqual([...(step(id).preferOtherProvider ?? [])].sort(), finds.filter((f) => f !== id).sort(), id)
-  const synthesis = step('synthesis') as unknown as Record<string, unknown>
-  assert.deepEqual([...((synthesis.after ?? synthesis.dependsOn ?? synthesis.needs) as string[])].sort(), finds.slice().sort())
-  assert.ok(JSON.stringify(synthesis).includes('tier.frontier'))
+  const synthesis = step('synthesis')
+  assert.deepEqual([...(synthesis.dependsOn ?? [])].sort(), finds.slice().sort())
+  assert.ok(synthesis.capabilities.includes('tier.frontier'))
 })
