@@ -65,14 +65,14 @@ parts is split into several Items by the caller.
 
 A step's `capabilities` are of three kinds, defined in the [GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier).
 Abilities used here: `repo.read`, `repo.write`, `web.search` (the web Runtime's alone); Roles: `develop.implement`,
-`brainstorm.*`, `research.lane` (the two lanes of `research-lanes.yaml`, on `web` Accounts of two Providers) and `research.synthesis` (its merge, on a Claude Code Account); Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
+`brainstorm.*`, `research.lane` (the two lanes of `research-lanes.yaml`, on `web` Accounts of two Providers) and `research.synthesis` (its merge, on a Claude Code Account), `critique.finding` (the four angles of `critique.yaml`, on Accounts of several Providers) and `critique.synthesis` (its summary, on a Claude Code Account); Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
 tree a step's output. The old names (`code-write`, `web-search`, `research.web`, `code.develop`) are unknown
 capabilities: a step needing one is refused at admission.
 
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `critique.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
 - [develop.yaml](develop.yaml) — the default for any change to a repository: `implement` (`repo.write`,
@@ -128,6 +128,15 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `p
   (`research.synthesis`, `tier.frontier`; no browsing, each source's `url` and `quote` copied, ends with the section
   "Where the lanes differ"; `retry` once) → `citations` on the merged sources → `accept` requiring the three checks.
   `research.yaml` stays the one-lane form.
+- [critique.yaml](critique.yaml) — four Workers read one repository at a ref, or one change against its base, each from one
+  angle: `find-correctness`, `find-design` (design and simplicity), `find-tests` (tests and evidence) and `find-risk`
+  (operational and security risk) (`critique.finding`, `repo.read`, `tier.standard`; each names the other three in
+  `preferOtherProvider`; `retry` once after its own failure) write `findings` (at most ten, each with where, the evidence
+  and "confirmed" or "plausible"); `synthesis` (`critique.synthesis`, `repo.read`, `tier.frontier`) checks them against the
+  checkout and writes the only Artifact the caller reads, `summary` (Outcome, Findings, Disagreements, Not covered, Next).
+  No verifier and no `accept`: a finished Work means the five outputs exist, not that they are right. The Workers read a
+  checkout that is not built, so a finding is read from the code and not run unless it says so. An idea with no
+  repository goes to `brainstorm`.
 - [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
   other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.

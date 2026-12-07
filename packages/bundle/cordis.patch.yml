@@ -63,6 +63,8 @@
     # independent proposals go to different providers; so do the two lanes of
     # packages/workflows/research-lanes.yaml (research.lane); every Claude Code row
     # holds research.synthesis, the one that is available takes the merge step.
+    # Every row holds critique.finding (packages/workflows/critique.yaml) and every
+    # Claude Code row critique.synthesis, so a fresh install runs `critique` at once.
     - id: runtime-cli
       name: '@system/runtime-cli'
       config:
@@ -75,7 +77,7 @@
         accounts:
           - ref: claude-code/1
             runtime: claude-code
-            capabilities: [develop.implement, research, research.synthesis, brainstorm.idea, brainstorm.synthesis]
+            capabilities: [develop.implement, research, research.synthesis, brainstorm.idea, brainstorm.synthesis, critique.finding, critique.synthesis]
             tokenRef: CLAUDE_CODE_OAUTH_TOKEN
             # A step asks for a tier with the capability tier.<name>.
             models:
@@ -84,7 +86,7 @@
               frontier: opus
           - ref: codex/1
             runtime: codex
-            capabilities: [brainstorm.idea]
+            capabilities: [brainstorm.idea, critique.finding]
             codexHome: codex/1
             # From the models Codex 0.166.0 lists for this account, by their descriptions.
             models:

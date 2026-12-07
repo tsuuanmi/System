@@ -1703,3 +1703,35 @@ test('research-lanes: a failing citations-a reopens lane-a and not lane-b', asyn
   const reopened = done.events.filter((e) => e.type === 'reopened')
   assert.equal(reopened.length, 1)
 })
+
+test('critique: the four findings run on three Providers and summary is among the Work outputs', async () => {
+  const h = lanesHarness(new Set())
+  const worker = (ref: string, provider: string, capabilities: string[]): WorkerPort => ({
+    ref,
+    provider,
+    capabilities,
+    async run(request) {
+      h.dispatched.push({ stepId: request.stepId, ref })
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          h.specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
+      return { status: 'succeeded', outputs }
+    },
+  })
+  h.capabilities.registerWorker(worker('claude-code/9', 'anthropic', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('codex/9', 'openai', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('gemini/9', 'google', ['critique.finding', 'repo.read', 'tier.standard']))
+  h.capabilities.registerWorker(worker('claude-code/8', 'anthropic', ['critique.synthesis', 'repo.read', 'tier.frontier']))
+  const done = await runFixture(h, 'critique.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const finds = h.dispatched.filter((d) => d.stepId.startsWith('find-'))
+  assert.equal(finds.length, 4)
+  const providers = new Set(finds.map((d) => (d.ref.startsWith('claude') ? 'a' : d.ref.startsWith('codex') ? 'o' : 'g')))
+  assert.equal(providers.size, 3)
+  assert.ok(done.state.steps.synthesis!.outputs.summary)
+  assert.equal(h.controller.replay(done.id).matches, true)
+})

@@ -141,6 +141,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
     [
       'brainstorm.yaml',
       'checks.yaml',
+      'critique.yaml',
       'develop.yaml',
       'land.yaml',
       'maintain.yaml',
@@ -781,4 +782,24 @@ test('research-lanes.yaml compiles: the two lanes name each other and accept req
   assert.deepEqual(step('lane-a').preferOtherProvider, ['lane-b'])
   assert.deepEqual(step('lane-b').preferOtherProvider, ['lane-a'])
   assert.deepEqual([...(step('accept').accept?.requires ?? step('accept').requires ?? [])].sort(), ['citations', 'citations-a', 'citations-b'])
+})
+
+test('critique.yaml compiles: each finding step names the other three and synthesis follows the four on the frontier tier', () => {
+  const roles = {
+    workers: new Set(['critique.finding', 'critique.synthesis', 'repo.read', 'tier.standard', 'tier.frontier']),
+    verifiers: new Set<string>(),
+    effects: new Set<string>(),
+  }
+  const spec = resolve(parseWorkflow(fixture('critique.yaml')), roles)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['find-correctness', 'find-design', 'find-tests', 'find-risk', 'synthesis'],
+  )
+  type S = { id: string; dependsOn?: string[]; needs?: string[]; preferOtherProvider?: string[]; requires?: string[] }
+  const step = (id: string) => spec.steps.find((s) => s.id === id) as unknown as S
+  const finds = ['find-correctness', 'find-design', 'find-tests', 'find-risk']
+  for (const id of finds) assert.deepEqual([...(step(id).preferOtherProvider ?? [])].sort(), finds.filter((f) => f !== id).sort(), id)
+  const synthesis = step('synthesis') as unknown as Record<string, unknown>
+  assert.deepEqual([...((synthesis.after ?? synthesis.dependsOn ?? synthesis.needs) as string[])].sort(), finds.slice().sort())
+  assert.ok(JSON.stringify(synthesis).includes('tier.frontier'))
 })

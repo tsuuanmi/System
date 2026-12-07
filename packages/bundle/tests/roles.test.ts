@@ -32,3 +32,9 @@ test('every bundled Claude Code Account holds research.synthesis', () => {
   assert.ok(claude.length > 0)
   for (const account of claude) assert.ok(account.capabilities!.includes('research.synthesis'), account.ref)
 })
+
+test('every bundled Account holds critique.finding and every Claude Code Account critique.synthesis', () => {
+  const accounts = row('runtime-cli').config!.accounts!
+  for (const account of accounts) assert.ok(account.capabilities!.includes('critique.finding'), account.ref)
+  for (const account of accounts.filter((a) => a.ref.startsWith('claude-code/'))) assert.ok(account.capabilities!.includes('critique.synthesis'), account.ref)
+})
