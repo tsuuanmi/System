@@ -398,7 +398,6 @@ export class Capabilities {
     readings: ReadonlyMap<string, QuotaReading> = new Map(),
     limited: ReadonlySet<string> = new Set(),
     attempts: ReadonlyMap<string, number> = new Map(),
-    prefer?: string,
     excluded: ReadonlySet<string> = new Set(),
     /** route-1: the step failed retryable earlier on these Accounts and Runtimes (`runtimes` maps each capable Account to its Runtime). */
     failed?: { accounts: ReadonlySet<string>; runtimes: ReadonlySet<string>; runtimeOf: ReadonlyMap<string, string> },
@@ -424,10 +423,6 @@ export class Capabilities {
       return failed.accounts.has(w.ref) ? 2 : 1
     }
     const choose = (from: WorkerPort[]) => {
-      // A preferred capability (ro-12): rank the Accounts that have it alone, if one of them can take the step now.
-      const preferred = prefer ? from.filter((w) => w.capabilities.includes(prefer)) : []
-      const first = preferred.length ? rank(preferred) : undefined
-      if (first?.selected) return first
       if (failed)
         for (const tier of [0, 1, 2]) {
           const ranked = rank(from.filter((w) => tierOf(w) === tier))
@@ -456,7 +451,7 @@ export class Capabilities {
       }
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
-      const reason = ranking.reasons[w.ref] ?? otherPreferred(w) ?? `capable; ${prefer} Account preferred`
+      const reason = ranking.reasons[w.ref] ?? otherPreferred(w) ?? 'capable'
       const tier = tierOf(w)
       if (ranking.selected !== w.ref && tier > 0 && failed)
         return {

@@ -32,7 +32,6 @@ const route = (capabilities: Capabilities, free: ((w: WorkerPort) => boolean) | 
     new Map(),
     new Set(),
     new Map(),
-    undefined,
     new Set(),
     undefined,
     otherThan,
