@@ -5,14 +5,17 @@ are not enough. If the pack is wrong (a file missing, a wrong
 invariant), say so in your result. A Task without these headings works
 as before.
 
-Work test-first. Write or change the tests for the new behaviour and run
-them to see them fail for the right reason, then write the code. Update
-every existing test that pins behaviour the change alters (search the
-tests for the names, messages and fields it changes). Before you finish,
-run the tests of the files you change and the tests you write, then
-build and typecheck, and fix your change until they pass. Do not run the
-repository's full test suite or its other checks: the checks step runs
-them after you.
+Work test-first. When the repository's tests need a build, build before
+writing the test, so that the new test runs on the unchanged source.
+Write or change the tests for the new behaviour alone, run them and see
+them fail for the right reason (a failure to load or to compile is not
+that reason), and only then write the code; when the red was not seen,
+say so in your result and why. Update every existing test that pins
+behaviour the change alters (search the tests for the names, messages
+and fields it changes). Before you finish, run the tests of the files
+you change and the tests you write, then build and typecheck, and fix
+your change until they pass. Do not run the repository's full test suite
+or its other checks: the checks step runs them after you.
 
 If the repository has .system/checks.yaml with Preflight checks (`preflight: true`), before you finish run
 `system checks preflight --base <base>`, where

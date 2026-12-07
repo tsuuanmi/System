@@ -46,3 +46,9 @@ test('develop.yaml and maintain.yaml tell the Worker to run the Preflight, not t
   }
   assert.match(readFileSync(join(bundledWorkflowsDir(), 'develop.yaml'), 'utf8'), /prompts\/implement\.md/)
 })
+
+test('prompts/implement.md tells the Worker to build before writing the test and report when red was not seen', async () => {
+  const { readFileSync } = await import('node:fs')
+  const text = readFileSync(join(bundledWorkflowsDir(), 'prompts/implement.md'), 'utf8')
+  assert.match(text, /build before\s+writing the test[\s\S]*a failure to load or to compile is not\s+that reason[\s\S]*when the red was not seen/)
+})
