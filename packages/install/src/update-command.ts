@@ -118,13 +118,15 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
     },
     releases: () => readdirSync(join(base, 'releases')),
     // A hello of the new code: accepted only by a Host running it; to a Host of other code, the ask to upgrade.
-    probe: async (release) => {
+    probe: async (release, other) => {
       const { VERSION, connectHello, socketPath } = await loadHostApi(release)
       try {
         const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })
         client.close()
         return true
-      } catch {
+      } catch (error) {
+        // An RpcError (a numeric code; errno codes are strings) is a Host that answered and refused: another release, still draining.
+        if (error instanceof Error && typeof (error as { code?: unknown }).code === 'number') other?.()
         return false
       }
     },
