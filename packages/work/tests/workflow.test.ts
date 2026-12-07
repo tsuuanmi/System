@@ -138,7 +138,18 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       .filter((e) => e.name.endsWith('.yaml'))
       .map((e) => e.name)
       .sort(),
-    ['brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'land.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research.yaml', 'ship.yaml'],
+    [
+      'brainstorm.yaml',
+      'checks.yaml',
+      'develop.yaml',
+      'land.yaml',
+      'maintain.yaml',
+      'merge.yaml',
+      'plan.yaml',
+      'research-lanes.yaml',
+      'research.yaml',
+      'ship.yaml',
+    ],
   )
   assert.deepEqual(
     entries
@@ -752,4 +763,22 @@ test('instructions: { file } is read through the files and pinned in the spec; a
   assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available), /x\.md/)
   assert.throws(() => parseWorkflow(fileInstructions('{ file: ../x.md }')), /file/)
   assert.throws(() => resolve(parseWorkflow(fileInstructions('{ file: x.md }')), available, files({ 'x.md': '' })), /x\.md/)
+})
+
+test('research-lanes.yaml compiles: the two lanes name each other and accept requires the three checks', () => {
+  const lanes = {
+    workers: new Set(['research.lane', 'research.synthesis', 'web.search', 'tier.standard', 'tier.frontier']),
+    verifiers: new Set(['research.citation-check']),
+    effects: new Set<string>(),
+  }
+  const spec = resolve(parseWorkflow(fixture('research-lanes.yaml')), lanes)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['lane-a', 'citations-a', 'lane-b', 'citations-b', 'synthesis', 'citations', 'accept'],
+  )
+  const step = (id: string) =>
+    spec.steps.find((s) => s.id === id) as unknown as { preferOtherProvider?: string[]; requires?: string[]; accept?: { requires: string[] } }
+  assert.deepEqual(step('lane-a').preferOtherProvider, ['lane-b'])
+  assert.deepEqual(step('lane-b').preferOtherProvider, ['lane-a'])
+  assert.deepEqual([...(step('accept').accept?.requires ?? step('accept').requires ?? [])].sort(), ['citations', 'citations-a', 'citations-b'])
 })

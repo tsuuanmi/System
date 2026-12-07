@@ -26,3 +26,9 @@ test('the shipped Accounts have the develop.implement Role, and grant no ability
   for (const account of accounts)
     for (const old of ['code-write', 'code.develop', 'web-search', 'research.web']) assert.ok(!account.capabilities!.includes(old), `${account.ref} ${old}`)
 })
+
+test('every bundled Claude Code Account holds research.synthesis', () => {
+  const claude = row('runtime-cli').config!.accounts!.filter((account) => account.ref.startsWith('claude-code/'))
+  assert.ok(claude.length > 0)
+  for (const account of claude) assert.ok(account.capabilities!.includes('research.synthesis'), account.ref)
+})

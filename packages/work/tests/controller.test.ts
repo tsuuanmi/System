@@ -18,6 +18,7 @@ import {
   type WorkerRequest,
   type WorkerResult,
 } from '../src/registry.ts'
+import { Slots } from '../src/slots.ts'
 import { WorkflowError, directTask, parseWorkflow, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -1640,4 +1641,65 @@ test("a Worker's failure is recorded with its failed attempt, and only a failed 
   assert.deepEqual(observed?.type === 'observed' ? observed.failure : undefined, { kind: 'attach' }, 'the port marker is recorded as the failure kind')
   assert.equal(observed?.type === 'observed' ? observed.cause : 'none', undefined, 'no legacy cause is written')
   assert.equal(done.id !== '', true)
+})
+
+function lanesHarness(failing: Set<string>) {
+  const specs = memorySpecs()
+  const dispatched: { stepId: string; ref: string }[] = []
+  const h = harness({
+    specs,
+    verifier: {
+      async verify(request) {
+        const evidence = id(`evidence/${request.attemptId}`)
+        specs.stored.add(evidence)
+        const verdict = failing.delete(request.stepId) ? 'fail' : 'pass'
+        return { verdict, reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+      },
+    },
+  })
+  const worker = (ref: string, provider: string, capabilities: string[]): WorkerPort => ({
+    ref,
+    provider,
+    capabilities,
+    async run(request) {
+      dispatched.push({ stepId: request.stepId, ref })
+      h.calls.push(request)
+      const outputs = Object.fromEntries(
+        request.outputs.map((slot) => {
+          const out = id(`${request.attemptId}/${slot}`)
+          specs.stored.add(out)
+          return [slot, out]
+        }),
+      )
+      return { status: 'succeeded', outputs }
+    },
+  })
+  h.capabilities.registerWorker(worker('web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']))
+  h.capabilities.registerWorker(worker('web/gemini/1', 'google', ['research.lane', 'web.search', 'tier.standard']))
+  h.capabilities.registerWorker(worker('claude-code/1', 'anthropic', ['research.synthesis', 'tier.frontier']))
+  const controller = new WorkController(h.table, specs, h.capabilities, undefined, new Slots(h.capabilities))
+  return { ...h, controller, dispatched }
+}
+
+test('research-lanes: the lanes run on two Providers and the Work is accepted with the three checks', async () => {
+  const h = lanesHarness(new Set())
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const chosen = new Map(h.dispatched.map((d) => [d.stepId, d.ref]))
+  assert.notEqual(chosen.get('lane-a'), chosen.get('lane-b'))
+  assert.deepEqual(new Set([chosen.get('lane-a'), chosen.get('lane-b')]), new Set(['web/chatgpt/1', 'web/gemini/1']))
+  assert.equal(chosen.get('synthesis'), 'claude-code/1')
+  assert.equal(h.controller.replay(done.id).matches, true)
+})
+
+test('research-lanes: a failing citations-a reopens lane-a and not lane-b', async () => {
+  const h = lanesHarness(new Set(['citations-a']))
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const count = (step: string) => h.dispatched.filter((d) => d.stepId === step).length
+  assert.equal(count('lane-a'), 2)
+  assert.equal(count('lane-b'), 1)
+  assert.equal(count('synthesis'), 1)
+  const reopened = done.events.filter((e) => e.type === 'reopened')
+  assert.equal(reopened.length, 1)
 })

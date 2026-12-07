@@ -65,14 +65,14 @@ parts is split into several Items by the caller.
 
 A step's `capabilities` are of three kinds, defined in the [GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier).
 Abilities used here: `repo.read`, `repo.write`, `web.search` (the web Runtime's alone); Roles: `develop.implement`,
-`brainstorm.*`; Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
+`brainstorm.*`, `research.lane` (the two lanes of `research-lanes.yaml`, on `web` Accounts of two Providers) and `research.synthesis` (its merge, on a Claude Code Account); Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
 tree a step's output. The old names (`code-write`, `web-search`, `research.web`, `code.develop`) are unknown
 capabilities: a step needing one is refused at admission.
 
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `plan.yaml`,
-`brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
 - [develop.yaml](develop.yaml) — the default for any change to a repository: `implement` (`repo.write`,
@@ -121,6 +121,13 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `p
   its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
   criteria `citations-v3`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search` (the step field `prefer` stays, no shipped Workflow uses it).
+- [research-lanes.yaml](research-lanes.yaml) — research in two lanes (Scientific Research): `lane-a` and `lane-b`
+  (`research.lane`, `web.search`, `tier.standard`; each prefers another Provider than the other's; the instructions of
+  `investigate`; `retry` once after its own failure and once after its own failing check) each answer the question
+  alone → `citations-a` and `citations-b` (`research.citation-check`, `citations-v3`) → `synthesis`
+  (`research.synthesis`, `tier.frontier`; no browsing, each source's `url` and `quote` copied, ends with the section
+  "Where the lanes differ"; `retry` once) → `citations` on the merged sources → `accept` requiring the three checks.
+  `research.yaml` stays the one-lane form.
 - [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
   other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.

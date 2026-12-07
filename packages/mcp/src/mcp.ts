@@ -109,7 +109,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    \`workflow\` is a bundled Workflow's name, the path of a file on this
    machine (\`~\` expanded), or the Workflow's contents. The others bundled:
    maintain (a cleanup that keeps
-   behaviour), research (questions answered from the web),
+   behaviour), research (questions answered from the web), research-lanes (the same question answered on two Providers and merged, with where they differ),
    plan (Item lines proposed from an Intent), brainstorm, and checks (the Sub-workflow the others use to
    check a change).
    A Batch branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into

@@ -1,0 +1,115 @@
+# Research in two lanes. Two Workers answer one question
+# independently, each on an Account of another Provider than the other's, and each
+# answer passes its own citation check. A third Worker merges the two checked
+# answers into one report and one sources file and says where they differ; the
+# merged sources are checked again. Routing is by Role (research.lane,
+# research.synthesis).
+schema: system.workflow/v1
+id: research-lanes
+version: 1
+steps:
+  - id: lane-a
+    capabilities: [research.lane, web.search, tier.standard]
+    preferOtherProvider: [lane-b]
+    retry: { onFail: [lane-a, citations-a], max: 1 }
+    inputs:
+      question: $work.input
+    outputs: [report, sources]
+    instructions: |
+      Answer the question with sources you actually read on the web.
+      Write the output "report" as Markdown: the answer, with each claim
+      followed by the id of its source in brackets, such as [s1].
+      Write the output "sources" as JSON, exactly in this shape:
+      {"sources": [{"id": "s1", "url": "https://...", "quote": "...", "claims": ["..."]}]}
+      Each "quote" is a sentence copied word for word from the page at "url"
+      that supports its "claims". Use only http or https URLs that are publicly
+      readable without signing in.
+      Square brackets in the report are only for source ids such as [s1]:
+      every [id] must be in "sources" and every source must be cited at least
+      once. Give each id its own pair of brackets: write [s1][s2], never
+      [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
+      verified or unknown) without square brackets, because the citation check
+      (citations-v3) reads every bracket outside code as a source id.
+  - id: citations-a
+    dependsOn: [lane-a]
+    verify:
+      capability: research.citation-check
+      subject: $steps.lane-a.sources
+      criteria: citations-v3
+      inputs:
+        report: $steps.lane-a.report
+  - id: lane-b
+    capabilities: [research.lane, web.search, tier.standard]
+    preferOtherProvider: [lane-a]
+    retry: { onFail: [lane-b, citations-b], max: 1 }
+    inputs:
+      question: $work.input
+    outputs: [report, sources]
+    instructions: |
+      Answer the question with sources you actually read on the web.
+      Write the output "report" as Markdown: the answer, with each claim
+      followed by the id of its source in brackets, such as [s1].
+      Write the output "sources" as JSON, exactly in this shape:
+      {"sources": [{"id": "s1", "url": "https://...", "quote": "...", "claims": ["..."]}]}
+      Each "quote" is a sentence copied word for word from the page at "url"
+      that supports its "claims". Use only http or https URLs that are publicly
+      readable without signing in.
+      Square brackets in the report are only for source ids such as [s1]:
+      every [id] must be in "sources" and every source must be cited at least
+      once. Give each id its own pair of brackets: write [s1][s2], never
+      [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
+      verified or unknown) without square brackets, because the citation check
+      (citations-v3) reads every bracket outside code as a source id.
+  - id: citations-b
+    dependsOn: [lane-b]
+    verify:
+      capability: research.citation-check
+      subject: $steps.lane-b.sources
+      criteria: citations-v3
+      inputs:
+        report: $steps.lane-b.report
+  - id: synthesis
+    dependsOn: [citations-a, citations-b]
+    capabilities: [research.synthesis, tier.frontier]
+    retry: { onFail: [synthesis, citations], max: 1 }
+    inputs:
+      question: $work.input
+      report-a: $steps.lane-a.report
+      sources-a: $steps.lane-a.sources
+      report-b: $steps.lane-b.report
+      sources-b: $steps.lane-b.sources
+    outputs: [report, sources]
+    instructions: |
+      Two Workers answered the question independently: the inputs "report-a"
+      with "sources-a" and "report-b" with "sources-b". Every quote in the two
+      sources files was checked against its page. Do not browse and do not add
+      a source of your own: work only from these four inputs.
+      Write the output "report" as Markdown: one answer to the question that
+      keeps what both lanes support, then a last section "Where the lanes
+      differ" that names each point on which they disagree or only one of them
+      speaks, with the source of each side (write "The lanes agree." there when
+      they do). Follow each claim with the id of its source in brackets, such
+      as [s1].
+      Write the output "sources" as JSON, exactly in this shape:
+      {"sources": [{"id": "s1", "url": "https://...", "quote": "...", "claims": ["..."]}]}
+      Take each source from "sources-a" or "sources-b" with its "url" and
+      "quote" copied character for character, number the ids anew from s1, list
+      one page once, and leave out a source the report does not cite.
+      Square brackets in the report are only for source ids such as [s1]:
+      every [id] must be in "sources" and every source must be cited at least
+      once. Give each id its own pair of brackets: write [s1][s2], never
+      [s1, s2]. Write any other bracketed text without square brackets, because
+      the citation check (citations-v3) reads every bracket outside code as a
+      source id.
+  - id: citations
+    dependsOn: [synthesis]
+    verify:
+      capability: research.citation-check
+      subject: $steps.synthesis.sources
+      criteria: citations-v3
+      inputs:
+        report: $steps.synthesis.report
+  - id: accept
+    dependsOn: [citations]
+    accept:
+      requires: [citations-a, citations-b, citations]

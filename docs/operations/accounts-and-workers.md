@@ -256,6 +256,8 @@ name the Site's menu shows; a tier without a name keeps the model the Site has s
 
 The web Runtime alone declares `web.search`, so the `research` Workflow needs the web Runtime enabled and one web Account signed in; a Host with none refuses a `research` Work at admission, naming `web.search`.
 
+The `research-lanes` Workflow needs two Roles: `research.lane` on the web Accounts (at best of two Providers, so the lanes run on two) and `research.synthesis` on **every** Claude Code Account (a Role is not tied to one Account: the one that is available takes the merge step). The bundle gives `research.synthesis` to the bundled Claude Code Account; give `research.lane` in the `capabilities` of each web Account, as `research` is above.
+
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
 defaults (an unknown site is refused with the list of Sites: today the shipped one is `chatgpt`).
 

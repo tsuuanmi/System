@@ -60,7 +60,9 @@
     # One entry per account, named by its number (`<runtime>/<n>`); routing is by
     # headroom (packages/runtime-cli/README.md). Brainstorm
     # roles (packages/workflows/brainstorm.yaml) are capabilities too: the two
-    # independent proposals go to different providers.
+    # independent proposals go to different providers; so do the two lanes of
+    # packages/workflows/research-lanes.yaml (research.lane); every Claude Code row
+    # holds research.synthesis, the one that is available takes the merge step.
     - id: runtime-cli
       name: '@system/runtime-cli'
       config:
@@ -73,7 +75,7 @@
         accounts:
           - ref: claude-code/1
             runtime: claude-code
-            capabilities: [develop.implement, research, brainstorm.idea, brainstorm.synthesis]
+            capabilities: [develop.implement, research, research.synthesis, brainstorm.idea, brainstorm.synthesis]
             tokenRef: CLAUDE_CODE_OAUTH_TOKEN
             # A step asks for a tier with the capability tier.<name>.
             models:
