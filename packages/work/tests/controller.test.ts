@@ -1643,8 +1643,10 @@ test("a Worker's failure is recorded with its failed attempt, and only a failed 
   assert.equal(done.id !== '', true)
 })
 
-function lanesHarness(failing: Set<string>) {
+/** `failing` names the checks to fail once; `producers` maps a check to the step whose sources it must judge to fail: a check wired to another step's answer then passes. */
+function lanesHarness(failing: Set<string>, producers: Record<string, string> = {}) {
   const specs = memorySpecs()
+  const sourcesOf = new Map<string, Set<string>>()
   const dispatched: { stepId: string; ref: string }[] = []
   const verified: { stepId: string; subject: string; inputs: Record<string, string> }[] = []
   const h = harness({
@@ -1654,7 +1656,8 @@ function lanesHarness(failing: Set<string>) {
         verified.push({ stepId: request.stepId, subject: request.subject, inputs: request.inputs ?? {} })
         const evidence = id(`evidence/${request.attemptId}`)
         specs.stored.add(evidence)
-        const verdict = failing.delete(request.stepId) ? 'fail' : 'pass'
+        const own = !(request.stepId in producers) || sourcesOf.get(producers[request.stepId]!)?.has(request.subject) === true
+        const verdict = own && failing.delete(request.stepId) ? 'fail' : 'pass'
         return { verdict, reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
       },
     },
@@ -1670,6 +1673,7 @@ function lanesHarness(failing: Set<string>) {
         request.outputs.map((slot) => {
           const out = id(`${request.attemptId}/${slot}`)
           specs.stored.add(out)
+          if (slot === 'sources') sourcesOf.set(request.stepId, (sourcesOf.get(request.stepId) ?? new Set()).add(out))
           return [slot, out]
         }),
       )
@@ -1725,6 +1729,26 @@ test('research-lanes: a failing citations-a reopens lane-a and not lane-b', asyn
   assert.equal(count('lane-a'), 2)
   assert.equal(count('lane-b'), 1)
   assert.equal(count('synthesis'), 1)
+  const reopened = done.events.filter((e) => e.type === 'reopened')
+  assert.equal(reopened.length, 1)
+})
+
+test('research-lanes: a failing citations-b reopens lane-b and no other step', async () => {
+  const h = lanesHarness(new Set(['citations-b']), { 'citations-b': 'lane-b' })
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const count = (step: string) => h.dispatched.filter((d) => d.stepId === step).length
+  assert.deepEqual({ 'lane-a': count('lane-a'), 'lane-b': count('lane-b'), synthesis: count('synthesis') }, { 'lane-a': 1, 'lane-b': 2, synthesis: 1 })
+  const reopened = done.events.filter((e) => e.type === 'reopened')
+  assert.equal(reopened.length, 1)
+})
+
+test('research-lanes: a failing citations reopens synthesis and no other step', async () => {
+  const h = lanesHarness(new Set(['citations']), { citations: 'synthesis' })
+  const done = await runFixture(h, 'research-lanes.yaml')
+  assert.equal(done.state.status, 'succeeded')
+  const count = (step: string) => h.dispatched.filter((d) => d.stepId === step).length
+  assert.deepEqual({ 'lane-a': count('lane-a'), 'lane-b': count('lane-b'), synthesis: count('synthesis') }, { 'lane-a': 1, 'lane-b': 1, synthesis: 2 })
   const reopened = done.events.filter((e) => e.type === 'reopened')
   assert.equal(reopened.length, 1)
 })

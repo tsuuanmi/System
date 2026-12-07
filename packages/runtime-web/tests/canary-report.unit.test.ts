@@ -132,7 +132,7 @@ describe('web-canary report', { concurrency: true }, () => {
     )
     try {
       const ran = await run([], s.env)
-      assert.equal(ran.status, 0, ran.stderr)
+      assert.equal(ran.status, 1, ran.stderr)
       assert.deepEqual(
         ran.stdout
           .trim()
@@ -151,6 +151,24 @@ describe('web-canary report', { concurrency: true }, () => {
         assert.equal(args[args.indexOf('--input') + 1], TASK)
         assert.match(args[args.indexOf('--workflow') + 1]!, /workflows\/research\.yaml$/)
       }
+    } finally {
+      rmSync(s.dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a run exits 0 when every Work succeeded', { timeout: 60_000 }, async () => {
+    const t = '2026-11-08T00:00:00.000Z'
+    const s = setup(
+      {},
+      {
+        'web/chatgpt/a': [{ id: 'work:1', record: record('web/chatgpt/a', t, 4, 'succeeded') }],
+        'web/chatgpt/b': [{ id: 'work:2', record: record('web/chatgpt/b', t, 5, 'succeeded') }],
+      },
+    )
+    try {
+      const ran = await run([], s.env)
+      assert.equal(ran.status, 0, ran.stderr)
+      assert.equal(ran.stdout.trim().split('\n').length, 2)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }
@@ -298,6 +316,20 @@ describe('web-canary report', { concurrency: true }, () => {
     }
   })
 
+  test('the gate does not hold when an Account never passed, even though the rate over all runs is above 95%', { timeout: 60_000 }, async () => {
+    const works: Record<string, unknown> = {}
+    for (let i = 0; i < 50; i++) works[`work:${i}`] = record('web/chatgpt/a', at(i), 5, 'succeeded')
+    works['work:b'] = record('web/chatgpt/b', at(51), 5, 'failed', 'investigate', 'timed out')
+    const s = setup(works)
+    try {
+      const ran = await run(['--report'], s.env)
+      assert.equal(ran.status, 3, ran.stdout)
+      assert.match(ran.stdout, /gate: does not hold \(only 1 Account; web\/chatgpt\/b 0\.0% passed, needs 95%\)/)
+    } finally {
+      rmSync(s.dir, { recursive: true, force: true })
+    }
+  })
+
   // WW-rename: old Work records keep their refs; the report counts `chatgpt-web/<name>` and `web/chatgpt/<name>` as one Account.
   test("the report counts an Account's old chatgpt-web ref and its web/chatgpt ref as one Account, named by the new ref", { timeout: 60_000 }, async () => {
     const t = '2026-11-08T00:00:00.000Z'
@@ -312,7 +344,7 @@ describe('web-canary report', { concurrency: true }, () => {
       assert.match(ran.stdout, /^web\/chatgpt\/b\s+runs 1\s+passed 0 /m)
       assert.doesNotMatch(ran.stdout, /^chatgpt-web\//m)
       assert.match(ran.stdout, /work:3 {2}web\/chatgpt\/b {2}worker-failed/, 'the failed run is listed under the new ref')
-      assert.match(ran.stdout, /gate: does not hold \(3 of 50 runs; 66\.7% passed, needs 95%\)/, 'two Accounts, so no Account problem')
+      assert.match(ran.stdout, /gate: does not hold \(3 of 50 runs; 66\.7% passed, needs 95%; only 1 Account; web\/chatgpt\/b 0\.0% passed, needs 95%\)/)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }

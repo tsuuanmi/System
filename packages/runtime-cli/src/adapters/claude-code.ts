@@ -21,7 +21,7 @@ import type { CliAdapter, InvocationInput, ParseOptions } from './types.ts'
 function invocation({ command, ws, prompt, model, codeWrite, env, sandbox }: InvocationInput): Invocation {
   const allowed = ['Bash', 'WebSearch', 'WebFetch']
   // Deny wins over allow: no Worker pushes or uses the GitHub CLI (ADR-0004 decision 10).
-  const denied = ['Bash(git push:*)', 'Bash(gh:*)', ...(codeWrite ? ['Monitor'] : [])]
+  const denied = ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)', ...(codeWrite ? ['Monitor'] : [])]
   return {
     argv: [
       command,

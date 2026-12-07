@@ -58,8 +58,10 @@ export interface WebAccountSettings {
   >
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
   maxOutsideChars?: number
-  /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
+  /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300, 900, 3600]; the last repeats). */
   cooldownSeconds?: number[]
+  /** Consecutive `ui_drift` failures (the page no longer fits the map) before the Account cools down (default 3). */
+  driftFailures?: number
   /** Seconds the Account's Chrome stays up with no tab open, so the next attempt finds it running; overrides the row's. 0 ends it with its last tab. */
   keepChromeSeconds?: number
 }
@@ -116,7 +118,8 @@ const accountSchema = Schema.object({
   maxOutsideChars: Schema.number().description('Maximum non-whitespace characters allowed in an answer outside its fenced output blocks (default 200).'),
   cooldownSeconds: Schema.array(Schema.number())
     .default(undefined as never)
-    .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300]).'),
+    .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300, 900, 3600]).'),
+  driftFailures: Schema.number().description('Consecutive ui_drift failures before this account cools down (default 3; whole number above 0).'),
   keepChromeSeconds: Schema.number().description(
     'Seconds the Chrome of this account stays up with no tab open before it is ended, overriding the row setting; 0 ends it with its last tab.',
   ),
@@ -291,10 +294,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     const cooldownSeconds = entry.cooldownSeconds ?? HEALTH_DEFAULTS.cooldownSeconds
     if (!(Array.isArray(cooldownSeconds) && cooldownSeconds.length > 0 && cooldownSeconds.every((n) => typeof n === 'number' && n > 0)))
       throw new Error(`cooldownSeconds is ${JSON.stringify(cooldownSeconds)}; it must be a list of seconds above 0`)
+    const driftFailures = entry.driftFailures ?? HEALTH_DEFAULTS.driftFailures
+    if (!(Number.isInteger(driftFailures) && driftFailures >= 1)) throw new Error(`driftFailures is ${driftFailures}; it must be a whole number above 0`)
     const attemptTimeoutMinutes = entry.attemptTimeoutMinutes ?? config.attemptTimeoutMinutes
     if (attemptTimeoutMinutes !== undefined && !(typeof attemptTimeoutMinutes === 'number' && attemptTimeoutMinutes > 0))
       throw new Error(`attemptTimeoutMinutes is ${attemptTimeoutMinutes}; it must be a number of minutes above 0 (leave it out for no limit)`)
-    const healthSettings: HealthSettings = { cooldownSeconds }
+    const healthSettings: HealthSettings = { cooldownSeconds, driftFailures }
     // The Account's state lives in its directory, beside the profile, and survives a restart.
     const health = new AccountHealth(web.profileDir, entry.ref, { log, settings: healthSettings })
     const version = lazyVersion(subprocess, command)

@@ -3,20 +3,22 @@
  * preparation. None of these starts Chrome, Xvfb or a Host, so they run in the unit run; the tests that do are in attempt-*.test.ts.
  */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { errors } from 'patchright-core'
 import { askError, type AskErrorCode } from '../src/ask.ts'
 import { ProviderError, type ProviderErrorKind } from '../src/driver/index.ts'
+import { TimedOut } from '../src/config.ts'
 import { Failure } from '../src/failure.ts'
 import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, prepareProfile, profileLockPid } from '../src/launch.ts'
 import { fillOutputs, parseBlocks, stripLanguageLabel, stripLeaked, unblocked } from '../src/outputs.ts'
 import { webPrompt } from '../src/prompt.ts'
 import { parseCookies } from '../src/login.ts'
 import { failureOf } from '../src/worker.ts'
+import { standInChrome } from './stand-in-chrome.ts'
 import { MAP } from './chatgpt-site.ts'
 
 const DOMAINS = MAP.site!.cookieDomains!
@@ -217,10 +219,24 @@ test('before launch the profile is told to open a new tab and its last exit is m
 test('a profile that a running Chrome holds is left alone', async () => {
   const dir = join(root, 'held')
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
-  symlinkSync(`host-${process.pid}`, join(dir, 'SingletonLock'))
-  assert.equal(profileLockPid(dir), process.pid)
+  const chrome = standInChrome(dir)
+  try {
+    assert.equal(profileLockPid(dir), chrome)
+    await prepareProfile(dir)
+    assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
+    assert.ok(lstatSync(join(dir, 'SingletonLock')).isSymbolicLink(), 'the lock of a live Chrome stays')
+  } finally {
+    process.kill(chrome)
+  }
+})
+
+test('a lock that names a live process that is not a Chrome is stale: it is removed and the launch goes on', async () => {
+  const dir = join(root, 'stale-pid')
+  mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
+  symlinkSync(`${hostname()}-${process.pid}`, join(dir, 'SingletonLock'))
   await prepareProfile(dir)
-  assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
+  assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
+  assert.throws(() => lstatSync(join(dir, 'SingletonLock')))
 })
 
 test('failureOf maps a failed request to the failure fields routing reads, and nothing else', () => {
@@ -307,6 +323,10 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
   const patchright = new errors.TimeoutError('Timeout 5000ms exceeded')
   assert.equal(askError(patchright, 'wait', 5, 'web/x/y').code, 'timeout')
   assert.equal(askError(patchright, 'launch', 120, 'web/x/y').code, 'browser_failed')
+  const cutOff = askError(new TimedOut(), 'wait', 30, 'web/x/y')
+  assert.equal(cutOff.code, 'timeout')
+  assert.match(cutOff.message, /30 s/)
+  assert.equal(askError(new TimedOut(), 'launch', 120, 'web/x/y').code, 'browser_failed')
   assert.equal(askError(new Failure('bad', 'invalid_request'), undefined, undefined, 'web/x/y').code, 'invalid_request')
   assert.equal(askError(new Failure('bad'), undefined, undefined, 'web/x/y').code, 'failed')
   assert.equal(askError(new Error('x'), 'launch', undefined, 'web/x/y').code, 'browser_failed')
@@ -331,6 +351,41 @@ test('fillOutputs: on a Site that shows no fence name the blocks fill the output
   // A block that carries a name is taken by its name, and nothing by order.
   const named = fillOutputs({ text: '', blocks: [blk('sources', '{"a":1}'), blk('Code snippet', 'A')] }, ['report', 'sources'], [], { inOrder: true })
   assert.deepEqual([named.filled, named.missing], [{ sources: 'block' }, ['report']])
+})
+
+test('fillOutputs: an output shown as fenced text fills a missing slot even when another came as a named block', () => {
+  const mixed = fillOutputs(
+    { text: 'Intro.\nreport\nThe report.\n~~~~sources\n{"sources": []}\n~~~~\nBye.', blocks: [blk('report', 'The report.')] },
+    ['report', 'sources'],
+    [],
+  )
+  assert.deepEqual(mixed.contents, { report: 'The report.', sources: '{"sources": []}' })
+  assert.deepEqual([mixed.missing, mixed.empty, mixed.filled], [[], [], { report: 'block', sources: 'rendered' }])
+  assert.equal(mixed.outside, 'Intro.Bye.'.length)
+
+  // Joined fences also fill the still-missing outputs without touching what a rendered block gave.
+  const joined = fillOutputs(
+    { text: 'report\nThe report.\n~~~~sources{\n"sources": []\n}~~~~', blocks: [blk('report', 'The report.')] },
+    ['report', 'sources'],
+    [],
+  )
+  assert.deepEqual(joined.contents, { report: 'The report.', sources: '{\n"sources": []\n}' })
+  assert.deepEqual([joined.missing, joined.filled, joined.outside], [[], { report: 'block', sources: 'joined' }, 0])
+
+  // Fenced text never replaces an output a named block already gave.
+  const kept = fillOutputs({ text: '~~~~report\nfrom fence\n~~~~\n~~~~sources\n[]\n~~~~', blocks: [blk('report', 'from block')] }, ['report', 'sources'], [])
+  assert.deepEqual(
+    [kept.contents, kept.filled],
+    [
+      { report: 'from block', sources: '[]' },
+      { report: 'block', sources: 'rendered' },
+    ],
+  )
+
+  // Two rendered blocks of one name stay ambiguous even when fenced text is present.
+  const twice = fillOutputs({ text: '~~~~sources\n[]\n~~~~', blocks: [blk('report', 'A'), blk('report', 'B')] }, ['report', 'sources'], [])
+  assert.deepEqual(twice.ambiguous, { slot: 'report', blocks: 2 })
+  assert.deepEqual(twice.contents, {})
 })
 
 test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a Markdown link to itself', () => {

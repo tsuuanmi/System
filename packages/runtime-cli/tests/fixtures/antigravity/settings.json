@@ -5,6 +5,7 @@
     ],
     "deny": [
       "command(git push)",
+      "command(git stash)",
       "command(gh)"
     ]
   }

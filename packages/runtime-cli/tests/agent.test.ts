@@ -135,7 +135,7 @@ test('a code change is captured from the working tree as one pinned commit on th
     scope: {
       permissionMode: 'acceptEdits',
       allowedTools: ['Bash', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'],
+      disallowedTools: ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)', 'Monitor'],
       sandbox: false,
     },
   })
@@ -279,7 +279,7 @@ test('the prompt of a step with a tree output allows committing and forbids push
   assert.doesNotMatch(text, /Do not commit/)
   assert.match(
     text,
-    /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not push or open pull requests/,
+    /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not stash, push or open pull requests/,
   )
 })
 
@@ -345,7 +345,17 @@ test('the agent sees a throwaway HOME, its own token and nothing else from the h
     const seen = JSON.parse(gitRaw(repository, 'show', `${tree.commit}:ENV.json`)) as { keys: string[]; home: string }
     assert.deepEqual(
       seen.keys.filter((k) => !['PATH', 'LANG', 'LC_ALL', 'TZ'].includes(k)),
-      ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_SSH_COMMAND', 'HOME', 'TMPDIR'],
+      [
+        'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'GIT_AUTHOR_EMAIL',
+        'GIT_AUTHOR_NAME',
+        'GIT_COMMITTER_EMAIL',
+        'GIT_COMMITTER_NAME',
+        'GIT_SSH_COMMAND',
+        'HOME',
+        'TMPDIR',
+      ],
       'a repo.write attempt also has its background tasks disabled',
     )
     assert.match(seen.home, /attempts-3\/attempt_[0-9a-f]+\/home$/)

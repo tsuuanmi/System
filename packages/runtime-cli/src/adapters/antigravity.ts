@@ -24,7 +24,7 @@ const TOKEN = 'antigravity-oauth-token'
 const rules = (root?: string) => ({
   permissions: {
     allow: ['command(*)', ...(root ? [`read_file(${root})`, `write_file(${root})`] : [])],
-    deny: ['command(git push)', 'command(gh)'],
+    deny: ['command(git push)', 'command(git stash)', 'command(gh)'],
   },
 })
 /** The Account's file (read by `agy -p /usage` and kept as the base rules): commands only. The attempt's own file adds files under its root (`work`, `in`, `out`, `home`). */

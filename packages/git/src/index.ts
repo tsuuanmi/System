@@ -14,12 +14,11 @@ const run = promisify(execFile)
 /** Never run repository hooks or sign; never prompt. */
 const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false']
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
-const IDENTITY = {
+export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',
   GIT_AUTHOR_EMAIL: 'system@localhost',
   GIT_COMMITTER_NAME: 'System',
   GIT_COMMITTER_EMAIL: 'system@localhost',
-  GIT_TERMINAL_PROMPT: '0',
 }
 /**
  * Hardening DSH's own git runners use (dsh-experimental-worktree, dsh-workspace-changes): a read never takes the optional
@@ -80,6 +79,7 @@ function environment(env: Record<string, string>): Record<string, string> {
     ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
     ...HARDEN,
     ...IDENTITY,
+    GIT_TERMINAL_PROMPT: '0',
     ...env,
   }
 }
@@ -168,9 +168,12 @@ export async function captureTree(repository: string, worktree: string, base: st
     const tree = (await inside(['write-tree'])).trim()
     const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
     // rel-4: the `Docs-Unchanged:` trailers of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
-    const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%(trailers:key=Docs-Unchanged,valueonly,unfold)']).catch(() => ''))
+    const waivers = (await git(worktree, ['log', `${base}..HEAD`, '--format=%B']).catch(() => ''))
+      // waiver-2: git reads trailers from the last paragraph only, but a waiver line anywhere in a message is a waiver.
       .split('\n')
       .map((l) => l.trim())
+      .filter((l) => l.startsWith('Docs-Unchanged:'))
+      .map((l) => l.slice('Docs-Unchanged:'.length).trim())
       .filter(Boolean)
     // sysfix-1: a waiver alone (same tree) is still a change, so it is recorded rather than lost as "no change".
     const merged = await verify(worktree, 'MERGE_HEAD^{commit}')

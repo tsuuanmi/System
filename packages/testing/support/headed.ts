@@ -10,13 +10,12 @@
  * no usable Chrome) skips them, with that as the reason.
  */
 import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { discoverChrome, installManagedChrome } from '../../runtime-web/src/chrome.ts'
 import { findXvfb } from '../../runtime-web/src/display.ts'
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+import { releaseInstallLock, takeInstallLock } from './install-lock.ts'
 
 /** Install the managed Chrome once for all the test processes running at the same time: the first takes the lock directory, the others wait for it. */
 async function sharedChrome(): Promise<string> {
@@ -26,20 +25,11 @@ async function sharedChrome(): Promise<string> {
   const lock = `${dir}.lock`
   // A binary that exists may still be being extracted by another process: it counts only while no one holds the lock.
   if (existsSync(choice.path) && !existsSync(lock)) return choice.path
-  for (;;) {
-    try {
-      mkdirSync(lock)
-      break
-    } catch {
-      // Another process is installing; a lock that outlives any install is stale.
-      if (Date.now() - statSync(lock).mtimeMs > 10 * 60_000) rmSync(lock, { recursive: true, force: true })
-      await sleep(500)
-    }
-  }
+  await takeInstallLock(lock, 10 * 60_000)
   try {
     return await installManagedChrome({ dir })
   } finally {
-    rmSync(lock, { recursive: true, force: true })
+    releaseInstallLock(lock)
   }
 }
 

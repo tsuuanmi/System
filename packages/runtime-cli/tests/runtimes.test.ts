@@ -230,7 +230,7 @@ test('the Claude Code Runtime asks for acceptEdits, allows Bash and the web tool
   }
   assert.deepEqual(after('--permission-mode'), ['acceptEdits'])
   assert.deepEqual(after('--allowedTools'), ['Bash', 'WebSearch', 'WebFetch'])
-  assert.deepEqual(after('--disallowedTools'), ['Bash(git push:*)', 'Bash(gh:*)'])
+  assert.deepEqual(after('--disallowedTools'), ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)'])
   assert.equal(argv.includes('--dangerously-skip-permissions'), false)
   assert.deepEqual(claudeInvocation('claude', ws, 'do it', 'token', undefined, true).argv.slice(-1), ['Monitor'])
 })
@@ -382,5 +382,19 @@ test("a Worker's environment never holds the Host's credentials, whatever the Ho
     for (const [k, v] of saved)
       if (v === undefined) delete process.env[k]
       else process.env[k] = v
+  }
+})
+
+test("a Worker's git commit under a HOME with no git config is by System", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'system-ident-'))
+  try {
+    const env = { ...baseEnv({ root: dir, home: dir, work: dir } as never), GIT_CONFIG_NOSYSTEM: '1' }
+    const repo = join(dir, 'repo')
+    execFileSync('git', ['init', '--quiet', repo], { env })
+    execFileSync('git', ['-C', repo, 'commit', '--quiet', '--allow-empty', '-m', 'x'], { env })
+    const author = execFileSync('git', ['-C', repo, 'log', '-1', '--format=%an <%ae>|%cn <%ce>'], { env, encoding: 'utf8' }).trim()
+    assert.equal(author, 'System <system@localhost>|System <system@localhost>')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

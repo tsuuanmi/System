@@ -61,6 +61,45 @@ test('closeBrowser: a Chrome that never closes is killed after the close clock, 
   assert.equal(processAlive(pid), false, 'the Chrome is gone')
 })
 
+test('closeBrowser: a process whose parent is not this process is never killed, and the report says so', async () => {
+  // Spawn a child that spawns a grandchild so the grandchild's parent is the child, not this process.
+  const child = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const { spawn } = require('node:child_process');
+       const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+       g.unref();
+       process.stdout.write(String(g.pid) + '\\n');
+       setInterval(() => {}, 1000);`,
+    ],
+    { stdio: ['ignore', 'pipe', 'ignore'] },
+  )
+  const grandchildPid = await new Promise<number>((resolve, reject) => {
+    let buf = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      buf += chunk.toString()
+      const line = buf.split('\n')[0]?.trim()
+      if (line && /^\d+$/.test(line)) resolve(Number(line))
+    })
+    child.on('error', reject)
+    child.on('exit', (code) => reject(new Error(`helper exited early (${code})`)))
+  })
+  try {
+    const { context } = hanging()
+    const unverified = await closeBrowser(context as never, grandchildPid, 100)
+    assert.equal(processAlive(grandchildPid), true, 'a process this process did not start is still alive')
+    assert.match(unverified ?? '', /not killed/)
+  } finally {
+    try {
+      process.kill(-grandchildPid, 'SIGKILL')
+    } catch {}
+    try {
+      child.kill('SIGKILL')
+    } catch {}
+  }
+})
+
 test('a manual or cookie sign-in whose Chrome never closes ends within the close clock', async () => {
   const { context, state } = hanging()
   const cookie = JSON.stringify([{ name: 'a', value: 'b', domain: '127.0.0.1' }])

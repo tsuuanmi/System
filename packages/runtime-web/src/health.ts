@@ -25,6 +25,8 @@ interface HealthRecord {
   cooldownUntil?: string
   /** Site errors in a row, cleared by a success; the cooldown grows with it. */
   consecutive: number
+  /** Consecutive `ui_drift` failures since the last success or other failure. */
+  driftConsecutive?: number
   /** When the last site error that counted was recorded (ISO time): attempts that started before it belong to the same incident. */
   lastSiteError?: string
   lastSuccess?: string
@@ -35,9 +37,11 @@ interface HealthRecord {
 export interface HealthSettings {
   /** Cooldown after the 1st, 2nd... consecutive site error, in seconds; the last one repeats. */
   cooldownSeconds: number[]
+  /** Consecutive `ui_drift` failures that move the Account to `cooling`. */
+  driftFailures: number
 }
 
-export const HEALTH_DEFAULTS: HealthSettings = { cooldownSeconds: [120, 300] }
+export const HEALTH_DEFAULTS: HealthSettings = { cooldownSeconds: [120, 300, 900, 3600], driftFailures: 3 }
 
 /** What an attempt ended with, as far as the Account's state is concerned. */
 export interface Failure {
@@ -57,7 +61,7 @@ export function classify(failure: Failure): Exclude<HealthState, 'ready'> | unde
   if (!failure.reachedSite || failure.failedStage === 'launch') return undefined
   if (failure.kind === 'challenge') return 'challenged'
   if (failure.kind === 'reauth_required') return 'needs-sign-in'
-  if (failure.kind === 'overloaded' || failure.kind === 'quota_exhausted') return 'cooling'
+  if (failure.kind === 'overloaded' || failure.kind === 'quota_exhausted' || failure.kind === 'ui_drift') return 'cooling'
   return undefined
 }
 
@@ -95,15 +99,24 @@ export class AccountHealth {
   }
 
   private read(): HealthRecord | undefined {
+    let raw: string
     try {
-      const found = JSON.parse(readFileSync(this.file, 'utf8')) as Omit<HealthRecord, 'schema'> & { schema: string }
-      const known = found?.schema === SCHEMA || found?.schema === PREVIOUS_SCHEMA
-      return known && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive)
-        ? { ...found, schema: SCHEMA }
-        : undefined
+      raw = readFileSync(this.file, 'utf8')
     } catch {
       return undefined
     }
+    try {
+      const found = JSON.parse(raw) as Omit<HealthRecord, 'schema'> & { schema: string }
+      const known = found?.schema === SCHEMA || found?.schema === PREVIOUS_SCHEMA
+      const validCooldown = found?.state !== 'cooling' || (typeof found.cooldownUntil === 'string' && Number.isFinite(Date.parse(found.cooldownUntil)))
+      if (known && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive) && validCooldown) {
+        return { ...found, schema: SCHEMA }
+      }
+    } catch {
+      // Fall through to drop the unreadable record.
+    }
+    this.log(`${this.ref}: dropped malformed state record in ${this.file}`)
+    return undefined
   }
 
   get record(): Readonly<HealthRecord> {
@@ -141,7 +154,7 @@ export class AccountHealth {
       this.data = { ...this.data, lastSuccess: at }
       return this.save()
     }
-    this.data = { ...this.data, consecutive: 0, lastSuccess: at }
+    this.data = { ...this.data, consecutive: 0, driftConsecutive: 0, lastSuccess: at }
     if (this.data.state === 'cooling') this.enter('ready', undefined, 'ready again after a success')
     else this.save()
   }
@@ -149,29 +162,45 @@ export class AccountHealth {
   /** An attempt that started at `startedAt` failed: the state it leads to, if any. Site errors of attempts that ran at the same time count once. */
   failure(failure: Failure, startedAt: number = this.now()): void {
     const to = classify(failure)
-    if (!to) return
+    if (!to) {
+      if (failure.reachedSite && failure.failedStage !== 'launch' && this.data.driftConsecutive) {
+        this.data = { ...this.data, driftConsecutive: 0 }
+        this.save()
+      }
+      return
+    }
     this.unavailable()
     if (to === 'cooling') {
       if (this.sameIncident(startedAt)) return
+      const driftConsecutive = failure.kind === 'ui_drift' ? (this.data.driftConsecutive ?? 0) + 1 : 0
+      if (failure.kind === 'ui_drift' && driftConsecutive < this.settings.driftFailures) {
+        this.data = { ...this.data, driftConsecutive }
+        return this.save()
+      }
+      const lastSiteError = new Date(this.now()).toISOString()
       const consecutive = this.data.consecutive + 1
       const seconds = this.settings.cooldownSeconds[Math.min(consecutive - 1, this.settings.cooldownSeconds.length - 1)] ?? 120
       this.data = {
         ...this.data,
         consecutive,
-        lastSiteError: new Date(this.now()).toISOString(),
+        driftConsecutive,
+        lastSiteError,
         cooldownUntil: new Date(this.now() + seconds * 1000).toISOString(),
       }
       // A quarantine is not softened by a cooldown.
       if (this.data.state === 'needs-sign-in' || this.data.state === 'challenged') return this.save()
-      this.enter('cooling', failure.kind === 'quota_exhausted' ? 'a suspected rate limit' : 'a site error')
+      const reason =
+        failure.kind === 'ui_drift' ? 'the page no longer fits the map' : failure.kind === 'quota_exhausted' ? 'a suspected rate limit' : 'a site error'
+      this.enter('cooling', reason)
     } else {
+      this.data = { ...this.data, driftConsecutive: 0 }
       this.enter(to, to === 'challenged' ? 'a challenge' : 'a sign-in wall')
     }
   }
 
   /** The recheck passed: ready, whatever state it was in. */
   recheckPassed(): void {
-    this.data = { ...this.data, consecutive: 0 }
+    this.data = { ...this.data, consecutive: 0, driftConsecutive: 0 }
     if (this.data.state === 'ready') this.save()
     else this.enter('ready', undefined, 'ready again: the recheck passed')
   }

@@ -127,6 +127,23 @@ test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured
   }
 })
 
+test('waiver-2: a Docs-Unchanged line outside the last paragraph of a commit message is still a waiver', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-waiver2-${Date.now()}`)
+  try {
+    await addWorktree(dir, wt, base)
+    const same = await captureTree(dir, wt, base, 'subject\n\nItem: x')
+    assert.equal(same.commit, base)
+    sh(wt, 'commit', '-q', '--allow-empty', '-m', 'waive\n\nDocs-Unchanged: docs/x.md — still true\n\nCo-Authored-By: A <a@example.com>')
+    const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x')
+    assert.notEqual(captured.commit, base)
+    assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
+    await removeWorktree(dir, wt)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
+})
+
 /** Run `body` with a `git` first on PATH that is the shell script `script`. */
 async function withFakeGit<T>(script: string, body: () => Promise<T>): Promise<T> {
   const bin = mkdtempSync(join(tmpdir(), 'system-fake-git-'))
