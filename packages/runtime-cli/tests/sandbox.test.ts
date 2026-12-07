@@ -20,6 +20,7 @@ import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type Wor
 import {
   SANDBOX_LAYER_UNAVAILABLE,
   attemptPolicy,
+  attemptEnv,
   realHost,
   startCommand,
   sandboxPolicy,
@@ -449,4 +450,33 @@ test('a write under /tmp works in the Sandbox (its own tmpfs), and `pnpm install
   writeFileSync(join(o.ws.work, 'package.json'), '{"name":"p","version":"0.0.0","private":true}\n')
   const r = await o.run('pnpm install --offline', '/bin/sh', { npm_config_store_dir: join(o.ws.root, '.pnpm-store') })
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`)
+})
+
+test("an install's entry on PATH runs in the layer through the release `current` names, and nothing else of the install is shown", { skip }, async () => {
+  const saved = process.env.SYSTEM_INSTALL
+  try {
+    let install = ''
+    const o = operator(
+      (h) => [join(h, '.system', 'bin')],
+      (h) => {
+        install = join(h, '.system')
+        process.env.SYSTEM_INSTALL = install
+        const release = join(install, 'releases', 'r1')
+        file(join(release, 'packages', 'cli', 'package.json'), JSON.stringify({ bin: { system: './lib/bin.js' } }))
+        file(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("release-ran " + process.argv.slice(2).join(" "))\n')
+        file(join(install, 'releases', 'r0', 'marker'), 'other')
+        file(join(install, 'profile.yml'), 'secret')
+        symlinkSync(release, join(install, 'current'))
+        file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
+      },
+    )
+    const env = attemptEnv(o.ws, { PATH: o.PATH })
+    const r = await o.run(`system a b; for p in profile.yml releases/r0/marker; do [ -e ${install}/$p ] && echo SEEN $p; done; true`, '/bin/sh', env)
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /^release-ran a b$/m)
+    assert.doesNotMatch(r.stdout, /SEEN/)
+  } finally {
+    if (saved === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = saved
+  }
 })

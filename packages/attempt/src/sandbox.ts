@@ -13,12 +13,29 @@
  *  - read-only, the cache of the base's built `node_modules` that the attempt's worktree links (dependencies.ts);
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
+ *  - an install's `system` on PATH (its real path is `<install>/bin/system`): the real directory of the release `current` names, and no more of the install
+ *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptEnv`) runs that release's entry.
  * The network is kept.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, lstatSync, statSync, type Dirent } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  lstatSync,
+  statSync,
+  type Dirent,
+} from 'node:fs'
 import { userInfo } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { gitSync } from '@system/git'
+import { installDir } from '@system/work/contract'
 import type { Workspace } from './workspace.ts'
 
 /** What the host says; a test injects it. */
@@ -212,7 +229,8 @@ export function attemptPolicy(
     .filter(isAbsolute)
     .filter((d) => hidden(home, d) && existsSync(d))
   const command = isAbsolute(input.command) && hidden(home, input.command) && existsSync(input.command) ? [realpathOrSelf(input.command)] : []
-  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname)])]
+  const release = installRelease(input.env.PATH)?.release
+  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...(release && hidden(home, release) ? [release] : [])])]
   const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
     (d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
   )
@@ -228,4 +246,41 @@ export function attemptPolicy(
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
   if (dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
   return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite })
+}
+
+/** The release `current` names of the install whose `bin/system` is on `path`, by real path, and its entry (the `bin` field of packages/cli/package.json, as the install's launcher reads it). */
+function installRelease(path: string | undefined): { release: string; entry: string } | undefined {
+  const install = installDir()
+  const launcher = realpathOrSelf(join(install, 'bin', 'system'))
+  if (
+    !(path ?? '')
+      .split(delimiter)
+      .filter(isAbsolute)
+      .some((d) => realpathOrSelf(join(d, 'system')) === launcher && existsSync(launcher))
+  )
+    return undefined
+  try {
+    const release = realpathSync(join(install, 'current'))
+    const bin = JSON.parse(readFileSync(join(release, 'packages', 'cli', 'package.json'), 'utf8')).bin
+    const rel = typeof bin === 'string' ? bin : bin?.system
+    const entry = typeof rel === 'string' ? join(release, 'packages', 'cli', rel) : undefined
+    return entry && existsSync(entry) ? { release, entry } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The variables of an attempt in the Sandbox: when a PATH entry's `system` is the install's entry, the Attempt gets its own `system` first on PATH, a script
+ * in its throwaway home that runs the release `current` names by its real path (the hidden home hides the `current` link the install's launcher follows).
+ */
+export function attemptEnv(ws: Workspace, env: Record<string, string>): Record<string, string> {
+  const found = installRelease(env.PATH)
+  if (!found) return env
+  const dir = join(ws.home, '.system-bin')
+  mkdirSync(dir, { recursive: true })
+  const script = join(dir, 'system')
+  writeFileSync(script, `#!/bin/sh\nexec node '${found.entry.replaceAll("'", "'\\''")}' "$@"\n`)
+  chmodSync(script, 0o755)
+  return { ...env, PATH: [dir, env.PATH].filter(Boolean).join(delimiter) }
 }
