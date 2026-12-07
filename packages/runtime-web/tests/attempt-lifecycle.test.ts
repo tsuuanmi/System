@@ -13,7 +13,7 @@ import { launch, profileLockPid } from '../src/launch.ts'
 import { webWorker } from '../src/worker.ts'
 import { hostname } from 'node:os'
 import { account, alive, evidenceOf, eventually, memory, request, root, run, site, skip, standInChrome, standInSession, task, web } from './attempt-support.ts'
-import { chromeNamedSleep } from './stand-in-chrome.ts'
+import { holderCommand } from './stand-in-chrome.ts'
 
 const kill = (pid: number) => {
   try {
@@ -110,7 +110,8 @@ test("a Chrome that took the profile during a failed launch is not the attempt's
   const fake = await site()
   const config = web(fake)
   // Started by a shell that has exited, so it is nobody's child here; this test signals only the pid it recorded.
-  const foreign = Number(spawnSync('sh', ['-c', 'setsid "$0" 300 >/dev/null 2>&1 & echo $!', chromeNamedSleep()], { encoding: 'utf8' }).stdout)
+  const { program, args } = holderCommand(config.profileDir)
+  const foreign = Number(spawnSync('sh', ['-c', 'setsid "$@" >/dev/null 2>&1 & echo $!', 'sh', program, ...args], { encoding: 'utf8' }).stdout)
   assert.ok(foreign > 0)
   const { session } = standInSession(config, async () => {
     mkdirSync(config.profileDir, { recursive: true })

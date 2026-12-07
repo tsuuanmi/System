@@ -239,21 +239,6 @@ test('a lock that names a live process that is not a Chrome is stale: it is remo
   assert.throws(() => lstatSync(join(dir, 'SingletonLock')))
 })
 
-test('a lock that names another host is stale, even when a Chrome has that pid here', async () => {
-  const dir = join(root, 'stale-host')
-  mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
-  const chrome = standInChrome(dir)
-  try {
-    rmSync(join(dir, 'SingletonLock'))
-    symlinkSync(`${hostname()}-elsewhere-${chrome}`, join(dir, 'SingletonLock'))
-    await prepareProfile(dir)
-    assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
-    assert.throws(() => lstatSync(join(dir, 'SingletonLock')))
-  } finally {
-    process.kill(chrome)
-  }
-})
-
 test('failureOf maps a failed request to the failure fields routing reads, and nothing else', () => {
   const error = (code: AskErrorCode) => ({ code, message: 'x' })
   assert.deepEqual(failureOf(error('rate_limited')), { kind: 'quota', cause: 'quota_exhausted' })

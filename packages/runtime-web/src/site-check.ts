@@ -28,6 +28,7 @@ import {
 } from './driver/index.ts'
 import { navigationMs, procedureMap, webDefaults, type WebConfig } from './config.ts'
 import { BrowserSession } from './session.ts'
+import { holderText } from './launch.ts'
 import { siteIdOf, type Site } from './sites.ts'
 import { proceduresOf } from './turn.ts'
 
@@ -460,7 +461,9 @@ export async function main(argv: string[], io: Io = { out: (t) => process.stdout
   try {
     const holder = session.foreignHolder()
     if (holder !== undefined) {
-      io.err(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); stop what runs on the Account (see system workers) and try again\n`)
+      io.err(
+        `the profile ${web.profileDir} is held by ${holderText(web.profileDir, holder)}; stop what runs on the Account (see system workers) and try again\n`,
+      )
       return 2
     }
     const report = await siteCheck({ site, web, session, signal: stop.signal })

@@ -1,29 +1,33 @@
 /**
- * A stand-in for a Chrome the launcher started: a process of its own group that is named like a Chrome (the kernel's
- * `comm`, which is what the launcher reads) and holds the profile's lock the way Chrome's SingletonLock does (`<host>-<pid>`).
+ * A stand-in for a Chrome the launcher started: a process of its own group whose command line names the profile (the
+ * kernel's `/proc/<pid>/cmdline`, which is what the launcher reads) and holds the profile's lock the way Chrome's SingletonLock does (`<host>-<pid>`).
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { join } from 'node:path'
 
-let named: string | undefined
-/** `sleep` under the name `chrome`: the kernel names a process after the file it was started from. */
-export function chromeNamedSleep(): string {
-  if (named === undefined) {
-    const sleep = (process.env.PATH ?? '')
-      .split(delimiter)
-      .map((dir) => join(dir, 'sleep'))
-      .find((path) => existsSync(path))
-    if (sleep === undefined) throw new Error('no sleep on PATH')
-    named = join(mkdtempSync(join(tmpdir(), 'stand-in-chrome-')), 'chrome')
-    symlinkSync(realpathSync(sleep), named)
+const programs = new Map<string, string>()
+/** `node` under another name (the kernel's `comm` is the name of the file a process was started from). */
+function namedNode(name: string): string {
+  let path = programs.get(name)
+  if (path === undefined) {
+    path = join(mkdtempSync(join(tmpdir(), 'stand-in-')), name)
+    symlinkSync(realpathSync(process.execPath), path)
+    programs.set(name, path)
   }
-  return named
+  return path
 }
 
-export function standInChrome(profileDir: string): number {
-  const child = spawn(chromeNamedSleep(), ['300'], { detached: true, stdio: 'ignore' })
+/** The program and arguments of a process that idles with `--user-data-dir=<profileDir>` in its command line, as a Chrome's is. */
+export function holderCommand(profileDir: string, name = 'chrome'): { program: string; args: string[] } {
+  return { program: namedNode(name), args: ['-e', 'setTimeout(() => {}, 300000)', '--', `--user-data-dir=${profileDir}`] }
+}
+
+/** A live process named `name` whose command line names the profile, holding its lock the way Chrome's SingletonLock does. */
+export function standInChrome(profileDir: string, name = 'chrome'): number {
+  const { program, args } = holderCommand(profileDir, name)
+  const child = spawn(program, args, { detached: true, stdio: 'ignore' })
   child.unref()
   mkdirSync(profileDir, { recursive: true })
   symlinkSync(`${hostname()}-${child.pid}`, join(profileDir, 'SingletonLock'))
