@@ -466,7 +466,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   install checks work:aa659d65): its update was the first to say that it waited on a draining Host, as `updwait-3` wrote. The
   canary's Worker step passed on the five web Accounts on each of the three releases of the night (95 of 95 since 2026-12-07);
   one run on `e0120605` is held on its citation check (work:db344019), and a held canary Work waits for the operator like any
-  other, which is left for a decision.
+  other, which is left for a decision. Counted for those decisions from the Host's records: of the 500 web attempts on record
+  (2026-11-08 to 2026-12-08) 474 succeeded, 2 were cancelled and 24 failed: 17 wrote no output block, 2 on drift at the model
+  selection (the day the second Site was added), 2 on the answer wait under its old 900 s clock, 1 on an attachment, 1 signed
+  out at the start, 1 on a site error. None failed on a challenge, on a sign-out during the answer wait, on a refused paste,
+  on a profile held by another Chrome or on a wait that did not end, the states the open questions of the package's Critique
+  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded.
 
 ## 4. Future, not current gates
 
