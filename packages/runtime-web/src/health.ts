@@ -95,15 +95,24 @@ export class AccountHealth {
   }
 
   private read(): HealthRecord | undefined {
+    let raw: string
     try {
-      const found = JSON.parse(readFileSync(this.file, 'utf8')) as Omit<HealthRecord, 'schema'> & { schema: string }
-      const known = found?.schema === SCHEMA || found?.schema === PREVIOUS_SCHEMA
-      return known && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive)
-        ? { ...found, schema: SCHEMA }
-        : undefined
+      raw = readFileSync(this.file, 'utf8')
     } catch {
       return undefined
     }
+    try {
+      const found = JSON.parse(raw) as Omit<HealthRecord, 'schema'> & { schema: string }
+      const known = found?.schema === SCHEMA || found?.schema === PREVIOUS_SCHEMA
+      const validCooldown = found?.state !== 'cooling' || (typeof found.cooldownUntil === 'string' && Number.isFinite(Date.parse(found.cooldownUntil)))
+      if (known && STATES.includes(found.state) && typeof found.since === 'string' && Number.isInteger(found.consecutive) && validCooldown) {
+        return { ...found, schema: SCHEMA }
+      }
+    } catch {
+      // Fall through to drop the unreadable record.
+    }
+    this.log(`${this.ref}: dropped malformed state record in ${this.file}`)
+    return undefined
   }
 
   get record(): Readonly<HealthRecord> {

@@ -176,6 +176,26 @@ test('the state is a durable, owner-only file in the Account directory; a quaran
   assert.equal(make().record.state, 'ready')
 })
 
+test('a stored cooling record with a missing or unreadable cooldownUntil is dropped and the Account starts ready', () => {
+  for (const cooldownUntil of [undefined, 'x']) {
+    const { dir, make, notices } = health()
+    mkdirSync(dir, { recursive: true })
+    const record: Record<string, unknown> = {
+      schema: 'web-account@1',
+      state: 'cooling',
+      reason: 'a site error',
+      since: new Date(START).toISOString(),
+      consecutive: 1,
+    }
+    if (cooldownUntil !== undefined) record.cooldownUntil = cooldownUntil
+    writeFileSync(join(dir, 'state.json'), JSON.stringify(record))
+    const loaded = make()
+    assert.equal(loaded.record.state, 'ready')
+    assert.equal(loaded.unavailable(), undefined)
+    assert.match(notices[0] ?? '', /dropped/)
+  }
+})
+
 test('the state file of the previous release (chatgpt-web-account@1) is read, and rewritten as web-account@1', () => {
   const dir = join(root, `account-${count++}`)
   mkdirSync(dir, { recursive: true })
