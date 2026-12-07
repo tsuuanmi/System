@@ -3,10 +3,12 @@
  * from config, Chrome found on `PATH`, `TMPDIR` honoured. No browser starts, nothing waits for real time.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { after, mock, test } from 'node:test'
+import { syncBuiltinESMExports } from 'node:module'
 import { TIMEOUT_DEFAULTS, clockMs, launchTimeoutMs, navigationMs, procedureMap, webDefaults } from '../src/config.ts'
 import { chromeTmpdir } from '../src/launch.ts'
 import { systemChromes } from '../src/chrome.ts'
@@ -97,4 +99,29 @@ test("Chrome's TMPDIR is the usual one, or a short owner-only directory under XD
     mkdirSync(join(root, 'short'), { recursive: true })
     if (join(root, 'short').length <= 55) assert.equal(chromeTmpdir(), join(root, 'short'))
   })
+})
+
+test('chromeTmpdir throws when no short directory can be had, and when the short directory is not a directory of this user', (t) => {
+  const deep = join(root, 'y'.repeat(60))
+  mkdirSync(deep, { recursive: true })
+  // The platform's own directory is made deep too: `launch.ts` reads `tmpdir` from the module, so the module's export is replaced for the call.
+  const deepPlatform = mock.method(os, 'tmpdir', () => deep)
+  syncBuiltinESMExports()
+  try {
+    withEnv({ TMPDIR: deep, XDG_RUNTIME_DIR: undefined }, () =>
+      assert.throws(() => chromeTmpdir(), /too deep for Chrome's profile socket.*set TMPDIR to a shorter directory/),
+    )
+    withEnv({ TMPDIR: deep, XDG_RUNTIME_DIR: deep }, () => assert.throws(() => chromeTmpdir(), /too deep for Chrome's profile socket/))
+  } finally {
+    deepPlatform.mock.restore()
+    syncBuiltinESMExports()
+  }
+  // A symlink where the short directory should be is not a directory of this user, whatever it points at. The runtime directory must be short
+  // enough to be a candidate, which this test's own temp directory may not be: `/tmp` is the one short place, and a machine without it skips this half.
+  if (!existsSync('/tmp')) return t.skip('no short directory to hold the runtime directory')
+  const runtime = mkdtempSync('/tmp/sc-')
+  after(() => rmSync(runtime, { recursive: true, force: true }))
+  mkdirSync(join(runtime, 'elsewhere'))
+  symlinkSync(join(runtime, 'elsewhere'), join(runtime, `system-chrome-${userInfo().uid}`))
+  withEnv({ TMPDIR: deep, XDG_RUNTIME_DIR: runtime }, () => assert.throws(() => chromeTmpdir(), /is not a directory of this user/))
 })

@@ -9,9 +9,9 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { errors } from 'patchright-core'
-import { askError, type AskErrorCode } from '../src/ask.ts'
+import { ask, askError, type AskErrorCode } from '../src/ask.ts'
 import { ProviderError, type ProviderErrorKind } from '../src/driver/index.ts'
-import { TimedOut } from '../src/config.ts'
+import { TimedOut, webDefaults } from '../src/config.ts'
 import { Failure } from '../src/failure.ts'
 import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, prepareProfile, profileLockPid } from '../src/launch.ts'
 import { fillOutputs, parseBlocks, stripLanguageLabel, stripLeaked, unblocked } from '../src/outputs.ts'
@@ -19,7 +19,7 @@ import { webPrompt } from '../src/prompt.ts'
 import { parseCookies } from '../src/login.ts'
 import { failureOf } from '../src/worker.ts'
 import { standInChrome } from './stand-in-chrome.ts'
-import { MAP } from './chatgpt-site.ts'
+import { CHATGPT, MAP } from './chatgpt-site.ts'
 
 const DOMAINS = MAP.site!.cookieDomains!
 
@@ -245,7 +245,8 @@ test('failureOf maps a failed request to the failure fields routing reads, and n
   assert.deepEqual(failureOf(error('signed_out')), { kind: 'signed-out', cause: 'reauth_required' })
   assert.deepEqual(failureOf(error('challenge')), { kind: 'signed-out', cause: 'challenge' })
   assert.deepEqual(failureOf(error('attach_failed')), { kind: 'attach' })
-  for (const code of ['site_error', 'timeout', 'failed', 'ui_drift'] as const) assert.equal(failureOf(error(code)), undefined, code)
+  for (const code of ['site_error', 'timeout', 'failed', 'ui_drift', 'send_unknown', 'browser_failed', 'invalid_request'] as const)
+    assert.equal(failureOf(error(code)), undefined, code)
 })
 
 test('fillOutputs: a missing output is listed and the others kept; an empty one is `empty`; two blocks with one label are ambiguous', () => {
@@ -424,4 +425,17 @@ test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a 
   assert.equal(found.contents.sources, '{"sources": [{"id": "s1", "url": "https://en.wikipedia.org/wiki/France", "quote": "see [1](https://a.example)"}]}')
   // Markdown is left as it is: there the link is the Site's answer.
   assert.equal(found.contents.report, 'Read [https://a.example](https://a.example).')
+})
+
+test('a reasoning.effort that is not one of the efforts is answered invalid_request before any tab opens', async () => {
+  const session = {
+    tab: () => {
+      throw new Error('a tab was opened')
+    },
+  }
+  const deps = { site: CHATGPT, web: webDefaults(join(root, 'effort-profile'), MAP), session: session as never }
+  const response = await ask(deps, { input: 'hello', reasoning: { effort: 'maximum' as never } })
+  assert.equal(response.status, 'failed')
+  assert.equal(response.error?.code, 'invalid_request')
+  assert.match(response.error?.message ?? '', /reasoning\.effort is maximum; it is one of/)
 })

@@ -287,3 +287,29 @@ test('unloading the row ends the browser session of each Account; mounting it ag
   const again = mount([{ profileDir: profile }])
   assert.equal((await again.workers[0]!.status!()).available, true, 'the next apply of the same process gets a working session')
 })
+
+test('a clock of 0, a `maxOutsideChars` that is not a whole number of 0 or more, and an empty `cooldownSeconds` are refused with their reason', () => {
+  const { listings, workers } = mount([
+    { timeouts: { answer: 0 } },
+    { maxOutsideChars: -1 },
+    { maxOutsideChars: 1.5 },
+    { maxOutsideChars: 0 },
+    { cooldownSeconds: [] },
+    { cooldownSeconds: [30, 0] },
+  ])
+  const [clock, negative, fraction, zero, empty, zeroStep] = listings.map((l) => l.status())
+  assert.match(clock!.reason, /timeouts\.answer is 0; it must be a number of seconds above 0/)
+  assert.match(negative!.reason, /maxOutsideChars is -1; it must be a whole number of characters, 0 or more/)
+  assert.match(fraction!.reason, /maxOutsideChars is 1\.5/)
+  assert.match(empty!.reason, /cooldownSeconds is \[\]; it must be a list of seconds above 0/)
+  assert.match(zeroStep!.reason, /cooldownSeconds is \[30,0\]/)
+  assert.deepEqual(
+    [clock, negative, fraction, empty, zeroStep].map((s) => s!.available),
+    [false, false, false, false, false],
+  )
+  assert.equal(zero!.available, true, '0 characters outside the blocks is a rule, not an error')
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a3'],
+  )
+})
