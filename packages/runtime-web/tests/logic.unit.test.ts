@@ -11,6 +11,7 @@ import type { WorkerRequest } from '@system/work'
 import { errors } from 'patchright-core'
 import { askError, type AskErrorCode } from '../src/ask.ts'
 import { ProviderError, type ProviderErrorKind } from '../src/driver/index.ts'
+import { TimedOut } from '../src/config.ts'
 import { Failure } from '../src/failure.ts'
 import { CHROME_ARGS, IGNORED_DEFAULT_ARGS, prepareProfile, profileLockPid } from '../src/launch.ts'
 import { fillOutputs, parseBlocks, stripLanguageLabel, stripLeaked, unblocked } from '../src/outputs.ts'
@@ -307,6 +308,10 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
   const patchright = new errors.TimeoutError('Timeout 5000ms exceeded')
   assert.equal(askError(patchright, 'wait', 5, 'web/x/y').code, 'timeout')
   assert.equal(askError(patchright, 'launch', 120, 'web/x/y').code, 'browser_failed')
+  const cutOff = askError(new TimedOut(), 'wait', 30, 'web/x/y')
+  assert.equal(cutOff.code, 'timeout')
+  assert.match(cutOff.message, /30 s/)
+  assert.equal(askError(new TimedOut(), 'launch', 120, 'web/x/y').code, 'browser_failed')
   assert.equal(askError(new Failure('bad', 'invalid_request'), undefined, undefined, 'web/x/y').code, 'invalid_request')
   assert.equal(askError(new Failure('bad'), undefined, undefined, 'web/x/y').code, 'failed')
   assert.equal(askError(new Error('x'), 'launch', undefined, 'web/x/y').code, 'browser_failed')

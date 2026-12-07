@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { errors, type Page } from 'patchright-core'
-import { launchTimeoutMs, navigationMs, type WebConfig } from './config.ts'
+import { launchTimeoutMs, navigationMs, TimedOut, type WebConfig } from './config.ts'
 import { ProviderError, type PowerTier, type ProviderErrorKind } from './driver/index.ts'
 import { createEvidence, type Evidence } from './evidence.ts'
 import { Failure } from './failure.ts'
@@ -132,7 +132,7 @@ export function askError(error: unknown, stage: string | undefined, limitSeconds
   // The Site's own error in place of the answer keeps its one wording, whatever the Account.
   if (error instanceof ProviderError && error.siteError) return { code: 'site_error', message: error.message, ...at }
   // Playwright's own class says it ran out of time.
-  const timedOut = error instanceof errors.TimeoutError
+  const timedOut = error instanceof errors.TimeoutError || error instanceof TimedOut
   const ranOut = timedOut || (error instanceof ProviderError && (error.kind === 'timeout' || error.kind === 'provider_stalled'))
   if (ranOut) {
     const after = limitSeconds === undefined ? '' : ` after ${limitSeconds} s`
