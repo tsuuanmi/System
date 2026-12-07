@@ -349,9 +349,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   second run of `critique` gave two findings to Claude Code, one to Codex and one to Antigravity; its summary and the first share three
   findings of 22 and 26, so one run does not cover a package. Ten findings the caller confirmed in the code are Items after the batch
   (Intent `74c2c75bd48f`: `websignin-1`, `webcanary-1`, `webcanary-2`, `webconf-1`, `webfence-1`, `webtime-1`, `weblock-1`, `webkill-1`,
-  `weblaunch-1`, `webcool-1`). Not decided, so no Item: whether drift, a stall or a timeout takes a web Account out of routing; a cap on
-  retries after a quota hit; redaction of failure screenshots. Still open: the canary's units are not installed on the Host (its own two
-  time limits, constants, are deleted, #807).
+  `weblaunch-1`, `webcool-1`). The third round (Intent `98cac3f7a376`): an Account whose page no longer fits its map cools down after
+  consecutive `ui_drift` failures, while a timeout or a stall still says nothing (`webdrift-1`); `cooldownSeconds` gets a longer default
+  (`webquota-1`); a failure's screenshot is kept and the README warns of what it shows. Two releases: batch 2 is `rsrcdel-1`, `webab-1`,
+  `prefer-1`, `lanes-1`, `critique-1` and `stabgate-1`, with the Operator's approval; batch 3 is the twelve runtime-web Items, released
+  by the caller. The canary's units are installed on the Host by the caller once `webcanary-1` and `webcanary-2` are released (its own
+  two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
 
