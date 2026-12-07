@@ -58,7 +58,8 @@ Its `Config` ([src/index.ts](src/index.ts)) has two fields:
   the append-only events and the state they fold to; every change is one atomic `update(workId, fn)`. Table `claims`:
   one key per claimed Item (a session's claim before a Work: who, since when; a Work for the Item deletes it).
 - **Specs:** an admitted Workflow is pinned as an Artifact of kind `workflow-spec@1`; the Work records its ID and
-  never reads the file again.
+  never reads the file again. A spec of the previous release may hold the deleted step field `prefer` on a Worker step;
+  reading it drops the field (specprefer-1, removed one release later), while a Workflow file with `prefer` is still refused.
 
 ### Cancel and retry
 

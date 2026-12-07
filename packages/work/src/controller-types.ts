@@ -43,11 +43,25 @@ export interface SpecStore {
 export const SPEC_KIND = 'workflow-spec'
 export const SPEC_SCHEMA_VERSION = 1
 
+/**
+ * specprefer-1: a spec the previous release pinned may hold `prefer` on a Worker step (prefer-1 took the field out of the Workflow schema).
+ * This read path accepts it and drops it; a Workflow file with `prefer` stays refused at admission. N-1 compatibility: the release after
+ * the one that ships specprefer-1 removes it (no Work of the previous release is left then).
+ */
+const withoutPrefer = (steps: unknown) =>
+  Array.isArray(steps)
+    ? steps.map((s) => {
+        if (typeof s !== 'object' || s === null || !('capabilities' in s) || !('prefer' in s)) return s
+        const { prefer: _prefer, ...rest } = s as Record<string, unknown>
+        return rest
+      })
+    : steps
+
 /** The zod schema of a resolved spec, for the `workflow-spec@1` Artifact kind. */
 export const resolvedSpecSchema = z
   .object({
     workflow: z.object({ id: z.string(), version: z.number().int().positive() }).strict(),
-    steps: z.array(stepSchema).min(1).max(32),
+    steps: z.preprocess(withoutPrefer, z.array(stepSchema).min(1).max(32)),
   })
   .strict()
 
