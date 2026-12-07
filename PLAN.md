@@ -398,7 +398,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   text have each failed another case, so `webfence-5` returns the output reader to its released content and the README names the
   limit; the tests the Critique missed are `sbxtest-1`. The batch also carries one line of packages/verifiers/src (`sbxpre-4` made
   two inputs of the policy required), so its release waits for the Operator's `system release approve`. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
-  were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807).
+  were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807). The
+  first update to batch 4 (`484e3313`, the merge of #881) switched back: with `--wait 15` its wait ended while the Host drained a
+  long publish re-check of another repository; the Host, once draining, kept refusing new attempts until that check ended
+  (`updwait-1`; a Host that stops draining when an update switches back is not written as an Item). That night three read-only audits of packages/runtime-web at `e19c9970` (the rules of AGENTS.md, code
+  nothing reads and the documents, the tests) were checked against the source and became `webdead-1`, `webdead-2`, `webtext-1`,
+  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: bounds the package holds as constants
+  and not in config (the display's start and grace clocks, the Chrome download's stall clock, the days a session cookie is kept),
+  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher.
 
 ## 4. Future, not current gates
 
