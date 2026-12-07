@@ -58,8 +58,6 @@ export interface WaitOptions {
   timeoutMs?: number
   /** The wide backstop of the whole wait (default: the map's `settings.answerBackstopMs`). */
   backstopMs?: number
-  stableMs?: number
-  pollMs?: number
   signal?: AbortSignal
 }
 
@@ -618,8 +616,8 @@ export class Procedures {
       const { answer, settings } = map
       const timeoutMs = options.timeoutMs ?? settings.answerTimeoutMs
       const backstopMs = options.backstopMs ?? settings.answerBackstopMs
-      const stableMs = options.stableMs ?? settings.answerStableMs
-      const pollMs = options.pollMs ?? settings.answerPollMs
+      const stableMs = settings.answerStableMs
+      const pollMs = settings.answerPollMs
       // `timeoutMs` is how long nothing may move; the answer running, its text changing or a new turn each restart it, and only the backstop ends the wait regardless.
       const started = Date.now()
       let deadline = started + timeoutMs

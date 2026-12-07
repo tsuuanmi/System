@@ -72,8 +72,8 @@ export function loadSites(files: readonly string[] = [], shippedDir: string = SH
 }
 
 /** One shipped Site by id; throws with the reason when it is not there or did not load. */
-export function shippedSite(id: string, shippedDir: string = SHIPPED_DIR): Site {
-  const { sites, problems } = loadSites([], shippedDir)
+export function shippedSite(id: string): Site {
+  const { sites, problems } = loadSites()
   const site = sites.get(id)
   if (!site) throw new Error(problems.get(id) ?? `no shipped UI map for site ${id}`)
   return site

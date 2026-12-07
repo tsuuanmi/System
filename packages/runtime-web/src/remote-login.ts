@@ -45,9 +45,6 @@ import { findVnc, startProc, startXvfb, VNC_MISSING, type Display, type Proc } f
 
 interface RemoteOptions {
   ttlMs?: number
-  /** For the printed `ssh` line; default the Host's user and host name. */
-  user?: string
-  host?: string
 }
 
 export interface RemoteSession {
@@ -389,7 +386,7 @@ export function serve(web: WebConfig, map: UiMap, started: Started, options: Rem
     }
   })
 
-  const sshTarget = `${options.user ?? userInfo().username}@${options.host ?? hostname()}`
+  const sshTarget = `${userInfo().username}@${hostname()}`
   return {
     url: `${origin}${base}`,
     port,
