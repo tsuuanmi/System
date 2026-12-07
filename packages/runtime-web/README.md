@@ -1,5 +1,5 @@
 ---
-description: "The optional runtime-web row: Website Workers on any Site that has a UI map (ChatGPT shipped), one Chrome per Account and a tab per attempt; read it to enable, sign in, recover or change the web Runtime, and for its error codes."
+description: "The optional runtime-web row: Website Workers on any Site that has a UI map (the shipped Sites are in ui/), one Chrome per Account and a tab per attempt; read it to enable, sign in, recover or change the web Runtime, and for its error codes."
 kind: "package-reference"
 ---
 
@@ -17,7 +17,7 @@ session on a website, driven as a Worker through a genuine headed Chrome on a pr
 ([ADR-0018](../../docs/decisions/ADR-0018-runtimes-plug-into-the-worker-registry.md) decision 3). Its browser
 dependencies (`patchright-core`, `@novnc/novnc`, `ws`, `ajv`, `yaml`) are this package's alone.
 
-No Site is named in the code. A **Site** is a UI map file: [ui/chatgpt.ui.yaml](ui/chatgpt.ui.yaml) ships, and the row's
+No Site is named in the code. A **Site** is a UI map file: the shipped ones are listed in [ui/README.md](ui/README.md), and the row's
 `sites` lists more. The code runs fixed control flow (the Procedures of [src/driver](src/driver/README.md)) over the
 map. The package does not run the CLI Workers, solve a challenge or choose a Worker (routing is the Work controller's);
 the Chrome profile is the Account's credential.
@@ -66,13 +66,9 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   and validated once per process and kept, so a Host never pairs its code with a map that changed under it; the Host's
   code version hashes `ui/`, so a changed shipped map restarts the Host.
 - **Accounts** are this row's own `config.accounts`. At start the row checks each one and registers its Worker in the
-  Worker registry; `system workers` shows a refused Account with its reason. `register` in [src/index.ts](src/index.ts)
-  is the full list of refusals: a ref that does not read `web/<site>/<name>` for its `site`, an unknown Site, a map that
-  did not load (this refuses only that Site's Accounts), a `url` that is not https (loopback excepted), a tier that is
-  not `economy`, `standard` or `frontier` in `models`, a `maxConcurrentAttempts` that is not a whole number of 1 or
-  more, a `timeouts` key that is not a clock, a bad clock, `cooldownSeconds`, `driftFailures` or `keepChromeSeconds`, a `profileDir` another Account
-  already has, no Xvfb on `PATH`, and a `chromePath` that does not exist. Every field, unit and default is on `Config`
-  there.
+  Worker registry; `system workers` shows a refused Account with its reason. The refusals are
+  in `register` of [src/index.ts](src/index.ts), each with its reason in the message, and every field, unit and default
+  is on `Config` there; `system workers` shows the reason.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
   Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search`),
   the ones its entry lists and the tiers: `tier.economy`, `tier.standard` and `tier.frontier` when the map binds a
@@ -149,18 +145,11 @@ and 3600). `attemptTimeoutMinutes` is an optional wall-clock backstop of one att
 
 ### Sign-in and recovery
 
-`system workers login web/<site>/<name> [--cookies <file> | --remote]` (operator-only):
-
-- `--cookies` imports a JSON (browser-extension export) or Netscape cookie file, keeping only the cookies of the map's
-  `site.cookieDomains` and giving a session cookie a 30-day life. The file is read once by the CLI; no cookie value is
-  printed.
-- `--remote` ([remote-login.ts](src/remote-login.ts)) is for a Host with no display and for a challenge only a person
-  can pass: the Account's Xvfb is shown through a VNC server and noVNC on `127.0.0.1` behind a random token, over an SSH
-  tunnel ([runbook](../../docs/operations/accounts-and-workers.md#the-web-account)). **Save** closes the browser cleanly
-  and rechecks the Account; **Cancel**, Ctrl-C or `timeouts.remote` end it without a check. Nothing solves a challenge.
-- With neither, a window opens on the Host's `DISPLAY` and waits up to `timeouts.login` for a sign-in.
-
-[login.ts](src/login.ts) and the remote login are refused while attempts run on the Account.
+`system workers login web/<site>/<name> [--cookies <file> | --remote]` (operator-only) has three ways, each with its end
+and clock in the [runbook](../../docs/operations/accounts-and-workers.md#the-web-account). Code: [login.ts](src/login.ts),
+[remote-login.ts](src/remote-login.ts) (`--remote` shows the Account's Xvfb through a VNC server and noVNC on `127.0.0.1`
+behind a random token). `--cookies` keeps only the cookies of the map's `site.cookieDomains` and gives a session cookie a
+30-day life. Nothing solves a challenge. A sign-in is refused while attempts run on the Account.
 
 **Recheck** (`system workers recheck <ref>`, [recheck.ts](src/recheck.ts)) takes a tab, loads the Site's home and runs
 the sign-in check, the required mode and, with `temporaryChat`, the temporary chat. It types and sends nothing. It is
@@ -173,12 +162,9 @@ Each Account has a circuit breaker ([health.ts](src/health.ts)): a durable recor
 Account's directory (owner-only, atomic; the previous name is read for one release). `system workers` shows any state but
 `ready` as `unavailable`, and the Worker offers no capability meanwhile, so routing skips it.
 
-| State | Entered by | What to do |
-|---|---|---|
-| `ready` | a success, a finished cooldown or a passed recheck | nothing |
-| `cooling` | a site error, a suspected rate limit, or `driftFailures` (default 3) consecutive `ui_drift` failures | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300, 900, 3600]`, the last repeats) |
-| `needs-sign-in` | a sign-in wall | `system workers login <ref> --remote`, then `system workers recheck <ref>` |
-| `challenged` | a challenge (Cloudflare, CAPTCHA) | pass it by hand through `login --remote`, then `recheck` |
+The states (`ready`, `cooling`, `needs-sign-in`, `challenged`), what enters each and the way out of each are in the
+[runbook](../../docs/operations/accounts-and-workers.md#the-web-account); `cooldownSeconds` (default `[120, 300, 900,
+3600]`, the last repeats) and `driftFailures` (default 3) are on `Config`.
 
 A success does not clear a quarantine. Site errors of attempts that ran at the same time count as one incident. A
 failure before the browser reached the Site, a launch failure, a bare timeout, fewer than `driftFailures` `ui_drift`
@@ -310,8 +296,8 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
 | [`src/failure.ts`](src/failure.ts) | The Runtime's own failure, with the error code it carries |
 | [`src/no-browser.ts`](src/no-browser.ts) | `SYSTEM_NO_BROWSER=1` refuses every browser launch |
 | [`src/driver/`](src/driver/README.md) | The Procedures, the UI engine and the map loader |
-| [`ui/`](ui/README.md) | `chatgpt.ui.yaml` (the shipped Site), `ui-map.v1.json` (the format) |
-| [`bin/web-canary`](bin/README.md) | The canary run every six hours by the systemd units of [@system/bundle](../bundle/README.md); a run exits 1 when a Work was refused or did not end `succeeded`, so the unit shows it |
+| [`ui/`](ui/README.md) | The shipped Sites' maps and `ui-map.v1.json` (the format) |
+| [`bin/web-canary`](bin/README.md) | The Website Worker canary ([its timer](bin/README.md)) |
 
 [src/README.md](src/README.md) has one line per source file.
 
@@ -333,7 +319,7 @@ was not ported, and every change since, is in git history, not here.
 ### Tests
 
 The tests drive a real headed Chrome, so `corepack pnpm test:web` runs them (the `web` check of `.system/checks.yaml`);
-files named `<name>.unit.test.ts` need no browser and run in `test`. [tests/README.md](tests/README.md) describes them.
+the rest run in `test`. [tests/README.md](tests/README.md) says which are which and describes them.
 Smoke tests through a real Host: [chatgpt-web.test.ts](../testing/smoke/chatgpt-web.test.ts) (the row on) and
 [web-worker-off.test.ts](../testing/smoke/web-worker-off.test.ts) (the row off). The real-site test is
 `SYSTEM_REAL_WEB=1 node --test packages/testing/smoke/real-web.test.ts`; [test support](../testing/support/README.md)
