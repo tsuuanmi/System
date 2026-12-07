@@ -4,7 +4,7 @@
 // own Work records. It uses only `system` (SYSTEM_BIN overrides it, for tests)
 // and stores nothing of its own.
 //
-//   packages/runtime-web/bin/web-canary                       run it on every web Account, one at a time
+//   packages/runtime-web/bin/web-canary                       run it on every web Account, one at a time (exit 1: a Work was refused or did not end succeeded)
 //   packages/runtime-web/bin/web-canary --task                store the canary Task and print its Artifact ID
 //   packages/runtime-web/bin/web-canary --report [--since T]  each run classified, the Worker step rate, the launch and wait times and the model, Power before and after selection, and target per Account and the WW gate (exit 3: not holding)
 import { spawnSync } from 'node:child_process'
@@ -90,17 +90,22 @@ function runAll() {
   const refs = accounts()
   if (!refs.length) fail('no registered web Account (see system workers)')
   const input = canaryTask()
+  let passed = true
   for (const ref of refs) {
     const submitted = sys(['work', 'submit', '--workflow', workflow, '--input', input, '--worker', ref])
     const workId = submitted.stdout.trim().split('\n')[0]
     if (!workId?.startsWith('work:')) {
       process.stdout.write(`${ref}  -  refused  0.0\n`)
       process.stderr.write(`web-canary: ${ref}: ${(submitted.stderr || submitted.stdout).trim()}\n`)
+      passed = false
       continue
     }
     const record = JSON.parse(ok(['work', 'show', workId]))
     process.stdout.write(`${ref}  ${workId}  ${record.state.status}  ${seconds(record).toFixed(1)}\n`)
+    if (record.state.status !== 'succeeded') passed = false
   }
+  // Every Account was run; the unit shows failure when a Work was refused or did not succeed.
+  if (!passed) process.exitCode = 1
 }
 
 /** The reason on the last event of `type` for a step, if any. */

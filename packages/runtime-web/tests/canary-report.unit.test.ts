@@ -132,7 +132,7 @@ describe('web-canary report', { concurrency: true }, () => {
     )
     try {
       const ran = await run([], s.env)
-      assert.equal(ran.status, 0, ran.stderr)
+      assert.equal(ran.status, 1, ran.stderr)
       assert.deepEqual(
         ran.stdout
           .trim()
@@ -151,6 +151,24 @@ describe('web-canary report', { concurrency: true }, () => {
         assert.equal(args[args.indexOf('--input') + 1], TASK)
         assert.match(args[args.indexOf('--workflow') + 1]!, /workflows\/research\.yaml$/)
       }
+    } finally {
+      rmSync(s.dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a run exits 0 when every Work succeeded', { timeout: 60_000 }, async () => {
+    const t = '2026-11-08T00:00:00.000Z'
+    const s = setup(
+      {},
+      {
+        'web/chatgpt/a': [{ id: 'work:1', record: record('web/chatgpt/a', t, 4, 'succeeded') }],
+        'web/chatgpt/b': [{ id: 'work:2', record: record('web/chatgpt/b', t, 5, 'succeeded') }],
+      },
+    )
+    try {
+      const ran = await run([], s.env)
+      assert.equal(ran.status, 0, ran.stderr)
+      assert.equal(ran.stdout.trim().split('\n').length, 2)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }
