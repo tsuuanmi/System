@@ -545,3 +545,73 @@ test("an install's entry on PATH runs in the layer through the release `current`
     else process.env.SYSTEM_INSTALL = saved
   }
 })
+
+// ---- the path an Attempt takes: the agent's entry, a stand-in Runtime, the PATH the adapter built (sbxpre-2) ----
+
+const systemScript = (body: string) =>
+  [
+    '#!/bin/sh',
+    `out=$(${body} 2>&1)`,
+    "out=$(echo \"$out\" | tr '\\n' ' ')",
+    'printf \'{"type":"result","subtype":"success","is_error":false,"result":"%s","structured_output":{"status":"done","reason":"%s"},"usage":{"input_tokens":1,"output_tokens":1}}\\n\' "$out" "$out"',
+  ].join('\n')
+
+test("an Attempt through the agent's entry gets its own `system` from the install on the host's PATH", { skip }, async () => {
+  const saved = { install: process.env.SYSTEM_INSTALL, path: process.env.PATH }
+  try {
+    const s = await setup(
+      (h) => {
+        const install = join(h, '.system')
+        process.env.SYSTEM_INSTALL = install
+        const release = join(install, 'releases', 'r1')
+        file(join(release, 'packages', 'cli', 'package.json'), JSON.stringify({ bin: { system: './lib/bin.js' } }))
+        file(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("release-ran " + process.argv.slice(2).join(" "))\n')
+        symlinkSync(release, join(install, 'current'))
+        file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
+        process.env.PATH = `${join(install, 'bin')}:${saved.path ?? ''}`
+        return { ...realHost(), home: () => h }
+      },
+      true,
+      'claude-code',
+      () => localSandbox(),
+      { agentScript: systemScript('system checks preflight') },
+    )
+    try {
+      const result = await s.worker.run(s.request)
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.match(result.message ?? '', /release-ran checks preflight/)
+    } finally {
+      s.close()
+    }
+  } finally {
+    if (saved.install === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = saved.install
+    process.env.PATH = saved.path
+  }
+})
+
+test("with no install on PATH the Runtime's PATH is the one baseEnv gave", { skip }, async () => {
+  const saved = { install: process.env.SYSTEM_INSTALL, path: process.env.PATH }
+  try {
+    process.env.SYSTEM_INSTALL = join(root, 'no-install')
+    const s = await setup(
+      (h) => ({ ...realHost(), home: () => h }),
+      true,
+      'claude-code',
+      () => localSandbox(),
+      { agentScript: systemScript('echo "PATH=$PATH"') },
+    )
+    try {
+      const result = await s.worker.run(s.request)
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.doesNotMatch(result.message ?? '', /\.system-bin/)
+      assert.match(result.message ?? '', new RegExp(`PATH=([^:]*:)*${(saved.path ?? '').split(':')[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    } finally {
+      s.close()
+    }
+  } finally {
+    if (saved.install === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = saved.install
+    process.env.PATH = saved.path
+  }
+})
