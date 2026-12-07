@@ -36,7 +36,7 @@ site:
   name: ChatGPT
   # ui-map@1.14: the company the Site's Accounts sign in with.
   provider: openai
-  abilities: [web.search, web.browse]
+  abilities: [web.search]
   # The domains whose cookies a cookie import keeps.
   cookieDomains: ['chatgpt.com', 'openai.com']
   # The Power status "<level>, <n> of <total>.": the level's name, its position, the total.

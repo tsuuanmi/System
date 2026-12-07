@@ -74,7 +74,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   already has, no Xvfb on `PATH`, and a `chromePath` that does not exist. Every field, unit and default is on `Config`
   there.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
-  Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search`, `web.browse`),
+  Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search` only: no Site declares `web.browse`),
   the ones its entry lists and the tiers: `tier.economy`, `tier.standard` and `tier.frontier` when the map binds a
   Power control, else the tiers its `models` names ([Models and effort](#models-and-effort)).
 - **Row off:** there are no web Accounts, `system workers login` says the ref is not registered, and none of this

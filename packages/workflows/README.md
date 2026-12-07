@@ -64,7 +64,7 @@ parts is split into several Items by the caller.
 ### Capabilities used
 
 A step's `capabilities` are of three kinds, defined in the [GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier).
-Abilities used here: `repo.read`, `repo.write`, `web.search`, `web.browse`; Roles: `develop.implement`,
+Abilities used here: `repo.read`, `repo.write`, `web.search` (the web Runtime's alone); Roles: `develop.implement`,
 `brainstorm.*`; Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
 tree a step's output. The old names (`code-write`, `web-search`, `research.web`, `code.develop`) are unknown
 capabilities: a step needing one is refused at admission.
@@ -117,13 +117,10 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `p
   - A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive`
     (df-25): the Work is held for approval, not retried (before `publish`)
     ([recovery](../../docs/operations/recovery.md#a-check-the-base-fails-too)).
-- [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, `prefer: web.browse`, one `retry` after
+- [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, one `retry` after
   its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
-  criteria `citations-v3`) → `accept`. `investigate` goes to an Account whose Runtime has `web.browse` (a `web`
-  Account) and to any other capable Account when none can take it (unavailable, signed out, limited, no free slot, or
-  its attempt failed and it left routing); `prefer` ranks without requiring, so a Host with no such Account still
-  runs it.
+  criteria `citations-v3`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search` (the step field `prefer` stays, no shipped Workflow uses it).
 - [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
   other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.

@@ -142,7 +142,7 @@ export interface UiSite {
   name?: string
   /** `ui-map@1.14`: the Site's Provider (GLOSSARY), the company its Accounts sign in with (`openai`, `google`); the map's own `provider` is the driver's name for the Site. */
   provider?: string
-  /** `ui-map@1.10`: the capabilities every Account of the site offers (`web.search`, `web.browse`); a map grants no Role and no Tier. */
+  /** `ui-map@1.10`: the capabilities every Account of the site offers (`web.search`); a map grants no Role and no Tier. */
   abilities?: string[]
   /** `ui-map@1.10`: the path of the page a new chat starts on; absent, `/`. */
   homePath?: string

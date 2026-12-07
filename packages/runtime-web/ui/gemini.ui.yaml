@@ -35,7 +35,7 @@ site:
   name: Gemini
   provider: google
   # It searches and reads the pages it cites: its word-for-word quotes pass the citation check (live 2026-12-07).
-  abilities: [web.search, web.browse]
+  abilities: [web.search]
   cookieDomains: ['google.com']
   temporaryChat: { action: temporary.enable }
 

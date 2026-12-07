@@ -190,7 +190,7 @@ test('listing accounts spawns no quota reader', async (t) => {
     {
       ref: c.spec.ref,
       runtime: 'claude-code',
-      capabilities: ['repo.read', 'repo.write', 'web.search', 'research'],
+      capabilities: ['repo.read', 'repo.write', 'research'],
       models: {},
       available: true,
       reason: 'registered',

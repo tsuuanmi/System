@@ -11,7 +11,7 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 
 const available: AvailableCapabilities = {
-  workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'web.browse', 'tier.standard']),
+  workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'tier.standard']),
   verifiers: new Set(['code.required-checks', 'research.citation-check']),
   effects: new Set(['git.publish']),
 }
@@ -45,7 +45,7 @@ test('both repository Workflow files parse and resolve with the same schema', ()
   )
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
-  assert.equal((research.steps.find((s) => s.id === 'investigate') as { prefer?: string }).prefer, 'web.browse', 'ro-12')
+  assert.equal((research.steps.find((s) => s.id === 'investigate') as { prefer?: string }).prefer, undefined, 'webab-1')
 })
 
 test('research.yaml: a failing citations verdict reopens investigate once with the verdict as `failure`; a second one is the outcome', () => {

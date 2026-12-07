@@ -103,8 +103,8 @@ to a repository), [`workflows/maintain.yaml`](../../packages/workflows/maintain.
 only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and gives both of its independent proposals one Role (`brainstorm.idea`,
 held by any number of Accounts); each proposal's `preferOtherProvider` names the
-other, so the two run on Accounts of two Providers while the Host has them free. Research's `investigate` has `prefer: web.browse`, an
-[Ability](../../GLOSSARY.md) not a [Role](../../GLOSSARY.md) (see
+other, so the two run on Accounts of two Providers while the Host has them free. Research's `investigate` needs `web.search`, an
+[Ability](../../GLOSSARY.md) of the web Runtime alone, not a [Role](../../GLOSSARY.md) (see
 [workflows/README.md](../../packages/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;

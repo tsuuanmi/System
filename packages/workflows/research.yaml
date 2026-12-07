@@ -2,14 +2,12 @@
 # sources; a citation verifier checks the exact sources Artifact.
 # Same schema and controller as software-engineering.yaml: only the
 # capabilities, outputs, step instructions and verifier differ.
-# `web.browse` is an ability the web Runtime declares: investigate prefers them and falls back to any capable Account.
 schema: system.workflow/v1
 id: research
-version: 9
+version: 10
 steps:
   - id: investigate
     capabilities: [web.search, tier.standard]
-    prefer: web.browse
     # One further attempt after its own retryable failure, and one after a failing citation check, which is handed to it as the input `failure`.
     retry: { onFail: [investigate, citations], max: 1 }
     inputs:

@@ -76,7 +76,7 @@ row itself refuses it as `unknown runtime web`.
 ### Abilities and grants
 
 A Runtime's **abilities** are declared in code (`RUNTIME_ABILITIES` in `src/runtimes.ts`), not in the profile: Claude
-Code `repo.read`, `repo.write`, `web.search`; Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
+Code `repo.read`, `repo.write` (`web.search` is the web Runtime's alone); Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
 are its Runtime's abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and
 `workers.list` show that one list, the one a step is matched against. A pinned spec that names a capability that no
 longer exists still replays, as replay does not route; a new step needing it is refused at admission.

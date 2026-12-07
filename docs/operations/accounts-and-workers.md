@@ -254,7 +254,7 @@ account in its own `config`, then restart the Host:
 is relative to `$DSH_HOME/system` unless absolute. `models` names the model to select for a step of each tier, by the
 name the Site's menu shows; a tier without a name keeps the model the Site has selected.
 
-The web Runtime declares `web.browse`, so the research Workflow prefers a web account over other capable accounts.
+The web Runtime alone declares `web.search`, so the `research` Workflow needs the web Runtime enabled and one web Account signed in; a Host with none refuses a `research` Work at admission, naming `web.search`.
 
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
 defaults (an unknown site is refused with the list of Sites: today the shipped one is `chatgpt`).
