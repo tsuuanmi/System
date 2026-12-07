@@ -288,6 +288,7 @@ export function serve(web: WebConfig, map: UiMap, started: Started, options: Rem
   function finish(why: 'save' | 'cancel' | 'expired' | 'closed'): Promise<LoginReport> {
     if (outcome) return outcome
     clearTimeout(ttlTimer)
+    const failed: string[] = []
     outcome = (async (): Promise<LoginReport> => {
       try {
         if (why === 'save') await keepSessionCookies(context).catch(() => {})
@@ -314,21 +315,41 @@ export function serve(web: WebConfig, map: UiMap, started: Started, options: Rem
           unverified,
         )
       } finally {
-        await vnc.stop()
-        await display.stop()
-        rmSync(socketDir, { recursive: true, force: true })
+        // Each step runs whatever the one before it did; one that failed is named in the report.
+        for (const [what, step] of [
+          ['the VNC server', () => vnc.stop()],
+          ['Xvfb', () => display.stop()],
+          ['the socket directory', () => rmSync(socketDir, { recursive: true, force: true })],
+        ] as const) {
+          try {
+            await step()
+          } catch (error) {
+            failed.push(`${what}: ${(error as Error).message.split('\n')[0]}`)
+          }
+        }
       }
-    })()
+    })().then(
+      (report) => (failed.length ? { ...report, detail: `${report.detail}; could not stop ${failed.join('; ')}` } : report),
+      (error: Error) => ({
+        signedIn: false,
+        detail: `the sign-in ended with an error: ${error.message.split('\n')[0]}${failed.length ? `; could not stop ${failed.join('; ')}` : ''}`,
+      }),
+    )
     void outcome.then(async (report) => {
-      for (const client of wss.clients) client.terminate()
-      wss.close()
-      const closed = new Promise<void>((resolve) => server.close(() => resolve()))
-      // Idle connections go now; one still answering is given a second.
-      server.closeIdleConnections()
-      const force = setTimeout(() => server.closeAllConnections(), 1000)
-      await closed
-      clearTimeout(force)
-      resolveDone(report)
+      try {
+        for (const client of wss.clients) client.terminate()
+        wss.close()
+        const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+        // Idle connections go now; one still answering is given a second.
+        server.closeIdleConnections()
+        const force = setTimeout(() => server.closeAllConnections(), 1000)
+        await closed
+        clearTimeout(force)
+      } catch (error) {
+        report = { ...report, detail: `${report.detail}; could not close the server: ${(error as Error).message.split('\n')[0]}` }
+      } finally {
+        resolveDone(report)
+      }
     })
     return outcome
   }
