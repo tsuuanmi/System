@@ -20,7 +20,8 @@ import { webDefaults, type WebConfig } from '../src/config.ts'
 import { profileLockPid } from '../src/launch.ts'
 import { apply } from '../src/index.ts'
 import { startXvfb, findXvfb, findVnc } from '../src/display.ts'
-import { startRemoteLogin, type RemoteSession } from '../src/remote-login.ts'
+import { serve, startRemoteLogin, type RemoteSession } from '../src/remote-login.ts'
+import { WebSocketServer } from 'ws'
 import { MAP } from './chatgpt-site.ts'
 
 const skip = skipHeaded
@@ -352,4 +353,61 @@ test('without Xvfb the account is unavailable and the reason names it', { timeou
   assert.equal(accounts[0]!.available, false)
   assert.match(accounts[0]!.reason, /Xvfb is not installed/)
   assert.equal(registered, 0)
+})
+
+test('a cleanup step that throws never leaves the sign-in unsettled: done resolves naming it, the rest still ran and the server is closed', {
+  timeout: 30_000,
+}, async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const stopped: string[] = []
+    const stand = async () => {
+      const server = createServer()
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      const socketDir = mkdtempSync(join(root, 'sock-'))
+      const context = { close: async () => {}, on: () => {}, pages: () => [] }
+      const display = {
+        display: ':stand-in',
+        pid: 0,
+        env: {},
+        stop: async () => {
+          stopped.push('display')
+          throw new Error('Xvfb would not stop')
+        },
+      }
+      const vnc = {
+        stop: async () => {
+          stopped.push('vnc')
+          throw new Error('x11vnc would not stop')
+        },
+      }
+      const session = serve(
+        web('scenario=remote', { timeouts: { load: 10, answer: 20, stable: 0.5, close: 0.1 } }),
+        MAP,
+        { display, context: context as never, pid: undefined, vnc: vnc as never, socketDir, server, wss: new WebSocketServer({ noServer: true }) },
+        {},
+      )
+      return { session, server, socketDir }
+    }
+    const first = await stand()
+    await first.session.cancel()
+    const report = await first.session.done
+    assert.equal(report.signedIn, false)
+    assert.match(report.detail, /cancelled/)
+    assert.match(report.detail, /VNC server.*x11vnc would not stop/)
+    assert.match(report.detail, /Xvfb.*Xvfb would not stop/)
+    assert.deepEqual(stopped, ['vnc', 'display'], 'the display was stopped although the VNC server failed to')
+    assert.equal(first.server.listening, false, 'the server is closed')
+    assert.equal(existsSync(first.socketDir), false, 'the socket directory is removed')
+    // The Account is free for the next sign-in: a second session settles the same way.
+    const second = await stand()
+    await second.session.cancel()
+    assert.match((await second.session.done).detail, /cancelled/)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(unhandled, [], 'no unhandled rejection')
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
 })
