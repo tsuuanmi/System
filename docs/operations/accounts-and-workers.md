@@ -229,7 +229,7 @@ To sign in again: `HOME=<agyHome> env -u DBUS_SESSION_BUS_ADDRESS agy`, then the
 
 ## The web account
 
-A Worker that runs a step in the operator's signed-in ChatGPT web session
+A Worker that runs a step in the operator's signed-in web session on a Site
 (PROP-0005, [retired](../governance/retired.md); options in the
 [runtime-web README](../../packages/runtime-web/README.md)). It is
 **not enabled by default**: in the profile's own patch
@@ -250,7 +250,7 @@ account in its own `config`, then restart the Host:
         models: { economy: '<menu name>', standard: '<menu name>', frontier: '<menu name>' }
 ```
 
-`sites` lists UI map files for Sites beyond the shipped one (a file with the id of a shipped Site replaces it); a path
+`sites` lists UI map files for Sites beyond the shipped ones (a file with the id of a shipped Site replaces it); a path
 is relative to `$DSH_HOME/system` unless absolute. `models` names the model to select for a step of each tier, by the
 name the Site's menu shows; a tier without a name keeps the model the Site has selected.
 
@@ -261,7 +261,7 @@ The `research-lanes` Workflow needs two Roles: `research.lane` on the web Accoun
 The `critique` Workflow needs two Roles: `critique.finding` (four steps, each preferring another Provider than the others') and `critique.synthesis` on every Claude Code Account. The bundle gives `critique.finding` to every bundled Account and `critique.synthesis` to the bundled Claude Code Account. The share of each Provider among the four findings follows which Accounts hold `critique.finding` and their `maxConcurrentAttempts`.
 
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
-defaults (an unknown site is refused with the list of Sites: today the shipped one is `chatgpt`).
+defaults (an unknown site is refused with the list of Sites; the shipped ones are in [ui/README.md](../../packages/runtime-web/ui/README.md)).
 
 With the row off there are no web Accounts: `system workers` lists none, and `system workers login`
 or `recheck` of a web ref says it is not registered. The row reads no other row's config.
@@ -285,7 +285,7 @@ with a reason that names what is missing.
   `systemctl --user import-environment DISPLAY` and restart it). Sign in by hand.
 
 Each prints `signed in`, or `not signed in:` and why (exit 1), never a cookie
-value. A sign-in takes the Account's whole browser: it is refused while attempts run, and the Account takes no attempt until it ends.
+value. `--cookies` keeps only the cookies of the map's `site.cookieDomains` and gives a session cookie a 30-day life; the window waits up to the `login` clock (1800 s), `--remote` up to the `remote` clock. A sign-in takes the Account's whole browser: it is refused while attempts run, and the Account takes no attempt until it ends.
 
 **Sign in over SSH (`--remote`).** On the server, as the user that runs the
 Host, `system workers login web/chatgpt/1 --remote` prints three steps:
@@ -300,10 +300,19 @@ without saving.
 x11vnc`) or TigerVNC's `x0vncserver` (`apt install tigervnc-scraping-server`).
 Without root, unpack the packages into the home directory and put a wrapper script on the `PATH`.
 
-**Account states.** `system workers` shows any state but `ready` as `unavailable` with what to do (states,
-quarantine and recheck: the [runtime-web README](../../packages/runtime-web/README.md#account-health)). After
-`needs-sign-in` or `challenged`, log in again with `--remote`, then `system workers recheck web/chatgpt/<name>` and
-retry the Work with `work retry`: no prompt is resent automatically.
+**Account states.** `system workers` shows any state but `ready` as `unavailable`. The Worker offers no capability
+meanwhile, so routing skips it.
+
+| State | Entered by | Way out |
+|---|---|---|
+| `ready` | a success, a finished cooldown or a passed recheck | nothing |
+| `cooling` | a site error, a suspected rate limit, or `driftFailures` (default 3) consecutive `ui_drift` failures | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300, 900, 3600]`, the last repeats), or `recheck` |
+| `needs-sign-in` | a sign-in wall | `login --remote`, then `system workers recheck <ref>` |
+| `challenged` | a challenge (Cloudflare, CAPTCHA) | pass it by hand through `login --remote`, then `recheck` |
+
+`recheck` ([recheck.ts](../../packages/runtime-web/src/recheck.ts)) loads the Site's home and runs the sign-in check
+and the required mode; it sends nothing. It is the only way out of `needs-sign-in` and `challenged`. A success does not
+clear a quarantine. Then retry the Work with `work retry`: no prompt is resent automatically.
 
 The attempt's `screenshot` partial output shows the page:
 `system work show <id>`, then `system artifact cat <id> > shot.png`.
@@ -330,7 +339,7 @@ packages/runtime-web/bin/web-canary --report [--since <ISO>]     # read the reco
 
 `--report` classifies the finished Works on the canary Task and prints the gate
 (`gate: holds` or `does not hold`, exit 3). Run it after a change to the web
-Runtime has merged into `dev`; the timer runs it every six hours whatever
+Runtime has merged into `dev`; the timer ([bin/README.md](../../packages/runtime-web/bin/README.md)) runs it whatever
 merged, and the `web` check (`.system/checks.yaml`) runs the Website Worker's
 tests on a pull request that touches its paths.
 
