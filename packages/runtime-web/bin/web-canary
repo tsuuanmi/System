@@ -37,16 +37,16 @@ const VERIFIER_STEP = 'citations'
 const GATE_RUNS = 50
 const GATE_RATE = 0.95
 const GATE_ACCOUNTS = 2
-const SUBMIT_TIMEOUT_MS = 30 * 60 * 1000
 
 function fail(message) {
   process.stderr.write(`web-canary: ${message}\n`)
   process.exit(1)
 }
 
-function sys(args, timeout = 120_000) {
+function sys(args) {
+  // No time limit of the canary's own: `system` waits while the Host makes progress, and the unit's TimeoutStartSec is the run's backstop.
   // The records of a Host grow without a bound the canary could name: Node's default for a child's output is 1 MiB.
-  const ran = spawnSync(system, [...systemArgs, ...args], { encoding: 'utf8', timeout, maxBuffer: Infinity })
+  const ran = spawnSync(system, [...systemArgs, ...args], { encoding: 'utf8', maxBuffer: Infinity })
   if (ran.error) fail(`cannot run ${system}: ${ran.error.message}`)
   return ran
 }
@@ -91,7 +91,7 @@ function runAll() {
   if (!refs.length) fail('no registered web Account (see system workers)')
   const input = canaryTask()
   for (const ref of refs) {
-    const submitted = sys(['work', 'submit', '--workflow', workflow, '--input', input, '--worker', ref], SUBMIT_TIMEOUT_MS)
+    const submitted = sys(['work', 'submit', '--workflow', workflow, '--input', input, '--worker', ref])
     const workId = submitted.stdout.trim().split('\n')[0]
     if (!workId?.startsWith('work:')) {
       process.stdout.write(`${ref}  -  refused  0.0\n`)

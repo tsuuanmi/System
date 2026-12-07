@@ -6,7 +6,7 @@
 # capabilities, outputs, step instructions and verifier differ.
 schema: system.workflow/v1
 id: research-source
-version: 7
+version: 8
 steps:
   - id: investigate
     capabilities: [web.search, repo.read, tier.standard]
@@ -30,7 +30,8 @@ steps:
       readable without signing in.
       Square brackets in the report are only for source ids such as [s1]:
       every [id] must be in "sources" and every source must be cited at least
-      once. Write any other bracketed text (regexes, checkboxes, tags like
+      once. Give each id its own pair of brackets: write [s1][s2], never
+      [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
       verified or unknown) without square brackets, because the citation check
       (citations-v3) reads every bracket outside code as a source id.
   - id: citations
