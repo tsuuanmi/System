@@ -379,8 +379,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `c6aff285`). The Critique of the second part (summary `sha256:32079e0a6648`) found nothing weaker than the release before it and
   two claims not met in full: the cleanup of a failed launch still trusts a reused pid, and a start time that cannot be read falls
   back to the pid alone (an Escaped defect of `webpid-1`; `webpid-2`); the Attempt's own `system` and the release it may read are
-  resolved apart, and the test of `sbxpre-1` runs a stand-in entry, not the Preflight (`sbxpre-2`). Its smaller points are
-  `webfence-3` and `websignin-3`. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
+  resolved apart, and the test of `sbxpre-1` runs a stand-in entry, not the Preflight (`sbxpre-3`). Its smaller points are
+  `webfence-3` and `websignin-3`. Use on that release showed what the stand-in hid: no Attempt gets the script at all, because
+  the Attempt's PATH is added after `attemptEnv` has looked for the install (work:e9f99496; a second Escaped defect of `sbxpre-1`;
+  `sbxpre-2`). `prefercompat-1` stopped without a change: its Worker found that without the read path `work replay` no longer reads
+  a finished Work whose pinned spec holds `prefer` (work:9fa66ffe); whether a stored spec stays readable for ever is open. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
   were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
