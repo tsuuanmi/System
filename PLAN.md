@@ -353,7 +353,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   consecutive `ui_drift` failures, while a timeout or a stall still says nothing (`webdrift-1`); `cooldownSeconds` gets a longer default
   (`webquota-1`); a failure's screenshot is kept and the README warns of what it shows. Two releases: batch 2 is `rsrcdel-1`, `webab-1`,
   `prefer-1`, `lanes-1`, `critique-1` and `stabgate-1`, with the Operator's approval; batch 3 is the twelve runtime-web Items, released
-  by the caller. The canary's units are installed on the Host by the caller once `webcanary-1` and `webcanary-2` are released (its own
+  by the caller. The Critique of batch 2's diff (summary `sha256:42fa2165b68b`) said it was not ready: a `research` Work of the last
+  release pinned a spec with `prefer`, which the new strict schema could no longer read (`specprefer-1`), and the new Workflows' tests
+  passed with a step rewired to the wrong Artifact (`lanestest-1`); both join batch 2. An Escaped defect of `webab-1`: a smoke test that
+  only `smoke-full` runs still expected `web.browse` (#818). The canary's units are installed on the Host by the caller once
+  `webcanary-1` and `webcanary-2` are released (its own
   two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
