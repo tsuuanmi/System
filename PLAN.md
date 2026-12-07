@@ -375,9 +375,13 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `webfence-2`, in the second part. On its two open questions the operator settled (Intent `714b3815c10d`): a drift streak survives
   its cooldown (`webdrift-3` pins it), and a `Docs-Unchanged:` line counts wherever it stands in a Worker's commit message. The
   first Work of `sbxpre-1` failed and said why (the Sandbox cannot show a link); its line was rewritten and the second passed. The
-  canary's units are installed on the Host by the caller once
-  `webcanary-1` and `webcanary-2` are released (its own
-  two time limits, constants, are deleted, #807).
+  batch was released on 2026-12-07 in two updates: its first part (`cf82f211`) and then the rest (`951eaa12`; the install runs
+  `c6aff285`). The Critique of the second part (summary `sha256:32079e0a6648`) found nothing weaker than the release before it and
+  two claims not met in full: the cleanup of a failed launch still trusts a reused pid, and a start time that cannot be read falls
+  back to the pid alone (an Escaped defect of `webpid-1`; `webpid-2`); the Attempt's own `system` and the release it may read are
+  resolved apart, and the test of `sbxpre-1` runs a stand-in entry, not the Preflight (`sbxpre-2`). Its smaller points are
+  `webfence-3` and `websignin-3`. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
+  were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807).
 
 ## 4. Future, not current gates
 
