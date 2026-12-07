@@ -166,7 +166,11 @@ export function installManagedChrome(options: { dir?: string; lock?: ChromeLock;
       // Owner-only, whatever the process umask.
       mkdirSync(dirname(root), { recursive: true, mode: 0o700 })
       await (options.install ?? unpackPackage)(pkg, part)
-      if (!existsSync(path)) renameSync(part, root)
+      if (!existsSync(path)) {
+        // A place without its executable is not a Chrome (an interrupted delete, a full disk): it would fail the rename at every launch.
+        rmSync(root, { recursive: true, force: true })
+        renameSync(part, root)
+      }
       return path
     })()
       .catch((error: Error) => {
