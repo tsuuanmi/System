@@ -115,14 +115,14 @@ export interface ProfileHolderOptions {
   proc?: ProcReader
 }
 
-/** Whether `a` and `b` are the same directory by device and inode; true when either cannot be read (so a lock holds). */
-function sameDirectory(a: string, b: string): boolean {
+/** Whether `a` and `b` are the same directory by device and inode; `onUnreadable` when either cannot be read. */
+function sameDirectory(a: string, b: string, onUnreadable = true): boolean {
   try {
     const sa = statSync(a)
     const sb = statSync(b)
     return sa.dev === sb.dev && sa.ino === sb.ino
   } catch {
-    return true
+    return onUnreadable
   }
 }
 
@@ -135,12 +135,14 @@ function accountChromePath(options: ProfileHolderOptions): string | undefined {
 }
 
 /**
- * Whether a live process's command line names the profile (same device and inode as `profileDir`, or unreadable working directory / directory stat),
- * or has no `--user-data-dir=` at all while its executable (`/proc/<pid>/exe`) is the Chrome this Account would run.
+ * Whether a live process's command line names the profile (same device and inode as `profileDir`, or `onUnreadable`
+ * when the working directory or directory stat cannot be read), or (when `onUnreadable` is true, for lock safety)
+ * has no `--user-data-dir=` at all while its executable (`/proc/<pid>/exe`) is the Chrome this Account would run.
  */
-function namesProfile(args: string[], pid: number, profileDir: string, options: ProfileHolderOptions, proc: ProcReader): boolean {
+function namesProfile(args: string[], pid: number, profileDir: string, options: ProfileHolderOptions, proc: ProcReader, onUnreadable = true): boolean {
   const dataDirs = args.filter((arg) => arg.startsWith('--user-data-dir=')).map((arg) => arg.slice('--user-data-dir='.length))
   if (dataDirs.length === 0) {
+    if (!onUnreadable) return false
     const exe = proc.exe(pid)
     if (exe === undefined) return true
     const chrome = accountChromePath(options)
@@ -161,9 +163,9 @@ function namesProfile(args: string[], pid: number, profileDir: string, options: 
         cwd = proc.cwd(pid)
         cwdRead = true
       }
-      if (cwd === undefined) return true
+      if (cwd === undefined) return onUnreadable
     }
-    return sameDirectory(resolve(cwd ?? '/', dir), profileDir)
+    return sameDirectory(resolve(cwd ?? '/', dir), profileDir, onUnreadable)
   })
 }
 
@@ -274,8 +276,8 @@ export function startTimeOf(pid: number): string | undefined {
   return start === 'gone' || start === 'unknown' ? undefined : start
 }
 
-/** Whether the process `pid` (started at `start`, when known) is gone within `ms`: another process under the pid is not it. */
-export async function gone(pid: number, ms: number, start?: string): Promise<boolean> {
+/** Whether the process `pid` (started at `start`) is gone within `ms`: another process under the pid is not it. */
+export async function gone(pid: number, ms: number, start: string): Promise<boolean> {
   for (const end = Date.now() + ms; !exited(pid, start); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
   return true
 }
@@ -294,12 +296,14 @@ export function killChrome(pid: number): void {
 
 /**
  * Chrome closed within `ms` and shown to have exited, killed when it has not (`pid` is the process of the Chrome this
- * process launched, from the profile's lock; nothing else is ever killed). Never waits longer than the clocks, however Chrome hangs.
+ * process launched, from the profile's lock, with its `start` time; nothing else is ever killed, and an unreadable start
+ * time is never taken for the same process). Never waits longer than the clocks, however Chrome hangs.
  * The result is what could not be verified, if anything.
  */
-export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number, start?: string): Promise<string | undefined> {
+export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number, start: string | undefined): Promise<string | undefined> {
   await within(ms, context.close()).catch(() => undefined)
   if (pid === undefined) return 'the browser process was not identified (no profile lock holder after launch); its exit is unverified'
+  if (start === undefined) return `the exit of the browser process ${pid} is unverified because its start time could not be read`
   if (await gone(pid, ms, start)) return undefined
   if (parentOf(pid) !== process.pid) return `the browser process ${pid} is not a child of this process; it was not killed`
   if (exited(pid, start)) return undefined
@@ -308,12 +312,22 @@ export async function closeBrowser(context: BrowserContext, pid: number | undefi
   return `the browser process ${pid} did not exit when it was closed; it was killed`
 }
 
+/** A launched browser context together with the profile lock's pid and start time read at once. */
+export interface LaunchedBrowser {
+  context: BrowserContext
+  /** Chrome's process, from the profile's lock once it is up. */
+  pid: number | undefined
+  /** Its start time when the pid was taken: a process with the pid and another start time is not it. */
+  start: string | undefined
+}
+
 /**
- * One launch, ended at the launch clock plus a margin even when it neither returns nor fails. A launch that
- * fails or is abandoned must not leave Chrome running: the process that took the profile's lock since the launch began
- * is killed only when this process started it (its parent is this process): a Chrome that took the profile some other way is never ours. A context that comes up late is closed.
+ * One launch, ended at the launch clock plus a margin even when it neither returns nor fails. Returns the context
+ * together with the profile lock's pid and start time read at once. A launch that fails or is abandoned must not leave
+ * Chrome running: the process that took the profile's lock since the launch began is killed only when this process
+ * started it (its parent is this process) and its command line names this profile. A context that comes up late is closed.
  */
-export async function launchBounded(launcher: typeof launch, web: LaunchConfig, display: Display): Promise<BrowserContext> {
+export async function launchBounded(launcher: typeof launch, web: LaunchConfig, display: Display, proc: ProcReader = defaultProc): Promise<LaunchedBrowser> {
   const before = profileLockPid(web.profileDir)
   const started = launcher(web, display)
   let timer: NodeJS.Timeout | undefined
@@ -324,10 +338,20 @@ export async function launchBounded(launcher: typeof launch, web: LaunchConfig, 
     )
   })
   try {
-    return await Promise.race([started, gaveUp])
-  } catch (error) {
+    const context = await Promise.race([started, gaveUp])
     const pid = profileLockPid(web.profileDir)
-    if (pid !== undefined && pid !== before && !exited(pid, startTimeOf(pid)) && parentOf(pid) === process.pid) killChrome(pid)
+    const start = pid === undefined ? undefined : startTimeOf(pid)
+    return { context, pid, start }
+  } catch (error) {
+    const lock = lockOf(web.profileDir)
+    if (lock !== undefined && lock.host === hostname() && lock.pid !== before && parentOf(lock.pid) === process.pid) {
+      const args = proc.cmdline(lock.pid)
+      if (
+        args !== undefined &&
+        namesProfile(args, lock.pid, web.profileDir, { executablePath: web.executablePath, managedDir: web.managedDir, proc }, proc, false)
+      )
+        killChrome(lock.pid)
+    }
     // Nothing waits for the late context: neither its launch failing nor its close failing may reach the process.
     void started.then((late) => late.close()).catch(() => {})
     throw error
