@@ -110,7 +110,6 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    machine (\`~\` expanded), or the Workflow's contents. The others bundled:
    maintain (a cleanup that keeps
    behaviour), research (questions answered from the web),
-   research-source (questions about a repository's source),
    plan (Item lines proposed from an Intent), brainstorm, and checks (the Sub-workflow the others use to
    check a change).
    A Batch branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into

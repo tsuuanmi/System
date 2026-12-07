@@ -106,7 +106,7 @@ change or a stored report). **Software Development** and
 **Scientific Research** are the two primary product use cases
 ([GLOSSARY](../../GLOSSARY.md)), not variations of one coding template.
 The Workflows and tests that serve them today keep their names, Software
-Engineering (`develop`) and Research (`research`, `research-source`).
+Engineering (`develop`) and Research (`research`).
 The `research` Workflows answer a question from cited sources: their
 verifier checks that quotations are at their URLs, not that a claim
 follows from them. An analysis is a `develop` Work in a repository whose

@@ -45,6 +45,7 @@ test('both repository Workflow files parse and resolve with the same schema', ()
   )
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
+  assert.equal((research.steps.find((s) => s.id === 'investigate') as { prefer?: string }).prefer, 'web.browse', 'ro-12')
 })
 
 test('research.yaml: a failing citations verdict reopens investigate once with the verdict as `failure`; a second one is the outcome', () => {
@@ -112,30 +113,6 @@ test('research.yaml: a failing citations verdict reopens investigate once with t
   assert.equal(again, undefined)
 })
 
-test('research-source.yaml compiles like research.yaml, has no prefer, and reads the repository checkout', () => {
-  const load = (file: string) => resolve(parseWorkflow(fixture(file)), available)
-  const web = load('research.yaml')
-  const source = load('research-source.yaml')
-  assert.equal(source.workflow.id, 'research-source')
-  assert.deepEqual(
-    source.steps.map((s) => s.id),
-    web.steps.map((s) => s.id),
-  )
-  const investigate = (spec: typeof web) =>
-    spec.steps.find((s) => s.id === 'investigate') as { prefer?: string; instructions?: string; capabilities: string[]; outputs: string[] }
-  assert.equal(investigate(web).prefer, 'web.browse', 'ro-12')
-  assert.equal(investigate(source).prefer, undefined)
-  assert.ok(!/^\s*prefer:/m.test(fixture('research-source.yaml')))
-  assert.deepEqual(investigate(source).capabilities, ['web.search', 'repo.read', 'tier.standard'])
-  assert.deepEqual(investigate(source).outputs, investigate(web).outputs)
-  assert.match(investigate(source).instructions ?? '', /raw\.githubusercontent\.com\/<owner>\/<repo>\/<commit>\/<path>/)
-  assert.deepEqual(
-    source.steps.filter((s) => s.id !== 'investigate'),
-    web.steps.filter((s) => s.id !== 'investigate'),
-    'verifier and criteria unchanged',
-  )
-})
-
 test('plan.yaml compiles to one read-only Worker step writing items', () => {
   const spec = resolve(parseWorkflow(fixture('plan.yaml')), available)
   assert.deepEqual(
@@ -161,18 +138,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       .filter((e) => e.name.endsWith('.yaml'))
       .map((e) => e.name)
       .sort(),
-    [
-      'brainstorm.yaml',
-      'checks.yaml',
-      'develop.yaml',
-      'land.yaml',
-      'maintain.yaml',
-      'merge.yaml',
-      'plan.yaml',
-      'research-source.yaml',
-      'research.yaml',
-      'ship.yaml',
-    ],
+    ['brainstorm.yaml', 'checks.yaml', 'develop.yaml', 'land.yaml', 'maintain.yaml', 'merge.yaml', 'plan.yaml', 'research.yaml', 'ship.yaml'],
   )
   assert.deepEqual(
     entries

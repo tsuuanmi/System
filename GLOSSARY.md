@@ -90,7 +90,7 @@ _Avoid_: user, admin, team
 **Software Development** and **Scientific Research**:
 The two primary use cases of the product (Charter, P2). The Workflows and
 tests that serve them keep their own names: Software Engineering (`develop`)
-and Research (`research`, `research-source`). A Work counts for one of the
+and Research (`research`). A Work counts for one of the
 two by what is accepted: a statement about the world (a number, a
 conclusion, a synthesis of sources) is Scientific Research, the behaviour
 of software is Software Development. So an analysis carried by `develop`

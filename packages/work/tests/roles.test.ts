@@ -3,7 +3,6 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { Capabilities, type WorkerPort } from '../src/registry.ts'
 import { WorkflowError, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -80,27 +79,6 @@ test('research investigate needs web.search, prefers web.browse and resolves wit
   assert.equal(Reflect.get(step, 'prefer'), 'web.browse')
   assert.deepEqual(caps(spec, 'investigate'), ['web.search', 'tier.standard'])
   assert.deepEqual(Reflect.get(step, 'retry'), { onFail: ['investigate', 'citations'], max: 1 })
-})
-
-test('research-source investigate needs web.search and repo.read and has no prefer', () => {
-  const spec = resolve(parseWorkflow(fixture('research-source.yaml')), everything, fixture)
-  assert.deepEqual(caps(spec, 'investigate'), ['web.search', 'repo.read', 'tier.standard'])
-  assert.equal(Reflect.get(spec.steps.find((s) => s.id === 'investigate')!, 'prefer'), undefined)
-})
-
-test('research-source.yaml routes only to an Account with repo.read', () => {
-  const spec = resolve(parseWorkflow(fixture('research-source.yaml')), everything, fixture)
-  const needs = caps(spec, 'investigate')
-  const worker = (ref: string, capabilities: string[]): WorkerPort => ({ ref, capabilities, run: async () => ({ status: 'succeeded', outputs: {} }) })
-  const web = worker('web/fake', ['web.search', 'web.browse', 'tier.standard'])
-  const claude = worker('claude-code/fake', ['repo.read', 'repo.write', 'web.search', 'tier.standard'])
-  const only = new Capabilities()
-  only.registerWorker(web)
-  assert.equal(only.routeWorker(needs).selected, undefined)
-  const both = new Capabilities()
-  both.registerWorker(web)
-  both.registerWorker(claude)
-  assert.equal(both.routeWorker(needs).selected?.ref, claude.ref)
 })
 
 test('no shipped Workflow names a retired capability', () => {

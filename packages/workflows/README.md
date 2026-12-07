@@ -71,7 +71,7 @@ capabilities: a step needing one is refused at admission.
 
 ### The bundled Workflows
 
-The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `research-source.yaml`, `plan.yaml`,
+The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `plan.yaml`,
 `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
@@ -124,11 +124,6 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `r
   Account) and to any other capable Account when none can take it (unavailable, signed out, limited, no free slot, or
   its attempt failed and it left routing); `prefer` ranks without requiring, so a Host with no such Account still
   runs it.
-- [research-source.yaml](research-source.yaml) — same steps, verifier and criteria as `research.yaml`, but
-  `investigate` needs `web.search` and `repo.read` (so a web Account cannot take it) and has no `prefer`, and reads
-  the Task's repository checkout, citing public repositories by pinned
-  `raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` URLs. Use `research.yaml` for questions answered from
-  the web, `research-source.yaml` for questions about a repository's source.
 - [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
   other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.
