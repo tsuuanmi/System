@@ -266,6 +266,18 @@ test("a web Worker's Provider is its Site's, as the UI map names it: OpenAI for 
   )
 })
 
+test('`driftFailures` is a whole number above 0 on the Account; anything else is refused', () => {
+  const { listings, workers } = mount([{ driftFailures: 0 }, { driftFailures: -1 }, { driftFailures: 1.5 }, { driftFailures: 2 }, {}])
+  assert.match(reasons(listings)[0]!, /driftFailures is 0; it must be a whole number above 0/)
+  assert.match(reasons(listings)[1]!, /driftFailures is -1/)
+  assert.match(reasons(listings)[2]!, /driftFailures is 1\.5/)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/chatgpt/a3', 'web/chatgpt/a4'],
+  )
+  assert.match(reasons(mount([{ driftFailures: Number.NaN }]).listings)[0]!, /driftFailures is NaN/)
+})
+
 test('unloading the row ends the browser session of each Account; mounting it again gives a session that works', async () => {
   const profile = join(root, 'web', 'unload')
   const first = mount([{ profileDir: profile }])

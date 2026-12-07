@@ -24,12 +24,12 @@ let count = 0
 /** The clock's time as the Host prints it: local, hours and minutes. */
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const START = Date.parse('2026-11-08T05:10:00')
-const SETTINGS: HealthSettings = { cooldownSeconds: [120, 300] }
-function health(dir = join(root, `account-${count++}`)) {
+const SETTINGS: HealthSettings = { cooldownSeconds: [120, 300], driftFailures: 3 }
+function health(dir = join(root, `account-${count++}`), settings: HealthSettings = SETTINGS) {
   const clock = { now: START }
   const notices: string[] = []
   const make = () => {
-    const h = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (line) => notices.push(line), settings: SETTINGS })
+    const h = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now, log: (line) => notices.push(line), settings })
     made.push(h)
     return h
   }
@@ -45,7 +45,7 @@ test('classify: what a failure says about the Account, by the error kind and nev
     ['a site error', failed('overloaded'), 'cooling'],
     ['a suspected rate limit', failed('quota_exhausted', 'send'), 'cooling'],
     ['a timeout', failed('timeout'), undefined],
-    ['a page that drifted', failed('ui_drift'), undefined],
+    ['a page that drifted', failed('ui_drift'), 'cooling'],
     ['no kind', failed(), undefined],
     ['a sign-in wall before the Site was reached', { failedStage: 'launch', kind: 'reauth_required', reachedSite: false }, undefined],
     ['a failed launch', { failedStage: 'launch', kind: 'challenge', reachedSite: true }, undefined],
@@ -236,4 +236,49 @@ test('routing skips an Account in quarantine and uses the other; it is back when
   assert.deepEqual(capabilities.workerRefs(), ['web/chatgpt/1', 'web/chatgpt/second'])
   a.health.recheckPassed()
   assert.equal(capabilities.routeWorker(['research']).selected?.ref, 'web/chatgpt/1')
+})
+
+test('three consecutive ui_drift failures cool the Account with the reason that the page no longer fits the map; two do not, a success restarts the count, and three timeouts change nothing', () => {
+  const { health: h, clock, notices } = health()
+  h.failure(failed('ui_drift'))
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'ready')
+  assert.equal(h.unavailable(), undefined)
+  assert.deepEqual(notices, [])
+
+  // A success between them starts the count again.
+  h.success()
+  h.failure(failed('ui_drift'))
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'ready')
+  assert.equal(h.unavailable(), undefined)
+
+  // The third consecutive ui_drift cools the Account for the first of cooldownSeconds and becomes ready by itself.
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'cooling')
+  assert.equal(h.record.reason, 'the page no longer fits the map')
+  assert.match(h.unavailable()!, /cooling down since .* after the page no longer fits the map/)
+  assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
+  clock.now += 120_000
+  assert.equal(h.unavailable(), undefined)
+
+  // Three timeouts change nothing on a ready Account.
+  const { health: t, notices: tNotices } = health()
+  for (let i = 0; i < 3; i++) t.failure(failed('timeout'))
+  assert.equal(t.record.state, 'ready')
+  assert.equal(t.unavailable(), undefined)
+  assert.deepEqual(tNotices, [])
+
+  // Custom driftFailures (2) cools after 2, and a further ui_drift after cooldown ends uses the next of cooldownSeconds.
+  const { health: custom, clock: customClock } = health(undefined, { cooldownSeconds: [120, 300], driftFailures: 2 })
+  custom.failure(failed('ui_drift'))
+  assert.equal(custom.record.state, 'ready')
+  custom.failure(failed('ui_drift'))
+  assert.equal(custom.record.state, 'cooling')
+  assert.equal(custom.record.cooldownUntil, new Date(customClock.now + 120_000).toISOString())
+  customClock.now += 120_000
+  assert.equal(custom.unavailable(), undefined)
+  custom.failure(failed('ui_drift'))
+  assert.equal(custom.record.state, 'cooling')
+  assert.equal(custom.record.cooldownUntil, new Date(customClock.now + 300_000).toISOString())
 })
