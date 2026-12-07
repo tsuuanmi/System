@@ -67,3 +67,12 @@ test('a UI map accepts answer.leakedTokens as a list of strings, defaults it to 
   assert.deepEqual(loadUiMap(MAP.replace('elements:', "answer: { leakedTokens: ['<escape>'] }\nelements:")).answer.leakedTokens, ['<escape>'])
   assert.throws(() => loadUiMap(MAP.replace('elements:', 'answer: { leakedTokens: [1] }\nelements:')), /answer\/leakedTokens\/0 must be string/)
 })
+
+test('a UI map whose element and action set `unverified: true` loads (a note for the map keeper, read by no code)', () => {
+  const text = MAP.replace(
+    '  auth.login:\n    candidates: [{ testId: login-button }]',
+    '  auth.login:\n    unverified: true\n    candidates: [{ testId: login-button }]',
+  ).replace('  composer.insert:\n', '  composer.insert:\n    unverified: true\n')
+  assert.match(text, /unverified/)
+  assert.doesNotThrow(() => loadUiMap(text))
+})
