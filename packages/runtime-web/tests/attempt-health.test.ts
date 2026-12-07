@@ -74,3 +74,14 @@ test('recheck of a profile a running Chrome holds is refused and leaves the stat
     process.kill(holder, 'SIGKILL')
   }
 })
+
+test('recheck that fails with a first ui_drift leaves the Account ready and reports the unchanged state', { skip, timeout: 60_000 }, async () => {
+  const fake = await site({ chatToggleBroken: true })
+  const { acc, health } = healthy(web(fake))
+  const session = new BrowserSession({ web: acc.web, subprocess: realSubprocess() })
+  const report = await recheck(session, acc.web, MAP, health)
+  assert.equal(report.ready, false)
+  assert.equal(report.state, 'ready')
+  assert.equal(health.record.driftConsecutive, 1)
+  assert.match(report.detail, /\(the state is unchanged\)$/)
+})

@@ -5,7 +5,7 @@
  */
 import { navigationMs, type WebConfig } from './config.ts'
 import { ProviderError, type UiMap } from './driver/index.ts'
-import { classify, type AccountHealth, type HealthState } from './health.ts'
+import type { AccountHealth, HealthState } from './health.ts'
 import type { BrowserSession, Tab } from './session.ts'
 import { enterChat, proceduresOf, requireSignedIn } from './turn.ts'
 
@@ -43,8 +43,9 @@ export async function recheck(session: BrowserSession, web: WebConfig, map: UiMa
     const reason = (error as Error).message.split('\n')[0] ?? 'failed'
     const kind = error instanceof ProviderError ? error.kind : undefined
     // A refusal to open the page at all is the Host's; what the page showed moves the state as an attempt's failure does.
+    const before = health.record.state
     if (reachedSite) health.failure({ kind, reachedSite })
-    return report(false, reason + (reachedSite && !classify({ kind, reachedSite }) ? ' (the state is unchanged)' : ''))
+    return report(false, reason + (reachedSite && health.record.state === before ? ' (the state is unchanged)' : ''))
   } finally {
     await tab?.release()
   }

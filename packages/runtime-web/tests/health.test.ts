@@ -295,3 +295,41 @@ test('default cooldownSeconds cools down 120, 300, 900 and 3600 seconds on conse
     clock.now += expectedSeconds * 1000
   }
 })
+
+test('a non-drift failure that reached the Site resets the drift streak; one that never reached the Site leaves it', () => {
+  const { health: h, notices } = health()
+  h.failure(failed('ui_drift'))
+  h.failure(failed('ui_drift'))
+  h.failure(failed('timeout'))
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'ready')
+  assert.equal(h.record.driftConsecutive, 1)
+  assert.deepEqual(notices, [])
+
+  // A failure that never reached the Site says nothing about the page and leaves the streak.
+  h.failure({ failedStage: 'launch', reachedSite: false })
+  h.failure({ failedStage: 'launch', kind: 'timeout', reachedSite: true })
+  assert.equal(h.record.driftConsecutive, 1)
+
+  // Two more drifts reach the limit and cool the Account.
+  h.failure(failed('ui_drift'))
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'cooling')
+})
+
+test('a drift below the limit changes driftConsecutive alone, so a site error of an attempt that started before it still cools', () => {
+  const { health: h, clock } = health()
+  const startedAt = clock.now - 30_000
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'ready')
+  assert.equal(h.record.driftConsecutive, 1)
+  assert.equal(h.record.lastSiteError, undefined)
+  assert.equal(h.record.consecutive, 0)
+
+  clock.now += 1_000
+  h.failure(failed('overloaded'), startedAt)
+  assert.equal(h.record.state, 'cooling')
+  assert.equal(h.record.consecutive, 1)
+  assert.equal(h.record.driftConsecutive, 0)
+  assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
+})

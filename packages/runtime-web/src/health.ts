@@ -162,16 +162,22 @@ export class AccountHealth {
   /** An attempt that started at `startedAt` failed: the state it leads to, if any. Site errors of attempts that ran at the same time count once. */
   failure(failure: Failure, startedAt: number = this.now()): void {
     const to = classify(failure)
-    if (!to) return
+    if (!to) {
+      if (failure.reachedSite && failure.failedStage !== 'launch' && this.data.driftConsecutive) {
+        this.data = { ...this.data, driftConsecutive: 0 }
+        this.save()
+      }
+      return
+    }
     this.unavailable()
     if (to === 'cooling') {
       if (this.sameIncident(startedAt)) return
-      const lastSiteError = new Date(this.now()).toISOString()
       const driftConsecutive = failure.kind === 'ui_drift' ? (this.data.driftConsecutive ?? 0) + 1 : 0
       if (failure.kind === 'ui_drift' && driftConsecutive < this.settings.driftFailures) {
-        this.data = { ...this.data, driftConsecutive, lastSiteError }
+        this.data = { ...this.data, driftConsecutive }
         return this.save()
       }
+      const lastSiteError = new Date(this.now()).toISOString()
       const consecutive = this.data.consecutive + 1
       const seconds = this.settings.cooldownSeconds[Math.min(consecutive - 1, this.settings.cooldownSeconds.length - 1)] ?? 120
       this.data = {
