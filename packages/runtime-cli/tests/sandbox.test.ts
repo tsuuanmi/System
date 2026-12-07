@@ -19,8 +19,7 @@ import { git } from '../../testing/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import {
   SANDBOX_LAYER_UNAVAILABLE,
-  attemptPolicy,
-  attemptEnv,
+  attemptSandbox,
   hostRelease,
   realHost,
   startCommand,
@@ -41,6 +40,7 @@ const plan = {
   common: { dir: '/srv/repo/.git', hooks: true },
   readOnly: ['/home/op/.nvm/versions/node/v24/bin'],
   readWrite: ['/home/op/.dsh/system/antigravity/a/.gemini'],
+  writesRepository: true,
 }
 const ws = { root: '/home/op/.dsh/system/attempts/a1', work: '/home/op/.dsh/system/attempts/a1/work' } as Workspace
 
@@ -278,6 +278,8 @@ test('in the Sandbox of a repo.read step, writing the checkout and git stash fai
     '(echo x > probe.txt) 2>/dev/null && add checkout=ok || add checkout=denied',
     '(if [ -f probe.txt ]; then git add probe.txt && git -c user.name=t -c user.email=t@t stash push -q -m s; else git update-ref refs/stash HEAD; fi) 2>/dev/null && add stash=ok || add stash=denied',
     '(echo out > ../out/findings) 2>/dev/null && add out=ok || add out=denied',
+    '(echo x > "$HOME/probe") 2>/dev/null && add home=ok || add home=denied',
+    'git status --porcelain >/dev/null 2>&1 && add status=ok || add status=failed',
     'printf \'{"type":"result","subtype":"success","is_error":false,"result":"%s","structured_output":{"status":"done","reason":"%s"},"usage":{"input_tokens":1,"output_tokens":1}}\\n\' "$r" "$r"',
   ].join('\n')
 
@@ -295,7 +297,7 @@ test('in the Sandbox of a repo.read step, writing the checkout and git stash fai
   try {
     const result = await ro.worker.run(ro.request)
     assert.equal(result.status, 'succeeded', result.reason)
-    assert.equal(result.message, 'checkout=denied;stash=denied;out=ok;')
+    assert.equal(result.message, 'checkout=denied;stash=denied;out=ok;home=ok;status=ok;')
     assert.equal(git(ro.repository, 'for-each-ref', 'refs/stash').trim(), '', 'no stash ref written')
   } finally {
     ro.close()
@@ -315,7 +317,7 @@ test('in the Sandbox of a repo.read step, writing the checkout and git stash fai
   try {
     const result = await rw.worker.run(rw.request)
     assert.equal(result.status, 'succeeded', result.reason)
-    assert.equal(result.message, 'checkout=ok;stash=ok;out=ok;')
+    assert.equal(result.message, 'checkout=ok;stash=ok;out=ok;home=ok;status=ok;')
     assert.notEqual(git(rw.repository, 'rev-parse', '--verify', '--quiet', 'refs/stash').trim(), '', 'stash ref written')
   } finally {
     rw.close()
@@ -338,8 +340,7 @@ function operator(path: (home: string) => string[], build?: (home: string, attem
   // `running.module`: the file the Host "runs from" (`hostRelease` reads its real path); a test sets it inside an install's release.
   const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined, release: (p) => hostRelease(p, running.module || undefined) }
   const plan = (command = '/bin/sh') => {
-    const release = host.release(PATH)
-    return attemptPolicy(ws, { state, command, env: { PATH }, ...(release ? { release } : {}) }, host)
+    return attemptSandbox(ws, { state, command, env: { PATH }, writesRepository: true }, host).policy
   }
   const run = async (script: string, command = '/bin/sh', env: Record<string, string> = {}) => {
     const { argv } = await localSandbox().confine(['/bin/sh', '-c', script], plan(command))
@@ -523,7 +524,9 @@ test('a write under /tmp works in the Sandbox (its own tmpfs), and `pnpm install
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`)
 })
 
-test("an install's entry on PATH runs in the layer through the release the Host runs, and nothing else of the install is shown", { skip }, async () => {
+test("an install's entry on PATH runs in the layer through the release the Host runs, not the one `current` names, and nothing else of the install is shown", {
+  skip,
+}, async () => {
   const saved = process.env.SYSTEM_INSTALL
   try {
     let install = ''
@@ -535,14 +538,17 @@ test("an install's entry on PATH runs in the layer through the release the Host 
         const release = join(install, 'releases', 'r1')
         file(join(release, 'packages', 'cli', 'package.json'), JSON.stringify({ bin: { system: './lib/bin.js' } }))
         file(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("release-ran " + process.argv.slice(2).join(" "))\n')
-        file(join(install, 'releases', 'r0', 'marker'), 'other')
+        const other = join(install, 'releases', 'r0')
+        file(join(other, 'packages', 'cli', 'package.json'), JSON.stringify({ bin: { system: './lib/bin.js' } }))
+        file(join(other, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("current-ran")\n')
+        file(join(other, 'marker'), 'other')
         file(join(install, 'profile.yml'), 'secret')
-        symlinkSync(release, join(install, 'current'))
+        symlinkSync(other, join(install, 'current'))
         file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
         running.module = join(release, 'packages', 'cli', 'lib', 'bin.js')
       },
     )
-    const env = attemptEnv(o.ws, { PATH: o.PATH }, o.host.release(o.PATH))
+    const { env } = attemptSandbox(o.ws, { state: o.state, command: '/bin/sh', env: { PATH: o.PATH }, writesRepository: true }, o.host)
     const r = await o.run(
       `system a b; for p in profile.yml releases/r0/marker; do [ -e ${install}/$p ] && echo SEEN $p; done; echo x > ${install}/releases/r1/probe 2>/dev/null && echo WROTE; true`,
       '/bin/sh',
@@ -552,6 +558,7 @@ test("an install's entry on PATH runs in the layer through the release the Host 
     assert.ok(!existsSync(join(install, 'releases', 'r1', 'probe')))
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /^release-ran a b$/m)
+    assert.doesNotMatch(r.stdout, /current-ran/)
     assert.doesNotMatch(r.stdout, /SEEN/)
   } finally {
     if (saved === undefined) delete process.env.SYSTEM_INSTALL
@@ -571,6 +578,7 @@ const systemScript = (body: string) =>
 
 test("an Attempt through the agent's entry gets its own `system` from the install on the host's PATH", { skip }, async () => {
   const saved = { install: process.env.SYSTEM_INSTALL, path: process.env.PATH }
+  const piped: string[] = []
   try {
     const s = await setup(
       (h) => {
@@ -581,18 +589,25 @@ test("an Attempt through the agent's entry gets its own `system` from the instal
         file(join(release, 'packages', 'cli', 'lib', 'bin.js'), 'console.log("release-ran " + process.argv.slice(2).join(" "))\n')
         symlinkSync(release, join(install, 'current'))
         file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
-        process.env.PATH = `${join(install, 'bin')}:${saved.path ?? ''}`
+        // The first `node` on PATH is not the Host's (a repository's pinned Node, here one that fails): the script runs the Host's own.
+        file(join(h, 'pinned', 'bin', 'node'), '#!/bin/sh\nexit 7\n', 0o755)
+        piped.push(join(h, 'pinned', 'bin'), join(install, 'bin'))
+        process.env.PATH = `${piped.join(':')}:${saved.path ?? ''}`
         return { ...realHost(), home: () => h, release: (p) => hostRelease(p, join(release, 'packages', 'cli', 'lib', 'bin.js')) }
       },
       true,
       'claude-code',
       () => localSandbox(),
-      { agentScript: systemScript('system checks preflight') },
+      { agentScript: systemScript('system checks preflight; echo "PATH=$PATH"') },
     )
     try {
       const result = await s.worker.run(s.request)
       assert.equal(result.status, 'succeeded', result.reason)
       assert.match(result.message ?? '', /release-ran checks preflight/)
+      // The whole PATH baseEnv gave follows the script's directory.
+      const path = /PATH=(\S+)/.exec(result.message ?? '')?.[1] ?? ''
+      assert.ok(path.includes('/.system-bin:'), path)
+      assert.ok(path.slice(path.indexOf('/.system-bin:') + '/.system-bin:'.length).startsWith(piped.join(':')), path)
     } finally {
       s.close()
     }

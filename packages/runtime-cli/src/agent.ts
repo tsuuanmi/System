@@ -14,8 +14,7 @@ import { CLOCKS, requestedTier, writesRepository, type WorkerPort } from '@syste
 import { adapterFor } from './adapters/index.ts'
 import {
   SANDBOX_LAYER_UNAVAILABLE,
-  attemptEnv,
-  attemptPolicy,
+  attemptSandbox,
   exited,
   minutesToMs,
   readIdentity,
@@ -192,9 +191,6 @@ async function attempt(
           env: staged.env,
           ...(account.sandbox ? { sandbox: account.sandbox } : {}),
         })
-        // The adapter built the PATH (baseEnv), so the Attempt's own `system` goes first on that one, after it and for the policy too (sbxpre-2).
-        const release = account.sandbox ? host.release(invocation.env.PATH) : undefined // once: the script and the read-only root name the same release (sbxpre-3)
-        if (account.sandbox) invocation.env = attemptEnv(ws, invocation.env, release)
         executor.scope = invocation.scope
         // The layer is part of the spawn: when it cannot start, or enforces less than all, the attempt fails Outside and the Runtime never runs unwrapped (ADR-0016 decision 3).
         let argv = invocation.argv
@@ -206,19 +202,16 @@ async function attempt(
               fields: { kind: 'load', cause: 'sandbox-layer' },
             }
           try {
+            // The adapter built the PATH (baseEnv); the Attempt's own `system` goes first on it, and the policy is from the same release (sbxpre-2, sbxpre-3).
+            const given = attemptSandbox(
+              ws,
+              { state: dirname(attemptsDir), command: account.command, env: invocation.env, writesRepository: writesRepository(request.capabilities) },
+              host,
+            )
+            invocation.env = given.env
             const confined = await confiner.confine(
               invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)),
-              attemptPolicy(
-                ws,
-                {
-                  state: dirname(attemptsDir),
-                  command: account.command,
-                  env: invocation.env,
-                  writesRepository: writesRepository(request.capabilities),
-                  ...(release ? { release } : {}),
-                },
-                host,
-              ),
+              given.policy,
               ctx.signal,
             )
             if (confined.enforcement !== 'full')
