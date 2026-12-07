@@ -29,6 +29,8 @@ export interface SessionOptions {
   display?: () => Promise<Display>
   /** Only for tests: what installs the Chrome before the launch clock starts (default `ensureChrome`, none when a `launcher` is given). */
   ensureChrome?: typeof ensureChrome
+  /** Only for tests: the process seam the end kills a Chrome that does not exit through (default `/proc` and signals). */
+  proc?: ProcReader
 }
 
 /** What the session did about pages it did not open, since its Chrome started. */
@@ -449,7 +451,7 @@ export class BrowserSession {
 
   /** Chrome closed and shown to have exited (killed when it has not), then the display stopped. */
   private async shut(context: BrowserContext | undefined, pid: number | undefined, start: string | undefined, display: Display): Promise<string | undefined> {
-    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close'), start) : undefined
+    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close'), start, this.options.proc) : undefined
     try {
       await display.stop()
     } catch (error) {

@@ -304,14 +304,20 @@ export function killChrome(pid: number): void {
  * time is never taken for the same process). Never waits longer than the clocks, however Chrome hangs.
  * The result is what could not be verified, if anything.
  */
-export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number, start: string | undefined): Promise<string | undefined> {
+export async function closeBrowser(
+  context: BrowserContext,
+  pid: number | undefined,
+  ms: number,
+  start: string | undefined,
+  proc: ProcReader = defaultProc,
+): Promise<string | undefined> {
   await within(ms, context.close()).catch(() => undefined)
   if (pid === undefined) return 'the browser process was not identified (no profile lock holder after launch); its exit is unverified'
   if (start === undefined) return `the exit of the browser process ${pid} is unverified because its start time could not be read`
   if (await gone(pid, ms, start)) return undefined
   if (parentOf(pid) !== process.pid) return `the browser process ${pid} is not a child of this process; it was not killed`
   if (exited(pid, start)) return undefined
-  killChrome(pid)
+  proc.kill(pid)
   await gone(pid, ms, start)
   return `the browser process ${pid} did not exit when it was closed; it was killed`
 }
