@@ -370,8 +370,8 @@ unknown: the website reports none.
   says what is not bound; the trial is in [PLAN.md](../../PLAN.md) (WW). No other Site has a map. The format's known gaps for other Sites are hypotheses: a separate reasoning section in the
   answer, effort chosen from a list or toggle instead of a slider, a home path under an account prefix, and toggles
   outside `modes`.
-- **Not qualified for the stable release.** The web Runtime is available but outside the gate of
-  [stability.md](../../docs/requirements/stability.md).
+- **Qualified for `research` only.** The web Runtime is inside the stable release gate of
+  [stability.md](../../docs/requirements/stability.md) for the `research` Workflow (Sites ChatGPT and Gemini); for any other Workflow it is not qualified.
 - **No public `ask` entry.** The package exports only the row; `ask` gets an entry when a caller outside the package
   needs one.
 - **Outside OpenAI's Terms of Use.** The `web` Runtime is outside OpenAI's Terms of Use for its web product; the operator

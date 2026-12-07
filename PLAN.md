@@ -8,7 +8,7 @@
 
 ## 0. Read and align
 
-**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`; Charter philosophy 14):**
+**Stable-use focus (operator, 2026-12-03; Intent `701b95cf11b4`, scope by `095ad8bd1a0c` of 2026-12-07; Charter philosophy 14):**
 use System on real Software Development and Scientific Research tasks and
 fix what they reveal, before new features. The gate a release passes to be
 called a stable release, its frozen scope and its window are in
@@ -343,8 +343,8 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   are bundled. Both were tried (`research-lanes`: 10 of 10 Works accepted, 59 to 104 s; `critique`: on packages/runtime-web, 295 s, 22
   findings); the Items are `rsrcdel-1`, `webab-1`, `lanes-1` and `critique-1`, and the two tried files are commit `7dc49a97` of the
   branch `trial/batch2-workflows`, deleted once the Items are done. The second round of the same day: the stable release gate becomes
-  v2 (Intent `095ad8bd1a0c`: `research` is qualified on the web Runtime, `research-source` leaves the list; `stabgate-1` writes it into
-  [stability.md](docs/requirements/stability.md), which is out of step until then); the step field `prefer` is deleted (`prefer-1`); the
+  v2 (Intent `095ad8bd1a0c`: `research` is qualified on the web Runtime, `research-source` leaves the list; `stabgate-1` wrote it into
+  [stability.md](docs/requirements/stability.md)); the step field `prefer` is deleted (`prefer-1`); the
   bundled Account rows carry the new Roles, on every Claude Code row and not on one Account; `runtime-web` stays off in the bundle. The
   second run of `critique` gave two findings to Claude Code, one to Codex and one to Antigravity; its summary and the first share three
   findings of 22 and 26, so one run does not cover a package. Ten findings the caller confirmed in the code are Items after the batch
