@@ -95,7 +95,9 @@ function abortable<T>(run: Promise<T>, signal: AbortSignal | undefined): Promise
 }
 
 function isSessionClosed(error: unknown): boolean {
-  return error instanceof Error && error.name === 'TargetClosedError'
+  if (!(error instanceof Error)) return false
+  // Chrome's own protocol error ("Protocol error (Network.setCacheDisabled): Internal server error, session closed") from a Chrome that is ending (webflaky-1): a plain Error that patchright passes no code or name with, and the process/browser signs of `isClosed` may not hold yet.
+  return error.name === 'TargetClosedError' || error.message.includes('session closed')
 }
 
 function isClosed(gen: Generation, error: unknown): boolean {
