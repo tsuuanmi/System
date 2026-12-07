@@ -444,7 +444,13 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   minutes on an outage of GitHub Actions). Its first use showed that `carrybase-1` to `carrybase-3` change nothing through the
   Host: the handler of `task.new` gives `newTask` the ref `HEAD` when the caller gives none, so the Pass of 03:00 started
   `updwait-3` from the checkout's HEAD again (it conflicted with the tip and recovered by a reopen). The Item line asked for no
-  test through a real Host, and neither Critique followed the call from the handler: an Escaped defect, fixed by `carrybase-4`.
+  test through a real Host, and neither Critique followed the call from the handler: an Escaped defect, fixed by `carrybase-4`. The Critique of
+  `carrybase-3`, `carrybase-4` and `updwait-3` (`ad650e92` to `eab4e8b4`, work:b102a97f, summary `sha256:4b80c5322be5`) found
+  nothing that breaks the Host, and the upgrade rehearsal passed at `eab4e8b4`. Two texts still told a caller to give a ref
+  (`carrybase-5`). Left for a decision, each older than this batch in another form: an Item is read more than once with nothing
+  that compares the reads (the Gate's check, the Pass's instructions and Workflow, the Task's base, each retry); a failed fetch
+  leaves a Task on the ref last fetched, with a note the Pass does not read; in a repository without a remote an Item's Task
+  starts from the local integration branch, not `HEAD`.
 
 ## 4. Future, not current gates
 
