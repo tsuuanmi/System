@@ -150,6 +150,22 @@ function escapedMarkdown(markdown: string): boolean {
   return /^ {0,3}\\[~`]/m.test(markdown) || /\\:/.test(markdown)
 }
 
+/**
+ * The text without one rendered block, taken out where it stands: the occurrence of its code right after its label line, else
+ * the first. A copy of the code earlier in the text (a quotation) is not the block.
+ */
+function withoutBlock(text: string, block: { label: string; code: string }): string {
+  if (!block.code) return text
+  let at = text.indexOf(block.code)
+  for (let found = at; found >= 0 && block.label; found = text.indexOf(block.code, found + 1)) {
+    if (text.slice(0, found).trimEnd().endsWith(block.label)) {
+      at = found
+      break
+    }
+  }
+  return at < 0 ? text : text.slice(0, at) + text.slice(at + block.code.length)
+}
+
 /** The outputs an answer fills, and what it leaves outside them. */
 export interface FilledOutputs {
   /** Each output's content, cleaned at its edges; one with no content is in `empty` instead. */
@@ -194,7 +210,7 @@ export function fillOutputs(
   // blocks' own code is taken out first, so a fence inside an output's content is not one.
   const given = slots.filter((slot) => filled[slot] === 'block')
   if (given.length && !escapedMarkdown(text)) {
-    const bare = answer.blocks.reduce((rest, block) => rest.replace(block.code, ''), text)
+    const bare = answer.blocks.reduce((rest, block) => withoutBlock(rest, block), text)
     const claims = readBlocks(unjoin(bare, given), given).blocks
     const slot = given.find((name) => name in claims)
     if (slot) return { contents: {}, missing: [], empty: [], filled: {}, outside: 0, stripped: {}, ambiguous: { slot, blocks: 2 } }
