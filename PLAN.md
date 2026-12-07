@@ -458,7 +458,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   the checkout was 164 commits behind); it is on the integration branch and not released. Its Critique (work:ca36840c,
   summary `sha256:1871b32e1431`) found that the fix removes the place before the rename is tried: two processes installing at
   once could remove a whole Chrome. Every caller runs in the one Host process, so it does not show on the Host; it is not
-  released, an Escaped defect of the Item line, and `webchrome-2` goes first.
+  released, an Escaped defect of the Item line, and `webchrome-2` goes first. The Critique of both (work:a801bbae, summary
+  `sha256:1305bbe9a4e9`) found the same kind of gap in the repair `webchrome-2` kept (a check, then a move and a delete, with
+  nothing held between them). A place without its executable was never seen in use, so `webchrome-3` takes the repair out: the
+  install deletes nothing but its own unpacked directory and says which place to remove. Whether to repair such a place by
+  itself is left for a decision.
 
 ## 4. Future, not current gates
 
