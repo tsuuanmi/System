@@ -7,5 +7,5 @@ Description=System web canary: the fixed Research Task on each web Account
 Type=oneshot
 ExecStart=@NODE@ @REPO@/packages/runtime-web/bin/web-canary
 Environment=PATH=@PATH@
-# Two Works one after the other, each within its own 30 minute limit.
+# One Work per registered web Account, one after the other. The canary sets no time limit of its own: this is the run's backstop.
 TimeoutStartSec=2h
