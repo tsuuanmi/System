@@ -70,7 +70,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   is the full list of refusals: a ref that does not read `web/<site>/<name>` for its `site`, an unknown Site, a map that
   did not load (this refuses only that Site's Accounts), a `url` that is not https (loopback excepted), a tier that is
   not `economy`, `standard` or `frontier` in `models`, a `maxConcurrentAttempts` that is not a whole number of 1 or
-  more, a `timeouts` key that is not a clock, a bad clock, `cooldownSeconds` or `keepChromeSeconds`, a `profileDir` another Account
+  more, a `timeouts` key that is not a clock, a bad clock, `cooldownSeconds`, `driftFailures` or `keepChromeSeconds`, a `profileDir` another Account
   already has, no Xvfb on `PATH`, and a `chromePath` that does not exist. Every field, unit and default is on `Config`
   there.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
@@ -173,13 +173,14 @@ Account's directory (owner-only, atomic; the previous name is read for one relea
 | State | Entered by | What to do |
 |---|---|---|
 | `ready` | a success, a finished cooldown or a passed recheck | nothing |
-| `cooling` | a site error or a suspected rate limit | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300]`, the last repeats) |
+| `cooling` | a site error, a suspected rate limit, or `driftFailures` (default 3) consecutive `ui_drift` failures | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300]`, the last repeats) |
 | `needs-sign-in` | a sign-in wall | `system workers login <ref> --remote`, then `system workers recheck <ref>` |
 | `challenged` | a challenge (Cloudflare, CAPTCHA) | pass it by hand through `login --remote`, then `recheck` |
 
 A success does not clear a quarantine. Site errors of attempts that ran at the same time count as one incident. A
-failure before the browser reached the Site, a launch failure, a bare timeout, `ui_drift`, a missing output, a cancel
-and the time limit leave the state alone. A change of state is noticed once, in the Host log and `lastNotice`.
+failure before the browser reached the Site, a launch failure, a bare timeout, fewer than `driftFailures` `ui_drift`
+failures, a missing output, a cancel and the time limit leave the state alone. A change of state is noticed once, in
+the Host log and `lastNotice`.
 
 ### Error codes
 
@@ -195,7 +196,7 @@ routing's failure fields (`failureOf` in [src/worker.ts](src/worker.ts)): `rate_
 | `challenge` | the Site shows a check only a person passes | the Account is `challenged`: pass it by hand, `recheck` |
 | `rate_limited` | the Site says the Account is over its limit | the Account cools down; wait, or route to another |
 | `site_error` | the Site showed its own error in place of the app or the answer | the Account cools down; `work retry` later |
-| `ui_drift` | the page no longer matches the map (an element, a mode, a menu) | update the map ([a changed Site](#a-changed-site)); the Account's state is unchanged |
+| `ui_drift` | the page no longer matches the map (an element, a mode, a menu) | update the map ([a changed Site](#a-changed-site)); `driftFailures` (default 3) in a row cool the Account |
 | `attach_failed` | the Site did not take the pasted text | `work retry`; the Site's paste handling may have changed (the map's `attach` section) |
 | `invalid_request` | the request itself: a Site the Account is not on, an unknown model or tier level, a prompt over `settings.maxPromptBytes` | fix the Workflow or the Account's `models`; the message says what |
 | `send_unknown` | the prompt may have been sent and nothing shows it | never resent: read the chat on the Site, then `work retry` if wanted |
