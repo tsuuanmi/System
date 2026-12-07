@@ -333,6 +333,41 @@ test('fillOutputs: on a Site that shows no fence name the blocks fill the output
   assert.deepEqual([named.filled, named.missing], [{ sources: 'block' }, ['report']])
 })
 
+test('fillOutputs: an output shown as fenced text fills a missing slot even when another came as a named block', () => {
+  const mixed = fillOutputs(
+    { text: 'Intro.\nreport\nThe report.\n~~~~sources\n{"sources": []}\n~~~~\nBye.', blocks: [blk('report', 'The report.')] },
+    ['report', 'sources'],
+    [],
+  )
+  assert.deepEqual(mixed.contents, { report: 'The report.', sources: '{"sources": []}' })
+  assert.deepEqual([mixed.missing, mixed.empty, mixed.filled], [[], [], { report: 'block', sources: 'rendered' }])
+  assert.equal(mixed.outside, 'Intro.Bye.'.length)
+
+  // Joined fences also fill the still-missing outputs without touching what a rendered block gave.
+  const joined = fillOutputs(
+    { text: 'report\nThe report.\n~~~~sources{\n"sources": []\n}~~~~', blocks: [blk('report', 'The report.')] },
+    ['report', 'sources'],
+    [],
+  )
+  assert.deepEqual(joined.contents, { report: 'The report.', sources: '{\n"sources": []\n}' })
+  assert.deepEqual([joined.missing, joined.filled, joined.outside], [[], { report: 'block', sources: 'joined' }, 0])
+
+  // Fenced text never replaces an output a named block already gave.
+  const kept = fillOutputs({ text: '~~~~report\nfrom fence\n~~~~\n~~~~sources\n[]\n~~~~', blocks: [blk('report', 'from block')] }, ['report', 'sources'], [])
+  assert.deepEqual(
+    [kept.contents, kept.filled],
+    [
+      { report: 'from block', sources: '[]' },
+      { report: 'block', sources: 'rendered' },
+    ],
+  )
+
+  // Two rendered blocks of one name stay ambiguous even when fenced text is present.
+  const twice = fillOutputs({ text: '~~~~sources\n[]\n~~~~', blocks: [blk('report', 'A'), blk('report', 'B')] }, ['report', 'sources'], [])
+  assert.deepEqual(twice.ambiguous, { slot: 'report', blocks: 2 })
+  assert.deepEqual(twice.contents, {})
+})
+
 test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a Markdown link to itself', () => {
   const linked =
     '{"sources": [{"id": "s1", "url": "[https://en.wikipedia.org/wiki/France](https://en.wikipedia.org/wiki/France)", "quote": "see [1](https://a.example)"}]}'

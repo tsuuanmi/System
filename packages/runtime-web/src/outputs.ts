@@ -132,11 +132,6 @@ export function unlinkUrls(content: string): string {
   return plain !== content && isJson(plain) ? plain : content
 }
 
-/** How many characters of the Markdown, whitespace ignored, are outside the blocks that fill `slots` (WW5c). */
-export function outsideChars(markdown: string, slots: readonly string[]): number {
-  return readBlocks(markdown, slots).outside.replace(/\s/g, '').length
-}
-
 /** How many characters of the page's rendered text, whitespace ignored, are not the label or the code of `blocks` (the generic turn's WW5c). */
 export function unblocked(rendered: string, blocks: ReadonlyArray<{ label: string; code: string }>): number {
   let text = rendered
@@ -172,12 +167,12 @@ export interface FilledOutputs {
 }
 
 /**
- * Fill each of `slots` from the answer: the rendered code block labelled with its name, verbatim; when no block names
- * any slot (the Site showed the fences as text), the fenced blocks of the rendered text, read once more with its joined fence
- * lines taken apart when an output is missing. With `inOrder` (the map's
- * `answer.blocksInOrder`: the Site shows a fence's name nowhere), when neither found an output and there are exactly as
- * many rendered blocks as outputs, the blocks in the order the outputs were asked. The Site's leaked control tokens are
- * removed at each output's edges, a JSON output never starts with its block's language label, and its URLs are plain.
+ * Fill each of `slots` from the answer: the rendered code block labelled with its name, verbatim; for any slot still
+ * missing (the Site showed its fences as text), the fenced blocks of the rendered text, read once more with its joined
+ * fence lines taken apart when an output is still missing. With `inOrder` (the map's `answer.blocksInOrder`: the Site
+ * shows a fence's name nowhere), when neither found an output and there are exactly as many rendered blocks as outputs,
+ * the blocks in the order the outputs were asked. The Site's leaked control tokens are removed at each output's edges,
+ * a JSON output never starts with its block's language label, and its URLs are plain.
  */
 export function fillOutputs(
   answer: { text: string; blocks: ReadonlyArray<{ label: string; code: string }> },
@@ -186,7 +181,7 @@ export function fillOutputs(
   options: { inOrder?: boolean } = {},
 ): FilledOutputs {
   const filled: FilledOutputs['filled'] = {}
-  let contents: Record<string, string> = {}
+  const contents: Record<string, string> = {}
   let missing: string[] = []
   for (const slot of slots) {
     const named = answer.blocks.filter((block) => block.label === slot)
@@ -195,33 +190,32 @@ export function fillOutputs(
     else missing.push(slot)
   }
   let text = answer.text
-  if (!Object.keys(contents).length && !escapedMarkdown(text)) {
-    let shown = parseBlocks(text, slots)
+  if (missing.length && !escapedMarkdown(text)) {
+    let shown = parseBlocks(text, missing)
     // An output is missing: the page may have joined its fence line to the line next to it.
-    const apart = shown.missing.length ? unjoin(text, slots) : text
-    const again = apart === text ? shown : parseBlocks(apart, slots)
+    const apart = shown.missing.length ? unjoin(text, missing) : text
+    const again = apart === text ? shown : parseBlocks(apart, missing)
     const joined = again.missing.length < shown.missing.length
     if (joined) [text, shown] = [apart, again]
-    if (Object.keys(shown.blocks).length) {
-      contents = shown.blocks
-      missing = shown.missing
-      for (const slot of Object.keys(shown.blocks)) filled[slot] = joined ? 'joined' : 'rendered'
+    for (const [slot, content] of Object.entries(shown.blocks)) {
+      contents[slot] = content
+      filled[slot] = joined ? 'joined' : 'rendered'
     }
+    missing = shown.missing
   }
   const inOrder = options.inOrder === true && !Object.keys(contents).length && answer.blocks.length === slots.length
   if (inOrder) {
     missing = []
     slots.forEach((slot, index) => ([contents[slot], filled[slot]] = [answer.blocks[index]!.code, 'order']))
   }
-  // Filled from rendered blocks, the text is the page's own (no fences): what is outside is what is not a block's label or code.
+  // Each fenced output is taken out of the rendered text first, then each rendered block's label and code: what stays is outside.
+  const fencedSlots = slots.filter((slot) => filled[slot] === 'rendered' || filled[slot] === 'joined')
   const outside = inOrder
     ? unblocked(answer.text, answer.blocks)
-    : Object.values(filled).includes('block')
-      ? unblocked(
-          answer.text,
-          answer.blocks.filter((block) => filled[block.label] === 'block'),
-        )
-      : outsideChars(text, slots)
+    : unblocked(
+        fencedSlots.length ? readBlocks(text, fencedSlots).outside : text,
+        answer.blocks.filter((block) => filled[block.label] === 'block'),
+      )
   const stripped: Record<string, string[]> = {}
   for (const [slot, content] of Object.entries(contents)) {
     const clean = stripLeaked(content, leakedTokens)
