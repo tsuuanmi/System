@@ -410,6 +410,62 @@ test('fillOutputs: a fence inside a rendered block’s content is content, not a
   assert.deepEqual(bare.ambiguous, { slot: 'report', blocks: 2 })
 })
 
+test('fillOutputs: an answer is ambiguous only when every occurrence of each block leaves a second claim (webfence-4)', () => {
+  const fenced = '~~~~report\nsample\n~~~~'
+  // Widget text sits between the label and the block, and prose later ends with the label before quoting the code.
+  const quoted = fillOutputs({ text: `report\nCopy code\n${fenced}\nQuoted report ${fenced}`, blocks: [blk('report', fenced)] }, ['report'], [])
+  assert.equal(quoted.ambiguous, undefined)
+  assert.deepEqual([quoted.contents, quoted.filled], [{ report: fenced }, { report: 'block' }])
+
+  // Multiple blocks each occurring more than once (widget text + quotation) are resolved per block.
+  const sourcesFenced = '~~~~sources\n[]\n~~~~'
+  const multi = fillOutputs(
+    {
+      text: `report\nCopy code\n${fenced}\nQuoted report ${fenced}\nsources\nCopy code\n${sourcesFenced}\nQuoted sources ${sourcesFenced}`,
+      blocks: [blk('report', fenced), blk('sources', sourcesFenced)],
+    },
+    ['report', 'sources'],
+    [],
+  )
+  assert.equal(multi.ambiguous, undefined)
+  assert.deepEqual(
+    [multi.contents, multi.filled],
+    [
+      { report: fenced, sources: sourcesFenced },
+      { report: 'block', sources: 'block' },
+    ],
+  )
+
+  // Two blocks whose contents both hold a fenced `report`: the earlier block still picks its real occurrence over a mid-line quote.
+  const otherReport = '~~~~report\nother\n~~~~'
+  const sameSlot = fillOutputs(
+    {
+      text: `Quoted report ${fenced}\nreport\nCopy code\n${fenced}\nsources\n${otherReport}`,
+      blocks: [blk('report', fenced), blk('sources', otherReport)],
+    },
+    ['report', 'sources'],
+    [],
+  )
+  assert.equal(sameSlot.ambiguous, undefined)
+  assert.deepEqual(
+    [sameSlot.contents, sameSlot.filled],
+    [
+      { report: fenced, sources: otherReport },
+      { report: 'block', sources: 'block' },
+    ],
+  )
+
+  // A real second claim is still ambiguous even when the rendered block's code occurs more than once.
+  const secondClaim = fillOutputs(
+    { text: `report\nCopy code\n${fenced}\n~~~~report\nsecond\n~~~~\nQuoted report ${fenced}`, blocks: [blk('report', fenced)] },
+    ['report'],
+    [],
+  )
+  assert.deepEqual(secondClaim.ambiguous, { slot: 'report', blocks: 2 })
+  const duplicateFence = fillOutputs({ text: `report\nCopy code\n${fenced}\n${fenced}`, blocks: [blk('report', fenced)] }, ['report'], [])
+  assert.deepEqual(duplicateFence.ambiguous, { slot: 'report', blocks: 2 })
+})
+
 test('fillOutputs: a JSON output keeps a URL alone where the Site wrote it as a Markdown link to itself', () => {
   const linked =
     '{"sources": [{"id": "s1", "url": "[https://en.wikipedia.org/wiki/France](https://en.wikipedia.org/wiki/France)", "quote": "see [1](https://a.example)"}]}'
