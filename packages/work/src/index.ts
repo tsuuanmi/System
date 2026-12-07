@@ -225,6 +225,8 @@ export class WorkService {
       }
     }
     if (repository) {
+      // No ref of the caller, no Item: the checkout's HEAD.
+      ref ??= 'HEAD'
       // On a Batch branch ensureOriginBranch has just fetched it; from status.commit readStatus already read it.
       if (!branch && !fromStatus) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)

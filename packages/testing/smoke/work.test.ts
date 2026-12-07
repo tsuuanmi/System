@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
-import { gitIn } from '../support/repo.ts'
+import { gitIn, makeRepo } from '../support/repo.ts'
 
 const cli = systemCli('system-work', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -102,6 +102,32 @@ test('`work list --json` is one array of the same Works the text lists, with eve
   assert.equal('item' in by(plainId!)!, false, 'a Work whose Task names no Item has no item')
   assert.equal(by(itemId!)?.item, 'l-1')
   assert.ok(text.find((line) => line.startsWith(itemId!))?.endsWith('  l-1'), 'the text names the Item')
+})
+
+test('`task new --item` with no --ref starts from the remote tip; --ref HEAD and a Task with no Item start from the checkout', () => {
+  // carrybase-4: the CLI and the handler leave an absent ref to newTask. The checkout is behind its remote's dev.
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried\n' } })
+  try {
+    const local = seed.clone('local')
+    const other = seed.clone('other')
+    other.commit('two', { 'two.txt': 'two\n' })
+    other.git('push', '-q', 'origin', 'dev')
+    const tip = other.git('rev-parse', 'HEAD')
+    const head = local.git('rev-parse', 'HEAD')
+    assert.notEqual(tip, head)
+    const baseOf = (args: string[]) => {
+      const made = system(['task', 'new', '--text', 'do c-1', '--repo', local.dir, ...args])
+      assert.equal(made.status, 0, made.stderr)
+      return system(['artifact', 'show', made.stderr.match(/^base (sha256:[0-9a-f]{64})$/m)![1]!]).stdout
+    }
+    const fromTip = baseOf(['--item', 'c-1'])
+    assert.ok(fromTip.includes(tip), 'with an Item and no --ref the base is the remote tip')
+    assert.ok(!fromTip.includes(head))
+    assert.ok(baseOf(['--item', 'c-1', '--ref', 'HEAD']).includes(head), '--ref HEAD is the checkout')
+    assert.ok(baseOf([]).includes(head), 'a Task with no Item starts from the checkout HEAD')
+  } finally {
+    seed.cleanup()
+  }
 })
 
 test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
