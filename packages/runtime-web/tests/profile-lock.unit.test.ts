@@ -135,6 +135,7 @@ test('(1) a live process with a relative --user-data-dir= whose /proc/<pid>/cwd 
         cmdline: () => ['node', '-e', '...', '--', '--user-data-dir=sub'],
         cwd: () => undefined,
         exe: () => process.execPath,
+        kill: () => {},
       },
     })
     assert.match(error.message, /held/)

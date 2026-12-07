@@ -80,6 +80,8 @@ export interface ProcReader {
   cmdline(pid: number): string[] | undefined
   cwd(pid: number): string | undefined
   exe(pid: number): string | undefined
+  /** Signal the Chrome `pid` (its process group): replaced in tests by a stand-in that records. */
+  kill(pid: number): void
 }
 
 /** The default `/proc` reader. */
@@ -107,6 +109,7 @@ export const defaultProc: ProcReader = {
       return undefined
     }
   },
+  kill: (pid) => killChrome(pid),
 }
 
 export interface ProfileHolderOptions {
@@ -350,7 +353,7 @@ export async function launchBounded(launcher: typeof launch, web: LaunchConfig, 
         args !== undefined &&
         namesProfile(args, lock.pid, web.profileDir, { executablePath: web.executablePath, managedDir: web.managedDir, proc }, proc, false)
       )
-        killChrome(lock.pid)
+        proc.kill(lock.pid)
     }
     // Nothing waits for the late context: neither its launch failing nor its close failing may reach the process.
     void started.then((late) => late.close()).catch(() => {})
