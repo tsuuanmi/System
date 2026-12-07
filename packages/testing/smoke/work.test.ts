@@ -68,6 +68,17 @@ test('a direct Task, Software Engineering and Research all succeed through one c
   }
 })
 
+test('`work list --json` is one array of the same Works the text lists', () => {
+  const text = system(['work', 'list']).stdout.split('\n').filter(Boolean)
+  const listed = JSON.parse(system(['work', 'list', '--json']).stdout) as { id: string; status: string; specId: string }[]
+  assert.ok(listed.length >= 3)
+  assert.deepEqual(
+    listed.map((w) => w.id),
+    text.map((line) => line.split(/\s+/)[0]),
+  )
+  for (const w of listed) assert.match(w.specId, /^sha256:/)
+})
+
 test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
   const byName = system(['work', 'submit', '--workflow', 'research', '--input', input, '--no-run'])
   assert.equal(byName.status, 0, byName.stderr)

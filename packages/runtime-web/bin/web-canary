@@ -79,7 +79,10 @@ const show = (workId) => {
     const ids = listedWorks ?? []
     for (let i = 0; i < ids.length; i += 200) {
       const lines = ok(['work', 'show', '--ndjson', ...ids.slice(i, i + 200)]).split('\n').filter(Boolean)
-      lines.forEach((line, n) => shown.set(ids[i + n], JSON.parse(line)))
+      for (const line of lines) {
+        const record = JSON.parse(line)
+        shown.set(record.id, record)
+      }
     }
   }
   return shown.get(workId)
@@ -160,11 +163,15 @@ function section(runs) {
 const evidenceReads = new Map()
 /** The finished Works whose input is `input`, oldest first. */
 function runsOf(input, since) {
-  listedWorks ??= ok(['work', 'list']).split('\n').filter(Boolean).map((line) => line.split(/\s+/)[0])
+  listedWorks ??= JSON.parse(ok(['work', 'list', '--json'])).map((work) => work.id)
   const listed = listedWorks
   const runs = []
   for (const workId of listed) {
     const record = show(workId)
+    if (!record) {
+      process.stderr.write(`${workId} is listed but \`work show --ndjson\` gave no record for it; counted as no run\n`)
+      continue
+    }
     const admitted = record.events[0]
     if (admitted.input !== input || record.state.status === 'running') continue
     if (since && Date.parse(admitted.at) < since) continue

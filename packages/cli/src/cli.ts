@@ -677,10 +677,15 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .command('list')
     .description('list Work, one per line: id, status, pinned spec and the Item its Task names (when it names one)')
     .option('--since <iso>', 'only the Works admitted at or after this date or timestamp (inclusive)')
-    .action((options: { since?: string }) => {
+    .option('--json', 'print one JSON array of `{ id, status, specId, events, item? }` instead of lines')
+    .action((options: { since?: string; json?: boolean }) => {
       select(async () => {
-        for (const work of await host.call('work.list', given({ since: options.since })))
-          io.out(`${work.id}  ${work.status.padEnd(21)}  ${work.specId}${work.item ? `  ${work.item}` : ''}\n`)
+        const works = await host.call('work.list', given({ since: options.since }))
+        if (options.json) {
+          io.out(`${JSON.stringify(works)}\n`)
+          return 0
+        }
+        for (const work of works) io.out(`${work.id}  ${work.status.padEnd(21)}  ${work.specId}${work.item ? `  ${work.item}` : ''}\n`)
         return 0
       })
     })
