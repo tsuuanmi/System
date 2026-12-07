@@ -38,6 +38,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import type { UiMap } from './driver/index.ts'
+import { ensureChrome } from './chrome.ts'
 import { chromeTmpdir, closeBrowser, launch, launchBounded, type LaunchedBrowser } from './launch.ts'
 import { checkSignedIn, keepSessionCookies, noted } from './login.ts'
 import { refuseBrowser } from './no-browser.ts'
@@ -223,7 +224,7 @@ export async function startRemoteLogin(subprocess: SubprocessRuntime, web: WebCo
         ? inetdVnc(subprocess, vncPath, display, socketDir)
         : socketVnc(subprocess, vncPath, display, socketDir, clockMs(web, 'launch'))
     await vnc.ready()
-    launched = await launchBounded(launch, web, display)
+    launched = await launchBounded(launch, web, display, undefined, ensureChrome)
     const { context, pid, start } = launched
     const first = context.pages()[0] ?? (await context.newPage())
     await first.goto(web.url, { waitUntil: 'domcontentloaded', timeout: navigationMs(web) }).catch(() => {})

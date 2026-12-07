@@ -75,7 +75,7 @@ export function managedChromePath(dir: string = defaultBrowsersDir(), lock: Chro
   return join(managedRoot(dir, lock), lock.packages[PLATFORM]?.executable ?? 'chrome')
 }
 
-interface ChromeChoice {
+export interface ChromeChoice {
   path: string
   source: 'configured' | 'env' | 'system' | 'managed'
 }

@@ -16,6 +16,7 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
+import { ensureChrome } from './chrome.ts'
 import { closeBrowser, launch, launchBounded, profileHolder, type LaunchedBrowser, type ProcReader, type ProfileHolder } from './launch.ts'
 import { hostname } from 'node:os'
 
@@ -26,6 +27,8 @@ export interface SessionOptions {
   /** Only for tests: what starts Chrome (default `launch`) and what gives the display (default a private Xvfb). */
   launcher?: typeof launch
   display?: () => Promise<Display>
+  /** Only for tests: what installs the Chrome before the launch clock starts (default `ensureChrome`, none when a `launcher` is given). */
+  ensureChrome?: typeof ensureChrome
 }
 
 /** What the session did about pages it did not open, since its Chrome started. */
@@ -322,7 +325,13 @@ export class BrowserSession {
     const display = await (this.options.display ?? (() => startXvfb(subprocess, { startMs: clockMs(web, 'launch') })))()
     let launched: LaunchedBrowser | undefined
     try {
-      launched = await launchBounded(this.options.launcher ?? launch, web, display)
+      launched = await launchBounded(
+        this.options.launcher ?? launch,
+        web,
+        display,
+        undefined,
+        this.options.ensureChrome ?? (this.options.launcher ? undefined : ensureChrome),
+      )
       const { context, pid, start } = launched
       const gen: Generation = {
         display,
