@@ -44,9 +44,10 @@ fs.writeFileSync(process.env.FAKE_CALLS, JSON.stringify(log))
 const [a, b] = args
 if (a === 'workers') process.stdout.write(b === '--json' ? db.workers : 'registered: web/chatgpt/a\\n')
 else if (a === 'task') process.stdout.write((args.at(-1).includes('Cite one page') ? db.oldTask : db.task) + '\\n')
+else if (a === 'work' && b === 'list' && args[2] === '--json') process.stdout.write(JSON.stringify(Object.entries(db.works).map(([id, r]) => ({ id, status: r.state.status, specId: 'sha256:spec' }))))
 else if (a === 'work' && b === 'list') for (const [id, r] of Object.entries(db.works)) process.stdout.write(id + '  ' + r.state.status.padEnd(9) + '  sha256:spec\\n')
 else if (a === 'artifact' && b === 'cat') process.stdout.write(db.artifacts[args[2]])
-else if (a === 'work' && b === 'show' && args[2] === '--ndjson') for (const id of args.slice(3)) process.stdout.write(JSON.stringify(db.works[id]) + '\\n')
+else if (a === 'work' && b === 'show' && args[2] === '--ndjson') for (const id of args.slice(3)) { if (!(db.omit ?? []).includes(id)) process.stdout.write(JSON.stringify({ id, ...db.works[id] }) + '\\n') }
 else if (a === 'work' && b === 'show') process.stdout.write(JSON.stringify(db.works[args[2]]))
 else if (a === 'work' && b === 'submit') {
   const worker = args[args.indexOf('--worker') + 1]
@@ -109,12 +110,17 @@ function record(
   return { events, state: { status: outcome, steps, reason: outcome === 'running' ? undefined : why } }
 }
 
-function setup(works: Record<string, unknown>, script: Record<string, { id: string; record: unknown }[]> = {}, artifacts: Record<string, string> = {}) {
+function setup(
+  works: Record<string, unknown>,
+  script: Record<string, { id: string; record: unknown }[]> = {},
+  artifacts: Record<string, string> = {},
+  omit: string[] = [],
+) {
   const dir = mkdtempSync(join(tmpdir(), 'canary-fake-'))
   const bin = join(dir, 'system')
   writeFileSync(bin, fake)
   chmodSync(bin, 0o755)
-  writeFileSync(join(dir, 'db.json'), JSON.stringify({ workers: WEB, task: TASK, oldTask: OLD_TASK, works, script, artifacts }))
+  writeFileSync(join(dir, 'db.json'), JSON.stringify({ workers: WEB, task: TASK, oldTask: OLD_TASK, works, script, artifacts, omit }))
   const env = { SYSTEM_BIN: bin, FAKE_DB: join(dir, 'db.json'), FAKE_CALLS: join(dir, 'calls.json') }
   const calls = () => JSON.parse(readFileSync(env.FAKE_CALLS, 'utf8')) as string[][]
   return { dir, env, calls }
@@ -169,6 +175,21 @@ describe('web-canary report', { concurrency: true }, () => {
       const ran = await run([], s.env)
       assert.equal(ran.status, 0, ran.stderr)
       assert.equal(ran.stdout.trim().split('\n').length, 2)
+    } finally {
+      rmSync(s.dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a `work show --ndjson` that leaves one Work out still gives every other run its own record', { timeout: 60_000 }, async () => {
+    const works: Record<string, unknown> = {}
+    for (const [i, id] of ['work:0', 'work:1', 'work:2'].entries())
+      works[id] = record('web/chatgpt/a', `2026-11-0${i + 1}T00:00:00.000Z`, 5, i === 2 ? 'failed' : 'succeeded', i === 2 ? 'investigate' : undefined, 'x')
+    const s = setup(works, {}, {}, ['work:1'])
+    try {
+      const ran = await run(['--report'], s.env)
+      assert.match(ran.stderr, /work:1/, ran.stderr)
+      assert.match(ran.stdout, /runs 2 /, ran.stdout)
+      assert.match(ran.stdout, /work:2 +web\/chatgpt\/a +worker-failed/, ran.stdout)
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
     }
