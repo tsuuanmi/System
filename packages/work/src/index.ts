@@ -197,7 +197,8 @@ export class WorkService {
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
       if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
-      const status = await readStatus(repository)
+      // carrybase-3: a fresh read (the Gate's reuse of a fetch would start the Item without another Item's merge); line and base stay one commit.
+      const status = await readStatus(repository, { fetchAfterMs: 0 })
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
@@ -209,9 +210,10 @@ export class WorkService {
         note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
       }
-      // carrybase-2: with no ref of the caller and no Batch branch, the Task starts from the commit the line was read at (no second fetch).
+      // carrybase-2: with no ref of the caller and no Batch branch, the Task starts from the commit the line was read at (no second fetch); its note is that read's.
       if (ref === undefined && branch === undefined) {
         ref = status.commit
+        note = status.note
         fromStatus = true
       }
       if (line.intent) {
@@ -223,6 +225,8 @@ export class WorkService {
       }
     }
     if (repository) {
+      // No ref of the caller, no Item: the checkout's HEAD.
+      ref ??= 'HEAD'
       // On a Batch branch ensureOriginBranch has just fetched it; from status.commit readStatus already read it.
       if (!branch && !fromStatus) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)

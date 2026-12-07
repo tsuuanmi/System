@@ -352,12 +352,15 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--text <instructions>', 'the instructions')
     .option('--file <path>', 'read the instructions from a file')
     .option('--repo <path>', 'a git repository the task starts from')
-    .option('--ref <ref>', 'the commit or branch in --repo', 'HEAD')
+    .option(
+      '--ref <ref>',
+      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, HEAD)",
+    )
     .option('--context <id>', 'an Artifact the Worker reads as data, such as a conversation (repeatable)', collect, [])
     .option('--item <id>', "the Item of the repository's STATUS.md this task is for (see system status)")
     .option('--against <ref>', 'with --repo: the commit --ref is a change from; checks are then selected by the files that differ between the two')
     .option('--force', 'store the Task although its Item is Blocked (comes after Items not done)')
-    .action((options: { text?: string; file?: string; repo?: string; ref: string; context: string[]; item?: string; against?: string; force?: boolean }) => {
+    .action((options: { text?: string; file?: string; repo?: string; ref?: string; context: string[]; item?: string; against?: string; force?: boolean }) => {
       select(async () => {
         if (Boolean(options.text) === Boolean(options.file)) throw new Error('give exactly one of --text and --file')
         const instructions = options.text ?? readFileSync(options.file!, 'utf8')

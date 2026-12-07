@@ -8,7 +8,7 @@ import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/
 import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
-import { gitIn } from '../support/repo.ts'
+import { gitIn, makeRepo } from '../support/repo.ts'
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
 
@@ -76,6 +76,22 @@ test('after the install moves to a second release and the Host restarts, status 
     await tool('status', { repository: project, state: 'todo' })
     assert.match(log, new RegExp(`client code ${v1}`))
     const { task } = await tool('task.new', { instructions: 'Carry out Item n-1', repository: project, ref: 'dev', item: 'n-1' })
+
+    // carrybase-5: an `item` and no `ref`, through the MCP server, starts from the remote's integration tip, not the checkout.
+    const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried\n' } })
+    try {
+      const local = seed.clone('local')
+      const other = seed.clone('other')
+      other.commit('two', { 'two.txt': 'two\n' })
+      other.git('push', '-q', 'origin', 'dev')
+      const tip = other.git('rev-parse', 'HEAD')
+      assert.notEqual(tip, local.git('rev-parse', 'HEAD'))
+      const carried = await tool('task.new', { instructions: 'do c-1', repository: local.dir, item: 'c-1' })
+      const shown = JSON.parse(cli.run(['artifact', 'show', carried.base]).stdout) as { envelope: { content: { commit: string } } }
+      assert.equal(shown.envelope.content.commit, tip)
+    } finally {
+      seed.cleanup()
+    }
 
     move(2)
     assert.deepEqual(await host.exited, { code: 75, signal: null }, host.stderr())

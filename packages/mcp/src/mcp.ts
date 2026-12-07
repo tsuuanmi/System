@@ -90,8 +90,11 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
 1. \`status\` with the repository: what is done, in progress (by whom) and to do.
    To carry an Item on before a Work exists, \`item_claim\` it; status then
    shows your claim, and the Work you submit for the Item takes it over.
-2. \`task_new\` with the repository, the ref and the \`item\`; its result is
+2. \`task_new\` with the repository and the \`item\`; its result is
    \`{ task, base }\`: pass \`task\` alone as the input.
+   For an Item leave the \`ref\` out: the Task starts from the commit the Item's
+   line was read at. Give a \`ref\` only to start from another commit; without
+   an Item the default is \`HEAD\`.
    The Task of an Item is the Item's line: the Item names its files, its tests
    and what shows it is done, so the Worker needs nothing more; write no
    context pack for it. \`(workflow: <name>)\` at the end of the line picks the

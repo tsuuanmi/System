@@ -192,12 +192,19 @@ export async function finishPending({ install, commit, alive, ...deps }) {
  * Without a `unit` (no systemd) only the time limit applies. The clock counts only while no Host answers (Item updwait-1): a look
  * at which a Host of another release answers (`probe` calls its second argument) is that Host draining, and starts the count again.
  */
-async function waitForHost({ unit, run, probe, release, sleep, now, waitMs }) {
+async function waitForHost({ unit, run, probe, release, sleep, now, waitMs, log }) {
   let until = now() + waitMs
+  let said = false
   for (;;) {
     let other = false
     if (await probe(release, () => (other = true))) return undefined
-    if (other) until = now() + waitMs
+    if (other) {
+      until = now() + waitMs
+      if (!said) {
+        said = true
+        log('the Host of the release before is finishing its attempts; it restarts on the new code when they are done, and the wait counts from its exit')
+      }
+    }
     if (unit !== undefined) {
       const state = await run('systemctl', ['--user', 'is-failed', 'system'])
       if (state.status === 0 && state.stdout.trim() === 'failed') {
@@ -309,7 +316,7 @@ async function revert({ install, to, unit, cli, run, write, read, remove, exists
     switchLink(link, `releases/${commit}`)
     log(`reverted: current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
     if (before === undefined) return 0
-    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
+    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs, log })
     if (down) {
       switchLink(link, before)
       removeInstallRecord({ remove }, install)
@@ -514,7 +521,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
     }
     log(`current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
     const switched = now()
-    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs })
+    const down = await waitForHost({ unit, run, probe, release, sleep, now, waitMs, log })
     if (down) {
       switchLink(link, before)
       save({ previous: undefined, workflow: undefined, installCheck: undefined })

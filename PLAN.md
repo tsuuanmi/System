@@ -434,7 +434,23 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   four. Red-first, counted again as Intent `a095038f566e` asks, on 29 attempts: under the old prompt (batch 4) 2 of 9 attempts
   with the duty did not see the test fail first; under the prompt of `redfirst-1` (that night) none of 8, and the tests-only
   Items showed their tests red by removing the guarded line, in part. 13 of the 16 attempts still met a missing build on their
-  first test run and built then, not before. No mechanism is proposed.
+  first test run and built then, not before. No mechanism is proposed. The Critique of the four fixes (`a091ae42` to
+  `ad650e92`, work:0e467712, summary `sha256:2510c5652d93`) found nothing that makes the Host worse than `484e3313`, and the
+  upgrade rehearsal passed at `ad650e92`: the batch is the release PR #904. Left from it: the base of a Pass's Task can be three
+  minutes older than the remote's tip (`carrybase-3`); the update's wait starts again without a line in its log, and no test
+  shows the rule on a real Host (`updwait-3`). Left for a decision: whether an `UPGRADING` answer alone is progress, or the
+  drain must show its attempts ending. The update that installs this batch still runs the wait of `484e3313`. Batch 5 is on the Host since
+  2026-12-08 03:16 (install `8b88d617`, release check work:eaf5be75, install checks work:5dea3117; its release PR waited 40
+  minutes on an outage of GitHub Actions). Its first use showed that `carrybase-1` to `carrybase-3` change nothing through the
+  Host: the handler of `task.new` gives `newTask` the ref `HEAD` when the caller gives none, so the Pass of 03:00 started
+  `updwait-3` from the checkout's HEAD again (it conflicted with the tip and recovered by a reopen). The Item line asked for no
+  test through a real Host, and neither Critique followed the call from the handler: an Escaped defect, fixed by `carrybase-4`. The Critique of
+  `carrybase-3`, `carrybase-4` and `updwait-3` (`ad650e92` to `eab4e8b4`, work:b102a97f, summary `sha256:4b80c5322be5`) found
+  nothing that breaks the Host, and the upgrade rehearsal passed at `eab4e8b4`. Two texts still told a caller to give a ref
+  (`carrybase-5`). Left for a decision, each older than this batch in another form: an Item is read more than once with nothing
+  that compares the reads (the Gate's check, the Pass's instructions and Workflow, the Task's base, each retry); a failed fetch
+  leaves a Task on the ref last fetched, with a note the Pass does not read; in a repository without a remote an Item's Task
+  starts from the local integration branch, not `HEAD`.
 
 ## 4. Future, not current gates
 
