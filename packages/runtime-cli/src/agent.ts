@@ -193,7 +193,8 @@ async function attempt(
           ...(account.sandbox ? { sandbox: account.sandbox } : {}),
         })
         // The adapter built the PATH (baseEnv), so the Attempt's own `system` goes first on that one, after it and for the policy too (sbxpre-2).
-        if (account.sandbox) invocation.env = attemptEnv(ws, invocation.env)
+        const release = account.sandbox ? host.release(invocation.env.PATH) : undefined // once: the script and the read-only root name the same release (sbxpre-3)
+        if (account.sandbox) invocation.env = attemptEnv(ws, invocation.env, release)
         executor.scope = invocation.scope
         // The layer is part of the spawn: when it cannot start, or enforces less than all, the attempt fails Outside and the Runtime never runs unwrapped (ADR-0016 decision 3).
         let argv = invocation.argv
@@ -209,7 +210,13 @@ async function attempt(
               invocation.argv.map((arg, i) => (i === 0 && arg === account.command ? startCommand(arg, host.home()) : arg)),
               attemptPolicy(
                 ws,
-                { state: dirname(attemptsDir), command: account.command, env: invocation.env, writesRepository: writesRepository(request.capabilities) },
+                {
+                  state: dirname(attemptsDir),
+                  command: account.command,
+                  env: invocation.env,
+                  writesRepository: writesRepository(request.capabilities),
+                  ...(release ? { release } : {}),
+                },
                 host,
               ),
               ctx.signal,

@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer as http } from 'node:http'
 import { createServer as unix } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -21,6 +21,7 @@ import {
   SANDBOX_LAYER_UNAVAILABLE,
   attemptPolicy,
   attemptEnv,
+  hostRelease,
   realHost,
   startCommand,
   sandboxPolicy,
@@ -324,22 +325,27 @@ test('in the Sandbox of a repo.read step, writing the checkout and git stash fai
 // ---- what the layer binds from the hidden home (ADR-0016 decision 2; iso-6) ----
 
 /** An operator-like home, a throwaway attempt root and the policy `attemptPolicy` builds for it (no repository), as the Worker does. */
-function operator(path: (home: string) => string[], build?: (home: string, attempt: string) => void) {
+function operator(path: (home: string) => string[], build?: (home: string, attempt: string, running: { module: string }) => void) {
   const dir = mkdtempSync(join(root, 'op-'))
   const home = join(dir, 'home'),
     state = join(dir, 'dsh', 'system'),
     attempt = join(state, 'attempts', 'a1')
   const ws = { root: attempt, work: join(attempt, 'work'), home: join(attempt, 'home') } as Workspace
   for (const d of [home, state, ws.work, ws.home]) mkdirSync(d, { recursive: true })
-  build?.(home, attempt)
+  const running = { module: '' }
+  build?.(home, attempt, running)
   const PATH = [...path(home), ...(process.env.PATH ?? '').split(':')].join(':')
-  const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined }
-  const plan = (command = '/bin/sh') => attemptPolicy(ws, { state, command, env: { PATH } }, host)
+  // `running.module`: the file the Host "runs from" (`hostRelease` reads its real path); a test sets it inside an install's release.
+  const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined, release: (p) => hostRelease(p, running.module || undefined) }
+  const plan = (command = '/bin/sh') => {
+    const release = host.release(PATH)
+    return attemptPolicy(ws, { state, command, env: { PATH }, ...(release ? { release } : {}) }, host)
+  }
   const run = async (script: string, command = '/bin/sh', env: Record<string, string> = {}) => {
     const { argv } = await localSandbox().confine(['/bin/sh', '-c', script], plan(command))
     return spawnSync(argv[0]!, argv.slice(1), { env: { PATH, HOME: ws.home, ...env }, cwd: ws.work, encoding: 'utf8' })
   }
-  return { home, state, ws, PATH, plan, run }
+  return { home, state, ws, PATH, plan, run, running, host }
 }
 const file = (path: string, text = 'x', mode?: number) => {
   mkdirSync(dirname(path), { recursive: true })
@@ -517,13 +523,13 @@ test('a write under /tmp works in the Sandbox (its own tmpfs), and `pnpm install
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`)
 })
 
-test("an install's entry on PATH runs in the layer through the release `current` names, and nothing else of the install is shown", { skip }, async () => {
+test("an install's entry on PATH runs in the layer through the release the Host runs, and nothing else of the install is shown", { skip }, async () => {
   const saved = process.env.SYSTEM_INSTALL
   try {
     let install = ''
     const o = operator(
       (h) => [join(h, '.system', 'bin')],
-      (h) => {
+      (h, _a, running) => {
         install = join(h, '.system')
         process.env.SYSTEM_INSTALL = install
         const release = join(install, 'releases', 'r1')
@@ -533,10 +539,17 @@ test("an install's entry on PATH runs in the layer through the release `current`
         file(join(install, 'profile.yml'), 'secret')
         symlinkSync(release, join(install, 'current'))
         file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
+        running.module = join(release, 'packages', 'cli', 'lib', 'bin.js')
       },
     )
-    const env = attemptEnv(o.ws, { PATH: o.PATH })
-    const r = await o.run(`system a b; for p in profile.yml releases/r0/marker; do [ -e ${install}/$p ] && echo SEEN $p; done; true`, '/bin/sh', env)
+    const env = attemptEnv(o.ws, { PATH: o.PATH }, o.host.release(o.PATH))
+    const r = await o.run(
+      `system a b; for p in profile.yml releases/r0/marker; do [ -e ${install}/$p ] && echo SEEN $p; done; echo x > ${install}/releases/r1/probe 2>/dev/null && echo WROTE; true`,
+      '/bin/sh',
+      env,
+    )
+    assert.doesNotMatch(r.stdout, /WROTE/, 'the release is read-only')
+    assert.ok(!existsSync(join(install, 'releases', 'r1', 'probe')))
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /^release-ran a b$/m)
     assert.doesNotMatch(r.stdout, /SEEN/)
@@ -569,7 +582,7 @@ test("an Attempt through the agent's entry gets its own `system` from the instal
         symlinkSync(release, join(install, 'current'))
         file(join(install, 'bin', 'system'), '#!/bin/sh\nexit 9\n', 0o755)
         process.env.PATH = `${join(install, 'bin')}:${saved.path ?? ''}`
-        return { ...realHost(), home: () => h }
+        return { ...realHost(), home: () => h, release: (p) => hostRelease(p, join(release, 'packages', 'cli', 'lib', 'bin.js')) }
       },
       true,
       'claude-code',

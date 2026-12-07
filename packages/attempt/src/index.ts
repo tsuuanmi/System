@@ -7,7 +7,18 @@ export { linkDependencies, type Dependencies } from './dependencies.ts'
 export { installedNodes, nodeBin, satisfies, type InstalledNode } from './node.ts'
 export { exited, parentOf, processAlive, readIdentity, recordingPid, startOf, type Confiner, type SpawnSpec, type Spawner } from './process.ts'
 export { maskValues, redactLog, redactString, redactValue } from './redact.ts'
-export { SANDBOX_LAYER_UNAVAILABLE, attemptEnv, attemptPolicy, realHost, sandboxPolicy, startCommand, type AttemptPolicy, type SandboxHost } from './sandbox.ts'
+export {
+  SANDBOX_LAYER_UNAVAILABLE,
+  attemptEnv,
+  attemptPolicy,
+  hostRelease,
+  realHost,
+  sandboxPolicy,
+  startCommand,
+  type AttemptPolicy,
+  type HostRelease,
+  type SandboxHost,
+} from './sandbox.ts'
 export { CAPTURE_CUT_MARKER, lazyVersion, subprocessSpawner } from './spawner.ts'
 export { minutesToMs, runAttempt, type Turn, type TurnContext } from './lifecycle.ts'
 export { capture, checkSize, cleanup, mediaTypeOf, prepare, treeSlot, type Reopen, type Workspace } from './workspace.ts'

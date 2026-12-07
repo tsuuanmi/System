@@ -52,7 +52,7 @@ lockfile hash. The workspace knows nothing of a Work's steps: the prompt text an
 
 ### Sandbox policy
 
-`attemptPolicy`, `sandboxPolicy`, `startCommand`, `realHost` ([sandbox.ts](src/sandbox.ts)): the policy of DSH's Sandbox
+`attemptPolicy`, `attemptEnv`, `hostRelease`, `sandboxPolicy`, `startCommand`, `realHost` ([sandbox.ts](src/sandbox.ts)): the policy of DSH's Sandbox
 around an
 attempt, from the host's facts as arguments; what exactly is bound is stated once in that file's header. It is
 confinement of a
@@ -96,7 +96,7 @@ check and of a Worker alike; `scripts/node-bin.ts` prints it.
 | [`src/lifecycle.ts`](src/lifecycle.ts) | `runAttempt`, `TurnContext` |
 | [`src/workspace.ts`](src/workspace.ts) | `Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf`, `Reopen` |
 | [`src/dependencies.ts`](src/dependencies.ts) | `linkDependencies` |
-| [`src/sandbox.ts`](src/sandbox.ts) | `attemptPolicy`, `sandboxPolicy`, `startCommand`, `realHost` |
+| [`src/sandbox.ts`](src/sandbox.ts) | `attemptPolicy`, `attemptEnv`, `hostRelease`, `sandboxPolicy`, `startCommand`, `realHost` |
 | [`src/spawner.ts`](src/spawner.ts) | `subprocessSpawner`, `lazyVersion`, `CAPTURE_CUT_MARKER` |
 | [`src/process.ts`](src/process.ts) | `Spawner`, `SpawnSpec`, `Confiner`, `recordingPid`, `readIdentity`, `startOf`, `parentOf`, `processAlive`, `exited` |
 | [`src/redact.ts`](src/redact.ts) | `maskValues`, `redactString`, `redactValue`, `redactLog` |
