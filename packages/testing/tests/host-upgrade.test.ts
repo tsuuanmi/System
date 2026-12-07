@@ -5,9 +5,10 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { supervise } from '../../install/bin/service.mjs'
 import { fixture, type Fixture } from '../support/fixture.ts'
-import { REFUSED, UPGRADING, connect, connectHello, type Client } from '../../host-protocol/src/index.ts'
+import { REFUSED, UPGRADING, VERSION, connect, connectHello, type Client } from '../../host-protocol/src/index.ts'
 import type { Services } from '../../host-protocol/src/operations.ts'
 import { socketPath } from '../../host-protocol/src/socket.ts'
+import { probeHost } from '../../install/src/update-command.ts'
 import { UPGRADE_EXIT, serveHost, type ServingHost } from '../../host/src/serve.ts'
 
 // A socket path is limited to about 100 bytes, and tmpdir() may be longer.
@@ -354,4 +355,35 @@ test('upgrade.json is replaced by a new inode with mode 0600, never written in p
   assert.equal(written.mode & 0o777, 0o600)
   assert.notEqual(written.ino, planted.ino)
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { works: [] })
+})
+
+test("probeHost calls `other` for a Host of other code that has the client's code on disk, and for no other Host", { timeout: 120_000 }, async () => {
+  const f = fixture()
+  // The client is this checkout's code (VERSION), loaded the way `system update` loads the new release's.
+  const release = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+  const probe = async (home: string) => {
+    let calls = 0
+    const answer = await probeHost(home, 'tan', release, () => calls++)
+    return { answer, calls }
+  }
+  const draining = fresh()
+  await incarnate(
+    f,
+    draining,
+    'code-1',
+    () => VERSION,
+    () => {},
+    3_600_000,
+  )
+  assert.deepEqual(await probe(draining), { answer: false, calls: 1 })
+  const own = fresh()
+  await incarnate(
+    f,
+    own,
+    'code-1',
+    () => 'code-1',
+    () => {},
+    3_600_000,
+  )
+  assert.deepEqual(await probe(own), { answer: false, calls: 0 })
 })

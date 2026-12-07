@@ -1020,3 +1020,26 @@ test('a check Work whose record stops changing for the --wait window is given up
   assert.equal(await update(m.deps), 1)
   assert.ok(shown > 1 && shown < 30, `${shown} looks`)
 })
+
+test('a Host that answers upgrading at its looks is said to be finishing its attempts, once', async () => {
+  const m = machine({ current: OLD })
+  let looks = 0
+  const probe = async (_release: string, other?: () => void) => {
+    if (++looks < 4) {
+      other?.()
+      return false
+    }
+    return true
+  }
+  assert.equal(await update({ ...m.deps, probe }), 0)
+  assert.equal(looks, 4)
+  assert.equal(m.log.filter((line) => /finishing its attempts/.test(line)).length, 1)
+})
+
+test('a Host that never answers upgrading is not said to be draining', async () => {
+  const m = machine({ current: OLD })
+  let looks = 0
+  const probe = async () => ++looks >= 3
+  assert.equal(await update({ ...m.deps, probe }), 0)
+  assert.equal(m.log.filter((line) => /finishing its attempts/.test(line)).length, 0)
+})
