@@ -345,7 +345,17 @@ test('the agent sees a throwaway HOME, its own token and nothing else from the h
     const seen = JSON.parse(gitRaw(repository, 'show', `${tree.commit}:ENV.json`)) as { keys: string[]; home: string }
     assert.deepEqual(
       seen.keys.filter((k) => !['PATH', 'LANG', 'LC_ALL', 'TZ'].includes(k)),
-      ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_SSH_COMMAND', 'HOME', 'TMPDIR'],
+      [
+        'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'GIT_AUTHOR_EMAIL',
+        'GIT_AUTHOR_NAME',
+        'GIT_COMMITTER_EMAIL',
+        'GIT_COMMITTER_NAME',
+        'GIT_SSH_COMMAND',
+        'HOME',
+        'TMPDIR',
+      ],
       'a repo.write attempt also has its background tasks disabled',
     )
     assert.match(seen.home, /attempts-3\/attempt_[0-9a-f]+\/home$/)
