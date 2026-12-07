@@ -5,6 +5,7 @@
  * stored as a `conversation@1` whose producer is the attempt. Nothing here gets round a check: a sign-in wall, a
  * CAPTCHA or an unknown page ends the attempt with a screenshot.
  */
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Page } from 'patchright-core'
@@ -17,6 +18,7 @@ import { clockMs, launchTimeoutMs, within, type WebConfig } from './config.ts'
 import { bindsModel, bindsPower, pageDiagnostics, type PageDiagnostics, type PowerTier, type UiMap } from './driver/index.ts'
 import { createEvidence, type Evidence } from './evidence.ts'
 import { unavailableWorker, type AccountHealth } from './health.ts'
+import { holderText } from './launch.ts'
 import { fillOutputs } from './outputs.ts'
 import { webPrompt } from './prompt.ts'
 import { sessionOf, type BrowserSession } from './session.ts'
@@ -73,7 +75,11 @@ export function failureOf(error: AskError): FailureFields | undefined {
  */
 export function webWorker(account: WebAccount, artifacts: Artifacts, attemptsDir: string): WorkerPort {
   const session = account.session ?? sessionOf({ web: account.web, subprocess: account.subprocess })
-  const unavailable = () => account.health?.unavailable() ?? session.busy()
+  const lockReason = () => {
+    const holder = session.foreignHolder()
+    return holder && holder.host !== hostname() ? `held by ${holderText(account.web.profileDir, holder)}` : undefined
+  }
+  const unavailable = () => account.health?.unavailable() ?? session.busy() ?? lockReason()
   return unavailableWorker(
     {
       ref: account.ref,
