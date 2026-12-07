@@ -453,8 +453,9 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   starts from the local integration branch, not `HEAD`. Batch 6 is on the Host since 2026-12-08 04:04 (install `82f5b6d0`,
   release check work:66a34915, install checks work:8fe98a9f), by the first update that ran the wait of `updwait-2`. Checked by
   use: from the operator's checkout, 163 commits behind, `system task new --item` with no `--ref` stored a Task whose base is
-  the integration branch's tip, and the canary passed on the five web Accounts on `8b88d617`. No Pass has carried an Item on
-  this release yet.
+  the integration branch's tip, and the canary passed on the five web Accounts on `8b88d617`. The Pass of 05:00 then carried
+  `webchrome-1` by itself from the integration branch's tip (work:83d29059: no conflict, no reopen, merged in seven minutes;
+  the checkout was 164 commits behind); it is on the integration branch and not released.
 
 ## 4. Future, not current gates
 
