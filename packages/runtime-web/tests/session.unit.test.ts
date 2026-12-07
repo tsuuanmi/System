@@ -740,3 +740,47 @@ test('a launch abandoned at its clock is closed when it comes up late, and a clo
     process.off('unhandledRejection', note)
   }
 })
+
+test('launchBounded: a Chrome install longer than the launch clock and its grace is not a launch timeout; the launch gets the installed Chrome', async () => {
+  const events: string[] = []
+  const web = { profileDir: join(root, 'slow-install'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.2, launchGrace: 0.1 } } as never
+  const chrome = new FakeContext()
+  const launched = await launchBounded(
+    (async (_web: unknown, _display: unknown, _proc: unknown, ensured?: { path: string }) => {
+      events.push(`launch ${ensured?.path}`)
+      return chrome as unknown as BrowserContext
+    }) as never,
+    web,
+    { display: ':stand-in', pid: 0, env: {}, stop: async () => {} },
+    undefined,
+    (async () => {
+      events.push('install')
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      events.push('installed')
+      return { path: '/stand-in/chrome', source: 'managed' }
+    }) as never,
+  )
+  assert.equal(launched.context as unknown, chrome)
+  assert.deepEqual(events, ['install', 'installed', 'launch /stand-in/chrome'])
+})
+
+test('launchBounded: a failed install ends the attempt with its own message and launches nothing', async () => {
+  let launches = 0
+  const web = { profileDir: join(root, 'failed-install'), timeouts: { ...TIMEOUT_DEFAULTS } } as never
+  await assert.rejects(
+    launchBounded(
+      (async () => {
+        launches += 1
+        return {} as BrowserContext
+      }) as never,
+      web,
+      { display: ':stand-in', pid: 0, env: {}, stop: async () => {} },
+      undefined,
+      (async () => {
+        throw new Error('download of Chrome failed: no space left')
+      }) as never,
+    ),
+    /download of Chrome failed: no space left/,
+  )
+  assert.equal(launches, 0)
+})

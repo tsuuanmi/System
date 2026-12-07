@@ -11,6 +11,7 @@ import type { SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import type { UiMap } from './driver/index.ts'
+import { ensureChrome } from './chrome.ts'
 import { closeBrowser, launch, launchBounded, type LaunchedBrowser } from './launch.ts'
 import { authState, proceduresOf } from './turn.ts'
 
@@ -100,7 +101,7 @@ export const noted = (report: LoginReport, unverified: string | undefined): Logi
 
 /** Open the profile headed on `display`, load the page and say whether it is signed in. Nothing is typed or clicked. */
 export async function checkSignedIn(web: WebConfig, map: UiMap, display: Display): Promise<LoginReport> {
-  const { context, pid, start } = await launchBounded(launch, web, display)
+  const { context, pid, start } = await launchBounded(launch, web, display, undefined, ensureChrome)
   let report: LoginReport
   let unverified: string | undefined
   try {
@@ -131,7 +132,7 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, ma
   let unverified: string | undefined
   let report: LoginReport
   try {
-    launched = await launchBounded(options.launcher ?? launch, web, display)
+    launched = await launchBounded(options.launcher ?? launch, web, display, undefined, options.launcher ? undefined : ensureChrome)
     const { context } = launched
     // Chrome forgets a session cookie when it closes, and the next attempt is a new launch: give it a lifetime.
     const lifetime = Math.floor(Date.now() / 1000) + SESSION_COOKIE_DAYS * 86400
