@@ -425,7 +425,16 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   without a `ref` starts from the HEAD of the operator's checkout, that night 141 commits behind the integration branch
   (`carrybase-1`); the Work of `hostwait-1` (work:8a9ff913) was held on a docs check that its stale base fails too, and waits
   for the operator. Until `carrybase-1` is released the caller submits each new Item itself, from the remote's tip. A Pass starts
-  no Item whose line names a file that a running Item's line names, so such Items run one after the other.
+  no Item whose line names a file that a running Item's line names, so such Items run one after the other. The Critique
+  of the night's batch (`484e3313` to `a091ae42`, work:bcad1cb7, summary `sha256:c927ecbe6434`) found one thing that stops an
+  unattended Host and two weaker ones, each an Item line's fault and none released: `updwait-1` holds the update's wait open on
+  any refusal, so an update never ends on a Host that refuses without draining (`updwait-2`); `webdead-2` took the key
+  `unverified` out of the UI map's format, which refuses a map the release before accepted (`webmap-1`); `carrybase-1` passes
+  the ref's name where the commit is known (`carrybase-2`). Its two test findings are `webtest-3`. The release waits for the
+  four. Red-first, counted again as Intent `a095038f566e` asks, on 29 attempts: under the old prompt (batch 4) 2 of 9 attempts
+  with the duty did not see the test fail first; under the prompt of `redfirst-1` (that night) none of 8, and the tests-only
+  Items showed their tests red by removing the guarded line, in part. 13 of the 16 attempts still met a missing build on their
+  first test run and built then, not before. No mechanism is proposed.
 
 ## 4. Future, not current gates
 
