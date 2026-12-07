@@ -16,7 +16,7 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
-import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, type ProfileHolder } from './launch.ts'
+import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, startTimeOf, type ProfileHolder } from './launch.ts'
 import { hostname } from 'node:os'
 
 export interface SessionOptions {
@@ -65,6 +65,8 @@ interface Generation {
   context: BrowserContext
   /** Chrome's process, from the profile's lock once it is up. */
   pid: number | undefined
+  /** Its start time when the pid was taken: a process with the pid and another start time is not it. */
+  start: string | undefined
   tabs: number
   facts: PageFacts
   /** The pages the session opened itself. */
@@ -100,7 +102,7 @@ function isClosed(gen: Generation, error: unknown): boolean {
   return (
     gen.dead ||
     gen.ended !== undefined ||
-    (gen.pid !== undefined && exited(gen.pid)) ||
+    (gen.pid !== undefined && exited(gen.pid, gen.start)) ||
     gen.context.browser?.()?.isConnected() === false ||
     isSessionClosed(error)
   )
@@ -287,7 +289,7 @@ export class BrowserSession {
       if (this.disposed) throw new Failure(DISPOSED, 'browser_failed')
       const gen = this.current
       if (!gen) return (this.starting ??= this.start())
-      if (!gen.ended && !gen.dead && (gen.pid === undefined || !exited(gen.pid))) return gen
+      if (!gen.ended && !gen.dead && (gen.pid === undefined || !exited(gen.pid, gen.start))) return gen
       await this.end(gen)
       signal?.throwIfAborted()
     }
@@ -314,13 +316,16 @@ export class BrowserSession {
     const display = await (this.options.display ?? (() => startXvfb(subprocess, { startMs: clockMs(web, 'launch') })))()
     let context: BrowserContext | undefined
     let pid: number | undefined
+    let start: string | undefined
     try {
       context = await launchBounded(this.options.launcher ?? launch, web, display)
       pid = profileLockPid(web.profileDir)
+      start = pid === undefined ? undefined : startTimeOf(pid)
       const gen: Generation = {
         display,
         context,
         pid,
+        start,
         tabs: 0,
         facts: { initial: context.pages().length, closedInherited: 0, closedLate: 0, closeFailed: 0 },
         own: new WeakSet(),
@@ -351,7 +356,7 @@ export class BrowserSession {
         throw new Failure(`${stuck} page(s) Chrome came up with could not be closed; no attempt runs beside a page the session did not open`, 'browser_failed')
       return gen
     } catch (error) {
-      await this.shut(context, pid, display)
+      await this.shut(context, pid, start, display)
       throw error
     }
   }
@@ -425,14 +430,14 @@ export class BrowserSession {
 
   private end(gen: Generation): Promise<string | undefined> {
     clearTimeout(gen.idle)
-    return (gen.ended ??= this.shut(gen.context, gen.pid, gen.display).finally(() => {
+    return (gen.ended ??= this.shut(gen.context, gen.pid, gen.start, gen.display).finally(() => {
       if (this.current === gen) this.current = undefined
     }))
   }
 
   /** Chrome closed and shown to have exited (killed when it has not), then the display stopped. */
-  private async shut(context: BrowserContext | undefined, pid: number | undefined, display: Display): Promise<string | undefined> {
-    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close')) : undefined
+  private async shut(context: BrowserContext | undefined, pid: number | undefined, start: string | undefined, display: Display): Promise<string | undefined> {
+    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close'), start) : undefined
     try {
       await display.stop()
     } catch (error) {
