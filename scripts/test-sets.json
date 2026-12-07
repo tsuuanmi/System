@@ -17,6 +17,7 @@
     "packages/runtime-web/tests/attempt-parallel.test.ts",
     "packages/runtime-web/tests/attempt-ask.test.ts",
     "packages/runtime-web/tests/attempt-health.test.ts",
+    "packages/runtime-web/tests/attempt-gemini.test.ts",
     "packages/runtime-web/tests/chrome.test.ts",
     "packages/runtime-web/tests/remote-login.test.ts",
     "packages/runtime-web/tests/procedures.test.ts",
