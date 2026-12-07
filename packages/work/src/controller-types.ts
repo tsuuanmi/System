@@ -45,8 +45,8 @@ export const SPEC_SCHEMA_VERSION = 1
 
 /**
  * specprefer-1: a spec the previous release pinned may hold `prefer` on a Worker step (prefer-1 took the field out of the Workflow schema).
- * This read path accepts it and drops it; a Workflow file with `prefer` stays refused at admission. N-1 compatibility: the release after
- * the one that ships specprefer-1 removes it (no Work of the previous release is left then).
+ * This is the read path of a stored `workflow-spec@1`: it accepts the field and drops it, and stays for as long as such a spec is stored
+ * (a stored Artifact is not under N-1; AGENTS.md). A Workflow file with `prefer` stays refused at admission.
  */
 const withoutPrefer = (steps: unknown) =>
   Array.isArray(steps)
