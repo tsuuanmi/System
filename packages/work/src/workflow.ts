@@ -184,7 +184,7 @@ type FileStep = Workflow['steps'][number]
 type AnyStep = Step | UsesStep
 export const isWorkerStep = (s: AnyStep): s is WorkerStep => 'capabilities' in s
 export const isVerifyStep = (s: AnyStep): s is VerifyStep => 'verify' in s
-const isAcceptStep = (s: AnyStep): s is AcceptStep => 'accept' in s
+export const isAcceptStep = (s: AnyStep): s is AcceptStep => 'accept' in s
 export const isEffectStep = (s: AnyStep): s is EffectStep => 'effect' in s
 const isUsesStep = (s: AnyStep): s is UsesStep => 'uses' in s
 
