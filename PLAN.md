@@ -424,8 +424,8 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   Pass of 01:00 took `hostwait-1` and `weblaunch-2` by itself, and showed a defect of every Pass so far: a Task made for an Item
   without a `ref` starts from the HEAD of the operator's checkout, that night 141 commits behind the integration branch
   (`carrybase-1`); the Work of `hostwait-1` (work:8a9ff913) was held on a docs check that its stale base fails too, and waits
-  for the operator. Until `carrybase-1` is released the caller submits each new Item itself, from the remote's tip. A Pass also
-  starts no Item that names a directory another running Item names: an Item line names files.
+  for the operator. Until `carrybase-1` is released the caller submits each new Item itself, from the remote's tip. A Pass starts
+  no Item whose line names a file that a running Item's line names, so such Items run one after the other.
 
 ## 4. Future, not current gates
 
