@@ -46,7 +46,7 @@ test('repo.write stays on the steps that write the checkout', () => {
 test('no shipped Workflow outputs a checkout without repo.write', () => {
   const available = {
     ...everything,
-    workers: new Set([...everything.workers, 'brainstorm.idea', 'brainstorm.synthesis']),
+    workers: new Set([...everything.workers, 'brainstorm.idea', 'brainstorm.synthesis', 'research.lane', 'research.synthesis', 'tier.frontier']),
   }
   for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'ship.yaml')) {
     const spec = resolve(parseWorkflow(fixture(file)), available, fixture)
