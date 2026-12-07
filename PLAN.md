@@ -462,7 +462,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `sha256:1305bbe9a4e9`) found the same kind of gap in the repair `webchrome-2` kept (a check, then a move and a delete, with
   nothing held between them). A place without its executable was never seen in use, so `webchrome-3` takes the repair out: the
   install deletes nothing but its own unpacked directory and says which place to remove. Whether to repair such a place by
-  itself is left for a decision.
+  itself is left for a decision. Batch 7 is on the Host since 2026-12-08 06:12 (install `e0120605`, release check work:dca43fbe,
+  install checks work:aa659d65): its update was the first to say that it waited on a draining Host, as `updwait-3` wrote. The
+  canary's Worker step passed on the five web Accounts on each of the three releases of the night (95 of 95 since 2026-12-07);
+  one run on `e0120605` is held on its citation check (work:db344019), and a held canary Work waits for the operator like any
+  other, which is left for a decision.
 
 ## 4. Future, not current gates
 
