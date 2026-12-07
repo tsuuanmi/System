@@ -65,9 +65,8 @@ export class AccountAdmission {
     only: string | undefined,
     free: (worker: WorkerPort) => boolean,
     readings: ReadonlyMap<string, QuotaReading>,
-    prefer?: string,
     excluded?: ReadonlySet<string>,
-    failed?: Parameters<Capabilities['routeWorker']>[8],
+    failed?: Parameters<Capabilities['routeWorker']>[7],
     otherThan?: ReadonlySet<string>,
   ): Route<WorkerPort> {
     const now = this.clock.now()
@@ -88,7 +87,7 @@ export class AccountAdmission {
     for (const [ref, until] of this.limited) if (until <= now) this.limited.delete(ref)
     // A fresh readable reading of an Account is believed over the record of its limit.
     const limited = new Set([...this.limited.keys()].filter((ref) => !('windows' in (readings.get(ref) ?? {}))))
-    const route = capabilities.routeWorker(needs, only, free, readings, limited, this.attemptsToday(), prefer, excluded, failed, otherThan)
+    const route = capabilities.routeWorker(needs, only, free, readings, limited, this.attemptsToday(), excluded, failed, otherThan)
     const until = route.quotaWait?.resetsAt
     const was = this.waits.get(step.key)
     if (route.quotaWait && (!was || was.cpu !== undefined || was.until !== until)) {

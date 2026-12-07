@@ -65,9 +65,3 @@ test('a step needing code-write is refused at admission: no enabled Worker provi
   assert.doesNotThrow(() => directTask(['repo.write', 'tier.standard'], false, capabilities.available()))
   assert.equal(capabilities.rankable(['code-write']).length, 0)
 })
-
-test('prefer does not match an old name', () => {
-  const capabilities = registry(claude, web)
-  const route = capabilities.routeWorker(['research'], undefined, undefined, undefined, undefined, undefined, 'research.web')
-  assert.notEqual(route.selected?.ref, web.ref)
-})

@@ -42,7 +42,6 @@ export async function dispatchWorker(
     only,
     (w) => core.slots.hasFree(w),
     readings,
-    s.prefer,
     excluded,
     failed,
     providersOf(core, record, s.preferOtherProvider),

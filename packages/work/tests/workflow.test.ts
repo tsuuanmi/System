@@ -574,27 +574,16 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
   })
 }
 
-test('prefer rejects an invalid capability string', () => {
-  const yaml = `${base}  - id: a
-    capabilities: [web.search]
-    prefer: Bad_role!
-    outputs: [x]
-`
-  assert.throws(() => parseWorkflow(yaml), WorkflowError)
-})
-
-test('an unknown prefer capability is optional at resolution and carried into the pinned spec', () => {
+test('a step with `prefer` is refused at admission naming the field', () => {
   const yaml = `${base}  - id: a
     capabilities: [web.search]
     prefer: research.web
     outputs: [x]
 `
-  assert.equal(available.workers.has('research.web'), false)
-  let spec: ReturnType<typeof resolve> | undefined
-  assert.doesNotThrow(() => {
-    spec = resolve(parseWorkflow(yaml), available)
-  })
-  assert.equal(Reflect.get(spec!.steps[0]!, 'prefer'), 'research.web')
+  assert.throws(
+    () => parseWorkflow(yaml),
+    (error: Error) => error instanceof WorkflowError && /prefer/.test(error.message),
+  )
 })
 
 const OPTIONAL = `${base}  - id: implement
