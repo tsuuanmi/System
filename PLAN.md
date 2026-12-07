@@ -356,7 +356,13 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   by the caller. The Critique of batch 2's diff (summary `sha256:42fa2165b68b`) said it was not ready: a `research` Work of the last
   release pinned a spec with `prefer`, which the new strict schema could no longer read (`specprefer-1`), and the new Workflows' tests
   passed with a step rewired to the wrong Artifact (`lanestest-1`); both join batch 2. An Escaped defect of `webab-1`: a smoke test that
-  only `smoke-full` runs still expected `web.browse` (#818). The canary's units are installed on the Host by the caller once
+  only `smoke-full` runs still expected `web.browse` (#818). Batch 2 was released on 2026-12-07 as `0cf5d1e6` (the second Critique,
+  on the final commit, summary `sha256:c6439c4a8f75`, found nothing that blocks; what it left is `lanescheck-1` and `prefercompat-1`).
+  The first six Works of batch 3 showed four defects that are not the Items' own, so their Items run before the rest of batch 3 and
+  are released with it: a check of the web tests failed twice on a race of the test support's browser-install lock (`webflaky-2`);
+  two Works were held for the Operator because a Worker's `Docs-Unchanged:` line outside the last paragraph of its commit message is
+  lost (`waiver-2`; until it is released the caller retries the step with the reason); a Worker cannot commit under the Sandbox
+  without naming an identity (`gitident-1`); and a Worker's `git stash` is the repository's own (`nostash-1`). The canary's units are installed on the Host by the caller once
   `webcanary-1` and `webcanary-2` are released (its own
   two time limits, constants, are deleted, #807).
 
