@@ -1,6 +1,6 @@
 /**
  * The Procedure contract (conformance.ts) on two Sites, each a map and a fake page: the invented hostile Site
- * (fake-other.ts, fake-other.ui.yaml) and ChatGPT's map on its fake page. Headed Chrome on a private Xvfb; no network.
+ * (fake-other.ts, fake-other.ui.yaml), and ChatGPT's and Gemini's shipped maps, each on its fake page. Headed Chrome on a private Xvfb; no network.
  * Belongs to `test:web`.
  */
 import { readFileSync } from 'node:fs'
@@ -10,7 +10,9 @@ import { page, release } from '../../testing/support/shared-chrome.ts'
 import { loadUiMap } from '../src/driver/ui-ops/map.ts'
 import { conformance, type Fixture, type Scenario } from './conformance.ts'
 import { FakeChatGpt } from './fake-chatgpt.ts'
+import { FakeGemini } from './fake-gemini.ts'
 import { FakeOther } from './fake-other.ts'
+import { shippedSite } from '../src/sites.ts'
 import { MAP } from './chatgpt-site.ts'
 
 const skip = skipHeaded
@@ -86,5 +88,47 @@ const chatgpt: Fixture = {
   },
 }
 
+/** The shipped map with its click and send clocks shortened, as the other fixtures' maps have them: the cases that wait out a clock would take half a minute. */
+const shippedGemini = shippedSite('gemini').map
+const geminiMap = {
+  ...shippedGemini,
+  settings: { ...shippedGemini.settings, clickMs: 1500 },
+  actions: {
+    ...shippedGemini.actions,
+    [shippedGemini.composer.send]: {
+      ...shippedGemini.actions[shippedGemini.composer.send]!,
+      timeouts: { ...shippedGemini.actions[shippedGemini.composer.send]!.timeouts, verifyMs: 2000 },
+    },
+  },
+}
+const gemini: Fixture = {
+  name: 'gemini-web',
+  map: geminiMap,
+  shows: { model: 'Fast', power: null },
+  models: ['Fast', 'Thinking', 'Pro'],
+  unsupported: {
+    'error page beside the app': 'the fake Gemini shows its error page only in place of the app, as its map defines the state',
+    'attach as chip': 'the map pastes nothing, so no pasted text becomes a file chip',
+  },
+  async start(scenario: Scenario) {
+    const fake = new FakeGemini({
+      thinkMs: scenario.slow ? 1500 : 300,
+      signedIn: !scenario.signedOut,
+      challenge: scenario.challenge ?? false,
+      challengeWithApp: scenario.challengeWithApp ?? false,
+      failAnswer: scenario.siteError ?? false,
+      dropSend: scenario.loseSend ?? false,
+      plainBlocks: scenario.plainBlocks ?? false,
+      menuOpen: scenario.menuOpen ?? false,
+      ...(scenario.answer ? { answer: scenario.answer } : {}),
+      ...(scenario.tip ? { tip: scenario.tip } : {}),
+    })
+    await fake.start()
+    opened.push(() => fake.stop())
+    return { origin: fake.origin, stop: () => fake.stop(), sent: () => fake.sent.length, models: () => fake.models }
+  },
+}
+
 conformance(other, env)
 conformance(chatgpt, env)
+conformance(gemini, env)

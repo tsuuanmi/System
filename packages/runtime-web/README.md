@@ -320,8 +320,8 @@ to a Site only by its map. The map's explicit sections `auth`, `composer` and `m
 and `attach` name every state, action and element the Procedures use; `bindings(map)` lists them. A map that leaves a
 binding undefined is refused before a browser opens. The format (`ui-map@1.14`) lives in
 [ui/ui-map.v1.json](ui/ui-map.v1.json) and [ui/README.md](ui/README.md). The conformance suite
-([tests/conformance.ts](tests/conformance.ts)) runs the Procedures on any map and fake page; it runs on ChatGPT's map and
-on an invented hostile Site's.
+([tests/conformance.ts](tests/conformance.ts)) runs the Procedures on any map and fake page; it runs on ChatGPT's and Gemini's shipped maps (each on its
+fake page) and on an invented hostile Site's.
 
 The page logic was ported from System 1 (`tsuuanmi/system`, commit `f199a277b2634f8995a499601cbf03616aa639f7`); every ported
 file starts with a line naming its source path and that commit, and the code and comments in them are System 1's. What
