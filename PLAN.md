@@ -294,6 +294,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   report itself had stopped working on the Host: the records had outgrown Node's 1 MiB for a child's output, and a turn's stages `model` and
   `power` have the names of two of the report's counts. Both are fixed. On that release Brainstorm ran on two Providers (`work:1b81ca0e`: the
   two proposals on `web/chatgpt/1` and `web/gemini/2`, the synthesis on `claude-code/1`, 89 s).
+  Research on Gemini (2026-12-07, release `9e434fa4`): with questions that need two or more sources, 0 of 3 Gemini Works were accepted. Gemini
+  cites the sources of one claim as `[s1, s2]`, and `citations-v3` reads one id per pair of brackets. One sentence in the instructions of
+  `investigate` (research and research-source, version 8) asks for one id per pair; given to the Host as a Workflow file, 10 of 10 Works were
+  accepted (8 on Gemini, 2 on ChatGPT). Routing never chose Gemini for a research step nobody pinned: its map declared only `web.search`, so
+  `prefer: web.browse` took ChatGPT, and with ChatGPT's slots full a Claude Code Account ranked first (a web Account has no quota reader). The
+  Gemini map now declares `web.browse` too. Both are [#791](https://github.com/tsuuanmi/System/pull/791), whose release is the Operator's: it changes `packages/workflows/*.yaml`.
   A night's soak on the live Host (2026-12-07, 01:32 to 07:45 +07: a round every ten minutes of `research`, pinned and unpinned, and of
   Brainstorm, the research step carrying the one-id-per-bracket sentence of #791 as a Workflow file; releases `102b873`, `247750e`, `99172f5`,
   `280fc04` and `371514a` were installed between rounds). Research: 120 of 125 Works accepted (ChatGPT 65 of 68, median 45 s; Gemini 46 of
