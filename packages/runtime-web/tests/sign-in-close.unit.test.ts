@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { WebSocketServer } from 'ws'
-import { processAlive } from '@system/attempt'
+import { processAlive, startOf } from '@system/attempt'
 import { TIMEOUT_DEFAULTS, type WebConfig } from '../src/config.ts'
 import type { Display } from '../src/display.ts'
 import { closeBrowser } from '../src/launch.ts'
@@ -59,6 +59,18 @@ test('closeBrowser: a Chrome that never closes is killed after the close clock, 
   const unverified = await closeBrowser(context as never, pid, 100)
   assert.match(unverified ?? '', new RegExp(`${pid} did not exit when it was closed; it was killed`))
   assert.equal(processAlive(pid), false, 'the Chrome is gone')
+})
+
+test('closeBrowser: a live child under the pid with another start time is not the Chrome: nothing is signalled, the exit counts as verified', async () => {
+  const pid = chromeStandIn()
+  try {
+    const { context } = hanging()
+    const unverified = await closeBrowser(context as never, pid, 100, `${startOf(pid)}0`)
+    assert.equal(unverified, undefined)
+    assert.equal(processAlive(pid), true, 'the other process was not killed')
+  } finally {
+    process.kill(-pid, 'SIGKILL')
+  }
 })
 
 test('closeBrowser: a process whose parent is not this process is never killed, and the report says so', async () => {

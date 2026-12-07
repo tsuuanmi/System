@@ -8,7 +8,7 @@ import { hostname, tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, errors, type BrowserContext } from 'patchright-core'
-import { parentOf, processAlive } from '@system/attempt'
+import { exited, parentOf, processAlive, startOf } from '@system/attempt'
 import { ensureChrome } from './chrome.ts'
 import { clockMs, launchTimeoutMs, within, type LaunchConfig } from './config.ts'
 import type { Display } from './display.ts'
@@ -211,9 +211,15 @@ export const launch = async (web: LaunchConfig, display: Display): Promise<Brows
   })
 }
 
-/** Whether `pid` is gone within `ms`. */
-export async function gone(pid: number, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; processAlive(pid); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
+/** The start time of the process `pid` now, to tell it from a process that later gets the same pid; undefined when /proc cannot say. */
+export function startTimeOf(pid: number): string | undefined {
+  const start = startOf(pid)
+  return start === 'gone' || start === 'unknown' ? undefined : start
+}
+
+/** Whether the process `pid` (started at `start`, when known) is gone within `ms`: another process under the pid is not it. */
+export async function gone(pid: number, ms: number, start?: string): Promise<boolean> {
+  for (const end = Date.now() + ms; !exited(pid, start); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
   return true
 }
 
@@ -234,13 +240,14 @@ export function killChrome(pid: number): void {
  * process launched, from the profile's lock; nothing else is ever killed). Never waits longer than the clocks, however Chrome hangs.
  * The result is what could not be verified, if anything.
  */
-export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number): Promise<string | undefined> {
+export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number, start?: string): Promise<string | undefined> {
   await within(ms, context.close()).catch(() => undefined)
   if (pid === undefined) return 'the browser process was not identified (no profile lock holder after launch); its exit is unverified'
-  if (await gone(pid, ms)) return undefined
+  if (await gone(pid, ms, start)) return undefined
   if (parentOf(pid) !== process.pid) return `the browser process ${pid} is not a child of this process; it was not killed`
+  if (exited(pid, start)) return undefined
   killChrome(pid)
-  await gone(pid, ms)
+  await gone(pid, ms, start)
   return `the browser process ${pid} did not exit when it was closed; it was killed`
 }
 
@@ -263,7 +270,7 @@ export async function launchBounded(launcher: typeof launch, web: LaunchConfig, 
     return await Promise.race([started, gaveUp])
   } catch (error) {
     const pid = profileLockPid(web.profileDir)
-    if (pid !== undefined && pid !== before && processAlive(pid) && parentOf(pid) === process.pid) killChrome(pid)
+    if (pid !== undefined && pid !== before && !exited(pid, startTimeOf(pid)) && parentOf(pid) === process.pid) killChrome(pid)
     // Nothing waits for the late context: neither its launch failing nor its close failing may reach the process.
     void started.then((late) => late.close()).catch(() => {})
     throw error
