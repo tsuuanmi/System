@@ -383,7 +383,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `webfence-3` and `websignin-3`. Use on that release showed what the stand-in hid: no Attempt gets the script at all, because
   the Attempt's PATH is added after `attemptEnv` has looked for the install (work:e9f99496; a second Escaped defect of `sbxpre-1`;
   `sbxpre-2`). `prefercompat-1` stopped without a change: its Worker found that without the read path `work replay` no longer reads
-  a finished Work whose pinned spec holds `prefer` (work:9fa66ffe); whether a stored spec stays readable for ever is open. The
+  a finished Work whose pinned spec holds `prefer` (work:9fa66ffe). The operator settled it (Intent `a095038f566e`): a stored
+  Artifact stays readable for as long as it is stored, N-1 is for a Host, a Work in flight and a config file; `prefercompat-1` is
+  cancelled and the read path stays (`specread-1`). The same Intent closes the red-first count of batch 3: of 25 attempts with the
+  duty 19 saw the test fail first and 6 did not (all Claude Code; five said so, none claimed a red it had not seen), the tests of
+  all six fail on the unfixed source, and four of the six skipped it because the packages were not built; so the prompt says to
+  build first (`redfirst-1`), no mechanism checks it, and the caller counts again after about 25 more attempts. The
   Critique of what followed (`951eaa12` to `a6cff409`, summary `sha256:90ac14ec2fcd`) found nothing that stops every Work and one
   thing weaker than the release before: the block removal of `webfence-3` can read an accepted answer as `ambiguous`. Its release PR
   (#870) is closed and `webfence-4` goes first; the rest of what it found is `sbxpre-4`. It also names the trade of `webpid-2`: a
