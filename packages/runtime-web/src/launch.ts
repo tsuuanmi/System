@@ -4,7 +4,7 @@
  * (`SingletonLock`) says which process holds it.
  */
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, errors, type BrowserContext } from 'patchright-core'
@@ -58,14 +58,45 @@ function ensureProfile(dir: string): void {
   chmodSync(dir, 0o700)
 }
 
-/** The process that holds the profile, from Chrome's own lock (`SingletonLock` -> `host-pid`), if any. */
-export function profileLockPid(profileDir: string): number | undefined {
+/** The host and process a profile's lock names (`SingletonLock` -> `host-pid`; a host name may hold `-`), if it names one. */
+function lockOf(profileDir: string): { host: string; pid: number } | undefined {
   try {
-    const pid = Number(readlinkSync(join(profileDir, 'SingletonLock')).split('-').at(-1))
-    return Number.isInteger(pid) && pid > 0 ? pid : undefined
+    const target = readlinkSync(join(profileDir, 'SingletonLock'))
+    const cut = target.lastIndexOf('-')
+    const pid = Number(target.slice(cut + 1))
+    return cut > 0 && Number.isInteger(pid) && pid > 0 ? { host: target.slice(0, cut), pid } : undefined
   } catch {
     return undefined
   }
+}
+
+/** The process that holds the profile, from Chrome's own lock (`SingletonLock` -> `host-pid`), if any. It may be a stale lock: see `profileHolder`. */
+export function profileLockPid(profileDir: string): number | undefined {
+  return lockOf(profileDir)?.pid
+}
+
+/** Whether a process is a Chrome, by the name the kernel keeps for it (`/proc/<pid>/comm`, `chrome`, `chromium`, ...). */
+function isChrome(pid: number): boolean {
+  try {
+    return /^(chrome|chromium|google-chrome|headless_shell)/.test(readFileSync(`/proc/${pid}/comm`, 'utf8').trim())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The live Chrome that holds the profile, if there is one: its lock names this host and a process that is a Chrome.
+ * After a reboot or a crash the lock's pid may belong to any process, so a lock without such a holder is stale.
+ */
+export function profileHolder(profileDir: string): number | undefined {
+  const lock = lockOf(profileDir)
+  return lock !== undefined && lock.host === hostname() && processAlive(lock.pid) && isChrome(lock.pid) ? lock.pid : undefined
+}
+
+/** A lock with no live holder is removed (with Chrome's socket and cookie it points at), so Chrome starts on the profile. */
+function clearStaleLock(profileDir: string): void {
+  if (lockOf(profileDir) === undefined || profileHolder(profileDir) !== undefined) return
+  for (const name of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) rmSync(join(profileDir, name), { force: true })
 }
 
 /**
@@ -96,8 +127,8 @@ export const IGNORED_DEFAULT_ARGS = ['--no-sandbox', '--password-store=basic', '
  * never touched. A profile a running Chrome holds is left alone.
  */
 export async function prepareProfile(dir: string): Promise<void> {
-  const pid = profileLockPid(dir)
-  if (pid !== undefined && processAlive(pid)) return
+  if (profileHolder(dir) !== undefined) return
+  clearStaleLock(dir)
   const file = join(dir, 'Default', 'Preferences')
   let prefs: Record<string, Record<string, unknown>> | undefined
   try {
@@ -121,9 +152,8 @@ export async function prepareProfile(dir: string): Promise<void> {
 export const launch = async (web: LaunchConfig, display: Display): Promise<BrowserContext> => {
   refuseBrowser()
   // Another live Chrome on the profile: nothing is prepared and nothing is launched (it would hand the start to that Chrome).
-  const holder = profileLockPid(web.profileDir)
-  if (holder !== undefined && processAlive(holder))
-    throw new Error(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); not launching on it`)
+  const holder = profileHolder(web.profileDir)
+  if (holder !== undefined) throw new Error(`the profile ${web.profileDir} is held by a running Chrome (pid ${holder}); not launching on it`)
   ensureProfile(web.profileDir)
   await prepareProfile(web.profileDir)
   const chrome = await ensureChrome(web.executablePath, web.managedDir)

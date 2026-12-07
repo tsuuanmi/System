@@ -4,7 +4,6 @@
  * An attempt always runs on a private Xvfb the Account's browser session starts, so no file needs a display of its own.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -176,14 +175,7 @@ export const idleConfig = (name: string): WebConfig => ({
   timeouts: { ...TIMEOUT_DEFAULTS },
 })
 
-/** A stand-in for a Chrome the launcher started: a process of its own group that holds the profile's lock, as Chrome's SingletonLock does. */
-export function standInChrome(profileDir: string): number {
-  const child = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' })
-  child.unref()
-  mkdirSync(profileDir, { recursive: true })
-  symlinkSync(`host-${child.pid}`, join(profileDir, 'SingletonLock'))
-  return child.pid!
-}
+export { standInChrome } from './stand-in-chrome.ts'
 export const alive = (pid: number) => {
   try {
     process.kill(pid, 0)
