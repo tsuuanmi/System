@@ -439,7 +439,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   upgrade rehearsal passed at `ad650e92`: the batch is the release PR #904. Left from it: the base of a Pass's Task can be three
   minutes older than the remote's tip (`carrybase-3`); the update's wait starts again without a line in its log, and no test
   shows the rule on a real Host (`updwait-3`). Left for a decision: whether an `UPGRADING` answer alone is progress, or the
-  drain must show its attempts ending. The update that installs this batch still runs the wait of `484e3313`.
+  drain must show its attempts ending. The update that installs this batch still runs the wait of `484e3313`. Batch 5 is on the Host since
+  2026-12-08 03:16 (install `8b88d617`, release check work:eaf5be75, install checks work:5dea3117; its release PR waited 40
+  minutes on an outage of GitHub Actions). Its first use showed that `carrybase-1` to `carrybase-3` change nothing through the
+  Host: the handler of `task.new` gives `newTask` the ref `HEAD` when the caller gives none, so the Pass of 03:00 started
+  `updwait-3` from the checkout's HEAD again (it conflicted with the tip and recovered by a reopen). The Item line asked for no
+  test through a real Host, and neither Critique followed the call from the handler: an Escaped defect, fixed by `carrybase-4`.
 
 ## 4. Future, not current gates
 
