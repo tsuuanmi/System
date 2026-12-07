@@ -118,13 +118,15 @@ test('`task new --item` with no --ref starts from the remote tip; --ref HEAD and
     const baseOf = (args: string[]) => {
       const made = system(['task', 'new', '--text', 'do c-1', '--repo', local.dir, ...args])
       assert.equal(made.status, 0, made.stderr)
-      return system(['artifact', 'show', made.stderr.match(/^base (sha256:[0-9a-f]{64})$/m)![1]!]).stdout
+      const shown = JSON.parse(system(['artifact', 'show', made.stderr.match(/^base (sha256:[0-9a-f]{64})$/m)![1]!]).stdout) as {
+        envelope: { content: { commit: string } }
+      }
+      return shown.envelope.content.commit
     }
     const fromTip = baseOf(['--item', 'c-1'])
-    assert.ok(fromTip.includes(tip), 'with an Item and no --ref the base is the remote tip')
-    assert.ok(!fromTip.includes(head))
-    assert.ok(baseOf(['--item', 'c-1', '--ref', 'HEAD']).includes(head), '--ref HEAD is the checkout')
-    assert.ok(baseOf([]).includes(head), 'a Task with no Item starts from the checkout HEAD')
+    assert.equal(fromTip, tip, 'with an Item and no --ref the base is the remote tip')
+    assert.equal(baseOf(['--item', 'c-1', '--ref', 'HEAD']), head, '--ref HEAD is the checkout')
+    assert.equal(baseOf([]), head, 'a Task with no Item starts from the checkout HEAD')
   } finally {
     seed.cleanup()
   }

@@ -373,6 +373,15 @@ test("the instructions say the Task of an Item is the Item's line, the pack is f
   assert.match(text, /develop unless/)
 })
 
+test('the instructions tell the caller to leave the ref out for an Item (carrybase-5)', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /For an Item leave the `ref` out/)
+  assert.match(text, /commit the Item's line was read at/)
+  assert.match(text, /without an Item the default is `HEAD`/)
+  assert.doesNotMatch(text, /the repository, the ref and the `item`/)
+})
+
 test('an MCP server of older code than the Host recovers on the code under SYSTEM_CODE, and its session keeps working', { timeout: 120_000 }, async () => {
   // A Host of other code than this build's, and an install whose `current` code is that Host's.
   const dir = mkdtempSync('/tmp/sm-old-')
