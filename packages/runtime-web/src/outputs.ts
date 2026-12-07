@@ -190,6 +190,15 @@ export function fillOutputs(
     else missing.push(slot)
   }
   let text = answer.text
+  // A fenced text that names an output a rendered block already gave is a second claim on it: neither is chosen. The rendered
+  // blocks' own code is taken out first, so a fence inside an output's content is not one.
+  const given = slots.filter((slot) => filled[slot] === 'block')
+  if (given.length && !escapedMarkdown(text)) {
+    const bare = answer.blocks.reduce((rest, block) => rest.replace(block.code, ''), text)
+    const claims = readBlocks(unjoin(bare, given), given).blocks
+    const slot = given.find((name) => name in claims)
+    if (slot) return { contents: {}, missing: [], empty: [], filled: {}, outside: 0, stripped: {}, ambiguous: { slot, blocks: 2 } }
+  }
   if (missing.length && !escapedMarkdown(text)) {
     let shown = parseBlocks(text, missing)
     // An output is missing: the page may have joined its fence line to the line next to it.
