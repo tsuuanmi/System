@@ -98,6 +98,9 @@ vocabulary. Changes to this repository are checked by
   - Every git call goes through `@system/git`.
   - Compatibility is kept with the previous release only (N-1); each
     compatibility path says in a comment which release removes it.
+    A stored Artifact or Work record is not under this rule: it stays readable
+    for as long as it is stored, and its read path is not removed (operator,
+    2026-12-07).
 - **Standards and determinism** (Charter 8): before inventing a format or
   mechanism, name the existing standard you considered (git, JSON Schema,
   MCP, systemd...). What System records stays deterministic and
