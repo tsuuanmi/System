@@ -405,7 +405,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   nothing reads and the documents, the tests) were checked against the source and became `webdead-1`, `webdead-2`, `webtext-1`,
   `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: bounds the package holds as constants
   and not in config (the display's start and grace clocks, the Chrome download's stall clock, the days a session cookie is kept),
-  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher.
+  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher. Batch 4 has been
+  on the Host since 2026-12-08 00:11 (install `484e3313`; release check work:357445d8, install checks work:231e4d42), and use
+  showed its two claims: the Preflight ran inside a sandboxed Attempt and passed (work:5cd52451), and an Attempt of a step that
+  may not write the repository had its checkout and the git directory mounted read-only (a finding step of work:9a1e2c77). The caller's review of `webtext-1` found
+  that its Item line was wrong: the text `session closed` it took out of the session is Chrome's own protocol error (`webflaky-1`),
+  so `webtext-2` restores it (an Escaped defect, before any release); whether such a text, which the browser gives with no code,
+  is a fifth exception to the rule on English text is the operator's to say. The canary's run of 00:08 failed in 11 s because the
+  Host was upgrading (`hostwait-1`).
 
 ## 4. Future, not current gates
 
