@@ -283,6 +283,30 @@ test('three consecutive ui_drift failures cool the Account with the reason that 
   assert.equal(custom.record.cooldownUntil, new Date(customClock.now + 300_000).toISOString())
 })
 
+test('the ui_drift streak outlives its cooldown: one more ui_drift cools at once with the next step; a success in between needs three again', () => {
+  const { health: h, clock } = health()
+  for (let i = 0; i < 3; i++) h.failure(failed('ui_drift'))
+  assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
+  clock.now += 120_000
+  assert.equal(h.unavailable(), undefined)
+  assert.equal(h.record.state, 'ready')
+
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'cooling')
+  assert.equal(h.record.cooldownUntil, new Date(clock.now + 300_000).toISOString())
+  clock.now += 300_000
+  assert.equal(h.unavailable(), undefined)
+
+  // A success resets the streak and the count: three are needed again, and the cooldown starts over.
+  h.success()
+  h.failure(failed('ui_drift'))
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'ready')
+  h.failure(failed('ui_drift'))
+  assert.equal(h.record.state, 'cooling')
+  assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
+})
+
 test('default cooldownSeconds cools down 120, 300, 900 and 3600 seconds on consecutive quota failures, repeating 3600', () => {
   const dir = join(root, `account-${count++}`)
   const clock = { now: START }
