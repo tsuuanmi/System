@@ -362,7 +362,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   are released with it: a check of the web tests failed twice on a race of the test support's browser-install lock (`webflaky-2`);
   two Works were held for the Operator because a Worker's `Docs-Unchanged:` line outside the last paragraph of its commit message is
   lost (`waiver-2`; until it is released the caller retries the step with the reason); a Worker cannot commit under the Sandbox
-  without naming an identity (`gitident-1`); and a Worker's `git stash` is the repository's own (`nostash-1`). The canary's units are installed on the Host by the caller once
+  without naming an identity (`gitident-1`); and a Worker's `git stash` is the repository's own (`nostash-1`). A fifth: the Preflight
+  cannot run under the Sandbox, which hides the release the install's entry follows. The fourth round (Intent `0ba89dc64736`): a
+  sandboxed Attempt reads that release, read-only (`sbxpre-1`); a step without `repo.write` gets a Sandbox that cannot write its
+  checkout or the common git directory (`sbxro-1`, after batch 3); red-first is counted from the Workers' reports before any check of
+  it is proposed; batch 3 is released in two parts, the fixes of System first. The canary's units are installed on the Host by the caller once
   `webcanary-1` and `webcanary-2` are released (its own
   two time limits, constants, are deleted, #807).
 
