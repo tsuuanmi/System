@@ -58,7 +58,7 @@ export interface WebAccountSettings {
   >
   /** Characters (whitespace ignored) the answer may hold outside its output blocks (default 200); more fails the attempt, as an output may be cut short. */
   maxOutsideChars?: number
-  /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300]; the last repeats). */
+  /** Seconds an Account cools down after the 1st, 2nd... consecutive site error (default [120, 300, 900, 3600]; the last repeats). */
   cooldownSeconds?: number[]
   /** Consecutive `ui_drift` failures (the page no longer fits the map) before the Account cools down (default 3). */
   driftFailures?: number
@@ -118,7 +118,7 @@ const accountSchema = Schema.object({
   maxOutsideChars: Schema.number().description('Maximum non-whitespace characters allowed in an answer outside its fenced output blocks (default 200).'),
   cooldownSeconds: Schema.array(Schema.number())
     .default(undefined as never)
-    .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300]).'),
+    .description('Cooldown durations in seconds after consecutive site errors, repeating the last entry (default [120, 300, 900, 3600]).'),
   driftFailures: Schema.number().description('Consecutive ui_drift failures before this account cools down (default 3; whole number above 0).'),
   keepChromeSeconds: Schema.number().description(
     'Seconds the Chrome of this account stays up with no tab open before it is ended, overriding the row setting; 0 ends it with its last tab.',

@@ -41,7 +41,7 @@ export interface HealthSettings {
   driftFailures: number
 }
 
-export const HEALTH_DEFAULTS: HealthSettings = { cooldownSeconds: [120, 300], driftFailures: 3 }
+export const HEALTH_DEFAULTS: HealthSettings = { cooldownSeconds: [120, 300, 900, 3600], driftFailures: 3 }
 
 /** What an attempt ended with, as far as the Account's state is concerned. */
 export interface Failure {
