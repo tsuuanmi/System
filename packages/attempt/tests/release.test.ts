@@ -1,10 +1,10 @@
 /** sbxpre-3: the Attempt's own `system` and the release it may read are the release the Host runs, never what `current` names at that moment. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { attemptEnv, attemptPolicy, hostRelease, type SandboxHost, type Workspace } from '../src/index.ts'
+import { attemptSandbox, hostRelease, type SandboxHost, type Workspace } from '../src/index.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-release-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -49,8 +49,9 @@ test('with no install on PATH the variables are unchanged and no root is added',
   withInstall(f.install, () => {
     const env = { PATH: '/usr/bin' }
     assert.equal(f.host.release(env.PATH), undefined)
-    assert.deepEqual(attemptEnv(f.ws, env, f.host.release(env.PATH)), env)
-    const policy = attemptPolicy(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env }, f.host)
+    const sandbox = attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env, writesRepository: true }, f.host)
+    assert.deepEqual(sandbox.env, env)
+    const policy = sandbox.policy
     assert.ok(!policy.readOnlyRoots.some((r) => r.startsWith(f.install)))
   })
 })
@@ -59,6 +60,23 @@ test('a Host that runs from outside the install writes no script and mounts noth
   const f = fixture('checkout')
   withInstall(f.install, () => {
     assert.equal(hostRelease(f.PATH, import.meta.filename), undefined)
+    const host: SandboxHost = { ...f.host, release: (p) => hostRelease(p, import.meta.filename) }
+    const env = { PATH: f.PATH }
+    const sandbox = attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env, writesRepository: true }, host)
+    assert.deepEqual(sandbox.env, env)
+    assert.ok(!existsSync(join(f.ws.home, '.system-bin')), 'no script')
+    assert.ok(!sandbox.policy.readOnlyRoots.some((r) => r.startsWith(join(f.install, 'releases'))), 'no release is mounted')
+  })
+})
+
+test('a module at `releases/<commit>/packages/attempt/lib/sandbox.js` is in that release', () => {
+  const f = fixture('lib')
+  withInstall(f.install, () => {
+    const module = join(f.releases[0]!, 'packages', 'attempt', 'lib', 'sandbox.js')
+    file(module, '')
+    const found = hostRelease(f.PATH, module)
+    assert.equal(found?.release, f.releases[0])
+    assert.equal(found?.entry, join(f.releases[0]!, 'packages', 'cli', 'lib', 'bin.js'))
   })
 })
 
@@ -67,20 +85,24 @@ test('the script and the read-only root name the release the Host runs when `cur
   withInstall(f.install, () => {
     const release = f.host.release(f.PATH)
     assert.equal(release?.release, f.releases[0])
-    const env = attemptEnv(f.ws, { PATH: f.PATH }, release)
+    const { policy } = attemptSandbox(
+      f.ws,
+      { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: f.PATH }, writesRepository: true },
+      f.host,
+    )
     const script = readFileSync(join(f.ws.home, '.system-bin', 'system'), 'utf8')
-    const policy = attemptPolicy(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env, ...(release ? { release } : {}) }, f.host)
     assert.ok(policy.readOnlyRoots.includes(f.releases[0]!), 'the Host release is the read-only root')
     assert.ok(!policy.readOnlyRoots.includes(f.releases[1]!))
     assert.ok(script.includes(join(f.releases[0]!, 'packages', 'cli', 'lib', 'bin.js').replaceAll("'", "'\\''")), script)
     assert.ok(!script.includes('r2'))
+    assert.ok(script.includes(`exec '${process.execPath}'`), "the Host's own Node, not the first `node` on PATH")
   })
 })
 
 test("a `'` in the release's path is quoted in the script", () => {
   const f = fixture('quote')
   withInstall(f.install, () => {
-    attemptEnv(f.ws, { PATH: f.PATH }, f.host.release(f.PATH))
+    attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: f.PATH }, writesRepository: true }, f.host)
     const script = readFileSync(join(f.ws.home, '.system-bin', 'system'), 'utf8')
     assert.match(script, /it'\\''s-r1/)
   })

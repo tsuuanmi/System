@@ -9,8 +9,8 @@ export { exited, parentOf, processAlive, readIdentity, recordingPid, startOf, ty
 export { maskValues, redactLog, redactString, redactValue } from './redact.ts'
 export {
   SANDBOX_LAYER_UNAVAILABLE,
-  attemptEnv,
   attemptPolicy,
+  attemptSandbox,
   hostRelease,
   realHost,
   sandboxPolicy,

@@ -94,7 +94,7 @@ test('the Sandbox policy mounts the cache read-only', () => {
   } as never
   const policy = attemptPolicy(
     ws,
-    { state: '/h/.dsh/system', command: '/bin/true', env: { PATH: '' } },
+    { state: '/h/.dsh/system', command: '/bin/true', env: { PATH: '' }, writesRepository: true, release: undefined },
     { home: () => '/h', gitCommonDir: () => undefined, release: () => undefined },
   )
   assert.ok(policy.readOnlyRoots.includes('/h/.dsh/system/node-modules-cache/k'))

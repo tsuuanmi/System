@@ -17,7 +17,7 @@
  *  - read-write, each link anywhere under the attempt's home to an Account's state (`$DSH_HOME/system` or the home), by its target, unless the target is inside the attempt's root.
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
  *  - an install's `system` on PATH (its real path is `<install>/bin/system`): the real directory of the release the Host runs (not `current`, which can move), and no more of the install
- *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptEnv`) runs that release's entry.
+ *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptSandbox`) runs that release's entry.
  * The network is kept.
  */
 import {
@@ -79,8 +79,8 @@ interface PolicyFacts {
   readOnly: string[]
   /** What the attempt's home links to (an Account's login), read-write. */
   readWrite: string[]
-  /** Whether the step writes the repository (`repo.write`); default `true`. */
-  writesRepository?: boolean
+  /** Whether the step writes the repository (`repo.write`). */
+  writesRepository: boolean
 }
 
 /** The policy of an attempt for DSH's Sandbox (`@deepseek-ai/dsh-sandbox-local`, with the System patch): the facts in `plan` as fields, nothing read. */
@@ -93,9 +93,9 @@ export interface AttemptPolicy {
   writableFiles: string[]
 }
 
-/** The Sandbox policy of an attempt: its root is the workspace; when `writesRepository` is true (default), the git common dir is writable with its `config` and `hooks/` read-only over it, otherwise `ws.work` and the git common dir are read-only. */
+/** The Sandbox policy of an attempt: its root is the workspace; when `writesRepository` is true, the git common dir is writable with its `config` and `hooks/` read-only over it, otherwise `ws.work` and the git common dir are read-only. */
 export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
-  const { common, writesRepository = true } = plan
+  const { common, writesRepository } = plan
   const gitReadOnly = common ? (writesRepository ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [common.dir]) : []
   return {
     mode: 'workspace-write',
@@ -226,12 +226,17 @@ export function startCommand(command: string, home: string): string {
   return isAbsolute(command) && hidden(home, command) && existsSync(command) ? realpathOrSelf(command) : command
 }
 
+/** What an attempt's policy is built from; `release` is what `hostRelease` found, or undefined (a check, which gets no `system`, ADR-0023). */
+interface AttemptInput {
+  state: string
+  command: string
+  env: Record<string, string>
+  writesRepository: boolean
+  release: HostRelease | undefined
+}
+
 /** The policy of an attempt: the facts are read here, and nothing runs. `command` is the Runtime's binary, `env` the variables it will get. */
-export function attemptPolicy(
-  ws: Workspace,
-  input: { state: string; command: string; env: Record<string, string>; writesRepository?: boolean; release?: HostRelease },
-  host: SandboxHost = realHost(),
-): AttemptPolicy {
+export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxHost = realHost()): AttemptPolicy {
   const home = host.home()
   // Under the hidden home: each PATH entry with what its own files need (`needsOf`), and the Runtime's binary by its real directory, no wider.
   const entries = (input.env.PATH ?? '')
@@ -240,7 +245,9 @@ export function attemptPolicy(
     .filter((d) => hidden(home, d) && existsSync(d))
   const command = isAbsolute(input.command) && hidden(home, input.command) && existsSync(input.command) ? [realpathOrSelf(input.command)] : []
   const release = input.release?.release
-  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...(release && hidden(home, release) ? [release] : [])])]
+  // The script runs the Host's own Node (`process.execPath`) and the release: both are read-only when they lie under the hidden home.
+  const own = release ? [release, dirname(realpathOrSelf(process.execPath))] : []
+  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...own.filter((d) => hidden(home, d) && existsSync(d))])]
   const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
     (d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
   )
@@ -252,7 +259,7 @@ export function attemptPolicy(
         .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
     ),
   ]
-  const writes = input.writesRepository ?? true
+  const writes = input.writesRepository
   const dir = host.gitCommonDir(ws.work)
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
   if (writes && dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
@@ -295,15 +302,27 @@ export function hostRelease(path: string | undefined, moduleFile: string = fileU
 }
 
 /**
- * The variables of an attempt in the Sandbox: when the Host runs from an install's release (`hostRelease`), the Attempt gets its own `system` first on PATH, a script
- * in its throwaway home that runs the release the Host runs (`hostRelease`) by its real path (the hidden home hides the `current` link the install's launcher follows).
+ * The variables and the policy of an attempt in the Sandbox, from one release (`host.release`, resolved once): when the Host runs from an install's release,
+ * the Attempt gets its own `system` first on PATH, a script in its throwaway home that runs the release by its real path (the hidden home hides the `current`
+ * link the install's launcher follows) with the Host's own Node (`process.execPath`, not the first `node` on PATH, which is the repository's pinned Node),
+ * and the policy mounts that release and Node's directory read-only. Writing the script can throw (a file system failure): the caller ends the Attempt as a Sandbox failure.
  */
-export function attemptEnv(ws: Workspace, env: Record<string, string>, found: HostRelease | undefined): Record<string, string> {
+export function attemptSandbox(
+  ws: Workspace,
+  input: Omit<AttemptInput, 'release'>,
+  host: SandboxHost = realHost(),
+): { env: Record<string, string>; policy: AttemptPolicy } {
+  const release = host.release(input.env.PATH)
+  return { env: attemptEnv(ws, input.env, release), policy: attemptPolicy(ws, { ...input, release }, host) }
+}
+
+function attemptEnv(ws: Workspace, env: Record<string, string>, found: HostRelease | undefined): Record<string, string> {
   if (!found) return env
   const dir = join(ws.home, '.system-bin')
   mkdirSync(dir, { recursive: true })
   const script = join(dir, 'system')
-  writeFileSync(script, `#!/bin/sh\nexec node '${found.entry.replaceAll("'", "'\\''")}' "$@"\n`)
+  const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
+  writeFileSync(script, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(found.entry)} "$@"\n`)
   chmodSync(script, 0o755)
   return { ...env, PATH: [dir, env.PATH].filter(Boolean).join(delimiter) }
 }
