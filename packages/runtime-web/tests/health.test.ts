@@ -282,3 +282,16 @@ test('three consecutive ui_drift failures cool the Account with the reason that 
   assert.equal(custom.record.state, 'cooling')
   assert.equal(custom.record.cooldownUntil, new Date(customClock.now + 300_000).toISOString())
 })
+
+test('default cooldownSeconds cools down 120, 300, 900 and 3600 seconds on consecutive quota failures, repeating 3600', () => {
+  const dir = join(root, `account-${count++}`)
+  const clock = { now: START }
+  const h = new AccountHealth(dir, 'web/chatgpt/second', { now: () => clock.now })
+  made.push(h)
+  for (const expectedSeconds of [120, 300, 900, 3600, 3600]) {
+    h.failure(failed('quota_exhausted', 'send'))
+    assert.equal(h.record.state, 'cooling')
+    assert.equal(h.record.cooldownUntil, new Date(clock.now + expectedSeconds * 1000).toISOString())
+    clock.now += expectedSeconds * 1000
+  }
+})

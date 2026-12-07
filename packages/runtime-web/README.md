@@ -173,7 +173,7 @@ Account's directory (owner-only, atomic; the previous name is read for one relea
 | State | Entered by | What to do |
 |---|---|---|
 | `ready` | a success, a finished cooldown or a passed recheck | nothing |
-| `cooling` | a site error, a suspected rate limit, or `driftFailures` (default 3) consecutive `ui_drift` failures | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300]`, the last repeats) |
+| `cooling` | a site error, a suspected rate limit, or `driftFailures` (default 3) consecutive `ui_drift` failures | wait: it ends by itself after the first of `cooldownSeconds` (default `[120, 300, 900, 3600]`, the last repeats) |
 | `needs-sign-in` | a sign-in wall | `system workers login <ref> --remote`, then `system workers recheck <ref>` |
 | `challenged` | a challenge (Cloudflare, CAPTCHA) | pass it by hand through `login --remote`, then `recheck` |
 
