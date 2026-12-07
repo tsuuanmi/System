@@ -182,6 +182,8 @@ flowchart LR
 
 The arrows are **logical flow**, not TypeScript dependencies: an approved publish is under the existing `EffectPort` authority, not a direct grant to a Worker or to `@system/curation`. [RES-0042](RES-0042-obsidian-second-brain-vault-design.md) proposes an *opt-in* vault mapping for Software Development and Scientific Research, without relocating or overwriting existing Obsidian notes.
 
+**Updated ROI:** [RES-0043](RES-0043-javis-obsidian-roi-reassessment.md) makes a crucial build-vs-buy distinction: Obsidian CLI, core Bases/Web Clipper and an existing MCP/REST plugin supply much of the vault interface. The four rows above are **options, not a roadmap**; a no-new-package scoped read-only pilot comes first, and a cross-source bounded-retrieval plugin has the strongest conditional new-package case.
+
 ## 5. Conditions for *ever* making a package
 
 The package is justified only if an [Everything Is A Plugin](../architecture/plugin-composition-principles.md) seam exhibits **independent ownership, lifecycle, boundary, or conformance tests** not satisfied by an existing package. Before a package proposal:

@@ -11,6 +11,8 @@ related: [RES-0038, RES-0039, RES-0040, RES-0042, ADR-0017, ADR-0025, RES-0021, 
 
 **The operator explicitly allows proposals for NEW packages under Everything Is A Plugin.** This is a research design, **not** authorization to create them in `packages/`, modify the composition, amend an ADR, or alter stable-release qualification. The [Charter](../requirements/purpose.md) and [ADR-0025](../decisions/ADR-0025-packages-sit-in-layers.md) remain binding until a separate decision changes them.
 
+**ROI clarification (2026-12-07):** [RES-0043](RES-0043-javis-obsidian-roi-reassessment.md) evaluates these four candidates against the **existing official Obsidian CLI, Bases, Web Clipper and Local REST API with MCP**. It supersedes the P1/P2/P3 priority labels below: first measure a no-package, read-only integration baseline; `@system/recall` is the strongest **conditional** new package; the full `@system/obsidian` and auto-curation packages are deferred unless a unique gap is demonstrated.
+
 The question is not "which Javis modules should become packages?" It is: **which independent System capabilities would make verified Software Development and Scientific Research easier, without duplicating the authoritative Work ledger, Artifact store, approval or Verifier?**
 
 ## 1. Candidate package catalogue (19 current; up to 4 proposed, not yet built)

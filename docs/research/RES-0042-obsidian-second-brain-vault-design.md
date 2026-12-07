@@ -11,6 +11,8 @@ related: [RES-0038, RES-0039, RES-0040, RES-0041, RES-0034, RES-0035, ADR-0003]
 
 **Research and OPTIONAL vault blueprint, not a migration script, an accepted requirement, an implemented feature, or a replacement for System's Artifact/Work ledger.** The operator already uses Obsidian: **respect the existing vault first**. Never automatically restructure, rename or move its notes. Start with read-only discovery and an allowlisted project subfolder; provide templates only if explicitly requested.
 
+**Build-vs-buy note:** [RES-0043](RES-0043-javis-obsidian-roi-reassessment.md) compares the existing Obsidian ecosystem to proposed System packages. The layout is a **user option**, not evidence that a custom Obsidian connector, search UI or AI auto-learning engine has positive ROI.
+
 ## 1. What to learn from Javis's real design
 
 Javis documents a Markdown Second Brain with three core layers **Sources → Wiki → Memory**, and separate `agents/`, `workflows/`, `skills/` and operational files. The code lives in the pinned Javis tree:
