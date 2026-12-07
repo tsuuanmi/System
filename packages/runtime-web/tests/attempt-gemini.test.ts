@@ -68,7 +68,7 @@ test('with the Send button binding broken the same attempt fails', { skip, timeo
     ...GEMINI.map,
     elements: { ...GEMINI.map.elements, 'composer.send-button': { candidates: [{ css: 'button.no-such-send' }] } },
   }
-  await assert.rejects(async () => holds(await attempt({}, map)))
+  await assert.rejects(async () => holds(await attempt({}, map)), { message: /Send button/ })
 })
 
 test('with the done marker broken the same attempt fails', { skip, timeout: 120_000 }, async () => {
@@ -76,5 +76,5 @@ test('with the done marker broken the same attempt fails', { skip, timeout: 120_
     ...GEMINI.map,
     elements: { ...GEMINI.map.elements, 'turn.assistant.done': { cardinality: 'many' as const, candidates: [{ css: 'message-actions.no-such-row' }] } },
   }
-  await assert.rejects(async () => holds(await attempt({}, map)))
+  await assert.rejects(async () => holds(await attempt({}, map)), { message: /answer\.finished/ })
 })

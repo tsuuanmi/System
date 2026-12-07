@@ -65,5 +65,5 @@ test('readbackDiff says when the text was cut short', () => {
 test('a UI map accepts answer.leakedTokens as a list of strings, defaults it to none, and rejects anything else', () => {
   assert.deepEqual(loadUiMap(MAP).answer.leakedTokens, [])
   assert.deepEqual(loadUiMap(MAP.replace('elements:', "answer: { leakedTokens: ['<escape>'] }\nelements:")).answer.leakedTokens, ['<escape>'])
-  assert.throws(() => loadUiMap(MAP.replace('elements:', 'answer: { leakedTokens: [1] }\nelements:')))
+  assert.throws(() => loadUiMap(MAP.replace('elements:', 'answer: { leakedTokens: [1] }\nelements:')), /answer\/leakedTokens\/0 must be string/)
 })
