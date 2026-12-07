@@ -294,28 +294,35 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   report itself had stopped working on the Host: the records had outgrown Node's 1 MiB for a child's output, and a turn's stages `model` and
   `power` have the names of two of the report's counts. Both are fixed. On that release Brainstorm ran on two Providers (`work:1b81ca0e`: the
   two proposals on `web/chatgpt/1` and `web/gemini/2`, the synthesis on `claude-code/1`, 89 s).
-  A night's soak on the live Host (2026-12-07, 01:32 to 05:07 +07: a round every ten minutes of `research`, pinned and unpinned, and of
-  Brainstorm, the research step carrying the one-id-per-bracket sentence of #791 as a Workflow file; releases `102b873`, `247750e`, `99172f5`
-  and `280fc04` were installed between rounds). Research: 67 of 70 Works accepted (ChatGPT 36 of 38, median 43 s; Gemini 26 of 27, 31 s;
-  `claude-code/2` 5 of 5, taken when ChatGPT's four slots were full: Gemini's map does not declare `web.browse`, #791). Brainstorm: 10 of 10,
-  median 126 s. Of the 171 web attempts in all Works from 01:00 to 05:07, 165 succeeded, two were cancelled on purpose and four failed, all of one defect
-  (below). Two Works failed `citations` because the model listed a source it never cited, one on each Site; a verdict has no retry.
+  A night's soak on the live Host (2026-12-07, 01:32 to 07:45 +07: a round every ten minutes of `research`, pinned and unpinned, and of
+  Brainstorm, the research step carrying the one-id-per-bracket sentence of #791 as a Workflow file; releases `102b873`, `247750e`, `99172f5`,
+  `280fc04` and `371514a` were installed between rounds). Research: 120 of 125 Works accepted (ChatGPT 65 of 68, median 45 s; Gemini 46 of
+  48, 31 s; `claude-code/2` 9 of 9, taken when ChatGPT's four slots were full: Gemini's map does not declare `web.browse`, #791). Brainstorm:
+  20 of 20, median 117 s. On the last release (from 06:12) 40 of 41 were accepted and none failed. Of the 171 web attempts in all Works from
+  01:00 to 05:07, 165 succeeded, two were cancelled on purpose and four failed, all of one defect (below). Three Works failed `citations`
+  because the model listed a source it never cited (two on ChatGPT, one on Gemini); a verdict has no retry. One on Gemini is held: the
+  verifier read both pages and found too few of the quotes' words on them.
   chatgpt.com shows the answer to one prompt in three ways, and which one is not the reader's doing: at the middle Power level, 44 of 88 answers
   had their outputs as labelled code blocks, 27 were the whole answer as text with its Markdown unrendered (read word for word), and 17 had
-  their Markdown rendered with the fences as text. At the first level (Instant) 7 of 7 were blocks. Two Works at once on an Account, a `stable`
+  their Markdown rendered with the fences as text. At the first level (Instant) 14 of 15 were blocks. Two Works at once on an Account, a `stable`
   clock of 20 s in place of 3 (3 of 8 blocks), and backticks asked in place of tildes (3 of 6) change nothing. In the third form the page joined
   a fence line to the line next to it in four answers, which failed for a missing output (one Work twice in a row): such fences are now taken
   apart (`joined` in the evidence), and the evidence counts the code blocks the page rendered (`blocks`), so the records tell the forms apart.
+  From 05:07 to 07:45 the soak's 40 ChatGPT answers were read as 24 `block`, 11 `rendered` and 5 `joined`, and Gemini's 31 all as `order`:
+  every one gave its outputs.
   Open: an output read from the third form is the page's text, not the Markdown the model wrote (no headings or emphasis; a code example in
   it comes with its widget's own words). Accept it as now, fail it for the Workflow's retry, or read the rendered answer back into Markdown:
   not decided.
   Checked live that night, each accepted: a Work cancelled mid-turn on each Site (the tab closed within a second, the Account stayed in
   routing); `tier.economy` and `tier.frontier` on ChatGPT (Instant and High selected) and `tier.frontier` on Gemini (Auto); a step on a web
   Account whose inputs are two other web Workers' outputs (pasted as text on Gemini, one attachment chip on ChatGPT; its summary quoted both
-  word for word); a report with a fenced code example (kept on Gemini and in ChatGPT's first form); the canary from the install, 5 of 5.
+  word for word); a report with a fenced code example (kept on Gemini and in ChatGPT's first form); the canary from the install, 5 of 5,
+  and again on `371514a` (its report for the day: 58 of 60 runs passed, the Worker step 60 of 60, the gate holds).
   The fixes of the night: fifteen defects from three reviews of the package (#792, #793, #794), the joined fences and the canary reading
   `system workers --json` (#796), `blocks` (#798), and two defects an independent review found in #796 (#800: a fence named `report-notes` was
-  read as `report`; a megabyte line of tildes took the reader, which runs in the Host's process, more than 100 s).
+  read as `report`; a megabyte line of tildes took the reader, which runs in the Host's process, more than 100 s). Reviews of #792 to #794
+  found two more: a session disposed before it started its Chrome, and a sign-in, did not wait for the profile's old Chrome to end (#803); on
+  a map with no running marker, text that still grew without its done marker did not restart the `answer` clock (#804).
   Open for the operator after it: #791 needs `system release approve` (it changes two Workflows); a web Account has no quota reader, so
   routing ranks every Account with a readable Headroom before it once the preferred ones are full; the canary's units are not installed on the
   Host, its own time limits are constants and its unit still says two Works; the Role `research.lane` is given to the web Accounts and no
