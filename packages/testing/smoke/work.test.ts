@@ -5,11 +5,12 @@
  * killed host.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-work', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -68,15 +69,39 @@ test('a direct Task, Software Engineering and Research all succeed through one c
   }
 })
 
-test('`work list --json` is one array of the same Works the text lists', () => {
+test('`work list --json` is one array of the same Works the text lists, with every field the help promises', () => {
+  // Its own Works, so that no other test of the file decides what is listed: one without an Item, one with.
+  const project = realpathSync(mkdtempSync(join(home, 'project-')))
+  gitIn(project, ['init', '-q', '-b', 'dev'])
+  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] l-1 Listed\n')
+  gitIn(project, ['add', '.'])
+  gitIn(project, ['commit', '-qm', 'status'])
+  const plain = system(['work', 'submit', '--capability', 'repo.write', '--input', input])
+  assert.equal(plain.status, 0, plain.stderr)
+  const task = system(['task', 'new', '--text', 'do l-1', '--repo', project, '--ref', 'dev', '--item', 'l-1'])
+  assert.equal(task.status, 0, task.stderr)
+  const withItem = system(['work', 'submit', '--capability', 'repo.write', '--input', task.stdout.trim()])
+  assert.equal(withItem.status, 0, withItem.stderr)
+  const [plainId, itemId] = [plain, withItem].map((out) => out.stdout.trim().split('\n')[0]!)
+
   const text = system(['work', 'list']).stdout.split('\n').filter(Boolean)
-  const listed = JSON.parse(system(['work', 'list', '--json']).stdout) as { id: string; status: string; specId: string }[]
-  assert.ok(listed.length >= 3)
+  const listed = JSON.parse(system(['work', 'list', '--json']).stdout) as Record<string, unknown>[]
   assert.deepEqual(
     listed.map((w) => w.id),
     text.map((line) => line.split(/\s+/)[0]),
   )
-  for (const w of listed) assert.match(w.specId, /^sha256:/)
+  const by = (id: string) => listed.find((w) => w.id === id)
+  for (const id of [plainId!, itemId!]) {
+    const record = show(id)
+    assert.equal(by(id)?.status, 'succeeded')
+    assert.equal(by(id)?.specId, record.state.specId)
+    assert.match(by(id)?.specId as string, /^sha256:/)
+    assert.equal(by(id)?.events, record.events.length, 'events is how many events the log holds')
+    assert.ok((by(id)?.events as number) > 0)
+  }
+  assert.equal('item' in by(plainId!)!, false, 'a Work whose Task names no Item has no item')
+  assert.equal(by(itemId!)?.item, 'l-1')
+  assert.ok(text.find((line) => line.startsWith(itemId!))?.endsWith('  l-1'), 'the text names the Item')
 })
 
 test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
