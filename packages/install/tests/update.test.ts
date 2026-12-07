@@ -187,6 +187,29 @@ test('when the Host does not come up on the new code in time, current is switche
   assert.ok(m.log.some((line) => /switched back/.test(line)))
 })
 
+test('updwait-1: an old Host that answers for longer than --wait and then gives way to the new one is waited for', async () => {
+  const m = machine({ current: OLD })
+  const wait = 15 * 60_000
+  const start = m.deps.now()
+  // The old Host drains for three times --wait; then nothing answers for one minute; then the new Host answers.
+  const goneAt = start + 3 * wait
+  m.deps.probe = async (_release?: string, other?: () => void) => {
+    const t = m.deps.now()
+    if (t < goneAt) other?.()
+    return t >= goneAt + 60_000
+  }
+  assert.equal(await update({ ...m.deps, waitMs: wait }), 0)
+  assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
+  assert.ok(!m.log.some((line) => /switched back/.test(line)))
+})
+
+test('updwait-1: with no Host answering at all, --wait still bounds the wait', async () => {
+  const m = machine({ current: OLD })
+  m.deps.probe = async () => false
+  assert.equal(await update({ ...m.deps, waitMs: 60_000 }), 1)
+  assert.equal(m.links.get('/i/current'), `releases/${OLD}`)
+})
+
 test('a Host unit that has failed switches current back at once, restarts the unit and prints its journal', async () => {
   const m = machine({ current: OLD, hostUp: false, unitFailed: true })
   assert.equal(await update({ ...m.deps, unit: '/u/system.service', waitMs: 75 * 60_000 }), 1)

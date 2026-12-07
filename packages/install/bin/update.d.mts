@@ -10,7 +10,8 @@ export interface UpdateDeps {
   readlink(path: string): string | undefined
   switchLink(path: string, target: string): void
   releases(): string[]
-  probe(release: string): Promise<boolean>
+  /** True when a Host runs `release`; calls `other` when a Host of another release answers instead (it is draining). */
+  probe(release: string, other?: () => void): Promise<boolean>
   sleep(ms: number): Promise<void>
   now(): number
   log(line: string): void

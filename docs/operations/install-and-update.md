@@ -50,6 +50,8 @@ The store and the secrets stay in `$DSH_HOME/system` (`~/.dsh`, DSH's).
 `system update` installs the newest commit of `main` ([Upgrading](releases.md#upgrading));
 `system update --to <release>` switches back to a kept earlier release ([Rollback](releases.md#rollback)).
 `system init --help` and `system update --help` (or `-h`) print usage and run nothing.
+`--wait <minutes>` bounds the time from the old Host's exit to the new Host's first answer: while the old Host still
+answers (it finishes its attempts first) the count starts again at each look.
 `system --version` (or `-V`) prints the installed release: the version and, for a release of the install, its commit.
 The entry of a release is the `bin` field of its `packages/cli/package.json` (`lib/bin.js`, built from
 `packages/cli/src/bin.ts`), which `node` runs: the launcher, the unit, `system update`, the Host's pending install
