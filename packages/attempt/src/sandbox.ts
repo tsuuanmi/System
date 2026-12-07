@@ -5,7 +5,10 @@
  * Hidden: the passwd home (not `$HOME`, which is the attempt's throwaway directory), so `~/.ssh` too, and the Host's state under `$DSH_HOME/system`.
  * Bound, and all that is bound (`/tmp` is the Sandbox's own tmpfs, so what the attempt needs from under it is bound too) (the one statement; adapters/README.md points here):
  *  - the attempt's own directory, read-write;
- *  - the repository's git data read-write with its `config` and `hooks/` read-only over it (the attempt can commit, and cannot plant a hook the Host would run);
+ *  - for a step that writes the repository (`repo.write`, the default), the repository's git data read-write with its `config` and `hooks/`
+ *    read-only over it (the attempt can commit, and cannot plant a hook the Host would run); for a step that does not (`writesRepository: false`,
+ *    such as `repo.read`), the checkout (`ws.work`) is a read-only root over the attempt's directory and the common git directory is read-only
+ *    (neither writable; the outputs directory and the attempt's home stay writable);
  *  - read-only, from under the passwd home or `/tmp`: each PATH entry itself, plus what its own files need (`needsOf`: the directory of the real path of a link that
  *    leaves the entry, the `lib` beside a `bin` that a link or a binary's `$ORIGIN/../lib` names, a `#!` interpreter's real directory, and the real
  *    directory of an executable a `#!` script names with the `lib` beside it when the script names a path in it), and the Runtime's
@@ -72,6 +75,8 @@ interface PolicyFacts {
   readOnly: string[]
   /** What the attempt's home links to (an Account's login), read-write. */
   readWrite: string[]
+  /** Whether the step writes the repository (`repo.write`); default `true`. */
+  writesRepository?: boolean
 }
 
 /** The policy of an attempt for DSH's Sandbox (`@deepseek-ai/dsh-sandbox-local`, with the System patch): the facts in `plan` as fields, nothing read. */
@@ -84,15 +89,16 @@ export interface AttemptPolicy {
   writableFiles: string[]
 }
 
-/** The Sandbox policy of an attempt: its root is the workspace, the git common dir is writable with its `config` and `hooks/` read-only over it. */
+/** The Sandbox policy of an attempt: its root is the workspace; when `writesRepository` is true (default), the git common dir is writable with its `config` and `hooks/` read-only over it, otherwise `ws.work` and the git common dir are read-only. */
 export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
-  const { common } = plan
+  const { common, writesRepository = true } = plan
+  const gitReadOnly = common ? (writesRepository ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [common.dir]) : []
   return {
     mode: 'workspace-write',
     workspaceRoot: ws.root,
-    additionalWritableRoots: common ? [common.dir] : [],
+    additionalWritableRoots: writesRepository && common ? [common.dir] : [],
     hiddenRoots: [plan.home, plan.state],
-    readOnlyRoots: [...plan.readOnly, ...(common ? [join(common.dir, 'config'), ...(common.hooks ? [join(common.dir, 'hooks')] : [])] : [])],
+    readOnlyRoots: [...plan.readOnly, ...(writesRepository ? [] : [ws.work]), ...gitReadOnly],
     writableFiles: [...plan.readWrite],
   }
 }
@@ -219,7 +225,7 @@ export function startCommand(command: string, home: string): string {
 /** The policy of an attempt: the facts are read here, and nothing runs. `command` is the Runtime's binary, `env` the variables it will get. */
 export function attemptPolicy(
   ws: Workspace,
-  input: { state: string; command: string; env: Record<string, string> },
+  input: { state: string; command: string; env: Record<string, string>; writesRepository?: boolean },
   host: SandboxHost = realHost(),
 ): AttemptPolicy {
   const home = host.home()
@@ -242,10 +248,11 @@ export function attemptPolicy(
         .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
     ),
   ]
+  const writes = input.writesRepository ?? true
   const dir = host.gitCommonDir(ws.work)
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
-  if (dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
-  return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite })
+  if (writes && dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
+  return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite, writesRepository: writes })
 }
 
 /** The release `current` names of the install whose `bin/system` is on `path`, by real path, and its entry (the `bin` field of packages/cli/package.json, as the install's launcher reads it). */

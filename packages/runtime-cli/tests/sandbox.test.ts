@@ -60,6 +60,15 @@ test('the policy hides the passwd home and the Host state, opens the attempt and
     [...plan.readOnly, '/srv/repo/.git/config'],
     'no hooks directory, none named',
   )
+  assert.deepEqual(sandboxPolicy(ws, { ...plan, writesRepository: false }), {
+    mode: 'workspace-write',
+    workspaceRoot: ws.root,
+    additionalWritableRoots: [],
+    hiddenRoots: ['/home/op', '/home/op/.dsh/system'],
+    readOnlyRoots: ['/home/op/.nvm/versions/node/v24/bin', ws.work, '/srv/repo/.git'],
+    writableFiles: ['/home/op/.dsh/system/antigravity/a/.gemini'],
+  })
+  assert.deepEqual(sandboxPolicy(ws, { ...plan, common: undefined, writesRepository: false }).readOnlyRoots, [...plan.readOnly, ws.work])
 })
 
 // ---- through a real process ----
@@ -74,6 +83,7 @@ async function setup(
   sandbox = true,
   runtime: 'claude-code' | 'antigravity' = 'claude-code',
   confiner: () => Confiner | undefined = () => localSandbox(),
+  options: { capabilities?: string[]; outputs?: string[]; agentScript?: string } = {},
 ) {
   const dir = mkdtempSync(join(root, 'case-'))
   const home = join(dir, 'home'),
@@ -99,7 +109,8 @@ async function setup(
   git(repository, 'commit', '--quiet', '-m', 'base')
   mkdirSync(join(repository, '.git', 'hooks'), { recursive: true })
   const command = join(tools, 'agent.sh')
-  copyFileSync(join(here, runtime === 'antigravity' ? 'fake-sandbox-agy.sh' : 'fake-sandbox-agent.sh'), command)
+  if (options.agentScript !== undefined) writeFileSync(command, options.agentScript)
+  else copyFileSync(join(here, runtime === 'antigravity' ? 'fake-sandbox-agy.sh' : 'fake-sandbox-agent.sh'), command)
   execFileSync('chmod', ['+x', command])
   writeFileSync(
     join(tools, 'probe.conf'),
@@ -126,9 +137,9 @@ async function setup(
     workId: 'work:t',
     attemptId: `attempt:${Math.random().toString(16).slice(2)}`,
     stepId: 'implement',
-    capabilities: ['repo.write'],
+    capabilities: options.capabilities ?? ['repo.write'],
     inputs: { task: input },
-    outputs: ['change'],
+    outputs: options.outputs ?? ['change'],
     signal: new AbortController().signal,
   }
   const attempts = join(state, 'attempts')
@@ -253,6 +264,60 @@ test('an Antigravity attempt in the layer runs the repository Node first on PATH
     assert.deepEqual((result.executor!.scope as { sandbox: unknown }).sandbox, 'bwrap')
   } finally {
     s.close()
+  }
+})
+
+test('in the Sandbox of a repo.read step, writing the checkout and git stash fail while writing outputs succeeds; in repo.write all three succeed', {
+  skip,
+}, async () => {
+  const probeScript = [
+    '#!/bin/sh',
+    'r=""',
+    'add() { r="$r$1;"; }',
+    '(echo x > probe.txt) 2>/dev/null && add checkout=ok || add checkout=denied',
+    '(if [ -f probe.txt ]; then git add probe.txt && git -c user.name=t -c user.email=t@t stash push -q -m s; else git update-ref refs/stash HEAD; fi) 2>/dev/null && add stash=ok || add stash=denied',
+    '(echo out > ../out/findings) 2>/dev/null && add out=ok || add out=denied',
+    'printf \'{"type":"result","subtype":"success","is_error":false,"result":"%s","structured_output":{"status":"done","reason":"%s"},"usage":{"input_tokens":1,"output_tokens":1}}\\n\' "$r" "$r"',
+  ].join('\n')
+
+  const ro = await setup(
+    (home) => ({ ...realHost(), home: () => home }),
+    true,
+    'claude-code',
+    () => localSandbox(),
+    {
+      capabilities: ['repo.read'],
+      outputs: ['findings'],
+      agentScript: probeScript,
+    },
+  )
+  try {
+    const result = await ro.worker.run(ro.request)
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.message, 'checkout=denied;stash=denied;out=ok;')
+    assert.equal(git(ro.repository, 'for-each-ref', 'refs/stash').trim(), '', 'no stash ref written')
+  } finally {
+    ro.close()
+  }
+
+  const rw = await setup(
+    (home) => ({ ...realHost(), home: () => home }),
+    true,
+    'claude-code',
+    () => localSandbox(),
+    {
+      capabilities: ['repo.write'],
+      outputs: ['change'],
+      agentScript: probeScript,
+    },
+  )
+  try {
+    const result = await rw.worker.run(rw.request)
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.message, 'checkout=ok;stash=ok;out=ok;')
+    assert.notEqual(git(rw.repository, 'rev-parse', '--verify', '--quiet', 'refs/stash').trim(), '', 'stash ref written')
+  } finally {
+    rw.close()
   }
 })
 
