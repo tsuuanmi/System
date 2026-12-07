@@ -170,9 +170,11 @@ export function conformance(fixture: Fixture, env: Env): void {
     return ok(await p.send(), 'send')
   }
 
-  const run = (name: Case, options: { timeout?: number }, body: () => Promise<void>): void => {
+  /** `notApplicable`: why the case has nothing to assert on this Site; it is reported skipped, not passed. */
+  const run = (name: Case, options: { timeout?: number; notApplicable?: string }, body: () => Promise<void>): void => {
     const reason = fixture.unsupported?.[name]
-    void test(name, { skip: env.skip || (reason ? `not covered yet: ${reason}` : false), timeout: options.timeout ?? 60_000 }, body)
+    const skip = env.skip || (reason ? `not covered yet: ${reason}` : options.notApplicable ? `not applicable: ${options.notApplicable}` : false)
+    void test(name, { skip, timeout: options.timeout ?? 60_000 }, body)
   }
 
   describe(`conformance: ${fixture.name}`, () => {
@@ -239,10 +241,9 @@ export function conformance(fixture: Fixture, env: Env): void {
       }),
     )
 
-    run('select power, stuck', {}, () =>
+    run('select power, stuck', { notApplicable: fixture.levels ? undefined : 'the Site has no Power levels' }, () =>
       on({ powerStuck: true }, async (p, site) => {
         await ready(p)
-        if (!fixture.levels) return
         const result = await p.selectPower('frontier')
         assert.equal(result.status, 'failed')
         assert.match(result.reason!, /Power level 5 of 5 could not be set \(reads 1 of 5\)/)
@@ -493,8 +494,7 @@ export function conformance(fixture: Fixture, env: Env): void {
       }),
     )
 
-    run('forbidden mode', {}, () => {
-      if (!hasModes) return Promise.resolve()
+    run('forbidden mode', { notApplicable: hasModes ? undefined : 'the Site has no modes' }, () => {
       return on({ forbiddenMode: true }, async (p, site) => {
         ok(await p.checkAuth(), 'checkAuth')
         const mode = await p.ensureMode()
@@ -509,8 +509,7 @@ export function conformance(fixture: Fixture, env: Env): void {
       })
     })
 
-    run('work composer', {}, () => {
-      if (!hasModes) return Promise.resolve()
+    run('work composer', { notApplicable: hasModes ? undefined : 'the Site has no modes' }, () => {
       return on({ workComposer: true }, async (p, site) => {
         ok(await p.checkAuth(), 'checkAuth')
         const mode = await p.ensureMode()
@@ -524,8 +523,7 @@ export function conformance(fixture: Fixture, env: Env): void {
       })
     })
 
-    run('mode switch absent', {}, () => {
-      if (!hasModes) return Promise.resolve()
+    run('mode switch absent', { notApplicable: hasModes ? undefined : 'the Site has no modes' }, () => {
       return on({ noModeSwitch: true }, async (p) => {
         ok(await p.checkAuth(), 'checkAuth')
         const mode = await p.ensureMode()

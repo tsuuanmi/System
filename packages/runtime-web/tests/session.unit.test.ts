@@ -596,7 +596,7 @@ test('disposing a session whose Chrome is still starting leaves no browser behin
   assert.ok(held.session.busy(), 'a disposed session stays refused')
 })
 
-test('a Chrome that does not close when the session is disposed is killed at the close clock, not waited for', async () => {
+test('a dispose does not wait for a Chrome that never answers: the display is stopped anyway (the kill itself is pinned in sign-in-close.unit.test.ts)', async () => {
   const chrome = new FakeContext()
   chrome.exits = new Promise(() => {})
   const { session: s, state } = session(chrome)

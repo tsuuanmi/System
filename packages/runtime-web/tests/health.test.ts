@@ -154,7 +154,7 @@ test('one notice per state change: a log line and lastNotice; the same state see
 
 test('the state is a durable, owner-only file in the Account directory; a quarantine and a cooldown survive a restart, a corrupt or foreign file is a ready Account', async () => {
   const { health: h, make, dir, clock } = health()
-  assert.throws(() => statSync(join(dir, 'state.json')), 'no file until something happens')
+  assert.throws(() => statSync(join(dir, 'state.json')), { code: 'ENOENT' }, 'no file until something happens')
   h.failure(failed('reauth_required', 'auth'))
   await h.settled()
   const file = join(dir, 'state.json')
