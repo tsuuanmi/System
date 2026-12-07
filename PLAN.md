@@ -473,7 +473,9 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   selection (the day the second Site was added), 2 on the answer wait under its old 900 s clock, 1 on an attachment, 1 signed
   out at the start, 1 on a site error. None failed on a challenge, on a sign-out during the answer wait, on a refused paste,
   on a profile held by another Chrome or on a wait that did not end, the states the open questions of the package's Critique
-  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded.
+  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded. A test of the web driver
+  failed twice in a day on changes that touch none of it; its root cause is a condition read that waits 30 s for an element
+  that has just gone, in the driver and not in the test (`webread-1`, first among the open Items).
 
 ## 4. Future, not current gates
 
