@@ -10,7 +10,6 @@ import { errors, type Frame, type Locator, type Page } from 'patchright-core'
 import { toLocator } from './locate.ts'
 import { attachBinding, type ActionSpec, type Candidate, type Condition, type ElementSpec, type UiMap } from './map.ts'
 import { NetworkObserver } from './network.ts'
-import { outlineOf, type UiOutline } from './outline.ts'
 
 /** What the site made of a pasted body: text in the composer, or attachment chips (the new ones). */
 export interface AttachOutcome {
@@ -27,26 +26,11 @@ export interface Resolved {
 /**
  * A stale map: an element found only on a later candidate (`fallback`), an action's target not
  * found (`unresolved`), or an action that did not reach its postcondition (`postcondition`; its
- * `element` is the action). It carries a structural outline of the region, when one could be read.
+ * `element` is the action).
  */
 export interface DriftEvent {
-  provider: string
   element: string
   kind: 'fallback' | 'unresolved' | 'postcondition' | 'readback'
-  /** The winning candidate (`fallback`), or -1. */
-  candidate: number
-  mapHash: string
-  outline?: UiOutline
-  /** `readback`: where the text read back first differs from the text inserted (structure only). */
-  readback?: ReadbackDiff
-  /** The page's path when it drifted (never its query), as a stall's `url`: a page the site sent elsewhere shows here. */
-  url?: string
-  /**
-   * `unresolved`: what each candidate found, in the map's order, where the element is looked for
-   * (its scope, or the page): counts only. A candidate that finds the element but shows none of it
-   * (`found` above `shown`) tells a control the page hides from one it renamed or removed.
-   */
-  matches?: CandidateMatches[]
 }
 
 /** One candidate's matches: every element it finds, hidden ones too, and how many of them are visible. */
@@ -141,15 +125,6 @@ export function readbackDiff(inserted: string, read: string): ReadbackDiff {
 
 export interface EngineOptions {
   onDrift?: (event: DriftEvent) => void
-  /** Default resolve timeout when an action does not set one (default: the map's `settings.resolveMs`). */
-  defaultResolveMs?: number
-  /** Default verify timeout when an action does not set one (default: the map's `settings.verifyMs`). */
-  defaultVerifyMs?: number
-  /**
-   * Values a drift outline masks: the account's own name and address, as the driver reads them
-   * from the page. Email addresses are masked anyway.
-   */
-  redact?: () => Promise<readonly string[]>
 }
 
 export interface ActArgs {
@@ -159,8 +134,6 @@ export interface ActArgs {
 }
 
 export interface ActOptions {
-  /** Allow the action's non-locator fallback (default true). */
-  allowFallback?: boolean
   /**
    * Check the map's `errors` guards first (default true). Sign-in steps turn this off,
    * because a signed-out page is where they run; they check their own stop conditions.
@@ -211,7 +184,7 @@ export class UiEngine {
   }
 
   /** Resolve an element, waiting until one candidate has exactly one visible match (`many`: any). */
-  async resolve(id: string, timeoutMs = this.options.defaultResolveMs ?? this.map.settings.resolveMs): Promise<Resolved> {
+  async resolve(id: string, timeoutMs = this.map.settings.resolveMs): Promise<Resolved> {
     const deadline = Date.now() + timeoutMs
     for (;;) {
       const found = await this.tryResolve(id)
@@ -294,8 +267,8 @@ export class UiEngine {
    * Report a stale element the driver found itself (a mode it could not reach, say), with drift
    * evidence, before the driver fails the turn as `ui_drift`.
    */
-  async drift(element: string, kind: DriftEvent['kind'] = 'unresolved'): Promise<void> {
-    await this.reportDrift(element, kind, -1)
+  async drift(element: string): Promise<void> {
+    this.reportDrift(element, 'unresolved')
   }
 
   /**
@@ -394,8 +367,8 @@ export class UiEngine {
     if (!spec) throw new ProviderError('config_error', `${this.map.provider}: unknown action ${id}`)
     const guarded = options.guards !== false
     if (guarded) await this.checkGuards()
-    const resolveMs = spec.timeouts?.resolveMs ?? this.options.defaultResolveMs ?? this.map.settings.resolveMs
-    const verifyMs = spec.timeouts?.verifyMs ?? this.options.defaultVerifyMs ?? this.map.settings.verifyMs
+    const resolveMs = spec.timeouts?.resolveMs ?? this.map.settings.resolveMs
+    const verifyMs = spec.timeouts?.verifyMs ?? this.map.settings.verifyMs
     const baselines = await this.baselines(spec.verify)
 
     let target: Resolved | undefined
@@ -404,14 +377,14 @@ export class UiEngine {
     } catch (error) {
       if (!(error instanceof ProviderError) || error.kind !== 'ui_drift') throw error
       if (guarded) await this.checkGuards()
-      if (spec.fallback && options.allowFallback !== false) {
+      if (spec.fallback) {
         const on = await this.resolve(spec.fallback.on, resolveMs)
         options.onPerform?.()
         await on.locator.press(spec.fallback.press)
         await this.verify(id, spec, verifyMs, baselines)
         return
       } else {
-        await this.reportDrift(spec.target, 'unresolved', -1)
+        this.reportDrift(spec.target, 'unresolved')
         throw error
       }
     }
@@ -459,7 +432,7 @@ export class UiEngine {
         return this.matchIn(id, spec, root, true)
       }
       const resolved = { locator: spec.cardinality === 'many' ? locator : visible, candidate: index }
-      if (index > 0) await this.reportDrift(id, 'fallback', index, resolved.locator)
+      if (index > 0) this.reportDrift(id, 'fallback')
       return resolved
     }
     return undefined
@@ -471,44 +444,11 @@ export class UiEngine {
     return spec
   }
 
-  /**
-   * Report a stale map once per element and kind for this page, with a structural outline: of the
-   * found element's parent on a fallback, of an unresolved element's scope, or else of the page
-   * body, its side navigation folded. It names the page's path, and for an unresolved element what
-   * each candidate found. Evidence that cannot be read is left out; it never fails the turn.
-   */
-  private async reportDrift(element: string, kind: DriftEvent['kind'], candidate: number, found?: Locator, readback?: ReadbackDiff): Promise<void> {
+  /** Report a stale map once per element and kind for this page. */
+  private reportDrift(element: string, kind: DriftEvent['kind']): void {
     if (!this.options.onDrift || this.drifted.has(`${kind}\0${element}`)) return
     this.drifted.add(`${kind}\0${element}`)
-    const spec = this.map.elements[element]
-    const scope = kind === 'unresolved' && spec?.scope ? await this.tryResolve(spec.scope).catch(() => undefined) : undefined
-    const root = found ? found.first().locator('xpath=..') : scope?.locator
-    const redact = (await this.options.redact?.().catch(() => [])) ?? []
-    const outline = await outlineOf(root ?? this.page, found ? `parent of ${element}` : scope ? spec!.scope! : 'body', undefined, redact, {
-      foldNavigation: !root,
-    }).catch(() => undefined)
-    const matches = kind === 'unresolved' && spec ? await this.matches(element).catch(() => undefined) : undefined
-    const url = this.path()
-    this.options.onDrift({
-      provider: this.map.provider,
-      element,
-      kind,
-      candidate,
-      mapHash: this.map.hash,
-      ...(url ? { url } : {}),
-      ...(matches ? { matches } : {}),
-      ...(outline ? { outline } : {}),
-      ...(readback ? { readback } : {}),
-    })
-  }
-
-  /** The page's path, never its query or fragment; undefined when its URL cannot be read. */
-  private path(): string | undefined {
-    try {
-      return new URL(this.page.url()).pathname
-    } catch {
-      return undefined
-    }
+    this.options.onDrift({ element, kind })
   }
 
   /** The map's `errors` conditions guard every action: a login surface or challenge stops it. Then what covers the page is dismissed. */
@@ -606,7 +546,7 @@ export class UiEngine {
         const value = await typedText(locator)
         if (lineText(value)) {
           const diff = readbackDiff('', value)
-          await this.reportDrift(spec.target, 'readback', -1, locator, diff)
+          this.reportDrift(spec.target, 'readback')
           throw new ProviderError(
             'ui_drift',
             `${this.map.provider}: ${spec.target} could not be cleared (${diff.readChars} characters, ${diff.readLines} lines still there)`,
@@ -644,7 +584,7 @@ export class UiEngine {
         if (whole === undefined) {
           // Outlined with where it differs (never the text), so a composer that rewrites a paste can be read.
           const diff = readbackDiff(held + text, value)
-          await this.reportDrift(spec.target, 'readback', -1, locator, diff)
+          this.reportDrift(spec.target, 'readback')
           throw new ProviderError(
             'ui_drift',
             `${this.map.provider}: ${spec.target} readback differs from the inserted text (${diff.insertedChars} characters inserted, ${diff.readChars} read back; ${diff.insertedLines} lines against ${diff.readLines}; first difference at line ${diff.line}, offset ${diff.offset}: ${diff.inserted} against ${diff.read}${diff.truncated ? '; cut short' : ''})`,
@@ -658,7 +598,7 @@ export class UiEngine {
     try {
       await this.waitFor(spec.verify, timeoutMs, baselines)
     } catch (error) {
-      await this.reportDrift(action, 'postcondition', -1)
+      this.reportDrift(action, 'postcondition')
       throw new ProviderError('ui_drift', `${this.map.provider}: ${action} did not reach its postcondition`, { cause: error })
     }
   }

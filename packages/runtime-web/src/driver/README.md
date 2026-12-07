@@ -2,7 +2,7 @@
 
 - [procedures.ts](procedures.ts) — the generic Procedures (WW2-ii): fixed control flow over the engine, bound to a Site by its map; no Site name and no id in it. `selectModel(name)` chooses a model of the Site's menu by its name, verified by reading the selection back.
 - [diagnostics.ts](diagnostics.ts) — what a page shows, as structure only, for a failure nobody watched.
-- [ui-ops/](ui-ops) — System 1's UI engine: map loading, resolution, actions and their postconditions, answers, drift evidence.
+- [ui-ops/](ui-ops) — System 1's UI engine: map loading, resolution, actions and their postconditions, answers.
 - [core/](core) — `ProviderError`, the map's content address and `sleep`, from System 1's provider-core and libs.
 - [index.ts](index.ts) — the package's public interface: what the Runtime imports, and no more.
 
