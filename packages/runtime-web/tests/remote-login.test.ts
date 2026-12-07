@@ -411,3 +411,55 @@ test('a cleanup step that throws never leaves the sign-in unsettled: done resolv
     process.off('unhandledRejection', onUnhandled)
   }
 })
+
+test('a second remote sign-in of one Account goes through the entry a sign-in uses, and runs after the first ends', {
+  skip: skipVnc,
+  timeout: 90_000,
+}, async () => {
+  let worker: { signIn(step: unknown): Promise<any> } | undefined
+  const services: Record<string, unknown> = {
+    capabilities: {
+      registerWorker: (w: typeof worker) => {
+        worker = w
+        return () => {}
+      },
+      registerListing: () => () => {},
+    },
+    artifacts: {},
+    subprocess: realSubprocess(),
+  }
+  const disposers: (() => unknown)[] = []
+  const ctx = {
+    get: (key: string) => services[key],
+    effect(setup: () => () => unknown) {
+      disposers.push(setup())
+    },
+    provide() {},
+    logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }),
+  }
+  apply(ctx as never, {
+    accounts: [
+      {
+        ref: 'web/chatgpt/1',
+        site: 'chatgpt',
+        capabilities: ['research'],
+        chromePath: CHROME,
+        profileDir: join(root, `profile-${count++}`),
+        url: `${base}?scenario=remote`,
+      },
+    ],
+  })
+  try {
+    for (const round of ['first', 'second']) {
+      const started = await worker!.signIn({ step: 'remote' })
+      assert.match(started.url, /^http:\/\/127\.0\.0\.1:\d+\//, `the ${round} sign-in starts`)
+      const report = await worker!.signIn({ step: 'wait', cancel: true })
+      assert.equal(report.signedIn, false)
+      assert.match(report.detail, /cancelled/)
+      // The release runs once `done` settles; the Account is free for the next round.
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  } finally {
+    for (const dispose of disposers) await dispose()
+  }
+})
