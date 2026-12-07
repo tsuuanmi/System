@@ -456,8 +456,7 @@ test('a second remote sign-in of one Account goes through the entry a sign-in us
       const report = await worker!.signIn({ step: 'wait', cancel: true })
       assert.equal(report.signedIn, false)
       assert.match(report.detail, /cancelled/)
-      // The release runs once `done` settles; the Account is free for the next round.
-      await new Promise((r) => setTimeout(r, 50))
+      // The release is registered on `done` before `loginWait` awaits it: the Account is free when the report returns.
     }
   } finally {
     for (const dispose of disposers) await dispose()
