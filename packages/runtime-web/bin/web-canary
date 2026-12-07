@@ -113,10 +113,10 @@ const eventReason = (record, type, stepId) => record.events.findLast((e) => e.ty
 
 /**
  * One finished Work as a run: `workerOk` (the Worker step succeeded with all its outputs), `accepted`, and for a
- * run that did not pass its `kind` and `detail`. A Worker step failure is `worker-failed` (a `site error:` reason
+ * run that did not pass its `kind` and `detail`. A Worker step failure is `worker-failed` (one whose evidence holds `siteError`
  * also `site`); a succeeded Worker step with a citation check that did not pass is `verifier`; else `other`.
  */
-function classify(record) {
+function classify(record, evidence) {
   const { status, steps, reason } = record.state
   const worker = steps[WORKER_STEP]
   const workerOk = worker?.state === 'succeeded' && Object.keys(worker.outputs ?? {}).length > 0
@@ -126,7 +126,7 @@ function classify(record) {
   const stage = Object.entries(steps).find(([, s]) => s.state === 'failed')?.[0]
   if (!workerOk) {
     const why = eventReason(record, 'observed', WORKER_STEP) ?? reason ?? status
-    return { ...run, kind: 'worker-failed', site: why.startsWith('site error:'), detail: `${WORKER_STEP}: ${why}` }
+    return { ...run, kind: 'worker-failed', site: evidence?.siteError === true, detail: `${WORKER_STEP}: ${why}` }
   }
   const verifier = steps[VERIFIER_STEP]
   if (verifier && (verifier.state === 'failed' || (verifier.verdict && verifier.verdict !== 'pass'))) {
@@ -172,7 +172,7 @@ function runsOf(input, since) {
     const read = evidenceId ? (evidenceReads.get(evidenceId) ?? evidenceReads.set(evidenceId, sys(['artifact', 'cat', evidenceId])).get(evidenceId)) : undefined
     const evidence = read?.status === 0 ? JSON.parse(read.stdout) : undefined
     const asked = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === WORKER_STEP)?.capability?.split(',').find((c) => c.startsWith('tier.'))
-    runs.push({ workId, at: admitted.at, account: accountOf(admitted.worker ?? 'unknown'), evidence, target: evidence?.powerTarget ?? asked?.slice('tier.'.length), ...classify(record) })
+    runs.push({ workId, at: admitted.at, account: accountOf(admitted.worker ?? 'unknown'), evidence, target: evidence?.powerTarget ?? asked?.slice('tier.'.length), ...classify(record, evidence) })
   }
   return runs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
 }

@@ -95,7 +95,7 @@ function abortable<T>(run: Promise<T>, signal: AbortSignal | undefined): Promise
 }
 
 function isSessionClosed(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'TargetClosedError' || error.message.includes('session closed'))
+  return error instanceof Error && error.name === 'TargetClosedError'
 }
 
 function isClosed(gen: Generation, error: unknown): boolean {

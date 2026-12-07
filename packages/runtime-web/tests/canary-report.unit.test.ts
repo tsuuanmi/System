@@ -226,14 +226,27 @@ describe('web-canary report', { concurrency: true }, () => {
     }
     // Site errors are counted apart from the other Worker step failures.
     const t = '2026-11-02T00:00:00Z'
-    const sites = setup({
-      'work:1': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'site error: This response couldn’t load'),
-      'work:2': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'no answer within the time limit'),
-      'work:3': record('web/chatgpt/a', t, 1, 'succeeded'),
-    })
+    const withEvidence = (id: string, r: unknown, evidence: object) => {
+      ;(r as { state: { steps: Record<string, Record<string, unknown>> } }).state.steps.investigate!.partial = { evidence: id }
+      return [r, { [id]: JSON.stringify(evidence) }] as const
+    }
+    // A site error is the evidence's field `siteError`, not the words of the reason; a run without evidence is not one.
+    const [r1, a1] = withEvidence('sha256:site', record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'the answer did not load'), { siteError: true })
+    const [r4, a4] = withEvidence('sha256:words', record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'site error: this response could not load'), {})
+    const sites = setup(
+      {
+        'work:1': r1,
+        'work:2': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'no answer within the time limit'),
+        'work:3': record('web/chatgpt/a', t, 1, 'succeeded'),
+        'work:4': r4,
+        'work:5': record('web/chatgpt/a', t, 1, 'failed', 'investigate', 'site error: no evidence'),
+      },
+      {},
+      { ...a1, ...a4 },
+    )
     try {
       const ran = await run(['--report'], sites.env)
-      assert.match(ran.stdout, /total\s+runs 3\s+passed 1 \(33\.3%\)\s+worker step ok 1 \(33\.3%\)\s+worker-failed 2 \(site error 1\)/)
+      assert.match(ran.stdout, /total\s+runs 5\s+passed 1 \(20\.0%\)\s+worker step ok 1 \(20\.0%\)\s+worker-failed 4 \(site error 1\)/)
     } finally {
       rmSync(sites.dir, { recursive: true, force: true })
     }
