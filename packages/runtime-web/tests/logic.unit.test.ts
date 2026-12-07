@@ -3,8 +3,8 @@
  * preparation. None of these starts Chrome, Xvfb or a Host, so they run in the unit run; the tests that do are in attempt-*.test.ts.
  */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { WorkerRequest } from '@system/work'
@@ -17,6 +17,7 @@ import { fillOutputs, parseBlocks, stripLanguageLabel, stripLeaked, unblocked } 
 import { webPrompt } from '../src/prompt.ts'
 import { parseCookies } from '../src/login.ts'
 import { failureOf } from '../src/worker.ts'
+import { standInChrome } from './stand-in-chrome.ts'
 import { MAP } from './chatgpt-site.ts'
 
 const DOMAINS = MAP.site!.cookieDomains!
@@ -217,10 +218,39 @@ test('before launch the profile is told to open a new tab and its last exit is m
 test('a profile that a running Chrome holds is left alone', async () => {
   const dir = join(root, 'held')
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
-  symlinkSync(`host-${process.pid}`, join(dir, 'SingletonLock'))
-  assert.equal(profileLockPid(dir), process.pid)
+  const chrome = standInChrome(dir)
+  try {
+    assert.equal(profileLockPid(dir), chrome)
+    await prepareProfile(dir)
+    assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
+    assert.ok(lstatSync(join(dir, 'SingletonLock')).isSymbolicLink(), 'the lock of a live Chrome stays')
+  } finally {
+    process.kill(chrome)
+  }
+})
+
+test('a lock that names a live process that is not a Chrome is stale: it is removed and the launch goes on', async () => {
+  const dir = join(root, 'stale-pid')
+  mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
+  symlinkSync(`${hostname()}-${process.pid}`, join(dir, 'SingletonLock'))
   await prepareProfile(dir)
-  assert.ok(existsSync(join(dir, 'Default', 'Sessions')))
+  assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
+  assert.throws(() => lstatSync(join(dir, 'SingletonLock')))
+})
+
+test('a lock that names another host is stale, even when a Chrome has that pid here', async () => {
+  const dir = join(root, 'stale-host')
+  mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
+  const chrome = standInChrome(dir)
+  try {
+    rmSync(join(dir, 'SingletonLock'))
+    symlinkSync(`${hostname()}-elsewhere-${chrome}`, join(dir, 'SingletonLock'))
+    await prepareProfile(dir)
+    assert.ok(!existsSync(join(dir, 'Default', 'Sessions')))
+    assert.throws(() => lstatSync(join(dir, 'SingletonLock')))
+  } finally {
+    process.kill(chrome)
+  }
 })
 
 test('failureOf maps a failed request to the failure fields routing reads, and nothing else', () => {
