@@ -208,6 +208,8 @@ export class WorkService {
         note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
       }
+      // carrybase-1: with no ref of the caller and no Batch branch, the Task starts from the ref the line was read at.
+      if (ref === undefined && branch === undefined) ref = status.ref
       if (line.intent) {
         // The Item's Intent travels with its Task as context, so every Worker reads what was wanted.
         const found = this.artifacts.idsByPrefix(recordKind('intent').kind, line.intent)
