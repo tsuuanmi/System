@@ -12,7 +12,7 @@ import { launch } from '../src/launch.ts'
 import { BrowserSession } from '../src/session.ts'
 import { webWorker } from '../src/worker.ts'
 import { MAP } from './chatgpt-site.ts'
-import { account, memory, request, root, site, skip, standInChrome, standInSession, task, web } from './attempt-support.ts'
+import { account, blocks, evidenceOf, eventually, memory, request, root, site, skip, standInChrome, standInSession, task, web } from './attempt-support.ts'
 
 let count = 0
 /** An Account on `fake` with its health, its directory being its profile as in the Host. */
@@ -99,4 +99,54 @@ test('recheck that fails on a cooling Account and renews its cooldown does not s
   assert.equal(health.record.consecutive, before.consecutive + 1)
   assert.notEqual(health.record.cooldownUntil, before.cooldownUntil)
   assert.doesNotMatch(report.detail, /the state is unchanged/)
+})
+
+test('a success on a cooling Account makes it ready and clears its streak', { skip, timeout: 60_000 }, async () => {
+  const { acc, health, dir } = healthy(web(await site({ answer: blocks('report') })))
+  health.failure({ failedStage: 'wait', kind: 'quota_exhausted', reachedSite: true })
+  assert.equal(health.record.state, 'cooling')
+  assert.equal(health.record.consecutive, 1)
+  const { artifacts } = memory()
+  const result = await webWorker(acc, artifacts, join(root, 'attempts')).run(request({ task: await task(artifacts, 'x') }, ['report']))
+  assert.equal(result.status, 'succeeded')
+  const record = await saved(dir, health)
+  assert.equal(record.state, 'ready')
+  assert.equal(record.consecutive, 0)
+  assert.equal(record.driftConsecutive, 0)
+})
+
+test('a cancelled attempt leaves the health record as it was', { skip, timeout: 60_000 }, async () => {
+  const { acc, health } = healthy(web(await site()))
+  for (let i = 0; i < 2; i++) health.failure({ failedStage: 'wait', kind: 'ui_drift', reachedSite: true })
+  const before = { ...health.record }
+  assert.equal(before.driftConsecutive, 2)
+  const stop = new AbortController()
+  const fake = await site({ thinkMs: 10_000 })
+  const { artifacts } = memory()
+  const worker = webWorker(account({ ...web(fake), profileDir: acc.web.profileDir }, { health }), artifacts, join(root, 'attempts'))
+  void eventually(() => fake.sent.length > 0, 'the prompt never reached the page').then(() => stop.abort())
+  const result = await worker.run(request({ task: await task(artifacts, 'x') }, ['report'], stop.signal))
+  assert.equal(result.status, 'cancelled')
+  assert.deepEqual(health.record, before)
+})
+
+test('an attempt ended by attemptTimeoutMinutes leaves the health record as it was', { skip, timeout: 60_000 }, async () => {
+  const { acc, health } = healthy(web(await site({ thinkMs: 10_000 })), { attemptTimeoutMinutes: 0.05 })
+  health.failure({ failedStage: 'wait', kind: 'quota_exhausted', reachedSite: true })
+  const before = { ...health.record }
+  const { artifacts } = memory()
+  const result = await webWorker(acc, artifacts, join(root, 'attempts')).run(request({ task: await task(artifacts, 'x') }, ['report']))
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason!, /time limit/)
+  assert.deepEqual(health.record, before)
+})
+
+test('a challenge at the sign-in check ends the attempt as `challenge` and leaves the Account challenged', { skip, timeout: 60_000 }, async () => {
+  const { acc, health, dir } = healthy(web(await site({ challengeShown: true })))
+  const { artifacts } = memory()
+  const result = await webWorker(acc, artifacts, join(root, 'attempts')).run(request({ task: await task(artifacts, 'x') }, ['report']))
+  assert.equal(result.status, 'failed')
+  assert.equal(result.failure?.kind, 'signed-out')
+  assert.equal((await evidenceOf(artifacts, result)).failedKind, 'challenge')
+  assert.equal((await saved(dir, health)).state, 'challenged')
 })
