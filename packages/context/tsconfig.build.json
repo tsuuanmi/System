@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib",
+    "noEmit": false,
+    "composite": true
+  },
+  "references": [{"path": "../artifacts/tsconfig.build.json"}],
+  "include": ["src"]
+}

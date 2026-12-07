@@ -317,6 +317,12 @@ is its scratch directory.
   - **Verdicts:** `fail` for a malformed file or an incomplete report; `pass` when the confirmed ratio of the readable
     sources is at least `minConfirmedRatio`; else `inconclusive`.
 
+### Read-only proof coverage (experimental, not a VerifierPort)
+
+`src/coverage.ts` exports `assessCoverage(store, obligations, observations)` and the `proof-coverage@1` report type. It takes explicit obligation IDs, exact subject + pinned criteria, the oracle each obligation needs, independent observations and intact evidence Artifact IDs. It calls the existing `Artifacts.verify` read-only API; no other store is created.
+
+A `research.citation-check` quote-found `pass` is **only** `quote-existence`, never `claim-support` or `reproduction`; absent observations are `unproved` (unless the lack of an oracle was explicitly declared), stale subjects/criteria are `stale`, and a matching failure with intact evidence is `refuted`. Coverage reports are **diagnostics**, not a VerifierPort registration, a new acceptance gate or proof that a claim is true. The caller must supply observations from trusted independent checks/reviewers; any Worker-generated assertion cannot become a higher authority by passing it to this pure function. See [the architecture](../../docs/architecture/context-and-proof-coverage.md) and [tests](tests/coverage.test.ts).
+
 ### Observable outcomes and failures
 
 A failed or inconclusive Verdict carries `failure` (`@system/work` `failure.ts`): `{ kind: 'check', check, cause? }`

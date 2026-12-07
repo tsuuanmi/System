@@ -8,6 +8,7 @@ A package depends only on packages of a lower layer ([ADR-0025](../docs/decision
   `system` DSH profile: the explicit Cordis tree.
 - [artifacts](artifacts/README.md) — `@system/artifacts`, the `artifacts` row:
   immutable content-addressed Artifacts.
+- [context](context/README.md) — `@system/context`, a non-mounted L1 library: complete source Artifacts, bounded tool-result previews and integrity-checked paging; experimental, not wired into Workers.
 - [work](work/README.md) — `@system/work`, the `work` row: Work records, the
   Workflow compiler and the Work Controller.
 - [git](git/README.md) — `@system/git`, a library: the safe `git` call, detached

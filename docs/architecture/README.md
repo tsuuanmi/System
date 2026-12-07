@@ -13,6 +13,7 @@ boundary contracts. Each page says what is implemented; source and tests are the
 - [Work record](work-record.md) — events, derived facts and the optional fields of an observed event.
 - [Artifact IDs and verification](artifact-verification.md) — immutable
   handoff, replay boundaries and configurable verifier capabilities.
+- [Context views and evidence coverage](context-and-proof-coverage.md) — draft, unmounted Artifact-backed context library and read-only proof-gap projection, no new acceptance semantics.
 - [Brainstorm composition](brainstorm-composition.md) — three Worker attempts and Artifact ID handoff.
 - [Host](host.md) — milestone H: one long-lived process owning every Work (implemented; see its status), with the
   crash and recovery invariants.

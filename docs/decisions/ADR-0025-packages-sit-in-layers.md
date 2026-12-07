@@ -28,7 +28,7 @@ higher ones. Nothing said which edges were allowed, so each new one looked as go
    | Layer | Packages |
    |---|---|
    | 0 | artifacts, git, workflows |
-   | 1 | work |
+   | 1 | work, context |
    | 2 | host-protocol, attempt |
    | 3 | runtime-cli, runtime-web, verifiers, effects, doctor, bootstrap, install |
    | 4 | host, mcp, schedule |
@@ -109,3 +109,12 @@ release the updater still probes a release that holds the client in `packages/ho
 `@system/web-driver` is folded into `@system/runtime-web` (operator): runtime-web was its only importer, so the layer-0
 row had no other reader. Its source is `packages/runtime-web/src/driver/`, its UI maps `packages/runtime-web/ui/`. The
 layer table above no longer lists it.
+
+## Proposed 2026-12-07 amendment: context as an L1 library (draft PR)
+
+The operator requested a new `@system/context` package to evaluate source-preserving context views alongside stronger evidence-quality reporting. This paragraph records the **proposed amendment while the PR is open**; the binding seven-layer rule remains unchanged and acceptance requires reviewing/merging the Gate-path modification.
+
+- Add `context` to **L1**, next to `work`, with an implementation that imports **only** the L0 `@system/artifacts/contract` types. Neither L1 package depends on the other.
+- `@system/context` is a library, not a Cordis row; it does not introduce a second event ledger or Artifact store, and the shipped `system` profile stays unchanged.
+- The new code is opt-in and unmounted. The layer table above and [`scripts/tests/package-layers.test.ts`](../../scripts/tests/package-layers.test.ts) are changed together so no invalid edges are silently permitted.
+- Proof coverage remains a read-only helper in `@system/verifiers`, with Work/Verdict acceptance and the stable release v2 scope unchanged. See [architecture](../architecture/context-and-proof-coverage.md).
