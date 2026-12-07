@@ -305,7 +305,7 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
 | [`src/no-browser.ts`](src/no-browser.ts) | `SYSTEM_NO_BROWSER=1` refuses every browser launch |
 | [`src/driver/`](src/driver/README.md) | The Procedures, the UI engine and the map loader |
 | [`ui/`](ui/README.md) | `chatgpt.ui.yaml` (the shipped Site), `ui-map.v1.json` (the format) |
-| [`bin/web-canary`](bin/README.md) | The canary run every six hours by the systemd units of [@system/bundle](../bundle/README.md) |
+| [`bin/web-canary`](bin/README.md) | The canary run every six hours by the systemd units of [@system/bundle](../bundle/README.md); a run exits 1 when a Work was refused or did not end `succeeded`, so the unit shows it |
 
 [src/README.md](src/README.md) has one line per source file.
 
