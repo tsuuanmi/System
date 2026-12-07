@@ -189,12 +189,15 @@ export async function finishPending({ install, commit, alive, ...deps }) {
 /**
  * Wait until a Host runs `release` (Item safeup-2). Resolves undefined when it does, else `{ failed, journal }` once `waitMs` is
  * over or, sooner, once the systemd unit `system` has failed (`systemctl --user is-failed`), with the last lines of its journal.
- * Without a `unit` (no systemd) only the time limit applies.
+ * Without a `unit` (no systemd) only the time limit applies. The clock counts only while no Host answers (Item updwait-1): a look
+ * at which a Host of another release answers (`probe` calls its second argument) is that Host draining, and starts the count again.
  */
 async function waitForHost({ unit, run, probe, release, sleep, now, waitMs }) {
-  const until = now() + waitMs
+  let until = now() + waitMs
   for (;;) {
-    if (await probe(release)) return undefined
+    let other = false
+    if (await probe(release, () => (other = true))) return undefined
+    if (other) until = now() + waitMs
     if (unit !== undefined) {
       const state = await run('systemctl', ['--user', 'is-failed', 'system'])
       if (state.status === 0 && state.stdout.trim() === 'failed') {

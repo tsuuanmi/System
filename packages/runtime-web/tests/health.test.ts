@@ -154,7 +154,7 @@ test('one notice per state change: a log line and lastNotice; the same state see
 
 test('the state is a durable, owner-only file in the Account directory; a quarantine and a cooldown survive a restart, a corrupt or foreign file is a ready Account', async () => {
   const { health: h, make, dir, clock } = health()
-  assert.throws(() => statSync(join(dir, 'state.json')), 'no file until something happens')
+  assert.throws(() => statSync(join(dir, 'state.json')), { code: 'ENOENT' }, 'no file until something happens')
   h.failure(failed('reauth_required', 'auth'))
   await h.settled()
   const file = join(dir, 'state.json')
@@ -356,4 +356,25 @@ test('a drift below the limit changes driftConsecutive alone, so a site error of
   assert.equal(h.record.consecutive, 1)
   assert.equal(h.record.driftConsecutive, 0)
   assert.equal(h.record.cooldownUntil, new Date(clock.now + 120_000).toISOString())
+})
+
+test('a state file that cannot be written does not end the attempt: failure() and success() return, the state stays in memory, the cause is logged', async () => {
+  const parent = join(root, `unwritable-${count++}`)
+  writeFileSync(parent, 'a file where the Account directory would be')
+  const { health: h, notices } = health(join(parent, 'account'))
+  assert.doesNotThrow(() => h.failure(failed('reauth_required', 'auth')))
+  assert.equal(h.record.state, 'needs-sign-in')
+  assert.doesNotThrow(() => h.success())
+  await h.settled()
+  assert.ok(
+    notices.some((line) => line.includes('cannot write')),
+    notices.join('\n'),
+  )
+  // A directory that exists but takes no file: the write itself fails, later, and is logged the same way.
+  const dir = join(root, `unwritable-${count++}`)
+  mkdirSync(join(dir, 'state.json'), { recursive: true })
+  const second = health(dir)
+  assert.doesNotThrow(() => second.health.failure(failed('challenge', 'auth')))
+  await second.health.settled()
+  assert.ok(second.notices.some((line) => line.includes('cannot write')))
 })

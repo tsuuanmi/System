@@ -5,7 +5,9 @@
  */
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -13,7 +15,7 @@ import type { BrowserContext } from 'patchright-core'
 import { TIMEOUT_DEFAULTS } from '../src/config.ts'
 import type { Display } from '../src/display.ts'
 import { Failure } from '../src/failure.ts'
-import { launchBounded } from '../src/launch.ts'
+import { defaultProc, launchBounded } from '../src/launch.ts'
 import { BrowserSession, sessionOf } from '../src/session.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
 
@@ -94,6 +96,8 @@ function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeCon
     launchSeconds: TIMEOUT_DEFAULTS.launch as number,
     stopFails: false,
     keepChromeSeconds: 0,
+    /** The pids the session's end signalled through the process seam (nothing is signalled). */
+    killed: [] as number[],
   }
   const made = new BrowserSession({
     web: {
@@ -106,6 +110,12 @@ function session(...contexts: Array<FakeContext | Error | (() => Promise<FakeCon
       },
     },
     subprocess: realSubprocess(),
+    proc: {
+      ...defaultProc,
+      kill: (pid) => {
+        state.killed.push(pid)
+      },
+    },
     display: async (): Promise<Display> => {
       state.displays += 1
       return {
@@ -596,14 +606,26 @@ test('disposing a session whose Chrome is still starting leaves no browser behin
   assert.ok(held.session.busy(), 'a disposed session stays refused')
 })
 
-test('a Chrome that does not close when the session is disposed is killed at the close clock, not waited for', async () => {
-  const chrome = new FakeContext()
-  chrome.exits = new Promise(() => {})
-  const { session: s, state } = session(chrome)
-  state.closeSeconds = 0.05
-  await s.tab()
-  await s.dispose()
-  assert.equal(state.stopped, 1, 'the display is stopped although Chrome never answered')
+test('a dispose does not wait for a Chrome that never answers: its process is killed and the display is stopped', async () => {
+  // A real child stands for Chrome: the session reads its pid from the profile's lock, and it is this process's child.
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  try {
+    const chrome = new FakeContext()
+    chrome.exits = new Promise(() => {})
+    const { session: s, state } = session(async () => {
+      const profile = join(root, `profile-${count - 1}`)
+      mkdirSync(profile, { recursive: true })
+      symlinkSync(`${hostname()}-${child.pid}`, join(profile, 'SingletonLock'))
+      return chrome
+    })
+    state.closeSeconds = 0.05
+    await s.tab()
+    await s.dispose()
+    assert.deepEqual(state.killed, [child.pid], 'the Chrome that never answered is signalled')
+    assert.equal(state.stopped, 1, 'the display is stopped although Chrome never answered')
+  } finally {
+    child.kill('SIGKILL')
+  }
 })
 
 test('sessionOf hands a session that was disposed to no one: the next one is new and has the new settings', async () => {
@@ -739,4 +761,48 @@ test('a launch abandoned at its clock is closed when it comes up late, and a clo
   } finally {
     process.off('unhandledRejection', note)
   }
+})
+
+test('launchBounded: a Chrome install longer than the launch clock and its grace is not a launch timeout; the launch gets the installed Chrome', async () => {
+  const events: string[] = []
+  const web = { profileDir: join(root, 'slow-install'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.2, launchGrace: 0.1 } } as never
+  const chrome = new FakeContext()
+  const launched = await launchBounded(
+    (async (_web: unknown, _display: unknown, _proc: unknown, ensured?: { path: string }) => {
+      events.push(`launch ${ensured?.path}`)
+      return chrome as unknown as BrowserContext
+    }) as never,
+    web,
+    { display: ':stand-in', pid: 0, env: {}, stop: async () => {} },
+    undefined,
+    (async () => {
+      events.push('install')
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      events.push('installed')
+      return { path: '/stand-in/chrome', source: 'managed' }
+    }) as never,
+  )
+  assert.equal(launched.context as unknown, chrome)
+  assert.deepEqual(events, ['install', 'installed', 'launch /stand-in/chrome'])
+})
+
+test('launchBounded: a failed install ends the attempt with its own message and launches nothing', async () => {
+  let launches = 0
+  const web = { profileDir: join(root, 'failed-install'), timeouts: { ...TIMEOUT_DEFAULTS } } as never
+  await assert.rejects(
+    launchBounded(
+      (async () => {
+        launches += 1
+        return {} as BrowserContext
+      }) as never,
+      web,
+      { display: ':stand-in', pid: 0, env: {}, stop: async () => {} },
+      undefined,
+      (async () => {
+        throw new Error('download of Chrome failed: no space left')
+      }) as never,
+    ),
+    /download of Chrome failed: no space left/,
+  )
+  assert.equal(launches, 0)
 })

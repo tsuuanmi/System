@@ -74,8 +74,10 @@ a *stable release* is a product question, answered by the
   client of the new code, which makes the Host drain and restart on it (below);
 - once the Host runs the new code it logs how long the drain waited after the
   switch, and when the hold began;
-- if the Host does not run the new code within `--wait` (default 75 minutes,
-  more than one attempt's time limit), it switches `current` back, and the
+- if no Host answers for `--wait` (default 75 minutes, more than one attempt's
+  time limit; each look at which the old Host answers `UPGRADING`, draining, starts
+  the count again, so `--wait` bounds the time from the old Host's exit to the
+  new Host's first answer), it switches `current` back, and the
   unit's next start runs the code before. While it waits it reads the unit
   (`systemctl --user is-failed system`): once the unit has failed it does not
   wait on, but switches `current` back at once, runs `reset-failed` and `start`

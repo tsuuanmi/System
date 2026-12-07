@@ -32,7 +32,8 @@ it never enables or starts any. Nothing runs when --help or -h is given.
 
 Move the install (~/.system, or SYSTEM_INSTALL) to the newest commit of main that passed its required checks.
 
-  --wait <minutes>   how long to wait for the new release's Host (default 75)
+  --wait <minutes>   how long no Host may answer after the switch (default 75); an old Host
+                      still draining its attempts restarts the count
   --to <release>     switch back to a release kept in releases/
   --finish-pending   finish the install check of a release that has one pending
   -h, --help         print this text and exit

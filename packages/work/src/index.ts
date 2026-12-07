@@ -191,6 +191,7 @@ export class WorkService {
     let intent: string | undefined
     let branch: string | undefined
     let note: string | undefined
+    let fromStatus = false
     // The repository is resolved once for this request: its root and `.system/repository.yaml`.
     const repo = repository ? await repoRef(repository) : undefined
     if (item) {
@@ -208,6 +209,11 @@ export class WorkService {
         note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
       }
+      // carrybase-2: with no ref of the caller and no Batch branch, the Task starts from the commit the line was read at (no second fetch).
+      if (ref === undefined && branch === undefined) {
+        ref = status.commit
+        fromStatus = true
+      }
       if (line.intent) {
         // The Item's Intent travels with its Task as context, so every Worker reads what was wanted.
         const found = this.artifacts.idsByPrefix(recordKind('intent').kind, line.intent)
@@ -217,8 +223,8 @@ export class WorkService {
       }
     }
     if (repository) {
-      // On a Batch branch ensureOriginBranch has just fetched it; fetching again would only spend time.
-      if (!branch) note = await freshBranch(repo!, ref)
+      // On a Batch branch ensureOriginBranch has just fetched it; from status.commit readStatus already read it.
+      if (!branch && !fromStatus) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)
       // `against`: the commit this one is a change from; the verifier's touched files are the diff between the two.
       if (against) tree.parent = (await snapshot(repository, against)).commit

@@ -9,7 +9,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, errors, type BrowserContext } from 'patchright-core'
 import { exited, parentOf, processAlive, startOf } from '@system/attempt'
-import { discoverChrome, ensureChrome } from './chrome.ts'
+import { discoverChrome, ensureChrome, type ChromeChoice } from './chrome.ts'
 import { clockMs, launchTimeoutMs, within, type LaunchConfig } from './config.ts'
 import type { Display } from './display.ts'
 import { refuseBrowser } from './no-browser.ts'
@@ -80,6 +80,8 @@ export interface ProcReader {
   cmdline(pid: number): string[] | undefined
   cwd(pid: number): string | undefined
   exe(pid: number): string | undefined
+  /** Signal the Chrome `pid` (its process group): replaced in tests by a stand-in that records. */
+  kill(pid: number): void
 }
 
 /** The default `/proc` reader. */
@@ -107,6 +109,7 @@ export const defaultProc: ProcReader = {
       return undefined
     }
   },
+  kill: (pid) => killChrome(pid),
 }
 
 export interface ProfileHolderOptions {
@@ -250,7 +253,7 @@ export async function prepareProfile(dir: string, options: ProfileHolderOptions 
  * no automation flags), reopening the last session so the profile's session-only cookies survive (its tabs do not:
  * `prepareProfile`). There is no headless mode: a real window is closer to the operator's own browser and is challenged less.
  */
-export const launch = async (web: LaunchConfig, display: Display, proc: ProcReader = defaultProc): Promise<BrowserContext> => {
+export const launch = async (web: LaunchConfig, display: Display, proc: ProcReader = defaultProc, ensured?: ChromeChoice): Promise<BrowserContext> => {
   refuseBrowser()
   // Another live Chrome on the profile: nothing is prepared and nothing is launched (it would hand the start to that Chrome).
   const holderOptions: ProfileHolderOptions = { executablePath: web.executablePath, managedDir: web.managedDir, proc }
@@ -258,7 +261,8 @@ export const launch = async (web: LaunchConfig, display: Display, proc: ProcRead
   if (holder !== undefined) throw new Error(`the profile ${web.profileDir} is held by ${holderText(web.profileDir, holder)}; not launching on it`)
   ensureProfile(web.profileDir)
   await prepareProfile(web.profileDir, holderOptions)
-  const chrome = await ensureChrome(web.executablePath, web.managedDir)
+  // `ensured`: the caller installed the Chrome already, off the launch clock (`launchBounded`).
+  const chrome = ensured ?? (await ensureChrome(web.executablePath, web.managedDir))
   return chromium.launchPersistentContext(web.profileDir, {
     executablePath: chrome.path,
     headless: false,
@@ -300,14 +304,20 @@ export function killChrome(pid: number): void {
  * time is never taken for the same process). Never waits longer than the clocks, however Chrome hangs.
  * The result is what could not be verified, if anything.
  */
-export async function closeBrowser(context: BrowserContext, pid: number | undefined, ms: number, start: string | undefined): Promise<string | undefined> {
+export async function closeBrowser(
+  context: BrowserContext,
+  pid: number | undefined,
+  ms: number,
+  start: string | undefined,
+  proc: ProcReader = defaultProc,
+): Promise<string | undefined> {
   await within(ms, context.close()).catch(() => undefined)
   if (pid === undefined) return 'the browser process was not identified (no profile lock holder after launch); its exit is unverified'
   if (start === undefined) return `the exit of the browser process ${pid} is unverified because its start time could not be read`
   if (await gone(pid, ms, start)) return undefined
   if (parentOf(pid) !== process.pid) return `the browser process ${pid} is not a child of this process; it was not killed`
   if (exited(pid, start)) return undefined
-  killChrome(pid)
+  proc.kill(pid)
   await gone(pid, ms, start)
   return `the browser process ${pid} did not exit when it was closed; it was killed`
 }
@@ -326,10 +336,19 @@ export interface LaunchedBrowser {
  * together with the profile lock's pid and start time read at once. A launch that fails or is abandoned must not leave
  * Chrome running: the process that took the profile's lock since the launch began is killed only when this process
  * started it (its parent is this process) and its command line names this profile. A context that comes up late is closed.
+ * `ensure` installs the Chrome first, off the launch clock: the install keeps its own stall rule, a failed install
+ * ends the attempt with its own message, and the clock bounds only the launch.
  */
-export async function launchBounded(launcher: typeof launch, web: LaunchConfig, display: Display, proc: ProcReader = defaultProc): Promise<LaunchedBrowser> {
+export async function launchBounded(
+  launcher: typeof launch,
+  web: LaunchConfig,
+  display: Display,
+  proc: ProcReader = defaultProc,
+  ensure?: typeof ensureChrome,
+): Promise<LaunchedBrowser> {
+  const chrome = await ensure?.(web.executablePath, web.managedDir)
   const before = profileLockPid(web.profileDir)
-  const started = launcher(web, display)
+  const started = launcher(web, display, undefined, chrome)
   let timer: NodeJS.Timeout | undefined
   const gaveUp = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -350,7 +369,7 @@ export async function launchBounded(launcher: typeof launch, web: LaunchConfig, 
         args !== undefined &&
         namesProfile(args, lock.pid, web.profileDir, { executablePath: web.executablePath, managedDir: web.managedDir, proc }, proc, false)
       )
-        killChrome(lock.pid)
+        proc.kill(lock.pid)
     }
     // Nothing waits for the late context: neither its launch failing nor its close failing may reach the process.
     void started.then((late) => late.close()).catch(() => {})

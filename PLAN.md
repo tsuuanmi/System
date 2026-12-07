@@ -398,7 +398,43 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   text have each failed another case, so `webfence-5` returns the output reader to its released content and the README names the
   limit; the tests the Critique missed are `sbxtest-1`. The batch also carries one line of packages/verifiers/src (`sbxpre-4` made
   two inputs of the policy required), so its release waits for the Operator's `system release approve`. The canary's units were installed on the Host the same day, after `webcanary-1` and `webcanary-2`
-  were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807).
+  were released, and their first run passed on the five web Accounts (its own two time limits, constants, are deleted, #807). The
+  first update to batch 4 (`484e3313`, the merge of #881) switched back: with `--wait 15` its wait ended while the Host drained a
+  long publish re-check of another repository; the Host, once draining, kept refusing new attempts until that check ended
+  (`updwait-1`; a Host that stops draining when an update switches back is not written as an Item). That night three read-only audits of packages/runtime-web at `e19c9970` (the rules of AGENTS.md, code
+  nothing reads and the documents, the tests) were checked against the source and became `webdead-1`, `webdead-2`, `webtext-1`,
+  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: bounds the package holds as constants
+  and not in config (the display's start and grace clocks, the Chrome download's stall clock, the days a session cookie is kept),
+  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher. Batch 4 has been
+  on the Host since 2026-12-08 00:11 (install `484e3313`; release check work:357445d8, install checks work:231e4d42), and use
+  showed its two claims: the Preflight ran inside a sandboxed Attempt and passed (work:5cd52451), and an Attempt of a step that
+  may not write the repository had its checkout and the git directory mounted read-only (a finding step of work:9a1e2c77). The caller's review of `webtext-1` found
+  that its Item line was wrong: the text `session closed` it took out of the session is Chrome's own protocol error (`webflaky-1`),
+  so `webtext-2` restores it (an Escaped defect, before any release); whether such a text, which the browser gives with no code,
+  is a fifth exception to the rule on English text is the operator's to say. The canary's run of 00:08 failed in 11 s because the
+  Host was upgrading (`hostwait-1`). A Critique of the whole of packages/runtime-web at `225149ae` (work:9a1e2c77,
+  summary `sha256:aaad0c53a9e3`, 25 findings, each checked against the source and its history before it became an Item) gave
+  `weblaunch-2` and `worklist-1`. Its first findings are about what quarantines or cools an Account and are the operator's to
+  settle, with the records as evidence (422 web attempts from 2026-11-28 to 2026-12-07: 19 failed, one `signed out`, no
+  challenge, none failed on 2026-12-07): a challenge read once and a sign-out held 3 s during the wait for an answer quarantine
+  the Account; the ChatGPT map counts a `cf-mitigated: challenge` header on any response of the page; a paste the Site refuses
+  counts as `ui_drift` toward a cooldown; a profile held by a Chrome of this host that this Host did not start fails every
+  attempt at launch while the Account stays in routing; the answer wait's clocks in a UI map have no effect, the Runtime's
+  defaults being written over them; a refused canary run leaves no record, so the gate does not see an Account that left routing. The
+  Pass of 01:00 took `hostwait-1` and `weblaunch-2` by itself, and showed a defect of every Pass so far: a Task made for an Item
+  without a `ref` starts from the HEAD of the operator's checkout, that night 141 commits behind the integration branch
+  (`carrybase-1`); the Work of `hostwait-1` (work:8a9ff913) was held on a docs check that its stale base fails too, and waits
+  for the operator. Until `carrybase-1` is released the caller submits each new Item itself, from the remote's tip. A Pass starts
+  no Item whose line names a file that a running Item's line names, so such Items run one after the other. The Critique
+  of the night's batch (`484e3313` to `a091ae42`, work:bcad1cb7, summary `sha256:c927ecbe6434`) found one thing that stops an
+  unattended Host and two weaker ones, each an Item line's fault and none released: `updwait-1` holds the update's wait open on
+  any refusal, so an update never ends on a Host that refuses without draining (`updwait-2`); `webdead-2` took the key
+  `unverified` out of the UI map's format, which refuses a map the release before accepted (`webmap-1`); `carrybase-1` passes
+  the ref's name where the commit is known (`carrybase-2`). Its two test findings are `webtest-3`. The release waits for the
+  four. Red-first, counted again as Intent `a095038f566e` asks, on 29 attempts: under the old prompt (batch 4) 2 of 9 attempts
+  with the duty did not see the test fail first; under the prompt of `redfirst-1` (that night) none of 8, and the tests-only
+  Items showed their tests red by removing the guarded line, in part. 13 of the 16 attempts still met a missing build on their
+  first test run and built then, not before. No mechanism is proposed.
 
 ## 4. Future, not current gates
 

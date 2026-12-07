@@ -16,6 +16,7 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
+import { ensureChrome } from './chrome.ts'
 import { closeBrowser, launch, launchBounded, profileHolder, type LaunchedBrowser, type ProcReader, type ProfileHolder } from './launch.ts'
 import { hostname } from 'node:os'
 
@@ -26,6 +27,10 @@ export interface SessionOptions {
   /** Only for tests: what starts Chrome (default `launch`) and what gives the display (default a private Xvfb). */
   launcher?: typeof launch
   display?: () => Promise<Display>
+  /** Only for tests: what installs the Chrome before the launch clock starts (default `ensureChrome`, none when a `launcher` is given). */
+  ensureChrome?: typeof ensureChrome
+  /** Only for tests: the process seam the end kills a Chrome that does not exit through (default `/proc` and signals). */
+  proc?: ProcReader
 }
 
 /** What the session did about pages it did not open, since its Chrome started. */
@@ -95,7 +100,9 @@ function abortable<T>(run: Promise<T>, signal: AbortSignal | undefined): Promise
 }
 
 function isSessionClosed(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'TargetClosedError' || error.message.includes('session closed'))
+  if (!(error instanceof Error)) return false
+  // Chrome's own protocol error ("Protocol error (Network.setCacheDisabled): Internal server error, session closed") from a Chrome that is ending (webflaky-1): a plain Error that patchright passes no code or name with, and the process/browser signs of `isClosed` may not hold yet.
+  return error.name === 'TargetClosedError' || error.message.includes('session closed')
 }
 
 function isClosed(gen: Generation, error: unknown): boolean {
@@ -320,7 +327,13 @@ export class BrowserSession {
     const display = await (this.options.display ?? (() => startXvfb(subprocess, { startMs: clockMs(web, 'launch') })))()
     let launched: LaunchedBrowser | undefined
     try {
-      launched = await launchBounded(this.options.launcher ?? launch, web, display)
+      launched = await launchBounded(
+        this.options.launcher ?? launch,
+        web,
+        display,
+        undefined,
+        this.options.ensureChrome ?? (this.options.launcher ? undefined : ensureChrome),
+      )
       const { context, pid, start } = launched
       const gen: Generation = {
         display,
@@ -438,7 +451,7 @@ export class BrowserSession {
 
   /** Chrome closed and shown to have exited (killed when it has not), then the display stopped. */
   private async shut(context: BrowserContext | undefined, pid: number | undefined, start: string | undefined, display: Display): Promise<string | undefined> {
-    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close'), start) : undefined
+    let unverified = context ? await closeBrowser(context, pid, clockMs(this.options.web, 'close'), start, this.options.proc) : undefined
     try {
       await display.stop()
     } catch (error) {

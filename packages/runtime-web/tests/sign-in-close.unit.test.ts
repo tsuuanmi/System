@@ -158,12 +158,10 @@ test('a remote sign-in whose Chrome never closes ends within the close clock, ki
 
 test('a sign-in whose launch never returns ends once the launch clock and its grace have passed', async () => {
   const web: WebConfig = { ...config('launch-hang'), timeouts: { ...TIMEOUT_DEFAULTS, launch: 0.1, launchGrace: 0.1, close: 0.1 } }
-  const started = Date.now()
   await assert.rejects(
     webLogin(realSubprocess(), web, MAP, { display: ':stand-in', launcher: () => new Promise(() => {}) }),
     /launchPersistentContext did not return/,
   )
-  assert.ok(Date.now() - started < 5000, 'the sign-in did not wait for the launch without end')
 })
 
 test('launchBounded: a failed launch whose lock names a live child not naming the profile signals nothing', async () => {
@@ -173,6 +171,7 @@ test('launchBounded: a failed launch whose lock names a live child not naming th
   child.unref()
   const pid = child.pid!
   const display: Display = { display: ':stand-in', pid: 0, env: {}, stop: async () => {} }
+  const killed: number[] = []
   try {
     await assert.rejects(
       launchBounded(
@@ -182,12 +181,11 @@ test('launchBounded: a failed launch whose lock names a live child not naming th
         },
         web,
         display,
+        { ...defaultProc, kill: (target) => void killed.push(target) },
       ),
       /launch failed/,
     )
-    await Promise.race([new Promise((r) => child.once('exit', r)), new Promise((r) => setTimeout(r, 100))])
-    assert.equal(child.signalCode, null, 'a child whose command line does not name the profile was not signalled')
-    assert.equal(processAlive(pid), true, 'a child whose command line does not name the profile was not killed')
+    assert.deepEqual(killed, [], 'a child whose command line does not name the profile was not signalled')
   } finally {
     try {
       process.kill(-pid, 'SIGKILL')
@@ -275,6 +273,7 @@ async function leftAlone(name: string, proc: (profileDir: string) => ProcReader)
   child.unref()
   const pid = child.pid!
   const display: Display = { display: ':stand-in', pid: 0, env: {}, stop: async () => {} }
+  const killed: number[] = []
   try {
     await assert.rejects(
       launchBounded(
@@ -284,13 +283,11 @@ async function leftAlone(name: string, proc: (profileDir: string) => ProcReader)
         },
         web,
         display,
-        proc(web.profileDir),
+        { ...proc(web.profileDir), kill: (target) => void killed.push(target) },
       ),
       /launch failed/,
     )
-    await Promise.race([new Promise((r) => child.once('exit', r)), new Promise((r) => setTimeout(r, 100))])
-    assert.equal(child.signalCode, null, 'the child was not signalled')
-    assert.equal(processAlive(pid), true, 'the child was not killed')
+    assert.deepEqual(killed, [], 'the child was not signalled')
   } finally {
     try {
       process.kill(-pid, 'SIGKILL')

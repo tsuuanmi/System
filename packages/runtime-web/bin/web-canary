@@ -79,7 +79,10 @@ const show = (workId) => {
     const ids = listedWorks ?? []
     for (let i = 0; i < ids.length; i += 200) {
       const lines = ok(['work', 'show', '--ndjson', ...ids.slice(i, i + 200)]).split('\n').filter(Boolean)
-      lines.forEach((line, n) => shown.set(ids[i + n], JSON.parse(line)))
+      for (const line of lines) {
+        const record = JSON.parse(line)
+        shown.set(record.id, record)
+      }
     }
   }
   return shown.get(workId)
@@ -113,10 +116,10 @@ const eventReason = (record, type, stepId) => record.events.findLast((e) => e.ty
 
 /**
  * One finished Work as a run: `workerOk` (the Worker step succeeded with all its outputs), `accepted`, and for a
- * run that did not pass its `kind` and `detail`. A Worker step failure is `worker-failed` (a `site error:` reason
+ * run that did not pass its `kind` and `detail`. A Worker step failure is `worker-failed` (one whose evidence holds `siteError`
  * also `site`); a succeeded Worker step with a citation check that did not pass is `verifier`; else `other`.
  */
-function classify(record) {
+function classify(record, evidence) {
   const { status, steps, reason } = record.state
   const worker = steps[WORKER_STEP]
   const workerOk = worker?.state === 'succeeded' && Object.keys(worker.outputs ?? {}).length > 0
@@ -126,7 +129,7 @@ function classify(record) {
   const stage = Object.entries(steps).find(([, s]) => s.state === 'failed')?.[0]
   if (!workerOk) {
     const why = eventReason(record, 'observed', WORKER_STEP) ?? reason ?? status
-    return { ...run, kind: 'worker-failed', site: why.startsWith('site error:'), detail: `${WORKER_STEP}: ${why}` }
+    return { ...run, kind: 'worker-failed', site: evidence?.siteError === true, detail: `${WORKER_STEP}: ${why}` }
   }
   const verifier = steps[VERIFIER_STEP]
   if (verifier && (verifier.state === 'failed' || (verifier.verdict && verifier.verdict !== 'pass'))) {
@@ -160,11 +163,15 @@ function section(runs) {
 const evidenceReads = new Map()
 /** The finished Works whose input is `input`, oldest first. */
 function runsOf(input, since) {
-  listedWorks ??= ok(['work', 'list']).split('\n').filter(Boolean).map((line) => line.split(/\s+/)[0])
+  listedWorks ??= JSON.parse(ok(['work', 'list', '--json'])).map((work) => work.id)
   const listed = listedWorks
   const runs = []
   for (const workId of listed) {
     const record = show(workId)
+    if (!record) {
+      process.stderr.write(`${workId} is listed but \`work show --ndjson\` gave no record for it; counted as no run\n`)
+      continue
+    }
     const admitted = record.events[0]
     if (admitted.input !== input || record.state.status === 'running') continue
     if (since && Date.parse(admitted.at) < since) continue
@@ -172,7 +179,7 @@ function runsOf(input, since) {
     const read = evidenceId ? (evidenceReads.get(evidenceId) ?? evidenceReads.set(evidenceId, sys(['artifact', 'cat', evidenceId])).get(evidenceId)) : undefined
     const evidence = read?.status === 0 ? JSON.parse(read.stdout) : undefined
     const asked = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === WORKER_STEP)?.capability?.split(',').find((c) => c.startsWith('tier.'))
-    runs.push({ workId, at: admitted.at, account: accountOf(admitted.worker ?? 'unknown'), evidence, target: evidence?.powerTarget ?? asked?.slice('tier.'.length), ...classify(record) })
+    runs.push({ workId, at: admitted.at, account: accountOf(admitted.worker ?? 'unknown'), evidence, target: evidence?.powerTarget ?? asked?.slice('tier.'.length), ...classify(record, evidence) })
   }
   return runs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
 }

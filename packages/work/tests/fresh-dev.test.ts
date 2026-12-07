@@ -296,3 +296,69 @@ test('ckt-7: task.new refuses an Item whose (branch: ) is not m/<name>, and crea
     s.cleanup()
   }
 })
+
+test('carrybase-1: task.new with an Item and no ref starts from the remote integration tip; without an Item or with a ref it keeps HEAD or the ref', async () => {
+  const s = setup()
+  try {
+    const stale = git(s.local, 'rev-parse', 'HEAD')
+    const landed = s.land()
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const svc = new WorkService(undefined as never, artifacts, undefined as never)
+    const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
+    // a-2 has a line only on the remote tip: the checkout's HEAD would refuse it.
+    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller, [], 'a-2')).base!), landed)
+    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller)).base!), stale)
+    assert.equal(commitOf((await svc.newTask('x', s.local, stale, caller, [], 'a-1')).base!), stale)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('carrybase-2: task.new with an Item and no ref starts from the commit STATUS.md was read at without fetching again; no-remote and Batch branch keep their base', async () => {
+  const s = setup()
+  const noRemote = makeRepo({ branch: 'dev', files: { 'STATUS.md': STATUS_V1 } })
+  const batch = setup()
+  try {
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const svc = new WorkService(undefined as never, artifacts, undefined as never)
+    const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
+
+    // 1. Remote moves after STATUS.md was read, within readStatus's fetch window: base is the commit read, not the moved tip.
+    const atRead = s.land()
+    const read = await readStatus(s.local)
+    assert.equal(read.commit, atRead)
+    const moved = s.land(`${STATUS_V2}- [ ] a-3 Third\n`)
+    assert.notEqual(moved, atRead)
+    const made = await svc.newTask('x', s.local, undefined, caller, [], 'a-2')
+    assert.equal(commitOf(made.base!), atRead)
+    assert.equal(git(s.local, 'rev-parse', 'refs/remotes/origin/dev'), atRead, 'nothing fetched a second time')
+
+    // 2. Repository with no remote keeps its integration branch commit as base.
+    const localDev = git(noRemote.dir, 'rev-parse', 'dev')
+    const localMade = await svc.newTask('x', noRemote.dir, undefined, caller, [], 'a-1')
+    assert.equal(commitOf(localMade.base!), localDev)
+    assert.equal(localMade.note, undefined)
+
+    // 3. Item on a Batch branch with no ref keeps the Batch branch tip as base.
+    const batchDev = batch.land('Aim: x\n- [ ] a-1 First (branch: m/demo)\n')
+    await svc.newTask('x', batch.local, undefined, caller, [], 'a-1')
+    git(batch.other, 'fetch', '-q', 'origin')
+    git(batch.other, 'switch', '-q', '-c', 'm/demo', 'origin/m/demo')
+    writeFileSync(join(batch.other, 'f.txt'), 'x')
+    git(batch.other, 'add', '.')
+    git(batch.other, 'commit', '-qm', 'on demo')
+    git(batch.other, 'push', '-q', 'origin', 'm/demo')
+    const onBatch = git(batch.other, 'rev-parse', 'HEAD')
+    assert.notEqual(onBatch, batchDev)
+    const batchMade = await svc.newTask('x', batch.local, undefined, caller, [], 'a-1')
+    assert.equal(commitOf(batchMade.base!), onBatch)
+  } finally {
+    s.cleanup()
+    noRemote.cleanup()
+    batch.cleanup()
+  }
+})

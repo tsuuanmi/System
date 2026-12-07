@@ -30,7 +30,7 @@
         "ui-map@1.13",
         "ui-map@1.14"
       ],
-      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`); 1.9 drops the model-proposed self-heal: the action's `heal` and the element's `fingerprint` (the heal was disabled in code and never ran), 1.9 also drops what only the deleted conversation, deletion and sign-in code read: `site.conversationApi`, `mutationRequest`, `loginPath`, `signInUrl`, `answer.userPrefix` and the settings `snapshotMs`, `pageGapMs`, `signInMs`, `signInIdleMs`; a map that sets any of them is refused; 1.10 (ADR-0026) adds what the Runtime's code named: `site.name`, `site.abilities`, `site.homePath` and `settings.maxPromptBytes`, and drops `site.conversationUrl` and `site.conversationPath`, which only the deleted driver read; 1.10 also adds the explicit bindings `auth`, `composer` and `model`, whose absent keys are the conventional ids; 1.11 (the first Site whose page is not ChatGPT's): a model menu that is itself the list binds no `model.showModels`, an `attach` without `adding` has none, and `insertText` is read back after what the box already held, so a body can follow its header as text on a Site whose editor rewrites a paste; 1.12 adds `site.homeQuery`, `overlays` and a click's `at`; every click ends by `settings.clickMs`, as the map's drift. 1.13 adds `answer.blocksInOrder`. 1.14 adds `site.provider`."
+      "description": "1.1 adds element `frames`; 1.2 adds `unverified` on elements and actions; 1.4 adds error-rule `feature` and `on`; 1.5 adds `settings`; 1.6 adds the attachment settings and the action `attachText`; 1.7 adds `answer`, then (WW2-ii) the Procedures' bindings: `site`, `modes`, more of `answer`, and the holds in `settings`, and the condition `countAtLeast`; 1.8 moves the site's URL paths, patterns and prefixes out of the driver (`site`, `answer.userPrefix`) and adds the clocks of the driver (`settings`); 1.9 drops the model-proposed self-heal: the action's `heal` and the element's `fingerprint` (the heal was disabled in code and never ran), 1.9 also drops what only the deleted conversation, deletion and sign-in code read: `site.conversationApi`, `mutationRequest`, `loginPath`, `signInUrl`, `answer.userPrefix` and the settings `snapshotMs`, `pageGapMs`, `signInMs`, `signInIdleMs`; a map that sets any of them is refused; 1.10 (ADR-0026) adds what the Runtime's code named: `site.name`, `site.abilities`, `site.homePath` and `settings.maxPromptBytes`, and drops `site.conversationUrl` and `site.conversationPath`, which only the deleted driver read; 1.10 also adds the explicit bindings `auth`, `composer` and `model`, whose absent keys are the conventional ids; 1.11 (the first Site whose page is not ChatGPT's): a model menu that is itself the list binds no `model.showModels`, an `attach` without `adding` has none, and `insertText` is read back after what the box already held, so a body can follow its header as text on a Site whose editor rewrites a paste; 1.12 adds `site.homeQuery`, `overlays` and a click's `at`; every click ends by `settings.clickMs`, as the map's drift. 1.13 adds `answer.blocksInOrder`. 1.14 adds `site.provider`. The `unverified` of 1.2 stays on elements and actions as a note for the person who keeps the map; no code reads it."
     },
     "provider": {
       "type": "string",
@@ -661,7 +661,7 @@
           "description": "`any` searches every frame (e.g. a report rendered in an iframe); such elements take no scope."
         },
         "unverified": {
-          "description": "True while the entry is not yet checked on the live site: a driver takes no irreversible action that depends on it (an irreversible job waits).",
+          "description": "A note for the person who keeps the map: true while the entry is not yet checked on the live site. No code reads it; the map accepts it so a map that sets it loads.",
           "const": true
         }
       },
@@ -768,7 +768,7 @@
           "additionalProperties": false
         },
         "unverified": {
-          "description": "True while the entry is not yet checked on the live site: a driver takes no irreversible action that depends on it (an irreversible job waits).",
+          "description": "A note for the person who keeps the map: true while the entry is not yet checked on the live site. No code reads it; the map accepts it so a map that sets it loads.",
           "const": true
         }
       },

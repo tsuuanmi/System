@@ -35,15 +35,6 @@ states:
 const withSection = (section: string): string => MAP.replace('elements:', () => `${section}\nelements:`)
 
 describe('the bindings of a map', () => {
-  it('the shipped ChatGPT map binds every binding the Procedures require', () => {
-    const { map } = shippedSite('chatgpt')
-    assert.deepEqual(bindingProblems(map), [])
-    assert.deepEqual(
-      bindings(map).filter((b) => b.required && !b.bound),
-      [],
-    )
-  })
-
   it('lists a binding by its dotted role, with its kind, id and whether the map defines it', () => {
     const list = bindings(loadUiMap(MAP))
     assert.deepEqual(

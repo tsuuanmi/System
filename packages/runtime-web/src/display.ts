@@ -49,17 +49,16 @@ export interface Proc {
   /** Resolves when it has exited. */
   exited: Promise<void>
   handle: SubprocessHandle
-  /** End its range: SIGTERM, then SIGKILL after `graceMs`; returns once the range is empty. */
+  /** End its range: SIGTERM, then SIGKILL after the display grace clock; returns once the range is empty. */
   stop(): Promise<void>
 }
 
 /**
- * How long a program may take: to come up (`startMs`, Xvfb owning its display number; the wait ends at once when it exits), and
- * to leave after SIGTERM (`graceMs`) before it is killed. Generous, because they are backstops: a loaded Host is not a failure.
+ * How long a program may take to come up (`startMs`, Xvfb owning its display number; the wait ends at once when it exits).
+ * Generous, because it is a backstop: a loaded Host is not a failure.
  */
 export interface DisplayClocks {
   startMs?: number
-  graceMs?: number
 }
 
 const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 1024 } }
@@ -68,9 +67,9 @@ const QUIET: SubprocessStdio = { stdin: 'ignore', stdout: { maxBytes: 1024 }, st
 export function startProc(
   subprocess: SubprocessRuntime,
   argv: readonly string[],
-  options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; graceMs?: number; inetd?: boolean },
+  options: { cwd: string; pidFile: string; env?: NodeJS.ProcessEnv; stdio?: SubprocessStdio; inetd?: boolean },
 ): Proc {
-  const graceMs = options.graceMs ?? CLOCKS.displayGraceMs
+  const graceMs = CLOCKS.displayGraceMs
   const handle = subprocess.spawn({
     // `inetd`: the program's stdin and stdout are the one socket of the control channel (fd 7), as `inetd` gives them; a pair of pipes is not a socket.
     argv: [
@@ -178,7 +177,6 @@ export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayCl
       const child = startProc(subprocess, [xvfb, `:${number}`, '-auth', auth, '-nolisten', 'tcp', '-screen', '0', '1440x1000x24'], {
         cwd: dir,
         pidFile: join(dir, `xvfb-${number}.pid`),
-        ...(clocks.graceMs === undefined ? {} : { graceMs: clocks.graceMs }),
       })
       const ours = () => {
         const pid = child.pid()

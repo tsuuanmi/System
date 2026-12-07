@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url'
 import { isAlive } from '../bin/records.mjs'
 import { unitPath } from '../bin/service.mjs'
 import { finishPending, update } from '../bin/update.mjs'
+import { UPGRADING } from '@system/host-protocol'
 import type { InstallContext } from './init.ts'
 
 /** The deps of `update` and of `finishPending` that read and write the install's files. */
@@ -87,6 +88,23 @@ export async function loadHostApi(
   return { VERSION, connectHello, socketPath }
 }
 
+/**
+ * One hello of `release`'s code to the Host at `home`: true when the Host accepts it. `other` is called only for the Host's
+ * answer `UPGRADING` (a Host of other code that is draining to upgrade): that is the one refusal that restarts the wait.
+ * A refusal that does not drain (`REFUSED`, `NOT_ALLOWED`) and a socket nobody answers on do not.
+ */
+export async function probeHost(home: string, operatorId: string, release: string, other?: () => void): Promise<boolean> {
+  const { VERSION, connectHello, socketPath } = await loadHostApi(release)
+  try {
+    const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId } })
+    client.close()
+    return true
+  } catch (error) {
+    if (error instanceof Error && (error as { code?: unknown }).code === UPGRADING) other?.()
+    return false
+  }
+}
+
 /** `system update [--wait <minutes>] [--to <release>]`: see update.mjs. Resolves the exit status; throws an Error whose message `bin.ts` prints for a bad argument. */
 export async function runUpdate(context: InstallContext, args: string[], origin: () => Promise<string>): Promise<number> {
   const { entry, home } = context
@@ -118,16 +136,7 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
     },
     releases: () => readdirSync(join(base, 'releases')),
     // A hello of the new code: accepted only by a Host running it; to a Host of other code, the ask to upgrade.
-    probe: async (release) => {
-      const { VERSION, connectHello, socketPath } = await loadHostApi(release)
-      try {
-        const client = await connectHello(socketPath(home), { version: VERSION, caller: { type: 'agent', operatorId: userInfo().username } })
-        client.close()
-        return true
-      } catch {
-        return false
-      }
-    },
+    probe: (release, other) => probeHost(home, userInfo().username, release, other),
     sleep: (ms) =>
       new Promise((done) => {
         setTimeout(done, ms)
