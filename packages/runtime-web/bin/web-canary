@@ -151,10 +151,10 @@ function section(runs) {
     return { passed, workerOk, rate: set.length ? passed / set.length : 0, workerRate: set.length ? workerOk / set.length : 0 }
   }
   const names = [...new Set(runs.map((r) => r.account))].sort()
-  for (const name of names) line(name, runs.filter((r) => r.account === name))
+  const accounts = names.map((name) => ({ name, ...line(name, runs.filter((r) => r.account === name)) }))
   const total = line('total', runs)
   for (const r of runs.filter((r) => !r.passed)) process.stdout.write(`  ${r.workId}  ${r.account}  ${r.kind}: ${r.detail.length > MAX_DETAIL ? `${r.detail.slice(0, MAX_DETAIL)}…` : r.detail}\n`)
-  return { names, total }
+  return { accounts, total }
 }
 
 const evidenceReads = new Map()
@@ -222,7 +222,7 @@ function report(since) {
   const current = ofTask.filter((r) => r.target === SERIES_TARGET)
   const older = [...OLDER_QUESTIONS.map((text) => runsOf(taskFor(text), since)).flat(), ...ofTask.filter((r) => r.target !== SERIES_TARGET)]
   process.stdout.write('canary (current)\n')
-  const { names, total } = section(current)
+  const { accounts, total } = section(current)
   stageTimes(current)
   if (older.length) {
     process.stdout.write('\nolder canary version (not in the gate)\n')
@@ -233,7 +233,13 @@ function report(since) {
   const problems = []
   if (current.length < GATE_RUNS) problems.push(`${current.length} of ${GATE_RUNS} runs`)
   if (total.rate < GATE_RATE) problems.push(`${(total.rate * 100).toFixed(1)}% passed, needs ${GATE_RATE * 100}%`)
-  if (names.length < GATE_ACCOUNTS) problems.push(`only ${names.length} Account${names.length === 1 ? '' : 's'}`)
+  // An Account counts only when its own runs reach GATE_RATE: a rate over all runs together hides an Account that never passed.
+  const failing = accounts.filter((a) => a.rate < GATE_RATE)
+  const passing = accounts.length - failing.length
+  if (passing < GATE_ACCOUNTS) {
+    problems.push(`only ${passing} Account${passing === 1 ? '' : 's'}`)
+    for (const a of failing) problems.push(`${a.name} ${(a.rate * 100).toFixed(1)}% passed, needs ${GATE_RATE * 100}%`)
+  }
   process.stdout.write(`worker step: ${(total.workerRate * 100).toFixed(1)}% ok\n`)
   process.stdout.write(problems.length ? `gate: does not hold (${problems.join('; ')})\n` : 'gate: holds\n')
   process.exit(problems.length ? 3 : 0)
