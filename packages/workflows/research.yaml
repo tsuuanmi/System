@@ -5,12 +5,13 @@
 # `web.browse` is an ability the web Runtime declares: investigate prefers them and falls back to any capable Account.
 schema: system.workflow/v1
 id: research
-version: 8
+version: 9
 steps:
   - id: investigate
     capabilities: [web.search, tier.standard]
     prefer: web.browse
-    retry: { onFail: [investigate], max: 1 }
+    # One further attempt after its own retryable failure, and one after a failing citation check, which is handed to it as the input `failure`.
+    retry: { onFail: [investigate, citations], max: 1 }
     inputs:
       question: $work.input
     outputs: [report, sources]

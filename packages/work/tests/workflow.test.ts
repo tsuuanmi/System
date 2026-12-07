@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { WorkflowError, directTask, parseWorkflow, resolve, type AvailableCapabilities } from '../src/workflow.ts'
+import { retryMove } from '../src/next-move.ts'
+import { fold, type WorkEvent } from '../src/record.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
@@ -43,6 +45,71 @@ test('both repository Workflow files parse and resolve with the same schema', ()
   )
   assert.equal(se.workflow.id, 'develop')
   assert.ok(se.workflow.version >= 1)
+})
+
+test('research.yaml: a failing citations verdict reopens investigate once with the verdict as `failure`; a second one is the outcome', () => {
+  const research = resolve(parseWorkflow(fixture('research.yaml')), available)
+  const id = (c: string) => `sha256:${c.repeat(64)}`
+  const turn = (n: number, verdictId: string): object[] => [
+    {
+      type: 'dispatched',
+      stepId: 'investigate',
+      attemptId: `investigate:${n}`,
+      executor: 'worker',
+      capability: 'web.search',
+      selected: 'P',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'observed',
+      stepId: 'investigate',
+      attemptId: `investigate:${n}`,
+      status: 'succeeded',
+      outputs: { report: id('a'), sources: id('b') },
+      usage: { state: 'unknown' },
+    },
+    {
+      type: 'dispatched',
+      stepId: 'citations',
+      attemptId: `citations:${n}`,
+      executor: 'verifier',
+      capability: 'research.citation-check',
+      selected: 'V',
+      candidates: [],
+      inputs: {},
+    },
+    {
+      type: 'verified',
+      stepId: 'citations',
+      attemptId: `citations:${n}`,
+      subject: id('b'),
+      criteria: 'citations-v3',
+      verdict: 'fail',
+      reason: 'sources not cited in the report: s2',
+      verdictId,
+    },
+  ]
+  const record = (...events: object[]) => {
+    const all = [
+      { type: 'admitted', caller: { type: 'human', operatorId: 'op' }, specId: id('e'), source: { kind: 'direct-task' }, input: id('f') },
+      ...events,
+    ].map((e, seq) => ({ ...e, seq, at: '2026-12-07T00:00:00Z' }) as WorkEvent)
+    return {
+      events: all,
+      state: fold(
+        research.steps.map((s) => s.id),
+        all,
+      ),
+    }
+  }
+  const first = retryMove(record(...turn(1, id('c'))), research)
+  assert.equal(first?.move, 'reopen')
+  assert.equal(first?.event.stepId, 'investigate')
+  assert.equal(first?.event.failure, id('c'))
+  assert.deepEqual(first?.event.reset, ['investigate', 'citations', 'accept'])
+  const again = retryMove(record(...turn(1, id('c')), { ...first!.event }, ...turn(2, id('d'))), research)
+  assert.equal(again, undefined)
 })
 
 test('research-source.yaml compiles like research.yaml, has no prefer, and reads the repository checkout', () => {

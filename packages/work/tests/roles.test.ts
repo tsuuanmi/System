@@ -79,7 +79,7 @@ test('research investigate needs web.search, prefers web.browse and resolves wit
   const step = spec.steps.find((s) => s.id === 'investigate')!
   assert.equal(Reflect.get(step, 'prefer'), 'web.browse')
   assert.deepEqual(caps(spec, 'investigate'), ['web.search', 'tier.standard'])
-  assert.deepEqual(Reflect.get(step, 'retry'), { onFail: ['investigate'], max: 1 })
+  assert.deepEqual(Reflect.get(step, 'retry'), { onFail: ['investigate', 'citations'], max: 1 })
 })
 
 test('research-source investigate needs web.search and repo.read and has no prefer', () => {

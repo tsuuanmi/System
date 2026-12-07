@@ -117,7 +117,8 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `r
   - A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive`
     (df-25): the Work is held for approval, not retried (before `publish`)
     ([recovery](../../docs/operations/recovery.md#a-check-the-base-fails-too)).
-- [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, `prefer: web.browse`, one `retry`;
+- [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, `prefer: web.browse`, one `retry` after
+  its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
   criteria `citations-v3`) → `accept`. `investigate` goes to an Account whose Runtime has `web.browse` (a `web`
   Account) and to any other capable Account when none can take it (unavailable, signed out, limited, no free slot, or
