@@ -14,12 +14,11 @@ const run = promisify(execFile)
 /** Never run repository hooks or sign; never prompt. */
 const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false']
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
-const IDENTITY = {
+export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',
   GIT_AUTHOR_EMAIL: 'system@localhost',
   GIT_COMMITTER_NAME: 'System',
   GIT_COMMITTER_EMAIL: 'system@localhost',
-  GIT_TERMINAL_PROMPT: '0',
 }
 /**
  * Hardening DSH's own git runners use (dsh-experimental-worktree, dsh-workspace-changes): a read never takes the optional
@@ -80,6 +79,7 @@ function environment(env: Record<string, string>): Record<string, string> {
     ...('GIT_SSH' in env || 'GIT_SSH_COMMAND' in env ? {} : { GIT_SSH_COMMAND: STALL_SSH }),
     ...HARDEN,
     ...IDENTITY,
+    GIT_TERMINAL_PROMPT: '0',
     ...env,
   }
 }
