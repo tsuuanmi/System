@@ -125,7 +125,7 @@ test('a direct Task runs Claude Code in its own worktree and records the exact r
     scope: {
       permissionMode: 'acceptEdits',
       allowedTools: ['Bash', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'],
+      disallowedTools: ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)', 'Monitor'],
       sandbox: false,
     },
   })

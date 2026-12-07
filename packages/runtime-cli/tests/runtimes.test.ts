@@ -230,7 +230,7 @@ test('the Claude Code Runtime asks for acceptEdits, allows Bash and the web tool
   }
   assert.deepEqual(after('--permission-mode'), ['acceptEdits'])
   assert.deepEqual(after('--allowedTools'), ['Bash', 'WebSearch', 'WebFetch'])
-  assert.deepEqual(after('--disallowedTools'), ['Bash(git push:*)', 'Bash(gh:*)'])
+  assert.deepEqual(after('--disallowedTools'), ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)'])
   assert.equal(argv.includes('--dangerously-skip-permissions'), false)
   assert.deepEqual(claudeInvocation('claude', ws, 'do it', 'token', undefined, true).argv.slice(-1), ['Monitor'])
 })

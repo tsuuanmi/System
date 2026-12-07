@@ -135,7 +135,7 @@ test('a code change is captured from the working tree as one pinned commit on th
     scope: {
       permissionMode: 'acceptEdits',
       allowedTools: ['Bash', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Bash(git push:*)', 'Bash(gh:*)', 'Monitor'],
+      disallowedTools: ['Bash(git push:*)', 'Bash(git stash:*)', 'Bash(gh:*)', 'Monitor'],
       sandbox: false,
     },
   })
@@ -279,7 +279,7 @@ test('the prompt of a step with a tree output allows committing and forbids push
   assert.doesNotMatch(text, /Do not commit/)
   assert.match(
     text,
-    /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not push or open pull requests/,
+    /You may commit \(System records the working tree and keeps the Docs-Unchanged trailers of your commits\); do not stash, push or open pull requests/,
   )
 })
 

@@ -354,7 +354,7 @@ This row starts Claude Code, Codex and Antigravity for each attempt and passes t
 - **Flags:**
   - `claude -p <prompt> --output-format stream-json --verbose [--model <m>] --permission-mode acceptEdits --add-dir <in>
     --add-dir <out> --json-schema <final-result schema> --allowedTools Bash WebSearch WebFetch --disallowedTools
-    "Bash(git push:*)" "Bash(gh:*)" [Monitor]`
+    "Bash(git push:*)" "Bash(git stash:*)" "Bash(gh:*)" [Monitor]`
   - `codex exec --json --ephemeral --ignore-user-config --skip-git-repo-check [-m <m>] -s workspace-write -C <work>
     --add-dir <out> --output-schema <root>/final-result.schema.json -o <root>/final-result.json <prompt>`
   - `agy -p <prompt> --output-format stream-json [--model <m>] --mode accept-edits [--sandbox] --add-dir <in> --add-dir
@@ -374,7 +374,7 @@ This row starts Claude Code, Codex and Antigravity for each attempt and passes t
   could read the operator's files, including the credential store; with it, the process runs inside the bubblewrap
   layer of [sandbox.ts](../attempt/src/sandbox.ts) of `@system/attempt`
   ([ADR-0016](../../docs/decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)).
-- **`--allowedTools Bash`** lets Claude Code run any shell command except `git push` and `gh`.
+- **`--allowedTools Bash`** lets Claude Code run any shell command except `git push`, `git stash` and `gh`.
 - **Quota shapes not checked on a live account** — the `get_usage` and `rate_limit_event` shapes were taken from the
   installed binaries and a generated schema, not a live answer: that a live account answers, that the CLI starts with no
   user message, and the event's `unifiedWindows` are unconfirmed.

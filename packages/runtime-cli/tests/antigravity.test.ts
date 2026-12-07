@@ -23,7 +23,7 @@ const fake = join(dir, 'fake-agent.mjs')
 const root = mkdtempSync(join(tmpdir(), 'system-agy-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 const adapter = adapterFor('antigravity')!
-const SETTINGS = { permissions: { allow: ['command(*)'], deny: ['command(git push)', 'command(gh)'] } }
+const SETTINGS = { permissions: { allow: ['command(*)'], deny: ['command(git push)', 'command(git stash)', 'command(gh)'] } }
 const ws = { root: '/ws', home: '/ws/home', inputs: '/ws/in', outputs: '/ws/out', work: '/ws/work' } as never
 const account = (extra: Partial<Account> = {}): Account => ({
   ref: 'antigravity/a1',
@@ -210,7 +210,7 @@ test('the staged settings allow read_file and write_file under the Attempt root 
     assert.deepEqual(rules, [`${tool}(${attemptDir})`], `no ${tool} rule outside the attempt root, no wildcard`)
   }
   assert.ok(permissions.allow.includes('command(*)'))
-  assert.deepEqual(permissions.deny, ['command(git push)', 'command(gh)'])
+  assert.deepEqual(permissions.deny, ['command(git push)', 'command(git stash)', 'command(gh)'])
 })
 
 test('the recorded scope is the mode and sandbox of the argv and the sha256 of the staged settings bytes', async () => {
