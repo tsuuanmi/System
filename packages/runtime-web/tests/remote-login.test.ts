@@ -386,7 +386,16 @@ test('a cleanup step that throws never leaves the sign-in unsettled: done resolv
       const session = serve(
         web('scenario=remote', { timeouts: { load: 10, answer: 20, stable: 0.5, close: 0.1 } }),
         MAP,
-        { display, context: context as never, pid: undefined, vnc: vnc as never, socketDir, server, wss: new WebSocketServer({ noServer: true }) },
+        {
+          display,
+          context: context as never,
+          pid: undefined,
+          start: undefined,
+          vnc: vnc as never,
+          socketDir,
+          server,
+          wss: new WebSocketServer({ noServer: true }),
+        },
         {},
       )
       return { session, server, socketDir }

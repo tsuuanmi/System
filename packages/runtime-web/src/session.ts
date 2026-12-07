@@ -16,7 +16,7 @@ import { exited } from '@system/attempt'
 import { clockMs, TimedOut, within, type LaunchConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import { Failure } from './failure.ts'
-import { closeBrowser, launch, launchBounded, profileHolder, profileLockPid, startTimeOf, type ProcReader, type ProfileHolder } from './launch.ts'
+import { closeBrowser, launch, launchBounded, profileHolder, type LaunchedBrowser, type ProcReader, type ProfileHolder } from './launch.ts'
 import { hostname } from 'node:os'
 
 export interface SessionOptions {
@@ -318,13 +318,10 @@ export class BrowserSession {
     await this.before
     // Always a display of the session's own: an attempt never shows on the Host's `DISPLAY`.
     const display = await (this.options.display ?? (() => startXvfb(subprocess, { startMs: clockMs(web, 'launch') })))()
-    let context: BrowserContext | undefined
-    let pid: number | undefined
-    let start: string | undefined
+    let launched: LaunchedBrowser | undefined
     try {
-      context = await launchBounded(this.options.launcher ?? launch, web, display)
-      pid = profileLockPid(web.profileDir)
-      start = pid === undefined ? undefined : startTimeOf(pid)
+      launched = await launchBounded(this.options.launcher ?? launch, web, display)
+      const { context, pid, start } = launched
       const gen: Generation = {
         display,
         context,
@@ -360,7 +357,7 @@ export class BrowserSession {
         throw new Failure(`${stuck} page(s) Chrome came up with could not be closed; no attempt runs beside a page the session did not open`, 'browser_failed')
       return gen
     } catch (error) {
-      await this.shut(context, pid, start, display)
+      await this.shut(launched?.context, launched?.pid, launched?.start, display)
       throw error
     }
   }

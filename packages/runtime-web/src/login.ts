@@ -11,7 +11,7 @@ import type { SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import type { UiMap } from './driver/index.ts'
-import { closeBrowser, launch, launchBounded, profileLockPid, startTimeOf } from './launch.ts'
+import { closeBrowser, launch, launchBounded, type LaunchedBrowser } from './launch.ts'
 import { authState, proceduresOf } from './turn.ts'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -102,9 +102,7 @@ export const noted = (report: LoginReport, unverified: string | undefined): Logi
 
 /** Open the profile headed on `display`, load the page and say whether it is signed in. Nothing is typed or clicked. */
 export async function checkSignedIn(web: WebConfig, map: UiMap, display: Display): Promise<LoginReport> {
-  const context = await launchBounded(launch, web, display)
-  const pid = profileLockPid(web.profileDir)
-  const start = pid === undefined ? undefined : startTimeOf(pid)
+  const { context, pid, start } = await launchBounded(launch, web, display)
   let report: LoginReport
   let unverified: string | undefined
   try {
@@ -131,15 +129,12 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, ma
   const parsed = options.cookies === undefined ? undefined : parseCookies(options.cookies, options.cookieDomains ?? map.site?.cookieDomains ?? [])
   // The same headed browser as an attempt, on its own Xvfb unless the operator's display is given for a manual sign-in.
   const display = options.display ? visible(options.display) : await startXvfb(subprocess, { startMs: clockMs(web, 'launch') })
-  let context: BrowserContext | undefined
-  let pid: number | undefined
-  let start: string | undefined
+  let launched: LaunchedBrowser | undefined
   let unverified: string | undefined
   let report: LoginReport
   try {
-    context = await launchBounded(options.launcher ?? launch, web, display)
-    pid = profileLockPid(web.profileDir)
-    start = pid === undefined ? undefined : startTimeOf(pid)
+    launched = await launchBounded(options.launcher ?? launch, web, display)
+    const { context } = launched
     // Chrome forgets a session cookie when it closes, and the next attempt is a new launch: give it a lifetime.
     const lifetime = Math.floor(Date.now() / 1000) + SESSION_COOKIE_DAYS * 86400
     if (parsed) await context.addCookies(parsed.cookies.map((c) => (c.expires === -1 ? { ...c, expires: lifetime } : c)))
@@ -164,7 +159,7 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, ma
     report = { ...state, ...imported }
   } finally {
     // Bounded by the close clock, and the Chrome this process started is killed when it will not exit.
-    if (context) unverified = await closeBrowser(context, pid, clockMs(web, 'close'), start)
+    if (launched) unverified = await closeBrowser(launched.context, launched.pid, clockMs(web, 'close'), launched.start)
     await display.stop()
   }
   return noted(report, unverified)
