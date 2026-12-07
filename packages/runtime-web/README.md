@@ -372,6 +372,9 @@ unknown: the website reports none.
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
+- **An answer that repeats a block's whole content outside the block may read as `ambiguous`.** This holds where that content
+  holds a fenced text naming the output. The attempt fails and nothing wrong is accepted. A lasting fix reads the text outside
+  the blocks from the page's structure, not from the text.
 - **Gemini's map is a draft.** [ui/gemini.ui.yaml](ui/gemini.ui.yaml) has its first accepted Works, and its header
   says what is not bound; the trial is in [PLAN.md](../../PLAN.md) (WW). No other Site has a map. The format's known gaps for other Sites are hypotheses: a separate reasoning section in the
   answer, effort chosen from a list or toggle instead of a slider, a home path under an account prefix, and toggles

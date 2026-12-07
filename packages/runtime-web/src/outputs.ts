@@ -6,10 +6,9 @@
  * least as long (so a longer fence, or the other character, holds shorter ones). The blocks that fill `slots` (the first of a
  * name wins), and `outside`: the text of every other line, an unclosed fence included.
  */
-function readBlocks(markdown: string, slots: readonly string[]): { blocks: Record<string, string>; outside: string; claims: number } {
+function readBlocks(markdown: string, slots: readonly string[]): { blocks: Record<string, string>; outside: string } {
   const blocks: Record<string, string> = {}
   const outside: string[] = []
-  let claims = 0
   let open: { char: string; length: number; label: string; lines: string[] } | undefined
   for (const line of markdown.split('\n')) {
     if (!open) {
@@ -21,14 +20,13 @@ function readBlocks(markdown: string, slots: readonly string[]): { blocks: Recor
     open.lines.push(line)
     const end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)
     if (end && end[1]![0] === open.char && end[1]!.length >= open.length) {
-      if (slots.includes(open.label)) claims += 1
       if (slots.includes(open.label) && !(open.label in blocks)) blocks[open.label] = open.lines.slice(1, -1).join('\n')
       else outside.push(...open.lines)
       open = undefined
     }
   }
   if (open) outside.push(...open.lines)
-  return { blocks, outside: outside.join('\n'), claims }
+  return { blocks, outside: outside.join('\n') }
 }
 
 /** The labelled fenced blocks of Markdown that fill `slots`; the first block with a name wins. */
@@ -152,23 +150,6 @@ function escapedMarkdown(markdown: string): boolean {
   return /^ {0,3}\\[~`]/m.test(markdown) || /\\:/.test(markdown)
 }
 
-/**
- * The text without one rendered block's code, taking out the occurrence that leaves the fewest fenced claims on `given`
- * (stopping as soon as none remain). Where a block stands cannot be told from the rendered text alone, so every occurrence is
- * tried for this block without combining occurrences across blocks.
- */
-function withoutBlock(text: string, code: string, given: readonly string[], current: number): { text: string; claims: number } {
-  if (!code) return { text, claims: current }
-  let best: { text: string; claims: number } | undefined
-  for (let at = text.indexOf(code); at >= 0; at = text.indexOf(code, at + 1)) {
-    const candidate = text.slice(0, at) + text.slice(at + code.length)
-    const claims = readBlocks(unjoin(candidate, given), given).claims
-    if (!best || claims < best.claims) best = { text: candidate, claims }
-    if (claims === 0) break
-  }
-  return best ?? { text, claims: current }
-}
-
 /** The outputs an answer fills, and what it leaves outside them. */
 export interface FilledOutputs {
   /** Each output's content, cleaned at its edges; one with no content is in `empty` instead. */
@@ -210,21 +191,13 @@ export function fillOutputs(
   }
   let text = answer.text
   // A fenced text that names an output a rendered block already gave is a second claim on it: neither is chosen. The rendered
-  // blocks' own code is taken out first, so a fence inside an output's content is not one; when a block's code occurs more than
-  // once in the text, each occurrence is tried for that block (per block, never their product).
+  // blocks' own code is taken out first, so a fence inside an output's content is not one.
   const given = slots.filter((slot) => filled[slot] === 'block')
   if (given.length && !escapedMarkdown(text)) {
-    let bare = text
-    let remaining = readBlocks(unjoin(bare, given), given).claims
-    for (const block of answer.blocks) {
-      if (!remaining) break
-      ;({ text: bare, claims: remaining } = withoutBlock(bare, block.code, given, remaining))
-    }
-    if (remaining) {
-      const claims = readBlocks(unjoin(bare, given), given).blocks
-      const slot = given.find((name) => name in claims)
-      if (slot) return { contents: {}, missing: [], empty: [], filled: {}, outside: 0, stripped: {}, ambiguous: { slot, blocks: 2 } }
-    }
+    const bare = answer.blocks.reduce((rest, block) => rest.replace(block.code, ''), text)
+    const claims = readBlocks(unjoin(bare, given), given).blocks
+    const slot = given.find((name) => name in claims)
+    if (slot) return { contents: {}, missing: [], empty: [], filled: {}, outside: 0, stripped: {}, ambiguous: { slot, blocks: 2 } }
   }
   if (missing.length && !escapedMarkdown(text)) {
     let shown = parseBlocks(text, missing)
