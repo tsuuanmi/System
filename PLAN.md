@@ -539,7 +539,9 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `admitted, not running` because its `system work submit` was stopped between the admission and the start, which are two
   calls (`submitrun-1`). That admission took about 60 s once; the git calls and `system status` took 3 to 4 s after. Then the Host's commit lane
   stopped: from 11:18 no Work recorded an event, a cancel of an ended Work got no answer, and the Host slept at 0% CPU
-  while its only child was the merge re-check of DNA's `het-1` (approved at 11:11). What holds the lane is not found yet.
+  while its only child was the merge re-check of DNA's `het-1` (approved at 11:11). `lanefx-1` found what held it: an approved merge ran its checks inside the lane (DNA's work:90353f84, approved
+  again at 11:19). The 60 s admission had the same cause: `sbxenv-8` was admitted at 11:11:22.987, 166 ms after the
+  first approval's merge checks of work:90353f84 recorded their outcome.
   The operator had `system work submit` fixed by hand (it admits and starts in one call, `submitrun-1` done directly);
   the Schedule's same two-call submit is `submitrun-2`. The operator allowed a restart at 12:27, which freed the lane
   (`lanehold-1` makes the next hang name its section); after it, a publish the Host found absent at start waits for an
