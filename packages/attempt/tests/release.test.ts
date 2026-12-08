@@ -30,7 +30,7 @@ function fixture(name: string) {
   mkdirSync(ws.home, { recursive: true })
   const PATH = `${join(install, 'bin')}:/usr/bin`
   const module = join(releases[0]!, 'packages', 'cli', 'lib', 'bin.js')
-  const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined, release: (p) => hostRelease(p, module) }
+  const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined, gitHelpers: () => [], release: (p) => hostRelease(p, module) }
   return { home, install, releases, ws, PATH, module, host }
 }
 
@@ -167,4 +167,29 @@ test('a link in the attempt home to exactly the passwd home or the state root is
     assert.ok(!mounts.includes(f.home), `${f.home} should not be mounted`)
     assert.ok(!mounts.includes(state), `${state} should not be mounted`)
   })
+})
+
+test('a git installed under the home binds its exec-path and its templates read-only, and nothing wider (sbxgit-1)', () => {
+  const f = fixture('git')
+  const exec = join(f.home, '.local', 'libexec', 'git-core'),
+    templates = join(f.home, '.local', 'share', 'git-core', 'templates')
+  mkdirSync(exec, { recursive: true })
+  mkdirSync(templates, { recursive: true })
+  const input = { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: '/usr/bin' }, writesRepository: true }
+  const base = attemptSandbox(f.ws, input, f.host).policy.readOnlyRoots
+  assert.ok(!base.includes(exec) && !base.includes(templates))
+  const asked: (string | undefined)[] = []
+  const host: SandboxHost = {
+    ...f.host,
+    gitHelpers: (path) => {
+      asked.push(path)
+      return [exec, templates]
+    },
+  }
+  const roots = attemptSandbox(f.ws, input, host).policy.readOnlyRoots
+  assert.deepEqual(asked, ['/usr/bin'])
+  assert.ok(roots.includes(exec) && roots.includes(templates))
+  assert.ok(!roots.includes(join(f.home, '.local', 'share')) && !roots.includes(join(f.home, '.local')))
+  const system = attemptSandbox(f.ws, input, { ...f.host, gitHelpers: () => ['/usr/lib/git-core', '/usr/share/git-core/templates'] }).policy.readOnlyRoots
+  assert.ok(!system.includes('/usr/lib/git-core') && !system.includes('/usr/share/git-core/templates'))
 })

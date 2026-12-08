@@ -258,7 +258,7 @@ test('a step that does not write the repository creates no hooks directory in a 
   const common = join(dir, 'git')
   mkdirSync(common)
   const ws = { root: join(dir, 'a'), work: join(dir, 'a', 'work'), home: join(dir, 'a', 'home') } as Workspace
-  const host: SandboxHost = { home: () => join(dir, 'home'), gitCommonDir: () => common, release: () => undefined }
+  const host: SandboxHost = { home: () => join(dir, 'home'), gitCommonDir: () => common, gitHelpers: () => [], release: () => undefined }
   const input = { state: join(dir, 'state'), command: '/bin/sh', env: { PATH: '/usr/bin' } }
   attemptSandbox(ws, { ...input, writesRepository: false }, host)
   assert.ok(!existsSync(join(common, 'hooks')), 'read step: none created')
@@ -372,7 +372,12 @@ function operator(path: (home: string) => string[], build?: (home: string, attem
   build?.(home, attempt, running)
   const PATH = [...path(home), ...(process.env.PATH ?? '').split(':')].join(':')
   // `running.module`: the file the Host "runs from" (`hostRelease` reads its real path); a test sets it inside an install's release.
-  const host: SandboxHost = { home: () => home, gitCommonDir: () => undefined, release: (p) => hostRelease(p, running.module || undefined) }
+  const host: SandboxHost = {
+    home: () => home,
+    gitCommonDir: () => undefined,
+    gitHelpers: () => [],
+    release: (p) => hostRelease(p, running.module || undefined),
+  }
   const plan = (command = '/bin/sh') => {
     return attemptSandbox(ws, { state, command, env: { PATH }, writesRepository: true }, host).policy
   }
