@@ -534,7 +534,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   seventh (work:68cbb0df, summary `sha256:0beec003efcd`) found that fixed and the attempts' Sandbox equal to the release
   before but for `..x` children, now inside their parent as `sbxenv-6` meant; what is left comes only with
   `checkWritable`, which the Host's row does not set: a check can replace a toolchain directory that lies in a writable
-  path (`sbxenv-8`). The severity fell with each round; after `sbxenv-8` the next Critique reads only its diff.
+  path (`sbxenv-8`). The severity fell with each round; after `sbxenv-8` the next Critique reads only its diff. The operator
+  asked at 11:10 whether System hung: the Host answered at once and every Account was free; a Work of `sbxenv-8` stood
+  `admitted, not running` because its `system work submit` was stopped between the admission and the start, which are two
+  calls (`submitrun-1`). That admission took about 60 s once; the git calls and `system status` took 3 to 4 s after.
 
 ## 4. Future, not current gates
 
