@@ -34,5 +34,15 @@ steps:
       - Each line is one line, and its text ends with a Done-when clause that
         says what shows the Item finished (a test, a check, an observable
         behaviour), such as "Done when: <what>".
+      - Read the skill item-line (.agents/skills/item-line/SKILL.md) in the
+        repository first. Each claim a line makes about the code rests on an
+        Anchor: a backticked repository path, a colon and a verbatim excerpt of
+        that file in double quotes, as `<path>: "<verbatim excerpt>"`, copied
+        from the file as you read it. Every line has at least one Anchor.
+      - A file the Item creates is written `new <path>`; every other backticked
+        path must exist.
+      - The Done when of an Item that changes a source file names a test under
+        the repository's entry tests (the entryTests of
+        .system/repository.yaml), or says (entry: none — <reason>).
       - Items are small enough for one Work each, in the order to do them.
       Write only the lines, no heading and no commentary.

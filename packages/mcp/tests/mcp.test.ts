@@ -684,3 +684,10 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   assert.ok(Buffer.byteLength(traceText) < BOUND + 512, `${Buffer.byteLength(traceText)} bytes`)
   assert.match(traceText.split('\n').at(-1)!, /\[cut: the result is \d+ bytes/)
 })
+
+test('the instructions tell the caller to read the skill item-line before writing an Item line, and show the Anchor form (skill-1)', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /Read the skill `item-line` before writing or rewriting an Item line/)
+  assert.match(text, /`<path>: "<verbatim excerpt>"`/)
+})

@@ -52,3 +52,13 @@ test('prompts/implement.md tells the Worker to build before writing the test and
   const text = readFileSync(join(bundledWorkflowsDir(), 'prompts/implement.md'), 'utf8')
   assert.match(text, /build before\s+writing the test[\s\S]*a failure to load or to compile is not\s+that reason[\s\S]*when the red was not seen/)
 })
+
+test('plan.yaml requires Anchors, new <path> and a Done when naming an entry test or (entry: none) (skill-1)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const text = readFileSync(join(bundledWorkflowsDir(), 'plan.yaml'), 'utf8').replace(/\s+/g, ' ')
+  assert.match(text, /Anchor/)
+  assert.match(text, /`<path>: "<verbatim excerpt>"`/)
+  assert.match(text, /`new <path>`/)
+  assert.match(text, /entry tests/)
+  assert.match(text, /\(entry: none — <reason>\)/)
+})
