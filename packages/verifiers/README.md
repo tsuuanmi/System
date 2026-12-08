@@ -62,7 +62,7 @@ The row in [`packages/bundle/cordis.patch.yml`](../bundle/cordis.patch.yml); the
   writable in the Sandbox, e.g. `UV_CACHE_DIR` (Item sbxenv-1). A name whose value is not an absolute path that exists
   gives an `error` verdict naming it. A writable path persists and is shared input to the verdicts of every Work and repository
   (a check can leave a file there that a later check reads), and must hold no program the Host runs. These validations
-  (`checkWritable`, the hidden paths, a bind inside a writable one) run only with a Sandbox (`missingEnvPath`, the `*_HOME`/`*_DIR` check, runs without one). A writable path must not be a directory whose programs the Host runs (`CARGO_HOME`, `RUSTUP_HOME`). The sorted names are in the reuse key (Item sbxenv-2), so a
+  (`checkWritable`, the hidden paths, a bind inside a writable one) run only with a Sandbox (`missingEnvPath`, the `*_HOME`/`*_DIR` check, runs without one). A writable path must not be a directory whose programs the Host runs (`RUSTUP_HOME`, a `CARGO_HOME` whose `bin/` holds `cargo`; the checks' own `CARGO_HOME`, [accounts-and-workers](../../docs/operations/accounts-and-workers.md), holds none). The sorted names are in the reuse key (Item sbxenv-2), so a
   pass made while a path was writable is not reused once it is not. `check-run@1` holds `checkWritable` in its schema but
   this release does not write it (Item sbxenv-3, N-1: the release before reads the record strictly; the release after this
   one writes it). A revert to the release before loads a row with `checkWritable` (schemastery keeps a key it does not know; checked on 2026-12-08), ignores it and binds no `checkEnv` path; its reuse keys have no `checkWritable`, so
@@ -118,9 +118,10 @@ checks:
 - **Leftovers:** a check that leaves an Xvfb or Chrome running fails, naming it (`left running: Xvfb pid 123`, also in
   the `check-run@1`'s `leftovers`): after each check the processes of this user named Xvfb or Chrome whose environment
   has the check's `HOME` are killed.
-- **The base fails it too** (df-25): when a check fails on the change, the checks are run again by name on the base
-  commit the checks were pinned from (not the parent of a further attempt, which is the failed change; a second
-  worktree, the same `HOME`), in file order up to the last check that failed, so `install` and `build` run there too.
+- **The base fails it too** (df-25, basetip-1): when a check fails on the change, the checks are run again by name on the
+  base's tip when checking a merge, else on the base commit the checks were pinned from (not the parent of a further
+  attempt, which is the failed change; a second worktree, the same `HOME`), in file order up to the last check that
+  failed, so `install` and `build` run there too.
   When **every** check that failed on the change also fails on the base, the verdict is `inconclusive`, the reason says
   `<check>: the base fails it too (base <commit>)`, and the evidence holds the `check-run@1` of both runs (the change's
   first). A check that passes on the base keeps `fail`.

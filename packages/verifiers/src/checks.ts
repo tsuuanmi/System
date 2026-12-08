@@ -53,6 +53,7 @@ import {
   scratchOf,
   type CheckRunDeps,
 } from './check-run.ts'
+import { checkEnvironment } from './environment.ts'
 import { reuseIndex } from './check-reuse.ts'
 import { mergeWithBase, type Merged } from './merge-with-base.ts'
 import { SATISFIED_TESTS, satisfiedTests } from './satisfied-tests.ts'
@@ -163,6 +164,7 @@ export function requiredChecks({
     },
     // A task on its own (code-checks.yaml alone) has its base commit checked as it is.
     accepts: ['git-tree', 'task'],
+    environment: () => checkEnvironment({ checkEnv: givenEnv, checkWritable, sandboxed: sandbox?.() !== undefined }),
     async criteria({ name, input }) {
       // A typo must not silently mean "every check passes".
       if (!(CRITERIA_NAMES as readonly string[]).includes(name))
@@ -368,8 +370,9 @@ export function requiredChecks({
           failedNames.push(check.name)
         }
       }
-      // The base is the commit the checks were pinned from, not `from`: a further attempt on a failed change has that change as its parent, and it fails the check too.
-      const base = checks.source.commit
+      // The base is the tip the merge was built on when checking a merge (basetip-1), else the commit the checks were pinned from,
+      // not `from`: a further attempt on a failed change has that change as its parent, and it fails the check too.
+      const base = merged.kind === 'merged' ? merged.tip : checks.source.commit
       /**
        * Which of `names` fail on the base, running the chosen checks up to the last of them (the ones before are its prerequisites, such as install and build, and evidence too); undefined when the base cannot be checked out.
        * The base runs with a HOME of its own, empty, so state the change's checks left in theirs (vf-1) cannot make the base fail.
@@ -430,13 +433,17 @@ export function requiredChecks({
     const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
     return {
       ...(failed.length
-        ? verdict(
-            'fail',
-            `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`,
-            evidence,
-            undefined,
-            failedNames[0],
-          )
+        ? {
+            ...verdict(
+              'fail',
+              `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`,
+              evidence,
+              undefined,
+              failedNames[0],
+            ),
+            // reopentip-1: a failing merge reopens the Worker step on the tip it was checked on.
+            ...(merged.kind === 'merged' ? { base: merged.base } : {}),
+          }
         : {
             ...verdict('pass', `${flaky?.note ?? ''}${mergeNote}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence),
             ...(flaky ? { flaky: { checks: flaky.checks } } : {}),

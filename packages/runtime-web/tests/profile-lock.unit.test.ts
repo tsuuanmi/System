@@ -8,6 +8,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync,
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { defaultProc, holderText, launch, type ProcReader } from '../src/launch.ts'
 import { webDefaults } from '../src/config.ts'
 import { BrowserSession } from '../src/session.ts'
@@ -27,6 +28,21 @@ const locked = (dir: string) => {
   } catch {
     return false
   }
+}
+
+/**
+ * Spawn a holder and return its pid once `/proc/<pid>/cmdline` holds the arguments it was spawned with: until the child has
+ * exec'ed it reads as the test runner's, which `profileHolder` rightly calls stale. Polls; the test's own timeout bounds it.
+ */
+async function spawnHeld(command: string, args: string[], options: Parameters<typeof spawn>[2]): Promise<number> {
+  const child = spawn(command, args, options)
+  child.unref()
+  const pid = child.pid!
+  while (defaultProc.cmdline(pid)?.join('\0') !== [command, ...args].join('\0')) {
+    if (child.exitCode !== null) assert.fail(`the holder exited (${child.exitCode}) before it ran its command line`)
+    await delay(5)
+  }
+  return pid
 }
 
 const sessionOf = (dir: string) => new BrowserSession({ web: webDefaults(dir, MAP), subprocess: realSubprocess() })
@@ -122,13 +138,12 @@ test('(1) a live process with a relative --user-data-dir= whose /proc/<pid>/cwd 
   const elsewhere = join(root, 'elsewhere')
   mkdirSync(dir, { recursive: true })
   mkdirSync(elsewhere, { recursive: true })
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', '--user-data-dir=sub'], {
+  const pid = await spawnHeld(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', '--user-data-dir=sub'], {
     cwd: elsewhere,
     detached: true,
     stdio: 'ignore',
   })
-  child.unref()
-  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  symlinkSync(`${hostname()}-${pid}`, lockOf(dir))
   try {
     const { error, ran } = await attempt('unreadable-cwd', dir, {
       proc: {
@@ -142,26 +157,25 @@ test('(1) a live process with a relative --user-data-dir= whose /proc/<pid>/cwd 
     assert.equal(ran, false, 'the launch stopped before Chrome')
     assert.ok(locked(dir), 'the lock stays')
   } finally {
-    process.kill(child.pid!)
+    process.kill(pid)
   }
 })
 
 test('(2) a live process whose --user-data-dir= cannot be stat-ed holds', { timeout: 30_000 }, async () => {
   const dir = join(root, 'unreadable-stat')
   mkdirSync(dir, { recursive: true })
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', `--user-data-dir=${join(root, 'missing-data-dir')}`], {
+  const pid = await spawnHeld(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '--', `--user-data-dir=${join(root, 'missing-data-dir')}`], {
     detached: true,
     stdio: 'ignore',
   })
-  child.unref()
-  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  symlinkSync(`${hostname()}-${pid}`, lockOf(dir))
   try {
     const { error, ran } = await attempt('unreadable-stat', dir)
     assert.match(error.message, /held/)
     assert.equal(ran, false, 'the launch stopped before Chrome')
     assert.ok(locked(dir), 'the lock stays')
   } finally {
-    process.kill(child.pid!)
+    process.kill(pid)
   }
 })
 
@@ -170,18 +184,17 @@ test('(3) a live process with no --user-data-dir= holds when its executable is t
   mkdirSync(dir, { recursive: true })
   const fakeChrome = join(root, 'account-chrome')
   symlinkSync(realpathSync(process.execPath), fakeChrome)
-  const child = spawn(fakeChrome, ['-e', 'setTimeout(() => {}, 300000)'], {
+  const pid = await spawnHeld(fakeChrome, ['-e', 'setTimeout(() => {}, 300000)'], {
     detached: true,
     stdio: 'ignore',
   })
-  child.unref()
-  symlinkSync(`${hostname()}-${child.pid}`, lockOf(dir))
+  symlinkSync(`${hostname()}-${pid}`, lockOf(dir))
   try {
     const { error } = await attempt('default-dir-chrome', dir, { executablePath: fakeChrome })
     assert.match(error.message, /held/)
     assert.ok(locked(dir), 'the lock stays')
   } finally {
-    process.kill(child.pid!)
+    process.kill(pid)
   }
 })
 

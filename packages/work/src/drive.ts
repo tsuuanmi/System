@@ -265,7 +265,7 @@ export async function reopen(core: Core, workId: string, options: RetryOptions):
     throw new WorkError(
       `${step.id} is a verify step: only the Operator verifies again, in a terminal with \`system work retry ${workId} --step ${step.id}\`; tell the operator`,
     )
-  if (options.verifyAgain && options.caller.type !== 'human')
+  if (options.verifyAgain && options.caller.type === 'agent')
     throw new WorkError(`only a human verifies again; an ${options.caller.type} should tell the operator`)
   if (options.verifyAgain && !isVerifyStep(step)) throw new WorkError(`${step.id} is not a verify step; retry it with work.retry`)
   if (!isWorkerStep(step) && options.worker)

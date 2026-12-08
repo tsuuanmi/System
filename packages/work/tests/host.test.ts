@@ -800,3 +800,58 @@ test('a resumed Work whose run rejects is logged with its Work ID', async () => 
     await host.close()
   }
 })
+
+test('a Work held on an inconclusive verdict is verified again once when the Host starts with another check environment (reverify-1)', async () => {
+  const f = fixture()
+  const home = newHome()
+  f.verdicts.push('inconclusive')
+  const first = await f.startHost(home)
+  const { id } = await first.submit(f.admission('checks.yaml'))
+  const held = await first.run(id)
+  assert.equal(held.state.status, 'held')
+  assert.equal(held.events.findLast((e) => e.type === 'terminal')?.hold, 'inconclusive')
+  assert.equal(f.checkAttempts.length, 1)
+  await first.close()
+
+  // The same environment: nothing is asked again.
+  const same = await f.startHost(home)
+  await turns()
+  assert.equal(f.checkAttempts.length, 1)
+  await same.close()
+
+  // Another environment: asked once, by the Host, with the reason recorded.
+  f.environment.value = 'env-2'
+  f.verdicts.push('inconclusive')
+  const changed = await f.startHost(home)
+  await until(() => f.checkAttempts.length === 2 && changed.view.get(id)?.events.filter((e) => e.type === 'verified').length === 2)
+  const reopened = changed.view.get(id)!.events.find((e) => e.type === 'reopened')
+  assert.ok(reopened?.type === 'reopened')
+  assert.deepEqual(reopened.caller, { type: 'host', operatorId: 'host' })
+  assert.equal(reopened.reason, 'verified again by the Host: the check environment changed')
+  const verdicts = changed.view.get(id)!.events.filter((e) => e.type === 'verified')
+  assert.deepEqual(
+    verdicts.map((e) => e.type === 'verified' && e.environment),
+    ['env-1', 'env-2'],
+  )
+  assertConsistent(f, id)
+  await changed.close()
+
+  // Its second verdict came from this environment: no third run, whatever follows.
+  const again = await f.startHost(home)
+  await turns()
+  assert.equal(f.checkAttempts.length, 2)
+  await again.close()
+})
+
+test('a verifier that gives no check environment records none, so no key unknown to the last release reaches a stored verdict (reverify-1)', async () => {
+  const f = fixture()
+  f.environment.value = undefined
+  f.verdicts.push('inconclusive')
+  const host = await f.startHost(newHome())
+  const { id } = await host.submit(f.admission('checks.yaml'))
+  const held = await host.run(id)
+  const verdict = held.events.findLast((e) => e.type === 'verified')
+  assert.ok(verdict)
+  assert.equal('environment' in verdict, false)
+  await host.close()
+})

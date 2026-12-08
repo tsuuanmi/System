@@ -11,7 +11,8 @@ import type { GitTreeContent } from '@system/work'
 export type Merged =
   /** There is nothing to merge: the repository has no remote or no such base, or the base's tip is already in the change. The change is checked as it is. */
   | { kind: 'alone' }
-  | { kind: 'merged'; tip: string; branch: string; tree: GitTreeContent; id: string }
+  /** `base` is the Artifact of the tip, for a failing verdict to reopen the Worker step on. */
+  | { kind: 'merged'; tip: string; branch: string; tree: GitTreeContent; id: string; base: string }
   /** The change conflicts with the tip in `files`; `base` is the Artifact of the tip. */
   | { kind: 'conflict'; tip: string; branch: string; files: string[]; base: string }
 
@@ -28,13 +29,14 @@ export async function mergeWithBase(artifacts: Artifacts, change: GitTreeContent
   const store = async (content: GitTreeContent) =>
     (await artifacts.put({ ...GIT_TREE_KIND, content, subject: { type: 'git-commit', ref: content.commit }, classification: 'local-private', producer })).id
   const merged = await mergeTree(repository, tip, change.commit)
-  if ('conflicts' in merged) {
+  const storeTip = async () => {
     await pin(repository, tip)
     const tree = (await resolve(repository, tip, 'tree'))!
-    return { kind: 'conflict', tip, branch: name, files: merged.conflicts, base: await store({ repository, commit: tip, tree, parent: tip }) }
+    return store({ repository, commit: tip, tree, parent: tip })
   }
+  if ('conflicts' in merged) return { kind: 'conflict', tip, branch: name, files: merged.conflicts, base: await storeTip() }
   const commit = (await git(repository, ['commit-tree', merged.tree, '-p', tip, '-p', change.commit, '-m', `Merge ${change.commit} into ${name}`])).trim()
   await pin(repository, commit)
   const tree: GitTreeContent = { repository, commit, tree: merged.tree, parent: tip }
-  return { kind: 'merged', tip, branch: name, tree, id: await store(tree) }
+  return { kind: 'merged', tip, branch: name, tree, id: await store(tree), base: await storeTip() }
 }

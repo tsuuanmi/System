@@ -76,6 +76,15 @@ test('speed-3: a verdict that failed on a conflict with the base tip reopens the
   assert.equal(move?.event.failure, V1)
 })
 
+test('reopentip-1: a verdict that failed a check on the merge with the tip reopens on that tip', () => {
+  const s = spec({ onFail: ['check'], max: 2 })
+  const failed = { ...verified('fail'), failure: { kind: 'check', check: 'unit' }, base: B } as Partial_
+  const move = retryMove(record(s, dispatched('work'), observed('work', 'succeeded'), dispatched('check'), failed), s)
+  assert.equal(move?.move, 'reopen')
+  assert.equal(move?.event.base, B)
+  assert.equal(move?.event.previous, A)
+})
+
 test('retry: no retry rule, a passing verdict or a terminal Work reopens nothing', () => {
   assert.equal(retryMove(record(spec(undefined), ...built), spec(undefined)), undefined)
   const s = spec({ onFail: ['check'], max: 2 })

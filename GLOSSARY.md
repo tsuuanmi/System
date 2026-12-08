@@ -116,6 +116,10 @@ Work for the Item takes it over. It never expires: it ends only when taken
 over, by that Work or by another session that claims the Item anyway.
 _Avoid_: lock, lease, assignment
 
+**Carry-over**:
+When a Worker step reopens on a newer base (a refused publish, or a failing check on the merge with the base's tip), its earlier change is applied onto that base for the Worker to finish, never dropped.
+_Avoid_: rebase (a rebase is how it is applied), re-apply
+
 **Idle**:
 An Item that is claimed or in progress while no Work for it runs or waits;
 shown by `status`, never ended by System.
