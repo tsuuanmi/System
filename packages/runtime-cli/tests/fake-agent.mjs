@@ -24,6 +24,7 @@
 //   FAKE:blocked=REASON  (claude, codex, agy) end with structured result { status: 'blocked', reason: REASON }
 //   FAKE:no-result       (claude, codex, agy) omit the structured final result
 //   FAKE:invalid-result  (claude) end with a structured result that is not {status: done|blocked, reason}
+//   FAKE:empty-reads  add an empty `reads` list (which the checks-file schema refuses) to the last check of .system/checks.yaml
 //   FAKE:env      write the environment's variable names to ENV.json
 //   FAKE:followup (claude) emit two results with different usage, as a background command's notification starts a second turn
 //   FAKE:noise    with FAKE:followup, print 400 KiB of other events between the results
@@ -195,6 +196,7 @@ if (merged)
   } catch {
     /* conflicts stay in the tree, as a Worker would find them */
   }
+if (has('empty-reads')) appendFileSync(join(cwd, '.system', 'checks.yaml'), '    reads: []\n')
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
 /** An output naming who wrote it and quoting each input file, so a test can see what a step read. */
 function signed(slot) {

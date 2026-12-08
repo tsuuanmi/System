@@ -94,7 +94,9 @@ verdict about a subject that has since been replaced counts as `stale`, never as
 - **Criteria:** `.system/checks.yaml` read **from the task's base commit** at admission, stored as `checks@1`. A Worker
   editing that file cannot change the pinned checks. No file, or an invalid one, refuses admission. A file holds up to
   40 checks (`afterInstall` up to 20); a release that allows fewer refuses a larger file at every admission, so a raise
-  is released before a file uses it.
+  is released before a file uses it. A change that edits the file must leave one the Host can read, at the commit under
+  check: else the verdict is `fail`, naming the file and the problem, and no check runs (a deleted file fails the same
+  way); the pinned criteria stay the base's.
 
 ```yaml
 parallel: 4                  # optional, 1 to 16: checks at once (below); without it, one after another

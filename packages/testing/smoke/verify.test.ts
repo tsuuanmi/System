@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
@@ -131,6 +131,19 @@ describe('verify', { concurrency: true }, () => {
     const record = await show(ran.stdout.trim())
     assert.match(record.events.find((e) => e.type === 'verified')!.verdict!, /^fail$/)
     assert.match(record.state.reason!, /checks=fail/)
+  })
+
+  test('Software Engineering: a change whose checks file the Host cannot read fails the Work naming the file, and no check runs', async () => {
+    const repository = gitRepo('checks:\n  - name: ran\n    run: touch "$(git rev-parse --git-common-dir)/ran-marker"\n')
+    const marker = join(repository, '.git', 'ran-marker')
+    rmSync(marker, { force: true })
+    const ran = await system(['work', 'submit', '--workflow', SE, '--input', await task('FAKE:empty-reads', repository)])
+    assert.equal(ran.status, 1)
+    const record = await show(ran.stdout.trim())
+    const verified = record.events.find((e) => e.type === 'verified')!
+    assert.equal(verified.verdict, 'fail')
+    assert.match(String((await artifact(verified.verdictId!)).envelope.content.reason), /\.system\/checks\.yaml/)
+    assert.equal(existsSync(marker), false, 'no check ran')
   })
 
   test('Software Engineering: a check failed by the environment is verified again with work retry --step ship.checks, on the same change', async () => {
