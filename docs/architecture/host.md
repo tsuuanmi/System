@@ -246,7 +246,7 @@ terminal, so a held one stays held). A run of these (or of `resume`) that reject
 
 **Implemented (reverify-1):** also after recovery, `Host.start` verifies again, once, each Work held on an
 `inconclusive` verdict whose verifier's `environment()` differs from the `environment` the verdict recorded
-(see [workflow composition](workflow-composition.md)); the reopening's caller is `host`.
+(see [workflow composition](workflow-composition.md)); the reopening's caller is `host`. A verifier without an `environment()` (the install and citation checks) is never asked again this way.
 
 On stop, the Host refuses new runs and exits. Whatever was cut short is the
 next start's recovery. It stops accepting, lets admitted calls finish for a

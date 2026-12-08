@@ -218,7 +218,8 @@ export class Host {
       const verdict = record.events.findLast((e) => e.type === 'verified' && e.verdict === 'inconclusive')
       if (verdict?.type !== 'verified' || !verdict.verifier) continue
       const verifier = this.controller.capabilities.verifierFor(verdict.verifier.ref)
-      if (!verifier || verdict.environment === verifier.environment() || this.controller.runningElsewhere(record.id)) continue
+      const now = verifier?.environment?.()
+      if (now === undefined || verdict.environment === now || this.controller.runningElsewhere(record.id)) continue
       this.controller
         .retry(record.id, {
           caller: { type: 'host', operatorId: 'host' },

@@ -114,6 +114,7 @@ export async function observeVerifier(
   // The second run of a check on the same change (`retry.rerunUnchanged`) settles against the first.
   const first = firstRunOf(record.events, s.id)
   const { verdictId, bound } = await settleVerdict(core.specs, { verifier, capability: s.verify.capability, subject, criteria, result, first })
+  const environment = verifier.environment?.()
   const failure: FailureFields | undefined = bound.failure ?? (result.cause ? { kind: result.cause } : undefined)
   return core.append(record, {
     type: 'verified',
@@ -131,6 +132,6 @@ export async function observeVerifier(
     ...(result.skipped ? { skipped: result.skipped } : {}),
     ...(bound.verdict === 'fail' && result.base ? { base: result.base } : {}),
     verifier: { ref: verifier.ref, version: verifier.version },
-    environment: verifier.environment(),
+    ...(environment !== undefined ? { environment } : {}),
   })
 }

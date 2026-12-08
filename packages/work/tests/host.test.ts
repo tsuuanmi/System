@@ -842,3 +842,16 @@ test('a Work held on an inconclusive verdict is verified again once when the Hos
   assert.equal(f.checkAttempts.length, 2)
   await again.close()
 })
+
+test('a verifier that gives no check environment records none, so no key unknown to the last release reaches a stored verdict (reverify-1)', async () => {
+  const f = fixture()
+  f.environment.value = undefined
+  f.verdicts.push('inconclusive')
+  const host = await f.startHost(newHome())
+  const { id } = await host.submit(f.admission('checks.yaml'))
+  const held = await host.run(id)
+  const verdict = held.events.findLast((e) => e.type === 'verified')
+  assert.ok(verdict)
+  assert.equal('environment' in verdict, false)
+  await host.close()
+})
