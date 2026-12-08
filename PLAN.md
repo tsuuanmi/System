@@ -530,7 +530,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   (checked on 2026-12-08: no link, no nesting, nothing in the state or the install). A sixth
   (work:cfce1b5a, summary `sha256:16beb020b49d`) found that the shared path test of `sbxenv-6` widened the attempts'
   Sandbox: a link to exactly the home is bound read-write, which the release before hid (`sbxenv-7`, an Escaped defect
-  of `sbxenv-6`). Nothing of the chain is released.
+  of `sbxenv-6`). Nothing of the chain is released. The
+  seventh (work:68cbb0df, summary `sha256:0beec003efcd`) found that fixed and the attempts' Sandbox equal to the release
+  before but for `..x` children, now inside their parent as `sbxenv-6` meant; what is left comes only with
+  `checkWritable`, which the Host's row does not set: a check can replace a toolchain directory that lies in a writable
+  path (`sbxenv-8`). The severity fell with each round; after `sbxenv-8` the next Critique reads only its diff.
 
 ## 4. Future, not current gates
 
