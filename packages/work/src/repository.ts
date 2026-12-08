@@ -32,7 +32,8 @@ export const repositorySchema = z.strictObject({
     .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*\/$/, 'ends in "/", like m/')
     .default(DEFAULTS.batchPrefix),
   remote: name.default(DEFAULTS.remote),
-  /** Directories of the repository's entry tests (ADR-0029 rule 4, `anchors.ts`); default none, which turns that rule off. */
+  /** Directories of the repository's entry tests (ADR-0029 rule 4, `anchors.ts`); default none, which turns that rule off.
+   * N-1: a release before ADR-0029 refuses this key (strictObject), so System's own `.system/repository.yaml` sets it only once the installed release reads it (Item entrycfg-1). */
   entryTests: z.array(z.string().min(1)).default([]),
 })
 export type RepositoryConfig = z.infer<typeof repositorySchema>

@@ -14,12 +14,12 @@ import { changedTests } from './changed-tests.ts'
 import { exists, remoteRef } from './refs.ts'
 import { readAt, resolve } from '@system/git'
 import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { batchPattern } from './repository.ts'
+import { batchPattern, parseRepositoryConfig } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, entryTestsOf } from './anchors.ts'
+import { anchorProblems, pathsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
@@ -205,24 +205,33 @@ export class WorkService {
       const line = status.items.find((i) => i.id === item)
       if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
       if (line.branch !== undefined) {
-        const { batchPrefix, remote } = repo!.config
+        const { batchPrefix } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
         if (!batchPattern(batchPrefix).test(line.branch))
           throw new WorkError(`Item ${item} has (branch: ${line.branch}); a branch other than ${batchPrefix}<name> is refused`)
         branch = line.branch
-        note = await ensureOriginBranch(repo!, branch)
-        ref = `${remote}/${branch}`
       }
-      // anchor-2: the line must rest on Anchors that hold at the commit it was read at (the Batch branch's tip for a line with a branch); `force` does not lift it.
+      // anchor-2: the line must rest on Anchors that hold at the commit it was read at; `force` does not lift it. anchorfix-1: checked before ensureOriginBranch,
+      // so a refused Item leaves no Batch branch on the remote; a line with a branch the remote does not hold yet is checked at the commit the line was read at.
       {
-        const commit = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : status.commit
+        const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
+        const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
         const files = new Map<string, string | undefined>()
-        for (const path of new Set([...line.title.matchAll(/`(?:new\s+)?([^`\s]+)`/g)].map((m) => m[1]!)))
-          files.set(path, await readAt(repo!.top, commit, path))
+        for (const path of pathsOf(line.title)) files.set(path, await readAt(repo!.top, commit, path))
         const entryText = await readAt(repo!.top, commit, '.system/repository.yaml')
-        const problems = anchorProblems(line, (path) => files.get(path), entryText === undefined ? [] : entryTestsOf(entryText))
+        let entryTests: string[] = []
+        try {
+          entryTests = entryText === undefined ? [] : parseRepositoryConfig(entryText).entryTests
+        } catch {
+          // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
+        }
+        const problems = anchorProblems(line, (path) => files.get(path), entryTests)
         if (problems.length) throw new AnchorError(`Item ${item} needs Anchors: ${problems.join('; ')}`)
+      }
+      if (branch !== undefined) {
+        note = await ensureOriginBranch(repo!, branch)
+        ref = `${repo!.config.remote}/${branch}`
       }
       // carrybase-2: with no ref of the caller and no Batch branch, the Task starts from the commit the line was read at (no second fetch); its note is that read's.
       if (ref === undefined && branch === undefined) {

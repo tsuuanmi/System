@@ -161,6 +161,29 @@ test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, al
   }
 })
 
+test('anchorfix-1: a refused Item with a branch leaves no branch on the remote; an empty excerpt is refused', () => {
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'README.md': 'hello world\n',
+      'STATUS.md': 'Aim: a project\n- [ ] b-1 Wrong `README.md`: "goodbye" (branch: m/fix)\n- [ ] e-1 Empty `README.md`: ""\n',
+    },
+  })
+  try {
+    const local = seed.clone('local')
+    const refused = system(['task', 'new', '--text', 'do b-1', '--repo', local.dir, '--item', 'b-1'])
+    assert.notEqual(refused.status, 0)
+    assert.match(refused.stderr, /does not hold "goodbye"/)
+    assert.equal(local.git('ls-remote', '--heads', 'origin', 'refs/heads/m/fix'), '', 'no Batch branch on the remote')
+    const empty = system(['task', 'new', '--text', 'do e-1', '--repo', local.dir, '--item', 'e-1'])
+    assert.notEqual(empty.status, 0)
+    assert.match(empty.stderr, /empty excerpt/)
+  } finally {
+    seed.cleanup()
+  }
+})
+
 test('a bare Workflow name submits the bundled Workflow, as its file does', () => {
   const byName = system(['work', 'submit', '--workflow', 'research', '--input', input, '--no-run'])
   assert.equal(byName.status, 0, byName.stderr)

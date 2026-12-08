@@ -112,7 +112,7 @@ test('itemlint-1: uses git ls-files of the STATUS file repository when checking 
 })
 
 // anchor-1: the Anchor rule of ADR-0029, as a function and as the `statusmd` check on a repository.
-import { anchorProblems, entryTestsOf } from '../src/anchors.ts'
+import { anchorProblems, entryTestsOf, pathsOf } from '../src/anchors.ts'
 import { parseRepositoryConfig } from '../src/repository.ts'
 
 const files: Record<string, string> = { 'src/a.ts': 'export function  a() {\n  return 1\n}\n', 'docs/x.md': '# x\n', 'tests/a.test.ts': '' }
@@ -180,4 +180,13 @@ test('check-status: the Anchor rule applies to lines added or changed against SY
   } finally {
     repo.cleanup()
   }
+})
+
+test('anchorfix-1: an empty excerpt, a comment after entryTests, and a backticked command are read as the rule says', () => {
+  assert.match(problems('Change `src/a.ts`: ""')[0]!, /`src\/a\.ts` has an empty excerpt/)
+  assert.deepEqual(entryTestsOf('entryTests: [a/, b] # the tests\n'), ['a/', 'b/'])
+  assert.deepEqual(entryTestsOf('entryTests:\n  - a/ # one\n  - b/\n'), ['a/', 'b/'])
+  assert.deepEqual(entryTestsOf('entryTests: &x\n'), [])
+  assert.deepEqual(problems('`src/a.ts`: "return 1" and `node scripts/run.mjs src/gone.ts`'), [])
+  assert.deepEqual(pathsOf('`src/a.ts`: "return 1" and `new src/b.ts` and `node x/y.ts` and `docs/x.md`'), ['src/a.ts', 'src/b.ts', 'docs/x.md'])
 })
