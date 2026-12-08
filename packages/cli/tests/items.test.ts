@@ -2021,3 +2021,73 @@ test('pass-1: --schedule keeps waiting while the Host answers that it is upgradi
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('submitrun-2: items carry admits and starts in one call (run: true) and follows with wait, calling no run flow', async () => {
+  const repo = makeRepo()
+  const home = mkdtempSync(join(tmpdir(), 'system-submitrun2-home-'))
+  try {
+    // Single-item carry, including retry after a failed first Work
+    const singleRuns: Array<boolean | undefined> = []
+    const singleWaited: string[] = []
+    let n = 0
+    const singleHost = fakeHost(
+      {
+        status: () => ['[ ] s-1 Fix bug - todo: nobody'],
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': () => ({ task: `sha256:t${n + 1}` }),
+        'work.submit': (p) => {
+          singleRuns.push(p.run)
+          return { id: `work:${++n}` }
+        },
+      },
+      {
+        // No `run` flow: calling host.run fails the test.
+        wait: async (workId) => {
+          singleWaited.push(workId)
+          return workId === 'work:1'
+            ? workRecord(workId, repo, 's-1', 'failed', { verdictId: 'sha256:v1' })
+            : workRecord(workId, repo, 's-1', 'succeeded', { merged: true })
+        },
+      },
+    )
+    const singleRes = await system(['items', 'carry', 's-1', '--repo', repo], singleHost)
+    assert.equal(singleRes.code, 0, singleRes.err)
+    assert.deepEqual(singleRuns, [true, true])
+    assert.deepEqual(singleWaited, ['work:1', 'work:2'])
+
+    // Pass carry
+    const passRuns: Array<boolean | undefined> = []
+    const passWaited: string[] = []
+    let done = false
+    const passHost = fakeHost(
+      {
+        status: () => [done ? '[x] s-2 Pass item - done' : '[ ] s-2 Pass item - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'scheduled/pass', at: 'T' }),
+        'task.new': () => ({ task: 'sha256:tp' }),
+        'work.submit': (p) => {
+          passRuns.push(p.run)
+          return { id: 'work:p1' }
+        },
+        'artifact.put': () => ({ id: 'sha256:report-sr2' }),
+      },
+      {
+        // No `run` flow: calling host.run fails the test.
+        wait: async (workId) => {
+          passWaited.push(workId)
+          done = true
+          return workRecord(workId, repo, 's-2', 'succeeded', { merged: true })
+        },
+      },
+    )
+    const passRes = await system(['items', 'carry', '--repo', repo], passHost, home)
+    assert.equal(passRes.code, 0, passRes.err)
+    assert.deepEqual(passRuns, [true])
+    assert.deepEqual(passWaited, ['work:p1'])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
