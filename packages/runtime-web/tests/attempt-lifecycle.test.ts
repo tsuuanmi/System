@@ -29,8 +29,8 @@ test('a launch that never returns fails at the launch clock, kills the Chrome it
   const fake = await site()
   const config = web(fake, { timeouts: { load: 10, answer: 20, stable: 0.5, launch: 0.2, launchGrace: 0.2 } })
   let chrome = 0
-  const { session, state } = standInSession(config, () => {
-    chrome = standInChrome(config.profileDir)
+  const { session, state } = standInSession(config, async () => {
+    chrome = await standInChrome(config.profileDir)
     return new Promise(() => {})
   })
   const notices: string[] = []
@@ -95,7 +95,7 @@ test('a profile that another live Chrome holds is never launched, and that Chrom
   const fake = await site()
   const config = web(fake)
   const { session, state } = standInSession(config, launch)
-  const holder = standInChrome(config.profileDir)
+  const holder = await standInChrome(config.profileDir)
   const { artifacts } = memory()
   try {
     const result = await webWorker(account(config, { session }), artifacts, join(root, 'attempts')).run(

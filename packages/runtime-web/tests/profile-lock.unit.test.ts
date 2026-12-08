@@ -8,7 +8,6 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync,
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { defaultProc, holderText, launch, type ProcReader } from '../src/launch.ts'
 import { webDefaults } from '../src/config.ts'
 import { BrowserSession } from '../src/session.ts'
@@ -16,7 +15,7 @@ import { webWorker } from '../src/worker.ts'
 import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
 import { CHATGPT, MAP } from './chatgpt-site.ts'
-import { standInChrome } from './stand-in-chrome.ts'
+import { spawnHeld, standInChrome } from './stand-in-chrome.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-profile-lock-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -28,21 +27,6 @@ const locked = (dir: string) => {
   } catch {
     return false
   }
-}
-
-/**
- * Spawn a holder and return its pid once `/proc/<pid>/cmdline` holds the arguments it was spawned with: until the child has
- * exec'ed it reads as the test runner's, which `profileHolder` rightly calls stale. Polls; the test's own timeout bounds it.
- */
-async function spawnHeld(command: string, args: string[], options: Parameters<typeof spawn>[2]): Promise<number> {
-  const child = spawn(command, args, options)
-  child.unref()
-  const pid = child.pid!
-  while (defaultProc.cmdline(pid)?.join('\0') !== [command, ...args].join('\0')) {
-    if (child.exitCode !== null) assert.fail(`the holder exited (${child.exitCode}) before it ran its command line`)
-    await delay(5)
-  }
-  return pid
 }
 
 const sessionOf = (dir: string) => new BrowserSession({ web: webDefaults(dir, MAP), subprocess: realSubprocess() })
@@ -75,7 +59,7 @@ async function attempt(name: string, dir: string, options: { executablePath?: st
 
 test('a live process of any name whose command line names the profile holds it: the launch refuses, the lock stays', { timeout: 30_000 }, async () => {
   const dir = join(root, 'wrapper')
-  const holder = standInChrome(dir, 'my-wrapper')
+  const holder = await standInChrome(dir, 'my-wrapper')
   try {
     const { error, ran } = await attempt('wrapper', dir)
     assert.match(error.message, /held/)
@@ -90,7 +74,7 @@ test('a live process of any name whose command line names the profile holds it: 
 
 test('a profile named through a link is the same profile', { timeout: 30_000 }, async () => {
   const dir = join(root, 'real')
-  const holder = standInChrome(dir, 'my-wrapper')
+  const holder = await standInChrome(dir, 'my-wrapper')
   symlinkSync(dir, join(root, 'alias'))
   try {
     const { error, ran } = await attempt('alias', join(root, 'alias'))

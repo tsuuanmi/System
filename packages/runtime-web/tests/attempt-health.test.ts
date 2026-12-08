@@ -64,7 +64,7 @@ test('recheck of a profile a running Chrome holds is refused and leaves the stat
   const { acc, health } = healthy(web(await site()))
   health.failure({ failedStage: 'auth', kind: 'reauth_required', reachedSite: true })
   const before = { ...health.record }
-  const holder = standInChrome(acc.web.profileDir)
+  const holder = await standInChrome(acc.web.profileDir)
   const { session } = standInSession(acc.web, launch)
   try {
     const report = await recheck(session, acc.web, MAP, health)

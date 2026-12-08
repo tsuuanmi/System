@@ -219,7 +219,7 @@ test('before launch the profile is told to open a new tab and its last exit is m
 test('a profile that a running Chrome holds is left alone', async () => {
   const dir = join(root, 'held')
   mkdirSync(join(dir, 'Default', 'Sessions'), { recursive: true })
-  const chrome = standInChrome(dir)
+  const chrome = await standInChrome(dir)
   try {
     assert.equal(profileLockPid(dir), chrome)
     await prepareProfile(dir)
