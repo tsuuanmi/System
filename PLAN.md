@@ -490,7 +490,15 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   the wrong thing, the new guard would flag a comment, and the new test of the driver has no case that reads true (`clocks-3`).
   It names two things left as they are: a condition on an element matched more than once now reads the first match where the
   read threw before (no shipped map has one), and `UiEngine.text`, read at the model and Power selection, still waits for an
-  element that has gone.
+  element that has gone. Batch 8 (`webread-1`, `clocks-2`, `clocks-3`) is on the Host since 2026-12-08 07:43 (install `5fa1f3f9`,
+  release check work:6a5f3d5d, install checks work:1cd6db92; the upgrade rehearsal passed at `7176d3ae`). The canary's first
+  run on it failed on one Account with `send outcome unknown` (work:3edc3cf6), the first on record: 60 s after the click the
+  page showed an empty composer and no turn, and nothing was sent again. The Gemini map has no `attr` or `stableTextMs`
+  condition, so the release did not read that page differently, and the next run passed on all five (since 2026-12-07 the
+  Worker step passed 104 of 105 runs). Read from the report for the hours since batch 4 reached the Host (2026-12-08 00:11): 75
+  Works, 71 of the 72 that ended accepted, 3 reopen rounds, 27 Items merged and four releases without an operator act; no failure
+  of the classes `change:docs:` and `change:unit:`, eleven and seven in the three days before, when no Attempt ran the Preflight;
+  and 6 Escaped defects in those 27 Items, each of an Item line this session wrote.
 
 ## 4. Future, not current gates
 
