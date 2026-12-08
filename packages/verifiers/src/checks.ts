@@ -333,6 +333,21 @@ export function requiredChecks({
               ...(merged.kind === 'merged' ? [] : await diffNames(tree.repository, checks.source.commit, tree.commit)),
             ]),
           ]
+      // Item chkparse-1: a change to the checks file must leave one the Host can read, or no later Work is admitted from it. The criteria stay the base's.
+      if (touched.includes(CHECKS_FILE)) {
+        const text = await readAt(tree.repository, tree.commit, CHECKS_FILE)
+        let problem: string | undefined
+        if (text === undefined) problem = 'the file is deleted'
+        else {
+          try {
+            const parsed = parseChecksFile(text)
+            if ('problem' in parsed) problem = parsed.problem
+          } catch (error) {
+            problem = (error as Error).message
+          }
+        }
+        if (problem !== undefined) return verdict('fail', `${CHECKS_FILE} at ${tree.commit.slice(0, 12)} cannot be read: ${problem}; no check ran`, [])
+      }
       // A check that failed in an earlier verdict of this verify step in the Work runs again, whatever the diff selects.
       const failedBefore = new Set<string>()
       for (const id of request.earlier ?? []) {
