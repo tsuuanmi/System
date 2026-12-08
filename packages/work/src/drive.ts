@@ -5,6 +5,8 @@ import { TERMINAL, type WorkRecord } from './record.ts'
 import { isEffectStep, isVerifyStep, isWorkerStep } from './workflow.ts'
 import { recover, recoverToRun, settleEffect } from './effects-run.ts'
 import { step } from './step-dispatch.ts'
+import { readingsFor } from './worker-attempt.ts'
+import type { QuotaReading } from './headroom.ts'
 import type { Core, Turn, CancelRequest, Command, RetryOptions } from './controller-types.ts'
 import { lastReason } from './controller-helpers.ts'
 
@@ -97,8 +99,10 @@ export async function advanceToEnd(core: Core, workId: string): Promise<WorkReco
   }
   // An attempt's observation may end the Work, so the record is read again at each turn.
   while (!TERMINAL.has(core.require(workId).state.status)) {
+    // Quotas are read before the lane section, which decides from them; a reading may spawn a CLI.
+    const readings = await readingsFor(core, core.require(workId))
     const turn = await core.lane(`drive:turn ${workId}`, async () => {
-      const decided = await advance(core, workId, flying.size > 0)
+      const decided = await advance(core, workId, flying.size > 0, readings)
       core.attempts += decided.settles.length
       return decided
     })
@@ -144,7 +148,7 @@ export function admittedAt(core: Core, workId: string): string {
   return core.table.get(workId)?.events[0]?.at ?? ''
 }
 
-export async function advance(core: Core, workId: string, busy: boolean): Promise<Turn> {
+export async function advance(core: Core, workId: string, busy: boolean, readings?: ReadonlyMap<string, QuotaReading>): Promise<Turn> {
   const record = core.require(workId)
   const cancel = core.cancels.get(workId)
   const unknown = Object.values(record.state.effects).find((e) => e.state === 'unknown')
@@ -161,7 +165,7 @@ export async function advance(core: Core, workId: string, busy: boolean): Promis
       settles: [],
       epoch: core.epoch,
     }
-  return step(core, record, busy)
+  return step(core, record, busy, readings)
 }
 
 /** Stop dispatching new attempts, and resolve once none is running. Works are still admitted and run; their drives wait. */

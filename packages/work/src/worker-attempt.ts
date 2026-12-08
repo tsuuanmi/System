@@ -1,13 +1,13 @@
 /** A Worker attempt: choose the Account and dispatch (in the lane), run it (outside), observe its result (in the lane). */
 import { randomUUID } from 'node:crypto'
-import { rerunOf, resolveRef } from './next-move.ts'
+import { rerunOf, resolveRef, settled } from './next-move.ts'
 import { CLOCKS } from './clocks.ts'
 import { cpuWaitReason } from './pressure.ts'
 import { usageRecord } from './usage.ts'
 import { withReasons } from './changed-tests.ts'
 import type { WorkerPort } from './registry.ts'
 import type { WorkRecord } from './record.ts'
-import type { ResolvedSpec, Step } from './workflow.ts'
+import { isWorkerStep, type ResolvedSpec, type Step } from './workflow.ts'
 import type { Core, WorkerAttempt, WorkerExecution } from './controller-types.ts'
 import { isJudged, pick, failedOutsideAccounts, retryableFailedAccounts, waited } from './controller-helpers.ts'
 import type { FailureFields } from './failure.ts'
@@ -18,6 +18,7 @@ export async function dispatchWorker(
   core: Core,
   record: WorkRecord,
   s: Extract<Step, { capabilities: string[] }>,
+  taken: ReadonlyMap<string, QuotaReading> = new Map(),
 ): Promise<{ record: WorkRecord; attempt?: WorkerAttempt; blocked?: boolean }> {
   const inputs = Object.fromEntries(Object.entries(s.inputs ?? {}).map(([name, ref]) => [name, resolveRef(record.state, ref)]))
   const takeover = record.state.steps[s.id]!.reopening
@@ -31,9 +32,9 @@ export async function dispatchWorker(
     const last = record.events.findLast((e) => e.type === 'observed' && e.stepId === s.id && e.status === 'failed')
     return { record: await core.finish(record, 'failed', last?.type === 'observed' && last.reason ? last.reason : `step ${s.id} failed`) }
   }
-  // The readings are taken here, once, and recorded with the choice: replay reads the record, never the provider.
+  // The readings were taken before the lane section (readingsFor) and are recorded with the choice: replay reads the record, never the provider.
   const capable = core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))
-  const readings = await readQuotas(core, capable)
+  const readings = new Map([...taken].filter(([ref]) => capable.some((w) => w.ref === ref)))
   const failed = await failedOnStep(core, record, s.id, capable)
   const route = core.accounts.route(
     core.capabilities,
@@ -120,6 +121,30 @@ async function failedOnStep(core: Core, record: WorkRecord, stepId: string, capa
     }
   }
   return { accounts, runtimes: new Set([...accounts].map((ref) => runtimeOf.get(ref)).filter((r): r is string => !!r)), runtimeOf }
+}
+
+/**
+ * Outside the lane: the quota of each Worker that could take a step the Work may dispatch next. A reading that is missing or
+ * stale spawns a CLI, so it never waits in the lane. A Worker without a free slot is not read; one freed since is routed unread.
+ */
+export async function readingsFor(core: Core, record: WorkRecord): Promise<Map<string, QuotaReading>> {
+  const { state } = record
+  // Steps ready to start, and failed ones a retry may reopen in the same section.
+  const next = core
+    .specOf(record)
+    .steps.filter(
+      (s): s is Extract<Step, { capabilities: string[] }> =>
+        isWorkerStep(s) &&
+        (state.steps[s.id]!.state === 'failed' || (state.steps[s.id]!.state === 'pending' && (s.dependsOn ?? []).every((d) => settled(state, d)))),
+    )
+  const admitted = record.events[0]
+  const workers = new Map<string, WorkerPort>()
+  for (const s of next) {
+    const only = state.steps[s.id]!.reopening?.worker ?? (admitted?.type === 'admitted' ? admitted.worker : undefined)
+    const excluded = failedOutsideAccounts(record, s.id)
+    for (const w of core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))) workers.set(w.ref, w)
+  }
+  return readQuotas(core, [...workers.values()])
 }
 
 /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */
