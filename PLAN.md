@@ -505,7 +505,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   after the question and are asked again: the canary's inconclusive check is held by ADR-0003 decision 8 for every Workflow,
   and a failure's screenshot is an immutable Artifact in a store that deletes nothing. For the checks' Sandbox the operator
   pointed to a note of the DNA session; a probe in the same Sandbox on this Host showed which of its paths must be writable,
-  and `sbxenv-1` binds what `checkEnv` names, read-only unless the row names it writable.
+  and `sbxenv-1` binds what `checkEnv` names, read-only unless the row names it writable. System carried
+  both Items in minutes (work:3d536596, work:953c5bf7); their Critique (work:f73cd965, summary `sha256:f86a3dc4f8cb`) found
+  that neither is ready: a loaded map always holds the driver's own `answerStableMs` (1500), so `webclock-1` moved every
+  Account's `stable` clock from 3 s to 1.5 s, where its line said no shipped Site changes; and `sbxenv-1` guards the path as
+  written while the Sandbox mounts real paths, keeps `checkWritable` out of the reuse key, and does not say what a bind
+  grants. Two Escaped defects, neither released; `webclock-2` and `sbxenv-2` go first.
 
 ## 4. Future, not current gates
 
