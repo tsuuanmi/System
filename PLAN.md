@@ -517,7 +517,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   defect of `sbxenv-2`; `webclock-3` keeps a map's own settings in its value). A third Critique (work:2533b913, summary
   `sha256:f17d9fcc08db`) found those fixed and one thing weaker than the release before: an absolute `checkEnv` value
   that is not a path that exists, such as a path list, now refuses every check (`sbxenv-4`, an Escaped defect of
-  `sbxenv-3`; `webclock-4` puts the clocks a map file sets into its hash). The upgrade rehearsal at `bff616f4` passed.
+  `sbxenv-3`; `webclock-4` puts the clocks a map file sets into its hash). The upgrade rehearsal at `bff616f4` passed. A fourth
+  (work:6be70139, summary `sha256:24ff242c8fe3`) found the re-resolve of `sbxenv-4` weaker than the release before: a
+  value that appears after the pre-flight stops every later check. `sbxenv-5` (an Escaped defect of `sbxenv-4`) takes
+  the re-resolve out: the checks bind what the pre-flight resolved, and no bind may lie in a writable path, so no check
+  can retarget one. Four Critiques of one Sandbox change, each finding something the last Item line asked for, is the
+  cost of writing the mechanism into the line; `sbxenv-5` removes code rather than adding a check.
 
 ## 4. Future, not current gates
 
