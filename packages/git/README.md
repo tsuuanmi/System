@@ -57,6 +57,7 @@ Reads that tell "absent" from a failure by git's own exit status, never by messa
   (`rev-parse --verify --quiet rev:path` exits 1, a real failure 128);
 - `resolve(repo, rev, kind?)` is the full id of a `commit` (default) or `tree`, `undefined` on exit 1;
 - `listTree(repo, rev)` lists every file (`ls-tree -r -z`);
+- `listRefs(repo, prefix?)` lists refs under `prefix` (or all refs) as `{ ref, oid }[]` (`for-each-ref`);
 - `toplevel(path)` is the repository top, realpath'd;
 - `isAncestor(repo, a, b)` is exit 0 true, 1 false.
 

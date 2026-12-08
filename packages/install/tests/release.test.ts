@@ -99,3 +99,42 @@ test('rel-1: release prepare refuses a commit that is not on dev', async () => {
   process.env.SYSTEM_CODE = f.current
   await assert.rejects(prepareRelease(fakeHost({}), f.repo, stray), /not on dev/)
 })
+
+test('relbranch-1: release prepare refuses while other release branches are unmerged, allows its own, --allow-pending, and merged ones', async () => {
+  const f = fixture()
+  const bare = join(f.root, 'origin.git')
+  const pendingA = `release/${f.one.slice(0, 7)}`
+  const pendingB = `release/${f.three.slice(0, 7)}`
+  git(bare, 'branch', pendingA, f.one)
+  git(bare, 'branch', pendingB, f.three)
+
+  const host = fakeHost({
+    'work.list': () => [],
+    'defect.list': () => ({ defects: [], withdrawals: [] }),
+  })
+  process.env.SYSTEM_CODE = f.current
+
+  await assert.rejects(prepareRelease(host, f.repo, f.two), (err: Error) => {
+    assert.match(err.message, new RegExp(pendingA))
+    assert.match(err.message, new RegExp(pendingB))
+    assert.match(err.message, /--allow-pending/)
+    return true
+  })
+  assert.equal(git(bare, 'for-each-ref', `refs/heads/release/${f.two.slice(0, 7)}`), '', 'must not push when refused')
+
+  // Re-preparing one's own existing branch is allowed when no other release branch is pending.
+  git(bare, 'branch', '-D', pendingB)
+  const own = await prepareRelease(host, f.repo, f.one)
+  assert.match(own, new RegExp(`# Release ${f.one.slice(0, 7)}`))
+
+  // --allow-pending lifts the refusal when another release branch is unmerged.
+  const forced = await prepareRelease(host, f.repo, f.two, { allowPending: true })
+  assert.match(forced, new RegExp(`# Release ${f.two.slice(0, 7)}`))
+  assert.equal(git(bare, 'rev-parse', `refs/heads/release/${f.two.slice(0, 7)}`), f.two)
+
+  // Once the pending branches are ancestors of main on the remote, prepare succeeds without --allow-pending.
+  git(bare, 'branch', '-f', 'main', f.two)
+  const afterMerge = await prepareRelease(host, f.repo, f.three)
+  assert.match(afterMerge, new RegExp(`# Release ${f.three.slice(0, 7)}`))
+  assert.equal(git(bare, 'rev-parse', `refs/heads/release/${f.three.slice(0, 7)}`), f.three)
+})

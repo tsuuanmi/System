@@ -129,7 +129,8 @@ gh pr create --base main --head release/<commit> --body-file report.md
 ```
 
 `system release prepare` creates and pushes the branch `release/<first 7 hex of the commit>` at that commit of
-`dev` (refused for a commit not on `dev`'s first-parent history), so the pull request's head does not move while `dev`
+`dev` (refused for a commit not on `dev`'s first-parent history, or while another `release/*` branch on the remote is
+not yet an ancestor of `main` unless `--allow-pending` is passed after looking), so the pull request's head does not move while `dev`
 takes more Works, and writes the release report to stdout as Markdown, from records: the Items and Works merged in
 `main..<commit>` with each Work's Account and cost (as `work report` gives them), the Escaped defects recorded for
 those Items, the docs waivers of the range (the `Docs-Unchanged:` trailers of its commits), the paths of the

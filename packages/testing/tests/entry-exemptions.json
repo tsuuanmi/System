@@ -34,7 +34,6 @@
     "mcp": "smoke tests start `system mcp` through an MCP transport, not a run([...]) of the entry",
     "milestone merge": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "release approve": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "release prepare": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "schema": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "status": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "task new": "no smoke test runs it as `system <words>`; a smoke test is owed",
