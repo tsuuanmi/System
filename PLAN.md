@@ -484,7 +484,13 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   checks pass only because the hidden home is a writable throwaway: at every check rustup installs the pinned toolchain and
   cargo fetches and builds every crate anew (the check runs' own output says so). A probe run in the same Sandbox with the
   Host's own PATH shows what is there and what is not. It is an Escaped defect of `sbx-6` (`sha256:14dfc1bba337`); which paths of the
-  home a check, and an Attempt, may read or write is left for a decision, and no Item is written before it.
+  home a check, and an Attempt, may read or write is left for a decision, and no Item is written before it. The Pass of
+  07:00 carried `webread-1` and `clocks-2` by itself (work:409d8e64, work:9a3acfcc; five and twelve minutes). Their Critique
+  (work:c675bbce, summary `sha256:9ca1738524c1`) found nothing that blocks a release: one reason text of the clocks table says
+  the wrong thing, the new guard would flag a comment, and the new test of the driver has no case that reads true (`clocks-3`).
+  It names two things left as they are: a condition on an element matched more than once now reads the first match where the
+  read threw before (no shipped map has one), and `UiEngine.text`, read at the model and Power selection, still waits for an
+  element that has gone.
 
 ## 4. Future, not current gates
 
