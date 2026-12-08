@@ -118,6 +118,22 @@ test('Ctrl-C detaches: exit 0, and the Work finishes in the Host', { timeout: 12
   await until('the Work to finish', () => status(workId) === 'succeeded')
 })
 
+test('a submit killed as soon as it printed the Work ID leaves the Work running in the Host, not admitted and never started (Item submitrun-1)', {
+  timeout: 120_000,
+}, async () => {
+  rmSync(hold, { force: true })
+  const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write'])
+  await until('the Work ID', () => run.stdout().includes('\n'))
+  run.child.kill('SIGKILL')
+  await run.done
+  const workId = run.stdout().split('\n')[0]!
+  await until('the Worker to hold', () =>
+    (JSON.parse(system('work', 'show', workId).stdout) as { events: { type: string }[] }).events.some((e) => e.type === 'dispatched'),
+  )
+  writeFileSync(hold, '')
+  await until('the Work to finish', () => status(workId) === 'succeeded')
+})
+
 test('--cancel-on-interrupt cancels the Work at Ctrl-C and follows it to the end: exit 5', { timeout: 120_000 }, async () => {
   rmSync(hold, { force: true })
   const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write', '--cancel-on-interrupt'])
