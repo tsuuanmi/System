@@ -62,6 +62,7 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
       defects: [
         { id: 'sha256:d1', item: 'ab-2', foundBy: 'work:x', reason: 'broke it', date: '2026-11-28' },
         { id: 'sha256:d2', item: 'ab-1', foundBy: 'x', reason: 'withdrawn one', date: '2026-11-28' },
+        { id: 'sha256:d3', item: 'ab-1', foundBy: 'work:y', reason: 'caught by test', guardrail: 'packages/install/tests/release.test.ts', date: '2026-11-28' },
       ],
       withdrawals: [{ withdraws: 'sha256:d2', reason: 'wrong', date: '2026-11-28' }],
     }),
@@ -83,7 +84,12 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
   assert.doesNotMatch(out, /docs\/a\.md\s*$/m, 'only non-delegated paths are listed')
   assert.match(out, /Docs-Unchanged: docs\/z\.md - still true/)
   assert.match(out, /broke it/)
+  assert.match(out, /caught by test/)
   assert.doesNotMatch(out, /withdrawn one/)
+  const withoutGuardrail = out.split('## Escaped defects without a Guardrail')[1]?.split('## ')[0] ?? ''
+  assert.match(withoutGuardrail, /ab-2: broke it \(sha256:d1\)/)
+  assert.doesNotMatch(withoutGuardrail, /caught by test/)
+  assert.doesNotMatch(withoutGuardrail, /withdrawn one/)
   assert.match(out, /system update --to aaaaaaa1111/)
   assert.match(out, /How to revert/)
   assert.equal(git(f.repo, 'rev-parse', 'refs/remotes/origin/main'), git(f.repo, 'rev-list', '--max-parents=0', 'HEAD'), 'main is untouched')

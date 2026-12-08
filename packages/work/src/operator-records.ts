@@ -57,6 +57,8 @@ const defectSchema = z
       .max(8 * 1024),
     /** When it was found (ISO date or timestamp). */
     date,
+    /** The Guardrail that now catches this defect (a test path, a check name, or `none: <reason>`). Optional in the stored schema for N-1 compatibility. */
+    guardrail: z.string().min(1).max(1000).optional(),
     /** The earlier `escaped-defect@1` Artifact this one replaces. */
     supersedes: contentIdSchema.optional(),
   })
@@ -108,6 +110,7 @@ export interface DefectInput {
   subject: string
   foundBy: string
   reason: string
+  guardrail?: string
   date?: string
   supersedes?: string
 }
@@ -164,6 +167,7 @@ const RECORDS = {
         ...defectSubject(input.subject),
         foundBy: input.foundBy,
         reason: input.reason,
+        ...(input.guardrail !== undefined ? { guardrail: input.guardrail } : {}),
         date: input.date ?? now,
         ...(input.supersedes ? { supersedes: input.supersedes } : {}),
       })
