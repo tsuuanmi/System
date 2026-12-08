@@ -41,7 +41,18 @@ import { z } from 'zod'
 import { checkout } from './checkout.ts'
 import { SandboxRefused, exposedEnvPath, type SandboxGetter } from './confine.ts'
 import { decide, planChecks, wantedChecks } from './check-plan.ts'
-import { runCheck, anyWithHome, stopLeftovers, inDependencyOrder, missingEnvPath, nodeOn, pnpmOn, scratchOf, type CheckRunDeps } from './check-run.ts'
+import {
+  runCheck,
+  anyWithHome,
+  stopLeftovers,
+  inDependencyOrder,
+  missingEnvPath,
+  missingWritablePath,
+  nodeOn,
+  pnpmOn,
+  scratchOf,
+  type CheckRunDeps,
+} from './check-run.ts'
 import { reuseIndex } from './check-reuse.ts'
 import { mergeWithBase, type Merged } from './merge-with-base.ts'
 import { SATISFIED_TESTS, satisfiedTests } from './satisfied-tests.ts'
@@ -83,6 +94,8 @@ export const checkRunSchema = z
     leftovers: z.array(z.string()).optional(),
     /** The names (never the values) of the machine-level `checkEnv` variables the check was given. */
     checkEnv: z.array(z.string()).optional(),
+    /** Item sbxenv-2: the sorted names of the `checkEnv` variables whose path the check could write (absent when none, and in older records). */
+    checkWritable: z.array(z.string()).optional(),
     /** Item nodever-1: the Node and pnpm the check ran with, and the Node's path (absent in older records, and pnpm when it could not be run). */
     nodeVersion: z.string().optional(),
     nodePath: z.string().optional(),
@@ -201,6 +214,9 @@ export function requiredChecks({
     // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
     const missing = missingEnvPath(givenEnv)
     if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
+    const unwritable = sandbox ? missingWritablePath(givenEnv, checkWritable) : undefined
+    if (unwritable)
+      return verdict('error', `checkWritable names a path that is not an absolute path that exists: ${unwritable} (fix the verifiers row's checkEnv)`, [])
     const exposed = sandbox ? exposedEnvPath(givenEnv) : undefined
     if (exposed)
       return verdict('error', `checkEnv names a path the Sandbox hides (the home, or the Host's state): ${exposed} (fix the verifiers row's checkEnv)`, [])
@@ -233,7 +249,7 @@ export function requiredChecks({
       // What a check sees as its base (SYSTEM_CHECK_BASE): the commit the checks were pinned from, unless that is the commit under check (a release,
       // pinned from itself), when it is the parent the tree names (the running release); else unit-affected and the impact check saw no change (2026-11-30).
       const checkBase = merged.kind === 'merged' ? merged.tip : tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
-      const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '' })
+      const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '', writable: checkWritable })
       const runDeps: CheckRunDeps = {
         spawner,
         now,

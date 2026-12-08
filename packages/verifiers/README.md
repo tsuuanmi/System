@@ -59,7 +59,10 @@ The row in [`packages/bundle/cordis.patch.yml`](../bundle/cordis.patch.yml); the
   and pnpm version the check ran with (Item nodever-1). A `*_HOME` or `*_DIR` name whose path does not exist gives an
   `error` verdict naming it before any check runs ([runbook](../../docs/operations/accounts-and-workers.md)).
 - `checkWritable` (a list of `checkEnv` names, default empty; a name not in `checkEnv` is refused) makes those paths
-  writable in the Sandbox, e.g. `UV_CACHE_DIR` (Item sbxenv-1).
+  writable in the Sandbox, e.g. `UV_CACHE_DIR` (Item sbxenv-1). A name whose value is not an absolute path that exists
+  gives an `error` verdict naming it. A writable path persists, is shared by the checks of every Work and repository,
+  and must hold no program the Host runs. The sorted names are in the reuse key and in `check-run@1` (`checkWritable`,
+  absent when none; Item sbxenv-2), so a pass made while a path was writable is not reused once it is not.
 - `maxConcurrentChecks` (default 2) limits the runs at once on the machine, as the Host's check slots (the Account-slot
   mechanism of `@system/work`). A verify attempt waits for a slot. The merge queue's re-check of a merge commit takes
   the same `check:<ref>` slot around its `verify` call, so it counts against the limit and waits too, and a throw releases
@@ -264,8 +267,12 @@ the repository's git directory, the passwd home and `$DSH_HOME/system` are hidde
 the network is kept. A Sandbox that is not mounted, cannot start or reports an `enforcement` other than `full` makes the
 verdict `error` with cause `load`; a check never runs unconfined. Each `checkEnv` value that is an absolute path that
 exists (a directory or a file) is bound too (Item sbxenv-1): read-only, unless its name is in `checkWritable`. A value
-that is the passwd home, contains it or lies under `$DSH_HOME/system` gives an `error` verdict naming it before any check
-runs. No tool is named in code: a git installed under the home is reached through `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR`
+is read by its real path (the Sandbox mounts real paths): one that is, or links to, the passwd home, a directory
+containing it, `$DSH_HOME` or a path under `$DSH_HOME/system` gives an `error` verdict naming it before any check
+runs. A path named twice is bound once, writable when any of its names is in `checkWritable`; a writable directory
+that holds a read-only PATH directory (a toolchain's `bin`) leaves it read-only, because the Sandbox applies the later
+mount (pinned in `tests/sandbox.test.ts`). A named path, a credential included, is readable by every check, and checks
+have the network. No tool is named in code: a git installed under the home is reached through `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR`
 in `checkEnv`.
 
 `release.install-check` runs outside the Sandbox (Item sbx-7, ADR-0023): its checks are the released code the Operator

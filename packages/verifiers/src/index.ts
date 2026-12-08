@@ -41,7 +41,9 @@ export const Config: Schema<Config> = Schema.object({
   ),
   checkWritable: Schema.array(Schema.string())
     .default([])
-    .description('Names of checkEnv variables whose path a check may write in the Sandbox (a cache directory); the other paths checkEnv names are read-only.'),
+    .description(
+      'Names of checkEnv variables whose path a check may write in the Sandbox (a cache directory); the other paths checkEnv names are read-only. A writable path persists, is shared by every Work and repository, and must hold no program the Host runs.',
+    ),
   maxConcurrentChecks: Schema.number()
     .min(1)
     .step(1)
