@@ -182,6 +182,33 @@ test('check-status: the Anchor rule applies to lines added or changed against SY
   }
 })
 
+test('anchorat-1: a line is read at the commit that wrote it, not in the tree under check', () => {
+  const repo = makeRepo({
+    files: { 'src/a.ts': 'export const a = 1\n', '.system/repository.yaml': 'entryTests: [tests/]\n', 'STATUS.md': 'Aim: x\n' },
+  })
+  try {
+    const base = repo.git('rev-parse', 'HEAD')
+    const line = (n: string, excerpt: string) => `- [ ] ${n} Edit \`src/a.ts\`: "${excerpt}" (entry: none — x)\n`
+    repo.commit('add a-1', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}` })
+    repo.commit('change the excerpt', { 'src/a.ts': 'export const a = 2\n' })
+    const check = () =>
+      spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...cleanEnv, SYSTEM_CHECK_BASE: base }, cwd: repo.dir })
+    const held = check()
+    assert.equal(held.status, 0, held.stderr)
+    repo.commit('add a-2', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}${line('a-2', 'const a = 9')}` })
+    const never = check()
+    assert.equal(never.status, 1)
+    assert.match(never.stderr, /a-2.*`src\/a\.ts` does not hold "const a = 9"/)
+    assert.doesNotMatch(never.stderr, /a-1: Anchor/)
+    // anchorat-2: a directory (closing slash) is not a file at the writing commit: it reads as absent, it does not abort the check.
+    repo.commit('add a-3', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}- [ ] a-3 Edit \`src/a.ts\`: "const a = 2" in \`src/\` (entry: none — x)\n` })
+    const dir = check()
+    assert.equal(dir.status, 0, dir.stderr)
+  } finally {
+    repo.cleanup()
+  }
+})
+
 test('anchorfix-1: an empty excerpt, a comment after entryTests, and a backticked command are read as the rule says', () => {
   assert.match(problems('Change `src/a.ts`: ""')[0]!, /`src\/a\.ts` has an empty excerpt/)
   assert.deepEqual(entryTestsOf('entryTests: [a/, b] # the tests\n'), ['a/', 'b/'])

@@ -205,10 +205,12 @@ export async function readAt(repo: string, rev: string, path: string): Promise<s
   return oid === undefined ? undefined : git(repo, ['cat-file', 'blob', oid])
 }
 
-/** `readAt`, blocking: for a synchronous interface. */
+/** `readAt`, blocking: for a synchronous interface. Unlike `readAt`, a path that is not a file (a directory) is undefined, not an error. */
 export function readAtSync(repo: string, rev: string, path: string): string | undefined {
   const oid = verifySync(repo, `${rev}:${path}`)
-  return oid === undefined ? undefined : gitSync(repo, ['cat-file', 'blob', oid])
+  if (oid === undefined) return undefined
+  // As a read of the working tree: a path that is not a file there (a directory, `cat-file -t` is `tree`) is absent.
+  return gitSync(repo, ['cat-file', '-t', oid]).trim() === 'blob' ? gitSync(repo, ['cat-file', 'blob', oid]) : undefined
 }
 
 /** Every file of the tree at `rev` (`ls-tree -r -z --full-tree`, a format git specifies): mode, type (`blob`, or `commit` for a submodule), object id and path. */
