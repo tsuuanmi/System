@@ -39,7 +39,7 @@ import {
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
-import { SandboxRefused, type SandboxGetter } from './confine.ts'
+import { SandboxRefused, envBinds, type SandboxGetter } from './confine.ts'
 import { decide, planChecks, wantedChecks } from './check-plan.ts'
 import {
   runCheck,
@@ -217,6 +217,13 @@ export function requiredChecks({
     const unwritable = sandbox ? missingWritablePath(givenEnv, checkWritable) : undefined
     if (unwritable)
       return verdict('error', `checkWritable names a path that is not an absolute path that exists: ${unwritable} (fix the verifiers row's checkEnv)`, [])
+    const bound = sandbox ? envBinds(givenEnv, checkWritable) : undefined
+    if (bound && 'refused' in bound)
+      return verdict(
+        'error',
+        `checkEnv names a path the Sandbox cannot bind (hidden, or read-only inside a writable path): ${bound.refused} (fix the verifiers row's checkEnv)`,
+        [],
+      )
     const scratch = scratchOf(request.attemptId)
     const out = await checkout(tree.repository, tree.commit, scratch)
     if ('error' in out) return verdict('error', out.error, [])
@@ -254,6 +261,7 @@ export function requiredChecks({
         givenEnv,
         extra,
         writable: checkWritable,
+        binds: bound?.binds,
         checkBase,
         path,
         scratch,
