@@ -5,8 +5,8 @@
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { git, resolve } from '@system/git'
-import { branchRef, factsOf, localRef, releaseViolationPaths, repositoryConfig, type z } from '@system/work/contract'
+import { git, isAncestor, listRefs, resolve } from '@system/git'
+import { branchRef, factsOf, localRef, releaseViolationPaths, remoteRef, repositoryConfig, type z } from '@system/work/contract'
 import { operations } from '@system/host-protocol/operations'
 
 type Table = ReturnType<typeof operations>
@@ -33,18 +33,43 @@ const lines = (text: string): string[] =>
     .map((l) => l.trim())
     .filter(Boolean)
 
+export interface PrepareReleaseOptions {
+  /** Allow creating the release branch even when another `release/*` branch on the remote is not yet merged into the release branch. */
+  allowPending?: boolean
+}
+
 /** Create and push the release branch, and return the report. */
-export async function prepareRelease(host: ReleaseHost, repository: string, given: string): Promise<string> {
+export async function prepareRelease(host: ReleaseHost, repository: string, given: string, options: PrepareReleaseOptions = {}): Promise<string> {
   if (!/^[0-9a-fA-F]{7,40}$/.test(given)) throw new Error('give the commit as 7 to 40 hex characters')
   const commit = await resolve(repository, given)
   if (!commit) throw new Error(`${given} is not a commit of ${repository}`)
   const { releaseBranch, integrationBranch, remote } = await repositoryConfig(repository)
-  const main = await branchRef(repository, releaseBranch, remote)
+  const initialMain = await branchRef(repository, releaseBranch, remote)
   const dev = await branchRef(repository, integrationBranch, remote)
-  if (!main || !dev) throw new Error(`the repository needs a ${releaseBranch} and a ${integrationBranch} branch`)
+  if (!initialMain || !dev) throw new Error(`the repository needs a ${releaseBranch} and a ${integrationBranch} branch`)
   if (!lines(await git(repository, ['rev-list', '--first-parent', dev])).includes(commit))
     throw new Error(`${commit.slice(0, 12)} is not on ${integrationBranch}'s first-parent history`)
+  await git(repository, [
+    'fetch',
+    '--prune',
+    remote,
+    `+${localRef(releaseBranch)}:${remoteRef({ remote }, releaseBranch)}`,
+    `+refs/heads/release/*:refs/remotes/${remote}/release/*`,
+  ])
+  const main = (await branchRef(repository, releaseBranch, remote))!
   const branch = `release/${commit.slice(0, 7)}`
+  if (!options.allowPending) {
+    const remotePrefix = `refs/remotes/${remote}/`
+    const own = remoteRef({ remote }, branch)
+    const pending: string[] = []
+    for (const { ref, oid } of await listRefs(repository, `${remotePrefix}release/`)) {
+      if (ref === own) continue
+      if (!(await isAncestor(repository, oid, main))) pending.push(ref.slice(remotePrefix.length))
+    }
+    if (pending.length) {
+      throw new Error(`another release is pending (not yet in ${releaseBranch}): ${pending.join(', ')}. Inspect or merge it first, or pass --allow-pending`)
+    }
+  }
   await git(repository, ['branch', '--force', branch, commit])
   await git(repository, ['push', remote, `${branch}:${localRef(branch)}`])
 
