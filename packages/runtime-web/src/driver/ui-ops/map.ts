@@ -411,7 +411,7 @@ export function loadUiMap(text: string): UiMap {
   }
   const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
-  const fileSettings = Object.keys(file.settings ?? {}) as Array<keyof UiSettings>
+  const fileSettings = (Object.keys(file.settings ?? {}) as Array<keyof UiSettings>).sort()
   return { ...map, fileSettings, hash: contentId({ ...map, fileSettings }) }
 }
 

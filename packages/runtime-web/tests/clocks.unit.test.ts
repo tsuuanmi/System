@@ -153,6 +153,12 @@ test("a map's hash tells which clocks its file set: `answerStableMs` set or left
   assert.notEqual(set.hash, unset.hash)
 })
 
+test("a map's hash does not change with the order of its settings keys", () => {
+  const a = mapWith(['answerTimeoutMs: 600000', 'answerStableMs: 1500'])
+  const b = mapWith(['answerStableMs: 1500', 'answerTimeoutMs: 600000'])
+  assert.equal(a.hash, b.hash)
+})
+
 test('the shipped maps set three of the clocks (answer, backstop, loadBackstop), not stable: an Account on one gets those numbers and the default stable', () => {
   for (const name of ['chatgpt', 'gemini']) {
     const web = webDefaults(join(root, 'p'), shippedSite(name).map)
