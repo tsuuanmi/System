@@ -3,24 +3,12 @@
  * processes and clock. `bin.ts` of `@system/cli` parses the arguments, finds the code root and calls these.
  */
 import { spawn } from 'node:child_process'
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isAlive } from '../bin/records.mjs'
-import { unitPath } from '../bin/service.mjs'
+import { switchLink, unitPath } from '../bin/service.mjs'
 import { finishPending, update } from '../bin/update.mjs'
 import { UPGRADING } from '@system/host-protocol'
 import type { InstallContext } from './init.ts'
@@ -43,11 +31,7 @@ const files = {
     rmSync(path, { force: true })
   },
   exists: existsSync,
-  switchLink: (link: string, target: string): void => {
-    rmSync(`${link}.new`, { force: true })
-    symlinkSync(target, `${link}.new`)
-    renameSync(`${link}.new`, link)
-  },
+  switchLink,
 }
 
 const installBase = (): string => process.env.SYSTEM_INSTALL || join(homedir(), '.system')

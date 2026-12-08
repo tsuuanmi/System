@@ -286,8 +286,13 @@ function writeLauncher(write, install) {
 }
 
 /** The skill `item-line` linked into the user's skills, before `current` is switched, so the link is there for the new code. */
-const linkSkill = ({ install, home, readlink, exists, switchLink, mkdir, log }) =>
-  linkItemSkill({ install, home, readlink, exists, switchLink, mkdir: mkdir ?? (() => {}), log })
+const linkSkill = ({ install, home, readlink, exists, switchLink, mkdir, log }) => {
+  try {
+    linkItemSkill({ install, home, readlink, exists, switchLink, mkdir: mkdir ?? (() => {}), log })
+  } catch (error) {
+    log(`skill item-line was not linked: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 async function revert({
   install,

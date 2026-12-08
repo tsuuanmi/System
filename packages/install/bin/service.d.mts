@@ -9,6 +9,7 @@ export function checkoutEntry(repo: string, read?: (path: string) => string | un
 export function installEntry(repo: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseEntry(release: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseWorkflow(release: string, name: string): string
+export function switchLink(link: string, target: string): void
 export function linkItemSkill(deps: {
   install: string
   home: string | undefined

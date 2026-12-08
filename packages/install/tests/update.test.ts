@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
 import { HOLD, PENDING } from '../bin/records.mjs'
 import { finishPending, hasAfterInstall, update } from '../bin/update.mjs'
+import { initInstall } from '../src/init.ts'
 
 const SHA = 'b'.repeat(40)
 const OLD = 'a'.repeat(40)
@@ -297,6 +298,150 @@ test('a revert writes the launcher too', async () => {
   const m = machine({ current: SHA, releases: [SHA, OLD] })
   assert.equal(await update({ ...m.deps, to: OLD }), 0)
   assert.equal(m.written.get('/i/bin/system'), launcherText())
+})
+
+test('skillfix-1: initInstall against a real temporary home never fails or deletes item-line.new, keeps a foreign link, and recognises install paths with a trailing slash', async () => {
+  const prevHome = process.env.HOME
+  const root = mkdtempSync(join(tmpdir(), 'skillfix-init-'))
+  try {
+    const install = join(root, 'install')
+    const release = join(install, 'releases', 'old')
+    mkdirSync(join(release, 'packages', 'cli', 'lib'), { recursive: true })
+    writeFileSync(join(release, 'packages', 'cli', 'package.json'), '{"bin":{"system":"./lib/bin.js"}}')
+    writeFileSync(join(release, 'packages', 'cli', 'lib', 'bin.js'), '')
+    mkdirSync(join(install, 'packages', 'bundle'), { recursive: true })
+    symlinkSync(`releases/old`, join(install, 'current'))
+    const dshHome = join(root, 'dsh')
+    const initAt = (userHome: string, installPath = install) => {
+      process.env.HOME = userHome
+      return initInstall({
+        repo: release,
+        install: installPath,
+        entry: join(install, 'bin', 'system'),
+        home: dshHome,
+        args: ['--no-service'],
+        profile: 'system',
+        dsh: async () => 0,
+        readSchedule: () => ({ at: [] }),
+      })
+    }
+
+    // 1. A file at <home>/.claude: init goes on without throwing.
+    const fileHome = join(root, 'home-file')
+    mkdirSync(fileHome)
+    writeFileSync(join(fileHome, '.claude'), 'not a directory')
+    assert.equal(await initAt(fileHome), 0)
+    assert.equal(lstatSync(join(fileHome, '.claude')).isFile(), true)
+
+    // 2. A directory named item-line.new in skills: init links item-line and leaves item-line.new untouched.
+    const newDirHome = join(root, 'home-new-dir')
+    mkdirSync(join(newDirHome, '.claude', 'skills', 'item-line.new'), { recursive: true })
+    assert.equal(await initAt(newDirHome), 0)
+    assert.equal(lstatSync(join(newDirHome, '.claude', 'skills', 'item-line.new')).isDirectory(), true)
+    assert.equal(readlinkSync(join(newDirHome, '.claude', 'skills', 'item-line')), join(install, 'current', '.agents', 'skills', 'item-line'))
+
+    // 3. A foreign link at item-line: kept untouched.
+    const foreignHome = join(root, 'home-foreign')
+    mkdirSync(join(foreignHome, '.claude', 'skills'), { recursive: true })
+    symlinkSync('/elsewhere/item-line', join(foreignHome, '.claude', 'skills', 'item-line'))
+    assert.equal(await initAt(foreignHome), 0)
+    assert.equal(readlinkSync(join(foreignHome, '.claude', 'skills', 'item-line')), '/elsewhere/item-line')
+
+    // 4. An install path ending in a slash: an existing link into releases/old is recognised and updated to current.
+    const slashHome = join(root, 'home-slash')
+    mkdirSync(join(slashHome, '.claude', 'skills'), { recursive: true })
+    symlinkSync(join(release, '.agents', 'skills', 'item-line'), join(slashHome, '.claude', 'skills', 'item-line'))
+    assert.equal(await initAt(slashHome, `${install}/`), 0)
+    assert.equal(readlinkSync(join(slashHome, '.claude', 'skills', 'item-line')), join(install, 'current', '.agents', 'skills', 'item-line'))
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME
+    else process.env.HOME = prevHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('skillfix-1: update and revert against a real temporary home never fail on a blocked .claude and recognise install paths with a trailing slash', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'skillfix-update-'))
+  try {
+    const fileHome = join(root, 'home-file')
+    mkdirSync(fileHome)
+    writeFileSync(join(fileHome, '.claude'), 'not a directory')
+
+    const up = machine({ current: OLD })
+    assert.equal(
+      await update({
+        ...up.deps,
+        home: fileHome,
+        mkdir: (path) => mkdirSync(path, { recursive: true }),
+        exists: (path) => (path.startsWith(fileHome) ? existsSync(path) : up.deps.exists(path)),
+        readlink: (path) => {
+          if (!path.startsWith(fileHome)) return up.deps.readlink(path)
+          try {
+            return readlinkSync(path)
+          } catch {
+            return undefined
+          }
+        },
+      }),
+      0,
+    )
+    assert.ok(up.log.some((line) => line.includes('item-line')))
+
+    const rev = machine({ current: SHA, releases: [SHA, OLD] })
+    assert.equal(
+      await update({
+        ...rev.deps,
+        to: OLD,
+        home: fileHome,
+        mkdir: (path) => mkdirSync(path, { recursive: true }),
+        exists: (path) => (path.startsWith(fileHome) ? existsSync(path) : rev.deps.exists(path)),
+        readlink: (path) => {
+          if (!path.startsWith(fileHome)) return rev.deps.readlink(path)
+          try {
+            return readlinkSync(path)
+          } catch {
+            return undefined
+          }
+        },
+      }),
+      0,
+    )
+    assert.ok(rev.log.some((line) => line.includes('item-line')))
+
+    const slashHome = join(root, 'home-slash')
+    mkdirSync(join(slashHome, '.claude', 'skills'), { recursive: true })
+    symlinkSync('/i/releases/old/.agents/skills/item-line', join(slashHome, '.claude', 'skills', 'item-line'))
+    const slash = machine({ current: OLD })
+    assert.equal(
+      await update({
+        ...slash.deps,
+        install: '/i/',
+        home: slashHome,
+        mkdir: (path) => mkdirSync(path, { recursive: true }),
+        exists: (path) => (path.startsWith(slashHome) ? existsSync(path) : slash.deps.exists(path)),
+        readlink: (path) => {
+          if (!path.startsWith(slashHome)) return slash.deps.readlink(path)
+          try {
+            return readlinkSync(path)
+          } catch {
+            return undefined
+          }
+        },
+        switchLink: (path, target) => {
+          if (!path.startsWith(slashHome)) return slash.deps.switchLink(path, target)
+          symlinkSync(target, `${path}.tmp`)
+          rmSync(path, { force: true })
+          // renameSync is tested in initInstall; here just verify target is updated
+          rmSync(`${path}.tmp`, { force: true })
+          symlinkSync(target, path)
+        },
+      }),
+      0,
+    )
+    assert.equal(readlinkSync(join(slashHome, '.claude', 'skills', 'item-line')), SKILL_TARGET)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('ADR-0024: the launcher runs the bin-field entry of current as node <entry> (no executable bit), and only that', () => {

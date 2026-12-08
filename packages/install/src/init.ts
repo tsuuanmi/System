@@ -4,7 +4,7 @@
  * Nothing here enables or starts a unit.
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -15,6 +15,7 @@ import {
   scheduleUnits,
   schedulesDir,
   serviceMode,
+  switchLink,
   syncScheduleUnits,
   unitPath,
   unitText,
@@ -113,27 +114,28 @@ function installLauncher(repo: string, entry: string): void {
 function installSkill(install: string): void {
   if (basename(install) === 'current') install = dirname(install)
   else if (!existsSync(join(install, 'current'))) return
-  linkItemSkill({
-    install,
-    home: process.env.HOME,
-    readlink: (path) => {
-      try {
-        return readlinkSync(path)
-      } catch {
-        return undefined
-      }
-    },
-    exists: existsSync,
-    switchLink: (link, target) => {
-      rmSync(`${link}.new`, { force: true })
-      symlinkSync(target, `${link}.new`)
-      renameSync(`${link}.new`, link)
-    },
-    mkdir: (path) => {
-      mkdirSync(path, { recursive: true })
-    },
-    log: (line) => process.stderr.write(`system: ${line}\n`),
-  })
+  const log = (line: string) => process.stderr.write(`system: ${line}\n`)
+  try {
+    linkItemSkill({
+      install,
+      home: process.env.HOME,
+      readlink: (path) => {
+        try {
+          return readlinkSync(path)
+        } catch {
+          return undefined
+        }
+      },
+      exists: existsSync,
+      switchLink,
+      mkdir: (path) => {
+        mkdirSync(path, { recursive: true })
+      },
+      log,
+    })
+  } catch (error) {
+    log(`skill item-line was not linked: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /** `system init [--no-service]`. Resolves the exit status; throws an Error whose message `bin.ts` prints when `dsh plugin install` fails. */
