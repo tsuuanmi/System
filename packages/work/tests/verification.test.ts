@@ -47,6 +47,7 @@ function world(opts: { kinds?: Record<string, string>; answer?: (r: VerifyReques
     version: opts.version ?? '1',
     capabilities: ['unit'],
     accepts: ['file'],
+    environment: () => 'test',
     criteria: async () => C,
     async verify(request) {
       asked.push(request)

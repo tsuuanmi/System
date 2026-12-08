@@ -131,5 +131,6 @@ export async function observeVerifier(
     ...(result.skipped ? { skipped: result.skipped } : {}),
     ...(bound.verdict === 'fail' && result.base ? { base: result.base } : {}),
     verifier: { ref: verifier.ref, version: verifier.version },
+    environment: verifier.environment(),
   })
 }

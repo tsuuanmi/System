@@ -31,6 +31,7 @@ async function world(limit: number, behave: (n: number) => Promise<void> = async
     version: '1',
     capabilities: ['unit'],
     accepts: ['file'],
+    environment: () => 'test',
     maxConcurrentChecks: limit,
     criteria: async () => criteria,
     async verify(request) {

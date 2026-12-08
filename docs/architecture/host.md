@@ -244,6 +244,10 @@ Worker attempts confirmed gone by `slots.settle()` and whose effects are all `ap
 terminal, so a held one stays held). A run of these (or of `resume`) that rejects is logged through the row's
 `ctx.logger` with the Work ID and the error (hard-1), not dropped.
 
+**Implemented (reverify-1):** also after recovery, `Host.start` verifies again, once, each Work held on an
+`inconclusive` verdict whose verifier's `environment()` differs from the `environment` the verdict recorded
+(see [workflow composition](workflow-composition.md)); the reopening's caller is `host`.
+
 On stop, the Host refuses new runs and exits. Whatever was cut short is the
 next start's recovery. It stops accepting, lets admitted calls finish for a
 short grace (2 s), then drops every connection, so a client that stays

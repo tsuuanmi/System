@@ -80,6 +80,8 @@ export interface Fixture {
   remote: { state: 'applied' | 'absent' | 'unknown' }
   /** The verdicts the fake verifier gives next, in order; `pass` once they are used up. */
   verdicts: Verdict['verdict'][]
+  /** The check environment the fake verifier answers with (`VerifierPort.environment`); a test changes `value` between Host starts. */
+  environment: { value: string }
   /** A Workflow file of workflows/ by name, as the CLI sends the files a Workflow uses. */
   files(name: string): string
   /** Start a Host over this fixture's table, Artifacts and Workers, locked to `home`; `stallMinutes` as the Host takes it; the machine's own CPU pressure is not read unless `cpuPressure` is given (a loaded machine must not hold the tests). */
@@ -151,6 +153,7 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
   }
 
   const remote: Fixture['remote'] = { state: 'absent' }
+  const environment = { value: 'env-1' }
   const next: Verdict['verdict'][] = []
   const capabilities = new Capabilities()
   const worker = (ref: string, provider: string, offered: string[]) =>
@@ -203,6 +206,7 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
     version: '1',
     capabilities: ['code.required-checks', 'research.citation-check'],
     accepts: ['output'],
+    environment: () => environment.value,
     ...(options.checks === undefined ? {} : { maxConcurrentChecks: options.checks }),
     async gone(attemptId) {
       return goneAttempts.has(attemptId)
@@ -262,6 +266,7 @@ export function fixture(options: { seed?: number; slots?: number; checks?: numbe
     remote,
     peak,
     verdicts: next,
+    environment,
     files: workflowFile,
     hold: (stepId) => {
       held.add(stepId)

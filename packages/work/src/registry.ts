@@ -227,6 +227,8 @@ export interface VerifierPort {
   /** Pin the named criteria for one Work at admission, as an Artifact; throws to refuse admission. */
   criteria(request: CriteriaRequest): Promise<string>
   verify(request: VerifyRequest): Promise<VerifyResult>
+  /** A digest of what a verdict of this verifier depends on besides the subject and criteria (its configuration, the System release); recorded with each verdict, so the Host can tell a verdict of another environment. */
+  environment(): string
   /** How many runs of this verifier go at once on the machine (the Host's check slots); absent: no limit. */
   maxConcurrentChecks?: number
   /** Whether the process of a run is confirmed gone: what settles a lost run, which until then keeps its check slot. Absent: never confirmed. */

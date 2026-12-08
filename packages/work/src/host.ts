@@ -161,6 +161,7 @@ export class Host {
       const again = await host.recover()
       // Fire and forget, like `resume`: start does not wait for the Works.
       for (const id of again) if (!host.controller.runningElsewhere(id)) host.run(id).catch(host.runFailed(id))
+      host.verifyAgainWhereEnvironmentChanged()
       return host
     } catch (error) {
       await lock.release()
@@ -204,6 +205,29 @@ export class Host {
       if (workers) again.push(id)
     }
     return again
+  }
+
+  /**
+   * reverify-1 (ADR-0028): each Work held on an `inconclusive` verdict whose verifier's check environment differs from the one that
+   * judged it is verified again, once. The new verdict records the present environment, so the next start finds nothing to do.
+   */
+  private verifyAgainWhereEnvironmentChanged(): void {
+    for (const record of this.controller.list()) {
+      const last = record.events.at(-1)
+      if (record.state.status !== 'held' || last?.type !== 'terminal' || last.hold !== 'inconclusive') continue
+      const verdict = record.events.findLast((e) => e.type === 'verified' && e.verdict === 'inconclusive')
+      if (verdict?.type !== 'verified' || !verdict.verifier) continue
+      const verifier = this.controller.capabilities.verifierFor(verdict.verifier.ref)
+      if (!verifier || verdict.environment === verifier.environment() || this.controller.runningElsewhere(record.id)) continue
+      this.controller
+        .retry(record.id, {
+          caller: { type: 'host', operatorId: 'host' },
+          step: verdict.stepId,
+          reason: 'verified again by the Host: the check environment changed',
+          verifyAgain: true,
+        })
+        .catch(this.runFailed(record.id))
+    }
   }
 
   /** What a run nobody awaits does with its failure: one logger line naming the Work and the error. */

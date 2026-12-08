@@ -42,6 +42,7 @@ export function installCheck(artifacts: Artifacts, spawner: Spawner, bin: string
     version: '1',
     capabilities: ['release.install-check'],
     accepts: ['git-tree', 'task'],
+    environment: () => 'none',
     async criteria({ name, input }) {
       if (name !== INSTALL_CHECK_V1) throw new Error(`unknown criteria ${name} for release.install-check; known: ${INSTALL_CHECK_V1}`)
       if (!input) throw new Error('the Work has no input task naming the release commit')

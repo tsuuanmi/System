@@ -52,6 +52,8 @@ not flaky, as it was never read from its reason.
 
 A `verified` event of a `fail` on a conflict with the base's tip (`merge: true`, ADR-0027) carries `base`, the git-tree Artifact of the tip; the automatic reopening of the Worker step copies it, as a refused publish's `detail.base` is, so the new attempt starts from the tip.
 
+A `verified` event carries `environment`, the verifier's check environment when it judged (reverify-1); a record stored before has none, which counts as another environment. A `reopened` event's caller may be `host` (the Host verifying again after the environment changed).
+
 **Attempt tool scope (scope-1).** An `observed` event's `worker` record may
 carry an optional `scope` describing the tool bounds the attempt ran with
 (permission mode, allowed and disallowed tools, sandbox mode, and the sha256

@@ -281,6 +281,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
     version: '5',
     capabilities: ['research.citation-check'],
     accepts: ['file'],
+    environment: () => 'none',
     async criteria({ name }) {
       if (!KNOWN_CRITERIA.includes(name)) throw new Error(`unknown criteria ${name} for research.citation-check; known: ${KNOWN_CRITERIA.join(', ')}`)
       return (await artifacts.put({ ...CITATION_CRITERIA_KIND, content: { name, ...V2_CRITERIA }, classification: 'public', producer })).id

@@ -136,6 +136,11 @@ subject with the same pinned criteria (PROP-0006 "verify again", [retired](../go
 check failed for a reason outside the change; only a human asks it, so no
 agent keeps the luckiest of several runs; the earlier verdict stays in
 the record and no longer counts.
+The Host asks again by itself, once, for a Work held on an `inconclusive` verdict whose verifier's
+check environment (`VerifierPort.environment`, recorded in the verdict's `environment`) differs from the
+one the Host starts with (ADR-0028): the reopening names the caller `host` and the reason. A record
+stored before the field counts as another environment; the new verdict records the present one, so
+the next start with it does nothing.
 
 **`retry: { onFail: [<step>...], max: n, rerunUnchanged?: true }`** on a Worker step (Item df-7) is
 the one automatic further attempt, declared in the Workflow and the same for
