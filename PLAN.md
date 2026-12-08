@@ -527,7 +527,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   since `sbxpre`, taking a child named `..x` as outside its parent (`sbxenv-6`). The refusals of rows the release before
   ran (a value in the Host state or the install directory, a bind inside a writable one) stay: each is a row that
   names what the Sandbox hides, refused before the checkout with the value named; the Host's live row has none of them
-  (checked on 2026-12-08: no link, no nesting, nothing in the state or the install).
+  (checked on 2026-12-08: no link, no nesting, nothing in the state or the install). A sixth
+  (work:cfce1b5a, summary `sha256:16beb020b49d`) found that the shared path test of `sbxenv-6` widened the attempts'
+  Sandbox: a link to exactly the home is bound read-write, which the release before hid (`sbxenv-7`, an Escaped defect
+  of `sbxenv-6`). Nothing of the chain is released.
 
 ## 4. Future, not current gates
 
