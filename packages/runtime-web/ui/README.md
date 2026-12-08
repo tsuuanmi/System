@@ -29,7 +29,7 @@ what the Site puts over its page in `overlays`, the control tokens a Site leaks 
 candidates: the first that matches is used, and a later one that matches reports the earlier ones as drifted.
 
 The answer clocks resolve in one order: an Account's own `timeouts` (`stable`, `answer`, `backstop`, `loadBackstop`), then the map's
-`settings` (`answerStableMs`, `answerTimeoutMs`, `answerBackstopMs`, `loadBackstopMs`), then the Runtime's `TIMEOUT_DEFAULTS`.
+`settings` (`answerStableMs`, `answerTimeoutMs`, `answerBackstopMs`, `loadBackstopMs`), then the Runtime's `TIMEOUT_DEFAULTS`. Only a setting the map's file itself sets counts (the rest is the driver's default, not the Site's word), and a 0 there is not a clock: an Account's 0 is refused, so the map's is skipped.
 
 ## Changing a map
 

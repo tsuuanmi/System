@@ -409,7 +409,16 @@ export function loadUiMap(text: string): UiMap {
   }
   const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
-  return { ...map, hash: contentId(map) }
+  const loaded = { ...map, hash: contentId(map) }
+  FILE_SETTINGS.set(loaded, Object.keys(file.settings ?? {}) as Array<keyof UiSettings>)
+  return loaded
+}
+
+const FILE_SETTINGS = new WeakMap<object, Array<keyof UiSettings>>()
+
+/** The `settings` the map's file itself set, as `loadUiMap` read it: `map.settings` also holds the defaults for the rest. A map not made by `loadUiMap` has none. */
+export function fileSettings(map: object): ReadonlyArray<keyof UiSettings> {
+  return FILE_SETTINGS.get(map) ?? []
 }
 
 /** The page a new chat starts on, at `origin` (the Site's own unless an Account or a test gives another): the map's `site.homePath` and `site.homeQuery`. */

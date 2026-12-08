@@ -3,7 +3,7 @@
  * from config, Chrome found on `PATH`, `TMPDIR` honoured. No browser starts, nothing waits for real time.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,8 @@ import { TIMEOUT_DEFAULTS, clockMs, launchTimeoutMs, navigationMs, procedureMap,
 import { chromeTmpdir } from '../src/launch.ts'
 import { systemChromes } from '../src/chrome.ts'
 import { MAP } from './chatgpt-site.ts'
+import { loadUiMap } from '../src/driver/ui-ops/map.ts'
+import { shippedSite } from '../src/sites.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-clocks-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -35,7 +37,7 @@ function withEnv(values: Record<string, string | undefined>, body: () => void): 
 
 test('the defaults are generous and come from one place', () => {
   const web = webDefaults(join(root, 'p'), MAP)
-  assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS, stable: (MAP.settings?.answerStableMs ?? TIMEOUT_DEFAULTS.stable * 1000) / 1000 })
+  assert.deepEqual(web.timeouts, TIMEOUT_DEFAULTS)
   assert.ok(TIMEOUT_DEFAULTS.close > 0, 'a tab closing has a clock of its own')
   assert.ok(TIMEOUT_DEFAULTS.load >= 120 && TIMEOUT_DEFAULTS.answer >= 1800 && TIMEOUT_DEFAULTS.launch >= 120 && TIMEOUT_DEFAULTS.backstop >= 6 * 3600)
   assert.ok(TIMEOUT_DEFAULTS.screenshot >= 30 && TIMEOUT_DEFAULTS.diagnostics >= 30 && TIMEOUT_DEFAULTS.launchGrace >= 10)
@@ -127,7 +129,7 @@ test('chromeTmpdir throws when no short directory can be had, and when the short
 })
 
 test("a map's answer clocks take effect: the Account's own, then the map's settings, then the default", () => {
-  const map = { ...MAP, settings: { ...MAP.settings, answerTimeoutMs: 600_000 } }
+  const map = mapWith(['answerTimeoutMs: 600000'])
   const web = webDefaults(join(root, 'p'), map)
   assert.equal(procedureMap(web, map).settings.answerTimeoutMs, 600_000)
   assert.equal(clockMs(web, 'answer'), 600_000)
@@ -136,4 +138,36 @@ test("a map's answer clocks take effect: the Account's own, then the map's setti
   const own = { ...web, timeouts: { ...web.timeouts, answer: 300 } }
   assert.equal(procedureMap(own, map).settings.answerTimeoutMs, 300_000)
   assert.equal(clockMs(own, 'answer'), 300_000)
+})
+
+/** The shipped chatgpt map as text with `settings` lines replaced by `lines`. */
+function mapWith(lines: string[]) {
+  const text = readFileSync(new URL('../ui/chatgpt.ui.yaml', import.meta.url), 'utf8')
+  const settings = /^settings:\n(?:[ #].*\n|\n)*/m.exec(text)![0]
+  return loadUiMap(text.replace(settings, `settings:\n${lines.map((l) => `  ${l}`).join('\n')}\n`))
+}
+
+test('a shipped map sets no stable clock: an Account on it gets exactly the Runtime defaults', () => {
+  for (const name of ['chatgpt', 'gemini']) {
+    const web = webDefaults(join(root, 'p'), shippedSite(name).map)
+    assert.equal(web.timeouts.stable, 3, name)
+    assert.deepEqual(web.timeouts, TIMEOUT_DEFAULTS, name)
+  }
+})
+
+test('each of the four settings a map file sets is the clock of its name, in seconds', () => {
+  const table: Array<[string, 'stable' | 'answer' | 'backstop' | 'loadBackstop', number]> = [
+    ['answerStableMs', 'stable', 2],
+    ['answerTimeoutMs', 'answer', 60],
+    ['answerBackstopMs', 'backstop', 7200],
+    ['loadBackstopMs', 'loadBackstop', 90],
+  ]
+  for (const [setting, clock, seconds] of table) {
+    const web = webDefaults(join(root, 'p'), mapWith([`${setting}: ${seconds * 1000}`]))
+    assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS, [clock]: seconds }, setting)
+  }
+})
+
+test('a map that sets a clock to 0 gives the default: an Account may not set 0', () => {
+  assert.equal(webDefaults(join(root, 'p'), mapWith(['answerStableMs: 0'])).timeouts.stable, 3)
 })
