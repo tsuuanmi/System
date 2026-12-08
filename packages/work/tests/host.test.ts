@@ -68,7 +68,7 @@ test('the lane runs one section at a time, in order, and a failure does not bloc
   const lane = commitLane()
   const log: string[] = []
   const section = (name: string, turns: number, fails = false) =>
-    lane(async () => {
+    lane(name, async () => {
       log.push(`start ${name}`)
       for (let n = 0; n < turns; n++) await turn()
       log.push(`end ${name}`)
@@ -78,6 +78,28 @@ test('the lane runs one section at a time, in order, and a failure does not bloc
   await assert.rejects(a, /a/)
   await Promise.all([b, c])
   assert.deepEqual(log, ['start a', 'end a', 'start b', 'end b', 'start c', 'end c'])
+})
+
+test('a stuck lane section is named by host status, and logged once after laneQuietMs, and again when it ends', async () => {
+  const f = fixture()
+  const lines: string[] = []
+  const host = await f.startHost(newHome(), { logger: { error: (l) => lines.push(`error ${l}`), warn: (l) => lines.push(`warn ${l}`) }, laneQuietMs: 20 })
+  assert.equal(host.view.lane(), undefined, 'an idle lane names no section')
+  let release!: () => void
+  const stuck = (host as unknown as { lane: (name: string, s: () => Promise<void>) => Promise<void> }).lane(
+    'test:stuck work:x',
+    () => new Promise<void>((resolve) => (release = resolve)),
+  )
+  await turns()
+  assert.equal(host.view.lane()?.section, 'test:stuck work:x')
+  assert.equal(typeof host.view.lane()?.since, 'number')
+  await until(() => lines.some((l) => l.includes('test:stuck work:x')))
+  assert.equal(lines.filter((l) => l.startsWith('warn') && l.includes('test:stuck work:x')).length, 1)
+  release()
+  await stuck
+  assert.equal(host.view.lane(), undefined)
+  assert.equal(lines.filter((l) => l.includes('test:stuck work:x')).length, 2, 'one line when it runs long, one when it ends')
+  await host.close()
 })
 
 test('run and cancel submitted together: the cancel is decided first, so nothing is dispatched', async () => {

@@ -48,10 +48,24 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
 - id: verifiers
   config:
     checkEnv:
-      RUSTUP_HOME: ~/.rustup
-      CARGO_HOME: ~/.cargo
-      CARGO_TARGET_DIR: ~/.cache/system-cargo-target
+      RUSTUP_HOME: /home/alice/.rustup
+      CARGO_HOME: /home/alice/.cargo
+      CARGO_TARGET_DIR: /home/alice/.cache/system-cargo-target
+      UV_CACHE_DIR: /home/alice/.cache/uv
+    checkWritable: [CARGO_TARGET_DIR, UV_CACHE_DIR]
 ```
+
+In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
+(read-only unless its name is in `checkWritable`; a link is bound by its real path and given to the check as that real path). Write the paths out as absolute paths (no `~`).
+A named path, a credential included, is readable by every check, and checks have the network. A writable path
+persists, is shared input to the verdicts of every Work and repository, and must hold no program the Host runs (not `CARGO_HOME` or `RUSTUP_HOME`).
+
+- Which paths are bound, left unbound or refused (before the checkout as an `error` verdict, or at each check with cause `load`) is in the [verifiers README](../../packages/verifiers/README.md#the-sandbox-item-sbx-6).
+- The paths are resolved once, before the checks run, and every check binds that list. A directory a check creates later under a writable path is not bound by a later check.
+- A writable file is bound by its inode, so a tool that replaces it by rename fails there; bind its directory instead.
+
+These validations run only with a Sandbox (the check that a `*_HOME` or `*_DIR` path exists runs without one).
+A revert to the release before loads a row with `checkWritable` (schemastery keeps a key it does not know; checked on 2026-12-08), ignores it and binds no `checkEnv` path; passes made under a writable path are not reused there.
 
 The names allowed, what a `check-run@1` records and `maxConcurrentChecks` (how many
 `code.required-checks` runs go at once on the machine) are in the

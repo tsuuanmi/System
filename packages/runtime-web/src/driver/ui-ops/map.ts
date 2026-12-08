@@ -261,6 +261,8 @@ export interface UiMap {
   errors: ErrorRule[]
   /** Content address of the map, recorded with drift evidence and diagnostics. */
   hash: ContentId
+  /** The names of the `settings` the file itself set (`settings` also holds the defaults for the rest); a copy of the map keeps them. Part of `hash`: two files that differ only in which clocks they set get different hashes. */
+  fileSettings?: Array<keyof UiSettings>
 }
 
 let validator: ValidateFunction | undefined
@@ -409,7 +411,13 @@ export function loadUiMap(text: string): UiMap {
   }
   const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
-  return { ...map, hash: contentId(map) }
+  const fileSettings = (Object.keys(file.settings ?? {}) as Array<keyof UiSettings>).sort()
+  return { ...map, fileSettings, hash: contentId({ ...map, fileSettings }) }
+}
+
+/** The `settings` the map's file itself set, as `loadUiMap` read it: `map.settings` also holds the defaults for the rest. A map not made by `loadUiMap` has none. */
+export function fileSettings(map: Pick<UiMap, 'fileSettings'>): ReadonlyArray<keyof UiSettings> {
+  return map.fileSettings ?? []
 }
 
 /** The page a new chat starts on, at `origin` (the Site's own unless an Account or a test gives another): the map's `site.homePath` and `site.homeQuery`. */

@@ -230,7 +230,10 @@ every Work-changing decision through a commit lane.
 
 A `Host` is the one process that owns a home, so no file lock or write fence is needed. Each
 decision of the controller (taking a Work's lock, dispatch, observe, cancel, decision, admission) is a section of the
-Host's commit lane; an attempt's execute phase runs outside it, and its observe re-enters it. The Works of a Host are
+Host's commit lane; an attempt's execute phase runs outside it, and its observe re-enters it. So does an effect a run
+finds unsettled at its start (an approved merge commit, an intent a lost Host left): its remote read and its apply,
+which can run the checks on a merge commit for minutes, run outside the lane, count as attempts for a drain, and only
+their observations enter it. A cancel only reads the remote of such an effect, never applies it. The Works of a Host are
 run one `drive` per Work, and Works and the steps of one Work overlap in their execute phases (below).
 
 A command with a `commandId` leaves a receipt in the optional `receipts` of its Work record, in the update of the

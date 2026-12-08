@@ -89,10 +89,11 @@ vocabulary. Changes to this repository are checked by
     checks and the machine.
   - No regex over English text in the output of git, a CLI or an error
     message. Use machine-readable output: `--porcelain`, `-z`, JSON, exit
-    codes, structured fields. Only four exceptions: the ChatGPT UI text the
+    codes, structured fields. Only five exceptions: the ChatGPT UI text the
     web driver matches, kept in the UI map YAML; formats System itself
     specifies (STATUS.md Item lines, `sha256:` IDs); secret redaction; kernel
-    ABI formats (`/proc`).
+    ABI formats (`/proc`); Chrome's protocol error `session closed`, which
+    has no code or name of its own (operator, 2026-12-08).
   - No hardcoded names, paths or hosts: branches and the remote come from
     `.system/repository.yaml`, tools are found on `PATH` or in config.
   - Every git call goes through `@system/git`.

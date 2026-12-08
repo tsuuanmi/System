@@ -2,7 +2,7 @@
  * An Account's settings and clocks (PROP-0005): its Chrome profile, the page it opens and how long each stage may take.
  * Every clock is a number of seconds with a generous default; the UI map's `settings` hold the Site's own.
  */
-import { homeUrl, type UiMap } from './driver/index.ts'
+import { fileSettings, homeUrl, type UiMap } from './driver/index.ts'
 
 export interface WebConfig {
   /** The Chrome user-data directory: the signed-in session. Owner-only; never shared. */
@@ -73,7 +73,26 @@ export type LaunchConfig = Pick<WebConfig, 'profileDir' | 'executablePath' | 'ma
 
 /** The settings of an Account that sets none: the Site's home (its map's `site`), a temporary chat when the Site has one. */
 export function webDefaults(profileDir: string, map: UiMap): WebConfig {
-  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: homeUrl(map), timeouts: { ...TIMEOUT_DEFAULTS }, maxOutsideChars: 200 }
+  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: homeUrl(map), timeouts: { ...TIMEOUT_DEFAULTS, ...mapClocks(map) }, maxOutsideChars: 200 }
+}
+
+/**
+ * The clocks the UI map's file sets itself (milliseconds there, seconds here): the Account's own win over these, these over `TIMEOUT_DEFAULTS`.
+ * A setting the file leaves out is the driver's default, not the Site's word; a 0 is not a clock (an Account's 0 is refused).
+ */
+function mapClocks(map: UiMap): Partial<Record<'stable' | 'answer' | 'backstop' | 'loadBackstop', number>> {
+  const set = fileSettings(map)
+  const clocks: Partial<Record<'stable' | 'answer' | 'backstop' | 'loadBackstop', number>> = {}
+  for (const [setting, clock] of [
+    ['answerStableMs', 'stable'],
+    ['answerTimeoutMs', 'answer'],
+    ['answerBackstopMs', 'backstop'],
+    ['loadBackstopMs', 'loadBackstop'],
+  ] as const) {
+    const ms = map.settings[setting]
+    if (set.includes(setting) && ms > 0) clocks[clock] = ms / 1000
+  }
+  return clocks
 }
 
 /**

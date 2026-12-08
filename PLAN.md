@@ -490,7 +490,63 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   the wrong thing, the new guard would flag a comment, and the new test of the driver has no case that reads true (`clocks-3`).
   It names two things left as they are: a condition on an element matched more than once now reads the first match where the
   read threw before (no shipped map has one), and `UiEngine.text`, read at the model and Power selection, still waits for an
-  element that has gone.
+  element that has gone. Batch 8 (`webread-1`, `clocks-2`, `clocks-3`) is on the Host since 2026-12-08 07:43 (install `5fa1f3f9`,
+  release check work:6a5f3d5d, install checks work:1cd6db92; the upgrade rehearsal passed at `7176d3ae`). The canary's first
+  run on it failed on one Account with `send outcome unknown` (work:3edc3cf6), the first on record: 60 s after the click the
+  page showed an empty composer and no turn, and nothing was sent again. The Gemini map has no `attr` or `stableTextMs`
+  condition, so the release did not read that page differently, and the next run passed on all five (since 2026-12-07 the
+  Worker step passed 104 of 105 runs). Read from the report for the hours since batch 4 reached the Host (2026-12-08 00:11): 75
+  Works, 71 of the 72 that ended accepted, 3 reopen rounds, 27 Items merged and four releases without an operator act; no failure
+  of the classes `change:docs:` and `change:unit:`, eleven and seven in the three days before, when no Attempt ran the Preflight;
+  and 6 Escaped defects in those 27 Items, each of an Item line this session wrote. The operator settled the
+  morning's round the same day (Intent `b076cdfffa73`): the five web states and the two read-twice gaps wait until seen,
+  `system update` keeps reading `UPGRADING` as progress, `analyze-1` stays, Chrome's `session closed` is the fifth exception
+  of AGENTS.md's rule on English text, and a map's answer clocks take effect (`webclock-1`). Two answers met facts found
+  after the question and are asked again: the canary's inconclusive check is held by ADR-0003 decision 8 for every Workflow,
+  and a failure's screenshot is an immutable Artifact in a store that deletes nothing. For the checks' Sandbox the operator
+  pointed to a note of the DNA session; a probe in the same Sandbox on this Host showed which of its paths must be writable,
+  and `sbxenv-1` binds what `checkEnv` names, read-only unless the row names it writable. System carried
+  both Items in minutes (work:3d536596, work:953c5bf7); their Critique (work:f73cd965, summary `sha256:f86a3dc4f8cb`) found
+  that neither is ready: a loaded map always holds the driver's own `answerStableMs` (1500), so `webclock-1` moved every
+  Account's `stable` clock from 3 s to 1.5 s, where its line said no shipped Site changes; and `sbxenv-1` guards the path as
+  written while the Sandbox mounts real paths, keeps `checkWritable` out of the reuse key, and does not say what a bind
+  grants. Two Escaped defects, neither released; `webclock-2` and `sbxenv-2` go first. A second Critique
+  of the whole range (work:6b2055fb, summary `sha256:f62be21101bd`) found the clocks right and the Sandbox not yet: a
+  revert to the release before cannot read a check run that carries `checkWritable` and then fails every check, the
+  Host's install directory is not refused, and the guard and the bind resolve a link apart (`sbxenv-3`, an Escaped
+  defect of `sbxenv-2`; `webclock-3` keeps a map's own settings in its value). A third Critique (work:2533b913, summary
+  `sha256:f17d9fcc08db`) found those fixed and one thing weaker than the release before: an absolute `checkEnv` value
+  that is not a path that exists, such as a path list, now refuses every check (`sbxenv-4`, an Escaped defect of
+  `sbxenv-3`; `webclock-4` puts the clocks a map file sets into its hash). The upgrade rehearsal at `bff616f4` passed. A fourth
+  (work:6be70139, summary `sha256:24ff242c8fe3`) found the re-resolve of `sbxenv-4` weaker than the release before: a
+  value that appears after the pre-flight stops every later check. `sbxenv-5` (an Escaped defect of `sbxenv-4`) takes
+  the re-resolve out: the checks bind what the pre-flight resolved, and no bind may lie in a writable path, so no check
+  can retarget one. Four Critiques of one Sandbox change, each finding something the last Item line asked for, is the
+  cost of writing the mechanism into the line; `sbxenv-5` removes code rather than adding a check. A fifth
+  (work:89b36745, summary `sha256:f9ef4f3ce178`) found the path test of the new guards, and of the attempts' Sandbox
+  since `sbxpre`, taking a child named `..x` as outside its parent (`sbxenv-6`). The refusals of rows the release before
+  ran (a value in the Host state or the install directory, a bind inside a writable one) stay: each is a row that
+  names what the Sandbox hides, refused before the checkout with the value named; the Host's live row has none of them
+  (checked on 2026-12-08: no link, no nesting, nothing in the state or the install). A sixth
+  (work:cfce1b5a, summary `sha256:16beb020b49d`) found that the shared path test of `sbxenv-6` widened the attempts'
+  Sandbox: a link to exactly the home is bound read-write, which the release before hid (`sbxenv-7`, an Escaped defect
+  of `sbxenv-6`). Nothing of the chain is released. The
+  seventh (work:68cbb0df, summary `sha256:0beec003efcd`) found that fixed and the attempts' Sandbox equal to the release
+  before but for `..x` children, now inside their parent as `sbxenv-6` meant; what is left comes only with
+  `checkWritable`, which the Host's row does not set: a check can replace a toolchain directory that lies in a writable
+  path (`sbxenv-8`). The severity fell with each round; after `sbxenv-8` the next Critique reads only its diff. The operator
+  asked at 11:10 whether System hung: the Host answered at once and every Account was free; a Work of `sbxenv-8` stood
+  `admitted, not running` because its `system work submit` was stopped between the admission and the start, which are two
+  calls (`submitrun-1`). That admission took about 60 s once; the git calls and `system status` took 3 to 4 s after. Then the Host's commit lane
+  stopped: from 11:18 no Work recorded an event, a cancel of an ended Work got no answer, and the Host slept at 0% CPU
+  while its only child was the merge re-check of DNA's `het-1` (approved at 11:11). What holds the lane is not found yet.
+  The operator had `system work submit` fixed by hand (it admits and starts in one call, `submitrun-1` done directly);
+  the Schedule's same two-call submit is `submitrun-2`. The operator allowed a restart at 12:27, which freed the lane
+  (`lanehold-1` makes the next hang name its section); after it, a publish the Host found absent at start waits for an
+  explicit `work run`, as designed (DNA's `het-1`). The eighth Critique (work:616dbdd8, summary `sha256:87ffe46b94d0`)
+  read `sbxenv-8` alone and found its code right: what is left is docs and tests (`sbxenv-9`). The Host's live row and
+  PATH, run through the built `envBinds` and `confine` of 51892fac on 2026-12-08, bind every value and refuse nothing,
+  as set today and with `CARGO_TARGET_DIR` and `UV_CACHE_DIR` in `checkWritable`.
 
 ## 4. Future, not current gates
 

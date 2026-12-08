@@ -25,6 +25,11 @@ export const CLOCK_TABLE = {
     kind: 'stall',
     why: 'a call with no answer and no reply to a ping from the Host for this long is given up on; the Host answering pings is never cut',
   },
+  laneQuietMs: {
+    ms: 5 * minute,
+    kind: 'stall',
+    why: 'a commit lane section that runs longer than this is logged by name as a warning; nothing is cut or failed',
+  },
   pingMaxMs: { ms: 30_000, kind: 'poll', why: 'how often a waiting client pings the Host, at most; shorter when the call stall window is' },
   stopGraceMs: { ms: 2_000, kind: 'backstop', why: 'how long a closing Host lets admitted calls finish before it drops the connections' },
   exitGraceMs: { ms: 10_000, kind: 'backstop', why: 'how long a stopped Host process may keep running before it logs what is open and exits' },

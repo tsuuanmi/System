@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { attemptSandbox, hostRelease, type SandboxHost, type Workspace } from '../src/index.ts'
+import { attemptSandbox, hostRelease, liesIn, type SandboxHost, type Workspace } from '../src/index.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-release-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -116,5 +116,55 @@ test("a home that encloses the directory of the Host's Node mounts that director
   withInstall(f.install, () => {
     const { policy } = attemptSandbox(f.ws, { state: join(f.home, '.dsh', 'system'), command: '/bin/sh', env: { PATH: f.PATH }, writesRepository: true }, host)
     assert.ok(policy.readOnlyRoots.includes(nodeDir), `${nodeDir} in ${policy.readOnlyRoots}`)
+  })
+})
+
+test('liesIn compares whole path components (Item sbxenv-6)', () => {
+  assert.equal(liesIn('/a/b', '/a/b'), true)
+  assert.equal(liesIn('/a/b', '/a/b/c'), true)
+  assert.equal(liesIn('/a/b', '/a/b/..cred'), true)
+  assert.equal(liesIn('/a/b', '/a/b/..data/inner'), true)
+  assert.equal(liesIn('/a/b', '/a/b/..'), false)
+  assert.equal(liesIn('/a/b', '/a/bc'), false)
+  assert.equal(liesIn('/a/b', '/a'), false)
+})
+
+test('a release or PATH entry whose directory name starts with .. is still recognized as inside its parent (Item sbxenv-6)', () => {
+  const f = fixture('dotdot-name')
+  const dotRelease = join(f.install, 'releases', '..r1')
+  file(join(dotRelease, 'packages', 'cli', 'package.json'), JSON.stringify({ bin: { system: './lib/bin.js' } }))
+  file(join(dotRelease, 'packages', 'cli', 'lib', 'bin.js'), '')
+  const dotBin = join(f.home, '..bin')
+  file(join(dotBin, 'tool'), '#!/bin/sh\n', 0o755)
+  const state = join(f.home, '.dsh', 'system')
+  const dotCred = join(state, '..cred')
+  file(dotCred, 'secret')
+  symlinkSync(dotCred, join(f.ws.home, 'cred'))
+  withInstall(f.install, () => {
+    const module = join(dotRelease, 'packages', 'attempt', 'lib', 'sandbox.js')
+    file(module, '')
+    const found = hostRelease(f.PATH, module)
+    assert.equal(found?.release, dotRelease)
+    const { policy } = attemptSandbox(
+      f.ws,
+      { state, command: '/bin/sh', env: { PATH: `${dotBin}:${f.PATH}` }, writesRepository: true },
+      { ...f.host, release: (p) => hostRelease(p, module) },
+    )
+    assert.ok(policy.readOnlyRoots.includes(dotBin), `${dotBin} in ${policy.readOnlyRoots}`)
+    assert.ok(policy.writableFiles.includes(dotCred), `${dotCred} in ${policy.writableFiles}`)
+  })
+})
+
+test('a link in the attempt home to exactly the passwd home or the state root is in no mount list (Item sbxenv-7)', () => {
+  const f = fixture('exact-link')
+  const state = join(root, 'elsewhere-state')
+  mkdirSync(state, { recursive: true })
+  symlinkSync(f.home, join(f.ws.home, 'to-home'))
+  symlinkSync(state, join(f.ws.home, 'to-state'))
+  withInstall(f.install, () => {
+    const { policy } = attemptSandbox(f.ws, { state, command: '/bin/sh', env: { PATH: '/usr/bin' }, writesRepository: true }, f.host)
+    const mounts = [...policy.readOnlyRoots, ...policy.additionalWritableRoots, ...policy.writableFiles]
+    assert.ok(!mounts.includes(f.home), `${f.home} should not be mounted`)
+    assert.ok(!mounts.includes(state), `${state} should not be mounted`)
   })
 })

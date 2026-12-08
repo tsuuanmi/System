@@ -278,10 +278,18 @@ const builtin = (version: string): Methods => ({
   'host.status': {
     authority: 'caller',
     read: true,
-    summary: 'Whether the Host answers, and the memory report (C18) counted from the records, for the growth budget: `{ version, pid, works, recordBytes }`.',
+    summary:
+      'Whether the Host answers, and the memory report (C18) counted from the records, for the growth budget: `{ version, pid, works, recordBytes }`, and `lane: { section, since }` while a commit lane section runs.',
     handler(host) {
       const records = host.view.list()
-      return { version, pid: process.pid, works: records.length, recordBytes: records.reduce((n, r) => n + Buffer.byteLength(JSON.stringify(r)), 0) }
+      const lane = host.view.lane()
+      return {
+        version,
+        pid: process.pid,
+        works: records.length,
+        recordBytes: records.reduce((n, r) => n + Buffer.byteLength(JSON.stringify(r)), 0),
+        ...(lane ? { lane } : {}),
+      }
     },
   },
 })

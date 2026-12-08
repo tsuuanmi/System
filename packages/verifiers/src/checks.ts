@@ -39,9 +39,20 @@ import {
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
-import { SandboxRefused, type SandboxGetter } from './confine.ts'
+import { SandboxRefused, envBinds, type SandboxGetter } from './confine.ts'
 import { decide, planChecks, wantedChecks } from './check-plan.ts'
-import { runCheck, anyWithHome, stopLeftovers, inDependencyOrder, missingEnvPath, nodeOn, pnpmOn, scratchOf, type CheckRunDeps } from './check-run.ts'
+import {
+  runCheck,
+  anyWithHome,
+  stopLeftovers,
+  inDependencyOrder,
+  missingEnvPath,
+  missingWritablePath,
+  nodeOn,
+  pnpmOn,
+  scratchOf,
+  type CheckRunDeps,
+} from './check-run.ts'
 import { reuseIndex } from './check-reuse.ts'
 import { mergeWithBase, type Merged } from './merge-with-base.ts'
 import { SATISFIED_TESTS, satisfiedTests } from './satisfied-tests.ts'
@@ -83,6 +94,8 @@ export const checkRunSchema = z
     leftovers: z.array(z.string()).optional(),
     /** The names (never the values) of the machine-level `checkEnv` variables the check was given. */
     checkEnv: z.array(z.string()).optional(),
+    /** Item sbxenv-3: read, never written, by this release (the release before reads `check-run@1` strictly, so a record that carries it breaks its reuse after a revert); the release after this one writes it. */
+    checkWritable: z.array(z.string()).optional(),
     /** Item nodever-1: the Node and pnpm the check ran with, and the Node's path (absent in older records, and pnpm when it could not be run). */
     nodeVersion: z.string().optional(),
     nodePath: z.string().optional(),
@@ -101,12 +114,17 @@ export const checkEnvSchema = z
   .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string())
   .refine((env) => !['HOME', 'PATH', 'CI'].some((k) => k in env), { message: 'HOME, PATH and CI cannot be set' })
 
+/** Item sbxenv-1: the verifiers row's `checkWritable`: names of `checkEnv` whose path a check may write (the others are read-only in the Sandbox). */
+export const checkWritableSchema = z.array(z.string())
+
 export interface RequiredChecksDeps {
   artifacts: Artifacts
   spawner: Spawner
   now?: (() => number) | undefined
   /** Variables every check is given (`checkEnvSchema`). */
   checkEnv?: Record<string, string> | undefined
+  /** Names of `checkEnv` writable in the Sandbox (`checkWritableSchema`). */
+  checkWritable?: string[] | undefined
   /** How many runs go at once on the machine; the Host's check slots enforce it. */
   maxConcurrentChecks?: number | undefined
   sandbox?: SandboxGetter | undefined
@@ -119,6 +137,7 @@ export function requiredChecks({
   spawner,
   now = Date.now,
   checkEnv = {},
+  checkWritable = [],
   maxConcurrentChecks,
   sandbox,
   namedTestTimeoutSeconds = DEFAULT_NAMED_TEST_TIMEOUT_SECONDS,
@@ -127,6 +146,8 @@ export function requiredChecks({
   if (!given.success) throw new Error(`checkEnv is invalid: ${describeIssues(given.error)}`)
   const givenEnv: Record<string, string> = given.data
   const extra = Object.keys(givenEnv)
+  const notEnv = checkWritableSchema.parse(checkWritable).filter((n) => !extra.includes(n))
+  if (notEnv.length) throw new Error(`checkWritable names a variable that is not in checkEnv: ${notEnv.join(', ')}`)
   const producer = { type: 'verifier' as const, ref: 'code.required-checks' }
   const diffNames = async (repository: string, from: string, to: string): Promise<string[]> =>
     from === to ? [] : (await git(repository, ['diff', '--name-only', '--no-renames', from, to])).split('\n').filter(Boolean)
@@ -193,6 +214,16 @@ export function requiredChecks({
     // Item nodever-1: a configured *_HOME or *_DIR that is not there fails now, not later inside a check.
     const missing = missingEnvPath(givenEnv)
     if (missing) return verdict('error', `checkEnv names a path that does not exist: ${missing} (fix the verifiers row's checkEnv)`, [])
+    const unwritable = sandbox ? missingWritablePath(givenEnv, checkWritable) : undefined
+    if (unwritable)
+      return verdict('error', `checkWritable names a path that is not an absolute path that exists: ${unwritable} (fix the verifiers row's checkEnv)`, [])
+    const bound = sandbox ? envBinds(givenEnv, checkWritable) : undefined
+    if (bound && 'refused' in bound)
+      return verdict(
+        'error',
+        `checkEnv names a path the Sandbox cannot bind (hidden, or inside a writable path): ${bound.refused} (fix the verifiers row's checkEnv)`,
+        [],
+      )
     const scratch = scratchOf(request.attemptId)
     const out = await checkout(tree.repository, tree.commit, scratch)
     if ('error' in out) return verdict('error', out.error, [])
@@ -222,13 +253,14 @@ export function requiredChecks({
       // What a check sees as its base (SYSTEM_CHECK_BASE): the commit the checks were pinned from, unless that is the commit under check (a release,
       // pinned from itself), when it is the parent the tree names (the running release); else unit-affected and the impact check saw no change (2026-11-30).
       const checkBase = merged.kind === 'merged' ? merged.tip : tree.commit === checks.source.commit && tree.parent ? tree.parent : checks.source.commit
-      const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '' })
+      const reuse = reuseIndex(artifacts, tree.repository, { checks, extraNames: extra, nodeVersion: node?.version ?? '', writable: checkWritable })
       const runDeps: CheckRunDeps = {
         spawner,
         now,
         sandbox,
-        givenEnv,
+        givenEnv: bound ? bound.env : givenEnv,
         extra,
+        binds: bound?.binds,
         checkBase,
         path,
         scratch,

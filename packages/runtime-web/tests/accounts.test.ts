@@ -4,7 +4,7 @@
  * No browser: nothing here starts one.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -311,5 +311,18 @@ test('a clock of 0, a `maxOutsideChars` that is not a whole number of 0 or more,
   assert.deepEqual(
     workers.map((w) => w.ref),
     ['web/chatgpt/a3'],
+  )
+})
+
+test('an Account on a Site whose map sets `answerStableMs: 0` is accepted: the map’s 0 is not the Account’s clock', () => {
+  const dir = mkdtempSync(join(root, 'zero-'))
+  const text = readFileSync(new URL('./fake-other.ui.yaml', import.meta.url), 'utf8')
+  assert.match(text, /^ {2}answerStableMs: 400$/m, 'the fixture sets the clock to replace')
+  writeFileSync(join(dir, 'fake-other.ui.yaml'), text.replace(/^ {2}answerStableMs: 400$/m, '  answerStableMs: 0'))
+  const { listings, workers } = mount([{ ref: 'web/fake-other/zero', site: 'fake-other' }], { sites: [join(dir, 'fake-other.ui.yaml')] })
+  assert.equal(listings[0]!.status().available, true, listings[0]!.status().reason)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/fake-other/zero'],
   )
 })

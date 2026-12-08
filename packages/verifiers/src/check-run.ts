@@ -7,11 +7,11 @@ import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Spawner } from '@system/attempt'
 import { CLOCKS, isSetup } from '@system/work/contract'
 import type { FailureFields } from '@system/work'
-import { confine, type SandboxGetter } from './confine.ts'
+import { confine, type EnvBind, type SandboxGetter } from './confine.ts'
 import { failureLine } from './reasons.ts'
 import type { Check, CheckRun } from './checks.ts'
 
@@ -56,6 +56,12 @@ export function pnpmOn(path: string, home: string): string | undefined {
 /** Item nodever-1: the first `checkEnv` variable named `*_HOME` or `*_DIR` whose path does not exist, as `NAME=path`. */
 export function missingEnvPath(env: Record<string, string>): string | undefined {
   const name = Object.keys(env).find((k) => /(_HOME|_DIR)$/.test(k) && !existsSync(env[k]!))
+  return name ? `${name}=${env[name]}` : undefined
+}
+
+/** Item sbxenv-2: the first `checkWritable` name whose `checkEnv` value is not an absolute path that exists, as `NAME=value`. */
+export function missingWritablePath(env: Record<string, string>, writable: readonly string[]): string | undefined {
+  const name = writable.find((k) => !isAbsolute(env[k] ?? '') || !existsSync(env[k]!))
   return name ? `${name}=${env[name]}` : undefined
 }
 
@@ -176,6 +182,8 @@ export interface CheckRunDeps {
   /** The verifiers row's `checkEnv` and its variable names. */
   givenEnv: Record<string, string>
   extra: string[]
+  /** Item sbxenv-5: the binds `requiredChecks` resolved before the checkout, bound as given. */
+  binds?: EnvBind[] | undefined
   /** `SYSTEM_CHECK_BASE`: the commit the change is compared with. */
   checkBase: string
   /** PATH of the check, with the repository's Node first; the verify attempt's throwaway directory. */
@@ -198,7 +206,7 @@ export async function runCheck(
   home: string,
   alongside: boolean,
 ): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
-  const { spawner, now, sandbox, givenEnv, extra, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
+  const { spawner, now, sandbox, givenEnv, extra, binds, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
   // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
@@ -215,7 +223,7 @@ export async function runCheck(
   }
   const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
   const spawned = spawner.spawn({
-    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env }) : argv,
+    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env, binds }) : argv,
     cwd,
     signal: backstop,
     graceMs: CLOCKS.checkGraceMs,
@@ -236,6 +244,8 @@ export async function runCheck(
     stderrTail: outputTail(spawned.stderr()),
     ...(leftovers.length ? { leftovers } : {}),
     ...(extra.length ? { checkEnv: extra } : {}),
+    // Item sbxenv-3 (N-1): `checkWritable` is not written yet: the release before has a strict `check-run@1` schema. The release after this one writes it
+    // (the sorted names, absent when none); the reuse key already holds them.
     ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}),
     ...(pnpmVersion ? { pnpmVersion } : {}),
   }

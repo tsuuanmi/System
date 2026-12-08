@@ -36,7 +36,7 @@ export interface ReuseIndex {
 export function reuseIndex(
   artifacts: Artifacts,
   repository: string,
-  { checks, extraNames, nodeVersion }: { checks: Checks; extraNames: string[]; nodeVersion: string },
+  { checks, extraNames, nodeVersion, writable = [] }: { checks: Checks; extraNames: string[]; nodeVersion: string; writable?: readonly string[] },
 ): ReuseIndex {
   type Entry = { path: string; mode: string; type: string; oid: string }
   const lists = new Map<string, Promise<Entry[]>>()
@@ -114,6 +114,8 @@ export function reuseIndex(
         JSON.stringify({
           definition: { name, run, timeoutSeconds, paths },
           env: extraNames,
+          // Item sbxenv-2: a pass made while a path was writable is not reused once it is not; absent when none, so keys before this field hold.
+          ...(writable.length ? { writable: [...new Set(writable)].sort() } : {}),
           toolchain: await toolchainOf(commit),
           files,
           ...history,

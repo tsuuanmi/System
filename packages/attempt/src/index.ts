@@ -12,6 +12,7 @@ export {
   attemptPolicy,
   attemptSandbox,
   hostRelease,
+  liesIn,
   realHost,
   sandboxPolicy,
   startCommand,

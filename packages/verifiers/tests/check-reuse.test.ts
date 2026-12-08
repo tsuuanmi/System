@@ -1,7 +1,12 @@
 /** The reuse index reads the store once per verify, not once per check. */
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Artifacts } from '@system/artifacts/contract'
+import { git } from '@system/git'
+import { makeRepo } from '../../testing/support/repo.ts'
 import { reuseIndex } from '../src/check-reuse.ts'
 import type { Checks } from '../src/checks.ts'
 
@@ -64,4 +69,21 @@ test('find: a verdict that ran a check is named over one that reused it; timed o
   assert.deepEqual(await index.find('k', 'lint'), { run: 'r1', verdict: 'v2' })
   assert.equal(await index.find('k2', 'slow'), undefined)
   assert.equal(await index.find('k3', 'leaky'), undefined)
+})
+
+test('keyOf: a pass under checkWritable is not reused once the name is removed (Item sbxenv-2)', async () => {
+  const { dir } = makeRepo({ tmp: mkdtempSync(join(tmpdir(), 'reuse-writable-')), files: { 'a.txt': 'x' } })
+  const commit = (await git(dir, ['rev-parse', 'HEAD'])).trim()
+  const one = { name: 'lint', run: 'true', timeoutSeconds: 60 } as unknown as Checks['checks'][number]
+  const withChecks = { ...checks, checks: [one] } as Checks
+  const key = (writable?: string[]) =>
+    reuseIndex(fakeStore({}).artifacts, dir, { checks: withChecks, extraNames: ['X'], nodeVersion: 'v24', ...(writable ? { writable } : {}) }).keyOf(
+      one,
+      commit,
+      commit,
+    )
+  const open = await key(['X'])
+  assert.notEqual(open, await key([]), 'removing X changes the key')
+  assert.equal(await key([]), await key(), 'no writable names is the key before this field')
+  assert.equal(await key(['B', 'A']), await key(['A', 'B']), 'the names are sorted')
 })

@@ -12,6 +12,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { memoryWorkTable, until } from '../../testing/support/memory.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
+import { commitLane, type Lane } from '../src/lane.ts'
 import type { Verdict } from '../src/kinds.ts'
 import type { Caller, WorkRecord } from '../src/record.ts'
 import { Capabilities, type EffectIntent, type EffectOutcome, type EffectPort, type Reconciled, type VerifyResult } from '../src/registry.ts'
@@ -37,6 +38,8 @@ interface Options {
   apply?: (intent: EffectIntent, remote: Remote) => Promise<ScriptedOutcome>
   reconcile?: (intent: EffectIntent, remote: Remote) => Promise<Reconciled>
   validate?: EffectPort['validate']
+  /** The Host's commit lane; none by default. */
+  lane?: Lane
 }
 
 function world(rows = new Map<string, WorkRecord>(), remote: Remote = { published: new Map(), applies: 0 }) {
@@ -128,7 +131,7 @@ function controller(w: ReturnType<typeof world>, options: Options = {}) {
         })
       )(intent, w.remote),
   })
-  return new WorkController(w.table, w.specStore, capabilities)
+  return new WorkController(w.table, w.specStore, capabilities, options.lane)
 }
 
 const SHIP = readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8')
@@ -274,6 +277,96 @@ test('an approval of one merge commit does not carry to the next held merge comm
   assert.ok(held?.type === 'effect-observed' && held.held)
   assert.notEqual(held.held, seen[0]!.approvedMerge)
   assert.equal(seen.length, 2)
+})
+
+/** An apply that waits until the test lets it go, as a merge queue running the checks on a merge commit does for minutes. */
+function slowMerge(w: ReturnType<typeof world>) {
+  const order: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let applying = false
+  const apply = async (intent: EffectIntent): Promise<ScriptedOutcome> => {
+    applying = true
+    await gate
+    order.push('applied')
+    w.remote.applies += 1
+    w.remote.published.set(intent.operationId, { branch: `system/${intent.workId}`, commit: intent.subject })
+    return { state: 'applied', reason: 'merged', detail: w.remote.published.get(intent.operationId)! }
+  }
+  return { order, release, apply, applying: () => applying }
+}
+
+test('an approved merge runs outside the commit lane: other Works are admitted and run while its checks run', async () => {
+  const w = world()
+  const lane = commitLane()
+  const merge = slowMerge(w)
+  const c = controller(w, {
+    lane,
+    apply: async (intent) =>
+      intent.approvedMerge ? merge.apply(intent) : { state: 'failed', reason: 'inconclusive', held: w.store('merge/1', 'git-tree'), detail: {} },
+  })
+  const held = await c.run((await admit(c, w)).id)
+  assert.equal(held.state.status, 'held', held.state.reason)
+  const decided = c.decide(held.id, { decision: 'approved', caller: human, reason: 'fine' })
+  await until(merge.applying, 'the approved merge to start')
+  // What a submit, run or cancel of another Work does at the Host: enter the lane.
+  void lane('test:probe', async () => {
+    merge.order.push('lane')
+  })
+  await until(() => merge.order.includes('lane'), 'the lane while the merge runs')
+  // An upgrade's drain still waits for the merge, as it did while the merge held the lane.
+  const drained = c.drain().then(() => merge.order.push('drained'))
+  await lane('test:barrier', async () => {})
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(merge.order, ['lane'])
+  merge.release()
+  const done = await decided
+  await drained
+  assert.equal(done.state.status, 'succeeded', done.state.reason)
+  assert.deepEqual(merge.order, ['lane', 'applied', 'drained'])
+  assert.equal(w.remote.applies, 1)
+})
+
+test('a run that reconciles an effect a lost host intended applies it outside the commit lane', async () => {
+  const w = world()
+  const first = controller(w, { apply: () => new Promise(() => {}) })
+  const admitted = await admit(first, w)
+  void first.run(admitted.id)
+  await until(() => types(w.rows.get(admitted.id)!).includes('effect-intended'), 'the effect intent')
+  const lane = commitLane()
+  const merge = slowMerge(w)
+  const running = controller(w, { lane, apply: merge.apply }).run(admitted.id)
+  await until(merge.applying, 'the effect to be applied')
+  void lane('test:probe', async () => {
+    merge.order.push('lane')
+  })
+  await until(() => merge.order.includes('lane'), 'the lane while the effect is applied')
+  merge.release()
+  const done = await running
+  assert.equal(done.state.status, 'succeeded', done.state.reason)
+  assert.deepEqual(merge.order, ['lane', 'applied'])
+  assert.deepEqual(
+    done.events.filter((e) => e.type === 'effect-observed').map((e) => e.type === 'effect-observed' && e.state),
+    ['absent', 'applied'],
+  )
+})
+
+test('cancelling a Work whose lost host intended an effect reads the remote and applies nothing', async () => {
+  const w = world()
+  const first = controller(w, { apply: () => new Promise(() => {}) })
+  const admitted = await admit(first, w)
+  void first.run(admitted.id)
+  await until(() => types(w.rows.get(admitted.id)!).includes('effect-intended'), 'the effect intent')
+  const cancelled = await controller(w).cancel(admitted.id, { caller: human, reason: 'not this one' })
+  assert.ok(typeof cancelled !== 'string')
+  assert.equal(cancelled.state.status, 'cancelled')
+  assert.equal(w.remote.applies, 0)
+  assert.deepEqual(
+    cancelled.events.filter((e) => e.type === 'effect-observed').map((e) => e.type === 'effect-observed' && e.state),
+    ['absent'],
+  )
 })
 
 test('a host lost after the intent and before the effect: reconcile finds nothing, the effect is applied once', async () => {
