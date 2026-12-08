@@ -124,6 +124,10 @@ export async function runUpdate(context: InstallContext, args: string[], origin:
     cli: entry,
     origin: await origin(),
     unit: unitPath(homedir()),
+    home: process.env.HOME,
+    mkdir: (path) => {
+      mkdirSync(path, { recursive: true })
+    },
     run: (command, commandArgs, cwd) =>
       command === entry ? capture(process.execPath, [entry, ...commandArgs], env, cwd) : capture(command, commandArgs, env, cwd),
     ...files,

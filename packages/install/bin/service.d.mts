@@ -9,6 +9,15 @@ export function checkoutEntry(repo: string, read?: (path: string) => string | un
 export function installEntry(repo: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseEntry(release: string, exists: (path: string) => boolean, read?: (path: string) => string | undefined): string
 export function releaseWorkflow(release: string, name: string): string
+export function linkItemSkill(deps: {
+  install: string
+  home: string | undefined
+  readlink(path: string): string | undefined
+  exists(path: string): boolean
+  switchLink(path: string, target: string): void
+  mkdir(path: string): void
+  log(line: string): void
+}): void
 export function launcherText(): string
 export function installRoot(repo: string, exists: (path: string) => boolean): string
 export function serviceMode(options: {

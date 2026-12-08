@@ -25,11 +25,20 @@ function machine(
     skew?: boolean
     unitFailed?: boolean
     unregistered?: string[]
+    /** What `<home>/.claude/skills/item-line` is before the update: a link to this target, or a directory. */
+    skillLink?: string
+    skillDir?: boolean
   } = {},
 ) {
   const ran: string[] = []
   const links = new Map<string, string>(options.current ? [['/i/current', `releases/${options.current}`]] : [])
-  const dirs = new Set<string>(['/i/source', ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`)])
+  if (options.skillLink) links.set('/h/.claude/skills/item-line', options.skillLink)
+  const made: string[] = []
+  const dirs = new Set<string>([
+    ...(options.skillDir ? ['/h/.claude/skills/item-line'] : []),
+    '/i/source',
+    ...(options.releases ?? (options.current ? [options.current] : [])).map((r) => `/i/releases/${r}`),
+  ])
   const log: string[] = []
   const written = new Map<string, string>()
   const modes = new Map<string, number | undefined>()
@@ -40,6 +49,10 @@ function machine(
     cli: '/cli/bin/system',
     origin: 'git@example:o/System.git',
     waitMs: 60_000,
+    home: '/h',
+    mkdir: (path: string) => {
+      made.push(path)
+    },
     log: (line: string) => {
       log.push(line)
     },
@@ -127,7 +140,7 @@ function machine(
       return { status: 0, stdout: '' }
     },
   }
-  return { deps, ran, links, dirs, log, written, modes, probes: () => probes }
+  return { deps, made, ran, links, dirs, log, written, modes, probes: () => probes }
 }
 
 /** Whether the Install record names an install check still to run (a failed Install keeps its record, without one). */
@@ -245,6 +258,39 @@ test('the switch of current writes the install-owned launcher <install>/bin/syst
   const first = machine()
   assert.equal(await update(first.deps), 0)
   assert.equal(first.written.get('/i/bin/system'), launcherText())
+})
+
+const SKILL = '/h/.claude/skills/item-line'
+const SKILL_TARGET = '/i/current/.agents/skills/item-line'
+
+test('the switch of current links the skill item-line into the home through current: made, a foreign directory or link kept, a link into the install replaced', async () => {
+  const made = machine({ current: OLD })
+  assert.equal(await update(made.deps), 0)
+  assert.equal(made.links.get(SKILL), SKILL_TARGET)
+  assert.ok(made.made.includes('/h/.claude/skills'))
+  const first = machine()
+  assert.equal(await update(first.deps), 0)
+  assert.equal(first.links.get(SKILL), SKILL_TARGET)
+
+  const dir = machine({ current: OLD, skillDir: true })
+  assert.equal(await update(dir.deps), 0)
+  assert.equal(dir.links.get(SKILL), undefined)
+  assert.ok(dir.log.some((line) => line.includes(SKILL)))
+
+  const foreign = machine({ current: OLD, skillLink: '/elsewhere/item-line' })
+  assert.equal(await update(foreign.deps), 0)
+  assert.equal(foreign.links.get(SKILL), '/elsewhere/item-line')
+  assert.ok(foreign.log.some((line) => line.includes(SKILL)))
+
+  const mine = machine({ current: OLD, skillLink: '/i/releases/old/.agents/skills/item-line' })
+  assert.equal(await update(mine.deps), 0)
+  assert.equal(mine.links.get(SKILL), SKILL_TARGET)
+})
+
+test('a revert links the skill too', async () => {
+  const m = machine({ current: SHA, releases: [SHA, OLD] })
+  assert.equal(await update({ ...m.deps, to: OLD }), 0)
+  assert.equal(m.links.get(SKILL), SKILL_TARGET)
 })
 
 test('a revert writes the launcher too', async () => {
