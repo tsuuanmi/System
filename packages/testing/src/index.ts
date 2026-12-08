@@ -116,6 +116,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       version: '1',
       capabilities: config.verifiers ?? [],
       accepts: ['fake-output'],
+      environment: () => 'test',
       async criteria(request) {
         return note(request.capability, request.name)
       },

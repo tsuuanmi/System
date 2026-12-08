@@ -92,6 +92,7 @@ function controller(w: ReturnType<typeof world>, options: Options = {}) {
     version: '1',
     capabilities: ['code.required-checks'],
     accepts: ['git-tree'],
+    environment: () => 'test',
     async criteria() {
       return w.store('criteria', 'checks')
     },

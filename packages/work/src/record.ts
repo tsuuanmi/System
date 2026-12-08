@@ -13,8 +13,8 @@ const at = z.string()
 const TERMINAL_STATUSES = ['succeeded', 'failed', 'held', 'cancelled'] as const
 const status = z.enum(['running', ...TERMINAL_STATUSES])
 const operatorId = z.string().min(1)
-/** Who issues a command: the only callers a new event carries. */
-export const callerSchema = z.object({ type: z.enum(['human', 'agent']), operatorId }).strict()
+/** Who issues a command: the only callers a new event carries. `host` is the Host itself (it verifies again when the check environment changed, reverify-1). */
+export const callerSchema = z.object({ type: z.enum(['human', 'agent', 'host']), operatorId }).strict()
 /**
  * A caller as a stored event may name it. `orchestrator` is no longer issued (ADR-0009 is superseded); it stays
  * accepted so records stored before still open and replay.
@@ -204,6 +204,8 @@ export const eventSchema = z.discriminatedUnion('type', [
       verdictId: contentIdSchema.optional(),
       evidence: z.array(contentIdSchema).optional(),
       verifier: z.object({ ref: z.string(), version: z.string() }).strict().optional(),
+      /** The verifier's check environment when it judged (`VerifierPort.environment`); absent in a record stored before, which counts as another environment. */
+      environment: z.string().optional(),
       /** The second run of the check on the same change; the id is the first run's verdict. */
       rerunOf: contentIdSchema.optional(),
       /** Old records only: the Verifier's marker of an Outside verdict; never read. */

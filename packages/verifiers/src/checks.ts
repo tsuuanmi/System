@@ -53,6 +53,7 @@ import {
   scratchOf,
   type CheckRunDeps,
 } from './check-run.ts'
+import { checkEnvironment } from './environment.ts'
 import { reuseIndex } from './check-reuse.ts'
 import { mergeWithBase, type Merged } from './merge-with-base.ts'
 import { SATISFIED_TESTS, satisfiedTests } from './satisfied-tests.ts'
@@ -163,6 +164,7 @@ export function requiredChecks({
     },
     // A task on its own (code-checks.yaml alone) has its base commit checked as it is.
     accepts: ['git-tree', 'task'],
+    environment: () => checkEnvironment({ checkEnv: givenEnv, checkWritable, sandboxed: sandbox?.() !== undefined }),
     async criteria({ name, input }) {
       // A typo must not silently mean "every check passes".
       if (!(CRITERIA_NAMES as readonly string[]).includes(name))

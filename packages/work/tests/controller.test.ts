@@ -113,6 +113,7 @@ function harness(
     version: '1',
     capabilities: ['code.required-checks', 'research.citation-check'],
     accepts: ['output'],
+    environment: () => 'test',
     async criteria(request) {
       const criteria = id(`criteria/${request.name}`)
       specs.stored.add(criteria)
@@ -502,6 +503,7 @@ test('an unpinned Work is refused at admit when no registered Account provides a
     version: '1',
     capabilities: ['research.citation-check'],
     accepts: ['output'],
+    environment: () => 'test',
     async criteria(request) {
       const c = id(`criteria/${request.name}`)
       specs.stored.add(c)

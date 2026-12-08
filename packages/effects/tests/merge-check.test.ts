@@ -33,6 +33,7 @@ async function world(version = '1', accepts = ['file']) {
     version,
     capabilities: ['unit'],
     accepts,
+    environment: () => 'test',
     criteria: async () => criteria,
     async verify(request) {
       asked.push(request)
