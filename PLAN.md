@@ -541,7 +541,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   stopped: from 11:18 no Work recorded an event, a cancel of an ended Work got no answer, and the Host slept at 0% CPU
   while its only child was the merge re-check of DNA's `het-1` (approved at 11:11). What holds the lane is not found yet.
   The operator had `system work submit` fixed by hand (it admits and starts in one call, `submitrun-1` done directly);
-  the Schedule's same two-call submit is `submitrun-2`.
+  the Schedule's same two-call submit is `submitrun-2`. The operator allowed a restart at 12:27, which freed the lane
+  (`lanehold-1` makes the next hang name its section); after it, a publish the Host found absent at start waits for an
+  explicit `work run`, as designed (DNA's `het-1`). The eighth Critique (work:616dbdd8, summary `sha256:87ffe46b94d0`)
+  read `sbxenv-8` alone and found its code right: what is left is docs and tests (`sbxenv-9`). The Host's live row and
+  PATH, run through the built `envBinds` and `confine` of 51892fac on 2026-12-08, bind every value and refuse nothing,
+  as set today and with `CARGO_TARGET_DIR` and `UV_CACHE_DIR` in `checkWritable`.
 
 ## 4. Future, not current gates
 
