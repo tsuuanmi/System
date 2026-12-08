@@ -35,7 +35,7 @@ function withEnv(values: Record<string, string | undefined>, body: () => void): 
 
 test('the defaults are generous and come from one place', () => {
   const web = webDefaults(join(root, 'p'), MAP)
-  assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS })
+  assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS, stable: (MAP.settings?.answerStableMs ?? TIMEOUT_DEFAULTS.stable * 1000) / 1000 })
   assert.ok(TIMEOUT_DEFAULTS.close > 0, 'a tab closing has a clock of its own')
   assert.ok(TIMEOUT_DEFAULTS.load >= 120 && TIMEOUT_DEFAULTS.answer >= 1800 && TIMEOUT_DEFAULTS.launch >= 120 && TIMEOUT_DEFAULTS.backstop >= 6 * 3600)
   assert.ok(TIMEOUT_DEFAULTS.screenshot >= 30 && TIMEOUT_DEFAULTS.diagnostics >= 30 && TIMEOUT_DEFAULTS.launchGrace >= 10)
@@ -124,4 +124,16 @@ test('chromeTmpdir throws when no short directory can be had, and when the short
   mkdirSync(join(runtime, 'elsewhere'))
   symlinkSync(join(runtime, 'elsewhere'), join(runtime, `system-chrome-${userInfo().uid}`))
   withEnv({ TMPDIR: deep, XDG_RUNTIME_DIR: runtime }, () => assert.throws(() => chromeTmpdir(), /is not a directory of this user/))
+})
+
+test("a map's answer clocks take effect: the Account's own, then the map's settings, then the default", () => {
+  const map = { ...MAP, settings: { ...MAP.settings, answerTimeoutMs: 600_000 } }
+  const web = webDefaults(join(root, 'p'), map)
+  assert.equal(procedureMap(web, map).settings.answerTimeoutMs, 600_000)
+  assert.equal(clockMs(web, 'answer'), 600_000)
+  const base = webDefaults(join(root, 'p'), MAP)
+  assert.equal(procedureMap(base, MAP).settings.answerTimeoutMs, 1_800_000)
+  const own = { ...web, timeouts: { ...web.timeouts, answer: 300 } }
+  assert.equal(procedureMap(own, map).settings.answerTimeoutMs, 300_000)
+  assert.equal(clockMs(own, 'answer'), 300_000)
 })

@@ -28,6 +28,9 @@ Everything else (modes, attachment chips, the Site's own clocks in `settings`, p
 what the Site puts over its page in `overlays`, the control tokens a Site leaks into its text, blocks a Site shows without their name) is in the schema, with a description of each key. Elements are ordered
 candidates: the first that matches is used, and a later one that matches reports the earlier ones as drifted.
 
+The answer clocks resolve in one order: an Account's own `timeouts` (`stable`, `answer`, `backstop`, `loadBackstop`), then the map's
+`settings` (`answerStableMs`, `answerTimeoutMs`, `answerBackstopMs`, `loadBackstopMs`), then the Runtime's `TIMEOUT_DEFAULTS`.
+
 ## Changing a map
 
 When a Site changed its page or its models, or a new Site is wanted, follow the skill

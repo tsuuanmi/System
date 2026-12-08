@@ -73,7 +73,18 @@ export type LaunchConfig = Pick<WebConfig, 'profileDir' | 'executablePath' | 'ma
 
 /** The settings of an Account that sets none: the Site's home (its map's `site`), a temporary chat when the Site has one. */
 export function webDefaults(profileDir: string, map: UiMap): WebConfig {
-  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: homeUrl(map), timeouts: { ...TIMEOUT_DEFAULTS }, maxOutsideChars: 200 }
+  return { profileDir, temporaryChat: !!map.site?.temporaryChat, url: homeUrl(map), timeouts: { ...TIMEOUT_DEFAULTS, ...mapClocks(map) }, maxOutsideChars: 200 }
+}
+
+/** The clocks the UI map's `settings` set (milliseconds there, seconds here): the Account's own win over these, these over `TIMEOUT_DEFAULTS`. */
+function mapClocks(map: UiMap): Partial<Record<'stable' | 'answer' | 'backstop' | 'loadBackstop', number>> {
+  const { answerStableMs, answerTimeoutMs, answerBackstopMs, loadBackstopMs } = map.settings ?? {}
+  return {
+    ...(answerStableMs !== undefined ? { stable: answerStableMs / 1000 } : {}),
+    ...(answerTimeoutMs !== undefined ? { answer: answerTimeoutMs / 1000 } : {}),
+    ...(answerBackstopMs !== undefined ? { backstop: answerBackstopMs / 1000 } : {}),
+    ...(loadBackstopMs !== undefined ? { loadBackstop: loadBackstopMs / 1000 } : {}),
+  }
 }
 
 /**
