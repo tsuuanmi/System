@@ -103,7 +103,12 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   the Host. A Host that notices new code on disk restarts itself
   ([Upgrading](#upgrading-on-new-code-d)), and a hello from the code it is
   upgrading to is refused with `-32002` (`UPGRADING`), "retry in a moment",
-  which the thin client retries for a few seconds.
+  which the thin client retries for a few seconds. A `system` command passes
+  `onUpgrading` to the hello: each `UPGRADING` answer is progress (the Host
+  lives and finishes its attempts), so it starts the retry clock again and the
+  command says once on stderr that it waits for the upgrade. A Host that is not
+  running keeps the bound, and a caller without `onUpgrading` (the update's
+  probe, `system mcp`) gets the refusal when the bound passes.
 - **Caller.** Every call records its caller: human at a terminal or agent.
 - **Receipts.** `submit`, `run`, `retry`, `cancel` and `approve` carry a
   client `commandId`. A repeated `commandId` returns the stored result. The

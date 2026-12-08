@@ -113,8 +113,10 @@ a *stable release* is a product question, answered by the
 While it upgrades the Host starts no new attempt and lets the running ones
 finish; Works can still be submitted and wait. The log lines, exit status,
 retries and exit grace are in [the Host](../architecture/host.md#upgrading-on-new-code-d).
-A command run meanwhile waits up to 3 s, reads still work, and one that changes
-something says to retry once the Host has restarted.
+A `system` command run meanwhile waits for the Host (every `UPGRADING` answer
+starts its 3 s clock again) and says so once on stderr; the update's own probe
+gets the refusal at once and `system mcp` after 3 s, reads still work, and a change over
+a read-only connection says to retry once the Host has restarted.
 `systemctl --user restart system` stops the Host at once and interrupts the
 attempts. A Host run from a development checkout restarts itself on a build
 there, not while the `.building` file `corepack pnpm build` keeps exists.

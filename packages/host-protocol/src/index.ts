@@ -533,14 +533,21 @@ export interface HelloOptions extends ConnectOptions {
   caller: Caller
   /** Ask only to read: a Host upgrading to other code then serves its read rows to any version. */
   readOnly?: boolean
+  /**
+   * Wait for an upgrading Host: each `UPGRADING` answer is progress (the Host lives and finishes its attempts), so it
+   * starts the `retry` clock again and calls this with the answer's message. Without it, `retry` counts through the
+   * upgrade, which suits a caller that only asks whether a Host answers.
+   */
+  onUpgrading?: (message: string) => void
 }
 
 /**
  * Connect and say hello, trying again for `options.retry` ms while the Host is away or is upgrading to this
  * client's code. After that the last refusal is the error: not running, or the upgrade that has not finished.
+ * With `onUpgrading` the clock counts only while no Host answers.
  */
 export async function connectHello(path: string, options: HelloOptions): Promise<Client> {
-  const until = Date.now() + (options.retry ?? 0)
+  let until = Date.now() + (options.retry ?? 0)
   for (;;) {
     try {
       const client = await connectOnce(path, options)
@@ -552,7 +559,12 @@ export async function connectHello(path: string, options: HelloOptions): Promise
         throw error
       }
     } catch (error) {
-      const away = error instanceof NotRunning || (error instanceof RpcError && error.code === UPGRADING)
+      const upgrading = error instanceof RpcError && error.code === UPGRADING
+      if (upgrading && options.onUpgrading) {
+        options.onUpgrading(error.message)
+        until = Date.now() + (options.retry ?? 0)
+      }
+      const away = error instanceof NotRunning || upgrading
       if (!away || Date.now() >= until) throw error
       await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY))
     }
