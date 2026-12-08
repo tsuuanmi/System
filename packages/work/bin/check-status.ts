@@ -52,18 +52,28 @@ function anchorCheck(statusPath: string, text: string, items: ReturnType<typeof 
   const top = toplevelSync(dirname(abs))
   const baseText = readAtSync(top, base, relative(top, abs).split('\\').join('/'))
   const before = new Map(baseText === undefined ? [] : parseStatus(baseText).items.map((i) => [i.id, i]))
-  const read = (p: string): string | undefined => {
+  const readTree = (p: string): string | undefined => {
     try {
       return readFileSync(resolve(top, p), 'utf8')
     } catch {
       return undefined // absent or a directory: the rule reports it as missing
     }
   }
-  const entryTests = entryTestsOf(read('.system/repository.yaml') ?? '')
+  const rel = relative(top, abs).split('\\').join('/')
+  const lines = text.split('\n')
+  /** The commit that wrote line `n` of the file (`blame --porcelain`: the first token of its first line); undefined for a line not yet committed (the all-zero commit). */
+  const writer = (n: number): string | undefined => {
+    const oid = gitSync(top, ['blame', '--porcelain', '-L', `${n},${n}`, '--', rel]).split(' ', 1)[0]
+    return oid && /[^0]/.test(oid) ? oid : undefined
+  }
   const found: string[] = []
   for (const item of items) {
     const old = before.get(item.id)
     if (item.done || (old && !old.done && old.title === item.title && old.workflow === item.workflow)) continue
+    const at = lines.findIndex((line) => new RegExp(`^[-*] \\[[ xX]\\] ${item.id}(\\s|$)`).test(line)) + 1
+    const commit = at ? writer(at) : undefined
+    const read = commit ? (p: string) => readAtSync(top, commit, p) : readTree
+    const entryTests = entryTestsOf(read('.system/repository.yaml') ?? '')
     for (const problem of anchorProblems(item, read, entryTests)) found.push(`${item.id}: ${problem}`)
   }
   return found
