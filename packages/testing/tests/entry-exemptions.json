@@ -28,19 +28,11 @@
     "workers.recheck": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed"
   },
   "commands": {
-    "approve": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "artifact cat": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "deny": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "mcp": "smoke tests start `system mcp` through an MCP transport, not a run([...]) of the entry",
-    "milestone merge": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "release approve": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "schema": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "status": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "task new": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "update": "no smoke test runs `system update` through the entry",
-    "work replay": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "work run": "no smoke test runs it as `system <words>`; a smoke test is owed",
-    "work trace": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "workers recheck": "no smoke test runs it as `system <words>`; a smoke test is owed"
   }
 }

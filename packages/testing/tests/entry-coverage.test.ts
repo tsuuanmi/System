@@ -39,10 +39,16 @@ const entry = ['init', 'update', 'mcp', 'bootstrap check', 'bootstrap plan']
 const commands = [...new Set([...thin, ...hostProcess, ...entry])].sort()
 const ops = Object.keys(tableOf(operations({} as Services))).sort()
 
-/** The words each `run([...])`/`runAsync([...])` of a smoke file starts with (its leading string literals). */
-const argvs = smoke.flatMap((text) =>
-  [...text.matchAll(/\b(?:run|runAsync)\(\s*\[((?:\s*'[^'\n]*'\s*,?)*)/g)].map((m) => [...m[1]!.matchAll(/'([^'\n]*)'/g)].map((w) => w[1]!)),
-)
+/** The text of a source with its comments blanked (string and template literals are kept whole, so a `//` inside one stays). */
+export const withoutComments = (text: string): string =>
+  text.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => (m.startsWith('/') ? ' ' : m))
+
+/** The words each `run([...])`/`runAsync([...])`/`system([...])` of a source starts with (its leading string literals); a commented call is none. */
+export const argvsOf = (text: string): string[][] =>
+  [...withoutComments(text).matchAll(/\b(?:run|runAsync|system)\(\s*\[((?:\s*'[^'\n]*'\s*,?)*)/g)].map((m) =>
+    [...m[1]!.matchAll(/'([^'\n]*)'/g)].map((w) => w[1]!),
+  )
+const argvs = smoke.flatMap(argvsOf)
 const commandCovered = (name: string): boolean => {
   const words = name.split(' ')
   return argvs.some((argv) => words.every((w, i) => argv[i] === w))
@@ -77,4 +83,25 @@ test('every system command is driven by a smoke test, or listed with a reason in
     assert.ok(reason.trim() !== '', `exemption ${name} has no reason`)
     assert.ok(!commandCovered(name), `command ${name} is driven by a smoke test now: delete its exemption`)
   }
+})
+
+/** The number of exemptions entry-exemptions.json holds: lowered when one goes, so a new exemption means editing this in review. */
+const exemptionCount = { operations: 26, commands: 6 }
+
+test('the exemption lists hold no more than the pinned count', () => {
+  assert.equal(Object.keys(exemptions.operations).length, exemptionCount.operations, 'operations exemptions: lower the constant when one goes')
+  assert.equal(Object.keys(exemptions.commands).length, exemptionCount.commands, 'commands exemptions: lower the constant when one goes')
+})
+
+test('argvsOf sees a system([...]) call and ignores a commented one', () => {
+  const text = [
+    "const a = system(['task', 'new', '--text', 'x'])",
+    "// system(['line', 'comment'])",
+    "/* system(['block', 'comment']) */",
+    "const url = 'http://x'; run(['after', 'url'])",
+  ].join('\n')
+  assert.deepEqual(argvsOf(text), [
+    ['task', 'new', '--text', 'x'],
+    ['after', 'url'],
+  ])
 })
