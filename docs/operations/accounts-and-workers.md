@@ -48,20 +48,20 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
 - id: verifiers
   config:
     checkEnv:
-      RUSTUP_HOME: ~/.rustup
-      CARGO_HOME: ~/.cargo
-      CARGO_TARGET_DIR: ~/.cache/system-cargo-target
-      UV_CACHE_DIR: ~/.cache/uv
+      RUSTUP_HOME: /home/alice/.rustup
+      CARGO_HOME: /home/alice/.cargo
+      CARGO_TARGET_DIR: /home/alice/.cache/system-cargo-target
+      UV_CACHE_DIR: /home/alice/.cache/uv
     checkWritable: [CARGO_TARGET_DIR, UV_CACHE_DIR]
 ```
 
 In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
-(read-only unless its name is in `checkWritable`; a link is bound by its real path). Write the paths out (the example's `~` stands for your home).
+(read-only unless its name is in `checkWritable`; a link is bound by its real path and given to the check as that real path). Write the paths out as absolute paths (no `~`).
 A named path, a credential included, is readable by every check, and checks have the network. A writable path
 persists, is shared input to the verdicts of every Work and repository, and must hold no program the Host runs (not `CARGO_HOME` or `RUSTUP_HOME`).
 
-- Left unbound: a value that is not a path that exists (a path list such as `/a:/b`, a directory a check creates), and one whose real path is the home, `~/.system` (the Host state), the install directory (`$SYSTEM_INSTALL`) or contains one of them (`/`, `/home`).
-- Refused (an `error` verdict naming `NAME=value`): a value whose real path lies in `~/.system` or the install directory, and any bind, read-only or writable, whose real path lies in another bind that is writable, or in the check's workspace or the repository's git directory.
+- Left unbound: a value that is not a path that exists (a path list such as `/a:/b`, a directory a check creates), and one whose real path is the home, `$DSH_HOME/system` (the Host state), the install directory (`$SYSTEM_INSTALL`) or contains one of them (`/`, `/home`).
+- Refused (an `error` verdict naming `NAME=value`): a value whose real path lies in `$DSH_HOME/system` or the install directory, and any bind, read-only or writable, whose real path lies in another bind that is writable, or lies in or holds the check's workspace, the repository's git directory, or the checks' scratch parent (`tmpdir()`).
 - The paths are resolved once, before the checks run, and every check binds that list. A directory a check creates later under a writable path is not bound by a later check.
 - A writable file is bound by its inode, so a tool that replaces it by rename fails there; bind its directory instead.
 

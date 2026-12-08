@@ -5,10 +5,10 @@
  * A Sandbox that is not mounted, cannot start or enforces less than `full` refuses the check (cause `load`): it never runs unconfined.
  */
 import { realpathSync, statSync } from 'node:fs'
-import { userInfo } from 'node:os'
-import { isAbsolute, join, relative } from 'node:path'
+import { tmpdir, userInfo } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { dshHomeFromEnv, installDir } from '@system/work/contract'
-import { attemptPolicy, type Confiner, type Workspace } from '@system/attempt'
+import { attemptPolicy, liesIn, type Confiner, type Workspace } from '@system/attempt'
 
 /** The Sandbox as a verifier gets it: undefined when `ctx.sandbox` is not mounted. */
 export type SandboxGetter = () => Confiner | undefined
@@ -18,11 +18,6 @@ export class SandboxRefused extends Error {}
 
 /** `$DSH_HOME/system`, as the Host resolves it. */
 const stateDir = (): string => join(dshHomeFromEnv(), 'system')
-
-const inside = (dir: string, path: string) => {
-  const r = relative(dir, path)
-  return r === '' || (!r.startsWith('..') && !isAbsolute(r))
-}
 
 /** The real path of `path` (the Sandbox mounts real paths), or `path` itself when it cannot be resolved. */
 const real = (path: string): string => {
@@ -41,8 +36,8 @@ function hiddenKind(target: string): 'refused' | 'unbound' | 'bind' {
   const home = real(userInfo().homedir)
   const state = real(stateDir())
   const install = real(installDir())
-  if ([home, state, install].some((h) => inside(target, h))) return 'unbound'
-  if (inside(state, target) || inside(install, target)) return 'refused'
+  if ([home, state, install].some((h) => liesIn(target, h))) return 'unbound'
+  if (liesIn(state, target) || liesIn(install, target)) return 'refused'
   return 'bind'
 }
 
@@ -56,9 +51,10 @@ export type EnvBind = { path: string; writable: boolean; directory: boolean; nam
  * path lies in another bind that is writable (with nothing bound inside a writable path, a check cannot change a component of another bind's path).
  * A path named twice is bound once, writable when any of its names is in `checkWritable`.
  */
-export function envBinds(given: Record<string, string>, writable: readonly string[]): { binds: EnvBind[] } | { refused: string } {
+export function envBinds(given: Record<string, string>, writable: readonly string[]): { binds: EnvBind[]; env: Record<string, string> } | { refused: string } {
   const names = new Set(writable)
   const found = new Map<string, EnvBind>()
+  const env: Record<string, string> = { ...given }
   for (const [name, value] of Object.entries(given)) {
     if (!isAbsolute(value)) continue
     let path: string
@@ -72,12 +68,13 @@ export function envBinds(given: Record<string, string>, writable: readonly strin
     const kind = hiddenKind(path)
     if (kind === 'refused') return { refused: `${name}=${value}` }
     if (kind === 'unbound') continue
+    env[name] = path
     const was = found.get(path)
     found.set(path, { path, directory, writable: (was?.writable ?? false) || names.has(name), name: was?.name ?? `${name}=${value}` })
   }
   const binds = [...found.values()]
-  for (const b of binds) if (binds.some((o) => o.writable && o.path !== b.path && inside(o.path, b.path))) return { refused: b.name }
-  return { binds }
+  for (const b of binds) if (binds.some((o) => o.writable && o.path !== b.path && liesIn(o.path, b.path))) return { refused: b.name }
+  return { binds, env }
 }
 
 /**
@@ -102,12 +99,14 @@ export async function confine(
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
-    // Item sbxenv-5: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check.
+    // Item sbxenv-5, sbxenv-6: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check,
+    // and one holding a writable root or the checks' scratch parent (`tmpdir()`) would show other verifications' worktrees.
     const roots = [policy.workspaceRoot, ...policy.additionalWritableRoots]
+    const scratchParent = real(tmpdir())
     for (const { path, writable, directory, name } of where.binds ?? []) {
-      if (roots.some((r) => inside(r, path)))
+      if (roots.some((r) => liesIn(r, path) || liesIn(path, r)) || liesIn(path, scratchParent))
         throw new SandboxRefused(
-          `the sandbox layer cannot start: checkEnv names a path inside a path the check may write: ${name} (fix the verifiers row's checkEnv)`,
+          `the sandbox layer cannot start: checkEnv names a path inside or holding a writable root or the checks' scratch parent: ${name} (fix the verifiers row's checkEnv)`,
         )
       if (writable) (directory ? policy.additionalWritableRoots : policy.writableFiles).push(path)
       else policy.readOnlyRoots.push(path)

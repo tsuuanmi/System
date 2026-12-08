@@ -16,6 +16,7 @@ import { makeRepo } from '../../testing/support/repo.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, putVerdict, snapshot, taskSchema, verdictSchema } from '@system/work'
 import { z } from 'zod'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
+import { scratchOf } from '../src/check-run.ts'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
 
 const skip = layerSkip('bwrap', 'unprivileged user namespaces are off here (bubblewrap cannot start)')
@@ -432,7 +433,7 @@ const releaseBeforeSchema = z
   })
   .strict()
 
-test("a check-run this release writes under checkWritable parses with the release before's schema (Item sbxenv-3, N-1)", async () => {
+test("a check-run this release writes under checkWritable omits checkWritable and parses with the release before's schema (Item sbxenv-3, N-1)", async () => {
   const cache = mkdtempSync(join(root, 'n1-'))
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo(RAN))
@@ -443,4 +444,61 @@ test("a check-run this release writes under checkWritable parses with the releas
   const record = artifacts.get(result.evidence[0]!)
   assert.ok(record.state === 'stored')
   releaseBeforeSchema.parse(record.envelope.content)
+})
+
+test('a checkEnv value at <state>/..cred or <writable>/..data/inner is refused (Item sbxenv-6)', async () => {
+  const dotCred = join(state, '..cred')
+  mkdirSync(dotCred, { recursive: true })
+  const credResult = await verifyWith(RAN, 'dot-cred', { sandbox: passthrough, checkEnv: { TOOL_HOME: dotCred } })
+  assert.equal(credResult.verdict, 'error', credResult.reason)
+  assert.match(credResult.reason, /TOOL_HOME/)
+
+  const cache = mkdtempSync(join(root, 'rw-dot-'))
+  const inner = join(cache, '..data', 'inner')
+  mkdirSync(inner, { recursive: true })
+  const innerResult = await verifyWith(RAN, 'dot-inner', {
+    sandbox: passthrough,
+    checkEnv: { CACHE_DIR: cache, INNER_THING: inner },
+    checkWritable: ['CACHE_DIR'],
+  })
+  assert.equal(innerResult.verdict, 'error', innerResult.reason)
+  assert.match(innerResult.reason, /INNER_THING/)
+})
+
+test('a bind inside the workspace, and one holding tmpdir(), give cause load (Item sbxenv-6)', async () => {
+  const wsId = `${RUN}-ws-bind`
+  const wsSub = join(scratchOf(wsId), '..sub')
+  mkdirSync(wsSub, { recursive: true })
+  try {
+    const wsResult = await verifyWith(RAN, 'ws-bind', { sandbox: passthrough, checkEnv: { WS_SUB: wsSub } })
+    assert.deepEqual([wsResult.verdict, wsResult.cause], ['error', 'load'], wsResult.reason)
+  } finally {
+    rmSync(scratchOf(wsId), { recursive: true, force: true })
+  }
+
+  const savedDsh = process.env.DSH_HOME
+  const savedInstall = process.env.SYSTEM_INSTALL
+  // root is under tmpdir() and HOME may equal TMPDIR inside an Attempt, so point DSH_HOME and SYSTEM_INSTALL outside tmpdir().
+  process.env.DSH_HOME = '/nonexistent-dsh-home-for-sbxenv-6'
+  process.env.SYSTEM_INSTALL = '/nonexistent-install-for-sbxenv-6'
+  try {
+    const tmpResult = await verifyWith(RAN, 'tmp-bind', { sandbox: passthrough, checkEnv: { TMP_ROOT: tmpdir() } })
+    assert.deepEqual([tmpResult.verdict, tmpResult.cause], ['error', 'load'], tmpResult.reason)
+  } finally {
+    if (savedDsh === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDsh
+    if (savedInstall === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = savedInstall
+  }
+})
+
+test('a check given a link value reads the file through its variable (Item sbxenv-6)', { skip }, async () => {
+  const targetDir = mkdtempSync(join(root, 'link-target-'))
+  const targetFile = join(targetDir, 'data.txt')
+  writeFileSync(targetFile, 'from-link')
+  const linkFile = join(root, `link-data-${RUN}.txt`)
+  symlinkSync(targetFile, linkFile)
+  const yaml = 'checks:\n  - name: reads-link\n    run: test "$(cat "$LINK_FILE")" = from-link\n'
+  const result = await verifyWith(yaml, 'read-link', { checkEnv: { LINK_FILE: linkFile } })
+  assert.equal(result.verdict, 'pass', result.reason)
 })

@@ -107,13 +107,14 @@ export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
   }
 }
 
-const under = (home: string, path: string) => {
-  const r = relative(home, path)
-  return r !== '' && !r.startsWith('..') && !isAbsolute(r)
+/** Whether `path` is `dir` or lies in it (comparing whole path components). */
+export const liesIn = (dir: string, path: string): boolean => {
+  const r = relative(dir, path)
+  return r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r)
 }
-/** What the Sandbox hides from the attempt: the passwd home and its own `/tmp`. */
-const hidden = (home: string, path: string) => under(home, path) || under('/tmp', path)
-const within = (dir: string, path: string) => path === dir || under(dir, path)
+
+/** What the Sandbox hides from the attempt: strictly under the passwd home or `/tmp`. */
+const hidden = (home: string, path: string) => (liesIn(home, path) && relative(home, path) !== '') || (liesIn('/tmp', path) && relative('/tmp', path) !== '')
 
 /** How much of an executable is read to see what it names: a shebang is on its first line, an ELF's `$ORIGIN/../lib` run path in its early dynamic strings. */
 const HEAD = 64 * 1024
@@ -145,7 +146,7 @@ function needsOf(entry: string, home: string, real: (path: string) => string = r
     const path = join(bin, name),
       target = real(path)
     if (target === path && !lstatOf(path)?.isFile()) continue
-    if (!within(bin, target)) out.add(within(lib, target) ? lib : dirname(target))
+    if (!liesIn(bin, target)) out.add(liesIn(lib, target) ? lib : dirname(target))
     const head = headOf(target)
     if (head === undefined) continue
     if (head.startsWith('#!')) {
@@ -175,7 +176,7 @@ function scriptNeeds(text: string, real: (path: string) => string): string[] {
       }
     })
     .map(dirname)
-  const libs = bins.map((bin) => join(dirname(bin), 'lib')).filter((lib) => named.some((p) => within(lib, real(p))))
+  const libs = bins.map((bin) => join(dirname(bin), 'lib')).filter((lib) => named.some((p) => liesIn(lib, real(p))))
   return [...bins, ...libs]
 }
 
@@ -249,14 +250,14 @@ export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxH
   const own = release ? [release, dirname(realpathOrSelf(process.execPath))] : []
   const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...own.filter((d) => hidden(home, d) && existsSync(d))])]
   const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
-    (d) => !all.some((o) => o !== d && within(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
+    (d) => !all.some((o) => o !== d && liesIn(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
   )
   // Links anywhere in the attempt home to an Account's state (Antigravity's `.gemini/antigravity-cli/...`): bound where they lie, read-write, as the login refreshes in place.
   const readWrite = [
     ...new Set(
       linksUnder(ws.home)
         .map(realpathOrSelf)
-        .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
+        .filter((p) => existsSync(p) && (liesIn(input.state, p) || liesIn(home, p)) && !liesIn(ws.root, p)),
     ),
   ]
   const writes = input.writesRepository
@@ -288,9 +289,9 @@ export function hostRelease(path: string | undefined, moduleFile: string = fileU
   )
     return undefined
   const releases = realpathOrSelf(join(install, 'releases'))
-  const inside = relative(releases, realpathOrSelf(moduleFile))
-  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) return undefined
-  const release = join(releases, inside.split(sep)[0]!)
+  const resolved = realpathOrSelf(moduleFile)
+  if (!liesIn(releases, resolved) || resolved === releases) return undefined
+  const release = join(releases, relative(releases, resolved).split(sep)[0]!)
   try {
     const bin = JSON.parse(readFileSync(join(release, 'packages', 'cli', 'package.json'), 'utf8')).bin
     const rel = typeof bin === 'string' ? bin : bin?.system

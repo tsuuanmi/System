@@ -258,7 +258,7 @@ export function requiredChecks({
         spawner,
         now,
         sandbox,
-        givenEnv,
+        givenEnv: bound ? bound.env : givenEnv,
         extra,
         binds: bound?.binds,
         checkBase,
