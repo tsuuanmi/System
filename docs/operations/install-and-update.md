@@ -42,7 +42,7 @@ place), apart from any checkout you develop in:
   upgrade-hold.json              while `system update` runs: the Host starts no new Worker attempt
   bin/system                     the install's entry: a Node launcher that `system init` and `system update` write; it runs, as `node <entry>`,
                                  the entry `current` declares (the `bin` field of its packages/cli/package.json; a release without one is refused, naming it); a release is run through one function, `releaseEntry` in service.mjs, and its bundled Workflow is read through `releaseWorkflow` (`packages/workflows/<name>`)
-  current -> releases/<commit>   the code the Host runs
+  current -> releases/<commit>   the code the Host runs; `system init` and `system update` link `$HOME/.claude/skills/item-line` to its `.agents/skills/item-line` (only over nothing or a link into the install; anything else is kept and any link error is logged on one stderr line without failing init or update)
   profile.yml                    this machine's Accounts and Effects: the Host's --patch
 ```
 

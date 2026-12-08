@@ -363,7 +363,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--repo <path>', 'a git repository the task starts from')
     .option(
       '--ref <ref>',
-      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, HEAD)",
+      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, the fetched tip of the remote's integration branch; HEAD means the checkout)",
     )
     .option('--context <id>', 'an Artifact the Worker reads as data, such as a conversation (repeatable)', collect, [])
     .option('--item <id>', "the Item of the repository's STATUS.md this task is for (see system status)")
@@ -414,9 +414,10 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
       'cut a release (ADR-0019): create and push the branch release/<7 hex of the commit> at a commit of dev, and write the release report (Markdown, from records) to stdout. It never merges and never opens the pull request: run `gh pr create --base main --head release/<commit> --body-file <report>`',
     )
     .option('--repo <path>', 'the repository (default: the current directory)', '.')
-    .action((commit: string, options: { repo: string }) => {
+    .option('--allow-pending', 'allow preparing while another release/* branch on the remote is not yet merged into the release branch')
+    .action((commit: string, options: { repo: string; allowPending?: boolean }) => {
       select(async () => {
-        io.out(await prepareRelease(host, resolve(options.repo), commit))
+        io.out(await prepareRelease(host, resolve(options.repo), commit, { allowPending: Boolean(options.allowPending) }))
         return 0
       })
     })

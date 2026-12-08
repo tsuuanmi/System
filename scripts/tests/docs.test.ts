@@ -37,7 +37,8 @@ describe('docs.py impact', () => {
         git(root, 'commit', '-qm', trailer === undefined ? 'change' : `change\n\n${trailer}`)
       }
       const argv = ['scripts/docs.py', 'impact', base, ...(waivers !== undefined ? ['--waivers', 'waivers'] : [])]
-      const env = prBody === undefined ? process.env : { ...process.env, PR_BODY: prBody }
+      const { PR_BODY: _inherited, ...inherited } = process.env
+      const env = prBody === undefined ? inherited : { ...inherited, PR_BODY: prBody }
       const run = spawnSync('python3', argv, { cwd: root, encoding: 'utf8', env })
       return { status: run.status, stderr: run.stderr }
     } finally {
@@ -123,6 +124,19 @@ describe('docs.py impact', () => {
   test('a commit with the Docs-Unchanged trailer for the covered doc passes it', () => {
     const run = impact((root) => appendFileSync(join(root, COVERED), '# touched\n'), undefined, true, `Item: x\nDocs-Unchanged: ${DOC} — still true`)
     assert.equal(run.status, 0, run.stderr)
+  })
+
+  test('the failure says where a waiver counts: without PR_BODY only the trailer, with it the PR body too', () => {
+    const touch = (root: string) => appendFileSync(join(root, COVERED), '# touched\n')
+    const bare = impact(touch)
+    assert.equal(bare.status, 1)
+    assert.match(bare.stderr, new RegExp(`DOC-IMP-001 ${DOC}:`))
+    assert.match(bare.stderr, /Docs-Unchanged: <path> — <reason>/)
+    assert.match(bare.stderr, /PR body does not reach this check/)
+    const withBody = impact(touch, undefined, true, undefined, 'Summary\n')
+    assert.equal(withBody.status, 1)
+    assert.match(withBody.stderr, /or the PR body/)
+    assert.doesNotMatch(withBody.stderr, /does not reach/)
   })
 
   test('a trailer for another doc does not pass it', () => {

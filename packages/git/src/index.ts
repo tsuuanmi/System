@@ -224,6 +224,18 @@ export async function listTree(repo: string, rev: string): Promise<{ path: strin
     })
 }
 
+/** Every ref under `prefix` (or every ref when omitted), via `for-each-ref` with a tab-delimited plumbing format. */
+export async function listRefs(repo: string, prefix?: string): Promise<{ ref: string; oid: string }[]> {
+  const out = await git(repo, ['for-each-ref', '--format=%(objectname)%09%(refname)', ...(prefix ? [prefix] : [])])
+  return out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const tab = line.indexOf('\t')
+      return { oid: line.slice(0, tab), ref: line.slice(tab + 1) }
+    })
+}
+
 /** The full object id `rev` names as a commit (or `tree`), or undefined when it names none: `rev-parse --verify --quiet` exits 1 for that, and any other failure is a GitError. */
 export function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit'): Promise<string | undefined> {
   return verify(repo, `${rev}^{${kind}}`)

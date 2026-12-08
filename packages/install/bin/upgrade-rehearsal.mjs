@@ -172,6 +172,8 @@ async function rehearse(scratch) {
   const env = {
     ...process.env,
     DSH_HOME: home,
+    // The home of the user's skills (`system update` links the skill item-line there): a temporary one, never the real home.
+    HOME: join(scratch, 'u'),
     SYSTEM_INSTALL: install,
     SYSTEM_NO_SERVICE: '1',
     SYSTEM_OPERATOR_ID: 'rehearsal',
@@ -246,6 +248,17 @@ async function rehearse(scratch) {
     const hadChecks = Object.hasOwn(parse(git('show', `${old}:.system/checks.yaml`)) ?? {}, 'afterInstall')
     if (hadChecks && existsSync(join(install, PENDING)))
       throw new Failed('the revert switched to the previous release but its afterInstall Verdict did not pass (the Install record is still there)')
+    // The revert ran the new release's `system update`, which links the skill item-line through `current` (ADR-0029 decision 5).
+    const skill = join(env.HOME, '.claude', 'skills', 'item-line')
+    const linked = (() => {
+      try {
+        return readlinkSync(skill)
+      } catch {
+        return undefined
+      }
+    })()
+    if (linked !== join(install, 'current', '.agents', 'skills', 'item-line'))
+      throw new Failed(`the update did not link the skill item-line: ${skill} is ${linked ?? 'missing'}`)
     log(`ok: reverted to ${old.slice(0, 12)}${hadChecks ? ' and its afterInstall checks passed' : ''}`)
   } finally {
     await host.stop()

@@ -62,6 +62,7 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
       defects: [
         { id: 'sha256:d1', item: 'ab-2', foundBy: 'work:x', reason: 'broke it', date: '2026-11-28' },
         { id: 'sha256:d2', item: 'ab-1', foundBy: 'x', reason: 'withdrawn one', date: '2026-11-28' },
+        { id: 'sha256:d3', item: 'ab-1', foundBy: 'work:y', reason: 'caught by test', guardrail: 'packages/install/tests/release.test.ts', date: '2026-11-28' },
       ],
       withdrawals: [{ withdraws: 'sha256:d2', reason: 'wrong', date: '2026-11-28' }],
     }),
@@ -83,7 +84,12 @@ test('rel-1: release prepare pushes release/<7 hex> at the commit and reports th
   assert.doesNotMatch(out, /docs\/a\.md\s*$/m, 'only non-delegated paths are listed')
   assert.match(out, /Docs-Unchanged: docs\/z\.md - still true/)
   assert.match(out, /broke it/)
+  assert.match(out, /caught by test/)
   assert.doesNotMatch(out, /withdrawn one/)
+  const withoutGuardrail = out.split('## Escaped defects without a Guardrail')[1]?.split('## ')[0] ?? ''
+  assert.match(withoutGuardrail, /ab-2: broke it \(sha256:d1\)/)
+  assert.doesNotMatch(withoutGuardrail, /caught by test/)
+  assert.doesNotMatch(withoutGuardrail, /withdrawn one/)
   assert.match(out, /system update --to aaaaaaa1111/)
   assert.match(out, /How to revert/)
   assert.equal(git(f.repo, 'rev-parse', 'refs/remotes/origin/main'), git(f.repo, 'rev-list', '--max-parents=0', 'HEAD'), 'main is untouched')
@@ -98,4 +104,43 @@ test('rel-1: release prepare refuses a commit that is not on dev', async () => {
   const stray = git(f.repo, 'rev-parse', 'HEAD')
   process.env.SYSTEM_CODE = f.current
   await assert.rejects(prepareRelease(fakeHost({}), f.repo, stray), /not on dev/)
+})
+
+test('relbranch-1: release prepare refuses while other release branches are unmerged, allows its own, --allow-pending, and merged ones', async () => {
+  const f = fixture()
+  const bare = join(f.root, 'origin.git')
+  const pendingA = `release/${f.one.slice(0, 7)}`
+  const pendingB = `release/${f.three.slice(0, 7)}`
+  git(bare, 'branch', pendingA, f.one)
+  git(bare, 'branch', pendingB, f.three)
+
+  const host = fakeHost({
+    'work.list': () => [],
+    'defect.list': () => ({ defects: [], withdrawals: [] }),
+  })
+  process.env.SYSTEM_CODE = f.current
+
+  await assert.rejects(prepareRelease(host, f.repo, f.two), (err: Error) => {
+    assert.match(err.message, new RegExp(pendingA))
+    assert.match(err.message, new RegExp(pendingB))
+    assert.match(err.message, /--allow-pending/)
+    return true
+  })
+  assert.equal(git(bare, 'for-each-ref', `refs/heads/release/${f.two.slice(0, 7)}`), '', 'must not push when refused')
+
+  // Re-preparing one's own existing branch is allowed when no other release branch is pending.
+  git(bare, 'branch', '-D', pendingB)
+  const own = await prepareRelease(host, f.repo, f.one)
+  assert.match(own, new RegExp(`# Release ${f.one.slice(0, 7)}`))
+
+  // --allow-pending lifts the refusal when another release branch is unmerged.
+  const forced = await prepareRelease(host, f.repo, f.two, { allowPending: true })
+  assert.match(forced, new RegExp(`# Release ${f.two.slice(0, 7)}`))
+  assert.equal(git(bare, 'rev-parse', `refs/heads/release/${f.two.slice(0, 7)}`), f.two)
+
+  // Once the pending branches are ancestors of main on the remote, prepare succeeds without --allow-pending.
+  git(bare, 'branch', '-f', 'main', f.two)
+  const afterMerge = await prepareRelease(host, f.repo, f.three)
+  assert.match(afterMerge, new RegExp(`# Release ${f.three.slice(0, 7)}`))
+  assert.equal(git(bare, 'rev-parse', `refs/heads/release/${f.three.slice(0, 7)}`), f.three)
 })

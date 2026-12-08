@@ -11,8 +11,9 @@
  * path from `git ls-files`, or has neither `red first` nor `tests`), without changing the exit code.
  */
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { gitSync, toplevelSync } from '../../git/src/index.ts'
+import { dirname, relative, resolve } from 'node:path'
+import { gitSync, readAtSync, toplevelSync } from '../../git/src/index.ts'
+import { anchorProblems, entryTestsOf } from '../src/anchors.ts'
 import { parseStatus } from '../src/status-parse.ts'
 
 const HAS_TEST_CUE = /\b(?:red first|tests)\b/i
@@ -41,6 +42,31 @@ function namesTrackedPath(title: string, tracked: Set<string>): boolean {
     if (tracked.has(token) || (candidate && tracked.has(candidate))) return true
   }
   return false
+}
+
+/** Item anchor-1: the Anchor rule for the open lines added or changed against `SYSTEM_CHECK_BASE`; nothing is checked when it is unset. */
+function anchorCheck(statusPath: string, text: string, items: ReturnType<typeof parseStatus>['items']): string[] {
+  const base = process.env.SYSTEM_CHECK_BASE
+  if (!base) return []
+  const abs = resolve(statusPath)
+  const top = toplevelSync(dirname(abs))
+  const baseText = readAtSync(top, base, relative(top, abs).split('\\').join('/'))
+  const before = new Map(baseText === undefined ? [] : parseStatus(baseText).items.map((i) => [i.id, i]))
+  const read = (p: string): string | undefined => {
+    try {
+      return readFileSync(resolve(top, p), 'utf8')
+    } catch {
+      return undefined // absent or a directory: the rule reports it as missing
+    }
+  }
+  const entryTests = entryTestsOf(read('.system/repository.yaml') ?? '')
+  const found: string[] = []
+  for (const item of items) {
+    const old = before.get(item.id)
+    if (item.done || (old && !old.done && old.title === item.title && old.workflow === item.workflow)) continue
+    for (const problem of anchorProblems(item, read, entryTests)) found.push(`${item.id}: ${problem}`)
+  }
+  return found
 }
 
 const args = process.argv.slice(2)
@@ -82,6 +108,11 @@ try {
       console.error(`warning: ${item.id}: line names neither "red first" nor "tests"`)
     }
   }
+  const anchors = anchorCheck(path, text, items)
+  if (anchors.length)
+    throw new Error(
+      `${anchors.length} open Item line${anchors.length === 1 ? '' : 's'} added or changed break the Anchor rule (ADR-0029):\n${anchors.map((p) => `  ${p}`).join('\n')}`,
+    )
   console.log(`${path}: ${items.length} Items, no problems${note}`)
 } catch (error) {
   console.error(`${path}: ${(error as Error).message}`)

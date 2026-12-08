@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { WorkError } from '../src/errors.ts'
+import { ItemFinishedError, WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
@@ -250,4 +250,20 @@ test('batch-1: an Item whose Work merged into a Batch branch is released once a 
   } finally {
     rmSync(r.root, { recursive: true, force: true })
   }
+})
+
+test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the Work; force, another repository Work and an unmerged Work are not refused', async () => {
+  const { gate, records } = setup()
+  records.push(mergedWork('work:m1', { item: { id: 'a-2', repository: REPO }, at: '2026-11-30T00:00:00.000Z' }))
+  records.push(mergedWork('work:o1', { item: { id: 'a-1', repository: '/other' }, at: '2026-11-30T00:00:00.000Z' }))
+  await assert.rejects(
+    gate.checkTask('a-2', REPO),
+    (error: Error) =>
+      error instanceof ItemFinishedError &&
+      error.work === 'work:m1' &&
+      error.item === 'a-2' &&
+      /Item a-2 already finished in Work work:m1 \(merged\); to follow it up on purpose, give force/.test(error.message),
+  )
+  await gate.checkTask('a-2', REPO, true)
+  await gate.checkTask('a-1', REPO)
 })

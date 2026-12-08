@@ -287,7 +287,10 @@ test('every method of the table round-trips over the socket', async () => {
     confirmation: `confirmation:sha256:${'a'.repeat(64)}`,
   })
   assert.deepEqual(await call('release.approve', { commit: 'ABCDEF1' }), { approval: 'approval:abcdef1' })
-  assert.deepEqual(await call('defect.add', { subject: 'p-1', foundBy: 'work:x', reason: 'broke' }), { defect: 'defect:p-1' })
+  assert.deepEqual(await call('defect.add', { subject: 'p-1', foundBy: 'work:x', reason: 'broke', guardrail: 'packages/work/tests/defect.test.ts' }), {
+    defect: 'defect:p-1',
+  })
+  await assert.rejects(call('defect.add', { subject: 'p-1', foundBy: 'work:x', reason: 'broke' }), /-32602|invalid|guardrail/i)
   assert.deepEqual(await call('defect.withdraw', { withdraws: `sha256:${'a'.repeat(64)}`, reason: 'wrong' }), {
     withdrawal: `withdrawal:sha256:${'a'.repeat(64)}`,
   })

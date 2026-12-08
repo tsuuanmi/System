@@ -423,7 +423,8 @@ class Graph:
             print(exc.stderr.strip(), file=sys.stderr)
             return 1
         changed = {p for p in diff_out.split("\0") + untracked_out.split("\0") if p}
-        text = os.environ.get("PR_BODY", "")
+        pr_body = os.environ.get("PR_BODY")
+        text = pr_body or ""
         if waiver_file and os.path.exists(waiver_file):
             with open(waiver_file, encoding="utf-8") as handle:
                 text += "\n" + handle.read()
@@ -439,9 +440,14 @@ class Graph:
             if hits:
                 doc_path = f"docs/{doc.rel}"
                 if doc_path not in changed and doc_path not in waivers:
+                    where = (
+                        "a `Docs-Unchanged: <path> — <reason>` trailer of a commit, or the PR body"
+                        if pr_body is not None
+                        else "a `Docs-Unchanged: <path> — <reason>` trailer of a commit; a PR body does not reach this check"
+                    )
                     errors.append(
                         f"DOC-IMP-001 {doc_path}: covered path changed ({', '.join(hits)}); "
-                        "update it or waive it (a `Docs-Unchanged: <path> — <reason>` trailer of a commit, or the PR body)"
+                        f"update it or waive it ({where})"
                     )
         if errors:
             print("\n".join(errors), file=sys.stderr)

@@ -68,6 +68,8 @@ export interface RangeReport {
   releaseViolations: { merge: string; paths: string[] }[]
   /** Escaped defects over distinct Items merged; `source` says where the count comes from: recorded `escaped-defect@1` Artifacts, the `--escaped` override, or `none` (no input). */
   escapedDefectRate: { rate: number | Unknown; escaped: number | Unknown; itemsMerged: number; source: 'records' | 'override (--escaped)' | 'none' }
+  /** guard-1 (ADR-0029 decision 4): the counted Escaped defects of the range that have no `guardrail`. */
+  defectsWithoutGuardrail: { id?: string; subject: string; reason: string }[]
   /** ct-2 (ADR-0014): failed release verdicts (criteria `repo-checks-release-v1`) whose failing check the Works skip (`on:` without `pull_request`), with the check names; the trade-off of tiers by event, made visible. */
   lateCaughtDefects: { count: number; checks: string[] }
   /**
@@ -222,9 +224,13 @@ export function rangeReport(
     ...(withdrawals ?? []).map((w) => w.withdraws),
   ])
   const defects = recordedDefects?.filter((d) => d.id === undefined || !gone.has(d.id))
-  const recorded = defects?.filter(
+  const countedDefects = defects?.filter(
     (d) => (d.item !== undefined && mergedItems.has(d.item)) || (d.commit !== undefined && mergedCommits.some((c) => c.startsWith(d.commit!))),
-  ).length
+  )
+  const recorded = countedDefects?.length
+  const defectsWithoutGuardrail = (countedDefects ?? [])
+    .filter((d) => !d.guardrail)
+    .map((d) => ({ ...(d.id !== undefined ? { id: d.id } : {}), subject: (d.item ?? d.commit)!, reason: d.reason }))
   const count = escaped ?? recorded
   toPass.sort((a, b) => a - b)
   const recurringClasses = [...tally]
@@ -257,6 +263,7 @@ export function rangeReport(
       itemsMerged: merged.size,
       source: escaped !== undefined ? 'override (--escaped)' : recorded !== undefined ? 'records' : 'none',
     },
+    defectsWithoutGuardrail,
     unassistedRate: {
       rate: ratio(endedItems.length - assisted.length, endedItems.length),
       unassisted: endedItems.length - assisted.length,

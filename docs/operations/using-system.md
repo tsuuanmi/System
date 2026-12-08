@@ -25,7 +25,7 @@ so a config that is not an object is refused at activation.
 
 Tests shorten the client's waits with `SYSTEM_WAIT_RECONNECT_MS` (a bound on one outage of `work wait`, which has none
 otherwise), `SYSTEM_WAIT_RETRY_MS`,
-`SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS`, and the Host's upgrade
+`SYSTEM_CALL_TIMEOUT_MS` and `SYSTEM_CONNECT_RETRY_MS` (which bounds how long a command waits when no Host answers; while the Host answers `UPGRADING` a `system` command prints once on stderr and keeps waiting: [the Host](../architecture/host.md#the-protocol)), and the Host's upgrade
 poll with `SYSTEM_UPGRADE_POLL_MS`, and a Scheduled pass's wait for the Host with
 `SYSTEM_SCHEDULE_HOST_WAIT_MS` and `SYSTEM_SCHEDULE_HOST_WAIT_INTERVAL_MS`; unset, the defaults apply (the table of
 the defaults is [`clocks.ts`](../../packages/work/src/clocks.ts)).

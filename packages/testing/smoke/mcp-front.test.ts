@@ -69,7 +69,7 @@ test('after the install moves to a second release and the Host restarts, status 
     const project = mkdtempSync(join(base, 'project-'))
     const git = (...args: string[]) => gitIn(project, args)
     git('init', '-q', '-b', 'dev')
-    writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
+    writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`: "Aim:"\n')
     git('add', '.')
     git('commit', '-qm', 'status')
 
@@ -78,7 +78,7 @@ test('after the install moves to a second release and the Host restarts, status 
     const { task } = await tool('task.new', { instructions: 'Carry out Item n-1', repository: project, ref: 'dev', item: 'n-1' })
 
     // carrybase-5: an `item` and no `ref`, through the MCP server, starts from the remote's integration tip, not the checkout.
-    const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried\n' } })
+    const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried `STATUS.md`: "Aim:"\n' } })
     try {
       const local = seed.clone('local')
       const other = seed.clone('other')

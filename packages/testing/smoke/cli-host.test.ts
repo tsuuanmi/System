@@ -255,11 +255,18 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- [ ] p-3 Third (after: p-2)\n')
+  writeFileSync(
+    join(project, 'STATUS.md'),
+    'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second `STATUS.md`: "Aim:"\n- [ ] p-3 Third `STATUS.md`: "Aim:" (after: p-2)\n',
+  )
   git('add', '.')
   git('commit', '-qm', 'status')
   const first = system('status', '--repo', project).stdout.split('\n')
-  assert.deepEqual(first.slice(0, 3), ['[x] p-1 First - done', '[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
+  assert.deepEqual(first.slice(0, 3), [
+    '[x] p-1 First - done',
+    '[ ] p-2 Second `STATUS.md`: "Aim:" - todo: nobody',
+    '[ ] p-3 Third `STATUS.md`: "Aim:" - todo (blocked by p-2)',
+  ])
   assert.match(first[3]!, /^note: read dev \(\w{12}\), no origin\/dev here$/)
   assert.match(system('status', '--repo', project, '--state', 'bogus').stderr, /--state is todo, doing or done/)
   const noLine = system('task', 'new', '--text', 'do p-9', '--repo', project, '--ref', 'dev', '--item', 'p-9')
@@ -280,7 +287,7 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   const line = system('status', '--repo', project, '--item', 'p-2')
     .stdout.split('\n')
     .find((l) => !l.startsWith('note:'))!
-  assert.match(line, new RegExp(`^\\[ \\] p-2 Second - doing: ${workId} step task on fake-worker since \\S+Z`))
+  assert.match(line, new RegExp(`^\\[ \\] p-2 Second \`STATUS.md\`: "Aim:" - doing: ${workId} step task on fake-worker since \\S+Z`))
   assert.equal(system('status', '--repo', project, '--state', 'doing').stdout.split('\n')[0], line)
   const data = JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as {
     items: { id: string; state: string; workId?: string; line: string }[]
@@ -304,7 +311,7 @@ test('item.claim through the client is accepted by the Host and status shows it'
   const project = realpathSync(mkdtempSync(join(home, 'claim-project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second\n')
+  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second `STATUS.md`: "Aim:"\n')
   git('add', '.')
   git('commit', '-qm', 'status')
   const claimed = await tool('item.claim', { repository: project, item: 'p-2' })

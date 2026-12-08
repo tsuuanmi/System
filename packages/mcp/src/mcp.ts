@@ -94,7 +94,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    \`{ task, base }\`: pass \`task\` alone as the input.
    For an Item leave the \`ref\` out: the Task starts from the commit the Item's
    line was read at. Give a \`ref\` only to start from another commit; without
-   an Item the default is \`HEAD\`.
+   an Item the default is the fetched tip of the remote's integration branch;
+   \`HEAD\` given explicitly is the checkout.
    The Task of an Item is the Item's line: the Item names its files, its tests
    and what shows it is done, so the Worker needs nothing more; write no
    context pack for it. \`(workflow: <name>)\` at the end of the line picks the
@@ -104,6 +105,11 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    instead of exploring: Goal (what and why); Files to change and why (the
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
+   Read the skill \`item-line\` before writing or rewriting an Item line
+   (.agents/skills/item-line/SKILL.md): a claim about the code rests on an
+   Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
+   that breaks the Anchor rule (force does not lift it); a Pass skips it as
+   "needs Anchors".
    One Item fits one Worker attempt (about an hour): split a Done when with
    several independent parts into several Items. Template:
    packages/workflows/README.md of System.

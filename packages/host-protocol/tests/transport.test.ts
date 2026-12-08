@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createConnection, type Socket } from 'node:net'
+import { createConnection, createServer, type Socket } from 'node:net'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,9 @@ import {
   codeVersion,
   codeVersionAt,
   connect,
+  connectHello,
+  RpcError,
+  UPGRADING,
   serve,
   type Methods,
   type Served,
@@ -34,7 +37,7 @@ const fresh = () => {
   mkdirSync(path)
   return path
 }
-const human = { type: 'human', operatorId: 'tan' }
+const human = { type: 'human' as const, operatorId: 'tan' }
 
 async function served(methods?: Methods, version?: string, grace?: number): Promise<{ path: string; server: Served }> {
   const home = fresh()
@@ -481,4 +484,54 @@ test('two code roots that differ only in pnpm-lock.yaml have different code vers
 test("the code root is SYSTEM_CODE when set (an install's current link), else this checkout", () => {
   assert.equal(codeRoot({ SYSTEM_CODE: '/home/tan/.system/current' }), '/home/tan/.system/current')
   assert.equal(codeRoot({}), fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, ''))
+})
+
+/** A stand-in Host: answers the hello with `UPGRADING` until `upgradingMs` has passed, then accepts it. */
+function upgradingHost(upgradingMs: number): { path: string; hellos: () => number } {
+  const path = join(sockets, `${count++}.sock`)
+  const until = Date.now() + upgradingMs
+  let hellos = 0
+  const server = createServer((socket) => {
+    socket.setEncoding('utf8')
+    let buffer = ''
+    socket.on('error', () => {})
+    socket.on('data', (chunk: string) => {
+      buffer += chunk
+      for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+        const request = JSON.parse(buffer.slice(0, at))
+        buffer = buffer.slice(at + 1)
+        hellos++
+        const reply =
+          Date.now() < until
+            ? { error: { code: UPGRADING, message: 'the Host is upgrading: retry in a moment' } }
+            : { result: { version: VERSION, packageVersion: PACKAGE_VERSION } }
+        socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, ...reply })}\n`)
+      }
+    })
+  })
+  server.listen(path)
+  after(() => {
+    server.close()
+  })
+  return { path, hellos: () => hellos }
+}
+
+test('a hello with onUpgrading goes on while the Host answers UPGRADING, longer than retry, and says so on each answer', async () => {
+  const host = upgradingHost(600)
+  let said = 0
+  const client = await connectHello(host.path, { version: VERSION, caller: human, retry: 200, onUpgrading: () => said++ })
+  client.close()
+  assert.ok(said > 1)
+  assert.ok(host.hellos() > 2)
+})
+
+test('a hello without onUpgrading gives the refusal once retry has passed, and a Host that is not running keeps that bound', async () => {
+  const host = upgradingHost(600)
+  await assert.rejects(
+    connectHello(host.path, { version: VERSION, caller: human, retry: 200 }),
+    (error: unknown) => error instanceof RpcError && error.code === UPGRADING,
+  )
+  const started = Date.now()
+  await assert.rejects(connectHello(join(sockets, 'none.sock'), { version: VERSION, caller: human, retry: 200, onUpgrading: () => {} }), NotRunning)
+  assert.ok(Date.now() - started < 2000)
 })

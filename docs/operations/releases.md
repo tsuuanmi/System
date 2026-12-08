@@ -69,7 +69,7 @@ a *stable release* is a product question, answered by the
   [ADR-0014](../decisions/ADR-0014-checks-in-tiers-by-event.md)); a
   failure there leaves `current` where it was, and `system work report` counts it as a
   late-caught defect;
-- it writes the install's launcher `~/.system/bin/system` (see [Install and start](install-and-update.md)),
+- it writes the install's launcher `~/.system/bin/system` and links the skill `item-line` into `~/.claude/skills` (see [Install and start](install-and-update.md)),
   switches `current` (a new link renamed over it), then asks the Host as a
   client of the new code, which makes the Host drain and restart on it (below);
 - once the Host runs the new code it logs how long the drain waited after the
@@ -113,8 +113,10 @@ a *stable release* is a product question, answered by the
 While it upgrades the Host starts no new attempt and lets the running ones
 finish; Works can still be submitted and wait. The log lines, exit status,
 retries and exit grace are in [the Host](../architecture/host.md#upgrading-on-new-code-d).
-A command run meanwhile waits up to 3 s, reads still work, and one that changes
-something says to retry once the Host has restarted.
+A `system` command run meanwhile waits for the Host (every `UPGRADING` answer
+starts its 3 s clock again) and says so once on stderr; the update's own probe
+gets the refusal at once and `system mcp` after 3 s, reads still work, and a change over
+a read-only connection says to retry once the Host has restarted.
 `systemctl --user restart system` stops the Host at once and interrupts the
 attempts. A Host run from a development checkout restarts itself on a build
 there, not while the `.building` file `corepack pnpm build` keeps exists.
@@ -127,7 +129,8 @@ gh pr create --base main --head release/<commit> --body-file report.md
 ```
 
 `system release prepare` creates and pushes the branch `release/<first 7 hex of the commit>` at that commit of
-`dev` (refused for a commit not on `dev`'s first-parent history), so the pull request's head does not move while `dev`
+`dev` (refused for a commit not on `dev`'s first-parent history, or while another `release/*` branch on the remote is
+not yet an ancestor of `main` unless `--allow-pending` is passed after looking), so the pull request's head does not move while `dev`
 takes more Works, and writes the release report to stdout as Markdown, from records: the Items and Works merged in
 `main..<commit>` with each Work's Account and cost (as `work report` gives them), the Escaped defects recorded for
 those Items, the docs waivers of the range (the `Docs-Unchanged:` trailers of its commits), the paths of the

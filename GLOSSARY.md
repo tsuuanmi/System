@@ -110,6 +110,12 @@ marks it done. The Item's line is the brief: it names its files, its
 tests and what shows it is done, and is the Task's instructions.
 _Avoid_: task, ticket, issue, todo
 
+**Anchor**:
+A place in the repository that an Item's line points to for a claim it makes
+about the code: a file and a verbatim excerpt of it. The claim stands only
+while that file, at the Task's base, still holds the excerpt.
+_Avoid_: citation, evidence, reference
+
 **Claim**:
 A session's notice that it drives an Item before any Work for it exists; a
 Work for the Item takes it over. It never expires: it ends only when taken

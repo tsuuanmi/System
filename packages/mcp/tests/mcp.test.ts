@@ -378,7 +378,8 @@ test('the instructions tell the caller to leave the ref out for an Item (carryba
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   assert.match(text, /For an Item leave the `ref` out/)
   assert.match(text, /commit the Item's line was read at/)
-  assert.match(text, /without an Item the default is `HEAD`/)
+  assert.match(text, /without an Item the default is the fetched tip of the remote's integration branch/)
+  assert.match(text, /`HEAD` given explicitly is the checkout/)
   assert.doesNotMatch(text, /the repository, the ref and the `item`/)
 })
 
@@ -683,4 +684,11 @@ test('alog-2: an MCP tool result over 32 KiB is cut with a marker; artifact.cat 
   const traceText = rawTrace.content[0]!.text
   assert.ok(Buffer.byteLength(traceText) < BOUND + 512, `${Buffer.byteLength(traceText)} bytes`)
   assert.match(traceText.split('\n').at(-1)!, /\[cut: the result is \d+ bytes/)
+})
+
+test('the instructions tell the caller to read the skill item-line before writing an Item line, and show the Anchor form (skill-1)', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /Read the skill `item-line` before writing or rewriting an Item line/)
+  assert.match(text, /`<path>: "<verbatim excerpt>"`/)
 })

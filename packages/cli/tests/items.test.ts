@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
-import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
+import { ANCHORS_REQUIRED, ITEM_FINISHED, NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
 import type { FailureFields } from '@system/work/contract'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
@@ -2093,6 +2093,36 @@ test('submitrun-2: items carry admits and starts in one call (run: true) and fol
     assert.equal(passRes.code, 0, passRes.err)
     assert.deepEqual(passRuns, [true])
     assert.deepEqual(passWaited, ['work:p1'])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('anchorfix-2: a pass skips an Item by the code of the refusal and its data, not by its text, and counts neither as failed', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'system-anchorfix2-home-'))
+  const repo = makeRepo()
+  try {
+    const refusal = (code: number, data?: unknown) => () => {
+      throw new RpcError(code, 'refused in other words', data)
+    }
+    for (const [name, throws, expected] of [
+      ['anchors', refusal(ANCHORS_REQUIRED, { problems: ['no Anchor', 'file missing'] }), /skipping f-1: needs Anchors: no Anchor; file missing/],
+      ['spent', refusal(ITEM_FINISHED, { work: 'work:m1' }), /skipping f-1: Item f-1 already finished in Work work:m1/],
+    ] as const) {
+      const host = fakeHost({
+        status: () => ['[ ] f-1 Item - todo: nobody'],
+        'workers.list': () => ({ registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }),
+        'work.list': () => [],
+        'item.claim': () => ({ who: 'tan', at: 'T' }),
+        'task.new': throws,
+        'artifact.put': () => ({ id: 'sha256:report-skip' }),
+      })
+      const res = await system(['items', 'carry', '--repo', repo], host, home)
+      assert.equal(res.code, 0, `${name}: ${res.err}`)
+      assert.match(res.err, expected, name)
+      assert.doesNotMatch(res.err, /f-1 failed:/, name)
+    }
   } finally {
     rmSync(repo, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })

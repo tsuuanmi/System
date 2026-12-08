@@ -167,7 +167,7 @@ describe('verify', { concurrency: true }, () => {
   test('Software Engineering: a Worker that writes `satisfied` on a base that already holds ends the Work Satisfied; the named tests ran on the base, and `system status` counts the Item done', async () => {
     const repository = gitRepo('checks:\n  - name: install\n    run: "true"\n  - name: unit\n    run: "false"\n', {
       't/ok.test.mjs': "import { test } from 'node:test'\ntest('holds', () => {})\n",
-      'STATUS.md': 'Aim: a project\n- [ ] p-1 Already true\n',
+      'STATUS.md': 'Aim: a project\n- [ ] p-1 Already true `STATUS.md`: "Aim:"\n',
     })
     git(repository, 'branch', '-m', 'dev')
     const made = await system(['task', 'new', '--text', 'FAKE:satisfied', '--repo', repository, '--ref', 'dev', '--item', 'p-1'])
@@ -188,7 +188,7 @@ describe('verify', { concurrency: true }, () => {
       ['ship.checks', 'accept'],
     )
     const line = (await system(['status', '--repo', repository])).stdout.split('\n')[0]
-    assert.match(line!, /^\[x\] p-1 Already true - done, satisfied; last work:/)
+    assert.match(line!, /^\[x\] p-1 Already true \`STATUS.md\`: "Aim:" - done, satisfied; last work:/)
   })
 
   test('a Workflow file using checks.yaml, not beside it, gets it from workflows/ at the base commit of its input task', async () => {
@@ -264,7 +264,7 @@ describe('verify', { concurrency: true }, () => {
   })
 
   test('retry --held verifies again every Work held on a step of the repository, with one confirmation', async () => {
-    const repository = gitRepo(undefined, { 'STATUS.md': 'Aim: held\n- [ ] rh-1 One\n- [ ] rh-2 Two\n' })
+    const repository = gitRepo(undefined, { 'STATUS.md': 'Aim: held\n- [ ] rh-1 One `STATUS.md`: "Aim:"\n- [ ] rh-2 Two `STATUS.md`: "Aim:"\n' })
     git(repository, 'branch', '--quiet', 'dev')
     const itemTask = async (item: string) => {
       const made = await system(['task', 'new', '--text', `FAKE:outputs FAKE:cite=${site}/gone`, '--repo', repository, '--ref', 'HEAD', '--item', item])

@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { git } from '@system/git'
+import { ANCHORS_REQUIRED, RpcError } from '@system/host-protocol'
+import type { HostClient } from '@system/host-protocol/client'
+import { carryPass } from '../src/pass.ts'
 import { parseSchedule, readSchedule } from '../src/schedule.ts'
 
 const ok = () => undefined
@@ -84,5 +88,42 @@ test('readSchedule names the file in its errors', () => {
     assert.throws(() => readSchedule(join(dir, 'missing.yaml'), { calendar: ok }), /missing\.yaml/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('anchorfix-2: carryPass builds the Anchor skip reason from error.data.problems even when the message lacks "needs Anchors:"', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'sched-anchorfix2-home-'))
+  const repo = mkdtempSync(join(tmpdir(), 'sched-anchorfix2-repo-'))
+  await git(repo, ['init', '--quiet'])
+  let out = ''
+  let err = ''
+  const host = {
+    async call(method: string) {
+      if (method === 'status.items')
+        return {
+          repository: repo,
+          ref: 'HEAD',
+          items: [{ id: 'a-1', listed: true, title: 'Item', state: 'todo', line: '[ ] a-1 Item - todo: nobody' }],
+          notes: [],
+          missing: false,
+        }
+      if (method === 'work.list') return []
+      if (method === 'workers.list') return { registered: ['claude/a'], accounts: [], room: { accounts: 1, free: 1, unknown: [], ready: [] } }
+      if (method === 'task.new') {
+        throw new RpcError(ANCHORS_REQUIRED, 'refused in other words', { problems: ['no Anchor', 'file missing'] })
+      }
+      if (method === 'artifact.put') return { id: 'sha256:report' }
+      throw new Error(`unexpected method: ${method}`)
+    },
+  } as unknown as HostClient
+  try {
+    const code = await carryPass(host, [repo], { home }, { out: (s) => (out += s), err: (s) => (err += s) })
+    assert.equal(code, 0, err)
+    assert.match(err, /skipping a-1: needs Anchors: no Anchor; file missing/)
+    assert.doesNotMatch(err, /a-1 failed:/)
+    assert.equal(out.trim(), 'sha256:report')
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(repo, { recursive: true, force: true })
   }
 })

@@ -103,7 +103,12 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   the Host. A Host that notices new code on disk restarts itself
   ([Upgrading](#upgrading-on-new-code-d)), and a hello from the code it is
   upgrading to is refused with `-32002` (`UPGRADING`), "retry in a moment",
-  which the thin client retries for a few seconds.
+  which the thin client retries for a few seconds. `task.new` answers an Item line that breaks the Anchor rule with `-32003` (`ANCHORS_REQUIRED`, its `problems` in the error's `data`) and an Item ID a merged Work already finished with `-32004` (`ITEM_FINISHED`, the `work` in `data`), so a Pass skips the Item without reading the text. A `system` command passes
+  `onUpgrading` to the hello: each `UPGRADING` answer is progress (the Host
+  lives and finishes its attempts), so it starts the retry clock again and the
+  command says once on stderr that it waits for the upgrade. A Host that is not
+  running keeps the bound, and a caller without `onUpgrading` (the update's
+  probe, `system mcp`) gets the refusal when the bound passes.
 - **Caller.** Every call records its caller: human at a terminal or agent.
 - **Receipts.** `submit`, `run`, `retry`, `cancel` and `approve` carry a
   client `commandId`. A repeated `commandId` returns the stored result. The
@@ -393,7 +398,7 @@ effects against that branch, not the configured base ([operations](../operations
 of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
 names the `merge_group` event, and its publish merges into the configured base.
 
-A Task for an Item with no `ref` and no Batch branch (carrybase-1 to carrybase-4) starts from the commit its line was read at (`readStatus` with a fetch of its own, never a reused one, and not fetched a second time; the Task's `note` is that read's), not the checkout's `HEAD`; a Task without an Item keeps `HEAD`. The CLI and the handler pass an absent `ref` as absent (carrybase-4), so `newTask` alone decides; `--ref HEAD` is the checkout's `HEAD`.
+A Task for an Item with no `ref` and no Batch branch (carrybase-1 to carrybase-4) starts from the commit its line was read at (`readStatus` with a fetch of its own, never a reused one, and not fetched a second time; the Task's `note` is that read's), not the checkout's `HEAD`; a Task without an Item and without `ref` starts from the fetched tip of the remote integration branch (taskbase-1; `HEAD` when the repository has no such ref). The CLI and the handler pass an absent `ref` as absent (carrybase-4), so `newTask` alone decides; `--ref HEAD` is the checkout's `HEAD`.
 
 A verify step with `merge: true` checks the merge of the change with the tip of the Batch branch its Task names, else of
 the integration branch ([ADR-0027](../decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md) decision 1). The effect intent carries that checked
@@ -404,3 +409,6 @@ For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` chec
 commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
 `work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
 Satisfied); `status` and `workers.list` (`ready`) use the same check.
+
+itemid-1: `task.new` for an Item also refuses, without `force`, when a succeeded Work of that Item ID and repository
+merged, naming that Work; a new Item cannot take the ID of a finished one.

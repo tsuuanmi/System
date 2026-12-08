@@ -11,6 +11,7 @@ import {
   GitError,
   gitSync,
   isAncestor,
+  listRefs,
   listTree,
   readAt,
   readAtSync,
@@ -303,6 +304,25 @@ test('isAncestor is exit 0, 1, and a throw for anything else', async () => {
     assert.equal(await isAncestor(dir, next, base), false)
     await assert.rejects(isAncestor(dir, 'no-such-rev', next), GitError)
     await assert.rejects(isAncestor(outside, base, next), GitError)
+  } finally {
+    rm(dirname(dir), outside)
+  }
+})
+
+test('listRefs lists refs under a prefix with their object ids and throws outside a repository', async () => {
+  const { dir, base } = repo()
+  const outside = mkdtempSync(join(tmpdir(), 'system-notrepo-'))
+  try {
+    sh(dir, 'branch', 'release/aaaaaaa', base)
+    sh(dir, 'commit', '-q', '--allow-empty', '-m', 'next')
+    const next = sh(dir, 'rev-parse', 'HEAD')
+    sh(dir, 'branch', 'release/bbbbbbb', next)
+    assert.deepEqual(await listRefs(dir, 'refs/heads/release/'), [
+      { ref: 'refs/heads/release/aaaaaaa', oid: base },
+      { ref: 'refs/heads/release/bbbbbbb', oid: next },
+    ])
+    assert.deepEqual(await listRefs(dir, 'refs/heads/missing/'), [])
+    await assert.rejects(listRefs(outside, 'refs/heads/'), GitError)
   } finally {
     rm(dirname(dir), outside)
   }

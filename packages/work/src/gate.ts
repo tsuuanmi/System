@@ -6,7 +6,7 @@
  * and runs in the lane, so "busy" cannot race.
  */
 import { CLOCKS } from './clocks.ts'
-import { WorkError } from './errors.ts'
+import { ItemFinishedError, WorkError } from './errors.ts'
 import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
@@ -208,7 +208,15 @@ export class ItemGate {
   /** `task.new`: refuse an Item of a repository that is Blocked, has no line or has no readable STATUS.md, unless `force`. */
   async checkTask(item: string | undefined, repository: string | undefined, force?: boolean): Promise<void> {
     if (!item || !repository || force) return
-    this.refuse(item, await this.reading(repository, item), 'to store its Task on purpose, give force')
+    const reading = await this.reading(repository, item)
+    this.refuse(item, reading, 'to store its Task on purpose, give force')
+    // itemid-1: a new Item cannot take the ID of a finished one (a Work record keeps only the Item's ID and repository).
+    const named = reading.status!.repository
+    const finished = this.options.records().find((r) => {
+      const facts = factsOf(r)
+      return r.state.status === 'succeeded' && facts.merged && facts.item?.id === item && facts.item.repository === named
+    })
+    if (finished) throw new ItemFinishedError(item, finished.id)
   }
 
   /** Before the lane, for `item.claim`: the repository as STATUS.md names it; refused without a line unless `force`. */

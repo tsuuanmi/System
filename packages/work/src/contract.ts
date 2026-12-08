@@ -49,7 +49,7 @@ export {
   type WorkTrace,
 } from './trace.ts'
 export { ITEM_ID } from './status-parse.ts'
-export { WorkError } from './errors.ts'
+export { WorkError, AnchorError, ItemFinishedError } from './errors.ts'
 export { WorkflowError } from './workflow.ts'
 export { pin, fetchOrigin } from './git.ts'
 export { dshHome, dshHomeFromEnv, installDir, systemPath } from './home.ts'

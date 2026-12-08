@@ -29,11 +29,18 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
   }
   const retry = testMs('SYSTEM_CONNECT_RETRY_MS') ?? CONNECT_RETRY
   const timeout = testMs('SYSTEM_CALL_TIMEOUT_MS')
+  let said = false
+  const onUpgrading = () => {
+    if (said) return
+    said = true
+    err('system: the Host is upgrading and finishing its attempts; waiting for it\n')
+  }
   const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> =>
     connectHello(operator ? operatorSocketPath(home) : socketPath(home), {
       version: VERSION,
       caller: who,
       retry,
+      onUpgrading,
       ...(timeout === undefined ? {} : { timeout }),
       ...options,
     })
