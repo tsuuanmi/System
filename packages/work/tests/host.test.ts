@@ -333,6 +333,49 @@ test('a receipt is stored in the Work record, in the update of the event that ca
   await restarted.close()
 })
 
+test('a Work whose held publish the operator approved while the Host drained is run on by the next Host (resumeok-1)', async () => {
+  const f = fixture()
+  const publishes = countPublishes(f)
+  f.capabilities.routeEffect('git.publish').selected!.approval = () => 'marking the pull request ready for review'
+  const home = newHome()
+  const first = await f.startHost(home)
+  const { id } = await first.submit(f.admission('develop.yaml'))
+  const held = await first.run(id)
+  assert.equal(held.state.status, 'held')
+  assert.equal(publishes(), 0)
+  // The approval is recorded and the publish intended; the Host is cut before the remote answers.
+  const deciding = first.decide(id, { decision: 'approved', caller, reason: 'reviewed' })
+  await until(() => first.view.get(id)!.state.status === 'succeeded')
+  const approved = await deciding
+  assert.equal(approved.state.status, 'succeeded')
+  const cut = intendedEffect(f, approved)
+  assert.deepEqual(
+    cut.events.slice(-2).map((e) => e.type),
+    ['decided', 'effect-intended'],
+  )
+  await first.close()
+  const second = await f.startHost(home)
+  await until(() => second.view.get(id)!.state.status === 'succeeded')
+  assert.equal(publishes(), 2, 'the approved publish ran once more, after the reconcile found it absent')
+  await second.close()
+})
+
+test('a Work whose held publish was denied is not carried on by the next Host', async () => {
+  const f = fixture()
+  f.capabilities.routeEffect('git.publish').selected!.approval = () => 'marking the pull request ready for review'
+  const home = newHome()
+  const first = await f.startHost(home)
+  const { id } = await first.submit(f.admission('develop.yaml'))
+  await first.run(id)
+  const denied = await first.decide(id, { decision: 'denied', caller, reason: 'no' })
+  assert.equal(denied.state.status, 'failed')
+  await first.close()
+  const second = await f.startHost(home)
+  await turns()
+  assert.equal(second.view.get(id)!.state.status, 'failed')
+  await second.close()
+})
+
 test('a cancel that is only requested is receipted with the terminal event it leads to', async () => {
   const f = fixture()
   const host = await f.startHost(newHome())
