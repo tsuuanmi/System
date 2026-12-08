@@ -378,7 +378,8 @@ test('the instructions tell the caller to leave the ref out for an Item (carryba
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   assert.match(text, /For an Item leave the `ref` out/)
   assert.match(text, /commit the Item's line was read at/)
-  assert.match(text, /without an Item the default is `HEAD`/)
+  assert.match(text, /without an Item the default is the fetched tip of the remote's integration branch/)
+  assert.match(text, /`HEAD` given explicitly is the checkout/)
   assert.doesNotMatch(text, /the repository, the ref and the `item`/)
 })
 

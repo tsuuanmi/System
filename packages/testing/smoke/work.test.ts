@@ -104,7 +104,7 @@ test('`work list --json` is one array of the same Works the text lists, with eve
   assert.ok(text.find((line) => line.startsWith(itemId!))?.endsWith('  l-1'), 'the text names the Item')
 })
 
-test('`task new --item` with no --ref starts from the remote tip; --ref HEAD and a Task with no Item start from the checkout', () => {
+test('`task new --item` with no --ref starts from the remote tip; --ref HEAD starts from the checkout; so does a Task with no Item only with --ref HEAD', () => {
   // carrybase-4: the CLI and the handler leave an absent ref to newTask. The checkout is behind its remote's dev.
   const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried\n' } })
   try {
@@ -126,7 +126,8 @@ test('`task new --item` with no --ref starts from the remote tip; --ref HEAD and
     const fromTip = baseOf(['--item', 'c-1'])
     assert.equal(fromTip, tip, 'with an Item and no --ref the base is the remote tip')
     assert.equal(baseOf(['--item', 'c-1', '--ref', 'HEAD']), head, '--ref HEAD is the checkout')
-    assert.equal(baseOf([]), head, 'a Task with no Item starts from the checkout HEAD')
+    assert.equal(baseOf([]), tip, 'a Task with no Item and no --ref starts from the remote tip')
+    assert.equal(baseOf(['--ref', 'HEAD']), head, 'an explicit --ref HEAD stays the checkout')
   } finally {
     seed.cleanup()
   }

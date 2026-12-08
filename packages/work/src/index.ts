@@ -11,7 +11,8 @@ import { SPEC_KIND, SPEC_SCHEMA_VERSION, resolvedSpecSchema, type SpecStore, typ
 import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
-import { ensureOriginBranch, freshBranch, milestoneItems, snapshot } from './git.ts'
+import { exists, remoteRef } from './refs.ts'
+import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
 import { batchPattern } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
@@ -225,8 +226,20 @@ export class WorkService {
       }
     }
     if (repository) {
-      // No ref of the caller, no Item: the checkout's HEAD.
-      ref ??= 'HEAD'
+      // taskbase-1: no ref of the caller, no Item: the remote's integration branch, fetched now (its note below); without that ref here, the checkout's HEAD.
+      if (ref === undefined) {
+        const { remote, integrationBranch } = repo!.config
+        const tip = `${remote}/${integrationBranch}`
+        const fetched = await fetchOrigin(repo!, integrationBranch)
+        if (await exists(repo!, remoteRef(repo!.config, integrationBranch))) {
+          ref = tip
+          note =
+            fetched.state === 'failed'
+              ? `fetch of ${remote} ${integrationBranch} failed (${fetched.error}); ${tip} was taken as last fetched`
+              : `started from ${tip}, fetched just now`
+          fromStatus = true
+        } else ref = 'HEAD'
+      }
       // On a Batch branch ensureOriginBranch has just fetched it; from status.commit readStatus already read it.
       if (!branch && !fromStatus) note = await freshBranch(repo!, ref)
       const tree = await snapshot(repository, ref)
