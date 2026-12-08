@@ -29,14 +29,16 @@ const real = (path: string): string => {
 }
 
 /**
- * Items sbxenv-1 to sbxenv-5: how the Sandbox's hidden paths (the passwd home, the Host state `$DSH_HOME/system`, the Host's install directory, ADR-0023) treat the real path `target`:
- * `refused` when it lies strictly in the Host state or the install directory, `unbound` when it is one of the three or holds one (`/`, `/home`: no bind of it can leave them hidden), else `bind`.
+ * Items sbxenv-1 to sbxenv-5, sbxenv-8: how the Sandbox's hidden paths (the passwd home, the Host state `$DSH_HOME/system`, the Host's install directory, ADR-0023)
+ * and the checks' scratch parent (`tmpdir()`) treat the real path `target`:
+ * `refused` when it lies strictly in the Host state or the install directory, `unbound` when it is one of the four or holds one (`/`, `/home`: no bind of it can leave them hidden), else `bind`.
  */
 function hiddenKind(target: string): 'refused' | 'unbound' | 'bind' {
   const home = real(userInfo().homedir)
   const state = real(stateDir())
   const install = real(installDir())
-  if ([home, state, install].some((h) => liesIn(target, h))) return 'unbound'
+  const scratchParent = real(tmpdir())
+  if ([home, state, install, scratchParent].some((h) => liesIn(target, h))) return 'unbound'
   if (liesIn(state, target) || liesIn(install, target)) return 'refused'
   return 'bind'
 }
@@ -99,14 +101,20 @@ export async function confine(
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
-    // Item sbxenv-5 to sbxenv-7: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check
-    // and is refused; one holding a writable root or the checks' scratch parent (`tmpdir()`) is left unbound.
+    // Item sbxenv-5 to sbxenv-8: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check
+    // and is refused; a writable bind holding a writable root, or holding or lying in a read-only root, is refused; a read-only one holding a writable root is left unbound.
     const roots = [policy.workspaceRoot, ...policy.additionalWritableRoots]
-    const scratchParent = real(tmpdir())
+    const readOnly = [...policy.readOnlyRoots]
     for (const { path, writable, directory, name } of where.binds ?? []) {
       if (roots.some((r) => liesIn(r, path)))
         throw new SandboxRefused(`the sandbox layer cannot start: checkEnv names a path inside a writable root: ${name} (fix the verifiers row's checkEnv)`)
-      if (roots.some((r) => liesIn(path, r)) || liesIn(path, scratchParent)) continue
+      if (writable && readOnly.some((r) => liesIn(path, r) || liesIn(r, path)))
+        throw new SandboxRefused(`the sandbox layer cannot start: checkEnv writable path overlaps a read-only root: ${name} (fix the verifiers row's checkEnv)`)
+      if (roots.some((r) => liesIn(path, r))) {
+        if (writable)
+          throw new SandboxRefused(`the sandbox layer cannot start: checkEnv writable path holds a writable root: ${name} (fix the verifiers row's checkEnv)`)
+        continue
+      }
       if (writable) (directory ? policy.additionalWritableRoots : policy.writableFiles).push(path)
       else policy.readOnlyRoots.push(path)
     }

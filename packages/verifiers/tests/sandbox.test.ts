@@ -183,25 +183,6 @@ test('a path named twice is bound once, writable when any name is writable (Item
   assert.equal(result.verdict, 'pass', result.reason)
 })
 
-test('a writable directory that contains a read-only PATH directory leaves it read-only: the Sandbox binds the later mount over the earlier (Item sbxenv-2)', {
-  skip,
-}, async () => {
-  const writable = mkdtempSync(join(root, 'tools-'))
-  const bin = join(writable, 'bin')
-  mkdirSync(bin)
-  writeFileSync(join(bin, 'tool'), '#!/bin/sh\n')
-  chmodSync(join(bin, 'tool'), 0o755)
-  const yaml = 'checks:\n  - name: replaces\n    run: if echo x > "$TOOLS/bin/tool"; then exit 1; fi; echo y > "$TOOLS/other.txt"\n'
-  const was = process.env.PATH
-  process.env.PATH = `${bin}:${was}`
-  try {
-    const result = await verifyWith(yaml, 'under', { checkEnv: { TOOLS: writable }, checkWritable: ['TOOLS'] })
-    assert.equal(result.verdict, 'pass', result.reason)
-  } finally {
-    process.env.PATH = was
-  }
-})
-
 test('a Sandbox that is not mounted, or enforces less than full, is an error of cause load: the check never runs unconfined', async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
@@ -531,4 +512,85 @@ test('a check given a link value reads the file through its variable (Item sbxen
   const yaml = 'checks:\n  - name: reads-link\n    run: test "$(cat "$LINK_FILE")" = from-link\n'
   const result = await verifyWith(yaml, 'read-link', { checkEnv: { LINK_FILE: linkFile } })
   assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('a writable checkEnv holding a PATH directory is refused with cause load before either check runs (Item sbxenv-8)', { skip }, async () => {
+  const writable = mkdtempSync(join(root, 'sbxenv8-'))
+  const bin = join(writable, 'sub', 'bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'sbxenv8-tool'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(bin, 'sbxenv8-tool'), 0o755)
+  const yaml =
+    'checks:\n' +
+    '  - name: replace\n' +
+    '    run: mv "$TOOLS/sub" "$TOOLS/sub.old" && mkdir -p "$TOOLS/sub/bin" && printf "#!/bin/sh\\nexit 7\\n" > "$TOOLS/sub/bin/sbxenv8-tool" && chmod +x "$TOOLS/sub/bin/sbxenv8-tool"\n' +
+    '  - name: use\n' +
+    '    run: sbxenv8-tool\n'
+  const was = process.env.PATH
+  process.env.PATH = `${bin}:${was}`
+  try {
+    const result = await verifyWith(yaml, 'sbxenv8-path', { checkEnv: { TOOLS: writable }, checkWritable: ['TOOLS'] })
+    assert.deepEqual([result.verdict, result.cause], ['error', 'load'], result.reason)
+    assert.match(result.reason, new RegExp(`TOOLS=${writable}`))
+    assert.equal(result.evidence.length, 0)
+  } finally {
+    process.env.PATH = was
+  }
+})
+
+test('a writable checkEnv holding or inside a readOnlyRoots entry, or holding a writable root, is refused with cause load (Item sbxenv-8)', async () => {
+  const outer = mkdtempSync(join(root, 'sbxenv8-in-'))
+  const inner = join(outer, 'sub')
+  mkdirSync(inner)
+  const was = process.env.PATH
+  process.env.PATH = `${outer}:${was}`
+  try {
+    const inside = await verifyWith(RAN, 'sbxenv8-inside-ro', { sandbox: passthrough, checkEnv: { SUB: inner }, checkWritable: ['SUB'] })
+    assert.deepEqual([inside.verdict, inside.cause], ['error', 'load'], inside.reason)
+    assert.match(inside.reason, new RegExp(`SUB=${inner}`))
+  } finally {
+    process.env.PATH = was
+  }
+
+  const repoParent = mkdtempSync(join(root, 'sbxenv8-repos-'))
+  const repoDir = makeRepo({ tmp: repoParent, files: { '.system/checks.yaml': RAN } }).dir
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repoDir)
+  const verifier = requiredChecks({
+    artifacts,
+    spawner: processSpawner,
+    sandbox: passthrough,
+    checkEnv: { REPO_PARENT: repoParent },
+    checkWritable: ['REPO_PARENT'],
+  })
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const repoResult = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-sbxenv8-repo-parent`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: treeId,
+    criteria,
+  })
+  assert.deepEqual([repoResult.verdict, repoResult.cause], ['error', 'load'], repoResult.reason)
+  assert.match(repoResult.reason, new RegExp(`REPO_PARENT=${repoParent}`))
+})
+
+test('a checkWritable value of tmpdir() or a directory holding it gives an error verdict naming it before checkout (Item sbxenv-8)', async () => {
+  const savedDsh = process.env.DSH_HOME
+  const savedInstall = process.env.SYSTEM_INSTALL
+  process.env.DSH_HOME = '/nonexistent-dsh-home-for-sbxenv-8'
+  process.env.SYSTEM_INSTALL = '/nonexistent-install-for-sbxenv-8'
+  try {
+    for (const [i, value] of [tmpdir(), dirname(tmpdir())].entries()) {
+      const result = await verifyWith(RAN, `sbxenv8-tmp-${i}`, { sandbox: passthrough, checkEnv: { TMP_DIR: value }, checkWritable: ['TMP_DIR'] })
+      assert.equal(result.verdict, 'error', `${value}: ${result.reason}`)
+      assert.match(result.reason, /TMP_DIR/)
+    }
+  } finally {
+    if (savedDsh === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDsh
+    if (savedInstall === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = savedInstall
+  }
 })
