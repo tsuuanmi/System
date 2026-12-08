@@ -537,7 +537,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   path (`sbxenv-8`). The severity fell with each round; after `sbxenv-8` the next Critique reads only its diff. The operator
   asked at 11:10 whether System hung: the Host answered at once and every Account was free; a Work of `sbxenv-8` stood
   `admitted, not running` because its `system work submit` was stopped between the admission and the start, which are two
-  calls (`submitrun-1`). That admission took about 60 s once; the git calls and `system status` took 3 to 4 s after.
+  calls (`submitrun-1`). That admission took about 60 s once; the git calls and `system status` took 3 to 4 s after. Then the Host's commit lane
+  stopped: from 11:18 no Work recorded an event, a cancel of an ended Work got no answer, and the Host slept at 0% CPU
+  while its only child was the merge re-check of DNA's `het-1` (approved at 11:11). What holds the lane is not found yet.
+  The operator had `system work submit` fixed by hand (it admits and starts in one call, `submitrun-1` done directly);
+  the Schedule's same two-call submit is `submitrun-2`.
 
 ## 4. Future, not current gates
 

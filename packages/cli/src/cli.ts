@@ -525,12 +525,13 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
               input: options.input,
               worker: options.worker,
               force: options.force,
-              run: false,
+              // Item submitrun-1: the Host admits and starts in this one call, so a caller stopped after it leaves a running Work, never one nobody starts.
+              run: options.run,
             }),
           )
           io.out(`${admitted.id}\n`)
           if (!options.run) return 0
-          return exitOf(await host.run(admitted.id, { cancelOnInterrupt: options.cancelOnInterrupt }))
+          return exitOf(await host.wait(admitted.id, { cancelOnInterrupt: options.cancelOnInterrupt }))
         })
       },
     )
