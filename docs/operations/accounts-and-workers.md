@@ -49,16 +49,27 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
   config:
     checkEnv:
       RUSTUP_HOME: /home/alice/.rustup
-      CARGO_HOME: /home/alice/.cargo
-      CARGO_TARGET_DIR: /home/alice/.cache/system-cargo-target
+      CARGO_HOME: /home/alice/.cache/system-cargo-home
       UV_CACHE_DIR: /home/alice/.cache/uv
-    checkWritable: [CARGO_TARGET_DIR, UV_CACHE_DIR]
+    checkWritable: [CARGO_HOME, UV_CACHE_DIR]
 ```
+
+`CARGO_HOME` here is the checks' own, not `~/.cargo`: cargo writes it (crates a
+changed `Cargo.lock` names, cargo-deny's and cargo-audit's advisory databases),
+and it holds no program. `cargo` and its subcommands still come from
+`~/.cargo/bin` on `PATH`, read-only. A tool that writes `RUSTUP_HOME` (such as
+`rustup toolchain install` of a toolchain that is already there) fails: the
+repository's script installs a toolchain only when it is missing.
+
+Do not set `CARGO_TARGET_DIR`: each check then builds in its own worktree's
+`target/`. A target directory shared by checks that run at once on different
+worktrees lets cargo reuse a binary another worktree built, so a verdict can
+judge another Work's code (seen on 2026-12-08, Escaped defect of 31af1ec4).
 
 In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
 (read-only unless its name is in `checkWritable`; a link is bound by its real path and given to the check as that real path). Write the paths out as absolute paths (no `~`).
 A named path, a credential included, is readable by every check, and checks have the network. A writable path
-persists, is shared input to the verdicts of every Work and repository, and must hold no program the Host runs (not `CARGO_HOME` or `RUSTUP_HOME`).
+persists, is shared input to the verdicts of every Work and repository, and must hold no program the Host runs (not `RUSTUP_HOME`, nor a `CARGO_HOME` whose `bin/` holds `cargo`).
 
 - Which paths are bound, left unbound or refused (before the checkout as an `error` verdict, or at each check with cause `load`) is in the [verifiers README](../../packages/verifiers/README.md#the-sandbox-item-sbx-6).
 - The paths are resolved once, before the checks run, and every check binds that list. A directory a check creates later under a writable path is not bound by a later check.
