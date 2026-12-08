@@ -9,6 +9,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { chromium, errors, type BrowserContext } from 'patchright-core'
 import { exited, parentOf, processAlive, startOf } from '@system/attempt'
+import { CLOCKS } from '@system/work/contract'
 import { discoverChrome, ensureChrome, type ChromeChoice } from './chrome.ts'
 import { clockMs, launchTimeoutMs, within, type LaunchConfig } from './config.ts'
 import type { Display } from './display.ts'
@@ -282,7 +283,8 @@ export function startTimeOf(pid: number): string | undefined {
 
 /** Whether the process `pid` (started at `start`) is gone within `ms`: another process under the pid is not it. */
 export async function gone(pid: number, ms: number, start: string): Promise<boolean> {
-  for (const end = Date.now() + ms; !exited(pid, start); await new Promise((resolve) => setTimeout(resolve, 50))) if (Date.now() > end) return false
+  for (const end = Date.now() + ms; !exited(pid, start); await new Promise((resolve) => setTimeout(resolve, CLOCKS.processGonePollMs)))
+    if (Date.now() > end) return false
   return true
 }
 

@@ -116,7 +116,8 @@ export function agentWorker(account: Account, artifacts: Artifacts, spawner: Spa
       // The CLI leads its own group (the subprocess service starts it so): end the group, and never a group the CLI does not lead.
       const target = id.pgid === id.pid ? -id.pid : id.pid
       const stopped = async (ms: number) => {
-        for (const stop = Date.now() + ms; Date.now() < stop; await new Promise((resolve) => setTimeout(resolve, 20))) if (exited(id.pid, id.start)) return true
+        for (const stop = Date.now() + ms; Date.now() < stop; await new Promise((resolve) => setTimeout(resolve, CLOCKS.agentStopPollMs)))
+          if (exited(id.pid, id.start)) return true
         return false
       }
       for (const [signal, wait] of [

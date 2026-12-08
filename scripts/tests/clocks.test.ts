@@ -54,3 +54,22 @@ test('no module of the built packages declares a timing constant of its own', ()
   }
   assert.deepEqual(found, [], 'move the default to packages/work/src/clocks.ts and read it from CLOCKS')
 })
+
+test('no module of the built packages writes the delay of a timer or a sleep as a number in place', () => {
+  // `setTimeout(done, 100)`, `setTimeout(() => stop(), 1000)`, `sleep(25)`: a number written where it is used never reaches the table.
+  const inPlace = /\b(?:setTimeout|setInterval)\((?:[A-Za-z_][\w.]*|\(\)\s*=>\s*[^,()]*(?:\([^()]*\))?[^,()]*),\s*\d[\d_]*\s*\)|\bsleep\(\s*\d/g
+  const found: string[] = []
+  for (const package_ of readdirSync('packages').filter((p) => statSync(join('packages', p)).isDirectory())) {
+    let files: string[] = []
+    try {
+      files = sources(join('packages', package_, 'src'))
+    } catch {}
+    for (const file of files) {
+      if (OUTSIDE.test(file) || file.endsWith('clocks.ts')) continue
+      for (const [index, line] of readFileSync(file, 'utf8').split('\n').entries()) {
+        if (line.match(inPlace)) found.push(`${file}:${index + 1} ${line.trim()}`)
+      }
+    }
+  }
+  assert.deepEqual(found, [], 'name the delay in packages/work/src/clocks.ts and read it from CLOCKS')
+})

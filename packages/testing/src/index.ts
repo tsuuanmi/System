@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import type { Context } from '@deepseek-ai/cordis'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { VerifyResult, WorkerRequest } from '@system/work'
-import { systemPath, type Capabilities } from '@system/work/contract'
+import { CLOCKS, systemPath, type Capabilities } from '@system/work/contract'
 import { z } from 'zod'
 
 export const name = 'system-fakes'
@@ -80,7 +80,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         if (process.env.SYSTEM_FAKE_FAIL === request.stepId) return { status: 'failed', outputs: {}, reason: 'scripted failure' }
         const held = process.env.SYSTEM_FAKE_HOLD_AT === request.stepId && process.env.SYSTEM_FAKE_HOLD_FILE
         if (held) {
-          while (!existsSync(held) && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 50))
+          while (!existsSync(held) && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, CLOCKS.holdFilePollMs))
         }
         if (process.env.SYSTEM_FAKE_SLEEP_AT === request.stepId || (held && request.signal.aborted)) {
           await new Promise<void>((resolve) => {

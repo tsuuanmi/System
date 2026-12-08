@@ -35,7 +35,7 @@ import { hostname, userInfo } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { BrowserContext } from 'patchright-core'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { SignInReport as LoginReport } from '@system/work/contract'
+import { CLOCKS, type SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import type { UiMap } from './driver/index.ts'
 import { ensureChrome } from './chrome.ts'
@@ -112,7 +112,7 @@ function socketVnc(subprocess: SubprocessRuntime, vncPath: string, display: Disp
   )
   return {
     async ready() {
-      for (const deadline = Date.now() + readyMs; !existsSync(socket); await new Promise((done) => setTimeout(done, 100))) {
+      for (const deadline = Date.now() + readyMs; !existsSync(socket); await new Promise((done) => setTimeout(done, CLOCKS.vncPollMs))) {
         if (!child.running()) throw new Error(`the VNC server (${vncPath}) exited before listening; ${VNC_MISSING}`)
         if (Date.now() > deadline) throw new Error('the VNC server did not create its socket in time')
       }
@@ -341,7 +341,7 @@ export function serve(web: WebConfig, map: UiMap, started: Started, options: Rem
         const closed = new Promise<void>((resolve) => server.close(() => resolve()))
         // Idle connections go now; one still answering is given a second.
         server.closeIdleConnections()
-        const force = setTimeout(() => server.closeAllConnections(), 1000)
+        const force = setTimeout(() => server.closeAllConnections(), CLOCKS.signInServerGraceMs)
         await closed
         clearTimeout(force)
       } catch (error) {
