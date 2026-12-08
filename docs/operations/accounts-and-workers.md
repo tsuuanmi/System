@@ -50,9 +50,8 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
     checkEnv:
       RUSTUP_HOME: /home/alice/.rustup
       CARGO_HOME: /home/alice/.cache/system-cargo-home
-      CARGO_TARGET_DIR: /home/alice/.cache/system-cargo-target
       UV_CACHE_DIR: /home/alice/.cache/uv
-    checkWritable: [CARGO_HOME, CARGO_TARGET_DIR, UV_CACHE_DIR]
+    checkWritable: [CARGO_HOME, UV_CACHE_DIR]
 ```
 
 `CARGO_HOME` here is the checks' own, not `~/.cargo`: cargo writes it (crates a
@@ -61,6 +60,11 @@ and it holds no program. `cargo` and its subcommands still come from
 `~/.cargo/bin` on `PATH`, read-only. A tool that writes `RUSTUP_HOME` (such as
 `rustup toolchain install` of a toolchain that is already there) fails: the
 repository's script installs a toolchain only when it is missing.
+
+Do not set `CARGO_TARGET_DIR`: each check then builds in its own worktree's
+`target/`. A target directory shared by checks that run at once on different
+worktrees lets cargo reuse a binary another worktree built, so a verdict can
+judge another Work's code (seen on 2026-12-08, Escaped defect of 31af1ec4).
 
 In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
 (read-only unless its name is in `checkWritable`; a link is bound by its real path and given to the check as that real path). Write the paths out as absolute paths (no `~`).
