@@ -7,7 +7,7 @@ import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Spawner } from '@system/attempt'
 import { CLOCKS, isSetup } from '@system/work/contract'
 import type { FailureFields } from '@system/work'
@@ -56,6 +56,12 @@ export function pnpmOn(path: string, home: string): string | undefined {
 /** Item nodever-1: the first `checkEnv` variable named `*_HOME` or `*_DIR` whose path does not exist, as `NAME=path`. */
 export function missingEnvPath(env: Record<string, string>): string | undefined {
   const name = Object.keys(env).find((k) => /(_HOME|_DIR)$/.test(k) && !existsSync(env[k]!))
+  return name ? `${name}=${env[name]}` : undefined
+}
+
+/** Item sbxenv-2: the first `checkWritable` name whose `checkEnv` value is not an absolute path that exists, as `NAME=value`. */
+export function missingWritablePath(env: Record<string, string>, writable: readonly string[]): string | undefined {
+  const name = writable.find((k) => !isAbsolute(env[k] ?? '') || !existsSync(env[k]!))
   return name ? `${name}=${env[name]}` : undefined
 }
 
@@ -238,6 +244,7 @@ export async function runCheck(
     stderrTail: outputTail(spawned.stderr()),
     ...(leftovers.length ? { leftovers } : {}),
     ...(extra.length ? { checkEnv: extra } : {}),
+    ...(writable?.length ? { checkWritable: [...new Set(writable)].sort() } : {}),
     ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}),
     ...(pnpmVersion ? { pnpmVersion } : {}),
   }

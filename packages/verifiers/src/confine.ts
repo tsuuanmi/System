@@ -4,7 +4,7 @@
  * the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only and the network is kept.
  * A Sandbox that is not mounted, cannot start or enforces less than `full` refuses the check (cause `load`): it never runs unconfined.
  */
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { isAbsolute, join, relative } from 'node:path'
 import { dshHomeFromEnv } from '@system/work/contract'
@@ -24,12 +24,27 @@ const inside = (dir: string, path: string) => {
   return r === '' || (!r.startsWith('..') && !isAbsolute(r))
 }
 
-/** Item sbxenv-1: the first `checkEnv` value that is an absolute path which is the passwd home, contains it or the Host state, or lies under `$DSH_HOME/system`, as `NAME=path`. */
+/** The real path of `path` (the Sandbox mounts real paths), or `path` itself when it cannot be resolved. */
+const real = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+/**
+ * Items sbxenv-1, sbxenv-2: the first `checkEnv` value that is an absolute path whose real path is the passwd home, contains it or the Host state
+ * (`$DSH_HOME` included), or lies under `$DSH_HOME/system` (a link into them as well), as `NAME=path`.
+ */
 export function exposedEnvPath(env: Record<string, string>): string | undefined {
-  const home = userInfo().homedir
+  const home = real(userInfo().homedir)
+  const state = real(stateDir())
   const name = Object.keys(env).find((k) => {
     const v = env[k]!
-    return isAbsolute(v) && existsSync(v) && (inside(v, home) || inside(stateDir(), v) || inside(v, stateDir()))
+    if (!isAbsolute(v) || !existsSync(v)) return false
+    const target = real(v)
+    return inside(target, home) || inside(state, target) || inside(target, state)
   })
   return name ? `${name}=${env[name]}` : undefined
 }
@@ -56,12 +71,18 @@ export async function confine(
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
-    // Item sbxenv-1: each `checkEnv` value that is an absolute path that exists is bound, read-only unless its name is in `checkWritable`.
+    // Items sbxenv-1, sbxenv-2: each `checkEnv` value that is an absolute path that exists is bound by its real path, once, read-only unless one of its names is in `checkWritable`.
+    // The Sandbox applies a later mount over an earlier one, so a writable directory holding a read-only PATH directory leaves that directory read-only (tests/sandbox.test.ts).
     const writable = new Set(where.writable ?? [])
+    const bound = new Map<string, boolean>()
     for (const [name, value] of Object.entries(where.given ?? {})) {
       if (!isAbsolute(value) || !existsSync(value)) continue
-      if (writable.has(name)) (statSync(value).isDirectory() ? policy.additionalWritableRoots : policy.writableFiles).push(value)
-      else policy.readOnlyRoots.push(value)
+      const path = real(value)
+      bound.set(path, (bound.get(path) ?? false) || writable.has(name))
+    }
+    for (const [path, rw] of bound) {
+      if (rw) (statSync(path).isDirectory() ? policy.additionalWritableRoots : policy.writableFiles).push(path)
+      else policy.readOnlyRoots.push(path)
     }
     const confined = await confiner.confine(argv, policy, where.signal)
     if (confined.enforcement !== 'full') throw new SandboxRefused(`the sandbox layer cannot start: the runner enforces ${confined.enforcement}, not full`)

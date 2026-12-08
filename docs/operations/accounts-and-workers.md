@@ -56,7 +56,9 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
 ```
 
 In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
-(read-only unless its name is in `checkWritable`). Write the paths out (the example's `~` stands for your home).
+(read-only unless its name is in `checkWritable`; a link is bound by its real path). Write the paths out (the example's `~` stands for your home).
+A named path, a credential included, is readable by every check, and checks have the network. A writable path
+persists, is shared by the checks of every Work and repository, and must hold no program the Host runs.
 
 The names allowed, what a `check-run@1` records and `maxConcurrentChecks` (how many
 `code.required-checks` runs go at once on the machine) are in the

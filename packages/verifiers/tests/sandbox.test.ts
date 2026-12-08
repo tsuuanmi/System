@@ -135,6 +135,67 @@ test('a checkEnv path that is the passwd home, contains it or lies under $DSH_HO
   assert.throws(() => requiredChecks({ artifacts, spawner: processSpawner, checkEnv: { A: '/x' }, checkWritable: ['B'] }), /checkWritable/)
 })
 
+const verifyWith = async (yaml: string, id: string, options: Record<string, unknown>) => {
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repo(yaml))
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox(), ...options })
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  return verifier.verify({ workId: 'w', attemptId: `${RUN}-${id}`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
+}
+const RAN = 'checks:\n  - name: ran\n    run: "true"\n'
+
+test('a checkEnv value is read by its real path: a link to the state, to the home or to $DSH_HOME is an error (Item sbxenv-2)', async () => {
+  const links = [
+    [join(root, 'link-state'), state],
+    [join(root, 'link-credentials'), join(state, 'credentials')],
+    [join(root, 'link-dsh'), join(root, 'dsh')],
+    [join(root, 'link-home'), userInfo().homedir],
+    [join(root, 'link-above-home'), dirname(userInfo().homedir)],
+  ] as const
+  for (const [i, [link, target]] of links.entries()) {
+    symlinkSync(target, link)
+    const result = await verifyWith(RAN, `lk${i}`, { checkEnv: { TOOL_HOME: link } })
+    assert.equal(result.verdict, 'error', link)
+    assert.match(result.reason, /TOOL_HOME/)
+  }
+})
+
+test('a checkWritable name whose value is not an absolute path that exists is an error naming it (Item sbxenv-2)', async () => {
+  for (const [i, value] of ['relative/cache', join(root, 'no-such-cache')].entries()) {
+    const result = await verifyWith(RAN, `nw${i}`, { checkEnv: { CACHE: value }, checkWritable: ['CACHE'] })
+    assert.equal(result.verdict, 'error')
+    assert.match(result.reason, /CACHE/)
+  }
+})
+
+test('a path named twice is bound once, writable when any name is writable (Item sbxenv-2)', { skip }, async () => {
+  const cache = mkdtempSync(join(root, 'twice-'))
+  const alias = join(root, `alias-${RUN}`)
+  symlinkSync(cache, alias)
+  const yaml = 'checks:\n  - name: writes\n    run: echo x > "$A/new.txt"\n'
+  const result = await verifyWith(yaml, 'twice', { checkEnv: { A: cache, B: alias }, checkWritable: ['B'] })
+  assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('a writable directory that contains a read-only PATH directory leaves it read-only: the Sandbox binds the later mount over the earlier (Item sbxenv-2)', {
+  skip,
+}, async () => {
+  const writable = mkdtempSync(join(root, 'tools-'))
+  const bin = join(writable, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'tool'), '#!/bin/sh\n')
+  chmodSync(join(bin, 'tool'), 0o755)
+  const yaml = 'checks:\n  - name: replaces\n    run: if echo x > "$TOOLS/bin/tool"; then exit 1; fi; echo y > "$TOOLS/other.txt"\n'
+  const was = process.env.PATH
+  process.env.PATH = `${bin}:${was}`
+  try {
+    const result = await verifyWith(yaml, 'under', { checkEnv: { TOOLS: writable }, checkWritable: ['TOOLS'] })
+    assert.equal(result.verdict, 'pass', result.reason)
+  } finally {
+    process.env.PATH = was
+  }
+})
+
 test('a Sandbox that is not mounted, or enforces less than full, is an error of cause load: the check never runs unconfined', async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
