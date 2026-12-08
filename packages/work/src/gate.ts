@@ -6,7 +6,7 @@
  * and runs in the lane, so "busy" cannot race.
  */
 import { CLOCKS } from './clocks.ts'
-import { WorkError } from './errors.ts'
+import { ItemFinishedError, WorkError } from './errors.ts'
 import { git, readAt, resolve, toplevel } from '@system/git'
 import { fetchOrigin, snapshot } from './git.ts'
 import { repositoryConfig } from './repository.ts'
@@ -216,7 +216,7 @@ export class ItemGate {
       const facts = factsOf(r)
       return r.state.status === 'succeeded' && facts.merged && facts.item?.id === item && facts.item.repository === named
     })
-    if (finished) throw new WorkError(`Item ${item} already finished in Work ${finished.id} (merged); to follow it up on purpose, give force`)
+    if (finished) throw new ItemFinishedError(item, finished.id)
   }
 
   /** Before the lane, for `item.claim`: the repository as STATUS.md names it; refused without a line unless `force`. */

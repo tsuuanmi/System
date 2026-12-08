@@ -40,7 +40,7 @@ A pass applies fixed rules:
    path (a word of the line that `git ls-files` lists) that the line of an Item with a running Work also names waits
    until that Work has ended, and the same pass then takes it.
 4. When a Work fails, submit one more Work with the failed Work's verdict Artifact in its context. An Item that already
-   has two failed Works, is blocked, has a running or held Work, or whose line breaks the Anchor rule (`task_new` refuses it; the reason is `needs Anchors: <problems>`, ADR-0029) is skipped with the reason recorded. Only a
+   has two failed Works, is blocked, has a running or held Work, or whose line breaks the Anchor rule (`task_new` refuses it; the reason is `needs Anchors: <problems>`, ADR-0029), or whose ID a merged Work already finished (`task_new` refuses it) is skipped with the reason recorded. Only a
    Work admitted in the last 7 days that failed for a cause of the change itself counts: one whose failures are all
    Outside failures (`packages/work/src/outside.ts`) does not, and a Pass does not spend its retry on it (the Item
    waits for the next Pass). A skipped Item is in the Pass report with its two Works; a Pass that only skipped still

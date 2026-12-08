@@ -10,7 +10,7 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Caller, Host, WorkChange } from '@system/work'
-import { CLOCKS, AnchorError, callerSchema, describeIssues, z } from '@system/work/contract'
+import { CLOCKS, AnchorError, ItemFinishedError, callerSchema, describeIssues, z } from '@system/work/contract'
 
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -168,12 +168,17 @@ export const NOT_ALLOWED = -32001
 export const UPGRADING = -32002
 /** `task.new` refused an Item line that breaks the Anchor rule (ADR-0029): a Pass skips the Item, it does not count it failed. */
 export const ANCHORS_REQUIRED = -32003
+/** `task.new` refused an Item ID that a merged Work already finished: a Pass skips the Item, it does not count it failed. */
+export const ITEM_FINISHED = -32004
 
 export class RpcError extends Error {
   readonly code: number
-  constructor(code: number, message: string) {
+  /** Structured fields of the refusal (e.g. `problems` of ANCHORS_REQUIRED, `work` of ITEM_FINISHED); a caller reads these, never the message. */
+  readonly data?: unknown
+  constructor(code: number, message: string, data?: unknown) {
     super(message)
     this.code = code
+    this.data = data
   }
 }
 
@@ -247,7 +252,7 @@ const messageSchema = z.object({
   method: z.string().optional(),
   params: z.unknown().optional(),
   result: z.unknown().optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
+  error: z.object({ code: z.number(), message: z.string(), data: z.unknown().optional() }).optional(),
 })
 
 export interface ServeOptions {
@@ -369,7 +374,8 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
         },
       }
       socket.on('close', () => stopListening?.())
-      const fail = (id: unknown, code: number, message: string) => send({ jsonrpc: '2.0', id, error: { code, message } })
+      const fail = (id: unknown, code: number, message: string, data?: unknown) =>
+        send({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } })
 
       async function handle(line: string): Promise<void> {
         let json: unknown
@@ -439,8 +445,9 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
           if (method.authority === 'worker') throw new RpcError(NOT_ALLOWED, `${request.method}: worker authority only`)
           send({ jsonrpc: '2.0', id, result: (await method.handler(host, request.params, caller, link)) ?? null })
         } catch (error) {
-          if (error instanceof RpcError) fail(id, error.code, error.message)
-          else if (error instanceof AnchorError) fail(id, ANCHORS_REQUIRED, error.message)
+          if (error instanceof RpcError) fail(id, error.code, error.message, error.data)
+          else if (error instanceof AnchorError) fail(id, ANCHORS_REQUIRED, error.message, { problems: error.problems })
+          else if (error instanceof ItemFinishedError) fail(id, ITEM_FINISHED, error.message, { item: error.item, work: error.work })
           else fail(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
         }
       }
@@ -640,13 +647,13 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         const call = reply.id === undefined ? undefined : pending.get(reply.id as number)
         if (!call) {
           // An error without an id (an oversize frame) is for whoever waits.
-          if (reply.error) drop(new RpcError(reply.error.code, reply.error.message))
+          if (reply.error) drop(new RpcError(reply.error.code, reply.error.message, reply.error.data))
           continue
         }
         pending.delete(reply.id as number)
         clearTimeout(call.timer)
         stopPinging()
-        if (reply.error) call.reject(new RpcError(reply.error.code, reply.error.message))
+        if (reply.error) call.reject(new RpcError(reply.error.code, reply.error.message, reply.error.data))
         else call.resolve(reply.result)
       }
     })

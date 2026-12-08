@@ -227,7 +227,7 @@ export class WorkService {
           // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
         }
         const problems = anchorProblems(line, (path) => files.get(path), entryTests)
-        if (problems.length) throw new AnchorError(`Item ${item} needs Anchors: ${problems.join('; ')}`)
+        if (problems.length) throw new AnchorError(item, problems)
       }
       if (branch !== undefined) {
         note = await ensureOriginBranch(repo!, branch)

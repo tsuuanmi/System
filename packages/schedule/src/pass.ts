@@ -4,7 +4,7 @@
  * sends a one-line verdict to the notifier.
  */
 import { resolve } from 'node:path'
-import { ANCHORS_REQUIRED, NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
+import { ANCHORS_REQUIRED, ITEM_FINISHED, NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
 import { CLOCKS, countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { errorLine, explain, type HostClient } from '@system/host-protocol/client'
@@ -274,7 +274,13 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   if (isHostDown(error)) throw error
                   const reason = singleLine(error instanceof Error ? error.message : String(error))
                   if (error instanceof RpcError && error.code === ANCHORS_REQUIRED) {
-                    skipItem(item, reason.slice(reason.indexOf('needs Anchors:')))
+                    const problems = (error.data as { problems?: unknown } | undefined)?.problems
+                    skipItem(item, `needs Anchors: ${Array.isArray(problems) ? problems.join('; ') : reason}`)
+                    continue
+                  }
+                  if (error instanceof RpcError && error.code === ITEM_FINISHED) {
+                    const work = (error.data as { work?: unknown } | undefined)?.work
+                    skipItem(item, `Item ${item.id} already finished in Work ${typeof work === 'string' ? work : 'unknown'}`)
                     continue
                   }
                   io.err(`${item.id} failed: ${reason}\n`)

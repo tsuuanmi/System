@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { WorkError } from '../src/errors.ts'
+import { ItemFinishedError, WorkError } from '../src/errors.ts'
 import { ItemGate, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
@@ -259,7 +259,10 @@ test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the W
   await assert.rejects(
     gate.checkTask('a-2', REPO),
     (error: Error) =>
-      error instanceof WorkError && /Item a-2 already finished in Work work:m1 \(merged\); to follow it up on purpose, give force/.test(error.message),
+      error instanceof ItemFinishedError &&
+      error.work === 'work:m1' &&
+      error.item === 'a-2' &&
+      /Item a-2 already finished in Work work:m1 \(merged\); to follow it up on purpose, give force/.test(error.message),
   )
   await gate.checkTask('a-2', REPO, true)
   await gate.checkTask('a-1', REPO)
