@@ -147,12 +147,21 @@ function mapWith(lines: string[]) {
   return loadUiMap(text.replace(settings, `settings:\n${lines.map((l) => `  ${l}`).join('\n')}\n`))
 }
 
-test('a shipped map sets no stable clock: an Account on it gets exactly the Runtime defaults', () => {
+test('the shipped maps set three of the clocks (answer, backstop, loadBackstop), not stable: an Account on one gets those numbers and the default stable', () => {
   for (const name of ['chatgpt', 'gemini']) {
     const web = webDefaults(join(root, 'p'), shippedSite(name).map)
+    assert.deepEqual(web.timeouts, { ...TIMEOUT_DEFAULTS, answer: 1800, stable: 3, backstop: 21600, loadBackstop: 1800 }, name)
+    assert.equal(web.timeouts.answer, 1800, name)
     assert.equal(web.timeouts.stable, 3, name)
-    assert.deepEqual(web.timeouts, TIMEOUT_DEFAULTS, name)
+    assert.equal(web.timeouts.backstop, 21600, name)
+    assert.equal(web.timeouts.loadBackstop, 1800, name)
   }
+})
+
+test('a copy of a loaded map gives the same clocks: which settings the file set is part of the map', () => {
+  const map = mapWith(['answerStableMs: 1500'])
+  assert.equal(webDefaults(join(root, 'p'), map).timeouts.stable, 1.5)
+  assert.deepEqual(webDefaults(join(root, 'p'), { ...map }).timeouts, webDefaults(join(root, 'p'), map).timeouts)
 })
 
 test('each of the four settings a map file sets is the clock of its name, in seconds', () => {

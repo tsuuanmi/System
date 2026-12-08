@@ -326,3 +326,18 @@ test('an Account on a Site whose map sets `answerStableMs: 0` is accepted: the m
     ['web/fake-other/zero'],
   )
 })
+
+test('an Account’s own `timeouts.answer` beats the `answerTimeoutMs` of its map', () => {
+  const dir = mkdtempSync(join(root, 'own-'))
+  const text = readFileSync(new URL('./fake-other.ui.yaml', import.meta.url), 'utf8')
+  assert.match(text, /^ {2}answerTimeoutMs: 20000$/m, 'the fixture sets the clock the Account overrides')
+  writeFileSync(join(dir, 'fake-other.ui.yaml'), text)
+  const { listings, workers } = mount([{ ref: 'web/fake-other/own', site: 'fake-other', timeouts: { answer: 5 } }], {
+    sites: [join(dir, 'fake-other.ui.yaml')],
+  })
+  assert.equal(listings[0]!.status().available, true, listings[0]!.status().reason)
+  assert.deepEqual(
+    workers.map((w) => w.ref),
+    ['web/fake-other/own'],
+  )
+})
