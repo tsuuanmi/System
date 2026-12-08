@@ -11,7 +11,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Page } from 'patchright-core'
 import type { Artifacts } from '@system/artifacts/contract'
 import { mediaTypeOf, minutesToMs, runAttempt, type TurnContext } from '@system/attempt'
-import { addConversation, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
+import { addConversation, CLOCKS, requestedTier, TIERS, tierCapability, type WorkerPort } from '@system/work/contract'
 import type { FailureFields, WorkerRequest, WorkerResult } from '@system/work'
 import { ask, effortOf, type AskError } from './ask.ts'
 import { clockMs, launchTimeoutMs, within, type WebConfig } from './config.ts'
@@ -248,7 +248,7 @@ async function screenshotOf(page: Page, timeout: number): Promise<Buffer | undef
   for (let attempt = 0; attempt < 4; attempt++) {
     const shot = await page.screenshot({ timeout }).catch(() => undefined)
     if (shot) return shot
-    await new Promise<void>((resolve) => setTimeout(resolve, 400))
+    await new Promise<void>((resolve) => setTimeout(resolve, CLOCKS.failureShotRetryMs))
   }
   return undefined
 }

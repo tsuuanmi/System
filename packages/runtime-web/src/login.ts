@@ -7,7 +7,7 @@
  */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { BrowserContext, Cookie } from 'patchright-core'
-import type { SignInReport as LoginReport } from '@system/work/contract'
+import { CLOCKS, type SignInReport as LoginReport } from '@system/work/contract'
 import { clockMs, navigationMs, type WebConfig } from './config.ts'
 import { startXvfb, type Display } from './display.ts'
 import type { UiMap } from './driver/index.ts'
@@ -147,13 +147,13 @@ export async function webLogin(subprocess: SubprocessRuntime, web: WebConfig, ma
     const procedures = proceduresOf(page, web, map)
     let state = await authState(procedures, map)
     while (!parsed && !state.signedIn && !closed && Date.now() < deadline) {
-      await sleep(1000)
+      await sleep(CLOCKS.signInPollMs)
       // Only a composer sends the page to the full check: it loads the site's home, which would pull the operator off a sign-in page.
       if (await procedures.engine.state(map.auth.signedIn).catch(() => false)) state = await authState(procedures, map).catch(() => state)
     }
     procedures.dispose()
     // Let the session reach the profile before the window closes.
-    if (state.signedIn && !parsed) await sleep(3000)
+    if (state.signedIn && !parsed) await sleep(CLOCKS.signInClosePauseMs)
     const imported = parsed ? { imported: parsed.cookies.length, skipped: parsed.skipped } : {}
     report = { ...state, ...imported }
   } finally {

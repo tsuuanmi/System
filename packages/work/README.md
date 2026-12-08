@@ -144,7 +144,8 @@ why. A package reads its default from there; an operator who needs another value
 falls back to the table. No wait has a total-time limit: a wait goes on while there is progress and a stall is "no
 progress for N". Durations that are a domain rule (held longer than 12 hours is a finding, the 7 days of failed
 Works) stay where their rule is. `scripts/tests/clocks.test.ts` finds a module that declares a timing constant of
-its own.
+its own and a `setTimeout`, `setInterval` or `sleep` whose delay is a number written in place (the web driver, a
+web row's `timeouts` and a verifier's criteria are left out).
 
 ### Observable outcomes and failures
 
