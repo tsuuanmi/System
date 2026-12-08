@@ -409,3 +409,6 @@ For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` chec
 commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
 `work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
 Satisfied); `status` and `workers.list` (`ready`) use the same check.
+
+itemid-1: `task.new` for an Item also refuses, without `force`, when a succeeded Work of that Item ID and repository
+merged, naming that Work; a new Item cannot take the ID of a finished one.

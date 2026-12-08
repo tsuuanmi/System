@@ -208,7 +208,15 @@ export class ItemGate {
   /** `task.new`: refuse an Item of a repository that is Blocked, has no line or has no readable STATUS.md, unless `force`. */
   async checkTask(item: string | undefined, repository: string | undefined, force?: boolean): Promise<void> {
     if (!item || !repository || force) return
-    this.refuse(item, await this.reading(repository, item), 'to store its Task on purpose, give force')
+    const reading = await this.reading(repository, item)
+    this.refuse(item, reading, 'to store its Task on purpose, give force')
+    // itemid-1: a new Item cannot take the ID of a finished one (a Work record keeps only the Item's ID and repository).
+    const named = reading.status!.repository
+    const finished = this.options.records().find((r) => {
+      const facts = factsOf(r)
+      return r.state.status === 'succeeded' && facts.merged && facts.item?.id === item && facts.item.repository === named
+    })
+    if (finished) throw new WorkError(`Item ${item} already finished in Work ${finished.id} (merged); to follow it up on purpose, give force`)
   }
 
   /** Before the lane, for `item.claim`: the repository as STATUS.md names it; refused without a line unless `force`. */
