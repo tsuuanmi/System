@@ -16,7 +16,7 @@ const withdrawDefect = async (artifacts: Artifacts, input: Record<string, unknow
   envelope(artifacts, (await records(artifacts).add('withdrawal', input as never, tan)).withdrawal)
 const storedDefects = (artifacts: Artifacts) => records(artifacts).all('defect')
 const storedWithdrawals = (artifacts: Artifacts) => records(artifacts).all('withdrawal')
-const input = { subject: 'ms-1', foundBy: 'w', reason: 'r', date: '2026-11-17' }
+const input = { subject: 'ms-1', foundBy: 'w', reason: 'r', guardrail: 'packages/work/tests/defect.test.ts', date: '2026-11-17' }
 const unknown = `sha256:${'0'.repeat(64)}`
 
 function store(): Artifacts {
@@ -57,4 +57,26 @@ test('a withdrawal names a stored defect; an unknown or non-defect ID is refused
   const task = await artifacts.put({ ...TASK_KIND, content: { instructions: 'x' }, classification: 'local-private', producer })
   await assert.rejects(withdrawDefect(artifacts, { withdraws: task.id, reason: 'x' }), /escaped-defect@1/)
   await assert.rejects(withdrawDefect(artifacts, { withdraws: first.id, reason: '' }))
+})
+
+test('guard-1: guardrail is stored on escaped-defect@1, optional in the schema for N-1 records, and a superseding record may add it', async () => {
+  const artifacts = store()
+  const withGuardrail = await addDefect(artifacts, input)
+  assert.equal((withGuardrail.content as { guardrail?: string }).guardrail, input.guardrail)
+
+  // A record stored before `guardrail` existed (N-1) still parses and is returned by all('defect').
+  const legacy = await addDefect(artifacts, { subject: 'ms-3', foundBy: 'w', reason: 'before guardrail', date: '2026-11-17' })
+  assert.equal((legacy.content as { guardrail?: string }).guardrail, undefined)
+  assert.equal(storedDefects(artifacts).find((d) => d.id === legacy.id)?.guardrail, undefined)
+
+  // A superseding defect (def-2) may add a guardrail to an old defect.
+  const fixed = await addDefect(artifacts, {
+    subject: 'ms-3',
+    foundBy: 'w',
+    reason: 'before guardrail',
+    guardrail: 'none: one-off mistake',
+    date: '2026-11-18',
+    supersedes: legacy.id,
+  })
+  assert.equal(storedDefects(artifacts).find((d) => d.id === fixed.id)?.guardrail, 'none: one-off mistake')
 })

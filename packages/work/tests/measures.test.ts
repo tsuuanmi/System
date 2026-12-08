@@ -439,6 +439,30 @@ test('--escaped stays an override that the report labels', () => {
   assert.deepEqual(r.escapedDefectRate, { rate: 4, escaped: 4, itemsMerged: 1, source: 'override (--escaped)' })
 })
 
+test('guard-1: rangeReport lists the counted defects of its range that have no guardrail', () => {
+  const m = withCommit(record('m', 'succeeded', [admitted(T('15'), 'g-1'), terminal(T('15', '01:00:00'), 'succeeded')]), 'abc1234567890')
+  const n = merged(record('n', 'succeeded', [admitted(T('16'), 'g-2'), terminal(T('16', '01:00:00'), 'succeeded')]))
+  const old = merged(record('o', 'succeeded', [admitted(T('10'), 'g-0'), terminal(T('10', '01:00:00'), 'succeeded')]))
+  const d = (id: string, extra: Partial<EscapedDefect> = {}): EscapedDefect & { id: string } => ({
+    id,
+    item: 'g-2',
+    foundBy: 'w',
+    reason: 'r',
+    date: '2026-11-17',
+    ...extra,
+  })
+  const defects = [
+    d('d1', { item: undefined, commit: 'abc1234', reason: 'missing guardrail on commit' }),
+    d('d2', { reason: 'has guardrail', guardrail: 'packages/work/tests/measures.test.ts' }),
+    d('d3', { reason: 'old without guardrail' }),
+    d('d4', { reason: 'superseded by d5', guardrail: 'unit', supersedes: 'd3' }),
+    d('d5', { item: 'g-0', reason: 'outside range' }),
+  ]
+  const r = rangeReport([m, n, old], { since: '2026-11-15', defects })
+  assert.deepEqual(r.defectsWithoutGuardrail, [{ id: 'd1', subject: 'abc1234', reason: 'missing guardrail on commit' }])
+  assert.deepEqual(rangeReport([m, n], { since: '2026-11-15' }).defectsWithoutGuardrail, [])
+})
+
 test('ir-6: a flaky failure is keyed by its check and test; two Works failing the same flaky test are one class', () => {
   const fv = (n: string, v: 'fail' | 'pass', reason: string, extra: object = {}): Unnumbered =>
     ({

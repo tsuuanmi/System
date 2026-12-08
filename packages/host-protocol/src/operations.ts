@@ -436,7 +436,7 @@ export function operations(services: Services) {
     'defect.add': row({
       authority: 'caller',
       summary:
-        'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
+        'Store an `escaped-defect@1` Artifact: a defect that escaped the Item (an Item ID) or the merge commit (7 to 40 hex characters) named by `subject`: `{ defect }`, the Artifact ID. `foundBy` is the Work ID that found it or text; `reason` says what was wrong; `guardrail` names the test path, check name, or `none: <reason>` that now catches it (a superseding record may add it to an old defect); `date` (default now) is when it was found. `work.report` counts the recorded defects whose Item was merged in its range and lists counted defects without a Guardrail in `defectsWithoutGuardrail`. With `supersedes`, the defect replaces an earlier one, which must be a stored `escaped-defect@1` Artifact and is no longer counted; a wrong record is corrected, not edited.',
       params: z
         .object({
           subject: z.string().min(1),
@@ -445,6 +445,7 @@ export function operations(services: Services) {
             .string()
             .min(1)
             .max(8 * 1024),
+          guardrail: z.string().min(1).max(1000),
           date: z.string().min(10).max(40).optional(),
           supersedes: artifactId.optional(),
           commandId,
