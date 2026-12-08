@@ -514,7 +514,10 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   of the whole range (work:6b2055fb, summary `sha256:f62be21101bd`) found the clocks right and the Sandbox not yet: a
   revert to the release before cannot read a check run that carries `checkWritable` and then fails every check, the
   Host's install directory is not refused, and the guard and the bind resolve a link apart (`sbxenv-3`, an Escaped
-  defect of `sbxenv-2`; `webclock-3` keeps a map's own settings in its value).
+  defect of `sbxenv-2`; `webclock-3` keeps a map's own settings in its value). A third Critique (work:2533b913, summary
+  `sha256:f17d9fcc08db`) found those fixed and one thing weaker than the release before: an absolute `checkEnv` value
+  that is not a path that exists, such as a path list, now refuses every check (`sbxenv-4`, an Escaped defect of
+  `sbxenv-3`; `webclock-4` puts the clocks a map file sets into its hash). The upgrade rehearsal at `bff616f4` passed.
 
 ## 4. Future, not current gates
 
