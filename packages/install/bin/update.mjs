@@ -28,7 +28,7 @@
 import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { installCheckPending, readInstallRecord, removeHold, removeInstallRecord, updateAlive, writeHold, writeInstallRecord } from './records.mjs'
-import { launcherText, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
+import { launcherText, linkItemSkill, releaseEntry, releaseWorkflow, unitOverlays } from './service.mjs'
 
 /**
  * Whether a `.system/checks.yaml` has an `afterInstall` key, read with the YAML parser (the `yaml` package of the verifiers row, in this
@@ -285,7 +285,31 @@ function writeLauncher(write, install) {
   write(join(install, 'bin', 'system'), launcherText(), 0o755)
 }
 
-async function revert({ install, to, unit, cli, run, write, read, remove, exists, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
+/** The skill `item-line` linked into the user's skills, before `current` is switched, so the link is there for the new code. */
+const linkSkill = ({ install, home, readlink, exists, switchLink, mkdir, log }) =>
+  linkItemSkill({ install, home, readlink, exists, switchLink, mkdir: mkdir ?? (() => {}), log })
+
+async function revert({
+  install,
+  home,
+  mkdir,
+  to,
+  unit,
+  cli,
+  run,
+  write,
+  read,
+  remove,
+  exists,
+  readlink,
+  switchLink,
+  releases,
+  probe,
+  sleep,
+  now,
+  log,
+  waitMs,
+}) {
   const repo = join(install, 'source')
   const link = join(install, 'current')
   const kept = releases().filter((name) => name === to || (to.length >= 7 && name.startsWith(to)))
@@ -313,6 +337,7 @@ async function revert({ install, to, unit, cli, run, write, read, remove, exists
       writeInstallRecord({ write }, install, { commit, previous: before, task, workflow: join(install, 'install-check.yaml'), updatePid: process.pid })
     }
     writeLauncher(write, install)
+    linkSkill({ install, home, readlink, exists, switchLink, mkdir, log })
     switchLink(link, `releases/${commit}`)
     log(`reverted: current is ${commit.slice(0, 12)}; waiting for the Host to drain and start it`)
     if (before === undefined) return 0
@@ -344,7 +369,27 @@ export async function update({ to, ...deps }) {
   return upgrade(deps)
 }
 
-async function upgrade({ install, cli, origin, unit, run, write, read, remove, exists, readlink, switchLink, releases, probe, sleep, now, log, waitMs }) {
+async function upgrade({
+  install,
+  home,
+  mkdir,
+  cli,
+  origin,
+  unit,
+  run,
+  write,
+  read,
+  remove,
+  exists,
+  readlink,
+  switchLink,
+  releases,
+  probe,
+  sleep,
+  now,
+  log,
+  waitMs,
+}) {
   const repo = join(install, 'source')
   const link = join(install, 'current')
   // corepack beside the Node running this (Item ns-2); its `pnpm` shim finds `node` on the PATH `run` is given, which starts with that Node's directory.
@@ -511,6 +556,7 @@ async function upgrade({ install, cli, origin, unit, run, write, read, remove, e
       save({ previous: before, workflow: join(install, 'install-check.yaml'), installCheck: 'pending' })
     }
     writeLauncher(write, install)
+    linkSkill({ install, home, readlink, exists, switchLink, mkdir, log })
     switchLink(link, `releases/${commit}`)
     if (!before) {
       removeInstallRecord({ remove }, install)

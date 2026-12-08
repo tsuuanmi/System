@@ -4,13 +4,14 @@
  * Nothing here enables or starts a unit.
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
   checkoutEntry,
   installProfile,
   launcherText,
+  linkItemSkill,
   scheduleUnits,
   schedulesDir,
   serviceMode,
@@ -108,6 +109,33 @@ function installLauncher(repo: string, entry: string): void {
   process.stdout.write(`launcher written: ${entry} (link it as \`system\` on PATH)\n`)
 }
 
+/** The skill `item-line` in the user's skills (ADR-0029 decision 5), for an install; a checkout has no `current`. */
+function installSkill(install: string): void {
+  if (basename(install) === 'current') install = dirname(install)
+  else if (!existsSync(join(install, 'current'))) return
+  linkItemSkill({
+    install,
+    home: process.env.HOME,
+    readlink: (path) => {
+      try {
+        return readlinkSync(path)
+      } catch {
+        return undefined
+      }
+    },
+    exists: existsSync,
+    switchLink: (link, target) => {
+      rmSync(`${link}.new`, { force: true })
+      symlinkSync(target, `${link}.new`)
+      renameSync(`${link}.new`, link)
+    },
+    mkdir: (path) => {
+      mkdirSync(path, { recursive: true })
+    },
+    log: (line) => process.stderr.write(`system: ${line}\n`),
+  })
+}
+
 /** `system init [--no-service]`. Resolves the exit status; throws an Error whose message `bin.ts` prints when `dsh plugin install` fails. */
 export async function initInstall(deps: InitDeps): Promise<number> {
   const { install, home, profile } = deps
@@ -134,5 +162,6 @@ export async function initInstall(deps: InitDeps): Promise<number> {
   if (status !== 0) throw new Error(`dsh plugin install failed with status ${status}`)
   process.stdout.write(`profile ready: ${profileDir}\n`)
   installLauncher(deps.repo, deps.entry)
+  installSkill(install)
   return installService(deps)
 }

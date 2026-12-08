@@ -168,6 +168,26 @@ export function releaseWorkflow(release, name) {
 }
 
 /**
+ * The skill `item-line` in the user's skills (ADR-0029 decision 5): `<home>/.claude/skills/item-line` is a link to
+ * `<install>/current/.agents/skills/item-line`, through `current` so it follows every switch and revert. Written only when nothing is
+ * there or a link into the install is; anything else is left as it is with one log line. The skills directory is made when missing.
+ */
+export function linkItemSkill({ install, home, readlink, exists, switchLink, mkdir, log }) {
+  if (!home) return
+  const link = join(home, '.claude', 'skills', 'item-line')
+  const target = join(install, 'current', '.agents', 'skills', 'item-line')
+  const present = readlink(link)
+  if (present === target) return
+  // Only nothing, or a link into this install, is ours to write; a directory or another link is the user's.
+  if (present === undefined ? exists(link) : !present.startsWith(`${install}/`)) {
+    log(`${link} is not a link into ${install}; left as it is, so the skill item-line is not linked`)
+    return
+  }
+  mkdir(dirname(link))
+  switchLink(link, target)
+}
+
+/**
  * The text of `<install>/bin/system` (lay-2): runs the entry `current` declares (the `bin` field of its `packages/cli/package.json`) with
  * the same arguments and exit status; a signal it gets goes to that child. It runs the entry as `node <entry>`, so the entry needs no
  * executable bit.

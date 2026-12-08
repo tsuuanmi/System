@@ -3,6 +3,9 @@ export interface UpdateDeps {
   cli: string
   origin: string
   run(command: string, args: string[], cwd?: string): Promise<{ status: number; stdout: string }>
+  /** The user's home (HOME): where the skill item-line is linked; unset, it is not. */
+  home?: string
+  mkdir?(path: string): void
   write(path: string, text: string, mode?: number): void
   read(path: string): string | undefined
   remove(path: string): void
