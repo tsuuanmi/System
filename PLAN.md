@@ -522,7 +522,12 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   value that appears after the pre-flight stops every later check. `sbxenv-5` (an Escaped defect of `sbxenv-4`) takes
   the re-resolve out: the checks bind what the pre-flight resolved, and no bind may lie in a writable path, so no check
   can retarget one. Four Critiques of one Sandbox change, each finding something the last Item line asked for, is the
-  cost of writing the mechanism into the line; `sbxenv-5` removes code rather than adding a check.
+  cost of writing the mechanism into the line; `sbxenv-5` removes code rather than adding a check. A fifth
+  (work:89b36745, summary `sha256:f9ef4f3ce178`) found the path test of the new guards, and of the attempts' Sandbox
+  since `sbxpre`, taking a child named `..x` as outside its parent (`sbxenv-6`). The refusals of rows the release before
+  ran (a value in the Host state or the install directory, a bind inside a writable one) stay: each is a row that
+  names what the Sandbox hides, refused before the checkout with the value named; the Host's live row has none of them
+  (checked on 2026-12-08: no link, no nesting, nothing in the state or the install).
 
 ## 4. Future, not current gates
 
