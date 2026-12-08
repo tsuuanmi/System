@@ -1,7 +1,7 @@
 /**
  * The branch names of one repository, from its optional `.system/repository.yaml`:
  * `integrationBranch` (default `dev`: where Works merge and STATUS.md is read), `releaseBranch` (default `main`: where the
- * operator releases), `batchPrefix` (default `m/`: a Batch branch is `<prefix><name>`) and `remote` (default `origin`).
+ * operator releases), `batchPrefix` (default `m/`: a Batch branch is `<prefix><name>`) and `remote` (default `origin`) and `entryTests` (directories of entry tests; default none).
  * The one place that knows these names; absent file, absent key: the defaults, which are what System used before the file.
  *
  * Standards considered: git's `init.defaultBranch` and `refs/remotes/origin/HEAD`, and GitHub's default branch. Each names
@@ -32,6 +32,8 @@ export const repositorySchema = z.strictObject({
     .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*\/$/, 'ends in "/", like m/')
     .default(DEFAULTS.batchPrefix),
   remote: name.default(DEFAULTS.remote),
+  /** Directories of the repository's entry tests (ADR-0029 rule 4, `anchors.ts`); default none, which turns that rule off. */
+  entryTests: z.array(z.string().min(1)).default([]),
 })
 export type RepositoryConfig = z.infer<typeof repositorySchema>
 
@@ -45,7 +47,7 @@ export function parseRepositoryConfig(text: string): RepositoryConfig {
 /** The configuration of the repository that contains `path`; the defaults when the commit it is at has no file. Throws when the file is invalid. */
 export async function repositoryConfig(path: string): Promise<RepositoryConfig> {
   const text = await readAt(path, 'HEAD', REPOSITORY_FILE)
-  return text === undefined ? { ...DEFAULTS } : parseRepositoryConfig(text)
+  return text === undefined ? { ...DEFAULTS, entryTests: [] } : parseRepositoryConfig(text)
 }
 
 /** The first of the remote-tracking ref and the local ref of `branch` that names a commit. */
