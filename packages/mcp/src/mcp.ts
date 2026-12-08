@@ -104,6 +104,10 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    instead of exploring: Goal (what and why); Files to change and why (the
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
+   Read the skill \`item-line\` before writing or rewriting an Item line
+   (.agents/skills/item-line/SKILL.md): a claim about the code rests on an
+   Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
+   without one.
    One Item fits one Worker attempt (about an hour): split a Done when with
    several independent parts into several Items. Template:
    packages/workflows/README.md of System.
