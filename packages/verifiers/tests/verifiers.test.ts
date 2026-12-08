@@ -2066,3 +2066,35 @@ test('basetip-1: a merge that fails a check runs "the base fails it too" on the 
   )
   assert.ok(!brokenOnTip.runs.some((r) => r.commit === brokenOnTip.pinned), 'base check did not run on pinned commit')
 })
+
+test('reopentip-1: a failing merge verdict names the tip as its base; a failing change checked alone names none', async () => {
+  const artifacts = store()
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
+  const yaml = 'checks:\n  - name: check\n    run: grep -qx good mine.txt\n'
+  const origin = makeRepo({ tmp: root, branch: 'dev', remote: true, files: { '.system/checks.yaml': yaml, 'mine.txt': 'good\n' } })
+  const { task, tree } = await taskOn(artifacts, origin.dir)
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v2', input: task, operatorId: 't' })
+  const subject = await change(artifacts, origin.dir, tree.commit, { 'mine.txt': 'bad\n' })
+  const run = (merge: boolean, n: number) =>
+    verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-reopentip-${n}`,
+      stepId: 'checks',
+      capability: 'code.required-checks',
+      subject,
+      criteria,
+      event: 'pull_request',
+      merge,
+    })
+  const alone = await run(false, 0)
+  assert.equal(alone.verdict, 'fail', alone.reason)
+  assert.equal(alone.base, undefined)
+  const other = origin.clone('other')
+  other.commit('move tip', { 'other.txt': 'x\n' })
+  other.git('push', '-q', 'origin', 'dev')
+  const tip = other.git('rev-parse', 'HEAD')
+  const merged = await run(true, 1)
+  assert.equal(merged.verdict, 'fail', merged.reason)
+  assert.ok(merged.base, 'the failing merge names its base')
+  assert.equal(artifacts.requireContent<GitTreeContent>(merged.base!, GIT_TREE_KIND.kind).commit, tip)
+})

@@ -431,13 +431,17 @@ export function requiredChecks({
     const which = `run: ${ran.join(', ')}${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`
     return {
       ...(failed.length
-        ? verdict(
-            'fail',
-            `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`,
-            evidence,
-            undefined,
-            failedNames[0],
-          )
+        ? {
+            ...verdict(
+              'fail',
+              `failed: ${failed.join('; ')}${baseNote}${skipped.length ? ` (skipped: ${skipped.join(', ')})` : ''}`,
+              evidence,
+              undefined,
+              failedNames[0],
+            ),
+            // reopentip-1: a failing merge reopens the Worker step on the tip it was checked on.
+            ...(merged.kind === 'merged' ? { base: merged.base } : {}),
+          }
         : {
             ...verdict('pass', `${flaky?.note ?? ''}${mergeNote}all ${ran.length} check(s) run passed on ${tree.commit}; ${which}`, evidence),
             ...(flaky ? { flaky: { checks: flaky.checks } } : {}),

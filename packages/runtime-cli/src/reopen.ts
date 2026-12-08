@@ -65,6 +65,6 @@ export const reopen: Reopen = {
   failure: (artifacts, ws, envelope) => writeFailingChecks(artifacts, ws, artifacts.requireContent<{ evidence?: string[] }>(envelope.id, 'verdict')),
   carried: async (ws, commit) =>
     (await carryOver(ws.work, commit))
-      ? `commit ${commit}, your earlier change: already applied to the working directory (rebased onto the new tip) because its publish was refused; read the failure for what failed and fix what remains`
-      : `commit ${commit}, your earlier change: it did not apply cleanly onto the new tip, so the working directory is the new tip without it; its publish was refused, so carry the change over (git show or cherry-pick it) and never give up its intent`,
+      ? `commit ${commit}, your earlier change: already applied to the working directory (rebased onto the new tip) because the base moved on (its publish was refused, or its merge with the tip failed a check); read the failure for what failed and fix what remains`
+      : `commit ${commit}, your earlier change: it did not apply cleanly onto the new tip, so the working directory is the new tip without it; the base moved on, so carry the change over (git show or cherry-pick it) and never give up its intent`,
 }
