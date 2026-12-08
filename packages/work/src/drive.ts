@@ -3,7 +3,7 @@ import { WorkError } from './errors.ts'
 import { dependentsOf, settled } from './next-move.ts'
 import { TERMINAL, type WorkRecord } from './record.ts'
 import { isEffectStep, isVerifyStep, isWorkerStep } from './workflow.ts'
-import { recover } from './effects-run.ts'
+import { recover, recoverToRun, settleEffect } from './effects-run.ts'
 import { step } from './step-dispatch.ts'
 import type { Core, Turn, CancelRequest, Command, RetryOptions } from './controller-types.ts'
 import { lastReason } from './controller-helpers.ts'
@@ -63,7 +63,19 @@ export async function drive(core: Core, workId: string): Promise<WorkRecord> {
 }
 
 export async function advanceToEnd(core: Core, workId: string): Promise<WorkRecord> {
-  await core.lane(`drive:recover ${workId}`, () => recover(core, core.require(workId)))
+  // An effect left unsettled is reconciled and applied outside the lane (settleEffect): only its observations enter it.
+  // It counts as an attempt, counted in the lane, so a drain waits for it as it did while it ran in the lane.
+  const pending = await core.lane(`drive:recover ${workId}`, async () => {
+    const found = await recoverToRun(core, core.require(workId))
+    core.attempts += found.length
+    return found
+  })
+  try {
+    for (const effect of pending) await settleEffect(core, workId, effect)
+  } finally {
+    core.attempts -= pending.length
+    if (pending.length && core.attempts === 0) for (const wake of core.quiet) wake()
+  }
   const flying = new Set<Promise<void>>()
   const failures: unknown[] = []
   const fly = (settle: () => Promise<WorkRecord>) => {
@@ -202,7 +214,7 @@ export async function cancel(core: Core, workId: string, request: CancelRequest,
     const release = lock(core, workId)
     if (command) expect(core, workId, command)
     try {
-      return await cancelled(core, await recover(core, record), request)
+      return await cancelled(core, record, request)
     } finally {
       leave(core, workId, release)
     }
@@ -273,7 +285,7 @@ export async function reopen(core: Core, workId: string, options: RetryOptions):
 
 /** Record cancellation as terminal; a still-running step is marked lost first. */
 export async function cancelled(core: Core, record: WorkRecord, request: CancelRequest): Promise<WorkRecord> {
-  record = await recover(core, record, { resumeEffects: false })
+  record = await recover(core, record)
   const done = await core.append(record, {
     type: 'terminal',
     outcome: 'cancelled',
