@@ -578,6 +578,7 @@ export class Procedures {
       if (!spec.fallback && (await engine.count(spec.target)) === 0)
         return failed('rejected before sending: the send control is not on the page', { outcome: 'rejected' })
       const baseline = await this.baseline()
+      const urlBefore = this.page.url()
       let thrown: unknown
       let pressed = false
       try {
@@ -595,10 +596,22 @@ export class Procedures {
         if (Date.now() >= until || this.page.isClosed()) break
         await sleep(100)
       }
+      const urlAfter = this.page.url()
+      const closed = this.page.isClosed()
+      const composerText = closed ? null : await engine.readTyped(map.composer.input).catch(() => null)
+      const composerChars = composerText === null ? null : composerText.length
+      const mode = closed || !map.modes ? undefined : await this.modeNow().catch(() => undefined)
       return {
         status: 'unknown',
         reason: `the prompt may have been sent: no new user turn within ${map.settings.sendAckMs} ms`,
-        evidence: { outcome: 'unknown', ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}) },
+        evidence: {
+          outcome: 'unknown',
+          ...(thrown instanceof ProviderError ? { error: thrown.kind } : {}),
+          urlBefore,
+          urlAfter,
+          composerChars,
+          ...(mode ? { requiredMode: mode.required, ...(mode.forbidden ? { forbiddenMode: mode.forbidden } : {}) } : {}),
+        },
         value: baseline,
       }
     })

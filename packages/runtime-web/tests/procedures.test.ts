@@ -412,3 +412,24 @@ test("the shipped Gemini map enters Gemini's temporary chat, and an Account of t
   await procedures.openChat({ temporary: 'required' })
   assert.equal(await tab.locator('chat-window.is-temporary-chat').count(), 1)
 })
+
+test('an unknown send reads the page URLs, composer characters and mode once more without resending', { skip, timeout: 60_000 }, async () => {
+  const { fake, page: tab, procedures } = await start({ dropSend: true }, { sendAck: 0.3 })
+  await requireSignedIn(procedures, tab, MAP)
+  await enterChat(procedures, MAP, false)
+  const inserted = await procedures.insertInstructions('Anything')
+  assert.equal(inserted.status, 'ok', inserted.reason)
+  await tab.evaluate(() => {
+    document.querySelector('#send')!.addEventListener('click', () => {
+      ;(document.querySelector('#mode-work') as HTMLElement).click()
+    })
+  })
+  const urlBefore = tab.url()
+  const sent = await procedures.send()
+  assert.equal(sent.status, 'unknown', sent.reason)
+  assert.equal(sent.evidence.composerChars, 0)
+  assert.equal(sent.evidence.urlBefore, urlBefore)
+  assert.equal(sent.evidence.urlAfter, tab.url())
+  assert.equal(sent.evidence.requiredMode, false)
+  assert.equal(fake.sent.length, 1, 'never resent')
+})

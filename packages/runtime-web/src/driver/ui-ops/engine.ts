@@ -358,6 +358,13 @@ export class UiEngine {
     return normalizeText(await locator.innerText())
   }
 
+  /** Text held by a composer or input element, normalized as typed; null when not visible. */
+  async readTyped(id: string): Promise<string | null> {
+    const found = await this.tryResolve(id)
+    if (!found) return null
+    return lineText(await typedText(found.locator))
+  }
+
   /**
    * Run an action: guards, resolve (candidates, then the fallback),
    * preconditions, the action itself, and its postcondition.

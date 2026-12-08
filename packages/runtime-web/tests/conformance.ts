@@ -335,9 +335,16 @@ export function conformance(fixture: Fixture, env: Env): void {
     run('tip under the send', {}, () =>
       on({ tip: 'onSendHover' }, async (p, site) => {
         await ready(p)
-        ok(await p.insertInstructions('Sent once at most'), 'insertInstructions')
+        const text = 'Sent once at most'
+        ok(await p.insertInstructions(text), 'insertInstructions')
         const sent = await p.send()
-        assert.deepEqual([sent.status, sent.evidence], ['unknown', { outcome: 'unknown', error: 'ui_drift' }])
+        assert.equal(sent.status, 'unknown')
+        assert.equal(sent.evidence.outcome, 'unknown')
+        assert.equal(sent.evidence.error, 'ui_drift')
+        assert.equal(typeof sent.evidence.urlBefore, 'string')
+        assert.equal(typeof sent.evidence.urlAfter, 'string')
+        assert.equal(sent.evidence.composerChars, text.length)
+        if (hasModes) assert.equal(sent.evidence.requiredMode, true)
         assert.equal(site.sent(), 0)
       }),
     )
