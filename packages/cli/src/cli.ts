@@ -1,7 +1,7 @@
 /**
  * The thin client's `system` command line. Each action returns an exit code; `client.ts` runs it against the Host.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { Command } from 'commander'
 import { CLASSIFICATIONS, CONTENT_ID_RE, type Envelope, type ReadResult } from '@system/artifacts/contract'
@@ -21,6 +21,15 @@ const CAT_PART = MAX_FRAME / 2
 
 /** The optional fields of a call, left out when not given (the table's params are strict). */
 const given = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T
+
+/** A repository path as the Host names it: absolute, symlinks resolved when it exists. */
+const canonicalRepo = (path: string): string => {
+  try {
+    return realpathSync(resolve(path))
+  } catch {
+    return resolve(path)
+  }
+}
 
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
 
@@ -561,32 +570,74 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     const steps = read.state === 'stored' ? ((read.envelope.content as { steps?: object[] }).steps ?? []) : []
     return steps.some((s) => (s as { id?: string }).id === step && 'verify' in s)
   }
+  /** `retry --held`: every Work of the repository held on the step, verified again after one typed confirmation (the operator's). */
+  const retryHeld = async (repo: string, step: string, reason: string): Promise<number> => {
+    const repository = canonicalRepo(repo)
+    const works = (await host.call('work.list', {})).filter(
+      (w) => w.status === 'held' && w.awaiting === step && w.repository !== undefined && canonicalRepo(w.repository) === repository,
+    )
+    if (works.length === 0) {
+      io.out(`no Work of ${repo} is held on ${step}\n`)
+      return 0
+    }
+    for (const w of works) io.out(`${w.id} ${w.item ?? '-'} held (${w.hold ?? 'unknown'}) on ${step}\n`)
+    await io.confirmHuman(
+      `Verifying again is a human's decision. Type ${works.length} (how many Works are listed above) to run ${step} again on each\n> `,
+      String(works.length),
+    )
+    let code = 0
+    for (const w of works) {
+      try {
+        // An operator operation, one command each (the client gives each its own commandId): it goes over the operator socket.
+        await host.call('work.verifyAgain', { workId: w.id, step, reason })
+        io.out(`${w.id}: verifying ${step} again\n`)
+      } catch (error) {
+        io.err(`system: ${w.id}: ${(error as Error).message}\n`)
+        code = 1
+      }
+    }
+    return code
+  }
   work
-    .command('retry <workId>')
+    .command('retry [workId]')
     .description(
       'run a step of failed, cancelled or held Work again as a new attempt; the steps after it are reset. A verify step is asked again on the same subject and criteria',
     )
     .option('--step <id>', 'the Worker, verify or effect step to run again (default: the first Worker step that did not succeed)')
     .option('--worker <ref>', 'only this Worker may take it over (see system workers)')
     .option('--reason <text>', 'why', 'retried by the operator')
+    .option('--held', 'verify again every Work of --repo held on the verify step --step, after one typed confirmation')
+    .option('--repo <path>', 'with --held: the repository')
     .option('--cancel-on-interrupt', 'at Ctrl-C cancel the Work and follow it to its end (without it, Ctrl-C detaches)')
-    .action((workId: string, options: { step?: string; worker?: string; reason: string; cancelOnInterrupt?: boolean }) => {
-      select(async () => {
-        // Choosing among runs of a check is the operator's (ADR-0011): the same typed confirmation as `system approve`.
-        if (options.step && (await isVerifyStep(workId, options.step))) {
-          if (options.worker) throw new Error(`${options.step} is a verify step; --worker names Workers only`)
-          await io.confirmHuman(`Verifying again is a human's decision. Type exactly ${shortCode(workId)} to run ${options.step} again\n> `, shortCode(workId))
-          // An operator operation: it goes over the operator socket, as the Operator's.
-          await host.call('work.verifyAgain', given({ workId, step: options.step, reason: options.reason }))
-          return exitOf(await host.wait(workId, { cancelOnInterrupt: options.cancelOnInterrupt }))
-        }
-        return exitOf(
-          await host.retry(given({ workId, worker: options.worker, reason: options.reason, step: options.step }), {
-            cancelOnInterrupt: options.cancelOnInterrupt,
-          }),
-        )
-      })
-    })
+    .action(
+      (workId: string | undefined, options: { step?: string; worker?: string; reason: string; cancelOnInterrupt?: boolean; held?: boolean; repo?: string }) => {
+        select(async () => {
+          if (options.held) {
+            if (workId) throw new Error('--held takes no Work ID')
+            if (!options.repo) throw new Error('--held needs --repo <path>')
+            if (!options.step) throw new Error('--held needs --step <verify step>')
+            return retryHeld(options.repo, options.step, options.reason)
+          }
+          if (!workId) throw new Error('give a Work ID, or --held with --repo and --step')
+          // Choosing among runs of a check is the operator's (ADR-0011): the same typed confirmation as `system approve`.
+          if (options.step && (await isVerifyStep(workId, options.step))) {
+            if (options.worker) throw new Error(`${options.step} is a verify step; --worker names Workers only`)
+            await io.confirmHuman(
+              `Verifying again is a human's decision. Type exactly ${shortCode(workId)} to run ${options.step} again\n> `,
+              shortCode(workId),
+            )
+            // An operator operation: it goes over the operator socket, as the Operator's.
+            await host.call('work.verifyAgain', given({ workId, step: options.step, reason: options.reason }))
+            return exitOf(await host.wait(workId, { cancelOnInterrupt: options.cancelOnInterrupt }))
+          }
+          return exitOf(
+            await host.retry(given({ workId, worker: options.worker, reason: options.reason, step: options.step }), {
+              cancelOnInterrupt: options.cancelOnInterrupt,
+            }),
+          )
+        })
+      },
+    )
   work
     .command('run <workId>')
     .description('advance admitted or interrupted Work until it is terminal')

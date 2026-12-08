@@ -263,6 +263,34 @@ describe('verify', { concurrency: true }, () => {
     assert.match((await show(ran.stdout.trim())).state.reason!, /inconclusive verification needs an operator decision: citations/)
   })
 
+  test('retry --held verifies again every Work held on a step of the repository, with one confirmation', async () => {
+    const repository = gitRepo(undefined, { 'STATUS.md': 'Aim: held\n- [ ] rh-1 One\n- [ ] rh-2 Two\n' })
+    git(repository, 'branch', '--quiet', 'dev')
+    const itemTask = async (item: string) => {
+      const made = await system(['task', 'new', '--text', `FAKE:outputs FAKE:cite=${site}/gone`, '--repo', repository, '--ref', 'HEAD', '--item', item])
+      assert.equal(made.status, 0, made.stderr)
+      return made.stdout.trim().split('\n').at(-1)!
+    }
+    const works: string[] = []
+    for (const item of ['rh-1', 'rh-2']) {
+      const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await itemTask(item)])
+      assert.equal(ran.status, 3, ran.stderr)
+      works.push(ran.stdout.trim())
+    }
+    const retry = cli.runAsync(['work', 'retry', '--held', '--repo', repository, '--step', 'citations'], { terminal: true })
+    // The prompt names how many Works were listed: both of them.
+    await new Promise<void>((resolve, reject) => {
+      void retry.done.then((d) => reject(new Error(`ended before asking: ${d.stdout}${d.stderr}`)))
+      if (retry.stdout().includes('> ')) resolve()
+      else retry.child.stdout!.on('data', () => retry.stdout().includes('> ') && resolve())
+    })
+    assert.match(retry.stdout(), /Type 2 /)
+    retry.child.stdin!.write('2\n')
+    const done = await retry.done
+    assert.equal(done.status, 0, done.stdout + done.stderr)
+    for (const id of works) assert.match(done.stdout, new RegExp(`${id}: verifying citations again`))
+  })
+
   test('Research: an empty sources file fails', async () => {
     const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task('FAKE:outputs')])
     assert.equal(ran.status, 1)

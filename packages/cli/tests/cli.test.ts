@@ -219,6 +219,61 @@ test('retry of a Worker step needs no confirmation', async () => {
   assert.deepEqual(retried, ['retry:implement'])
 })
 
+const heldRow = (id: string, repository: string, awaiting = 'ship.checks') => ({ id, status: 'held', repository, hold: 'inconclusive', awaiting })
+
+function heldHost(rows: object[], verified: { workId: unknown; step: unknown }[]) {
+  return fakeHost({
+    'work.list': () => rows,
+    'work.verifyAgain': (p) => {
+      verified.push({ workId: p.workId, step: p.step })
+      return {}
+    },
+  })
+}
+
+test('retry --held verifies again every Work of the repository held on the step, after one confirmation', async () => {
+  const verified: { workId: unknown; step: unknown }[] = []
+  const rows = [
+    heldRow('work:1', '/r'),
+    heldRow('work:2', '/r'),
+    heldRow('work:3', '/other'),
+    heldRow('work:4', '/r', 'ship.publish'),
+    { id: 'work:5', status: 'failed', repository: '/r' },
+  ]
+  const prompts: string[] = []
+  const res = await system(['work', 'retry', '--held', '--repo', '/r', '--step', 'ship.checks'], heldHost(rows, verified), async (_p, expected) => {
+    prompts.push(expected)
+    return 'tan'
+  })
+  assert.equal(res.code, 0, res.err)
+  assert.deepEqual(prompts, ['2'])
+  assert.deepEqual(
+    verified.map((v) => [v.workId, v.step]),
+    [
+      ['work:1', 'ship.checks'],
+      ['work:2', 'ship.checks'],
+    ],
+  )
+  assert.match(res.out, /work:1/)
+})
+
+test('retry --held with none held says so and asks nothing', async () => {
+  const verified: { workId: unknown; step: unknown }[] = []
+  const res = await system(['work', 'retry', '--held', '--repo', '/r', '--step', 'ship.checks'], heldHost([heldRow('w', '/other')], verified), async () => {
+    throw new Error('asked')
+  })
+  assert.equal(res.code, 0, res.err)
+  assert.match(res.out, /no Work/i)
+  assert.deepEqual(verified, [])
+})
+
+test('retry --held is refused with a Work ID, and without --repo or --step', async () => {
+  const host = heldHost([], [])
+  await assert.rejects(system(['work', 'retry', 'work:a', '--held', '--repo', '/r', '--step', 's'], host), /--held/)
+  await assert.rejects(system(['work', 'retry', '--held', '--step', 's'], host), /--repo/)
+  await assert.rejects(system(['work', 'retry', '--held', '--repo', '/r'], host), /--step/)
+})
+
 test('work report --since with a date that has no zone says the UTC instant it uses, in the JSON and on stderr', async () => {
   const seen: unknown[] = []
   const host = fakeHost({
