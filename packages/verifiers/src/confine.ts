@@ -34,45 +34,49 @@ const real = (path: string): string => {
 }
 
 /**
- * Items sbxenv-1 to sbxenv-3: whether the real path `target` is, contains or lies in what the Sandbox hides: the passwd home (or a directory holding it),
- * the Host state (`$DSH_HOME/system`, `$DSH_HOME` included) or the Host's install directory (its releases, `bin` and `profile.yml`, ADR-0023).
+ * Items sbxenv-1 to sbxenv-5: how the Sandbox's hidden paths (the passwd home, the Host state `$DSH_HOME/system`, the Host's install directory, ADR-0023) treat the real path `target`:
+ * `refused` when it lies strictly in the Host state or the install directory, `unbound` when it is one of the three or holds one (`/`, `/home`: no bind of it can leave them hidden), else `bind`.
  */
-function hidden(target: string): boolean {
+function hiddenKind(target: string): 'refused' | 'unbound' | 'bind' {
   const home = real(userInfo().homedir)
   const state = real(stateDir())
   const install = real(installDir())
-  return inside(target, home) || inside(state, target) || inside(target, state) || inside(install, target) || inside(target, install)
+  if ([home, state, install].some((h) => inside(target, h))) return 'unbound'
+  if (inside(state, target) || inside(install, target)) return 'refused'
+  return 'bind'
 }
 
-/** A real path a `checkEnv` value binds, writable when one of its names is in `checkWritable`. */
-export type EnvBind = { path: string; writable: boolean }
+/** A real path a `checkEnv` value binds: writable when one of its names is in `checkWritable`, a directory or a file as it was when `envBinds` resolved it; `name` is its first `NAME=value`. */
+export type EnvBind = { path: string; writable: boolean; directory: boolean; name: string }
 
 /**
- * Items sbxenv-1 to sbxenv-4: the binds of the absolute `checkEnv` values, each resolved once (the Sandbox resolves the path again when it mounts it).
- * A value that does not resolve (a path list, a directory a check creates, any other string) is left unbound. The first value refused is `NAME=value`: one whose
- * real path is hidden, or one bound read-only whose real path lies in a path bound writable (a check could retarget a link there before the Sandbox mounts it).
+ * Items sbxenv-1 to sbxenv-5: the binds of the absolute `checkEnv` values, each resolved once, before the checkout; `confine` binds this list and resolves nothing again.
+ * Left unbound: a value that does not resolve (a path list, a directory a check creates, any other string), and one whose real path is the home, the Host state or the
+ * install directory or holds one of them. Refused as `NAME=value`: a value whose real path lies in the Host state or the install directory, and any bind whose real
+ * path lies in another bind that is writable (with nothing bound inside a writable path, a check cannot change a component of another bind's path).
  * A path named twice is bound once, writable when any of its names is in `checkWritable`.
  */
 export function envBinds(given: Record<string, string>, writable: readonly string[]): { binds: EnvBind[] } | { refused: string } {
   const names = new Set(writable)
-  const found = new Map<string, { rw: boolean; names: string[] }>()
+  const found = new Map<string, EnvBind>()
   for (const [name, value] of Object.entries(given)) {
     if (!isAbsolute(value)) continue
     let path: string
+    let directory: boolean
     try {
       path = realpathSync(value)
+      directory = statSync(path).isDirectory()
     } catch {
       continue
     }
-    if (hidden(path)) return { refused: `${name}=${value}` }
-    const was = found.get(path) ?? { rw: false, names: [] }
-    found.set(path, { rw: was.rw || names.has(name), names: [...was.names, `${name}=${value}`] })
+    const kind = hiddenKind(path)
+    if (kind === 'refused') return { refused: `${name}=${value}` }
+    if (kind === 'unbound') continue
+    const was = found.get(path)
+    found.set(path, { path, directory, writable: (was?.writable ?? false) || names.has(name), name: was?.name ?? `${name}=${value}` })
   }
-  const binds = [...found].map(([path, f]) => ({ path, writable: f.rw }))
-  for (const [path, f] of found) {
-    if (f.rw) continue
-    if (binds.some((b) => b.writable && b.path !== path && inside(b.path, path))) return { refused: f.names[0]! }
-  }
+  const binds = [...found.values()]
+  for (const b of binds) if (binds.some((o) => o.writable && o.path !== b.path && inside(o.path, b.path))) return { refused: b.name }
   return { binds }
 }
 
@@ -87,10 +91,8 @@ export async function confine(
     scratch: string
     cwd: string
     env: Record<string, string | undefined>
-    given?: Record<string, string>
-    writable?: readonly string[]
-    /** What `envBinds` gave before the checkout: a different answer now refuses the check. */
-    expect?: EnvBind[]
+    /** What `envBinds` gave `requiredChecks` before the checkout: bound as given, nothing is resolved again. */
+    binds?: readonly EnvBind[]
     signal?: AbortSignal
   },
 ): Promise<string[]> {
@@ -100,18 +102,14 @@ export async function confine(
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
-    // Item sbxenv-4: the binds are resolved once (`envBinds`); `requiredChecks` resolved them before the checkout, and a change since then refuses the check.
-    const now = envBinds(where.given ?? {}, where.writable ?? [])
-    if ('refused' in now)
-      throw new SandboxRefused(
-        `the sandbox layer cannot start: checkEnv names a path the Sandbox cannot bind: ${now.refused} (fix the verifiers row's checkEnv)`,
-      )
-    if (where.expect && JSON.stringify(where.expect) !== JSON.stringify(now.binds))
-      throw new SandboxRefused(
-        `the sandbox layer cannot start: a checkEnv path changed after it was checked (was ${JSON.stringify(where.expect.map((b) => b.path))}, now ${JSON.stringify(now.binds.map((b) => b.path))}; checkEnv: ${Object.keys(where.given ?? {}).join(', ')})`,
-      )
-    for (const { path, writable } of now.binds) {
-      if (writable) (statSync(path).isDirectory() ? policy.additionalWritableRoots : policy.writableFiles).push(path)
+    // Item sbxenv-5: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check.
+    const roots = [policy.workspaceRoot, ...policy.additionalWritableRoots]
+    for (const { path, writable, directory, name } of where.binds ?? []) {
+      if (roots.some((r) => inside(r, path)))
+        throw new SandboxRefused(
+          `the sandbox layer cannot start: checkEnv names a path inside a path the check may write: ${name} (fix the verifiers row's checkEnv)`,
+        )
+      if (writable) (directory ? policy.additionalWritableRoots : policy.writableFiles).push(path)
       else policy.readOnlyRoots.push(path)
     }
     const confined = await confiner.confine(argv, policy, where.signal)
