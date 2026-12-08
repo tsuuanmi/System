@@ -1,8 +1,9 @@
 // What `system` decides before it runs DSH: which Node to use, and whether
 // `system init` installs the systemd user unit. Plain JavaScript that needs no
 // build, so it also runs under the Node it replaces.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
 /**
  * The `system` entry a package.json declares: its `bin` field (npm's standard), a string or `{ system }`, resolved against the
@@ -167,6 +168,17 @@ export function releaseWorkflow(release, name) {
   return join(release, 'packages', 'workflows', name)
 }
 
+/** Atomically replace `link` with a symlink to `target`, using a per-call temporary name so nothing beside it (such as `*.new`) is touched. */
+export function switchLink(link, target) {
+  const tmp = `${link}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`
+  symlinkSync(target, tmp)
+  try {
+    renameSync(tmp, link)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
 /**
  * The skill `item-line` in the user's skills (ADR-0029 decision 5): `<home>/.claude/skills/item-line` is a link to
  * `<install>/current/.agents/skills/item-line`, through `current` so it follows every switch and revert. Written only when nothing is
@@ -174,13 +186,16 @@ export function releaseWorkflow(release, name) {
  */
 export function linkItemSkill({ install, home, readlink, exists, switchLink, mkdir, log }) {
   if (!home) return
+  const installRoot = resolve(install)
   const link = join(home, '.claude', 'skills', 'item-line')
-  const target = join(install, 'current', '.agents', 'skills', 'item-line')
+  const target = join(installRoot, 'current', '.agents', 'skills', 'item-line')
   const present = readlink(link)
-  if (present === target) return
+  const resolvedPresent = present === undefined ? undefined : resolve(dirname(link), present)
+  if (resolvedPresent === target) return
   // Only nothing, or a link into this install, is ours to write; a directory or another link is the user's.
-  if (present === undefined ? exists(link) : !present.startsWith(`${install}/`)) {
-    log(`${link} is not a link into ${install}; left as it is, so the skill item-line is not linked`)
+  const ours = resolvedPresent !== undefined && resolvedPresent.startsWith(installRoot === sep ? sep : `${installRoot}${sep}`)
+  if (resolvedPresent === undefined ? exists(link) : !ours) {
+    log(`${link} is not a link into ${installRoot}; left as it is, so the skill item-line is not linked`)
     return
   }
   mkdir(dirname(link))
