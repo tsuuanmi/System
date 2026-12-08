@@ -18,6 +18,10 @@
  *  - `npm_config_store_dir` is set to `<attempt>/.pnpm-store`, so `pnpm install` writes its store and locks only inside the attempt.
  *  - an install's `system` on PATH (its real path is `<install>/bin/system`): the real directory of the release the Host runs (not `current`, which can move), and no more of the install
  *    (`profile.yml`, the state directory and every other release stay hidden); the Attempt's own `system` (`attemptSandbox`) runs that release's entry.
+ *  - read-only, a git installed under the passwd home (`SandboxHost.gitHelpers`, read once per policy): the exec-path of the git first on the Attempt's PATH
+ *    (`git --exec-path`, where its helpers such as `git-remote-https` are) and the templates beside its prefix (`<prefix>/share/git-core/templates`, for
+ *    `git init` and `git clone`), each only when it lies under the hidden home and never `<prefix>/share` as such (it holds `keyrings` and `pki`); a git under `/usr` adds nothing.
+ *    The checks' Sandbox (verifiers' confine.ts) gets them through the same builder.
  * The network is kept.
  */
 import {
@@ -50,12 +54,25 @@ export interface SandboxHost {
   gitCommonDir(work: string): string | undefined
   /** The release the Host runs (`hostRelease`), for the PATH an Attempt gets. */
   release(path: string | undefined): HostRelease | undefined
+  /** The directories the git first on `path` reads its helpers and templates from: its exec-path and its templates when that directory exists. */
+  gitHelpers(path: string | undefined): string[]
 }
 
 /** The real host. */
 export const realHost = (): SandboxHost => ({
   home: () => userInfo().homedir,
   release: (path) => hostRelease(path),
+  gitHelpers(path) {
+    let exec: string
+    try {
+      exec = gitSync('/', ['--exec-path'], path === undefined ? {} : { PATH: path }).trim()
+    } catch {
+      return [] // no git, or one that cannot answer: nothing is added
+    }
+    if (!isAbsolute(exec)) return []
+    const templates = join(dirname(dirname(exec)), 'share', 'git-core', 'templates')
+    return [exec, ...(existsSync(templates) ? [templates] : [])]
+  },
   gitCommonDir(work) {
     try {
       return gitSync(work, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() || undefined
@@ -251,7 +268,13 @@ export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxH
   const release = input.release?.release
   // The script runs the Host's own Node (`process.execPath`) and the release: both are read-only when they lie under the hidden home.
   const own = release ? [release, dirname(realpathOrSelf(process.execPath))] : []
-  const all = [...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...own.filter((d) => hidden(home, d) && existsSync(d))])]
+  const git = host
+    .gitHelpers(input.env.PATH)
+    .map(realpathOrSelf)
+    .filter((d) => hidden(home, d) && existsSync(d))
+  const all = [
+    ...new Set([...entries.flatMap((d) => needsOf(d, home)), ...command.map(dirname), ...own.filter((d) => hidden(home, d) && existsSync(d)), ...git]),
+  ]
   const readOnly = [...(ws.dependencies ? [dirname(ws.dependencies)] : []), ...all].filter(
     (d) => !all.some((o) => o !== d && liesIn(o, d) && lstatOf(o)?.isDirectory() && !lstatOf(o)?.isSymbolicLink()),
   )

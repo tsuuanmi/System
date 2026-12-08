@@ -60,7 +60,8 @@ export async function prepareWork(
     item: id,
     ...(priorVerdict ? { context: [priorVerdict] } : {}),
   })
-  return async () => (await host.call('work.submit', { ...workflow, input: created.task, run: false })).id
+  // Item submitrun-2: the Host admits and starts in this one call, so a Pass stopped after it leaves a running Work, never one nobody starts.
+  return async () => (await host.call('work.submit', { ...workflow, input: created.task, run: true })).id
 }
 
 async function submitWork(host: HostClient, repository: string, id: string, itemLine: string, priorVerdict: string | undefined): Promise<string> {
@@ -104,7 +105,7 @@ export async function runAndMaybeRetry(
     priorVerdict = factsOf(followed).failedVerdict
     currentId = await submitWork(host, repository, id, itemLine, priorVerdict)
     works.push(currentId)
-    mode = 'run'
+    mode = 'wait'
   }
 
   const { account, tokens, cacheReadShare, cost } = summaryOf(ran)
@@ -148,7 +149,7 @@ export async function carryItem(host: HostClient, id: string, repoPath: string, 
 
   await host.call('item.claim', { repository, item: id })
   const firstWorkId = await submitWork(host, repository, id, itemLine, failed.length ? factsOf(failed.at(-1)!).failedVerdict : undefined)
-  const result = await runAndMaybeRetry(host, repository, id, itemLine, firstWorkId, 'run', failed.length, false)
+  const result = await runAndMaybeRetry(host, repository, id, itemLine, firstWorkId, 'wait', failed.length, false)
   const { cacheReadShare: _share, ...json } = result
   io.out(`${JSON.stringify(json)}\n`)
   return result.outcome === 'merged' || result.outcome === 'held' ? 0 : 1
