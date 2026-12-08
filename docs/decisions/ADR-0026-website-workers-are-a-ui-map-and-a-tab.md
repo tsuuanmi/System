@@ -137,5 +137,8 @@ for one, because only composing (about 3.3 s) is serialized.
   `close` stage is the tab's (and the browser's when the tab was the last).
 - The tests of the package fall to the ones that guard a behaviour no other test shows; the page logic is tested once,
   on both Sites, by the conformance suite.
+- A condition of a map reads the page as it is and never waits: an element gone between the engine finding it and
+  reading it (an `attr` or `stableTextMs` condition) reads as not found, so the Procedure sees the page's new state
+  instead of ending as a Playwright `TimeoutError`.
 - The stable-release scope ([stability.md](../requirements/stability.md)) is unchanged: the web Runtime stays
   available and not qualified.

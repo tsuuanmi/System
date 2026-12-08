@@ -631,7 +631,9 @@ export class UiEngine {
     if ('attr' in condition) {
       const found = await find(condition.attr.of)
       if (!found) return false
-      const value = await found.locator.getAttribute(condition.attr.name)
+      // What matches now: `getAttribute` would wait for an element that is gone (Playwright's 30 s), `evaluateAll` does not. Gone reads as not found.
+      const [value] = await found.locator.evaluateAll((els, name) => els.slice(0, 1).map((el) => el.getAttribute(name)), condition.attr.name)
+      if (value === undefined) return false
       if (condition.attr.equals !== undefined) return value === condition.attr.equals
       if (condition.attr.matches !== undefined) return value !== null && new RegExp(condition.attr.matches).test(value)
       return (value !== null) === (condition.attr.present ?? true)
@@ -639,7 +641,10 @@ export class UiEngine {
     if ('stableTextMs' in condition) {
       const found = await this.tryResolve(condition.of)
       if (!found) return false
-      const text = normalizeText(await found.locator.innerText())
+      // What matches now, as above: an element that is gone is not stable.
+      const [read] = await found.locator.evaluateAll((els) => els.slice(0, 1).map((el) => (el as HTMLElement).innerText))
+      if (read === undefined) return false
+      const text = normalizeText(read)
       const now = Date.now()
       const last = this.heldTexts.get(condition.of)
       if (!last || last.text !== text) {

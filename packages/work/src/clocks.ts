@@ -78,6 +78,23 @@ export const CLOCK_TABLE = {
   },
   displayStartMs: { ms: 60_000, kind: 'backstop', why: 'how long Xvfb may take to own its display number; the wait ends at once when it exits' },
   displayGraceMs: { ms: 10_000, kind: 'backstop', why: 'how long a display program may take to leave after SIGTERM before it is killed' },
+  signInPollMs: { ms: 1_000, kind: 'poll', why: 'how often a sign-in window looks again at whether the operator has signed in' },
+  signInClosePauseMs: {
+    ms: 3_000,
+    kind: 'backstop',
+    why: 'how long a signed-in window stays open so that Chrome writes the session to the profile before it closes; fixed, because nothing on the page tells when the session is written',
+  },
+  displayPollMs: { ms: 25, kind: 'poll', why: 'how often the start of Xvfb is looked at for its display number' },
+  failureShotRetryMs: { ms: 400, kind: 'poll', why: 'the pause between tries of the screenshot of a failed web attempt' },
+  vncPollMs: { ms: 100, kind: 'poll', why: "how often the VNC server's socket is looked for while it starts" },
+  signInServerGraceMs: {
+    ms: 1_000,
+    kind: 'backstop',
+    why: "how long the sign-in server's connections may stay open after it is asked to close before they are closed",
+  },
+  processGonePollMs: { ms: 50, kind: 'poll', why: 'how often a web launch looks again at whether the process it stopped has gone' },
+  agentStopPollMs: { ms: 20, kind: 'poll', why: "how often a stopped attempt's process is looked at to see whether it has exited" },
+  holdFilePollMs: { ms: 50, kind: 'poll', why: 'how often the fake Worker looks at its hold file' },
   // Schedule
   scheduleHostWaitMs: {
     ms: 5 * minute,

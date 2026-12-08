@@ -182,7 +182,8 @@ export async function startXvfb(subprocess: SubprocessRuntime, clocks: DisplayCl
         const pid = child.pid()
         return pid !== undefined && owns(number, pid)
       }
-      for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? CLOCKS.displayStartMs); waited += 25) await sleep(25)
+      for (let waited = 0; child.running() && !ours() && waited < (clocks.startMs ?? CLOCKS.displayStartMs); waited += CLOCKS.displayPollMs)
+        await sleep(CLOCKS.displayPollMs)
       if (child.running() && ours()) {
         return {
           display: `:${number}`,

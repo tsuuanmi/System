@@ -403,9 +403,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   long publish re-check of another repository; the Host, once draining, kept refusing new attempts until that check ended
   (`updwait-1`; a Host that stops draining when an update switches back is not written as an Item). That night three read-only audits of packages/runtime-web at `e19c9970` (the rules of AGENTS.md, code
   nothing reads and the documents, the tests) were checked against the source and became `webdead-1`, `webdead-2`, `webtext-1`,
-  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: bounds the package holds as constants
-  and not in config (the display's start and grace clocks, the Chrome download's stall clock, the days a session cookie is kept),
-  a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the display's launcher. Batch 4 has been
+  `webtest-1`, `webtest-2`, `webcover-1`, `webcover-2` and `webdoc-1`. Left for a decision: the days a session cookie is kept
+  (a constant of packages/runtime-web/src/login.ts), a 1 s wall-clock bound in a parser test, and the fixed `/bin/sh` of the
+  display's launcher. The audit also named the display's start and grace clocks and the Chrome download's stall clock as
+  constants: wrong, they are defaults of the clocks table (packages/work/src/clocks.ts) since 2026-12-02; what the table's guard
+  does not see is a value written in place, nine of them (`clocks-2`). Batch 4 has been
   on the Host since 2026-12-08 00:11 (install `484e3313`; release check work:357445d8, install checks work:231e4d42), and use
   showed its two claims: the Preflight ran inside a sandboxed Attempt and passed (work:5cd52451), and an Attempt of a step that
   may not write the repository had its checkout and the git directory mounted read-only (a finding step of work:9a1e2c77). The caller's review of `webtext-1` found
@@ -462,7 +464,33 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   `sha256:1305bbe9a4e9`) found the same kind of gap in the repair `webchrome-2` kept (a check, then a move and a delete, with
   nothing held between them). A place without its executable was never seen in use, so `webchrome-3` takes the repair out: the
   install deletes nothing but its own unpacked directory and says which place to remove. Whether to repair such a place by
-  itself is left for a decision.
+  itself is left for a decision. Batch 7 is on the Host since 2026-12-08 06:12 (install `e0120605`, release check work:dca43fbe,
+  install checks work:aa659d65): its update was the first to say that it waited on a draining Host, as `updwait-3` wrote. The
+  canary's Worker step passed on the five web Accounts on each of the three releases of the night (95 of 95 since 2026-12-07);
+  one run on `e0120605` is held on its citation check (work:db344019), and a held canary Work waits for the operator like any
+  other, which is left for a decision. Counted for those decisions from the Host's records: of the 500 web attempts on record
+  (2026-11-08 to 2026-12-08) 474 succeeded, 2 were cancelled and 24 failed: 17 wrote no output block, 2 on drift at the model
+  selection (the day the second Site was added), 2 on the answer wait under its old 900 s clock, 1 on an attachment, 1 signed
+  out at the start, 1 on a site error. None failed on a challenge, on a sign-out during the answer wait, on a refused paste,
+  on a profile held by another Chrome or on a wait that did not end, the states the open questions of the package's Critique
+  are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded. A test of the web driver
+  failed twice in a day on changes that touch none of it; its root cause is a condition read that waits 30 s for an element
+  that has just gone, in the driver and not in the test (`webread-1`, first among the open Items). Read that morning from
+  the Host's records (the report's most frequent failure class since 2026-12-05, `load`): since `sbx-6` every Work of the DNA
+  repository that ran a code check is held or failed on it, eleven Works from 2026-12-02 on, each on the base as on the change.
+  The checks' Sandbox hides the passwd home and shows the PATH entries only, so no path the verifiers row's `checkEnv` names
+  reaches a check (the Rust and uv homes, the cargo target directory, the regress data); a Python of uv linked from
+  `~/.local/bin` gets its `bin` without its `lib`, and a git installed under `~/.local` loses `libexec/git-core`. The Rust
+  checks pass only because the hidden home is a writable throwaway: at every check rustup installs the pinned toolchain and
+  cargo fetches and builds every crate anew (the check runs' own output says so). A probe run in the same Sandbox with the
+  Host's own PATH shows what is there and what is not. It is an Escaped defect of `sbx-6` (`sha256:14dfc1bba337`); which paths of the
+  home a check, and an Attempt, may read or write is left for a decision, and no Item is written before it. The Pass of
+  07:00 carried `webread-1` and `clocks-2` by itself (work:409d8e64, work:9a3acfcc; five and twelve minutes). Their Critique
+  (work:c675bbce, summary `sha256:9ca1738524c1`) found nothing that blocks a release: one reason text of the clocks table says
+  the wrong thing, the new guard would flag a comment, and the new test of the driver has no case that reads true (`clocks-3`).
+  It names two things left as they are: a condition on an element matched more than once now reads the first match where the
+  read threw before (no shipped map has one), and `UiEngine.text`, read at the model and Power selection, still waits for an
+  element that has gone.
 
 ## 4. Future, not current gates
 
