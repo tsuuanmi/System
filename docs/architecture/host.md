@@ -369,7 +369,8 @@ guarantees and their tests are in the table below.
 6. **Verifier:** bind the verdict to the exact subject/criteria; a replayed verdict does not retroactively attest a
    changed Artifact.
 7. **Cancellation:** preserve observed partial outputs as unaccepted Artifacts; a cancel from a client never grants
-   another process the right to run a step.
+   another process the right to run a step. A caller may also cancel a held Work (superseded by another); it is
+   refused, naming the step, when an effect of the Work is applied or not known. Approve and deny stay human acts.
 8. **Operator:** a Work status, actual effect outcome and reason remain explainable after recovery.
 
 The implementation is a **trusted, single-operator prototype**. These invariants address correctness and durability,

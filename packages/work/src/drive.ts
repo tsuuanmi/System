@@ -207,7 +207,12 @@ export function runningElsewhere(core: Core, workId: string): boolean {
 export async function cancel(core: Core, workId: string, request: CancelRequest, command?: Command): Promise<'requested' | WorkRecord> {
   return core.lane(`cancel ${workId}`, async () => {
     const record = core.require(workId)
-    if (TERMINAL.has(record.state.status)) throw new WorkError(`${workId} is already ${record.state.status}`)
+    if (TERMINAL.has(record.state.status) && record.state.status !== 'held') throw new WorkError(`${workId} is already ${record.state.status}`)
+    // A held Work may be dropped unless an effect is applied or not known (never dropped silently).
+    if (record.state.status === 'held')
+      for (const effect of Object.values(record.state.effects))
+        if (effect.state === 'applied' || effect.state === 'intended' || effect.state === 'unknown')
+          throw new WorkError(`${workId} is held and step ${effect.stepId} has an effect that is ${effect.state}; it cannot be cancelled, only decided`)
     if (core.locked.has(workId)) {
       core.cancels.set(workId, request)
       notify(core)
