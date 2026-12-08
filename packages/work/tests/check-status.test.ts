@@ -108,3 +108,75 @@ test('itemlint-1: uses git ls-files of the STATUS file repository when checking 
   assert.doesNotMatch(res.stderr, /warning: other-1:/)
   assert.match(res.stderr, /^warning: foreign-1: /m)
 })
+
+// anchor-1: the Anchor rule of ADR-0029, as a function and as the `statusmd` check on a repository.
+import { anchorProblems, entryTestsOf } from '../src/anchors.ts'
+import { parseRepositoryConfig } from '../src/repository.ts'
+
+const files: Record<string, string> = { 'src/a.ts': 'export function  a() {\n  return 1\n}\n', 'docs/x.md': '# x\n', 'tests/a.test.ts': '' }
+const read = (p: string) => files[p]
+const problems = (title: string, entryTests: string[] = [], workflow?: string) => anchorProblems({ title, workflow }, read, entryTests)
+
+test('anchors: each rule of ADR-0029 decision 2', () => {
+  const ok = 'Change `src/a.ts`: "export function a() {" and `tests/a.test.ts`.'
+  assert.deepEqual(problems(ok, ['tests/']), [])
+  assert.match(problems('Change things')[0]!, /no Anchor/)
+  assert.match(problems('Change `src/a.ts`: "export function b("')[0]!, /`src\/a\.ts` does not hold "export function b\("/)
+  assert.match(problems('Change `src/gone.ts`: "x"')[0]!, /`src\/gone\.ts` is missing/)
+  const path = problems('`src/a.ts`: "return 1" and `src/b.ts` and `docs/x.md`')
+  assert.equal(path.length, 1)
+  assert.match(path[0]!, /`src\/b\.ts` is missing/)
+  assert.deepEqual(problems('`src/a.ts`: "return 1" and `new src/b.ts`'), [])
+  assert.deepEqual(problems('`src/a.ts`: "return 1" and `task_new` and `~/.x/y/`'), [])
+  const entry = problems('`src/a.ts`: "return 1"', ['tests/'])
+  assert.match(entry[0]!, /names a source file but no test under tests\//)
+  assert.deepEqual(problems('`src/a.ts`: "return 1"', []), [])
+  assert.deepEqual(problems('`src/a.ts`: "return 1" (entry: none — a script)', ['tests/']), [])
+  assert.match(problems('`src/a.ts`: "return 1" (entry: none)', ['tests/'])[0]!, /names a source file but no test/)
+  assert.deepEqual(problems('`src/a.ts`: "return 1"', ['tests/'], 'plan'), [])
+  assert.deepEqual(problems('`docs/x.md`: "# x"', ['tests/']), [])
+})
+
+test('anchors: entryTests read without yaml agrees with parseRepositoryConfig', () => {
+  for (const text of ['entryTests: [a/, b]\n', 'integrationBranch: dev\nentryTests:\n  - a/\n  - "b/"\nremote: o\n', 'remote: o\n', '']) {
+    assert.deepEqual(
+      entryTestsOf(text),
+      parseRepositoryConfig(text).entryTests.map((d) => (d.endsWith('/') ? d : `${d}/`)),
+      text,
+    )
+  }
+})
+
+test('check-status: the Anchor rule applies to lines added or changed against SYSTEM_CHECK_BASE', () => {
+  const repo = makeRepo({
+    files: {
+      'src/a.ts': 'export const a = 1\n',
+      '.system/repository.yaml': 'entryTests: [tests/]\n',
+      'STATUS.md': 'Aim: x\n- [ ] a-1 Old line without anchor\n',
+    },
+  })
+  try {
+    const base = repo.git('rev-parse', 'HEAD')
+    const check = (status: string, env: Record<string, string> = { SYSTEM_CHECK_BASE: base }) => {
+      repo.write('STATUS.md', status)
+      const { SYSTEM_CHECK_BASE: _drop, ...rest } = process.env
+      return spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...rest, ...env }, cwd: repo.dir })
+    }
+    const old = '- [ ] a-1 Old line without anchor'
+    const unchanged = check(`Aim: x\n${old}\n`)
+    assert.equal(unchanged.status, 0, unchanged.stderr)
+    const added = check(`Aim: x\n${old}\n- [ ] a-2 New line without one (entry: none — x)\n`)
+    assert.equal(added.status, 1)
+    assert.match(added.stderr, /a-2.*no Anchor/)
+    assert.doesNotMatch(added.stderr, /a-1.*Anchor/)
+    const wrong = check(`Aim: x\n${old}\n- [ ] a-2 Edit \`src/a.ts\`: "const a = 2" (entry: none — x)\n`)
+    assert.equal(wrong.status, 1)
+    assert.match(wrong.stderr, /a-2.*`src\/a\.ts` does not hold "const a = 2"/)
+    const fine = check(`Aim: x\n${old}\n- [ ] a-2 Edit \`src/a.ts\`: "const a = 1" (entry: none — x)\n`)
+    assert.equal(fine.status, 0, fine.stderr)
+    const unset = check(`Aim: x\n${old}\n- [ ] a-2 Nothing\n`, {})
+    assert.equal(unset.status, 0, unset.stderr)
+  } finally {
+    repo.cleanup()
+  }
+})
