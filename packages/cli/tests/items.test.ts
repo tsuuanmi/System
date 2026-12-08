@@ -10,9 +10,12 @@ import type { FailureFields } from '@system/work/contract'
 import { buildProgram, type Run } from '../src/cli.ts'
 import { itemsCommand } from '../src/items-command.ts'
 import type { HostClient } from '@system/host-protocol/client'
-import { fakeHost } from './status-fixture.ts'
+import { fakeHost as statusHost } from './status-fixture.ts'
 import { git, gitIn, makeRepo as makeGitRepo } from '../../testing/support/repo.ts'
 import { failedWork, workRecord as records } from '../../testing/support/records.ts'
+
+/** Carry waits for the Work the Host already started (submitrun-2): a test that gives only the flow of its Work's end serves it for `wait` too. */
+const fakeHost: typeof statusHost = (answers, flows = {}) => statusHost(answers, flows.run && !flows.wait ? { ...flows, wait: flows.run } : flows)
 
 async function system(args: string[], host: HostClient, home?: string) {
   let out = ''
@@ -145,7 +148,7 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
     const submitted = calls[4]!.params as { workflow: string; input: string; run: boolean }
     assert.match(submitted.workflow, /id:\s*develop/)
     assert.equal(submitted.input, 'sha256:task1')
-    assert.equal(submitted.run, false)
+    assert.equal(submitted.run, true)
     assert.deepEqual(JSON.parse(res.out), {
       item: 'a-1',
       works: ['work:1'],
@@ -1021,7 +1024,11 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
             merged.add('a-2')
             return workRecord(id, repo, 'a-2', 'succeeded', { merged: true, account: 'claude/a' })
           }
-          throw new Error(`unexpected wait ${id}`)
+          // A Work the Pass submitted just now: the Host started it in the submit call (submitrun-2), so the Pass waits.
+          const item = workItem.get(id)
+          if (!item) throw new Error(`unexpected wait ${id}`)
+          merged.add(item)
+          return workRecord(id, repo, item, 'succeeded', { merged: true, account: 'claude/a' })
         },
         run: async (id) => {
           ranWorks.push(id)
@@ -1038,8 +1045,8 @@ test('sch-2: re-entry after a killed pass reads Claims and Works from status and
 
     const res = await system(['items', 'carry', '--repo', repo], host, home)
     assert.equal(res.code, 0, res.err)
-    assert.deepEqual(waitedWorks, ['work:prev'])
-    assert.ok(ranWorks.includes('work:adm'), 'admitted Work was started with run, not submitted twice')
+    assert.deepEqual(waitedWorks.sort(), ['work:new-1', 'work:new-2', 'work:prev'].sort())
+    assert.deepEqual(ranWorks, ['work:adm'], 'a leftover admitted Work is started with run; submitted Works are only waited for')
     assert.deepEqual(submittedItems.sort(), ['a-1', 'a-3'])
   } finally {
     if (prevOp === undefined) delete process.env.SYSTEM_OPERATOR_ID
