@@ -18,7 +18,10 @@ function project(line: string) {
   const made = makeRepo({
     tmp: home,
     branch: 'dev',
-    files: { '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n', 'STATUS.md': `Aim: smoke\n\n- [ ] a-1 ${line}\n` },
+    files: {
+      '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
+      'STATUS.md': `Aim: smoke\n\n- [ ] a-1 \`STATUS.md\`: "Aim:" ${line}\n`,
+    },
   })
   const work = made.dir
   made.git('remote', 'add', 'origin', `file://${bare}`)

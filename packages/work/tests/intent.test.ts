@@ -63,7 +63,9 @@ test("in-2: task new --item puts the Item's Intent Artifact in the Task's contex
   const prefix = intent.id.slice('sha256:'.length, 'sha256:'.length + 12)
   const repo = makeRepo({
     branch: 'dev',
-    files: { 'STATUS.md': `Aim: x\n- [ ] a-1 Plain\n- [ ] a-2 Wanted (intent: ${prefix})\n- [ ] a-3 Lost (intent: 000000000000)\n` },
+    files: {
+      'STATUS.md': `Aim: x\n- [ ] a-1 Plain \`STATUS.md\`: "Aim:"\n- [ ] a-2 Wanted \`STATUS.md\`: "Aim:" (intent: ${prefix})\n- [ ] a-3 Lost \`STATUS.md\`: "Aim:" (intent: 000000000000)\n`,
+    },
   })
   const dir = repo.dir
   const service = new WorkService(undefined as never, artifacts, undefined as never)

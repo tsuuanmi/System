@@ -12,12 +12,14 @@ import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
 import { exists, remoteRef } from './refs.ts'
+import { readAt, resolve } from '@system/git'
 import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
 import { batchPattern } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
-import { WorkError } from './errors.ts'
+import { AnchorError, WorkError } from './errors.ts'
+import { anchorProblems, entryTestsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
@@ -210,6 +212,17 @@ export class WorkService {
         branch = line.branch
         note = await ensureOriginBranch(repo!, branch)
         ref = `${remote}/${branch}`
+      }
+      // anchor-2: the line must rest on Anchors that hold at the commit it was read at (the Batch branch's tip for a line with a branch); `force` does not lift it.
+      {
+        const commit = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : status.commit
+        if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
+        const files = new Map<string, string | undefined>()
+        for (const path of new Set([...line.title.matchAll(/`(?:new\s+)?([^`\s]+)`/g)].map((m) => m[1]!)))
+          files.set(path, await readAt(repo!.top, commit, path))
+        const entryText = await readAt(repo!.top, commit, '.system/repository.yaml')
+        const problems = anchorProblems(line, (path) => files.get(path), entryText === undefined ? [] : entryTestsOf(entryText))
+        if (problems.length) throw new AnchorError(`Item ${item} needs Anchors: ${problems.join('; ')}`)
       }
       // carrybase-2: with no ref of the caller and no Batch branch, the Task starts from the commit the line was read at (no second fetch); its note is that read's.
       if (ref === undefined && branch === undefined) {

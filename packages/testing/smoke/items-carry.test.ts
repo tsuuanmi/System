@@ -32,7 +32,10 @@ before(async () => {
   project = mkdtempSync(join(home, 'repo-'))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), '# Project\n\nAim: smoke test\n\n## Items\n\n- [ ] a-1 Ready item\n- [ ] a-2 Blocked item (after: a-1)\n')
+  writeFileSync(
+    join(project, 'STATUS.md'),
+    '# Project\n\nAim: smoke test\n\n## Items\n\n- [ ] a-1 Ready item `STATUS.md`: "smoke test"\n- [ ] a-2 Blocked item (after: a-1)\n',
+  )
   mkdirSync(join(project, 'workflows'), { recursive: true })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
@@ -70,7 +73,7 @@ test('sch-2: system items carry --repo <path> without an Item ID runs a pass ove
   git('init', '--quiet', '-b', 'dev')
   writeFileSync(
     join(passRepo, 'STATUS.md'),
-    '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready\n- [ ] p-2 Second ready\n- [ ] p-3 Blocked (after: p-1)\n',
+    '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready `STATUS.md`: "smoke test"\n- [ ] p-2 Second ready `STATUS.md`: "smoke test"\n- [ ] p-3 Blocked (after: p-1)\n- [ ] p-4 Unanchored\n',
   )
   mkdirSync(join(passRepo, 'workflows'), { recursive: true })
   git('add', '.')
@@ -84,6 +87,8 @@ test('sch-2: system items carry --repo <path> without an Item ID runs a pass ove
   assert.equal(cat.status, 0, cat.stderr)
   assert.match(cat.stdout, /\| p-1 \|.*\| succeeded \| fake-worker \|/)
   assert.match(cat.stdout, /\| p-2 \|.*\| succeeded \| fake-worker \|/)
+  assert.match(cat.stdout, /- p-4 \([^)]*\): needs Anchors: no Anchor/)
+  assert.doesNotMatch(cat.stdout, /\| p-4 \|/, 'a skipped Item is not a row of the table, so it is not counted failed')
   assert.deepEqual(
     calls().map((l) => l.split(' ')[1]),
     ['implement', 'implement'],

@@ -17,7 +17,10 @@ test('an Item whose earlier Work merged is refused by task new, and accepted wit
   const made = makeRepo({
     tmp: home,
     branch: 'dev',
-    files: { '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n', 'STATUS.md': 'Aim: smoke\n\n- [ ] a-1 Once\n' },
+    files: {
+      '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
+      'STATUS.md': 'Aim: smoke\n\n- [ ] a-1 Once `STATUS.md`: "Aim:"\n',
+    },
   })
   made.git('remote', 'add', 'origin', `file://${bare}`)
   made.git('push', '--quiet', 'origin', 'dev')

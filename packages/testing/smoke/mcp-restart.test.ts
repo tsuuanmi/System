@@ -38,7 +38,7 @@ test('status and work.submit succeed at the first call after a Host restart, and
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing\n')
+  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`: "Aim:"\n')
   git('add', '.')
   git('commit', '-qm', 'status')
 

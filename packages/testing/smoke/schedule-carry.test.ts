@@ -75,7 +75,7 @@ test("split-8: the Pass code is @system/schedule's, not the thin client's", () =
 })
 
 test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker and sends one line', () => {
-  const repo = repository('pass', '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] s-1 Ready item\n')
+  const repo = repository('pass', '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] s-1 Ready item `STATUS.md`: "Aim:"\n')
   rmSync(log, { force: true })
   rmSync(sent, { force: true })
   const res = system(['items', 'carry', '--schedule', schedule('pass', repo)])
@@ -94,7 +94,7 @@ test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker an
 })
 
 test('smoke-1: --check on the healthy path is silent and exits 0', () => {
-  const repo = repository('healthy', '# H\n\nAim: smoke test\n\n## Items\n\n- [ ] h-1 Ready item\n')
+  const repo = repository('healthy', '# H\n\nAim: smoke test\n\n## Items\n\n- [ ] h-1 Ready item `STATUS.md`: "Aim:"\n')
   rmSync(sent, { force: true })
   const res = system(['items', 'carry', '--schedule', schedule('healthy', repo), '--check'])
   assert.deepEqual({ status: res.status, stdout: res.stdout, stderr: res.stderr }, { status: 0, stdout: '', stderr: '' })
@@ -104,7 +104,7 @@ test('smoke-1: --check on the healthy path is silent and exits 0', () => {
 test('smoke-1: a Pass that only skips exits 0 and sends nothing', async () => {
   // An Item with two failed Works is skipped by the next Pass; the stub Worker fails its implement step.
   await cli.start({ env: { SYSTEM_FAKE_LOG: log, SYSTEM_FAKE_FAIL: 'implement' } })
-  const repo = repository('skip', '# S\n\nAim: smoke test\n\n## Items\n\n- [ ] k-1 Always fails\n')
+  const repo = repository('skip', '# S\n\nAim: smoke test\n\n## Items\n\n- [ ] k-1 Always fails `STATUS.md`: "Aim:"\n')
   const file = schedule('skip', repo)
   let res = system(['items', 'carry', '--schedule', file])
   for (let i = 0; i < 3 && !/skipping k-1/.test(res.stderr); i += 1) res = system(['items', 'carry', '--schedule', file])

@@ -10,7 +10,7 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Caller, Host, WorkChange } from '@system/work'
-import { CLOCKS, callerSchema, describeIssues, z } from '@system/work/contract'
+import { CLOCKS, AnchorError, callerSchema, describeIssues, z } from '@system/work/contract'
 
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -166,6 +166,8 @@ export const REFUSED = -32000
 export const NOT_ALLOWED = -32001
 /** A hello from the code on disk, refused because this Host is upgrading to it: retry in a moment. */
 export const UPGRADING = -32002
+/** `task.new` refused an Item line that breaks the Anchor rule (ADR-0029): a Pass skips the Item, it does not count it failed. */
+export const ANCHORS_REQUIRED = -32003
 
 export class RpcError extends Error {
   readonly code: number
@@ -438,6 +440,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
           send({ jsonrpc: '2.0', id, result: (await method.handler(host, request.params, caller, link)) ?? null })
         } catch (error) {
           if (error instanceof RpcError) fail(id, error.code, error.message)
+          else if (error instanceof AnchorError) fail(id, ANCHORS_REQUIRED, error.message)
           else fail(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
         }
       }

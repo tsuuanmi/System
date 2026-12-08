@@ -73,7 +73,7 @@ test('`work list --json` is one array of the same Works the text lists, with eve
   // Its own Works, so that no other test of the file decides what is listed: one without an Item, one with.
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   gitIn(project, ['init', '-q', '-b', 'dev'])
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] l-1 Listed\n')
+  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] l-1 Listed `STATUS.md`: "Aim: a project"\n')
   gitIn(project, ['add', '.'])
   gitIn(project, ['commit', '-qm', 'status'])
   const plain = system(['work', 'submit', '--capability', 'repo.write', '--input', input])
@@ -106,7 +106,7 @@ test('`work list --json` is one array of the same Works the text lists, with eve
 
 test('`task new --item` with no --ref starts from the remote tip; --ref HEAD starts from the checkout; so does a Task with no Item only with --ref HEAD', () => {
   // carrybase-4: the CLI and the handler leave an absent ref to newTask. The checkout is behind its remote's dev.
-  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried\n' } })
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried `STATUS.md`: "Aim: a project"\n' } })
   try {
     const local = seed.clone('local')
     const other = seed.clone('other')
@@ -128,6 +128,34 @@ test('`task new --item` with no --ref starts from the remote tip; --ref HEAD sta
     assert.equal(baseOf(['--item', 'c-1', '--ref', 'HEAD']), head, '--ref HEAD is the checkout')
     assert.equal(baseOf([]), tip, 'a Task with no Item and no --ref starts from the remote tip')
     assert.equal(baseOf(['--ref', 'HEAD']), head, 'an explicit --ref HEAD stays the checkout')
+  } finally {
+    seed.cleanup()
+  }
+})
+
+test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, also with --force, and stores a conforming one', () => {
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'README.md': 'hello world\n',
+      'STATUS.md': 'Aim: a project\n- [ ] n-1 No anchor here\n- [ ] w-1 Wrong `README.md`: "goodbye"\n- [ ] ok-1 Fine `README.md`: "hello   world"\n',
+    },
+  })
+  try {
+    const local = seed.clone('local')
+    const none = system(['task', 'new', '--text', 'do n-1', '--repo', local.dir, '--item', 'n-1'])
+    assert.notEqual(none.status, 0)
+    assert.match(none.stderr, /n-1/)
+    assert.match(none.stderr, /no Anchor/)
+    const forced = system(['task', 'new', '--text', 'do n-1', '--repo', local.dir, '--item', 'n-1', '--force'])
+    assert.notEqual(forced.status, 0, 'force does not lift the Anchor rule')
+    assert.match(forced.stderr, /no Anchor/)
+    const wrong = system(['task', 'new', '--text', 'do w-1', '--repo', local.dir, '--item', 'w-1'])
+    assert.notEqual(wrong.status, 0)
+    assert.match(wrong.stderr, /does not hold "goodbye"/)
+    const fine = system(['task', 'new', '--text', 'do ok-1', '--repo', local.dir, '--item', 'ok-1'])
+    assert.equal(fine.status, 0, fine.stderr)
   } finally {
     seed.cleanup()
   }

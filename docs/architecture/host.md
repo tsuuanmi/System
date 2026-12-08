@@ -103,7 +103,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   the Host. A Host that notices new code on disk restarts itself
   ([Upgrading](#upgrading-on-new-code-d)), and a hello from the code it is
   upgrading to is refused with `-32002` (`UPGRADING`), "retry in a moment",
-  which the thin client retries for a few seconds. A `system` command passes
+  which the thin client retries for a few seconds. `task.new` answers an Item line that breaks the Anchor rule with `-32003` (`ANCHORS_REQUIRED`), so a Pass skips the Item without reading the text. A `system` command passes
   `onUpgrading` to the hello: each `UPGRADING` answer is progress (the Host
   lives and finishes its attempts), so it starts the retry clock again and the
   command says once on stderr that it waits for the upgrade. A Host that is not

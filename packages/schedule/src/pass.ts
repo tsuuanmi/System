@@ -4,7 +4,7 @@
  * sends a one-line verdict to the notifier.
  */
 import { resolve } from 'node:path'
-import { NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
+import { ANCHORS_REQUIRED, NotAnswering, NotRunning, RpcError, UPGRADING } from '@system/host-protocol'
 import { CLOCKS, countedFailedWorks, dshHomeFromEnv, factsOf } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { errorLine, explain, type HostClient } from '@system/host-protocol/client'
@@ -273,6 +273,10 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 } catch (error) {
                   if (isHostDown(error)) throw error
                   const reason = singleLine(error instanceof Error ? error.message : String(error))
+                  if (error instanceof RpcError && error.code === ANCHORS_REQUIRED) {
+                    skipItem(item, reason.slice(reason.indexOf('needs Anchors:')))
+                    continue
+                  }
                   io.err(`${item.id} failed: ${reason}\n`)
                   errors.push(`${item.id}: ${reason}`)
                   results.push({ repository: item.repository, item: item.id, works: [], outcome: 'failed', reason, account: null, tokens: 0, cost: null })

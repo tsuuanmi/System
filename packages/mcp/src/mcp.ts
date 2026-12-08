@@ -108,7 +108,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    Read the skill \`item-line\` before writing or rewriting an Item line
    (.agents/skills/item-line/SKILL.md): a claim about the code rests on an
    Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
-   without one.
+   that breaks the Anchor rule (force does not lift it); a Pass skips it as
+   "needs Anchors".
    One Item fits one Worker attempt (about an hour): split a Done when with
    several independent parts into several Items. Template:
    packages/workflows/README.md of System.
