@@ -43,7 +43,8 @@ Accepted 2026-11-20 by the operator (Intent 6bb1d7c3f7a5, Item ir-1).
 ### Stays in force
 
 - RO's "only a human verifies again" and "no recovery-decision component in
-  the core" (PLAN §0).
+  the core" (PLAN §0), except the one Host re-verification after the check
+  environment changed ([ADR-0028](ADR-0028-the-host-verifies-again-when-the-check-environment-changed.md)).
 - [ADR-0012](ADR-0012-host-carries-works-on-never-picks-items.md): model
   judgement does not move into the Host (EV, 2026-11-18).
 
