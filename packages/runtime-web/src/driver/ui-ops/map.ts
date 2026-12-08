@@ -261,7 +261,7 @@ export interface UiMap {
   errors: ErrorRule[]
   /** Content address of the map, recorded with drift evidence and diagnostics. */
   hash: ContentId
-  /** The names of the `settings` the file itself set (`settings` also holds the defaults for the rest); a copy of the map keeps them. Not part of `hash`. */
+  /** The names of the `settings` the file itself set (`settings` also holds the defaults for the rest); a copy of the map keeps them. Part of `hash`: two files that differ only in which clocks they set get different hashes. */
   fileSettings?: Array<keyof UiSettings>
 }
 
@@ -411,7 +411,8 @@ export function loadUiMap(text: string): UiMap {
   }
   const missing = references(map, written)
   if (missing.length) throw new Error(`UI map ${map.provider} has dangling references: ${missing.join('; ')}`)
-  return { ...map, hash: contentId(map), fileSettings: Object.keys(file.settings ?? {}) as Array<keyof UiSettings> }
+  const fileSettings = Object.keys(file.settings ?? {}) as Array<keyof UiSettings>
+  return { ...map, fileSettings, hash: contentId({ ...map, fileSettings }) }
 }
 
 /** The `settings` the map's file itself set, as `loadUiMap` read it: `map.settings` also holds the defaults for the rest. A map not made by `loadUiMap` has none. */

@@ -147,6 +147,12 @@ function mapWith(lines: string[]) {
   return loadUiMap(text.replace(settings, `settings:\n${lines.map((l) => `  ${l}`).join('\n')}\n`))
 }
 
+test("a map's hash tells which clocks its file set: `answerStableMs` set or left unset gives different hashes", () => {
+  const set = mapWith(['answerTimeoutMs: 600000', 'answerStableMs: 1500'])
+  const unset = mapWith(['answerTimeoutMs: 600000'])
+  assert.notEqual(set.hash, unset.hash)
+})
+
 test('the shipped maps set three of the clocks (answer, backstop, loadBackstop), not stable: an Account on one gets those numbers and the default stable', () => {
   for (const name of ['chatgpt', 'gemini']) {
     const web = webDefaults(join(root, 'p'), shippedSite(name).map)
