@@ -200,6 +200,10 @@ test('anchorat-1: a line is read at the commit that wrote it, not in the tree un
     assert.equal(never.status, 1)
     assert.match(never.stderr, /a-2.*`src\/a\.ts` does not hold "const a = 9"/)
     assert.doesNotMatch(never.stderr, /a-1: Anchor/)
+    // anchorat-2: a directory (closing slash) is not a file at the writing commit: it reads as absent, it does not abort the check.
+    repo.commit('add a-3', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}- [ ] a-3 Edit \`src/a.ts\`: "const a = 2" in \`src/\` (entry: none — x)\n` })
+    const dir = check()
+    assert.equal(dir.status, 0, dir.stderr)
   } finally {
     repo.cleanup()
   }
