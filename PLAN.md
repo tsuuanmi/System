@@ -475,7 +475,14 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   on a profile held by another Chrome or on a wait that did not end, the states the open questions of the package's Critique
   are about; the 252 attempts since 2026-12-07 03:36 (+07) all succeeded. A test of the web driver
   failed twice in a day on changes that touch none of it; its root cause is a condition read that waits 30 s for an element
-  that has just gone, in the driver and not in the test (`webread-1`, first among the open Items).
+  that has just gone, in the driver and not in the test (`webread-1`, first among the open Items). Read that morning from
+  the Host's records (the report's most frequent failure class since 2026-12-05, `load`): since `sbx-6` every Work of the DNA
+  repository that ran a code check is held or failed on it, eleven Works from 2026-12-02 on, each on the base as on the change.
+  The checks' Sandbox hides the passwd home and shows the PATH entries only, so no path the verifiers row's `checkEnv` names
+  reaches a check (the Rust and uv homes, the cargo target directory, the regress data); a Python of uv linked from
+  `~/.local/bin` gets its `bin` without its `lib`, and a git installed under `~/.local` loses `libexec/git-core`. The policy
+  computed with the Host's own PATH shows it. It is an Escaped defect of `sbx-6` (`sha256:14dfc1bba337`); which paths of the
+  home a check, and an Attempt, may read or write is left for a decision, and no Item is written before it.
 
 ## 4. Future, not current gates
 
