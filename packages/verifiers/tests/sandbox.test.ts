@@ -116,10 +116,10 @@ test('a check sees the paths checkEnv names: read-only, writable only by name in
   assert.equal(granted.verdict, 'pass', granted.reason)
 })
 
-test('a checkEnv path that is the passwd home, contains it or lies under $DSH_HOME/system is an error naming it; a checkWritable name outside checkEnv is refused', async () => {
+test('a checkEnv path under $DSH_HOME/system is an error naming it; the home or a path holding it is left unbound; a checkWritable name outside checkEnv is refused', async () => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
-  const bad = [userInfo().homedir, dirname(userInfo().homedir), join(state, 'credentials')]
+  const bad = [join(state, 'credentials')]
   for (const [i, value] of bad.entries()) {
     const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox(), checkEnv: { TOOL_HOME: value } })
     const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
@@ -137,6 +137,15 @@ test('a checkEnv path that is the passwd home, contains it or lies under $DSH_HO
   assert.throws(() => requiredChecks({ artifacts, spawner: processSpawner, checkEnv: { A: '/x' }, checkWritable: ['B'] }), /checkWritable/)
 })
 
+test('a checkEnv value that is the home, the Host state or $DSH_HOME, or holds one of them, is left unbound (Item sbxenv-5)', async () => {
+  for (const [i, value] of [userInfo().homedir, dirname(userInfo().homedir), state, join(root, 'dsh'), '/'].entries()) {
+    const policies: Policy[] = []
+    const result = await verifyWith(RAN, `unb${i}`, { sandbox: recording(policies), checkEnv: { TOOL_HOME: value } })
+    assert.equal(result.verdict, 'pass', `${value}: ${result.reason}`)
+    assert.ok(!bound(policies[0]!).includes(value), value)
+  }
+})
+
 const verifyWith = async (yaml: string, id: string, options: Record<string, unknown>) => {
   const artifacts = store()
   const { task, treeId } = await taskOn(artifacts, repo(yaml))
@@ -146,14 +155,8 @@ const verifyWith = async (yaml: string, id: string, options: Record<string, unkn
 }
 const RAN = 'checks:\n  - name: ran\n    run: "true"\n'
 
-test('a checkEnv value is read by its real path: a link to the state, to the home or to $DSH_HOME is an error (Item sbxenv-2)', async () => {
-  const links = [
-    [join(root, 'link-state'), state],
-    [join(root, 'link-credentials'), join(state, 'credentials')],
-    [join(root, 'link-dsh'), join(root, 'dsh')],
-    [join(root, 'link-home'), userInfo().homedir],
-    [join(root, 'link-above-home'), dirname(userInfo().homedir)],
-  ] as const
+test('a checkEnv value is read by its real path: a link to the state or inside it is an error (Item sbxenv-2)', async () => {
+  const links = [[join(root, 'link-credentials'), join(state, 'credentials')]] as const
   for (const [i, [link, target]] of links.entries()) {
     symlinkSync(target, link)
     const result = await verifyWith(RAN, `lk${i}`, { checkEnv: { TOOL_HOME: link } })
@@ -269,7 +272,7 @@ test("an afterInstall check runs outside the Sandbox: it reads the install's cur
 /** Runs the checks without bubblewrap: a Sandbox that reports `full` and wraps nothing. */
 const passthrough = () => ({ confine: async (argv: string[]) => ({ argv: [...argv], enforcement: 'full' as const }) })
 
-test('a checkEnv value under SYSTEM_INSTALL is an error naming it, read-only or writable (Item sbxenv-3)', async () => {
+test('a checkEnv value inside SYSTEM_INSTALL is an error naming it, read-only or writable; the install directory itself is left unbound (Item sbxenv-3, sbxenv-5)', async () => {
   const install = mkdtempSync(join(root, 'install-'))
   mkdirSync(join(install, 'releases', 'r1'), { recursive: true })
   writeFileSync(join(install, 'profile.yml'), 'x: 1\n')
@@ -281,10 +284,8 @@ test('a checkEnv value under SYSTEM_INSTALL is an error naming it, read-only or 
     const cases: [string, Record<string, unknown>][] = [
       [join(install, 'releases', 'r1'), {}],
       [join(install, 'profile.yml'), {}],
-      [install, {}],
       [join(install, 'releases', 'r1'), { checkWritable: ['TOOL_HOME'] }],
-      [link, {}],
-      [dirname(install), {}],
+      [join(link, 'releases', 'r1'), {}],
     ]
     for (const [i, [value, extra]] of cases.entries()) {
       const result = await verifyWith(RAN, `inst${i}`, { sandbox: passthrough, checkEnv: { TOOL_HOME: value }, ...extra })
@@ -295,20 +296,6 @@ test('a checkEnv value under SYSTEM_INSTALL is an error naming it, read-only or 
     if (was === undefined) delete process.env.SYSTEM_INSTALL
     else process.env.SYSTEM_INSTALL = was
   }
-})
-
-test('a checkEnv path that is gone when it is bound is a Sandbox failure of cause load, never skipped (Item sbxenv-3)', async () => {
-  const gone = join(root, `gone-${RUN}`)
-  mkdirSync(gone)
-  const result = await verifyWith(RAN, 'gone', {
-    sandbox: () => {
-      rmSync(gone, { recursive: true })
-      return passthrough()
-    },
-    checkEnv: { OTHER_THING: gone },
-  })
-  assert.deepEqual([result.verdict, result.cause], ['error', 'load'])
-  assert.match(result.reason, /OTHER_THING/)
 })
 
 test('a file-valued checkEnv is bound read-only, or writable by name (Item sbxenv-3)', { skip }, async () => {
@@ -339,6 +326,58 @@ test('a value bound read-only that lies in a checkWritable path is an error nami
   const result = await verifyWith(RAN, 'inside', { sandbox: passthrough, checkEnv: { CACHE_DIR: cache, INNER_THING: inner }, checkWritable: ['CACHE_DIR'] })
   assert.equal(result.verdict, 'error', result.reason)
   assert.match(result.reason, /INNER_THING/)
+})
+
+type Policy = { workspaceRoot: string; additionalWritableRoots: string[]; readOnlyRoots: string[]; writableFiles: string[] }
+/** A Sandbox that wraps nothing and keeps the policy it was given. */
+const recording = (policies: Policy[]) => () => ({
+  confine: async (argv: string[], policy: unknown) => {
+    policies.push(structuredClone(policy) as Policy)
+    return { argv: [...argv], enforcement: 'full' as const }
+  },
+})
+/** Every path the policy binds, whatever its mode. */
+const bound = (p: Policy) => [...p.readOnlyRoots, ...p.additionalWritableRoots, ...p.writableFiles]
+
+test('the checks of one verification bind the paths of the pre-flight: a value a check creates later stops nothing (Item sbxenv-5)', async () => {
+  const cache = mkdtempSync(join(root, 'later-rw-'))
+  const later = join(cache, 'later')
+  const yaml = 'checks:\n  - name: first\n    run: mkdir "$LATER"\n  - name: second\n    run: test -d "$LATER"\n'
+  const result = await verifyWith(yaml, 'later', { sandbox: passthrough, checkEnv: { CACHE_DIR: cache, LATER: later }, checkWritable: ['CACHE_DIR'] })
+  assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('a writable bind inside a writable bind is an error naming it (Item sbxenv-5)', async () => {
+  const outer = mkdtempSync(join(root, 'wio-'))
+  const inner = join(outer, 'inner')
+  mkdirSync(inner)
+  const result = await verifyWith(RAN, 'wiw', {
+    sandbox: passthrough,
+    checkEnv: { OUTER_DIR: outer, INNER_DIR: inner },
+    checkWritable: ['OUTER_DIR', 'INNER_DIR'],
+  })
+  assert.equal(result.verdict, 'error', result.reason)
+  assert.match(result.reason, /INNER_DIR/)
+})
+
+test('each bound path is given to the Sandbox once, with its mode (Item sbxenv-5)', async () => {
+  const cache = mkdtempSync(join(root, 'once-'))
+  const alias = join(root, `once-alias-${RUN}`)
+  symlinkSync(cache, alias)
+  const tool = mkdtempSync(join(root, 'once-tool-'))
+  const file = join(tool, 'f.txt')
+  writeFileSync(file, 'x')
+  const policies: Policy[] = []
+  const result = await verifyWith(RAN, 'once', { sandbox: recording(policies), checkEnv: { A: cache, B: alias, T: tool, F: file }, checkWritable: ['B'] })
+  assert.equal(result.verdict, 'pass', result.reason)
+  const p = policies[0]!
+  assert.deepEqual(
+    p.additionalWritableRoots.filter((x) => x === cache),
+    [cache],
+  )
+  assert.equal(p.readOnlyRoots.filter((x) => x === tool).length, 1)
+  assert.equal(p.readOnlyRoots.filter((x) => x === cache).length, 0)
+  assert.equal(p.readOnlyRoots.filter((x) => x === file).length, 1)
 })
 
 test('a pass made while a path was writable is not reused once it is not, in one store (Item sbxenv-3)', async () => {

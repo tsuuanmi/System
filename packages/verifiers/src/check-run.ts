@@ -182,9 +182,7 @@ export interface CheckRunDeps {
   /** The verifiers row's `checkEnv` and its variable names. */
   givenEnv: Record<string, string>
   extra: string[]
-  /** The `checkEnv` names the checks may write (Item sbxenv-1). */
-  writable?: readonly string[] | undefined
-  /** Item sbxenv-4: the binds `requiredChecks` resolved before the checkout. */
+  /** Item sbxenv-5: the binds `requiredChecks` resolved before the checkout, bound as given. */
   binds?: EnvBind[] | undefined
   /** `SYSTEM_CHECK_BASE`: the commit the change is compared with. */
   checkBase: string
@@ -208,7 +206,7 @@ export async function runCheck(
   home: string,
   alongside: boolean,
 ): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
-  const { spawner, now, sandbox, givenEnv, extra, writable, binds, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
+  const { spawner, now, sandbox, givenEnv, extra, binds, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
   // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
@@ -225,7 +223,7 @@ export async function runCheck(
   }
   const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
   const spawned = spawner.spawn({
-    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env, given: givenEnv, writable, expect: binds }) : argv,
+    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env, binds }) : argv,
     cwd,
     signal: backstop,
     graceMs: CLOCKS.checkGraceMs,

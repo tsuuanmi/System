@@ -221,7 +221,7 @@ export function requiredChecks({
     if (bound && 'refused' in bound)
       return verdict(
         'error',
-        `checkEnv names a path the Sandbox cannot bind (hidden, or read-only inside a writable path): ${bound.refused} (fix the verifiers row's checkEnv)`,
+        `checkEnv names a path the Sandbox cannot bind (hidden, or inside a writable path): ${bound.refused} (fix the verifiers row's checkEnv)`,
         [],
       )
     const scratch = scratchOf(request.attemptId)
@@ -260,7 +260,6 @@ export function requiredChecks({
         sandbox,
         givenEnv,
         extra,
-        writable: checkWritable,
         binds: bound?.binds,
         checkBase,
         path,

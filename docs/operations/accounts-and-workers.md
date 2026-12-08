@@ -59,8 +59,14 @@ In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an a
 (read-only unless its name is in `checkWritable`; a link is bound by its real path). Write the paths out (the example's `~` stands for your home).
 A named path, a credential included, is readable by every check, and checks have the network. A writable path
 persists, is shared input to the verdicts of every Work and repository, and must hold no program the Host runs (not `CARGO_HOME` or `RUSTUP_HOME`).
-A value that is not a path that exists (a path list such as `/a:/b`) is left unbound. These validations run only with a Sandbox (the check that a `*_HOME` or `*_DIR` path exists runs without one); a path in the home's hidden state or the install directory (`~/.system`, or `$SYSTEM_INSTALL`) is refused.
-A revert to the release before keeps the row loadable, ignores `checkWritable` and binds no `checkEnv` path; passes made under a writable path are not reused there.
+
+- Left unbound: a value that is not a path that exists (a path list such as `/a:/b`, a directory a check creates), and one whose real path is the home, `~/.system` (the Host state), the install directory (`$SYSTEM_INSTALL`) or contains one of them (`/`, `/home`).
+- Refused (an `error` verdict naming `NAME=value`): a value whose real path lies in `~/.system` or the install directory, and any bind, read-only or writable, whose real path lies in another bind that is writable, or in the check's workspace or the repository's git directory.
+- The paths are resolved once, before the checks run, and every check binds that list. A directory a check creates later under a writable path is not bound by a later check.
+- A writable file is bound by its inode, so a tool that replaces it by rename fails there; bind its directory instead.
+
+These validations run only with a Sandbox (the check that a `*_HOME` or `*_DIR` path exists runs without one).
+A revert to the release before loads a row with `checkWritable` (schemastery keeps a key it does not know; checked on 2026-12-08), ignores it and binds no `checkEnv` path; passes made under a writable path are not reused there.
 
 The names allowed, what a `check-run@1` records and `maxConcurrentChecks` (how many
 `code.required-checks` runs go at once on the machine) are in the
