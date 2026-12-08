@@ -341,6 +341,14 @@ test('work.list takes `since` (admission time, inclusive) and shows the Item of 
     ],
   )
   assert.equal('item' in (await rows())[0]!, false)
+  // The repository the Item belongs to is listed with the Work, so `system work retry --held --repo` finds the Works of one repository.
+  assert.deepEqual(
+    ((await client.call('work.list')) as { repository?: string; hold?: string }[]).map((r) => [r.repository, r.hold]),
+    [
+      [undefined, undefined],
+      ['/nowhere', undefined],
+    ],
+  )
   // `events` counts the Work's log, so a caller can tell a record it already read from one that grew.
   assert.deepEqual(
     ((await client.call('work.list')) as { events: number }[]).map((r) => r.events),

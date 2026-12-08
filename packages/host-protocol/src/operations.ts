@@ -252,7 +252,7 @@ export function operations(services: Services) {
       read: true,
       authority: 'caller',
       summary:
-        'Every Work as `{ id, status, specId, events, item? }`; `events` is how many events its log holds (the log only grows, so the same count means the same record); `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none. With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
+        'Every Work as `{ id, status, specId, events, item?, repository?, hold?, awaiting? }`; `events` is how many events its log holds (the log only grows, so the same count means the same record); `status` is `admitted, not running` for a Work admitted and never run; `item` is the Item (ID) its Task names, absent for a Work whose Task names none; `repository` is the repository of that Item, and a held Work also has `hold` (`approval` or `inconclusive`, why it is held) and `awaiting` (the step it awaits). With `since` (a date or timestamp, inclusive): only the Works admitted at or after it.',
       params: z.object({ since: date.optional() }).strict(),
       handler(host, p) {
         const from = p.since === undefined ? undefined : Date.parse(p.since)
@@ -260,8 +260,24 @@ export function operations(services: Services) {
           .list()
           .filter((r) => from === undefined || Date.parse(factsOf(r).admittedAt) >= from)
           .map((r) => {
-            const item = factsOf(r).item?.id
-            return { id: r.id, status: workStatus(r), specId: r.state.specId, events: r.events.length, ...(item ? { item } : {}) }
+            const { id: item, repository } = factsOf(r).item ?? {}
+            const held = r.state.status === 'held'
+            const hold = held ? r.events.findLast((e) => e.type === 'terminal')?.hold : undefined
+            // An inconclusive hold is on the step of the verdict that was inconclusive last (an approval hold names its step).
+            const verdict = held && hold === 'inconclusive' ? r.events.findLast((e) => e.type === 'verified') : undefined
+            const awaiting = held
+              ? ((verdict?.type === 'verified' && verdict.verdict === 'inconclusive' ? verdict.stepId : undefined) ?? r.state.awaiting)
+              : undefined
+            return {
+              id: r.id,
+              status: workStatus(r),
+              specId: r.state.specId,
+              events: r.events.length,
+              ...(item ? { item } : {}),
+              ...(repository ? { repository } : {}),
+              ...(hold ? { hold } : {}),
+              ...(awaiting ? { awaiting } : {}),
+            }
           })
       },
     }),
