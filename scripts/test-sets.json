@@ -21,6 +21,7 @@
     "packages/runtime-web/tests/chrome.test.ts",
     "packages/runtime-web/tests/remote-login.test.ts",
     "packages/runtime-web/tests/procedures.test.ts",
+    "packages/runtime-web/tests/ui-engine-read.test.ts",
     "packages/runtime-web/tests/site-check.test.ts",
     "packages/runtime-web/tests/conformance.test.ts",
     "packages/testing/smoke/chatgpt-web.test.ts"
