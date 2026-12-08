@@ -51,7 +51,12 @@ home, such as DNA (Rust, `rust-toolchain.toml`), needs it:
       RUSTUP_HOME: ~/.rustup
       CARGO_HOME: ~/.cargo
       CARGO_TARGET_DIR: ~/.cache/system-cargo-target
+      UV_CACHE_DIR: ~/.cache/uv
+    checkWritable: [CARGO_TARGET_DIR, UV_CACHE_DIR]
 ```
+
+In the checks' Sandbox the home is hidden, so each `checkEnv` value that is an absolute path that exists is bound
+(read-only unless its name is in `checkWritable`). Write the paths out (the example's `~` stands for your home).
 
 The names allowed, what a `check-run@1` records and `maxConcurrentChecks` (how many
 `code.required-checks` runs go at once on the machine) are in the

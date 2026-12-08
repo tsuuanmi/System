@@ -26,6 +26,8 @@ const DEFAULT_MAX_CONCURRENT_CHECKS = 2
 export interface Config {
   /** Variables (names `[A-Z_][A-Z0-9_]*`, not HOME, PATH or CI) given to every `code.required-checks` check, e.g. RUSTUP_HOME. */
   checkEnv?: Record<string, string>
+  /** Names of `checkEnv` whose path a check may write in the Sandbox; every other path `checkEnv` names is read-only. Default none. */
+  checkWritable: string[]
   /** How many `code.required-checks` runs go at once on the machine; the others wait for a check slot. Default 2. */
   maxConcurrentChecks: number
   /** Seconds a single test named by `satisfied-tests-v1` may run (a backstop for a hang, not a budget). Default 1800. */
@@ -37,6 +39,9 @@ export const Config: Schema<Config> = Schema.object({
   checkEnv: Schema.dict(Schema.string()).description(
     'Additional environment variables (UPPER_SNAKE_CASE, excluding HOME, PATH, and CI) passed to every code.required-checks command.',
   ),
+  checkWritable: Schema.array(Schema.string())
+    .default([])
+    .description('Names of checkEnv variables whose path a check may write in the Sandbox (a cache directory); the other paths checkEnv names are read-only.'),
   maxConcurrentChecks: Schema.number()
     .min(1)
     .step(1)
@@ -67,6 +72,7 @@ export function apply(ctx: Context, config: Config): void {
         artifacts,
         spawner: subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime),
         checkEnv: config.checkEnv,
+        checkWritable: config.checkWritable,
         maxConcurrentChecks: config.maxConcurrentChecks,
         sandbox,
         namedTestTimeoutSeconds: config.namedTestTimeoutSeconds,

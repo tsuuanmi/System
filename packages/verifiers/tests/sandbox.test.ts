@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { tmpdir, userInfo } from 'node:os'
+import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { localSandbox } from '../../testing/support/local-sandbox.ts'
@@ -83,6 +83,56 @@ test('a required check still writes its worktree and scratch home inside the San
   const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
   const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-w`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
   assert.equal(result.verdict, 'pass', result.reason)
+})
+
+test('a check sees the paths checkEnv names: read-only, writable only by name in checkWritable (Item sbxenv-1)', { skip }, async () => {
+  const tool = mkdtempSync(join(root, 'tool-'))
+  const cache = mkdtempSync(join(root, 'cache-'))
+  writeFileSync(join(tool, 'data.txt'), 'toolchain')
+  const artifacts = store()
+  const yaml =
+    'checks:\n  - name: reads\n    run: test "$(cat "$TOOL_HOME/data.txt")" = toolchain\n' +
+    '  - name: writes-ro\n    run: if echo x > "$TOOL_HOME/new.txt"; then exit 1; fi\n' +
+    '  - name: writes-rw\n    run: echo x > "$CACHE_DIR/new.txt" && test -f "$CACHE_DIR/new.txt"\n'
+  const { task, treeId } = await taskOn(artifacts, repo(yaml))
+  const run = async (checkWritable: string[], id: string) => {
+    const verifier = requiredChecks({
+      artifacts,
+      spawner: processSpawner,
+      sandbox: () => localSandbox(),
+      checkEnv: { TOOL_HOME: tool, CACHE_DIR: cache },
+      checkWritable,
+    })
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+    return verifier.verify({ workId: 'w', attemptId: `${RUN}-${id}`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
+  }
+  const denied = await run([], 'env-ro')
+  assert.equal(denied.verdict, 'fail', denied.reason)
+  assert.match(denied.reason, /writes-rw/)
+  assert.doesNotMatch(denied.reason, /reads|writes-ro/)
+  const granted = await run(['CACHE_DIR'], 'env-rw')
+  assert.equal(granted.verdict, 'pass', granted.reason)
+})
+
+test('a checkEnv path that is the passwd home, contains it or lies under $DSH_HOME/system is an error naming it; a checkWritable name outside checkEnv is refused', async () => {
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repo('checks:\n  - name: ran\n    run: "true"\n'))
+  const bad = [userInfo().homedir, dirname(userInfo().homedir), join(state, 'credentials')]
+  for (const [i, value] of bad.entries()) {
+    const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: () => localSandbox(), checkEnv: { TOOL_HOME: value } })
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+    const result = await verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-bad${i}`,
+      stepId: 'checks',
+      capability: 'code.required-checks',
+      subject: treeId,
+      criteria,
+    })
+    assert.equal(result.verdict, 'error')
+    assert.match(result.reason, /TOOL_HOME/)
+  }
+  assert.throws(() => requiredChecks({ artifacts, spawner: processSpawner, checkEnv: { A: '/x' }, checkWritable: ['B'] }), /checkWritable/)
 })
 
 test('a Sandbox that is not mounted, or enforces less than full, is an error of cause load: the check never runs unconfined', async () => {

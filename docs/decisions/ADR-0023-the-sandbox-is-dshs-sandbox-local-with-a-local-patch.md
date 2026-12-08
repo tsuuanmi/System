@@ -49,7 +49,7 @@ and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 i
 
 - A DSH release can change the patched file; the patch fails to apply and the bump stops until it is re-applied.
 - Only a machine whose runner can hide paths runs CLI Workers with the option on.
-- `code.required-checks`, a Worker's code, runs in the Sandbox with the same policy builder (Item sbx-6).
+- `code.required-checks`, a Worker's code, runs in the Sandbox with the same policy builder (Item sbx-6); the paths the verifiers row's `checkEnv` names are bound read-only, or writable by `checkWritable` (Item sbxenv-1).
 - **What the Sandbox shows of the install (Items sbxpre-1, sbxpre-3):** when the install's `bin/system` is on PATH and the
   Host's own code lies in one of the install's releases, the Attempt gets its own `system` first on PATH, a script in its
   throwaway home that runs that release (the one the Host runs, by its real path, resolved once, never what `current` names
