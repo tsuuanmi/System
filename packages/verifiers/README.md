@@ -274,18 +274,21 @@ exists (a directory or a file) is bound too (Item sbxenv-1): read-only, unless i
 is read by its real path (the Sandbox mounts real paths). `envBinds` (`src/confine.ts`) resolves each value once, before the checkout, and gives the binds (each a
 directory or a file as it was then) and the resolved environment (a link value is given to the check as the real path `envBinds` bound, since the link's own path does not exist in the Sandbox), or the first value refused as `NAME=value`; `confine` binds that list as given and resolves nothing again.
 - Bound: a value that resolves to a real path outside the hidden paths, read-only, or writable when its name is in `checkWritable`. A path named twice is bound once.
-- Left unbound (as on the release before): a value that is no path that exists (a path list such as `/a:/b`, a directory a check creates: Item sbxenv-4); one whose real path is the passwd
-  home, `$DSH_HOME/system`, the Host's install directory (`installDir()`: its releases, `bin` and `profile.yml`; ADR-0023) or contains one of them (`$DSH_HOME`, `/home`, `/`), since no bind of it can leave the hidden paths hidden.
-- Refused (`error` verdict naming `NAME=value`; `requiredChecks` answers before the checkout): a value whose real path lies in `$DSH_HOME/system` or the install directory, and any bind, read-only or
-  writable, whose real path lies in another bind that is writable. `confine` refuses with cause `load` a bind that lies in a writable root of the policy (the check's workspace, the repository's git common dir), and leaves unbound one that holds a writable root or the parent of the checks' scratch (`tmpdir()`, `scratchOf`).
-  With nothing bound inside a writable path, a check cannot change a component of another bind's path, so no bind is resolved again.
+- Refused before the checkout (an `error` verdict naming `NAME=value`, from `envBinds`):
+  - a `checkWritable` name whose value is not an absolute path that exists, or whose real path `envBinds` leaves unbound (below);
+  - a value whose real path lies in `$DSH_HOME/system` or the install directory (`installDir()`);
+  - any bind, read-only or writable, whose real path lies in another bind that is writable.
+- Refused at each check (cause `load`, naming `NAME=value`, from `confine`):
+  - a bind that lies in a writable root of the policy (the check's workspace, the repository's git common dir);
+  - a writable bind that holds a writable root of the policy;
+  - a writable bind that holds or lies in a read-only root of the policy (`policy.readOnlyRoots`: the PATH entries and their `lib`, the git `config` and `hooks/`).
+- Left unbound (as on the release before):
+  - a value that is no path that exists (a path list such as `/a:/b`, a directory a check creates: Item sbxenv-4);
+  - a read-only value whose real path is the passwd home, `$DSH_HOME/system`, the Host's install directory (`installDir()`: its releases, `bin` and `profile.yml`; ADR-0023), `tmpdir()`, or contains one of them (`$DSH_HOME`, `/home`, `/`, a directory holding `tmpdir()`), since no bind of it can leave the hidden paths hidden;
+  - a read-only bind that holds a writable root of the policy (such as a directory holding the verified repository's git common dir).
 - A writable file is bound by its inode: a tool that replaces it by rename fails there; bind its directory instead.
 
-A writable directory
-that holds a read-only PATH directory (a toolchain's `bin`) leaves it read-only, because the Sandbox applies the later
-mount (pinned in `tests/sandbox.test.ts`). A named path, a credential included, is readable by every check, and checks
-have the network. No tool is named in code: a git installed under the home is reached through `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR`
-in `checkEnv`.
+A named path, a credential included, is readable by every check, and checks have the network. No tool is named in code: a git installed under the home is reached through `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR` in `checkEnv`.
 
 `release.install-check` runs outside the Sandbox (Item sbx-7, ADR-0023): its checks are the released code the Operator
 approved, and they read the install's `current` link and ask the Host on its socket, which the Sandbox hides. Its `HOME`
