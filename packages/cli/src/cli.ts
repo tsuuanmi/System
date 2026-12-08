@@ -363,7 +363,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--repo <path>', 'a git repository the task starts from')
     .option(
       '--ref <ref>',
-      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, HEAD)",
+      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, the fetched tip of the remote's integration branch; HEAD means the checkout)",
     )
     .option('--context <id>', 'an Artifact the Worker reads as data, such as a conversation (repeatable)', collect, [])
     .option('--item <id>', "the Item of the repository's STATUS.md this task is for (see system status)")

@@ -297,7 +297,7 @@ test('ckt-7: task.new refuses an Item whose (branch: ) is not m/<name>, and crea
   }
 })
 
-test('carrybase-1: task.new with an Item and no ref starts from the remote integration tip; without an Item or with a ref it keeps HEAD or the ref', async () => {
+test('carrybase-1: task.new with an Item and no ref starts from the remote integration tip; without an Item the same; with a ref it keeps the ref (HEAD is the checkout)', async () => {
   const s = setup()
   try {
     const stale = git(s.local, 'rev-parse', 'HEAD')
@@ -309,7 +309,9 @@ test('carrybase-1: task.new with an Item and no ref starts from the remote integ
     const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
     // a-2 has a line only on the remote tip: the checkout's HEAD would refuse it.
     assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller, [], 'a-2')).base!), landed)
-    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller)).base!), stale)
+    // taskbase-1: no Item and no ref also starts from the remote tip; an explicit HEAD is the checkout.
+    assert.equal(commitOf((await svc.newTask('x', s.local, undefined, caller)).base!), landed)
+    assert.equal(commitOf((await svc.newTask('x', s.local, 'HEAD', caller)).base!), stale)
     assert.equal(commitOf((await svc.newTask('x', s.local, stale, caller, [], 'a-1')).base!), stale)
   } finally {
     s.cleanup()

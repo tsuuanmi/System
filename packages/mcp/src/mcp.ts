@@ -94,7 +94,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    \`{ task, base }\`: pass \`task\` alone as the input.
    For an Item leave the \`ref\` out: the Task starts from the commit the Item's
    line was read at. Give a \`ref\` only to start from another commit; without
-   an Item the default is \`HEAD\`.
+   an Item the default is the fetched tip of the remote's integration branch;
+   \`HEAD\` given explicitly is the checkout.
    The Task of an Item is the Item's line: the Item names its files, its tests
    and what shows it is done, so the Worker needs nothing more; write no
    context pack for it. \`(workflow: <name>)\` at the end of the line picks the
