@@ -12,7 +12,7 @@ export async function decide(core: Core, workId: string, decision: Approval, com
   if (decision.caller.type !== 'human') throw new WorkError('only a human operator approves; an agent caller cannot decide')
   const release = await enter(core, workId, command)
   try {
-    const denied = await core.lane(async () => {
+    const denied = await core.lane(`approval:decide ${workId}`, async () => {
       const record = core.require(workId)
       const stepId = record.state.status === 'held' ? record.state.awaiting : undefined
       if (!stepId) throw new WorkError(`nothing awaits a decision on ${workId} (it is ${record.state.status})`)

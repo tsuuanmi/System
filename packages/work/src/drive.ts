@@ -30,7 +30,7 @@ export function lock(core: Core, workId: string): () => void {
 
 /** In the lane, take the Work's lock, so runs and cancels reach it in the order they were asked. */
 export function enter(core: Core, workId: string, command?: Command): Promise<() => void> {
-  return core.lane(async () => {
+  return core.lane(`drive:enter ${workId}`, async () => {
     const release = lock(core, workId)
     if (command) expect(core, workId, command)
     return release
@@ -63,7 +63,7 @@ export async function drive(core: Core, workId: string): Promise<WorkRecord> {
 }
 
 export async function advanceToEnd(core: Core, workId: string): Promise<WorkRecord> {
-  await core.lane(() => recover(core, core.require(workId)))
+  await core.lane(`drive:recover ${workId}`, () => recover(core, core.require(workId)))
   const flying = new Set<Promise<void>>()
   const failures: unknown[] = []
   const fly = (settle: () => Promise<WorkRecord>) => {
@@ -85,7 +85,7 @@ export async function advanceToEnd(core: Core, workId: string): Promise<WorkReco
   }
   // An attempt's observation may end the Work, so the record is read again at each turn.
   while (!TERMINAL.has(core.require(workId).state.status)) {
-    const turn = await core.lane(async () => {
+    const turn = await core.lane(`drive:turn ${workId}`, async () => {
       const decided = await advance(core, workId, flying.size > 0)
       core.attempts += decided.settles.length
       return decided
@@ -156,7 +156,7 @@ export async function advance(core: Core, workId: string, busy: boolean): Promis
 export async function drain(core: Core): Promise<void> {
   core.draining = true
   // A section that began before has finished and counted what it dispatched; any later one sees the flag.
-  await core.lane(async () => {})
+  await core.lane('drain', async () => {})
   while (core.attempts > 0) await new Promise<void>((wake) => core.quiet.add(wake))
   core.quiet.clear()
 }
@@ -176,7 +176,7 @@ export function holdWorkers(core: Core, on: boolean): void {
 export async function held(core: Core): Promise<string[]> {
   // The drives that just saw an attempt report reach the gate within the event loop's next turn.
   await new Promise((resolve) => setImmediate(resolve))
-  await core.lane(async () => {})
+  await core.lane('held', async () => {})
   return [...core.driving].filter((id) => !TERMINAL.has(core.require(id).state.status))
 }
 
@@ -189,7 +189,7 @@ export function runningElsewhere(core: Core, workId: string): boolean {
  * records the outcome itself); otherwise the outcome is recorded here.
  */
 export async function cancel(core: Core, workId: string, request: CancelRequest, command?: Command): Promise<'requested' | WorkRecord> {
-  return core.lane(async () => {
+  return core.lane(`cancel ${workId}`, async () => {
     const record = core.require(workId)
     if (TERMINAL.has(record.state.status)) throw new WorkError(`${workId} is already ${record.state.status}`)
     if (core.locked.has(workId)) {
@@ -219,7 +219,7 @@ export async function cancel(core: Core, workId: string, request: CancelRequest,
 export async function retry(core: Core, workId: string, options: RetryOptions, command?: Command, started?: () => void): Promise<WorkRecord> {
   const release = await enter(core, workId, command)
   try {
-    await core.lane(() => reopen(core, workId, options))
+    await core.lane(`retry:reopen ${workId}`, () => reopen(core, workId, options))
     started?.()
     return await drive(core, workId)
   } finally {

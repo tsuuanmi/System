@@ -203,7 +203,7 @@ export async function runEffect(core: Core, record: WorkRecord, spec: ResolvedSp
     attempt &&
       (async () => {
         const applied = await executeEffect(core, attempt.provider, attempt.intent)
-        return core.lane(() => observeEffect(core, record.id, attempt.provider, attempt.intent, applied))
+        return core.lane(`effect:observe ${record.id}`, () => observeEffect(core, record.id, attempt.provider, attempt.intent, applied))
       }),
   )
 }

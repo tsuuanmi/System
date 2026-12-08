@@ -22,7 +22,7 @@ export async function runVerifier(core: Core, record: WorkRecord, s: Extract<Ste
       (async () => {
         try {
           const result = await executeVerifier(core, attempt)
-          return await core.lane(() => observeVerifier(core, attempt, result))
+          return await core.lane(`verifier:observe ${attempt.attemptId}`, () => observeVerifier(core, attempt, result))
         } finally {
           core.slots.release(checkAccount(attempt.verifier), attempt.attemptId)
         }

@@ -25,6 +25,7 @@ import {
 import { WorkError } from './errors.ts'
 import { ItemGate, type ClaimTable, type GateOptions } from './gate.ts'
 import { acquireHostLock, type HostLock } from './host-lock.ts'
+import { CLOCKS } from './clocks.ts'
 import { commitLane, type Lane } from './lane.ts'
 import { readCpuPressure, type PressureReader } from './pressure.ts'
 import type { Capabilities } from './registry.ts'
@@ -49,7 +50,9 @@ export interface HostOptions {
   cpuPressure?: PressureReader
   maxCpuPressure?: number
   /** The row's `ctx.logger`: a Work run that fails with nobody waiting on it is logged here, not dropped. */
-  logger?: { error(line: string): void }
+  logger?: { error(line: string): void; warn?(line: string): void }
+  /** How long a commit lane section may run before the Host logs its name; default `CLOCKS.laneQuietMs`. A warning only. */
+  laneQuietMs?: number
 }
 
 /** An option every command takes: with it, a repeat is answered, not done again. */
@@ -72,11 +75,17 @@ interface Seen {
 export class Host {
   private readonly controller: WorkController
   /** Reads, `onChange`, `drain`, `holdWorkers` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
-  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'onChange' | 'drain' | 'holdWorkers' | 'held'> & { claims(): Claim[] }
+  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'onChange' | 'drain' | 'holdWorkers' | 'held'> & {
+    claims(): Claim[]
+    /** The commit lane section that runs now and since when (epoch ms); absent when idle. Read-only: it answers while the lane is held. */
+    lane(): { section: string; since: number } | undefined
+  }
   /** Whether an Item may get a Task, a Claim or a Work. */
   readonly gate: ItemGate
   private readonly lock: HostLock
   private readonly lane: Lane
+  /** The lane sections that run now: one at a time, so at most one. */
+  private running: { section: string; since: number } | undefined
   /**
    * The Accounts' slots. Worker attempts lost at start, whose process may
    * still run, keep theirs: `slots.uncertain()` lists them, and
@@ -95,10 +104,26 @@ export class Host {
     this.logger = options.logger
     const sequence = commitLane()
     // A closed Host writes nothing more, even for an attempt that was still running.
-    this.lane = (section) =>
-      sequence(async () => {
+    const quietMs = options.laneQuietMs ?? CLOCKS.laneQuietMs
+    const log = (line: string) => (this.logger?.warn ?? this.logger?.error)?.call(this.logger, line)
+    this.lane = (name, section) =>
+      sequence(name, async () => {
         if (this.closed) throw new WorkError(`the Host is closed (it ran ${this.lock.home})`)
-        return section()
+        const since = Date.now()
+        this.running = { section: name, since }
+        let long = false
+        const timer = setTimeout(() => {
+          long = true
+          log(`lane: section "${name}" has run for over ${Math.round(quietMs / 1000)} s and still holds the commit lane`)
+        }, quietMs)
+        timer.unref()
+        try {
+          return await section()
+        } finally {
+          clearTimeout(timer)
+          this.running = undefined
+          if (long) log(`lane: section "${name}" ended after ${Math.round((Date.now() - since) / 1000)} s`)
+        }
       })
     this.slots = new Slots(options.capabilities)
     options.capabilities.slots = this.slots
@@ -124,6 +149,7 @@ export class Host {
       holdWorkers: c.holdWorkers.bind(c),
       held: c.held.bind(c),
       claims: () => this.gate.claims(),
+      lane: () => (this.running ? { ...this.running } : undefined),
     }
   }
 
@@ -155,7 +181,7 @@ export class Host {
       if (TERMINAL.has(record.state.status)) continue
       // An effect left intended, absent or unknown is reconciled by `interrupt`; the Work still waits for the operator.
       const resolved = Object.values(record.state.effects).every((e) => e.state === 'applied' || e.state === 'failed')
-      const attempts = await this.lane(() => this.controller.interrupt(record.id))
+      const attempts = await this.lane(`host:recover ${record.id}`, () => this.controller.interrupt(record.id))
       if (!attempts.length) {
         if (resolved) carried.push(record.id)
         continue
@@ -212,7 +238,7 @@ export class Host {
     // STATUS.md is read before the lane (git); the decision that touches the record stays in it, so "busy" is race-free.
     return this.once({ commandId: options.commandId, op: 'submit', args: admission }, async (command) => {
       const decide = await this.gate.deciding(this.controller.itemOf(admission), admission.force)
-      return this.lane(() => this.controller.admit(admission, { workId, command, decide }))
+      return this.lane(`submit ${workId ?? 'new Work'}`, () => this.controller.admit(admission, { workId, command, decide }))
     })
   }
 
@@ -222,7 +248,7 @@ export class Host {
       { commandId: options.commandId, op: 'claim', args: { repository, item, who: who ?? caller.operatorId, force: force === true } },
       async () => {
         const top = await this.gate.claimTarget(repository, item, force)
-        return this.lane(() => this.gate.claim(top, item, caller, force, who))
+        return this.lane(`claim ${repository} ${item}`, () => this.gate.claim(top, item, caller, force, who))
       },
     )
   }

@@ -80,6 +80,9 @@ never a copy taken before an `await`.
   the Work record.
 - **What stays outside.** Runtimes, verifiers and effects run outside the
   lane. Their results re-enter it as events.
+- **A stuck section is named.** Each entry passes a name (the caller and the Work or attempt). `host.status` adds
+  `lane: { section, since }` while a section runs (read-only, so it answers while the lane is held); the Host logs
+  one warning line when a section has run longer than `laneQuietMs`, and one when it ends. Nothing is cut or failed.
 - **In code:** `commitLane` (`lane.ts`); the sections and what they cover are in the
   [work README](../../packages/work/README.md).
 - **Why a single lane is enough.** DSH's storage domain already serializes

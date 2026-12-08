@@ -29,10 +29,11 @@ test('system host serves hello and status on host.sock, and logs its start', { t
   const client = await connect(socket)
   try {
     assert.deepEqual(await client.call('host.hello', { version: VERSION, caller: human }), { version: VERSION, packageVersion: PACKAGE_VERSION })
-    const status = (await client.call('host.status')) as { version: string; pid: number; works: number }
+    const status = (await client.call('host.status')) as { version: string; pid: number; works: number; lane?: unknown }
     assert.equal(status.version, VERSION)
     assert.equal(status.pid > 0, true)
     assert.equal(status.works, 0)
+    assert.equal('lane' in status, false, 'an idle lane is absent from host.status')
   } finally {
     client.close()
   }

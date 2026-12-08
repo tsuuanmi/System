@@ -50,7 +50,7 @@ export async function step(core: Core, record: WorkRecord, busy: boolean): Promi
           (async () => {
             try {
               const execution = await executeWorker(core, attempt)
-              return await core.lane(() => observeWorker(core, attempt, execution, spec))
+              return await core.lane(`worker:observe ${attempt.attemptId}`, () => observeWorker(core, attempt, execution, spec))
             } finally {
               core.slots.release(attempt.worker.ref, attempt.attemptId)
             }
