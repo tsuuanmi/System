@@ -318,11 +318,27 @@ test('a file-valued checkEnv is bound read-only, or writable by name (Item sbxen
   writeFileSync(config, 'a = 1\n')
   writeFileSync(log, 'start\n')
   const yaml =
-    'checks:\n  - name: file\n    run: test "$(cat "$CONFIG_FILE")" = "a = 1" && if echo x >> "$CONFIG_FILE"; then exit 1; fi; echo y >> "$LOG_FILE"\n'
+    'checks:\n  - name: file\n    run: test "$(cat "$CONFIG_FILE")" = "a = 1" || exit 2; if echo x >> "$CONFIG_FILE"; then exit 1; fi; echo y >> "$LOG_FILE"\n'
   const result = await verifyWith(yaml, 'files', { checkEnv: { CONFIG_FILE: config, LOG_FILE: log }, checkWritable: ['LOG_FILE'] })
   assert.equal(result.verdict, 'pass', result.reason)
   const ro = await verifyWith('checks:\n  - name: file\n    run: echo y >> "$LOG_FILE"\n', 'files-ro', { checkEnv: { LOG_FILE: log } })
   assert.equal(ro.verdict, 'fail', ro.reason)
+})
+
+test('a checkEnv value that is an absolute string but no path that exists is left unbound, not refused (Item sbxenv-4)', async () => {
+  for (const [i, value] of ['/a:/b', join(root, `made-by-a-check-${RUN}`)].entries()) {
+    const result = await verifyWith(RAN, `unbound${i}`, { sandbox: passthrough, checkEnv: { SOME_LIST: value } })
+    assert.equal(result.verdict, 'pass', result.reason)
+  }
+})
+
+test('a value bound read-only that lies in a checkWritable path is an error naming it (Item sbxenv-4)', async () => {
+  const cache = mkdtempSync(join(root, 'rw-'))
+  const inner = join(cache, 'inner')
+  mkdirSync(inner)
+  const result = await verifyWith(RAN, 'inside', { sandbox: passthrough, checkEnv: { CACHE_DIR: cache, INNER_THING: inner }, checkWritable: ['CACHE_DIR'] })
+  assert.equal(result.verdict, 'error', result.reason)
+  assert.match(result.reason, /INNER_THING/)
 })
 
 test('a pass made while a path was writable is not reused once it is not, in one store (Item sbxenv-3)', async () => {

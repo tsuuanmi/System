@@ -11,7 +11,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Spawner } from '@system/attempt'
 import { CLOCKS, isSetup } from '@system/work/contract'
 import type { FailureFields } from '@system/work'
-import { confine, type SandboxGetter } from './confine.ts'
+import { confine, type EnvBind, type SandboxGetter } from './confine.ts'
 import { failureLine } from './reasons.ts'
 import type { Check, CheckRun } from './checks.ts'
 
@@ -184,6 +184,8 @@ export interface CheckRunDeps {
   extra: string[]
   /** The `checkEnv` names the checks may write (Item sbxenv-1). */
   writable?: readonly string[] | undefined
+  /** Item sbxenv-4: the binds `requiredChecks` resolved before the checkout. */
+  binds?: EnvBind[] | undefined
   /** `SYSTEM_CHECK_BASE`: the commit the change is compared with. */
   checkBase: string
   /** PATH of the check, with the repository's Node first; the verify attempt's throwaway directory. */
@@ -206,7 +208,7 @@ export async function runCheck(
   home: string,
   alongside: boolean,
 ): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
-  const { spawner, now, sandbox, givenEnv, extra, writable, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
+  const { spawner, now, sandbox, givenEnv, extra, writable, binds, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
   // `timeout` interrupts the whole group first, so a test runner says what it was running; the abort is the backstop.
@@ -223,7 +225,7 @@ export async function runCheck(
   }
   const argv = ['timeout', '-s', 'INT', '-k', String(CLOCKS.checkKillAfterMs / 1000), String(check.timeoutSeconds), '/bin/sh', '-c', check.run]
   const spawned = spawner.spawn({
-    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env, given: givenEnv, writable }) : argv,
+    argv: sandbox ? await confine(sandbox, argv, { scratch, cwd, env, given: givenEnv, writable, expect: binds }) : argv,
     cwd,
     signal: backstop,
     graceMs: CLOCKS.checkGraceMs,

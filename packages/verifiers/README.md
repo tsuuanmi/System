@@ -62,10 +62,10 @@ The row in [`packages/bundle/cordis.patch.yml`](../bundle/cordis.patch.yml); the
   writable in the Sandbox, e.g. `UV_CACHE_DIR` (Item sbxenv-1). A name whose value is not an absolute path that exists
   gives an `error` verdict naming it. A writable path persists and is shared input to the verdicts of every Work and repository
   (a check can leave a file there that a later check reads), and must hold no program the Host runs. These validations
-  (`checkWritable`, the hidden paths) run only with a Sandbox. The sorted names are in the reuse key (Item sbxenv-2), so a
+  (`checkWritable`, the hidden paths, a read-only path inside a writable one) run only with a Sandbox (`missingEnvPath`, the `*_HOME`/`*_DIR` check, runs without one). A writable path must not be a directory whose programs the Host runs (`CARGO_HOME`, `RUSTUP_HOME`). The sorted names are in the reuse key (Item sbxenv-2), so a
   pass made while a path was writable is not reused once it is not. `check-run@1` holds `checkWritable` in its schema but
   this release does not write it (Item sbxenv-3, N-1: the release before reads the record strictly; the release after this
-  one writes it). A revert to the release before keeps the records readable; its reuse keys have no `checkWritable`, so
+  one writes it). A revert to the release before keeps the row loadable, ignores `checkWritable` and binds no `checkEnv` path; its reuse keys have no `checkWritable`, so
   passes made under a writable path are not reused there either.
 - `maxConcurrentChecks` (default 2) limits the runs at once on the machine, as the Host's check slots (the Account-slot
   mechanism of `@system/work`). A verify attempt waits for a slot. The merge queue's re-check of a merge commit takes
@@ -274,8 +274,11 @@ exists (a directory or a file) is bound too (Item sbxenv-1): read-only, unless i
 is read by its real path (the Sandbox mounts real paths): one that is, or links to, the passwd home, a directory
 containing it, `$DSH_HOME`, a path under `$DSH_HOME/system` or the Host's install directory (`installDir()`: its
 releases, `bin` and `profile.yml`; ADR-0023), or that contains one of them, is refused for a read-only bind as for a
-writable one. Resolving, testing and binding are one step in `confine` (Item sbxenv-3): a value that is gone or hidden
-at that point gives an `error` verdict of cause `load` naming it, never skipped. A path named twice is bound once, writable when any of its names is in `checkWritable`; a writable directory
+writable one. A value that is an absolute string but no path that exists (a path list such as `/a:/b`, a directory a check creates) is left unbound,
+not refused (Item sbxenv-4). `envBinds` (`src/confine.ts`) resolves each value once and gives the binds, or the first value refused as `NAME=value`: a hidden
+real path, or a read-only bind whose real path lies in a path bound writable (a check could retarget a link there before the Sandbox mounts it). `requiredChecks`
+calls it before the checkout and answers a refusal with an `error` verdict naming it; `confine` calls it again and refuses with cause `load` when the answer changed in between.
+The Sandbox resolves the path again when it mounts it. A path named twice is bound once, writable when any of its names is in `checkWritable`; a writable directory
 that holds a read-only PATH directory (a toolchain's `bin`) leaves it read-only, because the Sandbox applies the later
 mount (pinned in `tests/sandbox.test.ts`). A named path, a credential included, is readable by every check, and checks
 have the network. No tool is named in code: a git installed under the home is reached through `GIT_EXEC_PATH` and `GIT_TEMPLATE_DIR`
