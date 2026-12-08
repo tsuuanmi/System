@@ -79,7 +79,11 @@ never a copy taken before an `await`.
   the receipt of the command that caused it, in a single atomic write of
   the Work record.
 - **What stays outside.** Runtimes, verifiers and effects run outside the
-  lane. Their results re-enter it as events.
+  lane. Their results re-enter it as events. This holds for an effect a run
+  finds unsettled at its start too (an approved merge commit, an intent a
+  lost Host left): it is read and applied outside, so a merge that runs the
+  checks on its merge commit for minutes holds no other Work's command
+  (lanefx-1).
 - **A stuck section is named.** Each entry passes a name (the caller and the Work or attempt). `host.status` adds
   `lane: { section, since }` while a section runs (read-only, so it answers while the lane is held); the Host logs
   one warning line when a section has run longer than `laneQuietMs`, and one when it ends. Nothing is cut or failed.
