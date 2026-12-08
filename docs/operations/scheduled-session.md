@@ -33,7 +33,7 @@ A pass applies fixed rules:
    tool does not know, its exit code 3, adds nothing for that path), then claim the Item.
    A failure in any of these is that Item's result (`failed` with the cause, in the report and the notifier line); the
    pass goes on with the next Item. A Host that stops answering still ends the pass.
-3. Submit and wait, running Works in parallel up to the free Accounts (`workers.list` `room`) that can do the Worker
+3. Submit and wait (the Host admits and starts each Work in the one `work.submit` call, so a stopped pass leaves no Work nobody starts), running Works in parallel up to the free Accounts (`workers.list` `room`) that can do the Worker
    steps of a Ready Item's Workflow (their Runtime `abilities` with their `capabilities`, as dispatch joins them)
    and `maxParallel` when set.
    When a merged Item unblocks another Ready Item, the pass takes it too. A Ready Item whose line names a tracked

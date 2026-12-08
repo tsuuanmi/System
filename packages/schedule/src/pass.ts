@@ -279,7 +279,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   settled.add(item.key)
                   continue
                 }
-                const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'run', failed.length, true).then((result) => ({
+                const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'wait', failed.length, true).then((result) => ({
                   key: item.key,
                   result,
                 }))
