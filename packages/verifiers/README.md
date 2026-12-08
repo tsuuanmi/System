@@ -118,9 +118,10 @@ checks:
 - **Leftovers:** a check that leaves an Xvfb or Chrome running fails, naming it (`left running: Xvfb pid 123`, also in
   the `check-run@1`'s `leftovers`): after each check the processes of this user named Xvfb or Chrome whose environment
   has the check's `HOME` are killed.
-- **The base fails it too** (df-25): when a check fails on the change, the checks are run again by name on the base
-  commit the checks were pinned from (not the parent of a further attempt, which is the failed change; a second
-  worktree, the same `HOME`), in file order up to the last check that failed, so `install` and `build` run there too.
+- **The base fails it too** (df-25, basetip-1): when a check fails on the change, the checks are run again by name on the
+  base's tip when checking a merge, else on the base commit the checks were pinned from (not the parent of a further
+  attempt, which is the failed change; a second worktree, the same `HOME`), in file order up to the last check that
+  failed, so `install` and `build` run there too.
   When **every** check that failed on the change also fails on the base, the verdict is `inconclusive`, the reason says
   `<check>: the base fails it too (base <commit>)`, and the evidence holds the `check-run@1` of both runs (the change's
   first). A check that passes on the base keeps `fail`.

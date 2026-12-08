@@ -368,8 +368,9 @@ export function requiredChecks({
           failedNames.push(check.name)
         }
       }
-      // The base is the commit the checks were pinned from, not `from`: a further attempt on a failed change has that change as its parent, and it fails the check too.
-      const base = checks.source.commit
+      // The base is the tip the merge was built on when checking a merge (basetip-1), else the commit the checks were pinned from,
+      // not `from`: a further attempt on a failed change has that change as its parent, and it fails the check too.
+      const base = merged.kind === 'merged' ? merged.tip : checks.source.commit
       /**
        * Which of `names` fail on the base, running the chosen checks up to the last of them (the ones before are its prerequisites, such as install and build, and evidence too); undefined when the base cannot be checked out.
        * The base runs with a HOME of its own, empty, so state the change's checks left in theirs (vf-1) cannot make the base fail.

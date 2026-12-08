@@ -17,7 +17,16 @@ import { git, makeRepo } from '../../testing/support/repo.ts'
 import { captureTree } from '@system/git'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, putVerdict, verdictSchema, gitTreeSchema, snapshot, taskSchema, type GitTreeContent } from '@system/work'
 import { failureLine } from '../src/reasons.ts'
-import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkEnvSchema, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
+import {
+  CHECKS_KIND,
+  CHECK_RUN_KIND,
+  DEFAULT_NAMED_TEST_TIMEOUT_SECONDS,
+  checkEnvSchema,
+  checkRunSchema,
+  checksSchema,
+  requiredChecks,
+  type CheckRun,
+} from '../src/checks.ts'
 import { inDependencyOrder, stopLeftovers } from '../src/check-run.ts'
 import { parseChecksFile } from '@system/work/contract'
 import {
@@ -2005,4 +2014,55 @@ test('inDependencyOrder: width 1 starts each check after the one before; a check
   const thrown = await trace(8, 'install')
   assert.ok(!thrown.events.some((event) => /start (lint|build|unit|smoke)/.test(event)), thrown.events.join(', '))
   assert.deepEqual(thrown.settled, ['docs', 'install threw', 'install threw', 'install threw', 'install threw', 'install threw'])
+})
+
+test('basetip-1: a merge that fails a check runs "the base fails it too" on the base tip, not the pinned commit', async () => {
+  const artifacts = store()
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner })
+  const yaml = 'checks:\n  - name: check\n    run: grep -qx good base.txt && grep -qx good mine.txt\n'
+  let attempt = 0
+  const runMerge = async (pinnedFiles: Record<string, string>, tipFiles: Record<string, string>, changeFiles: Record<string, string>) => {
+    const origin = makeRepo({ tmp: root, branch: 'dev', remote: true, files: { '.system/checks.yaml': yaml, ...pinnedFiles } })
+    const { task, tree } = await taskOn(artifacts, origin.dir)
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v2', input: task, operatorId: 't' })
+    const subject = await change(artifacts, origin.dir, tree.commit, changeFiles)
+    const other = origin.clone('other')
+    other.commit('move tip', tipFiles)
+    other.git('push', '-q', 'origin', 'dev')
+    const tip = other.git('rev-parse', 'HEAD')
+    const result = await verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-basetip-${attempt++}`,
+      stepId: 'checks',
+      capability: 'code.required-checks',
+      subject,
+      criteria,
+      event: 'pull_request',
+      merge: true,
+    })
+    const runs = result.evidence.flatMap((id) => {
+      const run = artifacts.content<CheckRun>(id, CHECK_RUN_KIND.kind)
+      return run ? [run] : []
+    })
+    return { result, tip, pinned: tree.commit, runs }
+  }
+
+  // Pinned commit fails, tip passes, merge fails (change broke mine.txt): verdict must be fail, not inconclusive.
+  const fixedOnTip = await runMerge({ 'base.txt': 'bad\n', 'mine.txt': 'good\n' }, { 'base.txt': 'good\n' }, { 'mine.txt': 'bad\n' })
+  assert.equal(fixedOnTip.result.verdict, 'fail', fixedOnTip.result.reason)
+  assert.ok(
+    fixedOnTip.runs.some((r) => r.commit === fixedOnTip.tip),
+    'base check ran on tip',
+  )
+  assert.ok(!fixedOnTip.runs.some((r) => r.commit === fixedOnTip.pinned), 'base check did not run on pinned commit')
+
+  // Tip fails too: verdict stays inconclusive, and reason names the tip commit.
+  const brokenOnTip = await runMerge({ 'base.txt': 'good\n', 'mine.txt': 'good\n' }, { 'base.txt': 'bad\n' }, { 'notes.txt': 'x\n' })
+  assert.equal(brokenOnTip.result.verdict, 'inconclusive', brokenOnTip.result.reason)
+  assert.ok(brokenOnTip.result.reason.includes(`(base ${brokenOnTip.tip})`), brokenOnTip.result.reason)
+  assert.ok(
+    brokenOnTip.runs.some((r) => r.commit === brokenOnTip.tip),
+    'base check ran on tip',
+  )
+  assert.ok(!brokenOnTip.runs.some((r) => r.commit === brokenOnTip.pinned), 'base check did not run on pinned commit')
 })
