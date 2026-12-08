@@ -275,14 +275,15 @@ is read by its real path (the Sandbox mounts real paths). `envBinds` (`src/confi
 directory or a file as it was then) and the resolved environment (a link value is given to the check as the real path `envBinds` bound, since the link's own path does not exist in the Sandbox), or the first value refused as `NAME=value`; `confine` binds that list as given and resolves nothing again.
 - Bound: a value that resolves to a real path outside the hidden paths, read-only, or writable when its name is in `checkWritable`. A path named twice is bound once.
 - Refused before the checkout (an `error` verdict naming `NAME=value`, from `envBinds`):
-  - a `checkWritable` name whose value is not an absolute path that exists, or whose real path `envBinds` leaves unbound (below);
+  - a `checkWritable` name whose value would be left unbound as a read-only one (the hidden paths below; `tmpdir()` and a directory holding it since `sbxenv-8`);
   - a value whose real path lies in `$DSH_HOME/system` or the install directory (`installDir()`);
   - any bind, read-only or writable, whose real path lies in another bind that is writable.
 - Refused at each check (cause `load`, naming `NAME=value`, from `confine`):
   - a bind that lies in a writable root of the policy (the check's workspace, the repository's git common dir);
   - a writable bind that holds a writable root of the policy;
-  - a writable bind that holds or lies in a read-only root of the policy (`policy.readOnlyRoots`: the PATH entries and their `lib`, the git `config` and `hooks/`).
-- Left unbound (as on the release before):
+  - a writable bind that holds or lies in a read-only root of the policy, named in the message with `NAME=value`. `attemptPolicy` makes read-only: the PATH entries, the link targets of them that leave them, the `lib` beside each, the interpreter of a `#!` script and the directories it names, the git `config` and `hooks/`. A writable bind over a toolchain directory, which the release before ran, is refused since `sbxenv-8`.
+- Left unbound (as on the release before, except where a bullet says otherwise):
+  - a `checkWritable` name whose value is not an absolute path that exists (not refused);
   - a value that is no path that exists (a path list such as `/a:/b`, a directory a check creates: Item sbxenv-4);
   - a read-only value whose real path is the passwd home, `$DSH_HOME/system`, the Host's install directory (`installDir()`: its releases, `bin` and `profile.yml`; ADR-0023), `tmpdir()`, or contains one of them (`$DSH_HOME`, `/home`, `/`, a directory holding `tmpdir()`), since no bind of it can leave the hidden paths hidden;
   - a read-only bind that holds a writable root of the policy (such as a directory holding the verified repository's git common dir).

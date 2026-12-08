@@ -47,10 +47,11 @@ function hiddenKind(target: string): 'refused' | 'unbound' | 'bind' {
 export type EnvBind = { path: string; writable: boolean; directory: boolean; name: string }
 
 /**
- * Items sbxenv-1 to sbxenv-5, sbxenv-7: the binds of the absolute `checkEnv` values, each resolved once, before the checkout; `confine` binds this list and resolves nothing again.
+ * Items sbxenv-1 to sbxenv-5, sbxenv-7, sbxenv-8: the binds of the absolute `checkEnv` values, each resolved once, before the checkout; `confine` binds this list and resolves nothing again.
  * Left unbound: a value that does not resolve (a path list, a directory a check creates, any other string), and a read-only one whose real path is the home, the Host state or the
  * install directory or holds one of them. Refused as `NAME=value`: a value whose real path lies in the Host state or the install directory, a `checkWritable` name whose value
  * would be left unbound, and any bind whose real path lies in another bind that is writable (with nothing bound inside a writable path, a check cannot change a component of another bind's path).
+ * `sbxenv-8` refuses a `checkWritable` value whose real path is `tmpdir()` (a read-only one is left unbound), as `NAME=value`.
  * A path named twice is bound once, writable when any of its names is in `checkWritable`.
  */
 export function envBinds(given: Record<string, string>, writable: readonly string[]): { binds: EnvBind[]; env: Record<string, string> } | { refused: string } {
@@ -104,12 +105,16 @@ export async function confine(
     // Item sbxenv-5 to sbxenv-8: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check
     // and is refused; a writable bind holding a writable root, or holding or lying in a read-only root, is refused; a read-only one holding a writable root is left unbound.
     const roots = [policy.workspaceRoot, ...policy.additionalWritableRoots]
+    // A copy taken before the loop: a read-only `checkEnv` bind pushed below may hold a writable one, which is not a read-only root of the policy.
     const readOnly = [...policy.readOnlyRoots]
     for (const { path, writable, directory, name } of where.binds ?? []) {
       if (roots.some((r) => liesIn(r, path)))
         throw new SandboxRefused(`the sandbox layer cannot start: checkEnv names a path inside a writable root: ${name} (fix the verifiers row's checkEnv)`)
-      if (writable && readOnly.some((r) => liesIn(path, r) || liesIn(r, path)))
-        throw new SandboxRefused(`the sandbox layer cannot start: checkEnv writable path overlaps a read-only root: ${name} (fix the verifiers row's checkEnv)`)
+      const overlapped = writable ? readOnly.find((r) => liesIn(path, r) || liesIn(r, path)) : undefined
+      if (overlapped !== undefined)
+        throw new SandboxRefused(
+          `the sandbox layer cannot start: checkEnv writable path overlaps the read-only root ${overlapped}: ${name} (fix the verifiers row's checkEnv)`,
+        )
       if (roots.some((r) => liesIn(path, r))) {
         if (writable)
           throw new SandboxRefused(`the sandbox layer cannot start: checkEnv writable path holds a writable root: ${name} (fix the verifiers row's checkEnv)`)

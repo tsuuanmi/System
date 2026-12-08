@@ -17,6 +17,7 @@ import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, putVerdict, snap
 import { z } from 'zod'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
 import { scratchOf } from '../src/check-run.ts'
+import { envBinds } from '../src/confine.ts'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
 
 const skip = layerSkip('bwrap', 'unprivileged user namespaces are off here (bubblewrap cannot start)')
@@ -548,6 +549,7 @@ test('a writable checkEnv holding or inside a readOnlyRoots entry, or holding a 
     const inside = await verifyWith(RAN, 'sbxenv8-inside-ro', { sandbox: passthrough, checkEnv: { SUB: inner }, checkWritable: ['SUB'] })
     assert.deepEqual([inside.verdict, inside.cause], ['error', 'load'], inside.reason)
     assert.match(inside.reason, new RegExp(`SUB=${inner}`))
+    assert.ok(inside.reason.includes(`read-only root ${realpathSync(outer)}`), inside.reason)
   } finally {
     process.env.PATH = was
   }
@@ -576,21 +578,44 @@ test('a writable checkEnv holding or inside a readOnlyRoots entry, or holding a 
   assert.match(repoResult.reason, new RegExp(`REPO_PARENT=${repoParent}`))
 })
 
-test('a checkWritable value of tmpdir() or a directory holding it gives an error verdict naming it before checkout (Item sbxenv-8)', async () => {
+test('envBinds refuses a checkWritable value of tmpdir() as NAME=value, before any checkout (Item sbxenv-8)', async () => {
   const savedDsh = process.env.DSH_HOME
   const savedInstall = process.env.SYSTEM_INSTALL
   process.env.DSH_HOME = '/nonexistent-dsh-home-for-sbxenv-8'
   process.env.SYSTEM_INSTALL = '/nonexistent-install-for-sbxenv-8'
   try {
-    for (const [i, value] of [tmpdir(), dirname(tmpdir())].entries()) {
-      const result = await verifyWith(RAN, `sbxenv8-tmp-${i}`, { sandbox: passthrough, checkEnv: { TMP_DIR: value }, checkWritable: ['TMP_DIR'] })
-      assert.equal(result.verdict, 'error', `${value}: ${result.reason}`)
-      assert.match(result.reason, /TMP_DIR/)
-    }
+    assert.deepEqual(envBinds({ TMP_DIR: tmpdir() }, ['TMP_DIR']), { refused: `TMP_DIR=${tmpdir()}` })
   } finally {
     if (savedDsh === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedDsh
     if (savedInstall === undefined) delete process.env.SYSTEM_INSTALL
     else process.env.SYSTEM_INSTALL = savedInstall
+  }
+})
+
+test('writable binds beside, linked from or holding no read-only root still run (Item sbxenv-8)', async () => {
+  const home = mkdtempSync(join(root, 'sbxenv8-ok-'))
+  const bin = join(home, 'tools', 'bin')
+  const cache = join(home, 'cache')
+  const linked = join(home, 'linked')
+  mkdirSync(bin, { recursive: true })
+  mkdirSync(cache)
+  symlinkSync(bin, linked)
+  const was = process.env.PATH
+  process.env.PATH = `${bin}:${linked}:${was}`
+  try {
+    const beside = await verifyWith(RAN, 'sbxenv8-ok-cache', { sandbox: passthrough, checkEnv: { CACHE: cache }, checkWritable: ['CACHE'] })
+    assert.equal(beside.verdict, 'pass', beside.reason)
+    const holding = await verifyWith(RAN, 'sbxenv8-ok-ro', { sandbox: passthrough, checkEnv: { TOOLS: join(home, 'tools') } })
+    assert.equal(holding.verdict, 'pass', holding.reason)
+  } finally {
+    process.env.PATH = was
+  }
+  const inTmp = mkdtempSync(join(tmpdir(), 'sbxenv8-strict-'))
+  try {
+    const result = await verifyWith(RAN, 'sbxenv8-ok-tmp', { sandbox: passthrough, checkEnv: { SCRATCH: inTmp }, checkWritable: ['SCRATCH'] })
+    assert.equal(result.verdict, 'pass', result.reason)
+  } finally {
+    rmSync(inTmp, { recursive: true, force: true })
   }
 })
