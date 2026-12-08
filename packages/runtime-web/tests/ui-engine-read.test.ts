@@ -21,6 +21,7 @@ elements:
 states:
   box.ready: { attr: { of: box, name: data-ready, equals: 'yes' } }
   box.stable: { stableTextMs: 100, of: box }
+  box.unmarked: { attr: { of: box, name: data-missing, present: false } }
 `
 
 const opened: Array<() => Promise<unknown>> = []
@@ -29,7 +30,7 @@ after(async () => {
 })
 
 /** An engine on a tab with `#box`, whose `tryResolve` removes the box right after it found it. */
-async function engineThatLosesTheBox() {
+async function engineThatLosesTheBox(loses = true) {
   const tab = await page()
   await tab.setContent('<div id="box" data-ready="yes">text</div>')
   const engine = new UiEngine(tab, loadUiMap(MAP))
@@ -37,6 +38,7 @@ async function engineThatLosesTheBox() {
     async () => engine.dispose(),
     () => release(tab),
   )
+  if (!loses) return engine
   const inner = engine as unknown as { tryResolve(id: string): Promise<unknown> }
   const resolve = inner.tryResolve.bind(engine)
   inner.tryResolve = async (id) => {
@@ -53,4 +55,18 @@ test('an attr condition whose element is gone before it is read is false, at onc
 
 test('a stableTextMs condition whose element is gone before it is read is not stable, at once', { skip: skipHeaded, timeout: 20_000 }, async () => {
   assert.equal(await (await engineThatLosesTheBox()).state('box.stable'), false)
+})
+
+test('an attr condition on an element that stays is true', { skip: skipHeaded, timeout: 20_000 }, async () => {
+  assert.equal(await (await engineThatLosesTheBox(false)).state('box.ready'), true)
+})
+
+test('an attr condition with present: false on an element without the attribute is true', { skip: skipHeaded, timeout: 20_000 }, async () => {
+  assert.equal(await (await engineThatLosesTheBox(false)).state('box.unmarked'), true)
+})
+
+test('a stableTextMs condition on an element that stays becomes true', { skip: skipHeaded, timeout: 20_000 }, async () => {
+  const engine = await engineThatLosesTheBox(false)
+  // The first read holds the text; ask again until it has been held long enough (no fixed sleep).
+  while (!(await engine.state('box.stable'))) await new Promise((resolve) => setImmediate(resolve))
 })

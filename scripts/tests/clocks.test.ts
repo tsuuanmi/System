@@ -55,9 +55,16 @@ test('no module of the built packages declares a timing constant of its own', ()
   assert.deepEqual(found, [], 'move the default to packages/work/src/clocks.ts and read it from CLOCKS')
 })
 
+/** The delay of a timer or a sleep written as a number in place: `setTimeout(done, 100)`, `setTimeout(() => stop(), 1000)`, `sleep(25)`. A comment line is not read. */
+function writesDelayInPlace(line: string): boolean {
+  if (/^\s*(?:\/\/|\/?\*)/.test(line)) return false
+  const inPlace = /\b(?:setTimeout|setInterval)\((?:[A-Za-z_][\w.]*|\(\)\s*=>\s*[^,()]*(?:\([^()]*\))?[^,()]*),\s*\d[\d_]*\s*\)|\bsleep\(\s*\d/
+  return inPlace.test(line)
+}
+
 test('no module of the built packages writes the delay of a timer or a sleep as a number in place', () => {
-  // `setTimeout(done, 100)`, `setTimeout(() => stop(), 1000)`, `sleep(25)`: a number written where it is used never reaches the table.
-  const inPlace = /\b(?:setTimeout|setInterval)\((?:[A-Za-z_][\w.]*|\(\)\s*=>\s*[^,()]*(?:\([^()]*\))?[^,()]*),\s*\d[\d_]*\s*\)|\bsleep\(\s*\d/g
+  for (const line of ['setTimeout(done, 100)', 'setTimeout(() => stop(), 1000)', 'sleep(25)']) assert.ok(writesDelayInPlace(line), line)
+  for (const line of ['// setTimeout(done, 100)', '  * sleep(25)', 'setTimeout(done, CLOCKS.vncPollMs)']) assert.ok(!writesDelayInPlace(line), line)
   const found: string[] = []
   for (const package_ of readdirSync('packages').filter((p) => statSync(join('packages', p)).isDirectory())) {
     let files: string[] = []
@@ -67,7 +74,7 @@ test('no module of the built packages writes the delay of a timer or a sleep as 
     for (const file of files) {
       if (OUTSIDE.test(file) || file.endsWith('clocks.ts')) continue
       for (const [index, line] of readFileSync(file, 'utf8').split('\n').entries()) {
-        if (line.match(inPlace)) found.push(`${file}:${index + 1} ${line.trim()}`)
+        if (writesDelayInPlace(line)) found.push(`${file}:${index + 1} ${line.trim()}`)
       }
     }
   }
