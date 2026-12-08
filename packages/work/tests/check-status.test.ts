@@ -16,7 +16,9 @@ const file = (name: string, text: string) => {
   writeFileSync(p, text)
   return p
 }
-const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8' })
+// The checks run these tests with SYSTEM_CHECK_BASE set; only the anchor test below sets it on purpose.
+const { SYSTEM_CHECK_BASE: _inherited, ...cleanEnv } = process.env
+const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: cleanEnv })
 const STATUS = (...lines: string[]) => file('STATUS.md', ['Aim: x', ...lines, ''].join('\n'))
 
 test('statusmd: an intent prefix that is not exactly one stored intent@1 Artifact is a problem', () => {
@@ -159,8 +161,7 @@ test('check-status: the Anchor rule applies to lines added or changed against SY
     const base = repo.git('rev-parse', 'HEAD')
     const check = (status: string, env: Record<string, string> = { SYSTEM_CHECK_BASE: base }) => {
       repo.write('STATUS.md', status)
-      const { SYSTEM_CHECK_BASE: _drop, ...rest } = process.env
-      return spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...rest, ...env }, cwd: repo.dir })
+      return spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...cleanEnv, ...env }, cwd: repo.dir })
     }
     const old = '- [ ] a-1 Old line without anchor'
     const unchanged = check(`Aim: x\n${old}\n`)
