@@ -251,3 +251,16 @@ test('batch-1: an Item whose Work merged into a Batch branch is released once a 
     rmSync(r.root, { recursive: true, force: true })
   }
 })
+
+test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the Work; force, another repository Work and an unmerged Work are not refused', async () => {
+  const { gate, records } = setup()
+  records.push(mergedWork('work:m1', { item: { id: 'a-2', repository: REPO }, at: '2026-11-30T00:00:00.000Z' }))
+  records.push(mergedWork('work:o1', { item: { id: 'a-1', repository: '/other' }, at: '2026-11-30T00:00:00.000Z' }))
+  await assert.rejects(
+    gate.checkTask('a-2', REPO),
+    (error: Error) =>
+      error instanceof WorkError && /Item a-2 already finished in Work work:m1 \(merged\); to follow it up on purpose, give force/.test(error.message),
+  )
+  await gate.checkTask('a-2', REPO, true)
+  await gate.checkTask('a-1', REPO)
+})
