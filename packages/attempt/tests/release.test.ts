@@ -154,3 +154,17 @@ test('a release or PATH entry whose directory name starts with .. is still recog
     assert.ok(policy.writableFiles.includes(dotCred), `${dotCred} in ${policy.writableFiles}`)
   })
 })
+
+test('a link in the attempt home to exactly the passwd home or the state root is in no mount list (Item sbxenv-7)', () => {
+  const f = fixture('exact-link')
+  const state = join(root, 'elsewhere-state')
+  mkdirSync(state, { recursive: true })
+  symlinkSync(f.home, join(f.ws.home, 'to-home'))
+  symlinkSync(state, join(f.ws.home, 'to-state'))
+  withInstall(f.install, () => {
+    const { policy } = attemptSandbox(f.ws, { state, command: '/bin/sh', env: { PATH: '/usr/bin' }, writesRepository: true }, f.host)
+    const mounts = [...policy.readOnlyRoots, ...policy.additionalWritableRoots, ...policy.writableFiles]
+    assert.ok(!mounts.includes(f.home), `${f.home} should not be mounted`)
+    assert.ok(!mounts.includes(state), `${state} should not be mounted`)
+  })
+})

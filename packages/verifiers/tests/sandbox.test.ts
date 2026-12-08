@@ -3,7 +3,7 @@
  * writable, the passwd home and `$DSH_HOME/system` are hidden, the network is kept. Real bubblewrap, a real git repository, a real process.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -314,9 +314,11 @@ test('a file-valued checkEnv is bound read-only, or writable by name (Item sbxen
 })
 
 test('a checkEnv value that is an absolute string but no path that exists is left unbound, not refused (Item sbxenv-4)', async () => {
+  const policies: Policy[] = []
   for (const [i, value] of ['/a:/b', join(root, `made-by-a-check-${RUN}`)].entries()) {
-    const result = await verifyWith(RAN, `unbound${i}`, { sandbox: passthrough, checkEnv: { SOME_LIST: value } })
+    const result = await verifyWith(RAN, `unbound${i}`, { sandbox: recording(policies), checkEnv: { SOME_LIST: value } })
     assert.equal(result.verdict, 'pass', result.reason)
+    assert.ok(!bound(policies[i]!).includes(value), value)
   }
 })
 
@@ -465,7 +467,7 @@ test('a checkEnv value at <state>/..cred or <writable>/..data/inner is refused (
   assert.match(innerResult.reason, /INNER_THING/)
 })
 
-test('a bind inside the workspace, and one holding tmpdir(), give cause load (Item sbxenv-6)', async () => {
+test('a bind inside the workspace gives cause load, and one holding tmpdir() or the verified repository is left unbound (Item sbxenv-6, sbxenv-7)', async () => {
   const wsId = `${RUN}-ws-bind`
   const wsSub = join(scratchOf(wsId), '..sub')
   mkdirSync(wsSub, { recursive: true })
@@ -482,13 +484,41 @@ test('a bind inside the workspace, and one holding tmpdir(), give cause load (It
   process.env.DSH_HOME = '/nonexistent-dsh-home-for-sbxenv-6'
   process.env.SYSTEM_INSTALL = '/nonexistent-install-for-sbxenv-6'
   try {
-    const tmpResult = await verifyWith(RAN, 'tmp-bind', { sandbox: passthrough, checkEnv: { TMP_ROOT: tmpdir() } })
-    assert.deepEqual([tmpResult.verdict, tmpResult.cause], ['error', 'load'], tmpResult.reason)
+    const policies: Policy[] = []
+    const tmpResult = await verifyWith(RAN, 'tmp-bind', { sandbox: recording(policies), checkEnv: { TMP_ROOT: tmpdir() } })
+    assert.equal(tmpResult.verdict, 'pass', tmpResult.reason)
+    assert.ok(!bound(policies[0]!).includes(realpathSync(tmpdir())))
   } finally {
     if (savedDsh === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedDsh
     if (savedInstall === undefined) delete process.env.SYSTEM_INSTALL
     else process.env.SYSTEM_INSTALL = savedInstall
+  }
+
+  const repoParent = mkdtempSync(join(root, 'repos-'))
+  const repoDir = makeRepo({ tmp: repoParent, files: { '.system/checks.yaml': RAN } }).dir
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repoDir)
+  const policies: Policy[] = []
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: recording(policies), checkEnv: { REPO_PARENT: repoParent } })
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const repoResult = await verifier.verify({
+    workId: 'w',
+    attemptId: `${RUN}-repo-parent`,
+    stepId: 'checks',
+    capability: 'code.required-checks',
+    subject: treeId,
+    criteria,
+  })
+  assert.equal(repoResult.verdict, 'pass', repoResult.reason)
+  assert.ok(!bound(policies[0]!).includes(realpathSync(repoParent)))
+})
+
+test('a checkWritable name whose value envBinds leaves unbound gives an error verdict naming it before checkout (Item sbxenv-7)', async () => {
+  for (const [i, value] of [userInfo().homedir, dirname(userInfo().homedir), state].entries()) {
+    const result = await verifyWith(RAN, `unw-unb${i}`, { sandbox: passthrough, checkEnv: { CACHE: value }, checkWritable: ['CACHE'] })
+    assert.equal(result.verdict, 'error', `${value}: ${result.reason}`)
+    assert.match(result.reason, /CACHE/)
   }
 })
 

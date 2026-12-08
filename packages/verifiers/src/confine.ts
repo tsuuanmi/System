@@ -45,10 +45,10 @@ function hiddenKind(target: string): 'refused' | 'unbound' | 'bind' {
 export type EnvBind = { path: string; writable: boolean; directory: boolean; name: string }
 
 /**
- * Items sbxenv-1 to sbxenv-5: the binds of the absolute `checkEnv` values, each resolved once, before the checkout; `confine` binds this list and resolves nothing again.
- * Left unbound: a value that does not resolve (a path list, a directory a check creates, any other string), and one whose real path is the home, the Host state or the
- * install directory or holds one of them. Refused as `NAME=value`: a value whose real path lies in the Host state or the install directory, and any bind whose real
- * path lies in another bind that is writable (with nothing bound inside a writable path, a check cannot change a component of another bind's path).
+ * Items sbxenv-1 to sbxenv-5, sbxenv-7: the binds of the absolute `checkEnv` values, each resolved once, before the checkout; `confine` binds this list and resolves nothing again.
+ * Left unbound: a value that does not resolve (a path list, a directory a check creates, any other string), and a read-only one whose real path is the home, the Host state or the
+ * install directory or holds one of them. Refused as `NAME=value`: a value whose real path lies in the Host state or the install directory, a `checkWritable` name whose value
+ * would be left unbound, and any bind whose real path lies in another bind that is writable (with nothing bound inside a writable path, a check cannot change a component of another bind's path).
  * A path named twice is bound once, writable when any of its names is in `checkWritable`.
  */
 export function envBinds(given: Record<string, string>, writable: readonly string[]): { binds: EnvBind[]; env: Record<string, string> } | { refused: string } {
@@ -66,7 +66,7 @@ export function envBinds(given: Record<string, string>, writable: readonly strin
       continue
     }
     const kind = hiddenKind(path)
-    if (kind === 'refused') return { refused: `${name}=${value}` }
+    if (kind === 'refused' || (kind === 'unbound' && names.has(name))) return { refused: `${name}=${value}` }
     if (kind === 'unbound') continue
     env[name] = path
     const was = found.get(path)
@@ -99,15 +99,14 @@ export async function confine(
   const env = Object.fromEntries(Object.entries(where.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
   try {
     const policy = attemptPolicy(ws, { state: stateDir(), command: argv[0]!, env, writesRepository: true, release: undefined })
-    // Item sbxenv-5, sbxenv-6: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check,
-    // and one holding a writable root or the checks' scratch parent (`tmpdir()`) would show other verifications' worktrees.
+    // Item sbxenv-5 to sbxenv-7: a bind inside a root the policy makes writable (the workspace, the git common dir) could be retargeted by a check
+    // and is refused; one holding a writable root or the checks' scratch parent (`tmpdir()`) is left unbound.
     const roots = [policy.workspaceRoot, ...policy.additionalWritableRoots]
     const scratchParent = real(tmpdir())
     for (const { path, writable, directory, name } of where.binds ?? []) {
-      if (roots.some((r) => liesIn(r, path) || liesIn(path, r)) || liesIn(path, scratchParent))
-        throw new SandboxRefused(
-          `the sandbox layer cannot start: checkEnv names a path inside or holding a writable root or the checks' scratch parent: ${name} (fix the verifiers row's checkEnv)`,
-        )
+      if (roots.some((r) => liesIn(r, path)))
+        throw new SandboxRefused(`the sandbox layer cannot start: checkEnv names a path inside a writable root: ${name} (fix the verifiers row's checkEnv)`)
+      if (roots.some((r) => liesIn(path, r)) || liesIn(path, scratchParent)) continue
       if (writable) (directory ? policy.additionalWritableRoots : policy.writableFiles).push(path)
       else policy.readOnlyRoots.push(path)
     }

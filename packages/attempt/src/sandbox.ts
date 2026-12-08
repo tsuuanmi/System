@@ -113,8 +113,11 @@ export const liesIn = (dir: string, path: string): boolean => {
   return r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r)
 }
 
+/** Whether `path` lies strictly inside `dir` (comparing whole path components, never `dir` itself). */
+export const under = (dir: string, path: string): boolean => liesIn(dir, path) && relative(dir, path) !== ''
+
 /** What the Sandbox hides from the attempt: strictly under the passwd home or `/tmp`. */
-const hidden = (home: string, path: string) => (liesIn(home, path) && relative(home, path) !== '') || (liesIn('/tmp', path) && relative('/tmp', path) !== '')
+const hidden = (home: string, path: string) => under(home, path) || under('/tmp', path)
 
 /** How much of an executable is read to see what it names: a shebang is on its first line, an ELF's `$ORIGIN/../lib` run path in its early dynamic strings. */
 const HEAD = 64 * 1024
@@ -257,7 +260,7 @@ export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxH
     ...new Set(
       linksUnder(ws.home)
         .map(realpathOrSelf)
-        .filter((p) => existsSync(p) && (liesIn(input.state, p) || liesIn(home, p)) && !liesIn(ws.root, p)),
+        .filter((p) => existsSync(p) && (under(input.state, p) || under(home, p)) && !under(ws.root, p)),
     ),
   ]
   const writes = input.writesRepository
