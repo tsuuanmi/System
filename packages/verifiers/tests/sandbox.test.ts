@@ -13,7 +13,8 @@ import { localSandbox } from '../../testing/support/local-sandbox.ts'
 import { layerSkip } from '../../testing/support/layer-gate.ts'
 import { processSpawner } from '../../testing/support/process.ts'
 import { makeRepo } from '../../testing/support/repo.ts'
-import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema } from '@system/work'
+import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, putVerdict, snapshot, taskSchema, verdictSchema } from '@system/work'
+import { z } from 'zod'
 import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks } from '../src/checks.ts'
 import { INSTALL_CHECK_V1, installCheck } from '../src/install-check.ts'
 
@@ -42,6 +43,7 @@ const store = () =>
     { ...GIT_TREE_KIND, content: gitTreeSchema },
     { ...CHECKS_KIND, content: checksSchema },
     { ...CHECK_RUN_KIND, content: checkRunSchema },
+    { ...VERDICT_KIND, content: verdictSchema },
   ).artifacts
 
 function repo(yaml: string): string {
@@ -262,4 +264,128 @@ test("an afterInstall check runs outside the Sandbox: it reads the install's cur
     if (was7 === undefined) delete process.env.SYSTEM_INSTALL
     else process.env.SYSTEM_INSTALL = was7
   }
+})
+
+/** Runs the checks without bubblewrap: a Sandbox that reports `full` and wraps nothing. */
+const passthrough = () => ({ confine: async (argv: string[]) => ({ argv: [...argv], enforcement: 'full' as const }) })
+
+test('a checkEnv value under SYSTEM_INSTALL is an error naming it, read-only or writable (Item sbxenv-3)', async () => {
+  const install = mkdtempSync(join(root, 'install-'))
+  mkdirSync(join(install, 'releases', 'r1'), { recursive: true })
+  writeFileSync(join(install, 'profile.yml'), 'x: 1\n')
+  const link = join(root, `link-install-${RUN}`)
+  symlinkSync(install, link)
+  const was = process.env.SYSTEM_INSTALL
+  process.env.SYSTEM_INSTALL = install
+  try {
+    const cases: [string, Record<string, unknown>][] = [
+      [join(install, 'releases', 'r1'), {}],
+      [join(install, 'profile.yml'), {}],
+      [install, {}],
+      [join(install, 'releases', 'r1'), { checkWritable: ['TOOL_HOME'] }],
+      [link, {}],
+      [dirname(install), {}],
+    ]
+    for (const [i, [value, extra]] of cases.entries()) {
+      const result = await verifyWith(RAN, `inst${i}`, { sandbox: passthrough, checkEnv: { TOOL_HOME: value }, ...extra })
+      assert.equal(result.verdict, 'error', value)
+      assert.match(result.reason, /TOOL_HOME/)
+    }
+  } finally {
+    if (was === undefined) delete process.env.SYSTEM_INSTALL
+    else process.env.SYSTEM_INSTALL = was
+  }
+})
+
+test('a checkEnv path that is gone when it is bound is a Sandbox failure of cause load, never skipped (Item sbxenv-3)', async () => {
+  const gone = join(root, `gone-${RUN}`)
+  mkdirSync(gone)
+  const result = await verifyWith(RAN, 'gone', {
+    sandbox: () => {
+      rmSync(gone, { recursive: true })
+      return passthrough()
+    },
+    checkEnv: { OTHER_THING: gone },
+  })
+  assert.deepEqual([result.verdict, result.cause], ['error', 'load'])
+  assert.match(result.reason, /OTHER_THING/)
+})
+
+test('a file-valued checkEnv is bound read-only, or writable by name (Item sbxenv-3)', { skip }, async () => {
+  const dir = mkdtempSync(join(root, 'files-'))
+  const config = join(dir, 'config.toml')
+  const log = join(dir, 'log.txt')
+  writeFileSync(config, 'a = 1\n')
+  writeFileSync(log, 'start\n')
+  const yaml =
+    'checks:\n  - name: file\n    run: test "$(cat "$CONFIG_FILE")" = "a = 1" && if echo x >> "$CONFIG_FILE"; then exit 1; fi; echo y >> "$LOG_FILE"\n'
+  const result = await verifyWith(yaml, 'files', { checkEnv: { CONFIG_FILE: config, LOG_FILE: log }, checkWritable: ['LOG_FILE'] })
+  assert.equal(result.verdict, 'pass', result.reason)
+  const ro = await verifyWith('checks:\n  - name: file\n    run: echo y >> "$LOG_FILE"\n', 'files-ro', { checkEnv: { LOG_FILE: log } })
+  assert.equal(ro.verdict, 'fail', ro.reason)
+})
+
+test('a pass made while a path was writable is not reused once it is not, in one store (Item sbxenv-3)', async () => {
+  const cache = mkdtempSync(join(root, 'reuse-'))
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repo(RAN))
+  const run = async (checkWritable: string[], id: string) => {
+    const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: passthrough, checkEnv: { CACHE_DIR: cache }, checkWritable })
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+    const result = await verifier.verify({
+      workId: 'w',
+      attemptId: `${RUN}-${id}`,
+      stepId: 'checks',
+      capability: 'code.required-checks',
+      subject: treeId,
+      criteria,
+    })
+    await putVerdict(artifacts, {
+      subject: treeId,
+      criteria,
+      capability: 'code.required-checks',
+      verifier: { ref: verifier.ref, version: verifier.version },
+      verdict: result.verdict,
+      reason: result.reason,
+      evidence: result.evidence,
+    })
+    return result
+  }
+  assert.equal((await run(['CACHE_DIR'], 'ru1')).verdict, 'pass')
+  assert.match((await run(['CACHE_DIR'], 'ru2')).reason, /reused/, 'the same names reuse the pass')
+  assert.doesNotMatch((await run([], 'ru3')).reason, /reused/, 'without checkWritable the pass is not reused')
+})
+
+// The release before reads `check-run@1` with this schema (`git show 7176d3aebcfe:packages/verifiers/src/checks.ts`): strict, so a field it does not know breaks it.
+const releaseBeforeSchema = z
+  .object({
+    name: z.string(),
+    run: z.string(),
+    commit: z.string(),
+    exitCode: z.number().int().nullable(),
+    signal: z.string().nullable(),
+    timedOut: z.boolean(),
+    leftovers: z.array(z.string()).optional(),
+    checkEnv: z.array(z.string()).optional(),
+    nodeVersion: z.string().optional(),
+    nodePath: z.string().optional(),
+    pnpmVersion: z.string().optional(),
+    key: z.string().optional(),
+    durationMs: z.number().int().nonnegative(),
+    stdoutTail: z.string(),
+    stderrTail: z.string(),
+  })
+  .strict()
+
+test("a check-run this release writes under checkWritable parses with the release before's schema (Item sbxenv-3, N-1)", async () => {
+  const cache = mkdtempSync(join(root, 'n1-'))
+  const artifacts = store()
+  const { task, treeId } = await taskOn(artifacts, repo(RAN))
+  const verifier = requiredChecks({ artifacts, spawner: processSpawner, sandbox: passthrough, checkEnv: { CACHE_DIR: cache }, checkWritable: ['CACHE_DIR'] })
+  const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v1', input: task, operatorId: 't' })
+  const result = await verifier.verify({ workId: 'w', attemptId: `${RUN}-n1`, stepId: 'checks', capability: 'code.required-checks', subject: treeId, criteria })
+  assert.equal(result.verdict, 'pass', result.reason)
+  const record = artifacts.get(result.evidence[0]!)
+  assert.ok(record.state === 'stored')
+  releaseBeforeSchema.parse(record.envelope.content)
 })

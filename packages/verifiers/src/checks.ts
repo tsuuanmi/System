@@ -39,7 +39,7 @@ import {
 import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/work'
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
-import { SandboxRefused, exposedEnvPath, type SandboxGetter } from './confine.ts'
+import { SandboxRefused, type SandboxGetter } from './confine.ts'
 import { decide, planChecks, wantedChecks } from './check-plan.ts'
 import {
   runCheck,
@@ -94,7 +94,7 @@ export const checkRunSchema = z
     leftovers: z.array(z.string()).optional(),
     /** The names (never the values) of the machine-level `checkEnv` variables the check was given. */
     checkEnv: z.array(z.string()).optional(),
-    /** Item sbxenv-2: the sorted names of the `checkEnv` variables whose path the check could write (absent when none, and in older records). */
+    /** Item sbxenv-3: read, never written, by this release (the release before reads `check-run@1` strictly, so a record that carries it breaks its reuse after a revert); the release after this one writes it. */
     checkWritable: z.array(z.string()).optional(),
     /** Item nodever-1: the Node and pnpm the check ran with, and the Node's path (absent in older records, and pnpm when it could not be run). */
     nodeVersion: z.string().optional(),
@@ -217,9 +217,6 @@ export function requiredChecks({
     const unwritable = sandbox ? missingWritablePath(givenEnv, checkWritable) : undefined
     if (unwritable)
       return verdict('error', `checkWritable names a path that is not an absolute path that exists: ${unwritable} (fix the verifiers row's checkEnv)`, [])
-    const exposed = sandbox ? exposedEnvPath(givenEnv) : undefined
-    if (exposed)
-      return verdict('error', `checkEnv names a path the Sandbox hides (the home, or the Host's state): ${exposed} (fix the verifiers row's checkEnv)`, [])
     const scratch = scratchOf(request.attemptId)
     const out = await checkout(tree.repository, tree.commit, scratch)
     if ('error' in out) return verdict('error', out.error, [])

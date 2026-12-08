@@ -244,7 +244,8 @@ export async function runCheck(
     stderrTail: outputTail(spawned.stderr()),
     ...(leftovers.length ? { leftovers } : {}),
     ...(extra.length ? { checkEnv: extra } : {}),
-    ...(writable?.length ? { checkWritable: [...new Set(writable)].sort() } : {}),
+    // Item sbxenv-3 (N-1): `checkWritable` is not written yet: the release before has a strict `check-run@1` schema. The release after this one writes it
+    // (the sorted names, absent when none); the reuse key already holds them.
     ...(node ? { nodeVersion: node.version, nodePath: node.path } : {}),
     ...(pnpmVersion ? { pnpmVersion } : {}),
   }
