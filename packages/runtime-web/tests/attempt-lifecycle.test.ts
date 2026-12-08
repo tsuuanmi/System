@@ -63,6 +63,10 @@ test('a send the page never shows is unknown: the attempt fails and nothing is r
   const evidence = await evidenceOf(artifacts, result)
   assert.equal(evidence.failedStage, 'send')
   assert.deepEqual([evidence.promptSendAttempted, evidence.promptSubmitted], [true, false])
+  assert.equal(evidence.send?.composerChars, 0)
+  assert.equal(typeof evidence.send?.urlBefore, 'string')
+  assert.equal(typeof evidence.send?.urlAfter, 'string')
+  assert.equal(evidence.send?.requiredMode, true)
 })
 
 test('a cancel and the attempt time limit each end Chrome with its tab closed, and keep the evidence as partial output', {

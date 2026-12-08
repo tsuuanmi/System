@@ -220,7 +220,25 @@ export async function genericTurn(port: TurnPort): Promise<{ text: string; block
         evidence.set({ promptSendAttempted: true })
         const sent = await procedures.send()
         // It may have been sent and nothing shows it: never resent, and no answer is waited for as if it had been accepted.
-        if (sent.status === 'unknown') throw new Failure('send outcome unknown: not resent', 'send_unknown')
+        if (sent.status === 'unknown') {
+          const { urlBefore, urlAfter, composerChars, requiredMode, forbiddenMode } = sent.evidence as {
+            urlBefore?: string
+            urlAfter?: string
+            composerChars?: number | null
+            requiredMode?: boolean
+            forbiddenMode?: string
+          }
+          evidence.set({
+            send: {
+              ...(typeof urlBefore === 'string' ? { urlBefore } : {}),
+              ...(typeof urlAfter === 'string' ? { urlAfter } : {}),
+              ...(composerChars !== undefined ? { composerChars } : {}),
+              ...(typeof requiredMode === 'boolean' ? { requiredMode } : {}),
+              ...(typeof forbiddenMode === 'string' ? { forbiddenMode } : {}),
+            },
+          })
+          throw new Failure('send outcome unknown: not resent', 'send_unknown')
+        }
         const value = await unsent(async () => need(sent, 'ui_drift'))
         evidence.set({ promptSubmitted: true })
         return value

@@ -38,6 +38,14 @@ interface EvidenceData {
   promptSendAttempted: boolean
   /** True only once the page shows a user turn for the prompt: the site has it. False with `promptSendAttempted` is unknown, not "not sent". */
   promptSubmitted: boolean
+  /** What the page showed after a send whose outcome was unknown. */
+  send?: {
+    urlBefore?: string
+    urlAfter?: string
+    composerChars?: number | null
+    requiredMode?: boolean
+    forbiddenMode?: string
+  }
   /** What the site made of the prompt's body: text in the composer, or attachment chips and how many; none for a one-part prompt. */
   attach?: { outcome: 'text' | 'attachment'; chips: number }
   /** How each required output was filled: from the rendered block that carries its name, or (the site showed the fences as text) the answer's rendered text (WW5d; `joined` when a fence line had to be taken apart from the line next to it). `text`, the Markdown of the removed driver's Copy, is in older records only. */
