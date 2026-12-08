@@ -510,7 +510,11 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   that neither is ready: a loaded map always holds the driver's own `answerStableMs` (1500), so `webclock-1` moved every
   Account's `stable` clock from 3 s to 1.5 s, where its line said no shipped Site changes; and `sbxenv-1` guards the path as
   written while the Sandbox mounts real paths, keeps `checkWritable` out of the reuse key, and does not say what a bind
-  grants. Two Escaped defects, neither released; `webclock-2` and `sbxenv-2` go first.
+  grants. Two Escaped defects, neither released; `webclock-2` and `sbxenv-2` go first. A second Critique
+  of the whole range (work:6b2055fb, summary `sha256:f62be21101bd`) found the clocks right and the Sandbox not yet: a
+  revert to the release before cannot read a check run that carries `checkWritable` and then fails every check, the
+  Host's install directory is not refused, and the guard and the bind resolve a link apart (`sbxenv-3`, an Escaped
+  defect of `sbxenv-2`; `webclock-3` keeps a map's own settings in its value).
 
 ## 4. Future, not current gates
 
