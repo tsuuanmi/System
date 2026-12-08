@@ -6,10 +6,11 @@ import { runEffect } from './effects-run.ts'
 import { runVerifier } from './verifier-attempt.ts'
 import { dispatchWorker, executeWorker, observeWorker } from './worker-attempt.ts'
 import type { Core, Turn } from './controller-types.ts'
+import type { QuotaReading } from './headroom.ts'
 import { attemptTurn } from './controller-helpers.ts'
 
 /** In the lane: dispatch every ready step that can start now, in Workflow file order. */
-export async function step(core: Core, record: WorkRecord, busy: boolean): Promise<Turn> {
+export async function step(core: Core, record: WorkRecord, busy: boolean, readings?: ReadonlyMap<string, QuotaReading>): Promise<Turn> {
   const spec = core.specOf(record)
   const epoch = core.epoch
   const retry = busy ? undefined : retryMove(record, spec)
@@ -20,7 +21,7 @@ export async function step(core: Core, record: WorkRecord, busy: boolean): Promi
   if (move.move === 'finish') return { record: await core.finish(record, move.outcome, move.reason, move), settles: [], epoch }
   if (move.move === 'skip') {
     for (const { stepId, reason } of move.steps) record = await core.append(record, { type: 'skipped', stepId, reason })
-    return step(core, record, busy)
+    return step(core, record, busy, readings)
   }
   const settles: (() => Promise<WorkRecord>)[] = []
   let waiting = false
@@ -36,7 +37,7 @@ export async function step(core: Core, record: WorkRecord, busy: boolean): Promi
       continue
     }
     if (isWorkerStep(next)) {
-      const dispatched = await dispatchWorker(core, record, next)
+      const dispatched = await dispatchWorker(core, record, next, readings)
       record = dispatched.record
       if (dispatched.blocked) {
         waiting = true

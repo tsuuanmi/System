@@ -5,6 +5,7 @@ import { memoryWorkTable } from '../../testing/support/memory.ts'
 import type { QuotaReading as QuotaReport } from '../src/headroom.ts'
 import { WorkController, type SpecStore } from '../src/controller.ts'
 import { Slots } from '../src/slots.ts'
+import { commitLane, type Lane } from '../src/lane.ts'
 import { fold, TERMINAL, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerPort, type WorkerRequest, type WorkerResult } from '../src/registry.ts'
 import { directTask, type ResolvedSpec } from '../src/workflow.ts'
@@ -29,7 +30,7 @@ async function eventually(condition: () => boolean, message: string) {
 }
 const dispatched = (record: WorkRecord) => record.events.filter((e) => e.type === 'dispatched')
 
-async function setup(t: TestContext, accounts: Account[], pinned?: string, retry = false) {
+async function setup(t: TestContext, accounts: Account[], pinned?: string, retry = false, lane?: Lane) {
   const table = memoryWorkTable()
   const capabilities = new Capabilities()
   const stored = new Set<string>()
@@ -69,7 +70,7 @@ async function setup(t: TestContext, accounts: Account[], pinned?: string, retry
   const slots = new Slots(capabilities)
   // The plan adds a trailing quotaRetryMs constructor argument. Reflect keeps
   // this test seam compilable before that argument exists in production.
-  const newController = (): WorkController => Reflect.construct(WorkController, [table, specStore, capabilities, undefined, slots, undefined, 20])
+  const newController = (): WorkController => Reflect.construct(WorkController, [table, specStore, capabilities, lane, slots, undefined, 20])
   let controller = newController()
   const spec = directTask(['research'], false, capabilities.available())
   if (retry) Object.assign(spec.steps[0]!, { retry: { onFail: ['task'], max: 1 } })
@@ -724,4 +725,41 @@ test('route-1: with no other Runtime, an Account that did not fail comes before 
     f.ran.map((r) => r.worker),
     ['codex/1', 'codex/2'],
   )
+})
+
+test('a quota reading that waits leaves the commit lane free', async (t) => {
+  const lane = commitLane()
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let called = false
+  const f = await setup(
+    t,
+    [
+      {
+        ref: 'P',
+        quota: async () => {
+          called = true
+          await held
+          return reading(10)
+        },
+      },
+    ],
+    undefined,
+    false,
+    lane,
+  )
+  const running = f.run()
+  await eventually(() => called, 'the quota reader to be called')
+  let entered = false
+  void lane('test:probe', async () => {
+    entered = true
+  })
+  try {
+    await eventually(() => entered, 'the lane to be free while the quota is read')
+  } finally {
+    release()
+  }
+  const done = await running
+  assert.equal(done.state.status, 'succeeded')
+  assert.equal(dispatched(done)[0]?.selected, 'P')
 })
