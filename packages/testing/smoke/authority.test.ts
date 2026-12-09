@@ -7,12 +7,16 @@
 import assert from 'node:assert/strict'
 import { rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { connectMcp } from '../support/mcp.ts'
 import { NOT_ALLOWED, VERSION, connect, tableOf } from '../../host-protocol/src/index.ts'
 import { operatorSocketPath, socketPath } from '../../host-protocol/src/socket.ts'
 import { operations, type Services } from '../../host-protocol/src/operations.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
+import { createPublishEnv } from '../support/publish.ts'
 
 const cli = systemCli('authority', {})
 const table = tableOf(operations({} as Services))
@@ -95,5 +99,47 @@ test('through a real Host, host.sock refuses every operator operation to a clien
     }
   } finally {
     client.close()
+  }
+})
+
+test('mcpappr-3: through a real Host, an approval at a terminal records channel terminal in the decided event and a release approval records it too', {
+  timeout: 300_000,
+  skip: spawnSync('script', ['--version']).status !== 0 && 'needs script(1) for a pseudo-terminal',
+}, async () => {
+  const h = createPublishEnv('authority-channel')
+  try {
+    await h.init()
+    const gh = await h.github()
+    h.profile(gh.url)
+    await h.restart()
+    const p = h.project()
+    const ready = join(h.home, 'ready.yaml')
+    writeFileSync(
+      join(h.home, 'ship-ready.yaml'),
+      readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+    )
+    writeFileSync(ready, readFileSync(h.SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
+    const held = h.system(['work', 'submit', '--workflow', ready, '--input', p.task])
+    assert.equal(held.status, 3, held.stderr)
+    const workId = held.stdout.trim()
+    const approved = h.cli.run(['approve', workId, '--reason', 'reviewed'], {
+      terminal: true,
+      input: `approved\n${workId.slice(5, 13)}\n`,
+      env: { SYSTEM_CALLER: '' },
+    })
+    assert.equal(approved.status, 0, approved.stdout)
+    const decided = h.show(workId).events.find((e) => e.type === 'decided') as unknown as { caller: { type: string; channel?: unknown } }
+    assert.equal(decided.caller.type, 'human')
+    assert.deepEqual(decided.caller.channel, { type: 'terminal' })
+
+    const commit = 'abcdef1'
+    const released = h.cli.run(['release', 'approve', commit], { terminal: true, input: `${commit}\n`, env: { SYSTEM_CALLER: '' } })
+    assert.equal(released.status, 0, released.stdout)
+    const id = /sha256:[0-9a-f]{64}/.exec(released.stdout)![0]
+    const stored = JSON.parse(h.system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; channel?: unknown } } }
+    assert.equal(stored.envelope.content.commit, commit)
+    assert.deepEqual(stored.envelope.content.channel, { type: 'terminal' })
+  } finally {
+    await h.close()
   }
 })

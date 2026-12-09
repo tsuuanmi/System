@@ -24,7 +24,6 @@
   "commands": {
     "deny": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "mcp": "smoke tests start `system mcp` through an MCP transport, not a run([...]) of the entry",
-    "release approve": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "schema": "no smoke test runs it as `system <words>`; a smoke test is owed",
     "update": "no smoke test runs `system update` through the entry",
     "workers recheck": "no smoke test runs it as `system <words>`; a smoke test is owed"
