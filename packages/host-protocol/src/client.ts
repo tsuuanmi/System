@@ -15,7 +15,20 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CLOCKS, TERMINAL, type z } from '@system/work/contract'
 import type { Caller, WorkRecord, WorkState } from '@system/work'
-import { NotAnswering, NotRunning, REFUSED, RpcError, UPGRADING, VERSION, codeRoot, connectHello, tableOf, type Client, type Methods } from './index.ts'
+import {
+  NotAnswering,
+  NotRunning,
+  REFUSED,
+  RpcError,
+  UPGRADING,
+  VERSION,
+  codeRoot,
+  connectHello,
+  tableOf,
+  type Client,
+  type HelloOptions,
+  type Methods,
+} from './index.ts'
 import { operations, type Services } from './operations.ts'
 import { socketPath } from './socket.ts'
 
@@ -36,11 +49,17 @@ export function errorLine(error: unknown): string {
   return process.env.SYSTEM_DEBUG === '1' && failure.stack ? `system: ${failure.stack}\n` : `system: ${failure.message}\n`
 }
 
+/** Error class checks that also match instances from another release's `host-protocol` module (returned by `openCurrent`). */
+const isNotRunning = (error: unknown): error is NotRunning => error instanceof NotRunning || (error instanceof Error && error.constructor.name === 'NotRunning')
+const isNotAnswering = (error: unknown): error is NotAnswering =>
+  error instanceof NotAnswering || (error instanceof Error && error.constructor.name === 'NotAnswering')
+const isRpcError = (error: unknown): error is RpcError =>
+  error instanceof RpcError || (error instanceof Error && error.constructor.name === 'RpcError' && typeof (error as { code?: unknown }).code === 'number')
+
 /** The operator-facing error for what the transport reports, or the error itself. */
 export function explain(error: unknown, home: string): unknown {
-  if (error instanceof NotRunning)
-    return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
-  if (error instanceof NotAnswering)
+  if (isNotRunning(error)) return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
+  if (isNotAnswering(error))
     return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, {
       cause: error,
     })
@@ -170,7 +189,7 @@ async function mutate(client: Client, method: string, params: object, timeout?: 
   try {
     return await client.call(method, given, timeout)
   } catch (error) {
-    if (!(error instanceof NotAnswering) || !repeatable(rows.get(method), given)) throw error
+    if (!isNotAnswering(error) || !repeatable(rows.get(method), given)) throw error
     return client.call(method, given, timeout)
   }
 }
@@ -194,14 +213,14 @@ export function hostClient(remote: Remote): HostClient {
     try {
       client = await link()
     } catch (error) {
-      if (!(error instanceof RpcError && error.code === UPGRADING)) throw error
+      if (!(isRpcError(error) && error.code === UPGRADING)) throw error
       session = undefined
       client = await readOnly()
     }
     try {
       return await client.call(method, params, timeout)
     } catch (error) {
-      if (error instanceof NotRunning || error instanceof NotAnswering) {
+      if (isNotRunning(error) || isNotAnswering(error)) {
         session = undefined
         reading = undefined
       }
@@ -225,7 +244,7 @@ export function hostClient(remote: Remote): HostClient {
         outage?.(false)
         return answer
       } catch (error) {
-        const transient = error instanceof NotRunning || (patient && (error instanceof NotAnswering || (error instanceof RpcError && error.code === UPGRADING)))
+        const transient = isNotRunning(error) || (patient && (isNotAnswering(error) || (isRpcError(error) && error.code === UPGRADING)))
         if (!transient) throw error
         outage?.(true)
         since ??= Date.now()
@@ -357,7 +376,7 @@ export function hostClient(remote: Remote): HostClient {
         if (typeof followed === 'object' && !(any && decided)) decided = workId
       })
       const unreachable = (error: unknown): string => {
-        if (error instanceof NotAnswering || error instanceof NotRunning || (error instanceof RpcError && error.code === UPGRADING)) return error.message
+        if (isNotAnswering(error) || isNotRunning(error) || (isRpcError(error) && error.code === UPGRADING)) return error.message
         throw error
       }
       let gone: string | undefined
@@ -419,9 +438,9 @@ export const CONNECT_RETRY = CLOCKS.connectRetryMs
 export async function openCurrent(
   home: string,
   who: Caller,
-  { onCode, ...options }: { readOnly?: boolean; onCode?: (code: Code) => void } = {},
+  { onCode, ...options }: Omit<HelloOptions, 'version' | 'caller'> & { onCode?: (code: Code) => void } = {},
 ): Promise<Client> {
-  const hello = { caller: who, retry: CONNECT_RETRY, ...options }
+  const hello = { caller: who, ...options, retry: options.retry ?? CONNECT_RETRY }
   try {
     return await connectHello(socketPath(home), { version: VERSION, ...hello })
   } catch (error) {
