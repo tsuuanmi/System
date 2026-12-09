@@ -111,6 +111,25 @@ test("rel-4: the Docs-Unchanged trailers of the attempt's own commits carry into
   }
 })
 
+test('carrywaiver-1: the Docs-Unchanged waiver of a carried commit is recorded though the attempt made no commit of its own', async () => {
+  const { dir, base } = repo()
+  const wt = join(dir, '..', `wt-carried-${Date.now()}`)
+  try {
+    await addWorktree(dir, wt, base)
+    writeFileSync(join(wt, 'b.txt'), 'two\n')
+    sh(wt, 'add', '.')
+    sh(wt, 'commit', '-qm', 'earlier\n\nDocs-Unchanged: docs/x.md — still true')
+    const carried = (await git(wt, ['rev-parse', 'HEAD'])).trim()
+    sh(wt, 'reset', '-q', '--hard', base)
+    sh(wt, 'cherry-pick', '--no-commit', carried)
+    const captured = await captureTree(dir, wt, base, 'subject\n\nItem: x', carried)
+    assert.equal((await git(dir, ['log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', captured.commit])).trim(), 'docs/x.md — still true')
+    await removeWorktree(dir, wt)
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true })
+  }
+})
+
 test('sysfix-1: an attempt that only commits a Docs-Unchanged waiver is captured as a commit holding it', async () => {
   const { dir, base } = repo()
   const wt = join(dir, '..', `wt-waiver-${Date.now()}`)

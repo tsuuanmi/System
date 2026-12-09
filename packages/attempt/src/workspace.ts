@@ -34,6 +34,8 @@ export interface Workspace {
   /** The cached tree whose `node_modules` the worktree links (read-only for the Sandbox), when the Attempt got them. */
   dependencies?: string
   base?: GitTreeContent
+  /** The previous change's commit, when `reopen.carried` applied it uncommitted onto the new tip: its waivers are kept at capture. */
+  carried?: string
   instructions?: string
   /** The Item the Task names, if any. */
   item?: string
@@ -124,6 +126,7 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
     if (carried && names[0] === 'base' && reopen) {
       const entry = ws.listed.find((i) => i.name === carried!.name)!
       entry.where = await reopen.carried(ws, carried.commit)
+      ws.carried = carried.commit
     }
   } else mkdirSync(ws.work, { mode: 0o700 })
   return ws
@@ -209,7 +212,7 @@ export async function capture(artifacts: Artifacts, ws: Workspace, request: Work
   for (const slot of [...request.outputs, ...(request.optionalOutputs ?? [])]) {
     const optional = !request.outputs.includes(slot)
     if (slot === tree) {
-      const captured = await captureTree(ws.base!.repository, ws.work, ws.base!.commit, commitMessage(ws, request, slot))
+      const captured = await captureTree(ws.base!.repository, ws.work, ws.base!.commit, commitMessage(ws, request, slot), ws.carried)
       await pin(captured.repository, captured.commit)
       outputs[slot] = (await artifacts.put({ ...GIT_TREE_KIND, ...common, content: captured, subject: { type: 'git-commit', ref: captured.commit } })).id
       continue

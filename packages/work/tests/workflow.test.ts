@@ -12,7 +12,7 @@ const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows
 
 const available: AvailableCapabilities = {
   workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'tier.standard']),
-  verifiers: new Set(['code.required-checks', 'research.citation-check']),
+  verifiers: new Set(['code.required-checks', 'research.citation-check', 'plan.items-check']),
   effects: new Set(['git.publish']),
 }
 
@@ -113,21 +113,25 @@ test('research.yaml: a failing citations verdict reopens investigate once with t
   assert.equal(again, undefined)
 })
 
-test('plan.yaml compiles to one read-only Worker step writing items', () => {
+test('plan.yaml compiles to a read-only Worker step writing items, verified by plan.items-check and accepted', () => {
   const spec = resolve(parseWorkflow(fixture('plan.yaml')), available)
   assert.deepEqual(
     spec.steps.map((s) => s.id),
-    ['propose'],
+    ['propose', 'check', 'accept'],
   )
   const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[]; instructions?: string }
   assert.ok(step.capabilities.includes('repo.read'))
   assert.ok(!step.capabilities.includes('repo.write'))
   assert.deepEqual(step.inputs, { task: '$work.input' })
   assert.deepEqual(step.outputs, ['items'])
+  assert.match(step.instructions ?? '', /\.system\/items\//)
+  assert.match(step.instructions ?? '', /itemSchema/)
   assert.match(step.instructions ?? '', /- \[ \] <id> <text> \(intent: <12 hex>\) \(after: /)
   assert.match(step.instructions ?? '', /STATUS\.md/)
   assert.match(step.instructions ?? '', /PLAN\.md/)
   assert.match(step.instructions ?? '', /Done when/)
+  const check = spec.steps[1] as { verify: { capability: string; subject: string; criteria: string } }
+  assert.deepEqual(check.verify, { capability: 'plan.items-check', subject: '$steps.propose.items', criteria: 'plan-items-v1' })
 })
 
 test("the bundled Workflows directory holds exactly the canonical Workflow files, and no subdirectory but the reader's own and the prompts", () => {

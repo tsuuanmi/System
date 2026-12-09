@@ -130,6 +130,109 @@ export function blockedText(why: BlockedReason): string {
 }
 
 /**
+ * Parse a single bullet line (`- [ ] <id> ...`) of STATUS.md or of `plan` output.
+ * Appends the parsed Item to `items` or any grammar problems to `problems`.
+ */
+function parseItemLine(line: string, here: string, batch: RegExp, batchPrefix: string, items: Item[], problems: string[], onItem?: (id: string) => void): void {
+  const item = /^[-*] \[([ xX])\] (\S+)(?:\s+(.*))?$/.exec(line)
+  if (!item) {
+    problems.push(
+      /^[-*] \[/.test(line) ? `${here}: not an Item line: the box is [ ] or [x], then an ID and a title` : `${here}: not an Item line (- [ ] <id> <title>)`,
+    )
+    return
+  }
+  if (!ITEM_ID.test(item[2]!)) {
+    problems.push(`${here}: ${item[2]} is not an Item ID (lower case, ending in -<number>, such as df-3)`)
+    return
+  }
+  if (items.some((i) => i.id === item[2])) {
+    problems.push(`${here}: Item ${item[2]} is listed already`)
+    return
+  }
+  let title = item[3]?.trim() ?? ''
+  const seen = new Map<string, string>()
+  for (let marker = MARKER.exec(title); marker; marker = MARKER.exec(title)) {
+    title = marker[1]!.trim()
+    if (seen.has(marker[2]!)) problems.push(`${here}: Item ${item[2]} has more than one (${marker[2]}: ) marker`)
+    else seen.set(marker[2]!, marker[3]!)
+  }
+  const list = seen.get('after')
+  const after =
+    list === undefined
+      ? []
+      : [
+          ...new Set(
+            list
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean),
+          ),
+        ]
+  const releasedList = seen.get('released')
+  const released =
+    releasedList === undefined
+      ? []
+      : [
+          ...new Set(
+            releasedList
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean),
+          ),
+        ]
+  const intent = seen.get('intent')?.trim()
+  const workflow = seen.get('workflow')?.trim()
+  const branch = seen.get('branch')?.trim()
+  if (list !== undefined && !after.length) problems.push(`${here}: Item ${item[2]} has an empty (after: ) list`)
+  if (releasedList !== undefined && !released.length) problems.push(`${here}: Item ${item[2]} has an empty (released: ) list`)
+  if (intent !== undefined && !INTENT_PREFIX.test(intent))
+    problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
+  if (workflow !== undefined && !WORKFLOW_NAME.test(workflow))
+    problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
+  if (branch !== undefined && !batch.test(branch))
+    problems.push(`${here}: Item ${item[2]} has (branch: ${branch}): expected ${batchPrefix}<name> (lower case letters, digits and -)`)
+  items.push({
+    id: item[2]!,
+    title,
+    done: item[1] !== ' ',
+    ...(after.length ? { after } : {}),
+    ...(released.length ? { released } : {}),
+    ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}),
+    ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}),
+    ...(branch ? { branch } : {}),
+  })
+  onItem?.(item[2]!)
+  if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
+}
+
+/**
+ * Parse proposed STATUS.md Item lines (output of `plan` for a repository without `.system/items/`):
+ * every non-empty line must be an Item line, with no duplicate IDs and no dependency cycles.
+ * `after:` / `released:` may name existing repository Items not in the proposed batch.
+ */
+export function parseItemLines(text: string, options: { batchPrefix?: string } = {}): { items: Item[]; problems: string[] } {
+  const batchPrefix = options.batchPrefix ?? DEFAULTS.batchPrefix
+  const batch = batchPattern(batchPrefix)
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  const items: Item[] = []
+  const problems: string[] = []
+  for (const [n, raw] of lines.entries()) {
+    const line = raw.trimEnd()
+    if (!line.trim()) continue
+    const here = `line ${n + 1}`
+    if (!/^[-*]\s/.test(line)) {
+      problems.push(`${here}: not an Item line (- [ ] <id> <title>)`)
+      continue
+    }
+    parseItemLine(line, here, batch, batchPrefix, items, problems)
+  }
+  for (const cycle of cycles(items)) problems.push(`cycle: ${cycle.join(' -> ')}`)
+  if (!items.length && !problems.length) problems.push('no Items proposed')
+  return { items, problems }
+}
+
+/**
  * Read a `STATUS.md` leniently: what is well-formed is used, and each line that is not gets a reason. With `strict`, any
  * problem (a bad line, a duplicate ID, an unknown ID after `after:`, a cycle) throws, naming all of them.
  */
@@ -137,7 +240,8 @@ export function parseStatus(
   text: string,
   options: { strict?: boolean /** The repository's Batch branch prefix (`.system/repository.yaml`); default `m/`. */; batchPrefix?: string } = {},
 ): ParsedStatus {
-  const batch = batchPattern(options.batchPrefix ?? DEFAULTS.batchPrefix)
+  const batchPrefix = options.batchPrefix ?? DEFAULTS.batchPrefix
+  const batch = batchPattern(batchPrefix)
   const lines = text.split('\n')
   if (lines.at(-1) === '') lines.pop()
   const aim: string[] = []
@@ -160,73 +264,7 @@ export function parseStatus(
     }
     inAim = false
     if (!/^[-*]\s/.test(line)) continue
-    const item = /^[-*] \[([ xX])\] (\S+)(?:\s+(.*))?$/.exec(line)
-    if (!item) {
-      problems.push(
-        /^[-*] \[/.test(line) ? `${here}: not an Item line: the box is [ ] or [x], then an ID and a title` : `${here}: not an Item line (- [ ] <id> <title>)`,
-      )
-    } else if (!ITEM_ID.test(item[2]!)) {
-      problems.push(`${here}: ${item[2]} is not an Item ID (lower case, ending in -<number>, such as df-3)`)
-    } else if (items.some((i) => i.id === item[2])) {
-      problems.push(`${here}: Item ${item[2]} is listed already`)
-    } else {
-      let title = item[3]?.trim() ?? ''
-      const seen = new Map<string, string>()
-      for (let marker = MARKER.exec(title); marker; marker = MARKER.exec(title)) {
-        title = marker[1]!.trim()
-        if (seen.has(marker[2]!)) problems.push(`${here}: Item ${item[2]} has more than one (${marker[2]}: ) marker`)
-        else seen.set(marker[2]!, marker[3]!)
-      }
-      const list = seen.get('after')
-      const after =
-        list === undefined
-          ? []
-          : [
-              ...new Set(
-                list
-                  .split(',')
-                  .map((id) => id.trim())
-                  .filter(Boolean),
-              ),
-            ]
-      const releasedList = seen.get('released')
-      const released =
-        releasedList === undefined
-          ? []
-          : [
-              ...new Set(
-                releasedList
-                  .split(',')
-                  .map((id) => id.trim())
-                  .filter(Boolean),
-              ),
-            ]
-      const intent = seen.get('intent')?.trim()
-      const workflow = seen.get('workflow')?.trim()
-      const branch = seen.get('branch')?.trim()
-      if (list !== undefined && !after.length) problems.push(`${here}: Item ${item[2]} has an empty (after: ) list`)
-      if (releasedList !== undefined && !released.length) problems.push(`${here}: Item ${item[2]} has an empty (released: ) list`)
-      if (intent !== undefined && !INTENT_PREFIX.test(intent))
-        problems.push(`${here}: Item ${item[2]} has (intent: ${intent}): expected the first 12 lower-case hex characters of an intent@1 Artifact ID`)
-      if (workflow !== undefined && !WORKFLOW_NAME.test(workflow))
-        problems.push(`${here}: Item ${item[2]} has (workflow: ${workflow}): expected a Workflow name without .yaml`)
-      if (branch !== undefined && !batch.test(branch))
-        problems.push(
-          `${here}: Item ${item[2]} has (branch: ${branch}): expected ${options.batchPrefix ?? DEFAULTS.batchPrefix}<name> (lower case letters, digits and -)`,
-        )
-      items.push({
-        id: item[2]!,
-        title,
-        done: item[1] !== ' ',
-        ...(after.length ? { after } : {}),
-        ...(released.length ? { released } : {}),
-        ...(intent && INTENT_PREFIX.test(intent) ? { intent } : {}),
-        ...(workflow && WORKFLOW_NAME.test(workflow) ? { workflow } : {}),
-        ...(branch ? { branch } : {}),
-      })
-      at.set(item[2]!, n + 1)
-      if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
-    }
+    parseItemLine(line, here, batch, batchPrefix, items, problems, (id) => at.set(id, n + 1))
   }
   problems.push(...dependencyProblems(items, (id) => `line ${at.get(id)}`))
   if (!aim.length) problems.push('no Aim: line')

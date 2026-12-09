@@ -111,7 +111,7 @@ function harness(
   capabilities.registerVerifier({
     ref: 'fake-verifier',
     version: '1',
-    capabilities: ['code.required-checks', 'research.citation-check'],
+    capabilities: ['code.required-checks', 'research.citation-check', 'plan.items-check'],
     accepts: ['output'],
     environment: () => 'test',
     async criteria(request) {

@@ -5,6 +5,7 @@
 //   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --no-commit --no-ff` on it in the working directory, as the merge Workflow's Worker is told to)
 //   FAKE:append   with FAKE:edit, add to NOTE.md instead of replacing it, so an attempt on an earlier change is a change again
 //   FAKE:outputs  write every listed output file
+//   FAKE:output-file=PATH  with FAKE:outputs, copy PATH from the working directory into each output file
 //   FAKE:satisfied  write the optional output listed (the one named `satisfied`) with the line `t/ok.test.mjs "holds"`, and change nothing
 //   FAKE:sign     with FAKE:outputs, each file names its runtime, repeats the prompt's Context header and quotes every input file listed
 //   FAKE:hang=STEP:FILE  at step STEP, unless FILE exists: create it and wait (until SIGTERM, then exit 143)
@@ -210,10 +211,20 @@ function signed(slot) {
 }
 const QUOTE = 'System verifies citations exactly'
 const cited = /FAKE:cite=(\S+)/.exec(prompt)?.[1]
+const outputFile = /FAKE:output-file=(\S+)/.exec(prompt)?.[1]
 if (has('outputs')) {
   for (const [, slot, path] of prompt.matchAll(/^- ([a-z][a-z0-9-]*) \(the file (\/[^)]+)\)$/gm)) {
     const sources = { sources: cited ? [{ id: 's1', url: cited, quote: QUOTE, claims: ['System checks quotes'] }] : [] }
-    writeFileSync(path, slot === 'sources' ? `${JSON.stringify(sources)}\n` : has('sign') ? `${signed(slot)}${cited ? '\n[s1]\n' : ''}` : `# ${slot} [s1]\n`)
+    writeFileSync(
+      path,
+      outputFile
+        ? readFileSync(join(cwd, outputFile), 'utf8')
+        : slot === 'sources'
+          ? `${JSON.stringify(sources)}\n`
+          : has('sign')
+            ? `${signed(slot)}${cited ? '\n[s1]\n' : ''}`
+            : `# ${slot} [s1]\n`,
+    )
   }
 }
 if (has('satisfied')) {
