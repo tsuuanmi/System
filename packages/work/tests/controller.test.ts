@@ -789,6 +789,47 @@ test('retry --step after failed checks reruns the Worker and re-verifies the new
   assert.equal(h.controller.replay(failed.id).matches, true)
 })
 
+test("retryfail-1: a caller's retry after a failing verdict records it as `failure`, and a conflict verdict's `base`, as an automatic reopen does", async () => {
+  let base: string | undefined
+  const specs = memorySpecs()
+  const h = harness({
+    specs,
+    verifier: {
+      async verify(r) {
+        const evidence = id(`evidence/${r.attemptId}`)
+        specs.stored.add(evidence)
+        return { verdict: 'fail', reason: 'fail', subject: r.subject, criteria: r.criteria, evidence: [evidence], ...(base ? { base } : {}) }
+      },
+    },
+  })
+  const failed = await runFixture(h, 'develop.yaml')
+  assert.equal(failed.state.status, 'failed')
+  const verdictOf = (r: typeof failed) => {
+    const v = r.events.findLast((e) => e.type === 'verified')
+    return v?.type === 'verified' ? v.verdictId : undefined
+  }
+  const lastReopen = (r: typeof failed) => {
+    const e = r.events.findLast((x) => x.type === 'reopened' && !x.automatic)
+    if (e?.type !== 'reopened') throw new Error('no reopened event')
+    return e
+  }
+  const first = verdictOf(failed)
+  assert.ok(first)
+  base = undefined
+  const second = await h.controller.retry(failed.id, { step: 'implement', caller, reason: 'fix the failing checks' })
+  assert.equal(lastReopen(second).failure, first)
+  assert.equal(lastReopen(second).base, undefined)
+  assert.equal(lastReopen(second).reason, 'fix the failing checks')
+  const conflict = id('tip')
+  base = conflict
+  const third = await h.controller.retry(second.id, { step: 'implement', caller, reason: 'again' })
+  assert.equal(lastReopen(third).failure, verdictOf(second))
+  base = undefined
+  const fourth = await h.controller.retry(third.id, { step: 'implement', caller, reason: 'on the tip' })
+  assert.equal(lastReopen(fourth).failure, verdictOf(third))
+  assert.equal(lastReopen(fourth).base, conflict)
+})
+
 test('the controller and Workflow compiler name no domain, Worker or verifier', () => {
   const src = join(repo, 'packages', 'work', 'src')
   for (const file of ['controller.ts', 'workflow.ts', 'record.ts', 'registry.ts']) {
