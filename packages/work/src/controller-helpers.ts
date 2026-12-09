@@ -39,7 +39,7 @@ export function withBranch(
 const providerOfRef = (ref: string): string => ref.split('/')[0]!
 
 /**
- * Accounts that already failed `stepId` with a `toolchain`, `adapter` or `site` Outside failure since the last reopen (agyf-1), and,
+ * Accounts that already failed `stepId` with a `signed-out`, `toolchain`, `adapter` or `site` Outside failure since the last reopen (agyf-1, signretry-1), and,
  * for a `process` failure (ADR-0031 decision 3), every Account of `candidates` with the failed Account's Provider: they share its UI map.
  */
 export function failedOutsideAccounts(record: WorkRecord, stepId: string, candidates: readonly string[] = []): Set<string> {

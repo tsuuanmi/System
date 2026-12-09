@@ -67,3 +67,33 @@ for (const [name, { refs }] of Object.entries(setups)) {
     }
   })
 }
+
+{
+  const cli = systemCli('system-signed-out-retry', { SYSTEM_OPERATOR_ID: 'tester' })
+  const home = cli.home
+  const log = join(home, 'fake.log')
+  before(async () => {
+    assert.equal(cli.run(['init']).status, 0)
+    writeFileSync(
+      join(home, 'profiles', 'system', 'cordis.patch.yml'),
+      withFakes({ workers: caps, workerRefs: ['alpha/one', 'beta/one'], verifiers: ['code.required-checks'], effects: ['git.publish'] }),
+    )
+    appendFileSync(log, '')
+    await cli.start({ env: { SYSTEM_FAKE_FAIL: 'implement', SYSTEM_FAKE_FAIL_KIND: 'signed-out', SYSTEM_FAKE_FAIL_REF: 'alpha', SYSTEM_FAKE_LOG: log } })
+  })
+  after(async () => {
+    await cli.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  test('signretry-1: a signed-out failure runs again on another Account and succeeds', () => {
+    const repo = repoIn(home)
+    const result = JSON.parse(cli.run(['items', 'carry', 'f-1', '--repo', repo]).stdout)
+    assert.equal(result.outcome, 'succeeded')
+    assert.equal(result.account, 'beta/one')
+    const attempts = readFileSync(log, 'utf8')
+      .split('\n')
+      .filter((l) => l.includes(' implement ')).length
+    assert.equal(attempts, 2)
+  })
+}

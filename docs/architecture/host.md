@@ -198,7 +198,7 @@ spending an attempt or retry, or waits (`waiting: quota`) when none is left.
 An Account whose quota read fails with an authentication error is `unavailable` with the
 reason `signed out`: routing skips it until a later read succeeds, and a step whose failure field
 says `signed-out` is an Outside failure with that cause.
-A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
+A Worker attempt that fails with `signed-out` (the Account's sign-in is missing, expired or refused), `toolchain` (no usable Node or pnpm in the sandbox), `adapter`
 (headless tool denial, non-JSON structured final result, or invalid model selection), or `site` (ADR-0031: the Site a
 web Worker drives failed; readers accept it before any producer writes it) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
