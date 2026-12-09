@@ -71,7 +71,7 @@ test('itemf-7: the Item resources read, and a subscriber to an Item is notified 
   const workId = submitted.stdout.trim()
 
   const heard = new Promise<string>((resolve) => client.setNotificationHandler('notifications/resources/updated', (n) => resolve(n.params.uri)))
-  await client.subscribeResource({ uri })
+  await client.listen({ resourceSubscriptions: [uri] })
   const item = JSON.parse(((await client.readResource({ uri })).contents[0] as { text: string }).text)
   assert.equal(item.item.id, 'o-1')
   assert.deepEqual(

@@ -279,17 +279,19 @@ test('a subscribed resource is updated when its Work ends; reading it gives work
   const id = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
   const uri = `system://work/${id}`
   assert.ok((await client.listResources()).resources.some((r) => r.uri === uri))
-  await client.subscribeResource({ uri })
+  const listen = await client.listen({ resourceSubscriptions: [uri] })
+  assert.deepEqual(listen.honoredFilter, { resourceSubscriptions: [uri] })
   await call(client, 'work.run', { workId: id })
   await until('the update', async () => updated.length > 0)
   assert.deepEqual(updated, [uri])
   const shown = textOf(await client.readResource({ uri }))
   assert.equal(shown.id, id)
   assert.equal(shown.state.status, 'succeeded')
-  // After an unsubscribe a later change says nothing.
+  // After the listen ends a later change says nothing.
+  await listen.close()
   const quiet = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  await client.subscribeResource({ uri: `system://work/${quiet}` })
-  await client.unsubscribeResource({ uri: `system://work/${quiet}` })
+  const other = await client.listen({ resourceSubscriptions: [`system://work/${quiet}`] })
+  await other.close()
   await call(client, 'work.run', { workId: quiet })
   await until('the Work to end', async () => (await call(client, 'work.events', { workId: quiet })).value.status === 'succeeded')
   await new Promise((r) => setTimeout(r, 100))
@@ -301,7 +303,7 @@ test('a subscribed resource is updated when its Work ends; reading it gives work
 test('a notice only wakes the client: one that was away reads work.events from its cursor and misses nothing', { timeout: 120_000 }, async () => {
   const first = await mcp()
   const id = (await call(first, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  await first.subscribeResource({ uri: `system://work/${id}` })
+  await first.listen({ resourceSubscriptions: [`system://work/${id}`] })
   const cursor = (await call(first, 'work.events', { workId: id })).value.events.at(-1).seq as number
   await first.close()
   // The Work ends while no client is connected: nobody hears a notice.
@@ -315,7 +317,7 @@ test('a notice only wakes the client: one that was away reads work.events from i
   assert.equal(missed.events.at(-1).type, 'terminal')
 })
 
-test('the initialize result carries instructions: the steps, the checks file and the human-only commands', { timeout: 120_000 }, async () => {
+test('the server/discover result carries instructions: the steps, the checks file and the human-only commands', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   for (const word of [
     'status',
@@ -487,6 +489,7 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
     ).client
     clients.push(client)
     assert.equal(client.getServerCapabilities()?.tools?.listChanged, true)
+    await client.listen({ toolsListChanged: true })
     const initial = await client.listTools()
     assert.ok(!initial.tools.some((tool) => tool.name === 'test.ping'))
     const listed = await call(client, 'work.list')

@@ -1,8 +1,8 @@
 /**
  * The one MCP client the tests use: `@modelcontextprotocol/client` (SDK v2) over stdio.
- * Version negotiation is `auto`: the client probes `server/discover` and falls back to `initialize`.
+ * Version negotiation is pinned to 2026-07-28: `server/discover`, never `initialize` (ADR-0034).
  */
-import { Client } from '@modelcontextprotocol/client'
+import { Client, type McpSubscription, type SubscriptionFilter } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
 export type McpClient = Client
@@ -18,10 +18,12 @@ export interface McpOptions {
   stderr?: 'pipe' | 'inherit' | 'ignore'
   /** Notification handlers by method, set before connecting. */
   notifications?: Record<string, (notification: { params?: any }) => void>
+  /** A `subscriptions/listen` to open once connected; its notifications reach the handlers of `notifications`. */
+  listen?: SubscriptionFilter
 }
 
 /** A client connected to `command args` over stdio; `transport` is returned for its `stderr`. */
-export async function connectMcp(options: McpOptions): Promise<{ client: McpClient; transport: StdioClientTransport }> {
+export async function connectMcp(options: McpOptions): Promise<{ client: McpClient; transport: StdioClientTransport; subscription?: McpSubscription }> {
   const { notifications, name = 'test' } = options
   const env = Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
   const transport = new StdioClientTransport({
@@ -30,8 +32,9 @@ export async function connectMcp(options: McpOptions): Promise<{ client: McpClie
     env,
     ...(options.stderr ? { stderr: options.stderr } : {}),
   })
-  const client = new Client({ name, version: '0' }, { versionNegotiation: { mode: 'auto' } })
+  const client = new Client({ name, version: '0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } })
   for (const [method, handler] of Object.entries(notifications ?? {})) client.setNotificationHandler(method as never, handler as never)
   await client.connect(transport)
-  return { client, transport }
+  const subscription = options.listen ? await client.listen(options.listen) : undefined
+  return { client, transport, ...(subscription ? { subscription } : {}) }
 }

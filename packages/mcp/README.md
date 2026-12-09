@@ -46,15 +46,23 @@ read fails with a message that asks for a path or the contents.
 
 ### Resources
 
-Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`) that can be subscribed to
-(`work.watch` on the connection). The Host's [`work.changed`](../host-protocol/README.md#protocol) becomes
-`notifications/resources/updated`. A subscription is watched again each time a connection to the Host is opened (see
+`system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2; [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)):
+`serveStdio` with `legacy: 'reject'` answers a 2025 `initialize` with -32022 and `data.supported: ["2026-07-28"]`, and
+`server/discover` returns the capabilities and `INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection
+(the factory `runMcp` uses, and the one an HTTP front serves from); it returns the SDK `Server` with `listen` and `unlisten` for
+the listens the entry answers itself.
+
+Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`) that a `subscriptions/listen` can
+name in its `resourceSubscriptions` (`work.watch` on the connection until the listen ends or is cancelled and no other listen
+holds it). The Host's [`work.changed`](../host-protocol/README.md#protocol) becomes `notifications/resources/updated` on that
+listen. A listen asking for `toolsListChanged` hears `notifications/tools/list_changed` when the Host recovers on newer code. A
+watch is made again each time a connection to the Host is opened (see
 the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
 
 The Items of a repository are resources too: `system://items/<repo>` (read: `items.query`) and
-`system://item/<repo>/<id>` (that Item with its state and Works). A subscriber to either hears
+`system://item/<repo>/<id>` (that Item with its state and Works). A listen naming either hears
 `notifications/resources/updated` when a Work of it changes, from the same `work.changed`. The Works watched are those the
-Item has when the client subscribes, and those found again when a watched Work changes or this session submits, runs or
+Item has when the listen opens, and those found again when a watched Work changes or this session submits, runs or
 retries one: a Work another session submits later is not heard until one of those happens.
 
 Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
@@ -149,7 +157,7 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 
 - **Tools.** The caller-authority operations above, named as the table names them (shown with `_` for `.` by some
   clients), each with the operation's summary, JSON Schema of its params and `outputSchema`.
-- **Instructions.** The initialize result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
+- **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
   [Workflows](../workflows/README.md), and says that only a human approves, denies or verifies again, so the session
   prints the command for the operator.

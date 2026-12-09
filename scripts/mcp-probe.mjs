@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const protocolVersion = (() => {
   try {
     const from = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'mcp', 'package.json')
-    return createRequire(from)('@modelcontextprotocol/sdk/types.js').LATEST_PROTOCOL_VERSION
+    return createRequire(from)('@modelcontextprotocol/server').LATEST_PROTOCOL_VERSION
   } catch {
     return '2025-03-26'
   }

@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
 test('mcp-probe sends the protocol version of the installed MCP SDK', () => {
-  const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp/package.json`)('@modelcontextprotocol/sdk/types.js') as {
+  const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp/package.json`)('@modelcontextprotocol/server') as {
     LATEST_PROTOCOL_VERSION: string
   }
   const server =
