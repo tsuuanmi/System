@@ -142,6 +142,11 @@ test('item 5: Item files under .system/items/ stand in for STATUS.md; a bad one 
   )
 })
 
+test('item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes without STATUS.md', async () => {
+  const files = { 'STATUS.md': null, '.system/items/.gitkeep': '' }
+  assert.deepEqual(await failures(repository({ files })), [])
+})
+
 test('item 6: a failing scripts/docs.py fails; a repository without it skips the item', async () => {
   const failed = await failures(repository({ files: { 'scripts/docs.py': 'import sys\nprint("broken link")\nsys.exit(1)\n' } }))
   assert.deepEqual(

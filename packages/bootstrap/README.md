@@ -37,7 +37,9 @@ The importer is `@system/cli` (`lib/client.js` runs `bootstrapMain(args, out)`; 
   - `checks`: `.system/checks.yaml` on it passes the checks schema (`parseChecksFile`);
   - `guard`: some check has no `paths`, or one beyond `*.md` and `docs/**`, else a code change would pass with no
     check run;
-  - `status`: `STATUS.md` on it passes the strict parser (`parseStatus`);
+  - `status`: each Item file of `.system/items/` on it passes the Item schema and is named by its ID; a
+    `.system/items/` with no Item (only `.gitkeep`) passes; without the directory, `STATUS.md` passes the strict
+    parser (`parseStatus`, N-1);
   - `docs`: when the branch has `scripts/docs.py` (or, N-1, `tools/docs.py`), its `check` runs in a temporary
     worktree of that branch; a repository with neither passes.
 - `system bootstrap plan [--repo path]` (`bootstrapPlan`): prints, as four sections, the file plan of
