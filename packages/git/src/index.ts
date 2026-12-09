@@ -156,9 +156,10 @@ export async function addWorktree(repository: string, path: string, commit: stri
  * Capture everything in the worktree, tracked or not (ignored files excepted),
  * as one commit on `base`; an unchanged worktree is `base` itself. A worktree in the middle of a merge (`MERGE_HEAD`, from
  * `git merge --no-commit --no-ff`) is recorded as a merge commit: its second parent is the commit `MERGE_HEAD` names (batch-1),
- * so the merged branch's commits are ancestors of the result.
+ * so the merged branch's commits are ancestors of the result. `carried` is a commit whose change was applied uncommitted to the worktree
+ * (a reopened step's previous change on a moved base): its waivers are kept as those of the attempt's own commits (carrywaiver-1).
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string): Promise<CapturedTree> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, carried?: string): Promise<CapturedTree> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
   try {
     const index = { GIT_INDEX_FILE: join(scratch, 'index') }
@@ -169,7 +170,8 @@ export async function captureTree(repository: string, worktree: string, base: st
     const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
     // rel-4: the `Docs-Unchanged:` lines of commits the attempt made on `base` carry into the recorded commit (the one `docs.py impact` reads).
     // waiver-3: read as git reads a trailer (key in any case, continuation lines that begin with white space joined), but from a line anywhere in a message (waiver-2).
-    const lines = (await git(worktree, ['log', `${base}..HEAD`, '--format=%B']).catch(() => '')).split('\n')
+    const own = await git(worktree, ['log', `${base}..HEAD`, '--format=%B']).catch(() => '')
+    const lines = (carried ? `${own}\n${await git(worktree, ['show', '-s', '--format=%B', carried]).catch(() => '')}` : own).split('\n')
     const found: string[] = []
     let open = false
     for (const line of lines) {

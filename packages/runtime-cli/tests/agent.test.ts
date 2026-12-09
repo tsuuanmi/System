@@ -40,7 +40,7 @@ import {
 } from '@system/work'
 import { CHECK_RUN_KIND, checkRunSchema } from '../../testing/support/check-run.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { CAPTURE_CUT_MARKER, cleanup, lazyVersion, prepare, subprocessSpawner } from '@system/attempt'
+import { CAPTURE_CUT_MARKER, capture, cleanup, lazyVersion, prepare, subprocessSpawner } from '@system/attempt'
 import { prompt } from '../src/prompt.ts'
 import { reopen } from '../src/reopen.ts'
 
@@ -1047,6 +1047,36 @@ for (const conflict of [false, true]) {
     }
   })
 }
+
+test('carrywaiver-1: a change carried onto a moved base keeps its Docs-Unchanged waiver in the output commit', async () => {
+  const { artifacts } = memory()
+  const repository = repo()
+  const commitAll = (m: string) => {
+    git(repository, 'add', '.')
+    git(repository, 'commit', '--quiet', '-m', m)
+  }
+  const input = await task(artifacts, 'carrywaiver', repository)
+  const put = async () =>
+    (await artifacts.put({ ...GIT_TREE_KIND, content: await snapshot(repository), classification: 'local-private', producer: { type: 'system', ref: 'test' } }))
+      .id
+  const first = await snapshot(repository)
+  writeFileSync(join(repository, 'DOC.md'), 'doc\n')
+  commitAll('change\n\nDocs-Unchanged: docs/x.md — still true')
+  const previous = await put()
+  git(repository, 'checkout', '--quiet', '--detach', first.commit)
+  writeFileSync(join(repository, 'TIP.md'), 'tip\n')
+  commitAll('tip')
+  const base = await put()
+  const req = request({ task: input, previous, base }, ['change'])
+  const ws = await prepare(artifacts, req, join(root, 'ws-carrywaiver'), undefined, reopen)
+  try {
+    const captured = await capture(artifacts, ws, req, 'test')
+    const out = artifacts.requireContent<GitTreeContent>(captured.outputs.change!, GIT_TREE_KIND.kind)
+    assert.equal(git(repository, 'log', '-1', '--format=%(trailers:key=Docs-Unchanged,valueonly)', out.commit).trim(), 'docs/x.md — still true')
+  } finally {
+    await cleanup(ws)
+  }
+})
 
 test("a reopen after a failing check has each failing check's command, exit code and output tail in in/, named by the prompt (reopen-1)", async () => {
   const { artifacts } = memoryArtifacts(
