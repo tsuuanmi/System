@@ -3,6 +3,7 @@
  * credential are present as a Worker; lists every account's state through
  * `capabilities` (`system workers`). Spawns through the DSH subprocess service. The `web` Accounts are the `runtime-web` row's (ADR-0018 decision 3).
  */
+import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
@@ -79,6 +80,8 @@ export interface Config {
   /** From this share of a quota window used (1-100, default 80) an account is not chosen while another is under it; when all are over, the step waits. */
   quotaCeilingPercent?: number
   accounts?: AccountConfig[]
+  /** Per repository (absolute path): variables `{ NAME: value }` given to its Attempts in the Sandbox; a value that is an existing absolute path is bound read-only. Only the operator sets it. */
+  attemptData?: Record<string, Record<string, string>>
   /** A test hook: the quota cache's lifetime (default 10 minutes) and clock. */
   quota?: { ttlMs?: number; now?: () => number; readIdleMs?: number }
 }
@@ -122,6 +125,11 @@ export const Config: Schema<Config> = Schema.object({
     'Quota usage percentage (1 to 100, default 80) at or above which an account is not chosen while another is below it.',
   ),
   accounts: Schema.array(accountSchema).default([]).description('Configured CLI worker accounts registered by this row.'),
+  attemptData: Schema.dict(Schema.dict(Schema.string()))
+    .default(undefined as never)
+    .description(
+      "Per repository (absolute path): variables (NAME: value) given to the Attempts whose base is that repository; a value that is an existing absolute path is bound read-only in the Sandbox, never writable. Another repository's Attempts get nothing.",
+    ),
   quota: Schema.object({
     ttlMs: Schema.number().description('Lifetime in milliseconds of a cached quota reading before it is refreshed (default 600000).'),
     readIdleMs: Schema.number().description('Silence timeout in milliseconds before a quota reader or probe without output is treated as unreadable.'),
@@ -150,6 +158,12 @@ function signOutOnAttempt(worker: WorkerPort, done: (failed: boolean) => Promise
 }
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  for (const [repository, env] of Object.entries(config.attemptData ?? {})) {
+    if (!isAbsolute(repository)) throw new Error(`attemptData: ${repository} is not an absolute repository path`)
+    for (const name of Object.keys(env))
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || ['HOME', 'PATH', 'CI'].includes(name))
+        throw new Error(`attemptData: ${repository}: ${name} is not a variable name that may be set (UPPER_SNAKE_CASE, not HOME, PATH or CI)`)
+  }
   const capabilities = ctx.get('capabilities')!
   const artifacts = ctx.get('artifacts') as Artifacts
   const subprocess = ctx.get('subprocess') as SubprocessRuntime
@@ -282,7 +296,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       dispose.push(
         capabilities.registerWorker({
           ...signOutOnAttempt(
-            agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined }),
+            agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined, attemptData: config.attemptData }),
             async (failed) => {
               if (failed) signedOut.set(account.ref, { byAttempt: true, digest: await digestOf(account.ref) })
               else signedOut.delete(account.ref)
