@@ -1,0 +1,37 @@
+id: sbx-2
+title: "The bundle mounts DSH's Sandbox: a row `sandbox-local`
+  (`@deepseek-ai/dsh-sandbox-local`) in packages/bundle/cordis.patch.yml, its
+  dependency in packages/bundle/package.json and its reason in
+  packages/bundle/README.md; `EXPECTED_ROWS` of
+  packages/testing/smoke/smoke.test.ts lists it; red first: a smoke test through
+  a real Host that the booted Host has `ctx.sandbox` and a profile
+  `--dump-config` validates, and fails on the base"
+goal: "The bundle mounts DSH's Sandbox: a row `sandbox-local`
+  (`@deepseek-ai/dsh-sandbox-local`) in packages/bundle/cordis.patch.yml, its
+  dependency in packages/bundle/package.json and its reason in
+  packages/bundle/README.md; `EXPECTED_ROWS` of
+  packages/testing/smoke/smoke.test.ts lists it; red first: a smoke test through
+  a real Host that the booted Host has `ctx.sandbox` and a profile
+  `--dump-config` validates, and fails on the base"
+anchors:
+  - path: packages/bundle/cordis.patch.yml
+    excerpt: "- id: storage"
+files:
+  - path: packages/bundle/cordis.patch.yml
+    why: named by the STATUS.md line
+  - path: packages/bundle/package.json
+    why: named by the STATUS.md line
+  - path: packages/bundle/README.md
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/smoke.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/testing/smoke/smoke.test.ts
+    name: a smoke test through a real Host that the booted Host has `ctx
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - sbx-1
+intent: ac814b8d8bc7
+branch: m/dsh

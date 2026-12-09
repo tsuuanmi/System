@@ -10,7 +10,7 @@ related: [ADR-0014, ADR-0016, ADR-0015]
 # Checks by affected package, a core smoke set and milestone branches
 
 Amends [ADR-0014](ADR-0014-checks-in-tiers-by-event.md) decision 2. The moves are Items ckt-2 to ckt-8 in
-[STATUS.md](../../STATUS.md); acceptance does not mean the code follows it yet.
+[.system/items/](../../.system/items/); acceptance does not mean the code follows it yet.
 
 ## Context
 

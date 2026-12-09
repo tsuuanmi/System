@@ -1,0 +1,40 @@
+id: itemf-8
+title: "`plan` proposes Item files (ADR-0033 decision 6).
+  `packages/workflows/plan.yaml`: \"the Item lines that carry out\" asks for
+  STATUS.md lines. When the repository has `.system/items/`, the output `items`
+  is a YAML stream of Items that `itemSchema` accepts, each with the Intent's 12
+  hex as `intent`; otherwise lines as today. The step's verifier refuses output
+  that does not parse. `packages/workflows/*.yaml` take effect only at a release
+  the operator approves. Red first in `new
+  packages/testing/smoke/plan-items.test.ts` through a real Host with the fake
+  Worker: a `plan` Work on a repository with `.system/items/` yields Items that
+  parse, and output that does not parse fails the step."
+goal: "`plan` proposes Item files (ADR-0033 decision 6).
+  `packages/workflows/plan.yaml`: \"the Item lines that carry out\" asks for
+  STATUS.md lines. When the repository has `.system/items/`, the output `items`
+  is a YAML stream of Items that `itemSchema` accepts, each with the Intent's 12
+  hex as `intent`; otherwise lines as today. The step's verifier refuses output
+  that does not parse. `packages/workflows/*.yaml` take effect only at a release
+  the operator approves. Red first in `new
+  packages/testing/smoke/plan-items.test.ts` through a real Host with the fake
+  Worker: a `plan` Work on a repository with `.system/items/` yields Items that
+  parse, and output that does not parse fails the step."
+anchors:
+  - path: packages/workflows/plan.yaml
+    excerpt: the Item lines that carry out
+files:
+  - path: packages/workflows/plan.yaml
+    why: named by the STATUS.md line
+  - path: .system/items/
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/plan-items.test.ts
+    why: named by the STATUS.md line
+    new: true
+tests:
+  - path: packages/testing/smoke/plan-items.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/plan-items.test.ts
+doneWhen: []
+after:
+  - itemf-3
+intent: 5bd55ddadb12

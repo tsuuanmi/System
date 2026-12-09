@@ -1,0 +1,39 @@
+id: ckt-2
+title: "A checks file may hold up to 40 checks, step 1 of 2 of ckt-9
+  (work:6953f15f was denied: it raised the limit and added the generated checks
+  in one change, and the running release, which allows 20, would then refuse
+  `.system/checks.yaml` of `dev` at every admission and at `system update`, the
+  shape of Escaped defect 7): `checksFileSchema` in
+  packages/verifiers/src/checks.ts allows `checks` up to 40 (`afterInstall`
+  stays 20); packages/verifiers/README.md says so; .system/checks.yaml does not
+  change; red first in packages/verifiers/tests: a checks file with 30 checks
+  parses and one with 41 is refused naming the limit, and the first fails on the
+  base; the Operator releases it before ckt-9 is submitted"
+goal: "A checks file may hold up to 40 checks, step 1 of 2 of ckt-9
+  (work:6953f15f was denied: it raised the limit and added the generated checks
+  in one change, and the running release, which allows 20, would then refuse
+  `.system/checks.yaml` of `dev` at every admission and at `system update`, the
+  shape of Escaped defect 7): `checksFileSchema` in
+  packages/verifiers/src/checks.ts allows `checks` up to 40 (`afterInstall`
+  stays 20); packages/verifiers/README.md says so; .system/checks.yaml does not
+  change; red first in packages/verifiers/tests: a checks file with 30 checks
+  parses and one with 41 is refused naming the limit, and the first fails on the
+  base; the Operator releases it before ckt-9 is submitted"
+anchors:
+  - path: packages/work/src/checks-file.ts
+    excerpt: export const checksFileSchema = z
+files:
+  - path: packages/work/src/checks-file.ts
+    why: checksFileSchema allows up to 40 checks
+  - path: packages/verifiers/README.md
+    why: says so
+tests:
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: a checks file with 30 checks parses and one with 41 is refused naming the
+      limit
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - ckt-1
+intent: cfbd17c3b787

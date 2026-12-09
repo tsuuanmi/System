@@ -125,6 +125,23 @@ test('item 5: a STATUS.md with a problem, or none, fails', async () => {
   }
 })
 
+const ITEM_FILE = (id: string): string => `id: ${id}\ntitle: First\ngoal: First\nanchors: []\nfiles: []\ntests: []\nentryNone: a test fixture\ndoneWhen: []\n`
+
+test('item 5: Item files under .system/items/ stand in for STATUS.md; a bad one fails', async () => {
+  const files = { 'STATUS.md': null, '.system/items/bs-1.yaml': ITEM_FILE('bs-1') }
+  assert.deepEqual(await failures(repository({ files })), [])
+  const wrongName = await failures(repository({ files: { ...files, '.system/items/bs-2.yaml': ITEM_FILE('bs-3') } }))
+  assert.deepEqual(
+    wrongName.map((r) => r.name),
+    ['status'],
+  )
+  const junk = await failures(repository({ files: { ...files, '.system/items/bs-4.yaml': 'id: bs-4\n' } }))
+  assert.deepEqual(
+    junk.map((r) => r.name),
+    ['status'],
+  )
+})
+
 test('item 6: a failing scripts/docs.py fails; a repository without it skips the item', async () => {
   const failed = await failures(repository({ files: { 'scripts/docs.py': 'import sys\nprint("broken link")\nsys.exit(1)\n' } }))
   assert.deepEqual(

@@ -1,0 +1,60 @@
+id: signretry-1
+title: "A step whose attempt fails `signed-out` runs again on another Account
+  instead of failing the Work: the signed-out Account is already unavailable to
+  the next dispatch (`packages/runtime-cli/src/index.ts`: \"if (failed)
+  signedOut.set(account.ref, { byAttempt: true, digest: await
+  digestOf(account.ref) })\"), but `signed-out` is not among the causes that
+  retry (`packages/work/src/outside.ts`: \"cause === 'toolchain' || cause ===
+  'adapter' || cause === 'site' || cause === 'process'\"), so work:0763f005
+  failed when antigravity/2 needed verification while claude-code/3 was free;
+  `signed-out` joins them, so the failed Account leaves the step's candidates as
+  a `toolchain` failure's does (`packages/work/src/controller-helpers.ts`:
+  \"export function failedOutsideAccounts(\"), and the comments there and in
+  outside.ts name it; Done when: red first,
+  `packages/testing/smoke/provider-retry.test.ts` (whose setup has
+  \"SYSTEM_FAKE_FAIL_KIND: 'process'\") gains a case through a real Host where
+  the Account `alpha/one` fails with kind `signed-out` and the step succeeds on
+  another Account, and fails on the base"
+goal: "A step whose attempt fails `signed-out` runs again on another Account
+  instead of failing the Work: the signed-out Account is already unavailable to
+  the next dispatch (`packages/runtime-cli/src/index.ts`: \"if (failed)
+  signedOut.set(account.ref, { byAttempt: true, digest: await
+  digestOf(account.ref) })\"), but `signed-out` is not among the causes that
+  retry (`packages/work/src/outside.ts`: \"cause === 'toolchain' || cause ===
+  'adapter' || cause === 'site' || cause === 'process'\"), so work:0763f005
+  failed when antigravity/2 needed verification while claude-code/3 was free;
+  `signed-out` joins them, so the failed Account leaves the step's candidates as
+  a `toolchain` failure's does (`packages/work/src/controller-helpers.ts`:
+  \"export function failedOutsideAccounts(\"), and the comments there and in
+  outside.ts name it; Done when: red first,
+  `packages/testing/smoke/provider-retry.test.ts` (whose setup has
+  \"SYSTEM_FAKE_FAIL_KIND: 'process'\") gains a case through a real Host where
+  the Account `alpha/one` fails with kind `signed-out` and the step succeeds on
+  another Account, and fails on the base"
+anchors:
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "if (failed) signedOut.set(account.ref, { byAttempt: true, digest:
+      await digestOf(account.ref) })"
+  - path: packages/work/src/outside.ts
+    excerpt: cause === 'toolchain' || cause === 'adapter' || cause === 'site' ||
+      cause === 'process'
+  - path: packages/work/src/controller-helpers.ts
+    excerpt: export function failedOutsideAccounts(
+files:
+  - path: packages/runtime-cli/src/index.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/outside.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/controller-helpers.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/provider-retry.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/testing/smoke/provider-retry.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/provider-retry.test.ts
+doneWhen:
+  - text: "red first, `packages/testing/smoke/provider-retry.test.ts` (whose setup
+      has \"SYSTEM_FAKE_FAIL_KIND: 'process'\") gains a case through a real Host
+      where the Account `alpha/one` fails with kind `signed-out` and the step
+      succeeds on another Account, and fails on the base"

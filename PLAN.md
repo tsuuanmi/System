@@ -1,6 +1,6 @@
 # PLAN.md — System: finished milestones, open work and the standing decisions
 
-> **Status:** updated 2026-11-27. Open work is the Items of [STATUS.md](STATUS.md) (state derived by `system status`)
+> **Status:** updated 2026-11-27. Open work is the Item files of [`.system/items/`](.system/items/) (ADR-0033; STATUS.md was deleted at itemf-10) (state derived by `system status`)
 > and section 3 below. Each finished milestone is one line in section 1; its checklist, evidence and decisions as
 > written then are in [PLAN.md at `97a1adb`](https://github.com/tsuuanmi/System/blob/97a1adb2756e31eed15434fb9916b83dd2fa7255/PLAN.md) (sections 3 to 3h), and for the older ones in
 > [PLAN.md at `aaa38f6`](https://github.com/tsuuanmi/System/blob/aaa38f616c53b31003629fdb67a53bec1a06d80f/PLAN.md). The closed records of sections 2 to 4 (FL-close history, DP and RC close, the dated log of 2026-11-19/20 and the review records) as they stood on 2026-11-27 are in
@@ -55,7 +55,7 @@ this note authorizes no Work.
 - Q31: the failure-cause question gains `flaky` and `process` (cls-3). Q34: `docs` runs the impact check (dc-1). Q35: the headline measure and Escaped defects come from records (ms-1).
 - Q36: open work lives in STATUS, not in a session's chat. Q37: one Item fits one Worker attempt; the caller splits a Done when with independent parts. Q38: a `toolShare` above 1 is investigated (tool-1).
 - From the grilling of "Verified Feedback Loop v2" (2026-11-16): no new measures, no confidence in failure classes, no recovery-decision component in the core (a recovery rule is a Workflow declaration); a Task's Done when is guidance and only a Verifier's criteria gate. rb-3, rb-4, cls-4 and cls-5 are the fixes; `outside.test.ts` holds the b131dd34 and c6e7cba1 cases.
-- Dependencies and priority (2026-11-17): `after:` names only a real dependency; priority is the order of lines in STATUS.md; independent Items run in parallel, each in its own worktree. Intent is an Artifact (in-1 to in-3); the scheduled session runs on System only until DNA has open Items.
+- Dependencies and priority (2026-11-17): `after:` names only a real dependency; priority was the order of lines in STATUS.md (now the Item files); independent Items run in parallel, each in its own worktree. Intent is an Artifact (in-1 to in-3); the scheduled session runs on System only until DNA has open Items.
 
 ## 1. Finished milestones
 
@@ -136,7 +136,7 @@ The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the l
 
 ## 3. Open work
 
-Items are in [STATUS.md](STATUS.md); this section keeps only the decisions that still bind. Left to the operator (BS):
+Items are in [`.system/items/`](.system/items/); this section keeps only the decisions that still bind. Left to the operator (BS):
 the role `research.source` in the profile, so that `research-source.yaml` excludes web Accounts. Closed records (DP and
 RC's close review and measures, the ROI review, EV's and RB's review records, ID's sources, the sb-1, DNA-intent, IR and
 CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f6cb243f59581379e1e3babd8cd38708531dd81/PLAN.md).
@@ -180,7 +180,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 
 ### RB and later decisions
 
-- RB: the unattended-scale spike (isolation in section 0) comes after the Items still open in STATUS.md. The
+- RB: the unattended-scale spike (isolation in section 0) comes after the Items still open in `.system/items/`. The
   Classifier stays off and report-only after two evaluations failed cls-2's gate (63.4%); keep the code, off;
   re-evaluate past 80 labelled failures and delete packages/classifier then if the gate still fails (Charter 9).
   Contracts are JSON Schema; Jev is not adopted now (section 4).

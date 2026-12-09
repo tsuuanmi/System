@@ -1,0 +1,27 @@
+id: dsh-3
+title: "packages/runtime-web/src/display.ts and remote-login.ts spawn through
+  `ctx.subprocess`; red first: each leaves no process after a cancel, and fails
+  on the base (pending-install-check moves with m/plugins and follows after it
+  lands)"
+goal: "packages/runtime-web/src/display.ts and remote-login.ts spawn through
+  `ctx.subprocess`; red first: each leaves no process after a cancel, and fails
+  on the base (pending-install-check moves with m/plugins and follows after it
+  lands)"
+anchors:
+  - path: packages/runtime-web/src/display.ts
+    excerpt: "export function findOnPath(names: readonly string[]): string |
+      undefined {"
+files:
+  - path: packages/runtime-web/src/display.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/runtime-web/tests/accounts.test.ts
+    name: each leaves no process after a cancel, and fails on the base
+      (pending-install-check moves with m/plugins and follows after it lands)
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - dsh-2
+intent: ac814b8d8bc7
+branch: m/dsh

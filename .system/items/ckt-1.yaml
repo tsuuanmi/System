@@ -1,0 +1,64 @@
+id: ckt-1
+title: "ADR-0021 \"Checks by affected package, a core smoke set and milestone
+  branches\"
+  (docs/decisions/ADR-0021-checks-by-affected-package-and-milestone-branches.md,
+  the index by `python3 scripts/docs.py sync`), amending ADR-0014 decision 2:
+  (1) the `unit` check becomes one check per package whose `paths` are the
+  package, the `@system/*` packages it depends on (transitively) and the root
+  files (`package.json`, `pnpm-lock.yaml`, `tsconfig.json`,
+  packages/test-support/**, packages/fakes/**, .system/**), generated, never
+  hand-written; (2) `smoke` on `pull_request` runs a fixed core set of 5 to 10
+  files and `smoke-full` the rest, on the merge into `dev` and on `release`
+  (measured 2026-11-29: the 36 offline files take 69 s wall, bounded by
+  pending-install-check 41 s, mcp-update 33 s and publish-crash 30 s; a Host
+  boot is 2.4 s per file, so merging files would save little and lose the
+  parallelism); (3) the pre-push hook stays light: docs, statusmd, typecheck and
+  the unit checks of the packages affected since `origin/dev` (DSH's lefthook
+  pre-push runs typecheck only); (4) a milestone has a branch `m/<name>` cut
+  from `dev`; its Works merge into it after their `pull_request` checks with no
+  re-check when the target moved only in paths the Work's checks do not select;
+  one integration Work merges `m/<name>` into `dev` with the full tier and
+  conflict resolution, and names the milestone's Items when it fails; the tier
+  table per event; standards considered: pnpm `--filter \"...[<base>]\"`,
+  Nx/Turborepo affected, bors and GitHub merge queues, git integration branches,
+  DSH's CI (full suite in parallel jobs on a PR, OS matrix after merge); docs
+  only, `python3 scripts/docs.py check` passes"
+goal: "ADR-0021 \"Checks by affected package, a core smoke set and milestone
+  branches\"
+  (docs/decisions/ADR-0021-checks-by-affected-package-and-milestone-branches.md,
+  the index by `python3 scripts/docs.py sync`), amending ADR-0014 decision 2:
+  (1) the `unit` check becomes one check per package whose `paths` are the
+  package, the `@system/*` packages it depends on (transitively) and the root
+  files (`package.json`, `pnpm-lock.yaml`, `tsconfig.json`,
+  packages/test-support/**, packages/fakes/**, .system/**), generated, never
+  hand-written; (2) `smoke` on `pull_request` runs a fixed core set of 5 to 10
+  files and `smoke-full` the rest, on the merge into `dev` and on `release`
+  (measured 2026-11-29: the 36 offline files take 69 s wall, bounded by
+  pending-install-check 41 s, mcp-update 33 s and publish-crash 30 s; a Host
+  boot is 2.4 s per file, so merging files would save little and lose the
+  parallelism); (3) the pre-push hook stays light: docs, statusmd, typecheck and
+  the unit checks of the packages affected since `origin/dev` (DSH's lefthook
+  pre-push runs typecheck only); (4) a milestone has a branch `m/<name>` cut
+  from `dev`; its Works merge into it after their `pull_request` checks with no
+  re-check when the target moved only in paths the Work's checks do not select;
+  one integration Work merges `m/<name>` into `dev` with the full tier and
+  conflict resolution, and names the milestone's Items when it fails; the tier
+  table per event; standards considered: pnpm `--filter \"...[<base>]\"`,
+  Nx/Turborepo affected, bors and GitHub merge queues, git integration branches,
+  DSH's CI (full suite in parallel jobs on a PR, OS matrix after merge); docs
+  only, `python3 scripts/docs.py check` passes"
+anchors:
+  - path: scripts/docs.py
+    excerpt: '"""Dependency-free documentation bootstrap checker for System (level 1).'
+files:
+  - path: docs/decisions/ADR-0021-checks-by-affected-package-and-milestone-branches.md
+    why: named by the STATUS.md line
+  - path: scripts/docs.py
+    why: named by the STATUS.md line
+tests:
+  - path: packages/verifiers/tests/checks-paths.test.ts
+    name: one unit check per package, generated, with its paths
+    redFirst: true
+entryNone: a checks file and a generator; no operation of a Host
+doneWhen: []
+intent: cfbd17c3b787

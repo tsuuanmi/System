@@ -1,0 +1,30 @@
+id: hard-2
+title: "The Host row cleans up on unload: packages/host/src/index.ts (the
+  `system-host` row) registers the serving Host's `close` with `ctx.effect`, so
+  disposing the row closes both sockets and releases the lock, and a serve
+  failure is logged through `ctx.logger` before it is rethrown (its
+  `process.stderr.write` lines go through the logger too); red first: a Cordis
+  test that mounts the row on a temporary home and disposes it finds the socket
+  file gone and the lock free, and fails on the base"
+goal: "The Host row cleans up on unload: packages/host/src/index.ts (the
+  `system-host` row) registers the serving Host's `close` with `ctx.effect`, so
+  disposing the row closes both sockets and releases the lock, and a serve
+  failure is logged through `ctx.logger` before it is rethrown (its
+  `process.stderr.write` lines go through the logger too); red first: a Cordis
+  test that mounts the row on a temporary home and disposes it finds the socket
+  file gone and the lock free, and fails on the base"
+anchors:
+  - path: packages/host/src/index.ts
+    excerpt: export * from './contract.ts'
+files:
+  - path: packages/host/src/index.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/host/tests/missing-service.test.ts
+    name: a Cordis test that mounts the row on a temporary home and disposes it
+      finds the socket file gone and the lock free, and fails on the base
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 9fb3be7c648f
+branch: m/package-hardening

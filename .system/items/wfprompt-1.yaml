@@ -1,0 +1,47 @@
+id: wfprompt-1
+title: "A Workflow step's instructions may come from a file (ADR-0027 context;
+  the standard considered is GitHub Actions `uses:`): `instructions: { file:
+  <path> }` in `system.workflow/v1`, the path relative to the Workflow file, is
+  read and joined into the pinned `workflow-spec@1` at admission as
+  Sub-workflows are (packages/work/src/workflow-files.ts,
+  packages/work/src/workflow.ts), so a later change of the file affects only
+  later Works; a missing file refuses the admission naming it; the implement
+  instructions of develop.yaml, maintain.yaml and merge.yaml move to
+  packages/workflows/prompts/implement.md where they are the same, each Workflow
+  keeping its own text inline; docs/architecture/workflow-composition.md lists
+  the field; red first in packages/work/tests: a Workflow with `instructions: {
+  file: x.md }` pins the file's text, and fails on the base; Workflow files are
+  touched, so the release waits for the Operator"
+goal: "A Workflow step's instructions may come from a file (ADR-0027 context;
+  the standard considered is GitHub Actions `uses:`): `instructions: { file:
+  <path> }` in `system.workflow/v1`, the path relative to the Workflow file, is
+  read and joined into the pinned `workflow-spec@1` at admission as
+  Sub-workflows are (packages/work/src/workflow-files.ts,
+  packages/work/src/workflow.ts), so a later change of the file affects only
+  later Works; a missing file refuses the admission naming it; the implement
+  instructions of develop.yaml, maintain.yaml and merge.yaml move to
+  packages/workflows/prompts/implement.md where they are the same, each Workflow
+  keeping its own text inline; docs/architecture/workflow-composition.md lists
+  the field; red first in packages/work/tests: a Workflow with `instructions: {
+  file: x.md }` pins the file's text, and fails on the base; Workflow files are
+  touched, so the release waits for the Operator"
+anchors:
+  - path: packages/work/src/workflow-files.ts
+    excerpt: "let names: string[]"
+files:
+  - path: packages/work/src/workflow-files.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/workflow.ts
+    why: named by the STATUS.md line
+  - path: packages/workflows/prompts/implement.md
+    why: named by the STATUS.md line
+  - path: docs/architecture/workflow-composition.md
+    why: named by the STATUS.md line
+tests:
+  - path: packages/work/tests/workflow-files.test.ts
+    name: "a Workflow with `instructions: { file: x"
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 3b9b6939783e
+branch: m/speed

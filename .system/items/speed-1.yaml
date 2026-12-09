@@ -1,0 +1,36 @@
+id: speed-1
+title: "`system work report` measures how long a Work takes (Intent
+  3b9b6939783e: the median before and after the speed Items):
+  packages/work/src/summary.ts adds `duration` with, over the Works that ended
+  succeeded in the range, the median and p90 of minutes from `admitted` to
+  `terminal`, and the median of each part (first dispatch wait, Worker attempts,
+  verify attempts, effect from `effect-intended` to `effect-observed`), and the
+  share of Works reopened at least once; packages/cli/src/cli.ts prints it; red
+  first in packages/work/tests: three fake records of 10, 12 and 30 minutes give
+  a median of 12 and name their parts, and fail on the base"
+goal: "`system work report` measures how long a Work takes (Intent 3b9b6939783e:
+  the median before and after the speed Items): packages/work/src/summary.ts
+  adds `duration` with, over the Works that ended succeeded in the range, the
+  median and p90 of minutes from `admitted` to `terminal`, and the median of
+  each part (first dispatch wait, Worker attempts, verify attempts, effect from
+  `effect-intended` to `effect-observed`), and the share of Works reopened at
+  least once; packages/cli/src/cli.ts prints it; red first in
+  packages/work/tests: three fake records of 10, 12 and 30 minutes give a median
+  of 12 and name their parts, and fail on the base"
+anchors:
+  - path: packages/work/src/summary.ts
+    excerpt: export type { Failure } from './failures.ts'
+files:
+  - path: packages/work/src/summary.ts
+    why: named by the STATUS.md line
+  - path: packages/cli/src/cli.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/work/tests/summary.test.ts
+    name: three fake records of 10, 12 and 30 minutes give a median of 12 and name
+      their parts, and fail on the base
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 3b9b6939783e
+branch: m/speed

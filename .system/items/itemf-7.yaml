@@ -1,0 +1,56 @@
+id: itemf-7
+title: 'MCP tools return typed output, and Items are subscribable resources
+  (ADR-0033 decision 5). `packages/mcp/src/mcp.ts`: "inputSchema:
+  paramsSchemaOf(row)," declares input only, and the only resource is
+  `system://work/<id>`. Give each caller row of
+  `packages/host-protocol/src/operations.ts` a zod `result` schema. Each MCP
+  tool then declares `outputSchema` (JSON Schema from that zod) and returns
+  `structuredContent` beside its text. A test fails when a row has no `result`.
+  Add the resources `system://items/<repo>` (the `items.query` data) and
+  `system://item/<repo>/<id>`. A subscriber gets
+  `notifications/resources/updated` when a Work of that Item changes, from the
+  same `work.changed` feed the Work resources use. Red first in `new
+  packages/testing/smoke/mcp-output.test.ts` through a real Host and a real
+  `system mcp` (as `packages/testing/smoke/mcp-update.test.ts` drives one):
+  `tools/list` shows an `outputSchema` for every tool; a `status_items` call
+  returns `structuredContent` that matches it; a subscriber to an Item resource
+  is notified when its Work ends.'
+goal: 'MCP tools return typed output, and Items are subscribable resources
+  (ADR-0033 decision 5). `packages/mcp/src/mcp.ts`: "inputSchema:
+  paramsSchemaOf(row)," declares input only, and the only resource is
+  `system://work/<id>`. Give each caller row of
+  `packages/host-protocol/src/operations.ts` a zod `result` schema. Each MCP
+  tool then declares `outputSchema` (JSON Schema from that zod) and returns
+  `structuredContent` beside its text. A test fails when a row has no `result`.
+  Add the resources `system://items/<repo>` (the `items.query` data) and
+  `system://item/<repo>/<id>`. A subscriber gets
+  `notifications/resources/updated` when a Work of that Item changes, from the
+  same `work.changed` feed the Work resources use. Red first in `new
+  packages/testing/smoke/mcp-output.test.ts` through a real Host and a real
+  `system mcp` (as `packages/testing/smoke/mcp-update.test.ts` drives one):
+  `tools/list` shows an `outputSchema` for every tool; a `status_items` call
+  returns `structuredContent` that matches it; a subscriber to an Item resource
+  is notified when its Work ends.'
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "inputSchema: paramsSchemaOf(row),"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: named by the STATUS.md line
+  - path: packages/host-protocol/src/operations.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/mcp-output.test.ts
+    why: named by the STATUS.md line
+    new: true
+  - path: packages/testing/smoke/mcp-update.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/testing/smoke/mcp-output.test.ts
+    name: migrated from STATUS.md
+  - path: packages/testing/smoke/mcp-update.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/mcp-output.test.ts
+doneWhen: []
+after:
+  - itemf-6
+intent: 5bd55ddadb12
