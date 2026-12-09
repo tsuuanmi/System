@@ -1,6 +1,6 @@
 /** Driving a Work: its lock, the advance loop, drain and hold of Workers, cancel and retry (docs/architecture/host.md). */
 import { WorkError } from './errors.ts'
-import { dependentsOf, settled } from './next-move.ts'
+import { dependentsOf, settled, verdictOf } from './next-move.ts'
 import { TERMINAL, type WorkRecord } from './record.ts'
 import { isEffectStep, isVerifyStep, isWorkerStep } from './workflow.ts'
 import { recover, recoverToRun, settleEffect } from './effects-run.ts'
@@ -280,6 +280,10 @@ export async function reopen(core: Core, workId: string, options: RetryOptions):
   const kept = record.state.steps[step.id]!
   const partial = Object.values(kept.partial ?? {})[0] ?? (isWorkerStep(step) ? kept.outputs[step.outputs[0]!] : undefined)
   const reset = [step.id, ...dependentsOf(spec, step.id)]
+  // As an automatic reopen does (next-move.ts): the last failing verdict on a verify step after this one is handed on as `failure`, with a conflict's moved tip as `base`.
+  const verdict = isWorkerStep(step)
+    ? record.events.findLast((e) => e.type === 'verified' && reset.includes(e.stepId) && verdictOf(record.state, spec, e.stepId) === 'fail')
+    : undefined
   core.cancels.delete(workId)
   await core.append(record, {
     type: 'reopened',
@@ -288,6 +292,7 @@ export async function reopen(core: Core, workId: string, options: RetryOptions):
     reason: options.reason,
     worker: options.worker,
     previous: partial,
+    ...(verdict?.type === 'verified' ? { failure: verdict.verdictId, ...(verdict.base ? { base: verdict.base } : {}) } : {}),
     reset,
   })
 }
