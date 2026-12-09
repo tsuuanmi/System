@@ -108,6 +108,12 @@ checks:
     run: node --test scripts/tests/package-layers.test.ts
     timeoutSeconds: 300
     paths: *code
+  - name: clocks
+    # Release 8b825f4: mcptask-1 declared a poll interval of its own in packages/mcp/src/mcp.ts; scripts/tests/clocks.test.ts reads
+    # packages/*/src, but only `tools` ran it, on scripts/** paths, so the Work's checks skipped it and the release PR caught it.
+    run: node --test scripts/tests/clocks.test.ts
+    timeoutSeconds: 300
+    paths: *code
   - name: references
     # Item refchk-1: scripts/tests/build-references.test.ts reads packages/*/src imports and packages/*/tsconfig.build.json, so a change to an
     # import or a build reference runs it (att-1 added an import of @system/git without the reference and broke `build` on dev).

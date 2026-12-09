@@ -40,6 +40,7 @@ export const CLOCK_TABLE = {
   clientRetryMs: { ms: 1_000, kind: 'poll', why: 'the first wait between retries of a patient read; it doubles up to `clientBackoffCapMs`' },
   clientBackoffCapMs: { ms: 10_000, kind: 'poll', why: 'the longest wait between retries of a patient read during an outage' },
   workPollMs: { ms: 1_000, kind: 'poll', why: 'how often `work wait` looks at a Work when the Host sends no notification' },
+  taskPollMs: { ms: 2_000, kind: 'poll', why: 'how often `system mcp` tells a client to ask `tasks/get` again about a Work it holds as an MCP task' },
   probeQuietMs: { ms: 3_000, kind: 'stall', why: 'how long a Host probe of `system doctor` hears nothing before it calls the Host busy, not down' },
   // Work Controller and its Accounts
   attemptQuietReportMs: {

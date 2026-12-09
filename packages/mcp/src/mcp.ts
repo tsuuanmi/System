@@ -23,6 +23,7 @@ import { parseArgs } from 'node:util'
 import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
+import { CLOCKS } from '@system/work/contract'
 import { NotRunning, RpcError, annotationsOf, outputSchemaOf, paramsSchemaOf, structuredOf, tableOf, type Client, type Methods } from '@system/host-protocol'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
@@ -329,9 +330,6 @@ type Answer = { result: Record<string, unknown> } | { error: { code: number; mes
 /** The MCP Tasks extension of 2026-07-28, in `capabilities.extensions` and in a request's `clientCapabilities`. */
 const TASKS = 'io.modelcontextprotocol/tasks'
 const CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
-/** How often a client is told to ask `tasks/get` again, in ms. */
-const POLL_INTERVAL_MS = 2000
-
 /** Whether a request offers the Tasks extension. */
 const offersTasks = (message: Request): boolean => {
   const capabilities = message.params?._meta?.[CLIENT_CAPABILITIES] as { extensions?: Record<string, unknown> } | undefined
@@ -658,7 +656,7 @@ function taskOf(taskId: string, record: { state?: { status?: string; awaiting?: 
     createdAt,
     lastUpdatedAt,
     ttlMs: null,
-    pollIntervalMs: POLL_INTERVAL_MS,
+    pollIntervalMs: CLOCKS.taskPollMs,
   }
 }
 
