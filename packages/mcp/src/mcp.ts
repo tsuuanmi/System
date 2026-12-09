@@ -473,9 +473,20 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     }
     if (!message.method.startsWith('tasks/')) return undefined
     if (!offersTasks(message)) return refuse(-32021, `${message.method}: the client did not offer the ${TASKS} extension on this request`)
-    if (message.method !== 'tasks/get') return undefined
+    if (message.method !== 'tasks/get' && message.method !== 'tasks/cancel') return undefined
     const taskId = message.params?.taskId
-    if (typeof taskId !== 'string' || !taskId) return refuse(-32602, 'tasks/get: taskId must be a Work ID')
+    if (typeof taskId !== 'string' || !taskId) return refuse(-32602, `${message.method}: taskId must be a Work ID`)
+    if (message.method === 'tasks/cancel') {
+      try {
+        const status = ((await forwarded('work.show', { workId: taskId })) as { state?: { status?: string } }).state?.status
+        // A Work already ended is left as it is; the next tasks/get reports its real end.
+        if (status === 'running' || status === 'held') await forwarded('work.cancel', { workId: taskId, reason: 'cancelled through MCP tasks/cancel' })
+      } catch (error) {
+        if (error instanceof RpcError) return refuse(-32602, `no task ${taskId}: ${error.message}`)
+        return refuse(-32603, (error as Error).message)
+      }
+      return { result: { resultType: 'complete' } }
+    }
     let record: unknown
     try {
       record = await forwarded('work.show', { workId: taskId })

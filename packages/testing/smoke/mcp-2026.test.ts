@@ -232,3 +232,45 @@ test('mcptask-1: a work.submit without the Tasks extension gets the Work record 
     mcp.close()
   }
 })
+
+test("mcptask-2: through a real Host, tasks/cancel of a running Work's task cancels the Work and acknowledges; for an ended Work it acknowledges and changes nothing; an unknown ID gets -32602", async () => {
+  const mcp = rawMcp()
+  try {
+    const submitted = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } }, true)
+    const taskId = submitted.result.taskId as string
+
+    const refused = await mcp.request('tasks/cancel', { taskId }, false)
+    assert.equal(refused.error.code, -32021)
+
+    const cancelled = await mcp.request('tasks/cancel', { taskId }, true)
+    assert.deepEqual(cancelled.result, { resultType: 'complete' }, JSON.stringify(cancelled))
+    const ended = await mcp.request('tasks/get', { taskId }, true)
+    assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
+    assert.equal(ended.result.result.isError, true)
+    assert.equal(ended.result.result.structuredContent.state.status, 'cancelled')
+
+    // Cancelling it again leaves it as it is.
+    const again = await mcp.request('tasks/cancel', { taskId }, true)
+    assert.deepEqual(again.result, { resultType: 'complete' }, JSON.stringify(again))
+
+    // A Work that ran to success stays succeeded.
+    const run = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'] } }, true)
+    const runId = run.result.taskId as string
+    let done: any
+    for (let i = 0; i < 600; i += 1) {
+      done = await mcp.request('tasks/get', { taskId: runId }, true)
+      if (done.result.status !== 'working') break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(done.result.status, 'completed', JSON.stringify(done))
+    const ack = await mcp.request('tasks/cancel', { taskId: runId }, true)
+    assert.deepEqual(ack.result, { resultType: 'complete' }, JSON.stringify(ack))
+    const after = await mcp.request('tasks/get', { taskId: runId }, true)
+    assert.equal(after.result.result.structuredContent.state.status, 'succeeded')
+
+    const unknown = await mcp.request('tasks/cancel', { taskId: 'work:nothing' }, true)
+    assert.equal(unknown.error.code, -32602)
+  } finally {
+    mcp.close()
+  }
+})
