@@ -451,7 +451,7 @@ export class Capabilities {
         full = true
         return { ref: w.ref, selected: false, reason: 'capable; no free slot' }
       }
-      if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter)' }
+      if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter/site)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
       const reason = ranking.reasons[w.ref] ?? otherPreferred(w) ?? 'capable'
       const tier = tierOf(w)

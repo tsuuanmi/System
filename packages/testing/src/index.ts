@@ -8,7 +8,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Artifacts } from '@system/artifacts/contract'
-import type { VerifyResult, WorkerRequest } from '@system/work'
+import type { FailureFields, VerifyResult, WorkerRequest } from '@system/work'
 import { CLOCKS, systemPath, type Capabilities } from '@system/work/contract'
 import { z } from 'zod'
 
@@ -77,7 +77,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       async run(request) {
         if (process.env.SYSTEM_FAKE_LOG) appendFileSync(process.env.SYSTEM_FAKE_LOG, `${request.workId} ${request.stepId} ${request.attemptId}\n`)
         if (process.env.SYSTEM_FAKE_CRASH_AT === request.stepId) process.kill(process.pid, 'SIGKILL')
-        if (process.env.SYSTEM_FAKE_FAIL === request.stepId) return { status: 'failed', outputs: {}, reason: 'scripted failure' }
+        if (process.env.SYSTEM_FAKE_FAIL === request.stepId) {
+          // SYSTEM_FAKE_FAIL_KIND scripts the failure fields (`failure@1`) the failed attempt carries; without it none.
+          const kind = process.env.SYSTEM_FAKE_FAIL_KIND
+          return { status: 'failed', outputs: {}, reason: 'scripted failure', ...(kind ? { failure: { kind } as FailureFields } : {}) }
+        }
         const held = process.env.SYSTEM_FAKE_HOLD_AT === request.stepId && process.env.SYSTEM_FAKE_HOLD_FILE
         if (held) {
           while (!existsSync(held) && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, CLOCKS.holdFilePollMs))
