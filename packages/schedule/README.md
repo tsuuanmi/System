@@ -61,6 +61,7 @@ exit 1. `carryItem` prints one JSON record and exits 0 only when the Item ended 
 | File | Role |
 |---|---|
 | [`src/carry.ts`](src/carry.ts) | One Item from claim to merged or failed (`carryItem`; `prepareWork`, `runAndMaybeRetry`, `verdictOf`, `skipReason` for the Pass) |
+| [`src/migrate.ts`](src/migrate.ts) | `migrateItems`, `system items migrate`: the Item files of a STATUS.md written to the checkout |
 | [`src/docs-in-step.ts`](src/docs-in-step.ts) | The docs an Item's Task names to keep in step |
 | [`src/workflow-choice.ts`](src/workflow-choice.ts) | The Workflow an Item's line names and the Accounts that can run it |
 | [`src/candidates.ts`](src/candidates.ts) | Which STATUS.md Items a Pass may take, and the paths each names |
