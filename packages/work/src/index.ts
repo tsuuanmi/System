@@ -25,7 +25,7 @@ import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
 import { anchorProblems, itemFileAnchorProblems, pathsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
-import type { ItemFile } from './item.ts'
+import { ITEM_KIND, itemSchema, type ItemFile } from './item.ts'
 import type { Item } from './status-parse.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
@@ -237,6 +237,7 @@ export class WorkService {
     const producer = { type: 'operator' as const, ref: caller.operatorId }
     let base: string | undefined
     let intent: string | undefined
+    let itemArtifact: string | undefined
     let branch: string | undefined
     let note: string | undefined
     let fromStatus = false
@@ -258,11 +259,11 @@ export class WorkService {
       }
       // anchor-2: the line must rest on Anchors that hold at the commit it was read at; `force` does not lift it. anchorfix-1: checked before ensureOriginBranch,
       // so a refused Item leaves no Batch branch on the remote; a line with a branch the remote does not hold yet is checked at the commit the line was read at.
+      const itemFile = status.itemFiles?.get(item)
       {
         const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
         const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
-        const itemFile = status.itemFiles?.get(item)
         const problems = await anchorProblemsAt(repo!.top, commit, itemFile ?? line)
         if (problems.length) throw new AnchorError(item, problems)
       }
@@ -282,6 +283,19 @@ export class WorkService {
         if (found.length !== 1)
           throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
         intent = found[0]
+      }
+      if (itemFile) {
+        // ADR-0033 decision 6: the Task of a file Item carries its `item@1` Artifact (at the commit it was read at) and its YAML in instructions.
+        itemArtifact = (
+          await this.artifacts.put({
+            ...ITEM_KIND,
+            content: itemFile,
+            ...(status.commit ? { subject: { type: 'git-commit', ref: status.commit } } : {}),
+            classification: 'local-private',
+            producer,
+          })
+        ).id
+        instructions = `Carry out Item ${item} (.system/items/${item}.yaml):\n\n${stringifyYaml(itemFile).trimEnd()}`
       }
     }
     if (repository) {
@@ -314,6 +328,7 @@ export class WorkService {
         })
       ).id
     }
+    if (itemArtifact && !context.includes(itemArtifact)) context = [...context, itemArtifact]
     if (intent && !context.includes(intent)) context = [...context, intent]
     const task = await this.artifacts.put({
       ...TASK_KIND,
@@ -405,6 +420,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const artifacts = ctx.get('artifacts') as Artifacts
   const dispose = [
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema }),
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema }),
     ...registerRecordKinds(artifacts),
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema }),
     artifacts.registerKind({ ...VERDICT_KIND, content: verdictSchema }),

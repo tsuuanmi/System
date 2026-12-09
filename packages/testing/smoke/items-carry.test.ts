@@ -71,6 +71,74 @@ test('sch-1: system items carry carries a Ready Item through a real Host and ski
   )
 })
 
+test('itemf-3: a Pass over a file Item gives the Worker a Task whose context holds the item@1 Artifact of that file, at the commit it was read at', async () => {
+  const fileRepo = mkdtempSync(join(home, 'file-repo-'))
+  const git = (...args: string[]) => gitIn(fileRepo, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(fileRepo, 'README.md'), 'hello world\n')
+  const yaml = [
+    'id: f-1',
+    'title: File item',
+    'goal: Carry out f-1',
+    'anchors:',
+    '  - path: README.md',
+    '    excerpt: hello world',
+    'files:',
+    '  - path: README.md',
+    '    why: already there',
+    'tests:',
+    '  - path: tests/f-1.test.ts',
+    '    name: f-1',
+    'entryNone: smoke test',
+    'doneWhen:',
+    '  - text: it passes',
+    '',
+  ].join('\n')
+  mkdirSync(join(fileRepo, '.system', 'items'), { recursive: true })
+  writeFileSync(join(fileRepo, '.system', 'items', 'f-1.yaml'), yaml)
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const commit = git('rev-parse', 'HEAD').trim()
+
+  rmSync(log, { force: true })
+  const res = system(['items', 'carry', '--repo', fileRepo])
+  const reportId = res.stdout.trim()
+  assert.match(reportId, /^sha256:[0-9a-f]{64}$/, `expected report Artifact ID, got: ${res.stdout}\n${res.stderr}`)
+  const realHost = hostClient({
+    open: (who, opts) => openCurrent(home, who, opts),
+    err: () => undefined,
+  })
+  const works = (await realHost.call('work.list', {})).filter((w) => w.item === 'f-1')
+  assert.equal(works.length, 1)
+  const work = await realHost.call('work.show', { workId: works[0]!.id })
+  const taskId = (work.events[0] as { input?: string }).input
+  assert.ok(taskId, 'expected admitted event to have input Task ID')
+  const taskShown = (await realHost.call('artifact.show', { id: taskId })) as {
+    state: string
+    envelope: { content: { item?: string; instructions: string; context?: string[] } }
+  }
+  assert.equal(taskShown.state, 'stored')
+  const task = taskShown.envelope.content
+  assert.equal(task.item, 'f-1')
+  assert.match(task.instructions, /f-1/)
+  assert.match(task.instructions, /goal: Carry out f-1/)
+  assert.ok(task.context?.length, 'expected Task context to hold the item@1 Artifact')
+  const contextEnvelopes = await Promise.all(
+    task.context!.map(
+      (id) =>
+        realHost.call('artifact.show', { id }) as Promise<{
+          state: string
+          envelope: { kind: string; schemaVersion: number; subject?: { type: string; ref: string }; content: Record<string, unknown> }
+        }>,
+    ),
+  )
+  const itemEnv = contextEnvelopes.find((e) => e.state === 'stored' && e.envelope.kind === 'item' && e.envelope.schemaVersion === 1)?.envelope
+  assert.ok(itemEnv, 'expected an item@1 Artifact in Task context')
+  assert.deepEqual(itemEnv.subject, { type: 'git-commit', ref: commit })
+  assert.equal(itemEnv.content.id, 'f-1')
+  assert.equal(itemEnv.content.goal, 'Carry out f-1')
+})
+
 test('sch-2: system items carry --repo <path> without an Item ID runs a pass over two Ready Items through a real Host', () => {
   const passRepo = mkdtempSync(join(home, 'pass-repo-'))
   const git = (...args: string[]) => gitIn(passRepo, args)
