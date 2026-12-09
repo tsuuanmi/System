@@ -28,6 +28,12 @@ test('vendorFailure turns a vendor message into fields: quota, signed out, toolc
   assert.deepEqual(vendorFailure('usage limit reached; resets at 2026-11-14T15:30:00Z'), { kind: 'quota', cause: 'vendor-text' })
   assert.deepEqual(vendorFailure('Your workspace is out of credits'), { kind: 'quota', cause: 'vendor-text' })
   assert.equal(vendorFailure('Invalid API key · Please run /login')?.kind, 'signed-out')
+  assert.equal(vendorFailure('Verification Required')?.kind, 'signed-out')
+  assert.equal(
+    vendorFailure('Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.')?.kind,
+    'signed-out',
+  )
+  assert.equal(vendorFailure('Eligibility check failed: quota service unavailable'), undefined)
   assert.equal(vendorFailure('only /usr/bin/node v10.19.0 is present')?.kind, 'toolchain')
   assert.equal(vendorFailure(`the shell could not start: ${'bw' + 'rap'}: command not found`)?.kind, 'toolchain')
   assert.equal(vendorFailure('invalid model selection')?.kind, 'adapter')
