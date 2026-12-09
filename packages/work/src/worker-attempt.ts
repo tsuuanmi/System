@@ -1,6 +1,6 @@
 /** A Worker attempt: choose the Account and dispatch (in the lane), run it (outside), observe its result (in the lane). */
 import { randomUUID } from 'node:crypto'
-import { rerunOf, resolveRef, settled } from './next-move.ts'
+import { rerunOf, resolveRef, retryMove, settled } from './next-move.ts'
 import { CLOCKS } from './clocks.ts'
 import { cpuWaitReason } from './pressure.ts'
 import { usageRecord } from './usage.ts'
@@ -133,14 +133,17 @@ async function failedOnStep(core: Core, record: WorkRecord, stepId: string, capa
  */
 export async function readingsFor(core: Core, record: WorkRecord): Promise<Map<string, QuotaReading>> {
   const { state } = record
+  const spec = core.specOf(record)
+  // The step a failing verdict reopens in the lane still reads succeeded here; retryMove is pure, so it is asked now.
+  const reopening = retryMove(record, spec)?.event.stepId
   // Steps ready to start, and failed ones a retry may reopen in the same section.
-  const next = core
-    .specOf(record)
-    .steps.filter(
-      (s): s is Extract<Step, { capabilities: string[] }> =>
-        isWorkerStep(s) &&
-        (state.steps[s.id]!.state === 'failed' || (state.steps[s.id]!.state === 'pending' && (s.dependsOn ?? []).every((d) => settled(state, d)))),
-    )
+  const next = spec.steps.filter(
+    (s): s is Extract<Step, { capabilities: string[] }> =>
+      isWorkerStep(s) &&
+      (s.id === reopening ||
+        state.steps[s.id]!.state === 'failed' ||
+        (state.steps[s.id]!.state === 'pending' && (s.dependsOn ?? []).every((d) => settled(state, d)))),
+  )
   const admitted = record.events[0]
   const workers = new Map<string, WorkerPort>()
   for (const s of next) {

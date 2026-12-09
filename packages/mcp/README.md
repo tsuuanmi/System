@@ -51,6 +51,16 @@ Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `wo
 `notifications/resources/updated`. A subscription is watched again each time a connection to the Host is opened (see
 the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
 
+The Items of a repository are resources too: `system://items/<repo>` (read: `items.query`) and
+`system://item/<repo>/<id>` (that Item with its state and Works). A subscriber to either hears
+`notifications/resources/updated` when a Work of it changes, from the same `work.changed`. The Works watched are those the
+Item has when the client subscribes, and those found again when a watched Work changes or this session submits, runs or
+retries one: a Work another session submits later is not heard until one of those happens.
+
+Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
+row without one) and returns `structuredContent` beside the text. A result that is not an object (a list, a text) is the
+`result` property of one.
+
 ### Recovery across `system update`
 
 A session outlives `system update`. A call that finds the connection closed (the Host restarted) reconnects once with
@@ -66,7 +76,7 @@ symlinked import path to its first target), and the session continues without re
 - A failed call is a tool result with `isError: true` whose text is the Host's error line; an unknown tool is
   `unknown tool <name>`.
 - A lost connection says why (the Host stopped or was restarted), so a session can tell it from a Host that never ran.
-- An unreadable resource URI is `unknown resource <uri>: a resource is system://work/<id>`.
+- An unreadable resource URI is `unknown resource <uri>: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`.
 - A notification the client never got goes to stderr as `system: mcp: <what> not sent: <reason>`.
 - `system mcp` takes no argument; one is refused with `usage: system mcp` and exit code 2.
 - The session ends when the client closes stdin; the exit code is 0.
@@ -138,12 +148,12 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ### Direct consumer
 
 - **Tools.** The caller-authority operations above, named as the table names them (shown with `_` for `.` by some
-  clients), each with the operation's summary and JSON Schema.
+  clients), each with the operation's summary, JSON Schema of its params and `outputSchema`.
 - **Instructions.** The initialize result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
   [Workflows](../workflows/README.md), and says that only a human approves, denies or verifies again, so the session
   prints the command for the operator.
-- **Resources.** `system://work/<id>`, one per Work, read as the JSON of `work.show` (`application/json`).
+- **Resources.** `system://work/<id>`, one per Work, read as the JSON of `work.show` (`application/json`); `system://items/<repo>` and `system://item/<repo>/<id>` as above, listed as resource templates.
 - **Bounded results.** A tool result over 32 KiB ends in a `[cut: ...]` marker naming the call that returns the rest.
 
 -----

@@ -8,8 +8,10 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { realSubprocess } from '../../testing/support/process.ts'
 import { AccountHealth } from '../src/health.ts'
 import { launch, profileLockPid } from '../src/launch.ts'
+import { BrowserSession } from '../src/session.ts'
 import { webWorker } from '../src/worker.ts'
 import { hostname } from 'node:os'
 import { account, alive, evidenceOf, eventually, memory, request, root, run, site, skip, standInChrome, standInSession, task, web } from './attempt-support.ts'
@@ -89,6 +91,27 @@ test('a cancel and the attempt time limit each end Chrome with its tab closed, a
     assert.equal(close.status, 'ok')
     assert.equal(profileLockPid(config.profileDir), undefined, 'Chrome ended')
   }
+})
+
+test('a page closed during the answer records failure kind `adapter` with cause `session_broken`', {
+  skip,
+  timeout: 60_000,
+}, async () => {
+  const fake = await site({ thinkMs: 100, answer: 'word '.repeat(200) })
+  const config = web(fake)
+  const session = new BrowserSession({ web: config, subprocess: realSubprocess() })
+  const origTab = session.tab.bind(session)
+  session.tab = async (signal) => {
+    const tab = await origTab(signal)
+    void eventually(() => fake.sent.length > 0, 'the prompt never reached the page')
+      .then(() => new Promise((r) => setTimeout(r, 300)))
+      .then(() => tab.page.close())
+    return tab
+  }
+  const { artifacts } = memory()
+  const result = await webWorker(account(config, { session }), artifacts, join(root, 'attempts')).run(request({ task: await task(artifacts, 'x') }, ['report']))
+  assert.equal(result.status, 'failed')
+  assert.deepEqual(result.failure, { kind: 'adapter', cause: 'session_broken' })
 })
 
 test('a profile that another live Chrome holds is never launched, and that Chrome is left alone', { timeout: 30_000 }, async () => {

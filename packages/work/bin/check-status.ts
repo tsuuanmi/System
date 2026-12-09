@@ -7,10 +7,12 @@
  * open the store. `--intents <file>` names the stored `intent@1` IDs (one `sha256:<hex>` per line) to check against; without
  * it the existence check is skipped and the result says so in a `note:` line (never a silent pass).
  *
+ * Item itemf-4: when `.system/items/` exists, `check-items.ts` checks its Item files too (and STATUS.md may be absent).
+ *
  * Item itemlint-1: warns on stderr (`warning: <id>: ...`) for an open Item whose line cannot be a brief (names no tracked
  * path from `git ls-files`, or has neither `red first` nor `tests`), without changing the exit code.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { gitSync, readAtSync, toplevelSync } from '../../git/src/index.ts'
 import { anchorProblems, entryTestsOf } from '../src/anchors.ts'
@@ -84,6 +86,24 @@ const flag = args.indexOf('--intents')
 const intentsFile = flag >= 0 ? args.splice(flag, 2)[1] : undefined
 const path = args[0] ?? 'STATUS.md'
 try {
+  let top: string | undefined
+  try {
+    top = toplevelSync(dirname(resolve(path)))
+  } catch {
+    top = undefined // not inside a repository: there is no `.system/items/` to read
+  }
+  // Item itemf-4 (ADR-0033): `.system/items/` is checked too when it exists; the module imports zod, so it is loaded only then.
+  // N-1: STATUS.md is still checked when present; the release after the one that ships itemf-10 removes that path.
+  if (top && existsSync(resolve(top, '.system/items'))) {
+    const { checkItems } = await import('./check-items.ts')
+    const found = checkItems(top)
+    if (found.problems.length)
+      throw new Error(
+        `.system/items has ${found.problems.length} problem${found.problems.length === 1 ? '' : 's'}:\n${found.problems.map((p) => `  ${p}`).join('\n')}`,
+      )
+    console.log(`.system/items: ${found.count} Items, no problems`)
+    if (!existsSync(path)) process.exit(0)
+  }
   const text = readFileSync(path, 'utf8')
   const { items } = parseStatus(text, { strict: true })
   const withIntent = items.filter((item) => item.intent)

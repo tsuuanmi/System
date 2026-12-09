@@ -53,7 +53,7 @@ at the same time.
 ```
 
 `system mcp` is an agent client of the same socket: a stdio MCP server that
-offers only the operations the table marks `authority: 'caller'`, and forwards each call.
+offers only the operations the table marks `authority: 'caller'`, and forwards each call; each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` (Item itemf-7).
 
 ## Parts
 
@@ -84,7 +84,8 @@ never a copy taken before an `await`.
   lost Host left): it is read and applied outside, so a merge that runs the
   checks on its merge commit for minutes holds no other Work's command
   (lanefx-1). A Worker step's quota readings, which may spawn a CLI, are taken
-  before the dispatching section, which decides from them (lanefx-2).
+  before the dispatching section, which decides from them (lanefx-2), including
+  for the step a failing verdict is about to reopen automatically.
 - **A stuck section is named.** Each entry passes a name (the caller and the Work or attempt). `host.status` adds
   `lane: { section, since }` while a section runs (read-only, so it answers while the lane is held); the Host logs
   one warning line when a section has run longer than `laneQuietMs`, and one when it ends. Nothing is cut or failed.

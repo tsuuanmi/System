@@ -13,6 +13,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -27,3 +30,8 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 scripts/docs.py impact "origin/${{ github.base_ref }}"
+      # Item cistatus-1: the Anchor rule (ADR-0029) needs the base to see the lines this change adds; no install or build is needed.
+      - name: Check STATUS.md
+        env:
+          SYSTEM_CHECK_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: node packages/work/bin/check-status.ts STATUS.md

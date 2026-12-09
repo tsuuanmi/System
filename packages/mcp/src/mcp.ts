@@ -7,8 +7,10 @@
  * that finds the connection closed (the Host restarted) reconnects once and is
  * sent again only if its repeat is idempotent: a read, or a write with a `commandId` (made here when the caller gave none). It
  * decides nothing: who may do what is the Host's, from the caller it declares.
- * Each Work is also a resource, `system://work/<id>`, whose reading
- * is `work.show`; a subscription is a `work.watch` on the connection, and the
+ * Each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` beside its text (a result that is
+ * not an object is the `result` of one). Each Work is also a resource, `system://work/<id>`, whose reading
+ * is `work.show`; the Items of a repository are `system://items/<repo>` (`items.query`) and each is `system://item/<repo>/<id>`.
+ * A subscription is a `work.watch` on the connection (for an Item, on each of its Works), and the
  * Host's `work.changed` (see the Host README) becomes
  * `notifications/resources/updated`.
  */
@@ -18,13 +20,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
   ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
   SubscribeRequestSchema,
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { Caller } from '@system/work'
-import { NotRunning, RpcError, annotationsOf, paramsSchemaOf, tableOf, type Client, type Methods } from '@system/host-protocol'
+import { NotRunning, RpcError, annotationsOf, outputSchemaOf, paramsSchemaOf, structuredOf, tableOf, type Client, type Methods } from '@system/host-protocol'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
@@ -40,6 +43,7 @@ export const toolsOf = ({ operations, tableOf }: Code) =>
       name,
       description: row.summary,
       inputSchema: paramsSchemaOf(row),
+      outputSchema: outputSchemaOf(row),
       annotations: annotationsOf(row),
     }))
 
@@ -47,6 +51,8 @@ export const tools = toolsOf({ operations, tableOf })
 
 /** The call policy's rows of a code's table (which operations only read, which take a `commandId`), for its shapes only. */
 const rowsOfCode = ({ operations, tableOf }: Code): Map<string, Row> => rowsOf(tableOf(operations({} as Services)))
+/** A code's table, for the shape of each result (`structuredContent`). */
+const methodsOfCode = ({ operations, tableOf }: Code): Methods => tableOf(operations({} as Services))
 
 /**
  * What a session is told when it connects (the MCP `instructions`), so that
@@ -206,12 +212,20 @@ function boundText(text: string, tool: string): string {
 }
 
 const WORK_URI = /^system:\/\/work\/(.+)$/
+const ITEMS_URI = /^system:\/\/items\/(.+)$/
+const ITEM_URI = /^system:\/\/item\/(.+)\/([^/]+)$/
 
-/** The Work a resource URI names. */
-const workOf = (uri: string): string => {
-  const id = WORK_URI.exec(uri)?.[1]
-  if (!id) throw new Error(`unknown resource ${uri}: a resource is system://work/<id>`)
-  return id
+/** What a resource URI names: a Work, the Items of a repository, or one Item. */
+type Resource = { kind: 'work'; workId: string } | { kind: 'items'; repository: string } | { kind: 'item'; repository: string; item: string }
+
+const resourceOf = (uri: string): Resource => {
+  const work = WORK_URI.exec(uri)?.[1]
+  if (work) return { kind: 'work', workId: work }
+  const item = ITEM_URI.exec(uri)
+  if (item) return { kind: 'item', repository: item[1]!, item: item[2]! }
+  const items = ITEMS_URI.exec(uri)?.[1]
+  if (items) return { kind: 'items', repository: items }
+  throw new Error(`unknown resource ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`)
 }
 
 /** Serve MCP on stdio until the client closes it; resolves the exit code. */
@@ -234,18 +248,33 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
   }
   /** The Works the client subscribed to; each connection to the Host watches them again when it is opened. */
   const subscribed = new Set<string>()
+  /**
+   * The Item resources the client subscribed to, each with the Works of it that this connection watches. The Host sends `work.changed`
+   * for a watched Work only, so the Works are those that exist when the client subscribes, and those found again when a watched Work
+   * changes or this session submits, retries or runs one.
+   */
+  const itemWatches = new Map<string, Set<string>>()
+  const watchedIds = () => new Set([...subscribed, ...[...itemWatches.values()].flatMap((ids) => [...ids])])
+  const notify = (uri: string) => void server.sendResourceUpdated({ uri }).catch(noticeFailed(`resource update of ${uri}`))
   const heard = (method: string, params: unknown) => {
     if (method !== 'work.changed') return
     const { workId } = params as { workId: string }
-    if (subscribed.has(workId)) void server.sendResourceUpdated({ uri: `system://work/${workId}` }).catch(noticeFailed(`resource update of ${workId}`))
+    if (subscribed.has(workId)) notify(`system://work/${workId}`)
+    for (const [uri, ids] of itemWatches)
+      if (ids.has(workId)) {
+        notify(uri)
+        void refreshItems([uri])
+      }
   }
   let current = tools
   let rows = rowsOfCode({ operations, tableOf })
+  let methods = new Map(Object.entries(methodsOfCode({ operations, tableOf })))
   /** The Host runs newer code: list its tools; if its table cannot be read, keep the list. */
   const newCode = (code: Code) => {
     try {
       current = toolsOf(code)
       rows = rowsOfCode(code)
+      methods = new Map(Object.entries(methodsOfCode(code)))
     } catch {
       return
     }
@@ -254,7 +283,7 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
   const connectHost = async (): Promise<Client> => {
     const client = await open(who, newCode)
     client.onNotice(heard)
-    const watches = [...subscribed].map((workId) => ({ workId }))
+    const watches = [...watchedIds()].map((workId) => ({ workId }))
     await Promise.allSettled(watches.map((params) => client.call('work.watch', params)))
     return client
   }
@@ -305,14 +334,41 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
       throw failed(error)
     }
   }
+  /** The Works an Item resource covers now: those of its Item, or of every Item of the repository. */
+  const worksOf = async (resource: Resource): Promise<string[]> => {
+    if (resource.kind === 'work') return []
+    const { items } = (await forwarded('items.query', { repository: resource.repository })) as { items: { id: string; works: { id: string }[] }[] }
+    return items.filter((i) => resource.kind === 'items' || i.id === resource.item).flatMap((i) => i.works.map((w) => w.id))
+  }
+  /** Watch the Works an Item resource covers that this connection does not watch yet. */
+  const refreshItems = async (uris: string[]) => {
+    for (const uri of uris) {
+      const ids = itemWatches.get(uri)
+      if (!ids) continue
+      try {
+        for (const workId of await worksOf(resourceOf(uri)))
+          if (!watchedIds().has(workId)) {
+            await forwarded('work.watch', { workId })
+            ids.add(workId)
+          } else ids.add(workId)
+      } catch (error) {
+        noticeFailed(`watch of ${uri}`)(error)
+      }
+    }
+  }
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     try {
       if (!current.some((tool) => tool.name === params.name)) throw new Error(`unknown tool ${params.name}`)
       let args = withWorkflowFile(params.name, params.arguments ?? {})
       if (params.name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
       const result = await forwarded(params.name, args)
+      // A Work this session started may be one an Item subscription has not seen.
+      if (/^(work\.(submit|run|retry)|milestone\.merge)$/.test(params.name)) void refreshItems([...itemWatches.keys()])
+      const shown = params.name === 'work.show' ? boundShow(result) : result
+      const method = methods.get(params.name)
       return {
-        content: [{ type: 'text' as const, text: boundText(JSON.stringify(params.name === 'work.show' ? boundShow(result) : result) ?? 'null', params.name) }],
+        content: [{ type: 'text' as const, text: boundText(JSON.stringify(shown) ?? 'null', params.name) }],
+        ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
       }
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
@@ -326,25 +382,59 @@ export async function runMcp(args: string[], home: string, open: (who: Caller, o
       mimeType: 'application/json',
     })),
   }))
-  server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => ({
-    contents: [
+  /** The data of a resource: a Work's record, the `items.query` of a repository, or one Item of it. */
+  const readResource = async (resource: Resource): Promise<{ data: unknown; tool: string }> => {
+    if (resource.kind === 'work') return { data: boundShow(await forwarded('work.show', { workId: resource.workId })), tool: 'work.show' }
+    const query = (await forwarded('items.query', { repository: resource.repository })) as { items: { id: string }[] }
+    if (resource.kind === 'items') return { data: query, tool: 'items.query' }
+    const item = query.items.find((i) => i.id === resource.item)
+    if (!item) throw new Error(`no Item ${resource.item} in ${resource.repository}`)
+    return { data: { repository: resource.repository, item }, tool: 'items.query' }
+  }
+  server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+    const { data, tool } = await readResource(resourceOf(params.uri))
+    return { contents: [{ uri: params.uri, mimeType: 'application/json', text: boundText(JSON.stringify(data), tool) }] }
+  })
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({
+    resourceTemplates: [
+      { uriTemplate: 'system://work/{id}', name: 'work', description: 'A Work: its record (`work.show`).', mimeType: 'application/json' },
       {
-        uri: params.uri,
+        uriTemplate: 'system://items/{repository}',
+        name: 'items',
+        description:
+          'The Items of a repository with their state and Works, and the totals (`items.query`). A subscriber hears when a Work of one of them changes.',
         mimeType: 'application/json',
-        text: boundText(JSON.stringify(boundShow(await forwarded('work.show', { workId: workOf(params.uri) }))), 'work.show'),
+      },
+      {
+        uriTemplate: 'system://item/{repository}/{id}',
+        name: 'item',
+        description: 'One Item of a repository, with its state and Works. A subscriber hears when a Work of the Item changes.',
+        mimeType: 'application/json',
       },
     ],
   }))
   server.setRequestHandler(SubscribeRequestSchema, async ({ params }) => {
-    const workId = workOf(params.uri)
-    await forwarded('work.watch', { workId })
-    subscribed.add(workId)
+    const resource = resourceOf(params.uri)
+    if (resource.kind === 'work') {
+      await forwarded('work.watch', { workId: resource.workId })
+      subscribed.add(resource.workId)
+      return {}
+    }
+    itemWatches.set(params.uri, new Set())
+    await refreshItems([params.uri])
     return {}
   })
   server.setRequestHandler(UnsubscribeRequestSchema, async ({ params }) => {
-    const workId = workOf(params.uri)
-    subscribed.delete(workId)
-    await forwarded('work.unwatch', { workId })
+    const resource = resourceOf(params.uri)
+    if (resource.kind === 'work') {
+      subscribed.delete(resource.workId)
+      if (!watchedIds().has(resource.workId)) await forwarded('work.unwatch', { workId: resource.workId })
+      return {}
+    }
+    const ids = itemWatches.get(params.uri) ?? new Set<string>()
+    itemWatches.delete(params.uri)
+    const kept = watchedIds()
+    for (const workId of ids) if (!kept.has(workId)) await forwarded('work.unwatch', { workId }).catch(noticeFailed(`unwatch of ${workId}`))
     return {}
   })
   const closed = new Promise<void>((resolve) => {
