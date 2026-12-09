@@ -21,6 +21,7 @@ const LAYERS: Record<string, number> = {
   git: 0,
   workflows: 0,
   work: 1,
+  context: 1,
   'host-protocol': 2,
   attempt: 2,
   'runtime-cli': 3,
