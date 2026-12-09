@@ -351,6 +351,39 @@ test("a failed check's reason is the tail of its output, unfiltered, bounded and
   assert.equal(failureLine('docs', 1, null, 'token=abc123\n', ['abc123']).reason, 'docs: token=[redacted]')
 })
 
+test('a failing check that prints to both stdout and stderr quotes both in the reason', async () => {
+  const { result } = await verifyChange(
+    `checks:\n  - name: repository-policy\n    run: 'grep -qx good value.txt && exit 0; echo "F401 unused import"; echo "Audited 8 packages in 0.20ms" >&2; exit 1'\n`,
+    { 'value.txt': 'bad\n' },
+  )
+  assert.equal(result.verdict, 'fail')
+  assert.ok(result.reason.includes('repository-policy: stdout: F401 unused import | stderr: Audited 8 packages in 0.20ms'), result.reason)
+})
+
+test('failureLine labels both streams within OWN_ERROR_MAX when both have text, and keeps one stream unlabelled', () => {
+  assert.equal(
+    failureLine('lint', 1, null, { stdout: 'err on stdout\n', stderr: 'progress on stderr\n' }).reason,
+    'lint: stdout: err on stdout | stderr: progress on stderr',
+  )
+  // Whitespace-only other stream counts as one stream (unlabelled).
+  assert.equal(failureLine('lint', 1, null, { stdout: 'only stdout\n', stderr: '   \n' }).reason, 'lint: only stdout')
+  assert.equal(failureLine('lint', 1, null, { stdout: ' \t\n', stderr: 'only stderr\n' }).reason, 'lint: only stderr')
+  // Both long: shared 300-char bound after "lint: ".
+  const bothLong = failureLine('lint', 1, null, { stdout: 'a'.repeat(500), stderr: 'b'.repeat(500) }).reason
+  assert.ok(bothLong.length <= 'lint: '.length + 300, String(bothLong.length))
+  assert.ok(bothLong.includes('stdout: '), bothLong)
+  assert.ok(bothLong.includes('stderr: '), bothLong)
+  // One short, one long: the long stream uses the leftover budget.
+  const oneLong = failureLine('lint', 1, null, { stdout: 'b'.repeat(250), stderr: 'ok' }).reason
+  assert.ok(oneLong.includes(`stdout: ${'b'.repeat(250)}`), oneLong)
+  assert.ok(oneLong.includes('stderr: ok'), oneLong)
+  // Secrets masked in both streams.
+  assert.equal(
+    failureLine('lint', 1, null, { stdout: 'key=sec1', stderr: 'tok=sec2' }, ['sec1', 'sec2']).reason,
+    'lint: stdout: key=[redacted] | stderr: tok=[redacted]',
+  )
+})
+
 test('when only some failed checks fail on the base too, the verdict is fail', async () => {
   const { result } = await verifyChange('checks:\n  - name: broken\n    run: "false"\n  - name: value-is-good\n    run: grep -qx good value.txt\n', {
     'value.txt': 'bad\n',

@@ -126,9 +126,9 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   Workflow's bare name, and send its contents; see
   [the cli README](../../packages/cli/README.md#commands)), and `work.run`, `work.retry` and `approval.decide`
   answer once the Work is being driven, so a refusal still reaches the caller
-  and a long run does not hold the call. `work.retry` hands the step's partial output, or the change a held Work's
+  and a long run does not hold the call. `work.retry` hands the step's latest change, or the partial output of a later failed attempt, or the change a held Work's
   step produced, to the new attempt as `previous`, and its `--reason` to the Worker's prompt
-  ("Why this step runs again"); it refuses a verify step whatever the
+  ("Why this step runs again"); when the Work's last verdict on a verify step after it failed, it records that verdict as `failure` (and a conflict's moved tip as `base`), as an automatic reopen does; it refuses a verify step whatever the
   caller type; asking a check again is `work.verifyAgain`, an `operator` operation served only on the operator
   socket (`system work retry <work> --step <verify step>`, after the terminal confirmation
   of ADR-0011); approving a release commit is `release.approve`, the same way (`system release approve <commit>`,
@@ -198,7 +198,7 @@ spending an attempt or retry, or waits (`waiting: quota`) when none is left.
 An Account whose quota read fails with an authentication error is `unavailable` with the
 reason `signed out`: routing skips it until a later read succeeds, and a step whose failure field
 says `signed-out` is an Outside failure with that cause.
-A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
+A Worker attempt that fails with `signed-out` (the Account's sign-in is missing, expired or refused), `toolchain` (no usable Node or pnpm in the sandbox), `adapter`
 (headless tool denial, non-JSON structured final result, or invalid model selection), or `site` (ADR-0031: the Site a
 web Worker drives failed; readers accept it before any producer writes it) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
@@ -418,3 +418,7 @@ Satisfied); `status` and `workers.list` (`ready`) use the same check.
 
 itemid-1: `task.new` for an Item also refuses, without `force`, when a succeeded Work of that Item ID and repository
 merged, naming that Work; a new Item cannot take the ID of a finished one.
+
+itemf-6: `items.query` reads the Items the way `status` does and adds the Works of each Item and the totals (ended, accepted, success rate, cost,
+duration, as `work.report` defines them). `status` and `items.query` flag a `todo` Item with an Anchor that no longer holds at the integration
+tip as `stale`, and a Claim with no Work for `claimIdleDays` of `.system/repository.yaml` as idle; nothing is ended or deleted.

@@ -133,6 +133,39 @@ describe('verify', { concurrency: true }, () => {
     assert.match(record.state.reason!, /checks=fail/)
   })
 
+  // retryprev-1: a retry of the Worker step continues from its latest change.
+  test("Software Engineering: work retry of the implement step records the step's last output as previous", async () => {
+    const repository = gitRepo('checks:\n  - name: no-env\n    run: test ! -f ENV.json\n')
+    const ran = await system(['work', 'submit', '--workflow', SE, '--input', await task('FAKE:env', repository)])
+    assert.equal(ran.status, 1)
+    const workId = ran.stdout.trim()
+    const before = await show(workId)
+    const last = before.state.steps.implement!.outputs.change
+    assert.ok(last)
+    const again = await system(['work', 'retry', workId, '--step', 'implement', '--reason', 'try again'])
+    assert.equal(again.status, 1, 'the retried change fails the same check again')
+    const record = JSON.parse((await system(['work', 'show', workId])).stdout) as { events: { type: string; stepId?: string; previous?: string }[] }
+    const reopened = record.events.filter((e) => e.type === 'reopened' && e.stepId === 'implement').at(-1)!
+    assert.equal(reopened.previous, last)
+  })
+
+  // retryfail-1: a caller's retry after a failing verdict hands the Worker that verdict's failing checks.
+  test('Software Engineering: work retry of the implement step after a failing check hands the Worker the verdict as input failure', async () => {
+    const repository = gitRepo('checks:\n  - name: no-env\n    run: test ! -f ENV.json\n')
+    const ran = await system(['work', 'submit', '--workflow', SE, '--input', await task('FAKE:env', repository)])
+    assert.equal(ran.status, 1)
+    const workId = ran.stdout.trim()
+    const verdictId = (await show(workId)).events.findLast((e) => e.type === 'verified')!.verdictId
+    assert.ok(verdictId)
+    await system(['work', 'retry', workId, '--step', 'implement', '--reason', 'try again'])
+    const record = JSON.parse((await system(['work', 'show', workId])).stdout) as {
+      events: { type: string; stepId?: string; failure?: string; inputs?: Record<string, string> }[]
+    }
+    assert.equal(record.events.findLast((e) => e.type === 'reopened' && e.stepId === 'implement')!.failure, verdictId)
+    const attempt = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === 'implement')!
+    assert.equal(attempt.inputs!.failure, verdictId, 'the attempt lists the failure input, which the Runtime writes as in/failure-1-<check>.txt')
+  })
+
   test('Software Engineering: a change whose checks file the Host cannot read fails the Work naming the file, and no check runs', async () => {
     const repository = gitRepo('checks:\n  - name: ran\n    run: touch "$(git rev-parse --git-common-dir)/ran-marker"\n')
     const marker = join(repository, '.git', 'ran-marker')

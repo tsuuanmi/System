@@ -235,6 +235,11 @@ export interface ItemState {
   workId?: string
   since?: string
   idleSince?: string
+  /** A `todo` Item with an Anchor that no longer holds at the integration tip (GLOSSARY: Stale), and the Anchor problems. Set by `projectStatus`. */
+  stale?: true
+  staleReason?: string[]
+  /** A Claim with no Work for `claimIdleDays` (the repository's config). Set by `projectStatus`. */
+  idleClaim?: true
 }
 
 /** `; outside failures: <n>` over the Works of a done Item, or nothing. */

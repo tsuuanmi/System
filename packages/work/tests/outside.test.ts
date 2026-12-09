@@ -116,3 +116,26 @@ test('wfail-1: the kinds site and process are accepted; site is Outside and acco
   assert.equal(isAccountRetryableOutside('site'), true)
   assert.equal(isAccountRetryableOutside('process'), true) // wfail-3: on another Provider
 })
+
+test('signretry-1: signed-out is account-retryable and excludes only the failed Account, not its Provider', async () => {
+  const { isAccountRetryableOutside } = await import('../src/outside.ts')
+  const { failedOutsideAccounts } = await import('../src/controller-helpers.ts')
+  assert.equal(isAccountRetryableOutside('signed-out'), true)
+  const record = {
+    id: 'w1',
+    state: { status: 'running', steps: {} },
+    events: [
+      { type: 'dispatched', at: '2026-01-01T00:00:00Z', stepId: 'implement', attemptId: 'a1', executor: 'worker', selected: 'alpha/one' },
+      {
+        type: 'observed',
+        at: '2026-01-01T00:00:01Z',
+        stepId: 'implement',
+        attemptId: 'a1',
+        status: 'failed',
+        reason: 'signed out',
+        failure: { kind: 'signed-out' },
+      },
+    ],
+  } as unknown as Parameters<typeof failedOutsideAccounts>[0]
+  assert.deepEqual([...failedOutsideAccounts(record, 'implement', ['alpha/one', 'alpha/two', 'beta/one'])], ['alpha/one'])
+})

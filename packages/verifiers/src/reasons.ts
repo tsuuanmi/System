@@ -12,8 +12,9 @@ export { nodeBin, satisfies } from '@system/attempt'
 /** The most a check's own output adds to a verdict's reason. */
 const OWN_ERROR_MAX = 300
 
-/** The last non-empty lines of `text` that fit in `OWN_ERROR_MAX` characters, on one line, each `secrets` value masked. */
-function lastLines(text: string, secrets: readonly string[] = []): string {
+/** The last non-empty lines of `text` that fit in `max` characters, on one line, each `secrets` value masked. */
+function lastLines(text: string, secrets: readonly string[] = [], max = OWN_ERROR_MAX): string {
+  if (max <= 0) return ''
   const clean = maskValues(text, secrets)
   const lines = clean
     .split('\n')
@@ -23,8 +24,8 @@ function lastLines(text: string, secrets: readonly string[] = []): string {
   let size = 0
   for (const line of lines.reverse()) {
     const next = size + line.length + (picked.length ? 3 : 0)
-    if (next > OWN_ERROR_MAX) {
-      if (!picked.length) picked.push(line.slice(-OWN_ERROR_MAX))
+    if (next > max) {
+      if (!picked.length) picked.push(line.slice(-max))
       break
     }
     picked.unshift(line)
@@ -34,8 +35,21 @@ function lastLines(text: string, secrets: readonly string[] = []): string {
   return picked.join(' | ')
 }
 
+/** Format `stdout` and `stderr` when both have text, sharing `OWN_ERROR_MAX` between them. */
+function bothStreams(stdout: string, stderr: string, secrets: readonly string[]): string {
+  const sep = ' | '
+  const avail = OWN_ERROR_MAX - 'stdout: '.length - sep.length - 'stderr: '.length
+  const half = Math.floor(avail / 2)
+  const outShort = lastLines(stdout, secrets, half)
+  const errShort = lastLines(stderr, secrets, avail - half)
+  const out = outShort.length < half ? outShort : lastLines(stdout, secrets, avail - errShort.length)
+  const err = errShort.length < avail - half ? errShort : lastLines(stderr, secrets, avail - out.length)
+  return `stdout: ${out}${sep}stderr: ${err}`
+}
+
 /**
- * Why a check that exited non-zero failed, as a reason line: the tail of its stderr (else stdout), unfiltered, else `name (exit N)`.
+ * Why a check that exited non-zero failed, as a reason line: the tail of its stderr and stdout (labelled `stdout:` and
+ * `stderr:` when both have text, unlabelled when one does), unfiltered, else `name (exit N)`.
  * The failing test is not read from the output: the check's own reporter is not the verifier's to parse.
  */
 export function failureLine(
@@ -45,7 +59,11 @@ export function failureLine(
   own: { stderr: string; stdout: string } | string,
   secrets: readonly string[] = [],
 ): { reason: string } {
-  const text = typeof own === 'string' ? own : own.stderr.trim() ? own.stderr : own.stdout
-  const last = lastLines(text, secrets)
+  const last =
+    typeof own === 'string'
+      ? lastLines(own, secrets)
+      : own.stderr.trim() && own.stdout.trim()
+        ? bothStreams(own.stdout, own.stderr, secrets)
+        : lastLines(own.stderr.trim() ? own.stderr : own.stdout, secrets)
   return { reason: last ? `${name}: ${last}` : `${name} (exit ${exitCode ?? signal})` }
 }

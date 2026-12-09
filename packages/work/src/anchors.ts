@@ -45,6 +45,11 @@ export function pathsOf(title: string): string[] {
   return [...new Set(paths)]
 }
 
+/** The Anchors (`{path, excerpt}`) of an Item line's title, in order. */
+export function titleAnchors(title: string): { path: string; excerpt: string }[] {
+  return [...title.matchAll(ANCHOR)].map((m) => ({ path: m[1]!, excerpt: m[2]! }))
+}
+
 /**
  * The directories of `entryTests` in `.system/repository.yaml`'s text, each with a closing `/`; empty when the key is absent or its value cannot be
  * read (rule 4 is then off). Reads that one key, as a flow `[a, b]` or a block list, a ` #` comment after a value dropped.
@@ -73,7 +78,7 @@ export function entryTestsOf(text: string): string[] {
     .map((d) => (d.endsWith('/') ? d : `${d}/`))
 }
 
-function checkAnchors(anchors: readonly { path: string; excerpt: string }[], read: (path: string) => string | undefined, emptyReason: string): string[] {
+export function checkAnchors(anchors: readonly { path: string; excerpt: string }[], read: (path: string) => string | undefined, emptyReason: string): string[] {
   const problems: string[] = []
   if (!anchors.length) problems.push(emptyReason)
   for (const { path, excerpt } of anchors) {
