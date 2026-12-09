@@ -49,7 +49,7 @@ test('the policy hides the passwd home and the Host state, opens the attempt and
     mode: 'workspace-write',
     workspaceRoot: ws.root,
     additionalWritableRoots: ['/srv/repo/.git'],
-    hiddenRoots: ['/home/op', '/home/op/.dsh/system'],
+    hiddenRoots: ['/home', '/home/op/.dsh/system'],
     readOnlyRoots: ['/home/op/.nvm/versions/node/v24/bin', '/srv/repo/.git/config', '/srv/repo/.git/hooks'],
     writableFiles: ['/home/op/.dsh/system/antigravity/a/.gemini'],
   })
@@ -65,10 +65,11 @@ test('the policy hides the passwd home and the Host state, opens the attempt and
     mode: 'workspace-write',
     workspaceRoot: ws.root,
     additionalWritableRoots: [],
-    hiddenRoots: ['/home/op', '/home/op/.dsh/system'],
+    hiddenRoots: ['/home', '/home/op/.dsh/system'],
     readOnlyRoots: ['/home/op/.nvm/versions/node/v24/bin', ws.work, '/srv/repo/.git'],
     writableFiles: ['/home/op/.dsh/system/antigravity/a/.gemini'],
   })
+  assert.deepEqual(sandboxPolicy(ws, { ...plan, home: '/op' }).hiddenRoots, ['/op', plan.state], 'a passwd home directly under `/` is hidden alone')
   assert.deepEqual(sandboxPolicy(ws, { ...plan, common: undefined, writesRepository: false }).readOnlyRoots, [...plan.readOnly, ws.work])
 })
 
@@ -703,6 +704,54 @@ test("an Attempt reads the operator's data path of its repository read-only and 
   assert.equal(existsSync(join(own.dir, 'w.txt')), false)
   const other = await run(() => join(root, 'another-repository'), [])
   assert.doesNotMatch(other.message, /V=\/|panel-contents/)
+})
+
+test("an Attempt cannot see another user's home next to the passwd home, except the data and the toolchain bound from it (Item sbxhome-1)", {
+  skip,
+}, async () => {
+  // Outside `/tmp` (the Sandbox's own tmpfs already hides that), beside this test.
+  const homes = mkdtempSync(join(here, 'homes-'))
+  const saved = process.env.PATH
+  try {
+    const op = join(homes, 'op'),
+      other = join(homes, 'other')
+    mkdirSync(op, { recursive: true })
+    mkdirSync(join(other, 'data'), { recursive: true })
+    mkdirSync(join(other, 'bin'), { recursive: true })
+    writeFileSync(join(other, 'private.txt'), 'casework')
+    writeFileSync(join(other, 'data', 'panel.txt'), 'panel-contents')
+    writeFileSync(join(other, 'bin', 'othertool'), '#!/bin/sh\necho tool-ran\n')
+    execFileSync('chmod', ['+x', join(other, 'bin', 'othertool')])
+    process.env.PATH = `${join(other, 'bin')}:${saved ?? ''}`
+    const s = await setup(
+      () => ({ ...realHost(), home: () => op }),
+      true,
+      'claude-code',
+      () => localSandbox(),
+      {
+        agentScript: systemScript(
+          `ls ${other} | grep -q private && echo "LISTED" || echo "HIDDEN"; cat ${join(other, 'private.txt')} 2>/dev/null; cat ${join(other, 'data', 'panel.txt')}; (echo x > ${join(other, 'data', 'w.txt')}) 2>/dev/null && echo WROTE || echo READONLY; othertool`,
+        ),
+        attemptData: (repository) => ({ [repository]: { DATA_DIR: join(other, 'data') } }),
+      },
+    )
+    try {
+      const result = await s.worker.run(s.request)
+      assert.equal(result.status, 'succeeded', result.reason)
+      const message = result.message ?? ''
+      assert.match(message, /HIDDEN/)
+      assert.doesNotMatch(message, /LISTED|casework/)
+      assert.match(message, /panel-contents/)
+      assert.match(message, /READONLY/)
+      assert.match(message, /tool-ran/)
+      assert.equal(existsSync(join(other, 'data', 'w.txt')), false)
+    } finally {
+      s.close()
+    }
+  } finally {
+    process.env.PATH = saved
+    rmSync(homes, { recursive: true, force: true })
+  }
 })
 
 test("with no install on PATH the Runtime's PATH is the one baseEnv gave", { skip }, async () => {

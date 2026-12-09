@@ -270,7 +270,7 @@ which writes the Workflow itself: no file under `workflows/` pins it (Q0). This 
 
 The checks of `code.required-checks` run through `ctx.sandbox.confine` (`src/confine.ts`) with the policy builder of an
 Attempt (`attemptPolicy` of runtime-cli): the check's scratch directory (its worktrees and its `HOME`) is writable with
-the repository's git directory, the passwd home and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only (with the exec-path and templates of a git installed under the home, Item sbxgit-1),
+the repository's git directory, the directory that holds the passwd home (`/home`, ADR-0032) and `$DSH_HOME/system` are hidden, the toolchain on PATH is read-only (with the exec-path and templates of a git installed under the home, Item sbxgit-1),
 the network is kept. A Sandbox that is not mounted, cannot start or reports an `enforcement` other than `full` makes the
 verdict `error` with cause `load`; a check never runs unconfined. Each `checkEnv` value that is an absolute path that
 exists (a directory or a file) is bound too (Item sbxenv-1): read-only, unless its name is in `checkWritable`. A value

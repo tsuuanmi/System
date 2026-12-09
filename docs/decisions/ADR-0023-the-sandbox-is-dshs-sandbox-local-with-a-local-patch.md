@@ -29,6 +29,8 @@ and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 i
    Attempt root and the git common dir writable, the toolchain, git's `config` and `hooks/` read-only, the links to
    Account state as single writable files. Reading is not harmless: a Worker that can only read a secret can still
    send it over the network, which is kept. So what is not opened is hidden, not merely made read-only.
+   [ADR-0032](ADR-0032-the-sandbox-hides-every-home.md) widens "the passwd home" to the directory that holds
+   the homes.
 3. **A local patch** of `@deepseek-ai/dsh-sandbox-local` (`pnpm patch`, in `patches/`) adds the policy fields
    `hiddenRoots`, `readOnlyRoots` and `writableFiles`, as the storage-sqlite patch is kept. It is **kept with no
    upstream Discussion**: the Operator decided not to ask DSH for the fields; each DSH version bump re-applies it and
