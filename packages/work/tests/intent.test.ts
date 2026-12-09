@@ -6,6 +6,7 @@ import { memoryBlobStore, memoryRecordTable } from '../../testing/support/memory
 import { makeRepo } from '../../testing/support/repo.ts'
 import { OperatorRecords, registerRecordKinds } from '../src/operator-records.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
+import { ITEM_KIND, itemSchema } from '../src/item.ts'
 
 const producer = { type: 'operator' as const, ref: 'tan' }
 const tan = { operatorId: 'tan' }
@@ -22,6 +23,7 @@ function store(): Artifacts {
   registerRecordKinds(artifacts)
   artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
   artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+  artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
   return artifacts
 }
 
@@ -78,6 +80,54 @@ test("in-2: task new --item puts the Item's Intent Artifact in the Task's contex
     intent.id,
   ])
   await assert.rejects(service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-3'), /intent 000000000000/)
+  repo.cleanup()
+})
+
+test('itemf-3: task.new on a file Item stores item@1 at its commit, adds it to context beside intent, and writes its YAML in instructions', async () => {
+  const { WorkService } = await import('../src/index.ts')
+  const artifacts = store()
+  const intent = await addIntent(artifacts, { title: 'Wanted', body })
+  const prefix = intent.id.slice('sha256:'.length, 'sha256:'.length + 12)
+  const yaml = [
+    'id: f-1',
+    'title: File item',
+    'goal: Carry out f-1',
+    'anchors:',
+    '  - path: README.md',
+    '    excerpt: hello',
+    'files:',
+    '  - path: README.md',
+    '    why: already there',
+    'tests:',
+    '  - path: tests/f-1.test.ts',
+    '    name: f-1',
+    'entryNone: unit test',
+    'doneWhen:',
+    '  - text: it passes',
+    `intent: ${prefix}`,
+    '',
+  ].join('\n')
+  const repo = makeRepo({
+    branch: 'dev',
+    files: {
+      'README.md': 'hello\n',
+      '.system/items/f-1.yaml': yaml,
+    },
+  })
+  const commit = repo.git('rev-parse', 'dev').trim()
+  const service = new WorkService(undefined as never, artifacts, undefined as never)
+  const created = await service.newTask('caller instructions', repo.dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'f-1')
+  const taskEnv = (artifacts.get(created.task) as { envelope: { content: { instructions: string; context?: string[] } } }).envelope
+  assert.match(taskEnv.content.instructions, /f-1/)
+  assert.match(taskEnv.content.instructions, /goal: Carry out f-1/)
+  assert.ok(taskEnv.content.context?.includes(intent.id), 'intent stays in context')
+  const itemCtxId = taskEnv.content.context?.find((id) => id !== intent.id)
+  assert.ok(itemCtxId, 'item@1 Artifact ID is in context')
+  const itemEnv = (artifacts.get(itemCtxId) as { envelope: Envelope }).envelope
+  assert.equal(itemEnv.kind, 'item')
+  assert.equal(itemEnv.schemaVersion, 1)
+  assert.deepEqual(itemEnv.subject, { type: 'git-commit', ref: commit })
+  assert.equal((itemEnv.content as { id: string }).id, 'f-1')
   repo.cleanup()
 })
 
