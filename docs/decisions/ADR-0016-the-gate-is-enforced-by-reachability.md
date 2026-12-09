@@ -36,7 +36,7 @@ decision 1 describes what runs.
    credential and reaching the network stay possible (ADR-0004 decision 14
    stands for those).
 2. **One layer for every CLI Runtime:** bubblewrap around the Runtime's
-   process, the same OS user. Hidden: the passwd home, `~/.ssh`, the Host's
+   process, the same OS user. Hidden: the directory that holds the passwd home (ADR-0032), `~/.ssh`, the Host's
    state under `$DSH_HOME/system`. Bound: the attempt's own directories, the
    repository's git data so that the attempt can commit but cannot write the
    main repository's `config` or `hooks/`, and the toolchain read-only. The

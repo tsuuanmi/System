@@ -2,7 +2,7 @@
  * The Account's `sandbox` option (ADR-0023, amending ADR-0016 decision 2; ADR-0016 decisions 3, 6): DSH's Sandbox (`ctx.sandbox.confine`) around a CLI Runtime's process, the same OS user.
  * Pure: the policy of an attempt is built from the host's facts (the passwd home, the repository's git directory), which are arguments; runtime-cli's agent.ts confines.
  *
- * Hidden: the passwd home (not `$HOME`, which is the attempt's throwaway directory), so `~/.ssh` too, and the Host's state under `$DSH_HOME/system`.
+ * Hidden: the directory that holds the passwd home (`/home`; the passwd home alone when that is `/`; ADR-0032), so every other home and `~/.ssh` too (not `$HOME`, which is the attempt's throwaway directory), and the Host's state under `$DSH_HOME/system`.
  * Bound, and all that is bound (`/tmp` is the Sandbox's own tmpfs, so what the attempt needs from under it is bound too) (the one statement; adapters/README.md points here):
  *  - the attempt's own directory, read-write;
  *  - for a step that writes the repository (`repo.write`, the default), the repository's git data read-write with its `config` and `hooks/`
@@ -118,7 +118,7 @@ export function sandboxPolicy(ws: Workspace, plan: PolicyFacts): AttemptPolicy {
     mode: 'workspace-write',
     workspaceRoot: ws.root,
     additionalWritableRoots: writesRepository && common ? [common.dir] : [],
-    hiddenRoots: [plan.home, plan.state],
+    hiddenRoots: [homesRoot(plan.home), plan.state],
     readOnlyRoots: [...plan.readOnly, ...(writesRepository ? [] : [ws.work]), ...gitReadOnly],
     writableFiles: [...plan.readWrite],
   }
@@ -133,8 +133,11 @@ export const liesIn = (dir: string, path: string): boolean => {
 /** Whether `path` lies strictly inside `dir` (comparing whole path components, never `dir` itself). */
 export const under = (dir: string, path: string): boolean => liesIn(dir, path) && relative(dir, path) !== ''
 
-/** What the Sandbox hides from the attempt: strictly under the passwd home or `/tmp`. */
-const hidden = (home: string, path: string) => under(home, path) || under('/tmp', path)
+/** What the Sandbox hides of the homes (ADR-0032): the directory that holds the passwd home (`/home`), the passwd home alone when that directory is `/`. */
+export const homesRoot = (home: string): string => (dirname(home) === '/' ? home : dirname(home))
+
+/** What the Sandbox hides from the attempt: strictly under the directory of the homes or `/tmp`. `home` is the passwd home. */
+const hidden = (home: string, path: string) => under(homesRoot(home), path) || under('/tmp', path)
 
 /** How much of an executable is read to see what it names: a shebang is on its first line, an ELF's `$ORIGIN/../lib` run path in its early dynamic strings. */
 const HEAD = 64 * 1024
