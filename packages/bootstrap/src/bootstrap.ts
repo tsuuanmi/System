@@ -69,8 +69,10 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
   })
 
   await item('status', async () => {
-    const itemFiles = ref ? (await listTree(top, ref)).filter((f) => f.path.startsWith(ITEMS_DIR) && f.path.endsWith('.yaml')) : []
-    if (itemFiles.length) {
+    // `.system/items/` is there when it holds any file: once every Item is done and pruned it keeps only `.gitkeep`, an empty Item list.
+    const inItems = ref ? (await listTree(top, ref)).filter((f) => f.path.startsWith(ITEMS_DIR)) : []
+    const itemFiles = inItems.filter((f) => f.path.endsWith('.yaml'))
+    if (inItems.length) {
       for (const file of itemFiles) {
         const parsed = itemSchema.safeParse(parseYaml((await show(file.path)) ?? ''))
         if (!parsed.success) return `${file.path}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'item'}: ${i.message}`).join('; ')}`
