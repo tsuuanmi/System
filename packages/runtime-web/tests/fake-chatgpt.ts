@@ -196,7 +196,7 @@ export interface FakeOptions {
   /**
    * The model menu as it was until 2026-12-08 (the Power view and a view toggle, then the radios), for the tests of Power. Default
    * false: the Chat menu of 2026-12-09, whose radios show at once, with no Power slider and no status. Then the page also has the
-   * hidden picker of Work mode (`[data-model-picker-view-toggle]`, "Select model"), which switches the page to Work when clicked and
+   * invisible (opacity 0, but clickable) picker of Work mode (`[data-model-picker-view-toggle]`, "Select model"), which switches the page to Work when clicked and
    * is counted (`GET /_/work-toggles`).
    */
   powerMenu?: boolean
@@ -365,7 +365,7 @@ ${
   <div id="model-radios" hidden></div>
 </div>`
     : `<div role="menu" aria-label="Select ChatGPT model" id="model-menu" hidden><div id="model-radios"></div></div>
-<button type="button" aria-label="Select model" data-model-picker-view-toggle id="work-toggle" hidden>Work</button>`
+<button type="button" aria-label="Select model" data-model-picker-view-toggle id="work-toggle" style="position:fixed;left:0;top:0;width:12px;height:12px;opacity:0">Work</button>`
 }
 <div id="tools" hidden>
   <button type="button">Add photos &amp; files Upload from computer</button>
