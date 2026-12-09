@@ -305,6 +305,20 @@ export class ItemGate {
     return reading.status.repository
   }
 
+  /**
+   * End the Claim on an Item: `caller`'s own (or a `scheduled/<name>` one they hold the same `who` of), or anyone's with `force`.
+   * Refused when there is no Claim. Call it in the commit lane.
+   */
+  async release(repository: string, item: string, caller: Caller, force = false, who?: string): Promise<Claim> {
+    const holder = who ?? caller.operatorId
+    const held = this.claimed.get(claimKey(repository, item))
+    if (!held) throw new WorkError(`Item ${item} has no Claim to release`)
+    if (held.who !== holder && !force)
+      throw new WorkError(`Item ${item} is claimed by ${held.who}, not ${holder}; to release it on purpose, give force (--force)`)
+    await this.claimed.delete(claimKey(repository, item))
+    return held
+  }
+
   /** The claims on Items, by session. */
   claims(): Claim[] {
     return [...this.claimed.keys()].map((key) => this.claimed.get(key)!)

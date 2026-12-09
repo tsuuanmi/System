@@ -169,6 +169,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       readBytes: (id) => artifacts.readBytes(id),
       milestoneTask: (repository, branch, who) => work.milestoneTask(repository, branch, who),
       newTask: (instructions, repository, ref, context, who, item, against) => work.newTask(instructions, repository, ref, who, context, item, against),
+      writeItem: (repository, file, mode) => work.writeItem(repository, file, mode),
       operatorRecords: work.operatorRecords,
       workflowFile: (name, input) => workflowFile(artifacts, name, input),
       credentials,
