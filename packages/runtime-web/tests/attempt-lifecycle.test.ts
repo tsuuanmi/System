@@ -103,9 +103,27 @@ test('a page closed during the answer records failure kind `adapter` with cause 
   const origTab = session.tab.bind(session)
   session.tab = async (signal) => {
     const tab = await origTab(signal)
-    void eventually(() => fake.sent.length > 0, 'the prompt never reached the page')
-      .then(() => new Promise((r) => setTimeout(r, 300)))
-      .then(() => tab.page.close())
+    // Close the page while a patchright call is pending during waitForAnswer (no timer race).
+    const origLocator = tab.page.locator.bind(tab.page)
+    let closed = false
+    tab.page.locator = ((...args: Parameters<typeof tab.page.locator>) => {
+      const loc = origLocator(...args)
+      if (!closed && fake.sent.length > 0 && args[0] === 'form[data-logged-out]') {
+        closed = true
+        const origFilter = loc.filter.bind(loc)
+        loc.filter = ((...fargs: Parameters<typeof loc.filter>) => {
+          const filtered = origFilter(...fargs)
+          const origCount = filtered.count.bind(filtered)
+          filtered.count = () => {
+            const pending = origCount()
+            void tab.page.close()
+            return pending
+          }
+          return filtered
+        }) as typeof loc.filter
+      }
+      return loc
+    }) as typeof tab.page.locator
     return tab
   }
   const { artifacts } = memory()

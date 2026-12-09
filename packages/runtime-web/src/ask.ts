@@ -260,10 +260,14 @@ export async function ask(deps: AskDeps, request: AskRequest, options: AskOption
   } catch (error) {
     if (signal.aborted) response.status = 'cancelled'
     else {
-      // The browser ending under the tab (a crash, another tab's forced close) is the cause, whatever the page's call said.
+      // The browser ending under the tab (a crash, another tab's forced close) is the cause, whatever the page's call said;
+      // if the browser lives and the tab's own page is closed, the session is broken, whatever the pending call threw.
       let cause = error
       try {
         tab?.check()
+        if (tab?.page.isClosed() && !(cause instanceof ProviderError && cause.kind === 'session_broken')) {
+          cause = new ProviderError('session_broken', 'the page was closed')
+        }
       } catch (ended) {
         cause = ended
       }
