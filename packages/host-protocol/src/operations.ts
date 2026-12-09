@@ -351,7 +351,8 @@ export function operations(services: Services) {
     }),
     'approval.decide': row({
       authority: 'operator',
-      summary: "Record a human's decision on what held Work awaits, and continue it. Only a human caller; the CLI sends it after its terminal confirmation.",
+      summary:
+        "Record a human's decision on what held Work awaits, and continue it. Only a human caller; the CLI sends it after its terminal confirmation, and `system mcp` as the tool `approval.decide` (channel `mcp`) when the profile's `approval.heldWork` is on and the client is in `approval.clients`.",
       params: z.object({ workId, decision: z.enum(['approved', 'denied']), reason: z.string().min(1), commandId }).strict(),
       handler(host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'approval.decide: needs a human caller')

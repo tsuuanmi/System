@@ -1,5 +1,5 @@
 ---
-description: "`system mcp`: the stdio MCP server that is a client of the Host that replaces itself with the new release across `system update`; read it to know what a session sees and how the server behaves."
+description: "`system mcp`: the stdio MCP server through which a caller session reaches the Host: tools, approval tools, Works as MCP tasks, resources, and how it survives `system update`; read it to know what a session sees and how the server behaves."
 kind: "package-reference"
 ---
 
@@ -7,16 +7,22 @@ kind: "package-reference"
 
 ## Summary
 
-`system mcp` ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)): a stdio MCP
-server that is a client of the [Host](../host-protocol/README.md), which replaces itself (`execve`) with the release
-the install's `current` link points to after a `system update`. A library with no Cordis entry and no DSH boot. It decides nothing: who may do what is the Host's,
-from the caller the server declares (an `agent`). The command line (`system mcp`) is in the
-[command table of the cli README](../cli/README.md#commands); `bin.ts` of [`@system/cli`](../cli/README.md) imports
-`runMcp`, and this package does not depend on the CLI.
+`system mcp` ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)) is the way a
+caller session reaches System: a stdio MCP server that is a client of the [Host](../host-protocol/README.md). It serves
+the Host's caller operations as tools, the three approval tools where a person can confirm them, a submitted Work as an
+MCP task, and Works and Items as resources. It replaces itself (`execve`) with the release the install's `current` link
+points to after a `system update`.
+
+It decides nothing: who may do what is the Host's, from the caller the server declares (an `agent`, or a `human` with
+channel `mcp` for an approval tool). A library with no Cordis entry and no DSH boot; the command line (`system mcp`) is
+in the [command table of the cli README](../cli/README.md#commands), `bin.ts` of [`@system/cli`](../cli/README.md)
+imports `runMcp`, and this package does not depend on the CLI.
 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+  - [Protocol version](#protocol) · [Tools](#tools) · [Approval tools](#approval-tools) ·
+    [A submitted Work as an MCP task](#tasks) · [Resources](#resources) · [Across `system update`](#recovery)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
@@ -27,61 +33,115 @@ from the caller the server declares (an `agent`). The command line (`system mcp`
 <a id="use-this-package"></a>
 ## Use this package
 
-An agent client such as Claude Code runs `system mcp` and speaks MCP over stdio. The importers are `@system/cli`
-(`runMcp`). The package has no row in
-[`cordis.patch.yml`](../bundle/cordis.patch.yml); it needs a Host on the home's socket.
+An agent client such as Claude Code runs `system mcp` and speaks MCP over stdio; it needs a Host on the home's socket.
+The importer is `@system/cli` (`runMcp`). The package has no row in [`cordis.patch.yml`](../bundle/cordis.patch.yml).
 
+What a session gets, by MCP feature:
+
+| Feature | What `system mcp` serves | Section |
+|---|---|---|
+| Tools | one per caller operation of the Host, and three approval tools where allowed | [Tools](#tools), [Approval tools](#approval-tools) |
+| Tasks extension | `work.submit` answered as an MCP task; `tasks/get`, `tasks/cancel` | [A submitted Work as an MCP task](#tasks) |
+| Resources | Works and Items, read only; no subscriptions | [Resources](#resources) |
+| `server/discover` | the capabilities and `INSTRUCTIONS` | [Protocol version](#protocol) |
+| Notifications | `notifications/tools/list_changed` after an update | [Across `system update`](#recovery) |
+
+<a id="protocol"></a>
+### Protocol version
+
+`system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2;
+[ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)). `serveStdio` with `legacy: 'reject'`
+refuses a 2025 `initialize`, and `listenTransport` answers, before the entry sees it, a request (a message with an `id`)
+whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before the move, or an
+older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the server
+(`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
+`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
+an HTTP front serves from); it returns the SDK `Server`, its `close` and its Tasks adapter.
+
+<a id="tools"></a>
 ### Tools
 
-One tool per operation of the Host's table marked `authority: 'caller'`, with the row's zod params as JSON Schema,
-its summary as the description, and `readOnlyHint` and `destructiveHint` annotations from the same row (`toolsOf`,
-`tools`). Each call is forwarded over the socket to the Host. The list is rebuilt from the table of newer code, and
-`notifications/tools/list_changed` is sent (the server declares `listChanged`), at the first Host call after an update,
-when the Host refuses this process's code.
+One tool per operation of the Host's table marked `authority: 'caller'`, with the row's zod params as JSON Schema, its
+summary as the description, its `result` as `outputSchema`, and `readOnlyHint` and `destructiveHint` annotations from
+the same row (`toolsOf`, `tools`). Each call is forwarded over the socket to the Host as an `agent` caller, and returns
+`structuredContent` beside the text; a result that is not an object (a list, a text) is the `result` property of one.
+A test fails for a caller row without a `result` schema.
 
 `work_submit`'s and `milestone_merge`'s `workflow` may be a bundled Workflow's name, the path of a Workflow `.yaml` or
 `.yml` file on this machine (`~` expanded, read as `--workflow` reads it, with the Sub-workflows beside it), or the
 Workflow's contents. `milestone.merge` without a `workflow` runs the bundled `merge` Workflow. A file that cannot be
 read fails with a message that asks for a path or the contents.
 
-### Resources
+<a id="approval-tools"></a>
+### Approval tools
 
-`system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2; [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)):
-`serveStdio` with `legacy: 'reject'` refuses a 2025 `initialize`, and `listenTransport` answers first, before the entry sees it, a
-request (a message with an `id`) whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before
-the move, or an older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the
-server (`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
-`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one an
-HTTP front serves from); it returns the SDK `Server` and its `close`.
+Three tools are not rows of the table ([ADR-0036](../../docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md)):
+each does what an operator command does after its terminal confirmation.
 
-Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`). The Items of a repository are
-resources too: `system://items/<repo>` (read: `items.query`) and `system://item/<repo>/<id>` (that Item with its state and
-Works). There are no resource subscriptions ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)):
-a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resourceSubscriptions` is answered with -32602 and
-is not acknowledged; a session reads the resource, or runs `system work wait <id>` as a background command (see
-the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)). A listen asking for `toolsListChanged` hears
-`notifications/tools/list_changed` when the Host recovers on newer code.
+| Tool | Like | Profile switch (`@system/work`) |
+|---|---|---|
+| `approval.decide` | `system approve` / `system deny`: one decision and one reason for one or several held Works | `approval.heldWork` |
+| `work.verifyAgain` | `system work retry <work> --step <verify step>` | `approval.verifyAgain` |
+| `release.approve` | `system release approve <commit>`: returns `{ approval }`, a `release-approval@1` Artifact | `approval.releaseApprove` |
+
+- **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
+  the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy
+  from the Host's `approval.policy`.
+- **A person confirms each call.** Each tool carries `_meta["anthropic/requiresUserInteraction"]`, so Claude Code asks
+  the person at every call, in every permission mode; a client that cannot ask (`claude -p`, `dontAsk`) denies it.
+- **Sent and recorded as a human's.** A call goes over the Operator socket as a `human` caller with channel `mcp`, the
+  client's name and version; the record keeps the channel (records written before it read as `terminal`).
+- **The Host decides.** The Host refuses an `mcp`-channel call the policy does not allow, whatever this server listed.
+
+<a id="tasks"></a>
+### A submitted Work as an MCP task
 
 A `tools/call` of `work.submit` whose request offers `io.modelcontextprotocol/tasks` is answered with an MCP task
-([ADR-0037](../../docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md)): `taskId` is the Work ID, and `tasks/get` reads
-`work.show` (running or held: `working`; any end: `completed`, with the tool result inline and `isError` for a failed or
-cancelled Work; a Host that does not answer: `failed`). An unknown ID gets -32602, a `tasks/*` request without the extension
--32021; `server/discover` lists the extension. Nothing is kept in the process. The adapter is in front of the SDK's server
-(it has no runtime for the extension) and goes when typescript-sdk issue #2189 ships one.
+([ADR-0037](../../docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md)); `server/discover` lists the extension.
+Nothing is kept in the process: each answer is read from the Host.
 
-Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
-row without one) and returns `structuredContent` beside the text. A result that is not an object (a list, a text) is the
-`result` property of one.
+| Request | Answer |
+|---|---|
+| `work.submit` offering Tasks | a task whose `taskId` is the Work ID (unguessable: the `commandId` is `mcp-<uuid>`), polled every `CLOCKS.taskPollMs` |
+| `tasks/get` | from `work.show`: running or held is `working`; any end is `completed`, with the tool result inline and `isError` for a failed or cancelled Work; a Host that does not answer is `failed` |
+| `tasks/cancel` | `work.cancel` with the reason `cancelled through MCP tasks/cancel`, then an empty acknowledgement; an ended Work is left as it is |
+| an unknown task ID | -32602 |
+| `tasks/*` without the extension | -32021 |
 
-### Recovery across `system update`
+A `work.submit` that does not offer the extension gets the Work record as before. The adapter answers these requests
+before the SDK's server (SDK 2.5.0 has no runtime for the extension) and goes when typescript-sdk issue #2189 ships one.
 
-A session outlives `system update`. A call that finds the connection closed (the Host restarted) reconnects once with
-the version handshake and is sent again only when its repeat is idempotent: a read, or a write with a `commandId` (made
-here when the caller gave none, so the Host answers a repeat from its receipt). Any other write reports the error and
-the next call reconnects. When the Host refuses this process's code, `openCurrent` in
-[`@system/host-protocol/client`](../host-protocol/src/client.ts) says hello again with the client of the code under
-`$SYSTEM_CODE` (the install's `current` link), imported by the link's real path resolved on every call (Node pins a
-symlinked import path to its first target), and the session continues without restarting.
+<a id="resources"></a>
+### Resources
+
+| URI | Read as | Listed from |
+|---|---|---|
+| `system://work/<id>` | `work.show`, as JSON | `work.list` |
+| `system://items/<repo>` | `items.query` | resource template |
+| `system://item/<repo>/<id>` | that Item with its state and Works | resource template |
+
+There are no resource subscriptions ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)):
+a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resourceSubscriptions` is answered with
+-32602 and is not acknowledged. A session reads the resource, or runs `system work wait <id>` as a background command
+(see the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
+
+<a id="recovery"></a>
+### Across `system update`
+
+A session outlives `system update`:
+
+- **The server replaces itself.** When the install's `current` link points to another release, `system mcp` execs into
+  that release's `system mcp` once no request is open ([details](#design-concept)). A listen that asked for
+  `toolsListChanged` hears `notifications/tools/list_changed`.
+- **A call survives a Host restart.** A call that finds the connection closed reconnects once with the version handshake
+  and is sent again only when its repeat is idempotent: a read, or a write with a `commandId` (made here when the
+  caller gave none, so the Host answers a repeat from its receipt). Any other write reports the error and the next call
+  reconnects.
+- **Older code recovers.** When the Host refuses this process's code, `openCurrent` in
+  [`@system/host-protocol/client`](../host-protocol/src/client.ts) says hello again with the client of the code under
+  `$SYSTEM_CODE` (the install's `current` link, imported by its real path resolved on every call, since Node pins a
+  symlinked import path to its first target), the tool list is rebuilt from the newer table, and
+  `notifications/tools/list_changed` is sent.
 
 ### Observable outcomes and failures
 
@@ -101,10 +161,11 @@ symlinked import path to its first target), and the session continues without re
 <details>
 <summary>Implementation internals — click to expand</summary>
 
+<a id="design-concept"></a>
 ### Design concept
 
-The server is a thin forwarder of the operation table: it adds the MCP surface (instructions, bounds, resources) and
-no authority.
+The server is a thin forwarder of the operation table: it adds the MCP surface (instructions, bounds, resources, the
+approval tools and the Tasks adapter) and no authority.
 
 `runMcp` ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)) reads
 stdin lines itself and looks at the install's `current` link on every request and every 30 s while idle
@@ -121,7 +182,7 @@ exits or execs with stdout bytes queued.
 
 | File | Role |
 |---|---|
-| [`src/mcp.ts`](src/mcp.ts) | `runMcp` (and its stdio transport), `tools`, `toolsOf`, `INSTRUCTIONS`; it uses the Host client of [`@system/host-protocol`](../host-protocol/README.md) (`@system/host-protocol/client`) and the Workflow files of `@system/work/workflow-files` |
+| [`src/mcp.ts`](src/mcp.ts) | `runMcp` (and its stdio transport), `createMcpServer`, `tools`, `toolsOf`, `INSTRUCTIONS`, the approval tools and the Tasks adapter; it uses the Host client of [`@system/host-protocol`](../host-protocol/README.md) (`@system/host-protocol/client`), the Workflow files of `@system/work/workflow-files` and `CLOCKS` of `@system/work/contract` |
 
 ### Result bounds
 
@@ -135,8 +196,10 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ### Tests
 
 [tests](tests) ([tests README](tests/README.md)). The tool-schema parity with the CLI's commands is
-[`mcp-schema.test.ts`](../cli/tests/mcp-schema.test.ts) of the CLI; the replacement through a real Host is
-`mcp-exec.test.ts`, `mcp-restart.test.ts` and `mcp-update.test.ts` of [`packages/testing/smoke`](../testing/smoke).
+[`mcp-schema.test.ts`](../cli/tests/mcp-schema.test.ts) of the CLI. Through a real Host, in
+[`packages/testing/smoke`](../testing/smoke): the protocol version and the Tasks extension in `mcp-2026.test.ts`, the
+approval tools and their switches in `authority.test.ts`, and the replacement in `mcp-exec.test.ts`,
+`mcp-restart.test.ts` and `mcp-update.test.ts`.
 
 </details>
 
@@ -160,11 +223,14 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ### Direct consumer
 
 - **Tools.** The caller-authority operations above, named as the table names them (shown with `_` for `.` by some
-  clients), each with the operation's summary, JSON Schema of its params and `outputSchema`.
+  clients), each with the operation's summary, JSON Schema of its params and `outputSchema`; and, where allowed, the
+  three approval tools, which the client confirms with the person at every call.
+- **Tasks.** A client that offers the Tasks extension gets a submitted Work as a task it can poll and cancel.
 - **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
-  [Workflows](../workflows/README.md), and says that only a human approves, denies or verifies again, so the session
-  prints the command for the operator.
+  [Workflows](../workflows/README.md), and says to call an approval tool only when the operator asked for that
+  decision, and otherwise to print the operator's command (`system approve`, `system deny`, `system work retry --step`,
+  `system release approve`).
 - **Resources.** `system://work/<id>`, one per Work, read as the JSON of `work.show` (`application/json`); `system://items/<repo>` and `system://item/<repo>/<id>` as above, listed as resource templates.
 - **Bounded results.** A tool result over 32 KiB ends in a `[cut: ...]` marker naming the call that returns the rest.
 
@@ -175,8 +241,10 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 
 - **MCP notices do not wake an idle session** — a session that must know when a Work is done runs
   `system work wait <id>` as a background command; the instructions say so.
-- **Only caller operations** — operator operations (approve, deny, verify again) are not tools; the instructions tell a
-  session to print the command for the human.
+- **Approval tools need a person at the client** — a non-interactive client (`claude -p`, `dontAsk`) denies them; the
+  other operator operations (`workers.*`, `credentials.*`) are not tools.
+- **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
+  only in an interactive session. The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is
