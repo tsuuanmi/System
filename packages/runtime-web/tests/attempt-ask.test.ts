@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { realSubprocess } from '../../testing/support/process.ts'
 import { ask } from '../src/ask.ts'
+import { Failure } from '../src/failure.ts'
 import { profileLockPid } from '../src/launch.ts'
 import { BrowserSession } from '../src/session.ts'
 import { webWorker } from '../src/worker.ts'
@@ -107,4 +108,78 @@ test('while a sign-in holds the browser the Worker is unavailable with that reas
   release()
   assert.equal((await status()).available, true)
   assert.deepEqual(worker.capabilities, ['research'])
+})
+
+test('ask() treats any error on a closed page as session_broken while the browser lives, keeping cancel, browser_failed, and navigated pages', async () => {
+  const config = idleConfig('profile-ask-closed')
+  const makeSession = (opts: { closed: boolean; browserEnded?: boolean; throwError: Error }) => {
+    const page = {
+      setDefaultNavigationTimeout: () => {},
+      goto: async () => undefined,
+      evaluate: async () => {
+        throw opts.throwError
+      },
+      isClosed: () => opts.closed,
+      url: () => 'https://chatgpt.com/',
+      locator: () => {
+        throw opts.throwError
+      },
+      frames: () => [],
+      on: () => {},
+      off: () => {},
+      removeListener: () => {},
+    }
+    return {
+      tab: async () => ({
+        page,
+        shared: false,
+        facts: () => ({ initial: 0, closedInherited: 0, closedLate: 0, closeFailed: 0 }),
+        check: () => {
+          if (opts.browserEnded) throw new Failure("the Account's browser ended while the tab was open", 'browser_failed')
+        },
+        compose: async (_s: AbortSignal | undefined, run: () => Promise<unknown>) => run(),
+        release: async () => undefined,
+      }),
+    }
+  }
+
+  // Pending page call throws TargetClosedError while browser lives and page.isClosed() is true -> session_broken.
+  const targetClosed = Object.assign(new Error('Target page, context or browser has been closed'), { name: 'TargetClosedError' })
+  const broken = await ask({ site: CHATGPT, web: config, session: makeSession({ closed: true, throwError: targetClosed }) as never }, { input: 'hello' })
+  assert.equal(broken.status, 'failed')
+  assert.equal(broken.error?.kind, 'session_broken')
+
+  // Browser ended while page is closed -> browser_failed wins over session_broken.
+  const ended = await ask(
+    { site: CHATGPT, web: config, session: makeSession({ closed: true, browserEnded: true, throwError: targetClosed }) as never },
+    { input: 'hello' },
+  )
+  assert.equal(ended.status, 'failed')
+  assert.equal(ended.error?.code, 'browser_failed')
+  assert.equal(ended.error?.kind, undefined)
+
+  // Cancel while page is closed -> stays cancelled.
+  const ac = new AbortController()
+  let cancelClosed = false
+  const cancelSession = makeSession({ closed: false, throwError: targetClosed })
+  const origTab = cancelSession.tab
+  cancelSession.tab = async () => {
+    const tab = await origTab()
+    tab.page.isClosed = () => cancelClosed
+    tab.page.locator = () => {
+      cancelClosed = true
+      ac.abort()
+      throw targetClosed
+    }
+    return tab
+  }
+  const cancelled = await ask({ site: CHATGPT, web: config, session: cancelSession as never }, { input: 'hello' }, { signal: ac.signal })
+  assert.equal(cancelled.status, 'cancelled')
+
+  // Navigated/reloaded page (isClosed() === false) -> not session_broken.
+  const navError = new Error('Execution context was destroyed, most likely because of a navigation')
+  const navigated = await ask({ site: CHATGPT, web: config, session: makeSession({ closed: false, throwError: navError }) as never }, { input: 'hello' })
+  assert.equal(navigated.status, 'failed')
+  assert.equal(navigated.error?.code, 'failed')
+  assert.equal(navigated.error?.kind, undefined)
 })
