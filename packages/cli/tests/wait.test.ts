@@ -200,7 +200,6 @@ function fakeRemote(
           ? { events: [], status: status[params.workId] }
           : { id: params.workId, state: { status: status[params.workId], reason: 'r' } }
       },
-      onNotice: () => {},
       close: () => {},
     } as Client
   }

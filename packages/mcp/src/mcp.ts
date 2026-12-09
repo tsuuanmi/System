@@ -10,19 +10,19 @@
  * Each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` beside its text (a result that is
  * not an object is the `result` of one). Each Work is also a resource, `system://work/<id>`, whose reading
  * is `work.show`; the Items of a repository are `system://items/<repo>` (`items.query`) and each is `system://item/<repo>/<id>`.
- * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a 2025 `initialize` is refused with -32022. A subscription is a
- * `subscriptions/listen`: each `system://work/<id>`, `system://items/<repo>` or `system://item/<repo>/<id>` in its `resourceSubscriptions` is a
- * `work.watch` on the connection (for an Item, on each of its Works) until the listen ends or is cancelled and no other listen holds it, and the
- * Host's `work.changed` (see the Host README) becomes `notifications/resources/updated`.
+ * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
+ * telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
  */
+import { existsSync, realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
-import { StdioServerTransport, serveStdio } from '@modelcontextprotocol/server/stdio'
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, outputSchemaOf, paramsSchemaOf, structuredOf, tableOf, type Client, type Methods } from '@system/host-protocol'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
+import { releaseEntry } from '@system/install/service'
 import { isWorkflowName } from '@system/workflows'
 
 export type { Code }
@@ -124,7 +124,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    the integration branch by \`milestone_merge\` with the repository and the branch: it stores the Task
    and runs the \`merge\` Workflow, and its result lists the Items of the branch
    (\`items\`) for when the checks fail.
-4. Follow it with \`work_watch\` or \`work_events\`; read details by ID
+4. Follow it with \`work_events\`; read details by ID
    (\`work_show\`, \`artifact_show\`). To know when a Work is done without
    asking, run \`system work wait <id>\` as a background command.
 
@@ -220,13 +220,9 @@ const resourceOf = (uri: string): Resource => {
   throw new Error(`unknown resource ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`)
 }
 
-/** What `createMcpServer` returns: the SDK server, and what a serving entry tells it about the `subscriptions/listen`s it holds. */
+/** What `createMcpServer` returns: the SDK server, and the close of its Host connection. */
 export interface McpSession {
   server: Server
-  /** A listen with this id opened with `filter`: watch the Works of its `resourceSubscriptions` on the Host. Rejects when one cannot be watched. */
-  listen(id: string | number, filter: SubscriptionFilter): Promise<void>
-  /** The listen ended or was cancelled: unwatch what no other listen holds. */
-  unlisten(id: string | number): Promise<void>
   /** The connection ended: close the Host connection. */
   close(): Promise<void>
 }
@@ -235,37 +231,10 @@ export interface McpSession {
 export function createMcpServer(home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>): McpSession {
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
-  const server = new Server(
-    { name: 'system', version: '0.0.0' },
-    { capabilities: { tools: { listChanged: true }, resources: { subscribe: true } }, instructions: INSTRUCTIONS },
-  )
-  /** The resource URIs each open listen names. */
-  const listens = new Map<string | number, string[]>()
-  /** How many listens hold each resource URI. */
-  const held = new Map<string, number>()
+  const server = new Server({ name: 'system', version: '0.0.0' }, { capabilities: { tools: { listChanged: true }, resources: {} }, instructions: INSTRUCTIONS })
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
   const noticeFailed = (what: string) => (error: unknown) => {
     process.stderr.write(`system: mcp: ${what} not sent: ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-  /** The Works a listen named; each connection to the Host watches them again when it is opened. */
-  const subscribed = new Set<string>()
-  /**
-   * The Item resources a listen named, each with the Works of it that this connection watches. The Host sends `work.changed`
-   * for a watched Work only, so the Works are those that exist when the listen opens, and those found again when a watched Work
-   * changes or this session submits, retries or runs one.
-   */
-  const itemWatches = new Map<string, Set<string>>()
-  const watchedIds = () => new Set([...subscribed, ...[...itemWatches.values()].flatMap((ids) => [...ids])])
-  const notify = (uri: string) => void server.sendResourceUpdated({ uri }).catch(noticeFailed(`resource update of ${uri}`))
-  const heard = (method: string, params: unknown) => {
-    if (method !== 'work.changed') return
-    const { workId } = params as { workId: string }
-    if (subscribed.has(workId)) notify(`system://work/${workId}`)
-    for (const [uri, ids] of itemWatches)
-      if (ids.has(workId)) {
-        notify(uri)
-        void refreshItems([uri])
-      }
   }
   let current = tools
   let rows = rowsOfCode({ operations, tableOf })
@@ -283,9 +252,6 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   }
   const connectHost = async (): Promise<Client> => {
     const client = await open(who, newCode)
-    client.onNotice(heard)
-    const watches = [...watchedIds()].map((workId) => ({ workId }))
-    await Promise.allSettled(watches.map((params) => client.call('work.watch', params)))
     return client
   }
   let session: Promise<Client> | undefined
@@ -335,36 +301,12 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       throw failed(error)
     }
   }
-  /** The Works an Item resource covers now: those of its Item, or of every Item of the repository. */
-  const worksOf = async (resource: Resource): Promise<string[]> => {
-    if (resource.kind === 'work') return []
-    const { items } = (await forwarded('items.query', { repository: resource.repository })) as { items: { id: string; works: { id: string }[] }[] }
-    return items.filter((i) => resource.kind === 'items' || i.id === resource.item).flatMap((i) => i.works.map((w) => w.id))
-  }
-  /** Watch the Works an Item resource covers that this connection does not watch yet. */
-  const refreshItems = async (uris: string[]) => {
-    for (const uri of uris) {
-      const ids = itemWatches.get(uri)
-      if (!ids) continue
-      try {
-        for (const workId of await worksOf(resourceOf(uri)))
-          if (!watchedIds().has(workId)) {
-            await forwarded('work.watch', { workId })
-            ids.add(workId)
-          } else ids.add(workId)
-      } catch (error) {
-        noticeFailed(`watch of ${uri}`)(error)
-      }
-    }
-  }
   server.setRequestHandler('tools/call', async ({ params }) => {
     try {
       if (!current.some((tool) => tool.name === params.name)) throw new Error(`unknown tool ${params.name}`)
       let args = withWorkflowFile(params.name, params.arguments ?? {})
       if (params.name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
       const result = await forwarded(params.name, args)
-      // A Work this session started may be one an Item subscription has not seen.
-      if (/^(work\.(submit|run|retry)|milestone\.merge)$/.test(params.name)) void refreshItems([...itemWatches.keys()])
       const shown = params.name === 'work.show' ? boundShow(result) : result
       const method = methods.get(params.name)
       return {
@@ -402,73 +344,20 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       {
         uriTemplate: 'system://items/{repository}',
         name: 'items',
-        description:
-          'The Items of a repository with their state and Works, and the totals (`items.query`). A subscriber hears when a Work of one of them changes.',
+        description: 'The Items of a repository with their state and Works, and the totals (`items.query`).',
         mimeType: 'application/json',
       },
       {
         uriTemplate: 'system://item/{repository}/{id}',
         name: 'item',
-        description: 'One Item of a repository, with its state and Works. A subscriber hears when a Work of the Item changes.',
+        description: 'One Item of a repository, with its state and Works.',
         mimeType: 'application/json',
       },
     ],
   }))
-  const hold = async (uri: string) => {
-    const resource = resourceOf(uri)
-    if (held.get(uri)) {
-      held.set(uri, held.get(uri)! + 1)
-      return
-    }
-    if (resource.kind === 'work') {
-      await forwarded('work.watch', { workId: resource.workId })
-      subscribed.add(resource.workId)
-    } else {
-      itemWatches.set(uri, new Set())
-      await refreshItems([uri])
-    }
-    held.set(uri, 1)
-  }
-  const release = async (uri: string) => {
-    const count = (held.get(uri) ?? 1) - 1
-    if (count > 0) return void held.set(uri, count)
-    held.delete(uri)
-    const resource = resourceOf(uri)
-    if (resource.kind === 'work') {
-      subscribed.delete(resource.workId)
-      if (!watchedIds().has(resource.workId)) await forwarded('work.unwatch', { workId: resource.workId }).catch(noticeFailed(`unwatch of ${resource.workId}`))
-      return
-    }
-    const ids = itemWatches.get(uri) ?? new Set<string>()
-    itemWatches.delete(uri)
-    const kept = watchedIds()
-    for (const workId of ids) if (!kept.has(workId)) await forwarded('work.unwatch', { workId }).catch(noticeFailed(`unwatch of ${workId}`))
-  }
   return {
     server,
-    async listen(id, filter) {
-      const uris = [...new Set(filter.resourceSubscriptions ?? [])]
-      for (const uri of uris) resourceOf(uri)
-      const taken: string[] = []
-      try {
-        for (const uri of uris) {
-          await hold(uri)
-          taken.push(uri)
-        }
-      } catch (error) {
-        for (const uri of taken) await release(uri)
-        throw error
-      }
-      listens.set(id, uris)
-    },
-    async unlisten(id) {
-      const uris = listens.get(id)
-      listens.delete(id)
-      for (const uri of uris ?? []) await release(uri)
-    },
     async close() {
-      listens.clear()
-      held.clear()
       if (session) (await session.catch(() => undefined))?.close()
     },
   }
@@ -477,85 +366,235 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
 const isRequest = (message: JSONRPCMessage): message is JSONRPCMessage & { id: string | number; method: string; params?: any } =>
   'method' in message && 'id' in message
 
+const PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion'
+
+/** The answer to a request that names no protocol version, or a 2025 `initialize`: the session predates MCP 2026-07-28 and reconnects. */
+const RECONNECT =
+  'This session opened before `system mcp` moved to MCP 2026-07-28, or speaks an older MCP: it names no protocol version. Reconnect the server (`/mcp` in Claude Code).'
+
+/** The answer to a `subscriptions/listen` that names resources. */
+const NO_RESOURCE_SUBSCRIPTIONS =
+  '`system mcp` serves no resource subscriptions: read the resource (`resources/read`), or run `system work wait <id>` as a background command. A listen may name only `toolsListChanged`.'
+
+/** An open `subscriptions/listen`: its request id (the `subscriptionId` of what it hears) and what it asked for. */
+interface Listen {
+  id: string | number
+  filter: SubscriptionFilter
+}
+
+const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId'
+/** The listens an exec hands to the next process: a JSON array of `Listen`. */
+const LISTENS_ENV = 'SYSTEM_MCP_LISTENS'
+
+/** How a server follows the install's `current` link (ADR-0035): where it is, how often an idle server looks at it. */
+export interface Follow {
+  /** The install's `current` link (or a checkout, which never moves). */
+  install: string
+  /** How often an idle server looks at the link, in ms; default 30 s. */
+  pollMs?: number
+}
+
 /**
- * A stdio transport that tells the session of the connection about the `subscriptions/listen`s the SDK's stdio entry answers itself: a listen
- * is held (its URIs watched on the Host) before the entry sees, and so acknowledges, it, and one cancelled with `notifications/cancelled` is
- * released. A listen that cannot be held is answered with its error and goes no further.
+ * A stdio transport over the process's own stdin and stdout. It reads the lines itself (the SDK's stdio transport keeps its buffer private,
+ * and a server may exec only when none is held), answers before the SDK entry sees them what `system mcp` does not serve (a request naming
+ * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
+ * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
-function listenTransport(current: () => McpSession | undefined, onClosed: () => void): Transport {
-  const inner = new StdioServerTransport()
-  const replaced = process.env.SYSTEM_MCP_REPLACED === '1'
+function stdioTransport(onClosed: () => void, follow: Follow | undefined): Transport {
+  const { stdin, stdout } = process
   const wrapper: Transport = {
-    start: () => inner.start(),
-    send: async (message) => {
-      await inner.send(message)
-      // A child that replaced another (the front sets SYSTEM_MCP_REPLACED) tells the resent listen that the tools may have changed.
-      if (replaced && 'method' in message && message.method === 'notifications/subscriptions/acknowledged') {
-        const honored = (message.params as { notifications?: { toolsListChanged?: boolean } } | undefined)?.notifications
-        if (honored?.toolsListChanged === true)
-          await current()
-            ?.server.sendToolListChanged()
-            .catch(() => undefined)
-      }
+    start: async () => {
+      stdin.on('data', onData)
+      stdin.on('error', (error) => wrapper.onerror?.(error))
+      stdin.on('end', close)
+      stdin.on('close', close)
+      stdout.on('error', (error) => {
+        if (closed) return
+        wrapper.onerror?.(error)
+        close()
+      })
+      // The listens a replaced process had open: tell each that asked for it that the tools may have changed.
+      for (const listen of handed)
+        if (listen.filter.toolsListChanged === true)
+          void wrapper.send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed', params: { _meta: { [SUBSCRIPTION_ID]: listen.id } } })
+      if (follow) setInterval(attempt, follow.pollMs ?? 30_000).unref()
     },
-    close: () => inner.close(),
-  }
-  let queue: Promise<void> = Promise.resolve()
-  inner.onmessage = (message: JSONRPCMessage) => {
-    // In order, so that a cancel never overtakes the listen it names.
-    queue = queue.then(async () => {
-      const session = current()
-      if (session && isRequest(message) && message.method === 'subscriptions/listen') {
-        try {
-          await session.listen(message.id, (message.params?.notifications ?? {}) as SubscriptionFilter)
-        } catch (error) {
-          await inner.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: error instanceof Error ? error.message : String(error) } })
-          return
+    send: (message) => {
+      if (closed) return Promise.reject(new Error('stdio transport is closed'))
+      return new Promise<void>((resolve, reject) => {
+        const settle = (error?: Error | null) => (error ? reject(error) : resolve())
+        stdout.write(`${JSON.stringify(message)}\n`, settle)
+        if (!('method' in message) && 'id' in message && message.id !== undefined) {
+          open.delete(keyOf(message.id))
+          listens.delete(keyOf(message.id))
+          attempt()
         }
-      } else if (session && 'method' in message && message.method === 'notifications/cancelled') {
-        const id = (message.params as { requestId?: string | number } | undefined)?.requestId
-        if (id !== undefined) await session.unlisten(id)
-      }
-      wrapper.onmessage?.(message)
-    })
+      })
+    },
+    close: async () => close(),
   }
-  inner.onerror = (error) => wrapper.onerror?.(error)
-  inner.onclose = () => {
+  const keyOf = (id: unknown) => `${typeof id}:${String(id)}`
+  const parseListens = (): Listen[] => {
+    const text = process.env[LISTENS_ENV]
+    delete process.env[LISTENS_ENV]
+    try {
+      const value = text ? (JSON.parse(text) as unknown) : []
+      return Array.isArray(value) ? value.filter((l): l is Listen => !!l && typeof l === 'object' && 'id' in l && !!l.filter) : []
+    } catch {
+      return []
+    }
+  }
+  const handed = parseListens()
+  /** The requests received and not answered, and the open listens (a listen is a request that stays open). */
+  const open = new Set<string>()
+  const listens = new Map<string, Listen>(handed.map((listen) => [keyOf(listen.id), listen]))
+  /** The bytes of a line not yet ended. */
+  let partial: Buffer = Buffer.alloc(0)
+  /** The lines the entry has not finished with. */
+  let unprocessed = 0
+  let queue: Promise<void> = Promise.resolve()
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    stdin.off('data', onData)
     onClosed()
     wrapper.onclose?.()
+  }
+
+  const deliver = async (message: JSONRPCMessage): Promise<void> => {
+    if (isRequest(message)) {
+      if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })
+        return
+      }
+      if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: NO_RESOURCE_SUBSCRIPTIONS } })
+        return
+      }
+    }
+    wrapper.onmessage?.(message)
+  }
+  const receive = (line: string) => {
+    let message: JSONRPCMessage
+    try {
+      message = JSON.parse(line) as JSONRPCMessage
+      if (!message || typeof message !== 'object' || (message as { jsonrpc?: unknown }).jsonrpc !== '2.0') throw new Error('not a JSON-RPC message')
+    } catch (error) {
+      wrapper.onerror?.(error as Error)
+      return
+    }
+    if (isRequest(message)) {
+      if (message.method === 'subscriptions/listen') listens.set(keyOf(message.id), { id: message.id, filter: message.params?.notifications ?? {} })
+      else open.add(keyOf(message.id))
+    } else if ('method' in message && message.method === 'notifications/cancelled') {
+      const id = (message.params as { requestId?: unknown } | undefined)?.requestId
+      open.delete(keyOf(id))
+      listens.delete(keyOf(id))
+    }
+    unprocessed++
+    // In order, so that the answers keep the order of the requests.
+    queue = queue
+      .then(() => deliver(message))
+      .catch((error) => wrapper.onerror?.(error))
+      .finally(() => {
+        unprocessed--
+        attempt()
+      })
+  }
+  function onData(chunk: Buffer | string): void {
+    let buffer = Buffer.concat([partial, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
+    for (let at = buffer.indexOf(10); at !== -1; at = buffer.indexOf(10)) {
+      const line = buffer.subarray(0, at).toString('utf8').replace(/\r$/, '')
+      buffer = buffer.subarray(at + 1)
+      if (line.trim()) receive(line)
+    }
+    partial = Buffer.from(buffer)
+    attempt()
+  }
+
+  // Following the link: the release this process runs, and the releases it will not try again.
+  const real = (): string | undefined => {
+    try {
+      return follow ? realpathSync(follow.install) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const started = real()
+  const refused = new Set<string>()
+  const refuse = (release: string, why: string) => {
+    refused.add(release)
+    process.stderr.write(`system: mcp: ${why}\n`)
+  }
+  let flushing = false
+  /**
+   * When `current` points to another release: wait until no request is open but listens, pause stdin, and when nothing is held in either
+   * direction exec into that release's `system mcp` at once, the open listens in the environment. Otherwise stdin flows again and the next
+   * answer, chunk or turn tries again. The process never execs with stdout bytes queued: that drops them.
+   */
+  function attempt(): void {
+    const now = real()
+    if (closed || now === undefined || now === started || refused.has(now) || open.size > 0 || unprocessed > 0) return
+    let entry: string
+    try {
+      entry = releaseEntry(now, existsSync)
+    } catch (error) {
+      refuse(now, (error as Error).message)
+      return
+    }
+    stdin.pause()
+    if (partial.length > 0 || stdin.readableLength > 0 || stdout.writableLength > 0) {
+      stdin.resume()
+      // A partial line is completed by the next chunk, which tries again; queued output tells when it is written.
+      if (stdout.writableLength > 0 && !flushing) {
+        flushing = true
+        stdout.write('', () => {
+          flushing = false
+          attempt()
+        })
+      }
+      return
+    }
+    try {
+      const env = { ...process.env, [LISTENS_ENV]: JSON.stringify([...listens.values()]) }
+      ;(process as unknown as { execve(file: string, args: string[], env: NodeJS.ProcessEnv): never }).execve(
+        process.execPath,
+        [process.execPath, entry, 'mcp'],
+        env,
+      )
+    } catch (error) {
+      stdin.resume()
+      refuse(now, `cannot replace itself with ${now}: ${(error as Error).message}`)
+    }
   }
   return wrapper
 }
 
-/** Serve MCP 2026-07-28 on stdio until the client closes it; resolves the exit code. */
-export async function runMcp(args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>): Promise<number> {
+/** Serve MCP 2026-07-28 on stdio until the client closes it; resolves the exit code. `follow` is the install to replace itself from. */
+export async function runMcp(
+  args: string[],
+  home: string,
+  open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>,
+  follow?: Follow,
+): Promise<number> {
   try {
     parseArgs({ args, options: {}, allowPositionals: false })
   } catch (error) {
     process.stderr.write(`system: mcp: ${(error as Error).message}\nusage: system mcp\n`)
     return 2
   }
-  /**
-   * The session of the connection. A client may open its listen before the entry builds the instance (a stateless `server/discover` needs none),
-   * so a session made for that listen is the one the entry's factory then returns; any later instance (a second probe) gets its own.
-   */
   const sessions: McpSession[] = []
-  let claimed = false
-  const make = () => {
-    const session = createMcpServer(home, open)
-    sessions.push(session)
-    return session
-  }
   const closed = new Promise<void>((resolve) => {
     serveStdio(
       () => {
-        const session = !claimed && sessions[0] ? sessions[0] : make()
-        claimed = true
+        const session = createMcpServer(home, open)
+        sessions.push(session)
         return session.server
       },
       {
         legacy: 'reject',
-        transport: listenTransport(() => sessions.at(-1) ?? make(), resolve),
+        transport: stdioTransport(resolve, follow),
         onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
       },
     )

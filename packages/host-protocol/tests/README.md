@@ -9,6 +9,5 @@ Over a real Unix socket, with a Host on the in-memory stand-ins of
   round-trips (the table is iterated, so a new row is covered); agents are refused every `operator` row (and `worker` rows are refused on the caller socket); a repeated
   `commandId` gives one Work; `work.events` follows a Work to the state
   `work.show` has; a closed client leaves its Work running;
-- `operations.test.ts` also: `work.watch` sends one `work.changed` on finishing and on a hold, `work.unwatch`,
-  a closed connection and a client that missed the notice;
+- `operations.test.ts` also: a client that reads `work.events` from its cursor loses nothing, and `work.show` shows a running attempt's progress and stall flag;
 - `api.test.ts`: every row of the table says what it does and declares its Authority.

@@ -6,7 +6,7 @@
     "packages/testing/smoke/cli-host.test.ts",
     "packages/testing/smoke/intent.test.ts",
     "packages/testing/smoke/authority.test.ts",
-    "packages/testing/smoke/mcp-front.test.ts",
+    "packages/testing/smoke/mcp-exec.test.ts",
     "packages/testing/smoke/publish.test.ts"
   ],
   "web": [

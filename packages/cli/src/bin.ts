@@ -163,11 +163,7 @@ async function init(args: string[]): Promise<void> {
 }
 
 const args = process.argv.slice(2)
-if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
-  // Item mcp-2: a small front keeps the session's stdio and runs the MCP server of the release `current` points to (mcp-front.mjs).
-  const { front } = await import('@system/mcp/front')
-  await finish(await front({ install, args: args.slice(1) }))
-} else if (args[0] === 'init') await init(args.slice(1))
+if (args[0] === 'init') await init(args.slice(1))
 else if (args[0] === 'update' && args[1] === '--finish-pending')
   await finish(await installing(async () => (await import('@system/install')).finishPendingCheck(context)))
 else if (args[0] === 'update')
@@ -176,7 +172,10 @@ else if (thin(args)) {
   // The Host's thin client does not boot DSH: no profile is needed to ask a Host.
   const { main } = await import('./client.ts')
   // The MCP server is `@system/mcp`'s; the client takes it only for `system mcp`, so `system --help` and every other command do not load it.
-  const runMcp = args[0] === 'mcp' ? (await import('@system/mcp')).runMcp : undefined
+  // It replaces itself with the release `current` points to when that moves (ADR-0035); SYSTEM_MCP_POLL_MS is how often an idle server looks.
+  const mcp = args[0] === 'mcp' ? await import('@system/mcp') : undefined
+  const pollMs = Number(process.env.SYSTEM_MCP_POLL_MS) || undefined
+  const runMcp = mcp && ((a: string[], h: string, open: Parameters<typeof mcp.runMcp>[2]) => mcp.runMcp(a, h, open, { install, ...(pollMs ? { pollMs } : {}) }))
   // `system items carry` is the program's own extension over `@system/schedule`, loaded here and not by `client.ts` so that `client.ts` loads without it.
   const { itemsCommand } = await import('./items-command.ts')
   await finish(await main(args, home, runMcp, [itemsCommand]))

@@ -15,7 +15,7 @@ const installGuide = filesOf(checks.slice(checks.indexOf('name: install-guide'),
 test('the core smoke set is 5 to 10 files covering init, work, verify, MCP and authority', () => {
   const core = smokeOf(set('smoke'))
   assert.ok(core.length >= 5 && core.length <= 10, `core set has ${core.length} files`)
-  for (const f of ['smoke', 'work', 'verify', 'cli-host', 'intent', 'authority', 'mcp-front', 'publish']) {
+  for (const f of ['smoke', 'work', 'verify', 'cli-host', 'intent', 'authority', 'mcp-exec', 'publish']) {
     assert.ok(core.includes(`${f}.test.ts`), `${f}.test.ts is in the core set`)
   }
 })

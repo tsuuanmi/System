@@ -1,5 +1,5 @@
 ---
-description: "`system mcp`: the stdio MCP server that is a client of the Host, and the front that keeps a session alive across `system update`; read it to know what a session sees and how the server behaves."
+description: "`system mcp`: the stdio MCP server that is a client of the Host that replaces itself with the new release across `system update`; read it to know what a session sees and how the server behaves."
 kind: "package-reference"
 ---
 
@@ -8,11 +8,11 @@ kind: "package-reference"
 ## Summary
 
 `system mcp` ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)): a stdio MCP
-server that is a client of the [Host](../host-protocol/README.md), and the front that keeps a session alive across
-`system update`. A library with no Cordis entry and no DSH boot. It decides nothing: who may do what is the Host's,
+server that is a client of the [Host](../host-protocol/README.md), which replaces itself (`execve`) with the release
+the install's `current` link points to after a `system update`. A library with no Cordis entry and no DSH boot. It decides nothing: who may do what is the Host's,
 from the caller the server declares (an `agent`). The command line (`system mcp`) is in the
 [command table of the cli README](../cli/README.md#commands); `bin.ts` of [`@system/cli`](../cli/README.md) imports
-`runMcp` and the front, and this package does not depend on the CLI.
+`runMcp`, and this package does not depend on the CLI.
 
 ## Table of Contents
 
@@ -28,7 +28,7 @@ from the caller the server declares (an `agent`). The command line (`system mcp`
 ## Use this package
 
 An agent client such as Claude Code runs `system mcp` and speaks MCP over stdio. The importers are `@system/cli`
-(`runMcp`, and the front as `@system/mcp/front`). The package has no row in
+(`runMcp`). The package has no row in
 [`cordis.patch.yml`](../bundle/cordis.patch.yml); it needs a Host on the home's socket.
 
 ### Tools
@@ -47,23 +47,20 @@ read fails with a message that asks for a path or the contents.
 ### Resources
 
 `system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2; [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)):
-`serveStdio` with `legacy: 'reject'` answers a 2025 `initialize` with -32022 and `data.supported: ["2026-07-28"]`, and
-`server/discover` returns the capabilities and `INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection
-(the factory `runMcp` uses, and the one an HTTP front serves from); it returns the SDK `Server` with `listen` and `unlisten` for
-the listens the entry answers itself.
+`serveStdio` with `legacy: 'reject'` refuses a 2025 `initialize`, and `listenTransport` answers first, before the entry sees it, a
+request (a message with an `id`) whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before
+the move, or an older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the
+server (`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
+`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one an
+HTTP front serves from); it returns the SDK `Server` and its `close`.
 
-Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`) that a `subscriptions/listen` can
-name in its `resourceSubscriptions` (`work.watch` on the connection until the listen ends or is cancelled and no other listen
-holds it). The Host's [`work.changed`](../host-protocol/README.md#protocol) becomes `notifications/resources/updated` on that
-listen. A listen asking for `toolsListChanged` hears `notifications/tools/list_changed` when the Host recovers on newer code. A
-watch is made again each time a connection to the Host is opened (see
-the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
-
-The Items of a repository are resources too: `system://items/<repo>` (read: `items.query`) and
-`system://item/<repo>/<id>` (that Item with its state and Works). A listen naming either hears
-`notifications/resources/updated` when a Work of it changes, from the same `work.changed`. The Works watched are those the
-Item has when the listen opens, and those found again when a watched Work changes or this session submits, runs or
-retries one: a Work another session submits later is not heard until one of those happens.
+Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`). The Items of a repository are
+resources too: `system://items/<repo>` (read: `items.query`) and `system://item/<repo>/<id>` (that Item with its state and
+Works). There are no resource subscriptions ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)):
+a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resourceSubscriptions` is answered with -32602 and
+is not acknowledged; a session reads the resource, or runs `system work wait <id>` as a background command (see
+the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)). A listen asking for `toolsListChanged` hears
+`notifications/tools/list_changed` when the Host recovers on newer code.
 
 Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
 row without one) and returns `structuredContent` beside the text. A result that is not an object (a list, a text) is the
@@ -100,25 +97,24 @@ symlinked import path to its first target), and the session continues without re
 ### Design concept
 
 The server is a thin forwarder of the operation table: it adds the MCP surface (instructions, bounds, resources) and
-no authority. The front is a separate small file that imports no release code but `releaseEntry` of
-`@system/install/service`, so it needs no change to pick up later fixes.
+no authority.
 
-The front ([`bin/mcp-front.mjs`](bin/mcp-front.mjs), Item mcp-2) owns the session's stdio and runs the MCP server of
-the release the install's `current` link points to as a child (`system mcp` with `SYSTEM_MCP_CHILD=1`). When the link
-moves (a `system update`), or the child exits, it starts the child again from `current` (with `SYSTEM_MCP_REPLACED=1`) and sends it the requests still unanswered,
-an open `subscriptions/listen` among them, and then the new ones. MCP 2026 has no handshake to replay: the replacing
-child sends `notifications/tools/list_changed` on the resent listen when it asked for `toolsListChanged`, and the front
-hides the second `notifications/subscriptions/acknowledged` of that listen. Its own code is read once, when the
-session starts. It looks at the link on every request from the client and every 30 s while idle. It ends the session,
-naming the release, when `current` declares no `bin` entry, and gives up (exit 1) when the child starts more than 5
-times in 10 s.
+`runMcp` ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)) reads
+stdin lines itself and looks at the install's `current` link on every request and every 30 s while idle
+(`SYSTEM_MCP_POLL_MS` of the CLI changes the 30 s). When the link points to another release it waits until no request but
+`subscriptions/listen`s is open, pauses stdin, and, with no partial line and nothing queued on stdin or stdout, calls
+`process.execve` into that release's `system mcp` in the same tick, with each open listen's id and filter in
+`SYSTEM_MCP_LISTENS`; otherwise it resumes stdin and tries again. The new process sends
+`notifications/tools/list_changed` on each handed listen that asked for `toolsListChanged`, and a later
+`notifications/cancelled` for its id ends it. A release with no `bin`, or an `execve` that throws, leaves the running server
+serving and writes `system: mcp: <why>` to stderr once for that release. Nothing restarts a server that crashed. The server never
+exits or execs with stdout bytes queued.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/mcp.ts`](src/mcp.ts) | `runMcp`, `tools`, `toolsOf`, `INSTRUCTIONS`; it uses the Host client of [`@system/host-protocol`](../host-protocol/README.md) (`@system/host-protocol/client`) and the Workflow files of `@system/work/workflow-files` |
-| [`bin/mcp-front.mjs`](bin/mcp-front.mjs) | The front (`front`), exported as `@system/mcp/front`; typed by [`bin/mcp-front.d.mts`](bin/mcp-front.d.mts) |
+| [`src/mcp.ts`](src/mcp.ts) | `runMcp` (and its stdio transport), `tools`, `toolsOf`, `INSTRUCTIONS`; it uses the Host client of [`@system/host-protocol`](../host-protocol/README.md) (`@system/host-protocol/client`) and the Workflow files of `@system/work/workflow-files` |
 
 ### Result bounds
 
@@ -132,8 +128,8 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ### Tests
 
 [tests](tests) ([tests README](tests/README.md)). The tool-schema parity with the CLI's commands is
-[`mcp-schema.test.ts`](../cli/tests/mcp-schema.test.ts) of the CLI; the front through a real Host is
-`mcp-front.test.ts`, `mcp-restart.test.ts` and `mcp-update.test.ts` of [`packages/testing/smoke`](../testing/smoke).
+[`mcp-schema.test.ts`](../cli/tests/mcp-schema.test.ts) of the CLI; the replacement through a real Host is
+`mcp-exec.test.ts`, `mcp-restart.test.ts` and `mcp-update.test.ts` of [`packages/testing/smoke`](../testing/smoke).
 
 </details>
 
@@ -143,7 +139,7 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ## Further Exploration
 
 - [`@system/cli`](../cli/README.md#commands) — the `system mcp` row of the command table.
-- [Host protocol](../host-protocol/README.md) — the operation table the tools come from, and `work.changed`.
+- [Host protocol](../host-protocol/README.md) — the operation table the tools come from.
 - [Host architecture, Clients](../../docs/architecture/host.md) — how a client reaches the Host.
 - [Using System from an agent](../../docs/operations/using-system.md#using-system-from-an-agent) — the runbook.
 - [Workflows](../workflows/README.md) — the context pack a develop Task's instructions are written as.
@@ -174,8 +170,6 @@ check-run IDs with `artifact.cat` or run `system work trace`.
   `system work wait <id>` as a background command; the instructions say so.
 - **Only caller operations** — operator operations (approve, deny, verify again) are not tools; the instructions tell a
   session to print the command for the human.
-- **Front code read once** — an update of `mcp-front.mjs` reaches the sessions started after it; the release behind
-  the front is picked up on every change of `current`.
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

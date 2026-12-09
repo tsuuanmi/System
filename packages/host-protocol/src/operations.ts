@@ -31,7 +31,7 @@ import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/
 import { known } from './lookup.ts'
 import { workReport } from './work-report.ts'
 import { workersView } from './workers-view.ts'
-import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, row, type Link, type Method, type Methods } from './index.ts'
+import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, row, type Method, type Methods } from './index.ts'
 
 /** What the operations need besides the Host: the DSH-backed parts, which tests replace. */
 export interface Services {
@@ -79,7 +79,6 @@ const artifactResult = (key: string) => z.looseObject({ [key]: z.string() })
 const claimResult = z.looseObject({ repository: z.string(), item: z.string(), who: z.string() })
 const itemRef = z.looseObject({ id: z.string(), title: z.string(), state: z.enum(['todo', 'doing', 'done']) })
 const notes = z.array(z.string())
-const watched = z.looseObject({ status: z.string(), outcome: z.string(), seq: z.number() })
 
 const commandId = z.string().min(1).optional()
 const workId = z.string().min(1)
@@ -114,16 +113,6 @@ async function started(host: Host, id: string, begin: (started: () => void) => P
   done.catch(() => {})
   await Promise.race([ready, done])
   return known(host, id)
-}
-
-const watching = z.object({ workId }).strict()
-
-/** Add to or remove from what the connection watches; the reply is where the Work stands now. */
-function watch(host: Host, p: z.infer<typeof watching>, link: Link, on: boolean): { status: string; outcome: string; seq: number } {
-  const record = known(host, p.workId)
-  link.works[on ? 'add' : 'delete'](p.workId)
-  if (on) link.listen()
-  return { status: record.state.status, outcome: record.state.status, seq: record.events.at(-1)!.seq }
 }
 
 /** What `work.submit` and `milestone.merge` ask: the Workflow (contents and the files it uses) or a single Task by capability, and what to do with the Work. */
@@ -343,23 +332,6 @@ export function operations(services: Services) {
         const record = known(host, p.workId)
         return { events: record.events.filter((e) => e.seq > (p.after ?? -1)), status: record.state.status }
       },
-    }),
-    'work.watch': row({
-      read: true,
-      authority: 'caller',
-      result: watched,
-      summary:
-        'Keep this connection subscribed: the Host sends the notification `work.changed { workId, status, seq }` (no `id`) when the Work becomes terminal, is held, or starts awaiting approval, and `work.changed { workId, status, seq, stalled: true }` when one of its attempts has been quiet for `stallMinutes`. A notice only wakes the client: read `work.events` from your cursor. Replies `{ status, outcome, seq }` of the Work now.',
-      params: watching,
-      handler: (host, p, _caller, link) => watch(host, p, link, true),
-    }),
-    'work.unwatch': row({
-      read: true,
-      authority: 'caller',
-      result: watched,
-      summary: 'Stop the notices of `work.watch` for a Work on this connection.',
-      params: watching,
-      handler: (host, p, _caller, link) => watch(host, p, link, false),
     }),
     'approval.decide': row({
       authority: 'operator',

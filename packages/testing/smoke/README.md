@@ -21,7 +21,7 @@ nothing else.
 Every `packages/testing/smoke/*.test.ts` is in exactly one set: the files tagged in [scripts/test-sets.json](../../../scripts/test-sets.json) (`smoke`, `web`, `install-guide`) are those sets, and every other file is in `smoke:full` by the glob of [scripts/test-sets.ts](../../../scripts/test-sets.ts), so a new file needs no list ([smoke-sets.test.ts](../../../scripts/tests/smoke-sets.test.ts) checks the sets). Tag it only to move it:
 
 - `corepack pnpm smoke`, the `smoke` check on `pull_request` and `release`: the core set (init, Host start, `work submit`
-  through verify to merge, MCP front, authority): `smoke`, `work`, `verify`, `cli-host`, `intent`, `authority`, `mcp-front`, `publish`.
+  through verify to merge, MCP front, authority): `smoke`, `work`, `verify`, `cli-host`, `intent`, `authority`, `mcp-exec`, `publish`.
 - `corepack pnpm smoke:full`, the `smoke-full` check on `merge_group` and `release`: every other offline file.
 - `chatgpt-web.test.ts` needs a headed Chrome: `corepack pnpm test:web`, the `web` check.
 - `install-guide.test.ts`: the `install-guide` check.

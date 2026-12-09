@@ -19,7 +19,7 @@ Research snapshot: `main@f1ae7493d049285c1efc885d27ef2479dc3beeaf` (2026-12-09).
 |---|---|---|
 | [packages/mcp/package.json](../../packages/mcp/package.json) | `@modelcontextprotocol/sdk: 1.32.2` | SDK major-version migration required for 2026 support; verify upstream supported SDK matrix before selecting version |
 | [packages/mcp/src/mcp.ts](../../packages/mcp/src/mcp.ts) | `Server` from `sdk/server/index.js`, `StdioServerTransport`; handlers for tools, resources, read, subscribe, unsubscribe | MCP 2025-era surface; inspect remaining lines and tests before claiming exact compatibility |
-| [packages/mcp/bin/mcp-front.mjs](../../packages/mcp/bin/mcp-front.mjs) | Stores and replays `initialize` and `notifications/initialized`; forwards pending JSON-RPC requests after child swap | Modern handshake-free requests require version-aware front; pending replay safety is critical |
+| `packages/mcp/bin/mcp-front.mjs` (deleted by ADR-0035) | Stores and replays `initialize` and `notifications/initialized`; forwards pending JSON-RPC requests after child swap | Modern handshake-free requests require version-aware front; pending replay safety is critical |
 | [scripts/mcp-probe.mjs](../../scripts/mcp-probe.mjs) | Sends initialize, initialized, tools/list | Existing smoke test validates legacy MCP only |
 | [packages/mcp/README.md](../../packages/mcp/README.md) | stdio MCP thin Host client, dynamic caller-authority tools, work resources, update recovery | Preserve Host authority, tool parity, bounded outputs and stable front behavior |
 | [packages/mcp/tests/mcp.test.ts](../../packages/mcp/tests/mcp.test.ts) | Existing test file, inspect actual cases | Build protocol-version matrix on top of existing fixtures |

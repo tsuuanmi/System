@@ -56,7 +56,7 @@ without draining (`REFUSED`, `NOT_ALLOWED`) or no answer does not restart it.
 `system --version` (or `-V`) prints the installed release: the version and, for a release of the install, its commit.
 The entry of a release is the `bin` field of its `packages/cli/package.json` (`lib/bin.js`, built from
 `packages/cli/src/bin.ts`), which `node` runs: the launcher, the unit, `system update`, the Host's pending install
-check and the MCP front all read that field and run `node <entry>`, so the file needs no executable bit.
+check and `system mcp`, when it replaces itself, all read that field and run `node <entry>`, so the file needs no executable bit.
 A release from before that field (ADR-0024) is installed through the release that has it.
 The commands that need no DSH run in `packages/cli/lib/client.js`; `system mcp`
 runs from `packages/mcp` and `system items` from `packages/schedule`

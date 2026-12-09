@@ -16,7 +16,7 @@ Commands that wait follow the Work; Ctrl-C detaches without touching it, and
 only `system work cancel` cancels ([cli README](../../packages/cli/README.md#commands)
 has the exit codes). While attempts run, `work show` prints `live`; one quiet
 for `stallMinutes` (10 by default, the `work` row's config) is `stalled: true`,
-a notice, not a verdict.
+an observation, not a verdict.
 
 `system doctor` also prints the CPU pressure the Host limits attempts by
 (`cpu pressure: <n>%`, or `not available`). The `system-doctor` row (what `system doctor` reads), the `system-host` row
@@ -164,6 +164,6 @@ credentials, sign an account in, or merge into `main`; only a human runs
 `system work retry <work> --step ship.checks` for a check that failed outside
 the change (`system work retry --held --repo <path> --step ship.checks` does it for every Work of that repository held on that step, after one typed confirmation of how many there are). `system workers` shows an account whose quota read failed with an authentication error as
 `unavailable` with the reason `signed out`; it takes no step until a later read succeeds (log in again, see
-[accounts and workers](accounts-and-workers.md)). Each Work is also an MCP resource, `system://work/<id>`: subscribe
-to be woken when it ends, is held, waits for approval or stalls, then read
-`work.events` from your last `seq`.
+[accounts and workers](accounts-and-workers.md)). Each Work is also an MCP resource, `system://work/<id>`: read it, but
+`system mcp` serves no subscriptions; to be woken when it ends, is held, waits for approval or stalls, run
+`system work wait <id>` as a background command, then read `work.events` from your last `seq`.

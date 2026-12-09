@@ -7,7 +7,6 @@ import { hostClient } from '../src/client.ts'
 
 const client = (call: (method: string, params?: unknown) => Promise<unknown>): Client => ({
   call: (method, params) => call(method, params),
-  onNotice: () => {},
   close: () => {},
 })
 

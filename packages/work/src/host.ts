@@ -74,8 +74,8 @@ interface Seen {
 
 export class Host {
   private readonly controller: WorkController
-  /** Reads, `onChange`, `drain`, `holdWorkers` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
-  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'onChange' | 'drain' | 'holdWorkers' | 'held'> & {
+  /** Reads, `drain`, `holdWorkers` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
+  readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'drain' | 'holdWorkers' | 'held'> & {
     claims(): Claim[]
     /** The commit lane section that runs now and since when (epoch ms); absent when idle. Read-only: it answers while the lane is held. */
     lane(): { section: string; since: number } | undefined
@@ -144,7 +144,6 @@ export class Host {
       list: c.list.bind(c),
       live: c.live.bind(c),
       replay: c.replay.bind(c),
-      onChange: c.onChange.bind(c),
       drain: c.drain.bind(c),
       holdWorkers: c.holdWorkers.bind(c),
       held: c.held.bind(c),
