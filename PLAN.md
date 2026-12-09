@@ -558,6 +558,9 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
       selected verifiers, and source fetching with content identity (the Website Worker's layer 2). *Trigger: a Research
       Work whose accepted report the operator finds wrong because a source changed or a claim was not supported. Until
       then, V1's ratio policy (unconfirmed quotes are listed, not hidden) is the bar (2026-11-06).*
+- [ ] Research on a large outside project's source at a tag (read the named files of a remote repository, such as
+      Chromium's, without a full clone). *Seen once, 2026-12-09: chromeai-1 and chromeai-2 through a web Worker could not
+      read Chromium 155's source, and the caller read it at chromium.googlesource.com. Trigger: a second Item that needs it.*
 - [ ] Optional Skill, LSP, web-fetch or another Worker adapter only if a Work fails for want of one and the pinned DSH
       plugin can satisfy the System contract without duplicating the model loop.
 - [ ] Select tests by the import graph of the changed files (Jest `--findRelatedTests`, Vitest `related`, Nx affected).

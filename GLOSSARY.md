@@ -320,6 +320,12 @@ or a check that the base fails too, after one re-run on the change and the base,
 Only a check of the Artifact's own form may fail it. A fail or inconclusive Verdict carries its failure as fields (the failed check and its first failing test), stored in the Verdict Artifact and its `verified` event.
 _Avoid_: score, review, result
 
+**Answered** (specified, not built; Item answered-1):
+A research report that answers every part of its question, as its Worker
+declares. A report answered in part or not at all is not accepted, however
+good its sources.
+_Avoid_: complete, done (a Work is done; a report is answered)
+
 **Triage** (specified, not built; [ADR-0013](docs/decisions/ADR-0013-models-decide-what-to-try.md)):
 Writes a diagnosis of a failed step, as an Artifact, for the step that is
 reopened and for the operator; never accepts, verifies again or changes what
