@@ -202,6 +202,9 @@ A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sand
 (headless tool denial, non-JSON structured final result, or invalid model selection), or `site` (ADR-0031: the Site a
 web Worker drives failed; readers accept it before any producer writes it) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
+A `process` failure (ADR-0031: a UI map out of step with its Site) is tried again on an Account of another
+Provider (the part of the ref before `/`): every Account of the failed one's Provider is excluded from the step, and
+with none of another Provider left the Work fails and the report counts it as a Process failure.
 A step reopened after a retryable failure (route-1) is routed first to an Account of a Runtime
 that did not fail it, then to an Account that did not fail it, and only then to one that did; the
 routing record's candidate reasons say which.

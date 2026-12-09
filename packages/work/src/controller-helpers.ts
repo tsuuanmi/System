@@ -35,8 +35,14 @@ export function withBranch(
   return capability === 'git.publish' && branch && !(params && 'base' in params) ? { ...params, base: branch } : { ...params }
 }
 
-/** Accounts that already failed `stepId` with a `toolchain` or `adapter` Outside failure since the last reopen (agyf-1). */
-export function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<string> {
+/** The Provider of an Account ref: the part before `/` (as `usage.ts` reads the Runtime). */
+const providerOfRef = (ref: string): string => ref.split('/')[0]!
+
+/**
+ * Accounts that already failed `stepId` with a `toolchain`, `adapter` or `site` Outside failure since the last reopen (agyf-1), and,
+ * for a `process` failure (ADR-0031 decision 3), every Account of `candidates` with the failed Account's Provider: they share its UI map.
+ */
+export function failedOutsideAccounts(record: WorkRecord, stepId: string, candidates: readonly string[] = []): Set<string> {
   const excluded = new Set<string>()
   const accountByAttempt = new Map<string, string>()
   for (const event of record.events) {
@@ -48,6 +54,7 @@ export function failedOutsideAccounts(record: WorkRecord, stepId: string): Set<s
     } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.failure))) {
       const ref = accountByAttempt.get(event.attemptId)
       if (ref) excluded.add(ref)
+      if (ref && outsideCause(event.failure) === 'process') for (const c of candidates) if (providerOfRef(c) === providerOfRef(ref)) excluded.add(c)
     }
   }
   return excluded

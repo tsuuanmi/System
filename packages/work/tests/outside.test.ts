@@ -106,7 +106,7 @@ test('attach failures with the attach field count toward the hold; the words and
   )
 })
 
-test('wfail-1: the kinds site and process are accepted; site is Outside and account-retryable, process is a Process failure and not retryable', async () => {
+test('wfail-1: the kinds site and process are accepted; site is Outside and account-retryable, process is a Process failure that goes to another Provider', async () => {
   const { failureSchema } = await import('../src/failure.ts')
   const { isAccountRetryableOutside } = await import('../src/outside.ts')
   for (const kind of ['site', 'process']) assert.equal(failureSchema.safeParse({ kind }).success, true, kind)
@@ -114,5 +114,5 @@ test('wfail-1: the kinds site and process are accepted; site is Outside and acco
   assert.equal(outsideCause({ kind: 'process' }), 'process')
   assert.equal(attemptCause({ kind: 'process' }), 'process')
   assert.equal(isAccountRetryableOutside('site'), true)
-  assert.equal(isAccountRetryableOutside('process'), false)
+  assert.equal(isAccountRetryableOutside('process'), true) // wfail-3: on another Provider
 })

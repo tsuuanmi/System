@@ -69,6 +69,7 @@ Read from the environment:
 | `SYSTEM_FAKE_CRASH_AT=<stepId>` | SIGKILL the process hosting the Worker (`system host`) when that step is dispatched |
 | `SYSTEM_FAKE_FAIL=<stepId>` | that step's Worker reports failure |
 | `SYSTEM_FAKE_FAIL_KIND=<kind>` | with `SYSTEM_FAKE_FAIL`, the failed attempt carries the failure fields `{ kind }` (`failure@1`) |
+| `SYSTEM_FAKE_FAIL_REF=<provider>` | with `SYSTEM_FAKE_FAIL`, only the fake Workers of that Provider (the part of their ref before `/`, config `workerRefs`) fail |
 | `SYSTEM_FAKE_SLEEP_AT=<stepId>` | that step's Worker waits until cancelled, then reports `cancelled` with one partial output |
 | `SYSTEM_FAKE_HOLD_AT=<stepId>`, `SYSTEM_FAKE_HOLD_FILE=<file>` | that step's Worker waits until the file exists, then succeeds; cancelled meanwhile, it reports `cancelled` as with `SLEEP_AT` |
 | `SYSTEM_FAKE_LOG_BYTES=<n>` | a Worker that succeeds also stores an Attempt log of `n` bytes (byte `i` is `i % 251`) |
