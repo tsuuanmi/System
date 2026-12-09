@@ -356,6 +356,26 @@ describe('verify', { concurrency: true }, () => {
     assert.match((await show(ran.stdout.trim())).events.find((e) => e.type === 'verified')!.verdict!, /^fail$/)
   })
 
+  test('Research: a report that says it answered in part, or does not say, fails its citation check', async () => {
+    for (const [flag, pattern] of [
+      ['FAKE:answered=partial', /answered.*partial/],
+      ['FAKE:answered=omit', /answered/],
+    ] as const) {
+      const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(`FAKE:outputs FAKE:cite=${site}/article ${flag}`)])
+      assert.equal(ran.status, 1, flag)
+      const record = await show(ran.stdout.trim())
+      assert.equal(record.state.status, 'failed', flag)
+      const verified = record.events.filter((e) => e.type === 'verified' && e.stepId === 'citations')
+      assert.equal(verified.length, 2, `${flag}: initial attempt and one further attempt`)
+      assert.equal(verified[0]!.verdict, 'fail', flag)
+      assert.equal(verified[1]!.verdict, 'fail', flag)
+      const verdict = await artifact(verified[1]!.verdictId!)
+      assert.match(String(verdict.envelope.content.reason), pattern, flag)
+    }
+    const ok = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(`FAKE:outputs FAKE:cite=${site}/article FAKE:answered=full`)])
+    assert.equal(ok.status, 0, ok.stderr)
+  })
+
   // donetest-1: the change must touch each entry test the Item's Done when names.
   describe('an Item whose Done when names a test under entryTests', () => {
     const itemRepo = (line: string) =>

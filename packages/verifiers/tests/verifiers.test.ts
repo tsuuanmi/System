@@ -599,10 +599,10 @@ test('an unknown criteria version, citations-v1 among them, is refused at admiss
   const artifacts = store()
   const verifier = citationCheck(artifacts, LOCAL)
   const subject = await sources(artifacts, { sources: [{ id: 's1', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] }] })
-  for (const name of ['citations-v1', 'citations-v4', 'v1']) {
+  for (const name of ['citations-v1', 'citations-v5', 'v1']) {
     await assert.rejects(
       verifier.criteria({ capability: 'research.citation-check', name, operatorId: 't' }),
-      /unknown criteria .* known: citations-v2, citations-v3$/,
+      /unknown criteria .* known: citations-v2, citations-v3, citations-v4$/,
       name,
     )
     // Criteria already pinned under that name (a Work admitted before its removal), with or without the loose-match setting.
@@ -1474,6 +1474,22 @@ test('v3: a prose [s9] not in sources still fails, and a citation only inside co
   const hidden = await citeV2(oneSource(), 'See `[s1]` only.', 'citations-v3')
   assert.equal(hidden.result.verdict, 'fail')
   assert.match(hidden.result.reason, /sources not cited in the report: s1/)
+})
+
+test('v4: requires answered to be full, keeps v3 code-bracket rule, and leaves v2 and v3 unchanged', async () => {
+  const pass = await citeV2({ answered: 'full', ...oneSource() }, codeReport, 'citations-v4')
+  assert.equal(pass.result.verdict, 'pass', pass.result.reason)
+  const partial = await citeV2({ answered: 'partial', ...oneSource() }, codeReport, 'citations-v4')
+  assert.equal(partial.result.verdict, 'fail')
+  assert.match(partial.result.reason, /"answered" is "partial", not "full"/)
+  const none = await citeV2({ answered: 'none', ...oneSource() }, codeReport, 'citations-v4')
+  assert.equal(none.result.verdict, 'fail')
+  assert.match(none.result.reason, /"answered" is "none", not "full"/)
+  const missing = await citeV2(oneSource(), codeReport, 'citations-v4')
+  assert.equal(missing.result.verdict, 'fail')
+  assert.match(missing.result.reason, /missing "answered"/)
+  const v3StillPasses = await citeV2(oneSource(), codeReport, 'citations-v3')
+  assert.equal(v3StillPasses.result.verdict, 'pass', v3StillPasses.result.reason)
 })
 
 /** ct-1: `on:` names the events a check runs on (GitHub Actions' `on:`); the event comes from the request or the criteria name, never from a check's name. */

@@ -2,7 +2,7 @@
 # The investigate instructions are the research Workflow's, one prompt file.
 schema: system.workflow/v1
 id: canary
-version: 1
+version: 2
 steps:
   - id: investigate
     capabilities: [web.search, tier.standard]
@@ -17,7 +17,7 @@ steps:
     verify:
       capability: research.citation-check
       subject: $steps.investigate.sources
-      criteria: citations-v3
+      criteria: citations-v4
       inputs:
         report: $steps.investigate.report
   - id: accept

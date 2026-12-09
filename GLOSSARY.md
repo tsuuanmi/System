@@ -321,7 +321,7 @@ or a check that the base fails too, after one re-run on the change and the base,
 Only a check of the Artifact's own form may fail it. A fail or inconclusive Verdict carries its failure as fields (the failed check and its first failing test), stored in the Verdict Artifact and its `verified` event.
 _Avoid_: score, review, result
 
-**Answered** (specified, not built; Item answered-1):
+**Answered**:
 A research report that answers every part of its question, as its Worker
 declares. A report answered in part or not at all is not accepted, however
 good its sources.
