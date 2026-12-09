@@ -15,7 +15,7 @@ goal: "Finish ADR-0034 decision 1. `scripts/mcp-probe.mjs` is the `mcp`
 anchors:
   - path: scripts/mcp-probe.mjs
     excerpt: return
-      createRequire(from)('@modelcontextprotocol/sdk/types.js').LATEST_PROTOCOL_VERSION
+      createRequire(from)('@modelcontextprotocol/server').LATEST_PROTOCOL_VERSION
   - path: scripts/mcp-probe.mjs
     excerpt: return '2025-03-26'
   - path: scripts/tests/no-hardcoded.test.ts
