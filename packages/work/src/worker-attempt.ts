@@ -26,8 +26,12 @@ export async function dispatchWorker(
   const admitted = record.events[0]
   const only = takeover?.worker ?? (admitted?.type === 'admitted' ? admitted.worker : undefined)
   const waitKey = `${record.id}/${s.id}`
-  const excluded = failedOutsideAccounts(record, s.id)
   const capableAny = core.capabilities.rankable(s.capabilities, only)
+  const excluded = failedOutsideAccounts(
+    record,
+    s.id,
+    capableAny.map((w) => w.ref),
+  )
   if (capableAny.length > 0 && capableAny.every((w) => excluded.has(w.ref))) {
     const last = record.events.findLast((e) => e.type === 'observed' && e.stepId === s.id && e.status === 'failed')
     return { record: await core.finish(record, 'failed', last?.type === 'observed' && last.reason ? last.reason : `step ${s.id} failed`) }
@@ -141,7 +145,11 @@ export async function readingsFor(core: Core, record: WorkRecord): Promise<Map<s
   const workers = new Map<string, WorkerPort>()
   for (const s of next) {
     const only = state.steps[s.id]!.reopening?.worker ?? (admitted?.type === 'admitted' ? admitted.worker : undefined)
-    const excluded = failedOutsideAccounts(record, s.id)
+    const excluded = failedOutsideAccounts(
+      record,
+      s.id,
+      core.capabilities.rankable(s.capabilities, only).map((w) => w.ref),
+    )
     for (const w of core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))) workers.set(w.ref, w)
   }
   return readQuotas(core, [...workers.values()])

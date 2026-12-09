@@ -36,8 +36,9 @@ const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
   process: 'process',
 }
 
-/** Whether `cause` is a Worker start-up/adapter Outside failure that tries again on another Account and is not counted by a Pass's two-failed-Works rule (agyf-1). */
-export const isAccountRetryableOutside = (cause?: OutsideCause): boolean => cause === 'toolchain' || cause === 'adapter' || cause === 'site'
+/** Whether `cause` is a Worker start-up/adapter Outside failure (or a `process` failure, which goes to another Provider) that tries again on another Account and is not counted by a Pass's two-failed-Works rule (agyf-1). */
+export const isAccountRetryableOutside = (cause?: OutsideCause): boolean =>
+  cause === 'toolchain' || cause === 'adapter' || cause === 'site' || cause === 'process'
 
 /** Outside failures in a row on one step that hold the Work (cm-2); `OutsideRun` is the run kept in the step's state. */
 export type OutsideRun = { count: number; cause: OutsideCause; reason: string }
