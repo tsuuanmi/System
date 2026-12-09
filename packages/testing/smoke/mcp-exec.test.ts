@@ -1,18 +1,7 @@
-/** mcp-2: a `system mcp` started on one release serves its next calls with the client of the release `current` points to after an update. */
+/** mcpexec-3: a `system mcp` started on one release replaces itself (execve) with the release `current` points to after an update, in the same process. */
 import assert from 'node:assert/strict'
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
@@ -23,15 +12,15 @@ import { gitIn, makeRepo } from '../support/repo.ts'
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
 
-test('after the install moves to a second release and the Host restarts, status and work.submit succeed at the first call, served by the new release client', {
+test('after the install moves to a second release and the Host restarts, status and work.submit succeed at the first call, served by the new release', {
   timeout: 240_000,
 }, async () => {
-  const base = realpathSync(mkdtempSync('/tmp/sm-front-'))
+  const base = realpathSync(mkdtempSync('/tmp/sm-exec-'))
   const home = join(base, 'home')
   const current = join(base, 'current')
   const cli = systemCli(
-    'mcp-front',
-    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' },
+    'mcp-exec',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100', SYSTEM_MCP_POLL_MS: '100' },
     join(home, '.dsh'),
     entryOf(current),
   )
@@ -65,7 +54,7 @@ test('after the install moves to a second release and the Host restarts, status 
     assert.equal(cli.run(['init']).status, 0)
     writeFileSync(join(home, '.dsh', 'profiles', 'system', 'cordis.patch.yml'), FAKES)
     let host = await cli.start()
-    const connected = await connectMcp({ args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, name: 'front-smoke', stderr: 'pipe' })
+    const connected = await connectMcp({ args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, name: 'exec-smoke', stderr: 'pipe' })
     client = connected.client
     let log = ''
     connected.transport.stderr!.on('data', (data) => {
@@ -113,100 +102,72 @@ test('after the install moves to a second release and the Host restarts, status 
   }
 })
 
-test('the front of @system/mcp starts from its package path and lists the tools', { timeout: 120_000 }, async () => {
-  const base = realpathSync(mkdtempSync('/tmp/sm-front-pkg-'))
-  const cli = systemCli('mcp-front-pkg', { HOME: join(base, 'home'), SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' }, join(base, 'home', '.dsh'))
-  const front = join(repo, 'packages', 'mcp', 'bin', 'mcp-front.mjs')
-  const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(repo)} }))`
-  let client: McpClient | undefined
-  try {
-    client = (
-      await connectMcp({ args: ['--input-type=module', '-e', script], env: cli.env as Record<string, string>, name: 'front-pkg-smoke', stderr: 'pipe' })
-    ).client
-    const { tools } = await client.listTools()
-    assert.ok(
-      tools.some((t) => t.name === 'status'),
-      `tools: ${tools.map((t) => t.name).join(', ')}`,
-    )
-  } finally {
-    await client?.close()
-    rmSync(base, { recursive: true, force: true })
-  }
-})
-
-// The wrapper stands between the front and each child: it logs what the front sends (`<start> <line>`) and the first child never
-// forwards a `tools/call`, so that call is still unanswered when `current` moves.
-const WRAPPER = `import { spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { createInterface } from 'node:readline'
-const [log, counter, ...args] = process.argv.slice(2)
-const n = (existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0) + 1
-writeFileSync(counter, String(n))
-const child = spawn(process.execPath, args, { stdio: ['pipe', 'inherit', 'inherit'] })
-process.on('SIGTERM', () => child.kill())
-createInterface({ input: process.stdin }).on('line', (line) => {
-  appendFileSync(log, n + ' ' + line + '\\n')
-  if (n === 1 && line.includes('"tools/call"')) return
-  child.stdin.write(line + '\\n')
-})
-process.stdin.on('end', () => child.stdin.end())
-child.on('exit', (code) => process.exit(code ?? 0))
-`
-
-test("mcpv2-3: after the install moves to a second release, a 2026 client's open listen hears tools/list_changed, its pending call is answered, and the front sends the new child no initialize", {
+test('mcpexec-3: after the install moves to a second release, system mcp keeps its pid, serves its next call from the new release, and its open toolsListChanged listen hears tools/list_changed', {
   timeout: 240_000,
 }, async () => {
-  const base = realpathSync(mkdtempSync('/tmp/sm-front-listen-'))
+  const base = realpathSync(mkdtempSync('/tmp/sm-exec-listen-'))
   const home = join(base, 'home')
   const current = join(base, 'current')
-  const cli = systemCli('mcp-front-listen', { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' }, join(home, '.dsh'), entryOf(current))
+  const cli = systemCli(
+    'mcp-exec-listen',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_MCP_POLL_MS: '100' },
+    join(home, '.dsh'),
+    entryOf(current),
+  )
   delete cli.env.SYSTEM_CODE
   let client: McpClient | undefined
   try {
     mkdirSync(join(base, 'releases'), { recursive: true })
-    for (const n of [1, 2]) copyRelease(join(base, 'releases', `r${n}`))
+    for (const n of [1, 2]) {
+      const release = join(base, 'releases', `r${n}`)
+      copyRelease(release)
+      if (n > 1) {
+        const file = join(release, 'packages', 'cli', 'lib', 'client.js')
+        const original = readFileSync(file, 'utf8')
+        rmSync(file)
+        writeFileSync(file, `${original}\n// r${n}\n`)
+      }
+    }
+    const [v1, v2] = [1, 2].map((n) => codeVersionAt(join(base, 'releases', `r${n}`)))
+    assert.notEqual(v1, v2)
     symlinkSync('releases/r1', current)
     assert.equal(cli.run(['init']).status, 0)
     await cli.start()
-    const log = join(base, 'sent.log')
-    const counter = join(base, 'starts')
-    const wrapper = join(base, 'wrapper.mjs')
-    writeFileSync(wrapper, WRAPPER)
-    // The front starts `<node> <entry> mcp`; this `node` runs the wrapper with the log and the counter before them.
-    const launcher = join(base, 'node.sh')
-    writeFileSync(
-      launcher,
-      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(wrapper)} ${JSON.stringify(log)} ${JSON.stringify(counter)} "$@"\n`,
-    )
-    chmodSync(launcher, 0o755)
-    const front = join(repo, 'packages', 'mcp', 'bin', 'mcp-front.mjs')
-    const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(current)}, pollMs: 100, node: ${JSON.stringify(launcher)} }))`
     const heard: string[] = []
     const connected = await connectMcp({
-      args: ['--input-type=module', '-e', script],
+      args: [entryOf(current), 'mcp'],
       env: cli.env as Record<string, string>,
-      name: 'front-listen',
+      name: 'exec-listen',
+      stderr: 'pipe',
       notifications: { 'notifications/tools/list_changed': () => heard.push('tools') },
       listen: { toolsListChanged: true },
     })
     client = connected.client
+    let log = ''
+    connected.transport.stderr!.on('data', (data) => {
+      log += data
+    })
+    const pid = connected.transport.pid
+    assert.ok(pid)
+    const status = (n: number) => client!.callTool({ name: 'status', arguments: { repository: base, state: String(n) } })
+    await status(0)
+    assert.match(log, new RegExp(`client code ${v1}`))
     assert.equal(heard.length, 0)
-    const pending = client.callTool({ name: 'status', arguments: { repository: base } })
-    for (const end = Date.now() + 30_000; !existsSync(log) || !readFileSync(log, 'utf8').includes('tools/call'); ) {
-      assert.ok(Date.now() < end, 'the call reached the front')
-      await new Promise((r) => setTimeout(r, 20))
-    }
     symlinkSync('releases/r2', join(base, 'current.tmp'))
+    // A burst sent while the link moves: every request is answered once.
+    const burst = Array.from({ length: 20 }, (_, n) => status(n + 1))
     renameSync(join(base, 'current.tmp'), current)
-    const result = await pending
-    assert.ok(result.content, 'the call is answered by the new child')
+    const answers = await Promise.all(burst)
+    assert.equal(answers.length, 20)
     for (const end = Date.now() + 30_000; heard.length === 0 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
     assert.equal(heard.length, 1, 'the open listen hears tools/list_changed once')
-    const sent = readFileSync(log, 'utf8')
-      .split('\n')
-      .filter((l) => l.startsWith('2 '))
-    assert.ok(sent.length > 0)
-    for (const line of sent) assert.doesNotMatch(line, /"method":"initialize"|notifications\/initialized/)
+    await status(21)
+    assert.match(log, new RegExp(`client code ${v2}`), `the new release serves the session: ${log}`)
+    assert.equal(connected.transport.pid, pid)
+    assert.doesNotThrow(() => process.kill(pid!, 0), 'the same process is still running')
+    // No front: the process the client started serves the session itself, so it has no child.
+    const children = spawnSync('ps', ['-o', 'pid=', '--ppid', String(pid)], { encoding: 'utf8' }).stdout.trim()
+    assert.equal(children, '', 'system mcp runs no child process')
   } finally {
     await client?.close()
     await cli.stop()

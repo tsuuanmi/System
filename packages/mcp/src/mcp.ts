@@ -13,14 +13,16 @@
  * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
  * telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
  */
+import { existsSync, realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
-import { StdioServerTransport, serveStdio } from '@modelcontextprotocol/server/stdio'
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
 import { NotRunning, RpcError, annotationsOf, outputSchemaOf, paramsSchemaOf, structuredOf, tableOf, type Client, type Methods } from '@system/host-protocol'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
 import { readWorkflowFile } from '@system/work/workflow-files'
+import { releaseEntry } from '@system/install/service'
 import { isWorkflowName } from '@system/workflows'
 
 export type { Code }
@@ -374,86 +376,225 @@ const RECONNECT =
 const NO_RESOURCE_SUBSCRIPTIONS =
   '`system mcp` serves no resource subscriptions: read the resource (`resources/read`), or run `system work wait <id>` as a background command. A listen may name only `toolsListChanged`.'
 
+/** An open `subscriptions/listen`: its request id (the `subscriptionId` of what it hears) and what it asked for. */
+interface Listen {
+  id: string | number
+  filter: SubscriptionFilter
+}
+
+const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId'
+/** The listens an exec hands to the next process: a JSON array of `Listen`. */
+const LISTENS_ENV = 'SYSTEM_MCP_LISTENS'
+
+/** How a server follows the install's `current` link (ADR-0035): where it is, how often an idle server looks at it. */
+export interface Follow {
+  /** The install's `current` link (or a checkout, which never moves). */
+  install: string
+  /** How often an idle server looks at the link, in ms; default 30 s. */
+  pollMs?: number
+}
+
 /**
- * A stdio transport that answers, before the SDK's stdio entry sees them, what `system mcp` does not serve: a request naming no protocol
- * version (-32022, reconnect), and a `subscriptions/listen` naming `resourceSubscriptions` (-32602). A notification without a version is
- * dropped by the entry as before. It also tells a listen resent to a replacing child that the tools may have changed.
+ * A stdio transport over the process's own stdin and stdout. It reads the lines itself (the SDK's stdio transport keeps its buffer private,
+ * and a server may exec only when none is held), answers before the SDK entry sees them what `system mcp` does not serve (a request naming
+ * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
+ * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
-function listenTransport(current: () => McpSession | undefined, onClosed: () => void): Transport {
-  const inner = new StdioServerTransport()
-  const replaced = process.env.SYSTEM_MCP_REPLACED === '1'
+function stdioTransport(onClosed: () => void, follow: Follow | undefined): Transport {
+  const { stdin, stdout } = process
   const wrapper: Transport = {
-    start: () => inner.start(),
-    send: async (message) => {
-      await inner.send(message)
-      // A child that replaced another (the front sets SYSTEM_MCP_REPLACED) tells the resent listen that the tools may have changed.
-      if (replaced && 'method' in message && message.method === 'notifications/subscriptions/acknowledged') {
-        const honored = (message.params as { notifications?: { toolsListChanged?: boolean } } | undefined)?.notifications
-        if (honored?.toolsListChanged === true)
-          await current()
-            ?.server.sendToolListChanged()
-            .catch(() => undefined)
-      }
+    start: async () => {
+      stdin.on('data', onData)
+      stdin.on('error', (error) => wrapper.onerror?.(error))
+      stdin.on('end', close)
+      stdin.on('close', close)
+      stdout.on('error', (error) => {
+        if (closed) return
+        wrapper.onerror?.(error)
+        close()
+      })
+      // The listens a replaced process had open: tell each that asked for it that the tools may have changed.
+      for (const listen of handed)
+        if (listen.filter.toolsListChanged === true)
+          void wrapper.send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed', params: { _meta: { [SUBSCRIPTION_ID]: listen.id } } })
+      if (follow) setInterval(attempt, follow.pollMs ?? 30_000).unref()
     },
-    close: () => inner.close(),
+    send: (message) => {
+      if (closed) return Promise.reject(new Error('stdio transport is closed'))
+      return new Promise<void>((resolve, reject) => {
+        const settle = (error?: Error | null) => (error ? reject(error) : resolve())
+        stdout.write(`${JSON.stringify(message)}\n`, settle)
+        if (!('method' in message) && 'id' in message && message.id !== undefined) {
+          open.delete(keyOf(message.id))
+          listens.delete(keyOf(message.id))
+          attempt()
+        }
+      })
+    },
+    close: async () => close(),
   }
+  const keyOf = (id: unknown) => `${typeof id}:${String(id)}`
+  const parseListens = (): Listen[] => {
+    const text = process.env[LISTENS_ENV]
+    delete process.env[LISTENS_ENV]
+    try {
+      const value = text ? (JSON.parse(text) as unknown) : []
+      return Array.isArray(value) ? value.filter((l): l is Listen => !!l && typeof l === 'object' && 'id' in l && !!l.filter) : []
+    } catch {
+      return []
+    }
+  }
+  const handed = parseListens()
+  /** The requests received and not answered, and the open listens (a listen is a request that stays open). */
+  const open = new Set<string>()
+  const listens = new Map<string, Listen>(handed.map((listen) => [keyOf(listen.id), listen]))
+  /** The bytes of a line not yet ended. */
+  let partial: Buffer = Buffer.alloc(0)
+  /** The lines the entry has not finished with. */
+  let unprocessed = 0
   let queue: Promise<void> = Promise.resolve()
-  inner.onmessage = (message: JSONRPCMessage) => {
-    // In order, so that the answers keep the order of the requests.
-    queue = queue.then(async () => {
-      if (isRequest(message)) {
-        if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
-          await inner.send({ jsonrpc: '2.0', id: message.id, error: { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })
-          return
-        }
-        if (
-          message.method === 'subscriptions/listen' &&
-          (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined
-        ) {
-          await inner.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: NO_RESOURCE_SUBSCRIPTIONS } })
-          return
-        }
-      }
-      wrapper.onmessage?.(message)
-    })
-  }
-  inner.onerror = (error) => wrapper.onerror?.(error)
-  inner.onclose = () => {
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    stdin.off('data', onData)
     onClosed()
     wrapper.onclose?.()
+  }
+
+  const deliver = async (message: JSONRPCMessage): Promise<void> => {
+    if (isRequest(message)) {
+      if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })
+        return
+      }
+      if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: NO_RESOURCE_SUBSCRIPTIONS } })
+        return
+      }
+    }
+    wrapper.onmessage?.(message)
+  }
+  const receive = (line: string) => {
+    let message: JSONRPCMessage
+    try {
+      message = JSON.parse(line) as JSONRPCMessage
+      if (!message || typeof message !== 'object' || (message as { jsonrpc?: unknown }).jsonrpc !== '2.0') throw new Error('not a JSON-RPC message')
+    } catch (error) {
+      wrapper.onerror?.(error as Error)
+      return
+    }
+    if (isRequest(message)) {
+      if (message.method === 'subscriptions/listen') listens.set(keyOf(message.id), { id: message.id, filter: message.params?.notifications ?? {} })
+      else open.add(keyOf(message.id))
+    } else if ('method' in message && message.method === 'notifications/cancelled') {
+      const id = (message.params as { requestId?: unknown } | undefined)?.requestId
+      open.delete(keyOf(id))
+      listens.delete(keyOf(id))
+    }
+    unprocessed++
+    // In order, so that the answers keep the order of the requests.
+    queue = queue
+      .then(() => deliver(message))
+      .catch((error) => wrapper.onerror?.(error))
+      .finally(() => {
+        unprocessed--
+        attempt()
+      })
+  }
+  function onData(chunk: Buffer | string): void {
+    let buffer = Buffer.concat([partial, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
+    for (let at = buffer.indexOf(10); at !== -1; at = buffer.indexOf(10)) {
+      const line = buffer.subarray(0, at).toString('utf8').replace(/\r$/, '')
+      buffer = buffer.subarray(at + 1)
+      if (line.trim()) receive(line)
+    }
+    partial = Buffer.from(buffer)
+    attempt()
+  }
+
+  // Following the link: the release this process runs, and the releases it will not try again.
+  const real = (): string | undefined => {
+    try {
+      return follow ? realpathSync(follow.install) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const started = real()
+  const refused = new Set<string>()
+  const refuse = (release: string, why: string) => {
+    refused.add(release)
+    process.stderr.write(`system: mcp: ${why}\n`)
+  }
+  let flushing = false
+  /**
+   * When `current` points to another release: wait until no request is open but listens, pause stdin, and when nothing is held in either
+   * direction exec into that release's `system mcp` at once, the open listens in the environment. Otherwise stdin flows again and the next
+   * answer, chunk or turn tries again. The process never execs with stdout bytes queued: that drops them.
+   */
+  function attempt(): void {
+    const now = real()
+    if (closed || now === undefined || now === started || refused.has(now) || open.size > 0 || unprocessed > 0) return
+    let entry: string
+    try {
+      entry = releaseEntry(now, existsSync)
+    } catch (error) {
+      refuse(now, (error as Error).message)
+      return
+    }
+    stdin.pause()
+    if (partial.length > 0 || stdin.readableLength > 0 || stdout.writableLength > 0) {
+      stdin.resume()
+      // A partial line is completed by the next chunk, which tries again; queued output tells when it is written.
+      if (stdout.writableLength > 0 && !flushing) {
+        flushing = true
+        stdout.write('', () => {
+          flushing = false
+          attempt()
+        })
+      }
+      return
+    }
+    try {
+      const env = { ...process.env, [LISTENS_ENV]: JSON.stringify([...listens.values()]) }
+      ;(process as unknown as { execve(file: string, args: string[], env: NodeJS.ProcessEnv): never }).execve(
+        process.execPath,
+        [process.execPath, entry, 'mcp'],
+        env,
+      )
+    } catch (error) {
+      stdin.resume()
+      refuse(now, `cannot replace itself with ${now}: ${(error as Error).message}`)
+    }
   }
   return wrapper
 }
 
-/** Serve MCP 2026-07-28 on stdio until the client closes it; resolves the exit code. */
-export async function runMcp(args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>): Promise<number> {
+/** Serve MCP 2026-07-28 on stdio until the client closes it; resolves the exit code. `follow` is the install to replace itself from. */
+export async function runMcp(
+  args: string[],
+  home: string,
+  open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>,
+  follow?: Follow,
+): Promise<number> {
   try {
     parseArgs({ args, options: {}, allowPositionals: false })
   } catch (error) {
     process.stderr.write(`system: mcp: ${(error as Error).message}\nusage: system mcp\n`)
     return 2
   }
-  /**
-   * The session of the connection. A client may open its listen before the entry builds the instance (a stateless `server/discover` needs none),
-   * so a session made for that listen is the one the entry's factory then returns; any later instance (a second probe) gets its own.
-   */
   const sessions: McpSession[] = []
-  let claimed = false
-  const make = () => {
-    const session = createMcpServer(home, open)
-    sessions.push(session)
-    return session
-  }
   const closed = new Promise<void>((resolve) => {
     serveStdio(
       () => {
-        const session = !claimed && sessions[0] ? sessions[0] : make()
-        claimed = true
+        const session = createMcpServer(home, open)
+        sessions.push(session)
         return session.server
       },
       {
         legacy: 'reject',
-        transport: listenTransport(() => sessions.at(-1) ?? make(), resolve),
+        transport: stdioTransport(resolve, follow),
         onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
       },
     )

@@ -319,14 +319,14 @@ attempt to do it.
   call that finds its connection closed by a Host restart: it reconnects (with
   that retry) and sends the call once more, a write with the `commandId` it made
   before the first send, so the Host runs it once; a second failure is reported.
-  A session keeps `system mcp` for days, so `system mcp` is a small front
-  (`packages/mcp/bin/mcp-front.mjs`, no release code) that owns the session's stdio and runs
-  the MCP server of the release `current` points to as a child. When the link
-  moves, or the child exits, it starts the child from `current` and sends it the unanswered requests
-  again, an open `subscriptions/listen` among them (the new child tells that listen
-  `notifications/tools/list_changed`; MCP 2026 has no handshake to replay);
-  so client fixes of a new release reach it. The front's own code is read once,
-  when the session starts.
+  A session keeps `system mcp` for days, so `system mcp` replaces itself
+  ([ADR-0035](../decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)):
+  it looks at the install's `current` link on every request and every 30 s while idle, and when the link
+  points to another release, no request but `subscriptions/listen`s is open and nothing is buffered in
+  either direction, it calls `process.execve` into that release's `system mcp`, handing the open listens over in the
+  environment (the new process tells each `notifications/tools/list_changed`; MCP 2026 has no handshake to replay).
+  Client fixes of a new release reach the session with the same pid. A release with no `bin`, or a failed exec,
+  leaves the running server serving, with one line on stderr. Nothing restarts a server that crashed.
 
 `host.status` reports the number of Works and the size of their records, as a trend to read
 ([ADR-0015](../decisions/ADR-0015-changeability-is-measured-not-budgeted.md)), never a gate.
