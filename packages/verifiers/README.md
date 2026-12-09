@@ -1,5 +1,5 @@
 ---
-description: "Reference for the verifiers row: the code.required-checks, release.install-check and research.citation-check verifier capabilities, for operators, repository authors and maintainers."
+description: "Reference for the verifiers row: the code.required-checks, release.install-check, research.citation-check and plan.items-check verifier capabilities, for operators, repository authors and maintainers."
 kind: "package-reference"
 ---
 
@@ -7,9 +7,9 @@ kind: "package-reference"
 
 ## Summary
 
-The `verifiers` Cordis row. It registers three verifier capabilities with `capabilities`
-(`code.required-checks`, `release.install-check`, `research.citation-check`) and the Artifact kinds of their criteria
-and evidence (`checks@1`, `check-run@1`, `citation-criteria@1`, `citation-check@1`), on the contract of
+The `verifiers` Cordis row. It registers four verifier capabilities with `capabilities`
+(`code.required-checks`, `release.install-check`, `research.citation-check`, `plan.items-check`) and the Artifact kinds of their criteria
+and evidence (`checks@1`, `check-run@1`, `citation-criteria@1`, `citation-check@1`, `plan-items-criteria@1`, `plan-items-check@1`), on the contract of
 [ADR-0003](../../docs/decisions/ADR-0003-artifact-ids-and-verification-contracts.md) decisions 6-8 and
 [ADR-0004](../../docs/decisions/ADR-0004-mvp-0-operating-decisions.md) decisions 12-13. **Injects:** `capabilities`,
 `artifacts`, `subprocess` (DSH); it reads `ctx.sandbox` (the `sandbox-local` row) when a check runs. It does not own the
@@ -41,6 +41,7 @@ the exact subject Artifact later. Operators configure the row in the composition
 | `code.required-checks` | a `git-tree`, or a `task` | a Work's checks step, the merge queue's re-check, `satisfied-check` |
 | `release.install-check` | a release commit | `system update` (`bin/update.mjs`) |
 | `research.citation-check` | a `file` (the Worker's `sources` output) | the Research Workflows |
+| `plan.items-check` | a `file` (the Worker's `items` output) | `plan.yaml` |
 
 ### Composition
 
@@ -349,6 +350,16 @@ is its scratch directory.
   - **Verdicts:** `fail` for a malformed file or an incomplete report; `pass` when the confirmed ratio of the readable
     sources is at least `minConfirmedRatio`; else `inconclusive`.
 
+### `plan.items-check` (version 1)
+
+- **Accepts:** `file` (the Worker's `items` output of `plan.yaml`).
+- **Criteria:** `plan-items-v1`, pinned as `plan-items-criteria@1` at admission from the Task's base commit (whether
+  `.system/items/` exists: `item-files` or `status-lines`) and the first 12 hex digits of any `intent@1` Artifact in the
+  Task's context.
+- **Verify:** parses the `items` file as a YAML stream of `itemSchema` documents (`item-files`) or STATUS.md Item lines
+  (`status-lines`), refusing syntax errors, schema errors, duplicate IDs, dependency cycles, empty output, or a missing
+  or mismatched `intent` when one was pinned. Evidence is `plan-items-check@1`.
+
 ### Observable outcomes and failures
 
 A failed or inconclusive Verdict carries `failure` (`@system/work` `failure.ts`): `{ kind: 'check', check, cause? }`
@@ -379,6 +390,7 @@ start). So a check failure has no `test`, and its class is `change:<check>:`.
 | [`src/satisfied-tests.ts`](src/satisfied-tests.ts) | `satisfied-tests-v1`. |
 | [`src/install-check.ts`](src/install-check.ts) | `release.install-check`. |
 | [`src/citations.ts`](src/citations.ts) | `research.citation-check`: fetch, loose match, completeness, the internal-address refusal. |
+| [`src/plan-items.ts`](src/plan-items.ts) | `plan.items-check`: parse and validate `plan.yaml`'s `items` output (`item@1` YAML stream or STATUS.md lines). |
 | [`src/confine.ts`](src/confine.ts) | A check in DSH's Sandbox (`confine`, `SandboxRefused`). |
 | [`src/checkout.ts`](src/checkout.ts) | The scratch directory and worktree of one verification, shared by the two code verifiers. |
 | [`src/reasons.ts`](src/reasons.ts) | The one line saying why a check failed; re-exports `nodeBin` and `satisfies` of `@system/attempt`. |
