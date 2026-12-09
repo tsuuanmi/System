@@ -10,7 +10,7 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const fixture = (name: string) => readFileSync(join(repo, 'packages', 'workflows', name), 'utf8')
 const everything: AvailableCapabilities = {
   workers: new Set(['repo.read', 'repo.write', 'develop.implement', 'web.search', 'tier.standard', 'tier.economy']),
-  verifiers: new Set(['code.required-checks', 'research.citation-check']),
+  verifiers: new Set(['code.required-checks', 'research.citation-check', 'plan.items-check']),
   effects: new Set(['git.publish']),
 }
 

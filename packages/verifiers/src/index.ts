@@ -12,11 +12,13 @@ import type { Capabilities } from '@system/work/contract'
 import { CHECKS_KIND, CHECK_RUN_KIND, DEFAULT_NAMED_TEST_TIMEOUT_SECONDS, checkRunSchema, checksSchema, requiredChecks } from './checks.ts'
 import { installCheck } from './install-check.ts'
 import { CITATION_CHECK_KIND, CITATION_CRITERIA_KIND, citationCheck, citationCheckSchema, citationCriteriaSchema } from './citations.ts'
+import { PLAN_ITEMS_CHECK_KIND, PLAN_ITEMS_CRITERIA_KIND, planItemsCheck, planItemsCheckSchema, planItemsCriteriaSchema } from './plan-items.ts'
 
 export * from './checks.ts'
 export { inDependencyOrder, outputTail, stopLeftovers } from './check-run.ts'
 export * from './citations.ts'
 export * from './install-check.ts'
+export * from './plan-items.ts'
 export { checkEnvironment, runningRelease } from './environment.ts'
 
 export const name = 'system-verifiers'
@@ -70,6 +72,8 @@ export function apply(ctx: Context, config: Config): void {
     artifacts.registerKind({ ...CHECK_RUN_KIND, content: checkRunSchema }),
     artifacts.registerKind({ ...CITATION_CRITERIA_KIND, content: citationCriteriaSchema }),
     artifacts.registerKind({ ...CITATION_CHECK_KIND, content: citationCheckSchema }),
+    artifacts.registerKind({ ...PLAN_ITEMS_CRITERIA_KIND, content: planItemsCriteriaSchema }),
+    artifacts.registerKind({ ...PLAN_ITEMS_CHECK_KIND, content: planItemsCheckSchema }),
     capabilities.registerVerifier(
       requiredChecks({
         artifacts,
@@ -83,6 +87,7 @@ export function apply(ctx: Context, config: Config): void {
     ),
     capabilities.registerVerifier(installCheck(artifacts, subprocessSpawner(ctx.get('subprocess') as SubprocessRuntime))),
     capabilities.registerVerifier(citationCheck(artifacts, { internalHosts: config.citationInternalHosts })),
+    capabilities.registerVerifier(planItemsCheck(artifacts)),
   ]
   ctx.effect(
     () => () => {
@@ -90,5 +95,5 @@ export function apply(ctx: Context, config: Config): void {
     },
     'verifier registrations',
   )
-  ctx.provide('verifiers', { refs: ['code.required-checks', 'release.install-check', 'research.citation-check'] })
+  ctx.provide('verifiers', { refs: ['code.required-checks', 'release.install-check', 'research.citation-check', 'plan.items-check'] })
 }
