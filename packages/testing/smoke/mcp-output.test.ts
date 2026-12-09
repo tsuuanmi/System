@@ -1,6 +1,6 @@
 /**
  * MCP output and Item resources through a real Host and a real `system mcp` (ADR-0033 decision 5, Item itemf-7): every tool declares an
- * `outputSchema` and returns `structuredContent` that matches it; a subscriber to an Item resource hears when a Work of the Item ends.
+ * `outputSchema` and returns `structuredContent` that matches it; the Item resources are read, not subscribed (ADR-0035).
  */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -55,7 +55,7 @@ test('itemf-7: tools/list shows an outputSchema for every tool, and status_items
   assert.ok(list.structuredContent)
 })
 
-test('itemf-7: the Item resources read, and a subscriber to an Item is notified when its Work ends', async () => {
+test('itemf-7: the Item resources read', async () => {
   const { resourceTemplates } = await client.listResourceTemplates()
   assert.deepEqual(resourceTemplates.map((t) => t.uriTemplate).sort(), ['system://item/{repository}/{id}', 'system://items/{repository}', 'system://work/{id}'])
   const items = JSON.parse(((await client.readResource({ uri: `system://items/${project}` })).contents[0] as { text: string }).text)
@@ -70,14 +70,10 @@ test('itemf-7: the Item resources read, and a subscriber to an Item is notified 
   assert.equal(submitted.status, 0, submitted.stderr)
   const workId = submitted.stdout.trim()
 
-  const heard = new Promise<string>((resolve) => client.setNotificationHandler('notifications/resources/updated', (n) => resolve(n.params.uri)))
-  await client.listen({ resourceSubscriptions: [uri] })
   const item = JSON.parse(((await client.readResource({ uri })).contents[0] as { text: string }).text)
   assert.equal(item.item.id, 'o-1')
   assert.deepEqual(
     item.item.works.map((w: { id: string }) => w.id),
     [workId],
   )
-  assert.equal(cli.run(['work', 'run', workId]).status, 0)
-  assert.equal(await heard, uri)
 })

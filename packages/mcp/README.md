@@ -47,23 +47,20 @@ read fails with a message that asks for a path or the contents.
 ### Resources
 
 `system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2; [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)):
-`serveStdio` with `legacy: 'reject'` answers a 2025 `initialize` with -32022 and `data.supported: ["2026-07-28"]`, and
-`server/discover` returns the capabilities and `INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection
-(the factory `runMcp` uses, and the one an HTTP front serves from); it returns the SDK `Server` with `listen` and `unlisten` for
-the listens the entry answers itself.
+`serveStdio` with `legacy: 'reject'` refuses a 2025 `initialize`, and `listenTransport` answers first, before the entry sees it, a
+request (a message with an `id`) whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before
+the move, or an older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the
+server (`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
+`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one an
+HTTP front serves from); it returns the SDK `Server` and its `close`.
 
-Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`) that a `subscriptions/listen` can
-name in its `resourceSubscriptions` (`work.watch` on the connection until the listen ends or is cancelled and no other listen
-holds it). The Host's [`work.changed`](../host-protocol/README.md#protocol) becomes `notifications/resources/updated` on that
-listen. A listen asking for `toolsListChanged` hears `notifications/tools/list_changed` when the Host recovers on newer code. A
-watch is made again each time a connection to the Host is opened (see
-the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
-
-The Items of a repository are resources too: `system://items/<repo>` (read: `items.query`) and
-`system://item/<repo>/<id>` (that Item with its state and Works). A listen naming either hears
-`notifications/resources/updated` when a Work of it changes, from the same `work.changed`. The Works watched are those the
-Item has when the listen opens, and those found again when a watched Work changes or this session submits, runs or
-retries one: a Work another session submits later is not heard until one of those happens.
+Each Work is a resource `system://work/<id>` (read: `work.show`, listed from `work.list`). The Items of a repository are
+resources too: `system://items/<repo>` (read: `items.query`) and `system://item/<repo>/<id>` (that Item with its state and
+Works). There are no resource subscriptions ([ADR-0035](../../docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md)):
+a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resourceSubscriptions` is answered with -32602 and
+is not acknowledged; a session reads the resource, or runs `system work wait <id>` as a background command (see
+the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)). A listen asking for `toolsListChanged` hears
+`notifications/tools/list_changed` when the Host recovers on newer code.
 
 Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
 row without one) and returns `structuredContent` beside the text. A result that is not an object (a list, a text) is the

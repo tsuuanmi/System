@@ -270,32 +270,16 @@ test('--goal is no longer an option: the adapter refuses it and starts nothing',
 
 const textOf = (read: { contents: object[] }) => JSON.parse((read.contents[0] as { text: string }).text)
 
-test('a subscribed resource is updated when its Work ends; reading it gives work.show', { timeout: 120_000 }, async () => {
+test('reading a Work resource gives work.show', { timeout: 120_000 }, async () => {
   const client = await mcp()
-  const updated: string[] = []
-  client.setNotificationHandler('notifications/resources/updated', (n) => {
-    updated.push(n.params.uri)
-  })
   const id = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
   const uri = `system://work/${id}`
   assert.ok((await client.listResources()).resources.some((r) => r.uri === uri))
-  const listen = await client.listen({ resourceSubscriptions: [uri] })
-  assert.deepEqual(listen.honoredFilter, { resourceSubscriptions: [uri] })
   await call(client, 'work.run', { workId: id })
-  await until('the update', async () => updated.length > 0)
-  assert.deepEqual(updated, [uri])
+  await until('the Work to end', async () => (await call(client, 'work.events', { workId: id })).value.status === 'succeeded')
   const shown = textOf(await client.readResource({ uri }))
   assert.equal(shown.id, id)
   assert.equal(shown.state.status, 'succeeded')
-  // After the listen ends a later change says nothing.
-  await listen.close()
-  const quiet = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  const other = await client.listen({ resourceSubscriptions: [`system://work/${quiet}`] })
-  await other.close()
-  await call(client, 'work.run', { workId: quiet })
-  await until('the Work to end', async () => (await call(client, 'work.events', { workId: quiet })).value.status === 'succeeded')
-  await new Promise((r) => setTimeout(r, 100))
-  assert.deepEqual(updated, [uri])
   await assert.rejects(client.readResource({ uri: 'system://work/work:nope' }), /no Work work:nope/)
   await assert.rejects(client.readResource({ uri: 'file:///etc/passwd' }))
 })
@@ -303,7 +287,6 @@ test('a subscribed resource is updated when its Work ends; reading it gives work
 test('a notice only wakes the client: one that was away reads work.events from its cursor and misses nothing', { timeout: 120_000 }, async () => {
   const first = await mcp()
   const id = (await call(first, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  await first.listen({ resourceSubscriptions: [`system://work/${id}`] })
   const cursor = (await call(first, 'work.events', { workId: id })).value.events.at(-1).seq as number
   await first.close()
   // The Work ends while no client is connected: nobody hears a notice.

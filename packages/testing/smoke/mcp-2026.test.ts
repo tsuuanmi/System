@@ -1,6 +1,6 @@
 /**
- * `system mcp` serves only MCP 2026-07-28 (ADR-0034, Item mcpv2-2), through a real Host: a pinned client discovers it, calls `status` and hears
- * a Work end on a `subscriptions/listen`; a 2025 `initialize` is refused with -32022 naming the one era it serves.
+ * `system mcp` serves only MCP 2026-07-28 (ADR-0034, Item mcpv2-2), through a real Host: a pinned client discovers it, calls `status`; a 2025 `initialize` is refused
+ * with -32022 naming the one era it serves. `system mcp` serves no resource subscriptions and tells a session with no version to reconnect (ADR-0035, Item mcpexec-1).
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -38,26 +38,15 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
-test('mcpv2-2: a client pinned to 2026-07-28 discovers system mcp, calls status and hears a Work end on a listen; a 2025 initialize is refused with -32022', async () => {
-  const workflow = join(home, 'one.yaml')
-  writeFileSync(workflow, 'schema: system.workflow/v1\nid: one\nversion: 1\nsteps:\n  - id: a\n    capabilities: [repo.write]\n    outputs: [out]\n')
-  const made = cli.run(['task', 'new', '--text', 'FAKE:edit', '--repo', project, '--ref', 'dev', '--item', 'o-1'])
-  assert.equal(made.status, 0, made.stderr)
-  const submitted = cli.run(['work', 'submit', '--workflow', workflow, '--input', made.stdout.trim().split('\n').at(-1)!, '--no-run'])
-  assert.equal(submitted.status, 0, submitted.stderr)
-  const workId = submitted.stdout.trim()
-  const uri = `system://work/${workId}`
-
-  const heard: string[] = []
+test('mcpv2-2: a client pinned to 2026-07-28 discovers system mcp and calls status; a 2025 initialize is refused with -32022', async () => {
   const connected = await connectMcp({
     args: [entryOf(repo), 'mcp'],
     env: cli.env as Record<string, string>,
     name: 'mcp-2026',
-    notifications: { 'notifications/resources/updated': (n) => heard.push(n.params!.uri) },
-    listen: { resourceSubscriptions: [uri] },
+    listen: { toolsListChanged: true },
   })
   client = connected.client
-  assert.deepEqual(connected.subscription?.honoredFilter, { resourceSubscriptions: [uri] })
+  assert.deepEqual(connected.subscription?.honoredFilter, { toolsListChanged: true })
 
   // server/discover: the capabilities and the instructions.
   assert.equal(client.getDiscoverResult()?.supportedVersions.includes('2026-07-28'), true)
@@ -67,10 +56,6 @@ test('mcpv2-2: a client pinned to 2026-07-28 discovers system mcp, calls status 
   const status = await client.callTool({ name: 'status', arguments: { repository: project } })
   assert.notEqual(status.isError, true, JSON.stringify(status.content))
   assert.ok(status.structuredContent)
-
-  assert.equal(cli.run(['work', 'run', workId]).status, 0)
-  for (const end = Date.now() + 120_000; heard.length === 0 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
-  assert.equal(heard[0], uri)
 
   // A 2025 initialize line: -32022, and the one revision served.
   const child = spawn(process.execPath, [entryOf(repo), 'mcp'], { env: cli.env as Record<string, string>, stdio: ['pipe', 'pipe', 'ignore'] })
@@ -85,7 +70,41 @@ test('mcpv2-2: a client pinned to 2026-07-28 discovers system mcp, calls status 
     const reply = await answer
     assert.equal(reply.error.code, -32022)
     assert.deepEqual(reply.error.data.supported, ['2026-07-28'])
+    assert.match(reply.error.message, /\/mcp/)
   } finally {
     child.kill()
+  }
+})
+
+test('mcpexec-1: through a real Host, a request naming no protocol version gets -32022 telling the session to reconnect, and a listen naming a resource is refused while a toolsListChanged listen is acknowledged', async () => {
+  const child = spawn(process.execPath, [entryOf(repo), 'mcp'], { env: cli.env as Record<string, string>, stdio: ['pipe', 'pipe', 'ignore'] })
+  try {
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    const next = async () => JSON.parse((await lines.next()).value as string)
+    const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`)
+    send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    const reply = await next()
+    assert.equal(reply.id, 1)
+    assert.equal(reply.error.code, -32022)
+    assert.deepEqual(reply.error.data.supported, ['2026-07-28'])
+    assert.match(reply.error.message, /\/mcp/)
+  } finally {
+    child.kill()
+  }
+
+  const refused = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'mcp-refused' })
+  try {
+    assert.equal(refused.client.getServerCapabilities()?.resources?.subscribe, undefined)
+    await assert.rejects(refused.client.listen({ resourceSubscriptions: ['system://work/work:x'] }), (error: any) => {
+      assert.equal(error.code, -32602)
+      assert.match(error.message, /no resource subscriptions/)
+      return true
+    })
+    await assert.rejects(refused.client.listen({ toolsListChanged: true, resourceSubscriptions: ['system://work/work:x'] }), /no resource subscriptions/)
+    const listen = await refused.client.listen({ toolsListChanged: true })
+    assert.deepEqual(listen.honoredFilter, { toolsListChanged: true })
+    await listen.close()
+  } finally {
+    await refused.client.close()
   }
 })
