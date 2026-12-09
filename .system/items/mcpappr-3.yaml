@@ -1,0 +1,86 @@
+id: mcpappr-3
+title: "Every Approval records its channel: terminal, or mcp with the client's
+  name and version"
+goal: "ADR-0036 decision 4: every Approval records how it came, so a record
+  shows whether the operator answered at a terminal or through a client's prompt
+  over `system mcp`. The caller of an event is `{ type, operatorId }` (strict)
+  and a `release-approval@1` record holds only commit, operator and at, so
+  neither can say this today. Add an optional channel to the caller: `terminal`,
+  or `mcp` with the client's name and version. The CLI's human caller says
+  `terminal`. The `decided` event and a verify step asked again carry it through
+  their caller, and a `release-approval@1` record gains the same optional
+  channel. A record stored before has no channel and reads as before, counting
+  as `terminal`. This Item only records the channel; no MCP tool gives an
+  Approval yet (mcpappr-4)."
+anchors:
+  - path: packages/work/src/record.ts
+    excerpt: "export const callerSchema = z.object({ type: z.enum(['human', 'agent',
+      'host']), operatorId }).strict()"
+  - path: packages/work/src/record.ts
+    excerpt: "type: z.literal('decided'),"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "const type = process.env.SYSTEM_CALLER === 'agent' ||
+      !process.stdin.isTTY ? 'agent' : 'human'"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "await onOperatorSocket('approval.decide', params, undefined, { type:
+      'human', operatorId: operator })"
+  - path: packages/work/src/operator-records.ts
+    excerpt: "prepare: (input, { operator, now }) => releaseApprovalSchema.parse({
+      commit: input.commit.toLowerCase(), operator, at: now }),"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "return services.operatorRecords.add('approval', { commit:
+      p.commit.toLowerCase() }, caller)"
+files:
+  - path: packages/work/src/record.ts
+    why: callerSchema gains an optional channel (terminal, or mcp with client name
+      and version); storedCallerSchema accepts it; a caller without it still
+      parses
+  - path: packages/host-protocol/src/client.ts
+    why: the CLI's human caller (caller() and decide) says channel terminal
+  - path: packages/work/src/operator-records.ts
+    why: release-approval@1 gains the optional channel, taken from the caller that
+      approved
+  - path: packages/host-protocol/src/operations.ts
+    why: release.approve passes the caller's channel to the record
+  - path: packages/testing/smoke/authority.test.ts
+    why: the entry test through a real Host
+  - path: packages/work/tests/record.test.ts
+    why: a decided event and a caller stored without a channel still parse and
+      replay
+tests:
+  - path: packages/testing/smoke/authority.test.ts
+    name: "mcpappr-3: through a real Host, an approval at a terminal records channel
+      terminal in the decided event and a release approval records it too"
+    redFirst: true
+  - path: packages/work/tests/record.test.ts
+    name: "mcpappr-3: a caller stored without a channel parses and replays as before"
+    redFirst: false
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: Through a real Host, `system approve <work>` at a terminal on a held Work
+      writes a decided event whose caller has channel terminal, and `system
+      release approve <commit>` at a terminal stores a release-approval@1 record
+      with channel terminal.
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "mcpappr-3: through a real Host, an approval at a terminal records channel
+        terminal in the decided event and a release approval records it too"
+  - text: A Work record whose events carry callers with no channel, as stored before
+      this release, parses and folds to the same state.
+    test:
+      path: packages/work/tests/record.test.ts
+      name: "mcpappr-3: a caller stored without a channel parses and replays as
+        before"
+intent: 43966055b9d0
+tier: standard
+invariants:
+  - "A record stored before stays readable (AGENTS.md: a stored Artifact or Work
+    record is not under N-1)."
+  - A client of the previous release, whose hello names no channel, is still
+    served; its human caller counts as terminal.
+  - "Who may call an operator operation is unchanged: the Operator socket and a
+    human caller (ADR-0016, ADR-0011)."
+outOfScope:
+  - MCP tools that give an Approval (mcpappr-4, mcpappr-5).
+  - Showing the channel in work show, status or work report beyond what the
+    record already prints.

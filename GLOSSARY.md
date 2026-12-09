@@ -238,8 +238,9 @@ with no Worker step, as its own Work.
 _Avoid_: salvage, rescue, manual merge
 
 **Approval**:
-A human's yes or no on what a held Work awaits; the only one of these that
-lets a Work go on.
+A human's yes or no on what a held Work or a release awaits; the only one of
+these that lets a Work go on. It is given at a terminal or through a caller's
+confirmation prompt, and the way it came is recorded.
 _Avoid_: decision, sign-off
 
 **Gate path**:
