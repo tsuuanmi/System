@@ -1,18 +1,5 @@
 id: itemf-6
-title: "Item status can be queried and flags stale Items (ADR-0033 decisions 3
-  and 5). `packages/host-protocol/src/operations.ts`: \"'status.items': row({\"
-  gives one Item at a time and no counts. Add a read operation `items.query`:
-  params `repository`, `intent?`, `state?`, `since?`. It returns per Item its
-  state and Works, and totals: Items done, doing, todo and stale; Works ended,
-  accepted, success rate, cost and duration (the definitions `work.report`
-  uses). An Item is `stale` when it is `todo` and an Anchor no longer holds at
-  the integration tip. A Claim is idle after N days with no Work, N read from
-  config, never a constant. `status` shows both flags. Nothing is deleted. Add
-  the term `stale` to GLOSSARY.md. Red first in `new
-  packages/testing/smoke/items-query.test.ts` through a real Host: two file
-  Items, one with a Work that succeeded and one whose Anchor was changed on dev;
-  `items.query` counts one done and one stale and gives the success rate of the
-  Works."
+title: Item status can be queried (items.query) and flags stale Items
 goal: "Item status can be queried and flags stale Items (ADR-0033 decisions 3
   and 5). `packages/host-protocol/src/operations.ts`: \"'status.items': row({\"
   gives one Item at a time and no counts. Add a read operation `items.query`:
@@ -32,13 +19,14 @@ anchors:
     excerpt: "'status.items': row({"
 files:
   - path: packages/host-protocol/src/operations.ts
-    why: named by the STATUS.md line
+    why: "`status.items` gives one Item at a time and no counts"
   - path: packages/testing/smoke/items-query.test.ts
-    why: named by the STATUS.md line
+    why: "new: the smoke test through a real Host"
     new: true
 tests:
   - path: packages/testing/smoke/items-query.test.ts
-    name: migrated from STATUS.md
+    name: items.query counts one Item done and one stale and gives the success rate
+      of the Works
 entry: packages/testing/smoke/items-query.test.ts
 doneWhen: []
 after:

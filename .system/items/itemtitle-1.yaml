@@ -3,8 +3,7 @@ title: An Item's title is one short line, and migrated files lose their placehol
 goal: "Make the migrated Item files readable and useful to later mechanisms.
   `system items migrate` copied the whole STATUS.md line into both `title` and
   `goal`, so `status` and `items_query` show paragraphs as titles. It also wrote
-  placeholders: `tests[].name: migrated from STATUS.md` and `files[].why: named
-  by the STATUS.md line`. `itemSchema` refuses a `title` longer than 100
+  placeholders in `tests[].name` and `files[].why`. `itemSchema` refuses a `title` longer than 100
   characters or holding a newline. The `title` of every file in `.system/items/`
   becomes a short summary of its goal. Each placeholder is replaced by what the
   line says: the test's name from the Done when, and why the Item touches the
@@ -13,11 +12,9 @@ goal: "Make the migrated Item files readable and useful to later mechanisms.
   characters, as the title, and writes no placeholder `why`."
 anchors:
   - path: packages/work/src/item.ts
-    excerpt: "title: text,"
+    excerpt: const text = z.string().min(1)
   - path: packages/work/src/items-migrate.ts
-    excerpt: export const MIGRATED = 'migrated from STATUS.md'
-  - path: packages/work/src/items-migrate.ts
-    excerpt: "why: 'named by the STATUS.md line'"
+    excerpt: export const MIGRATED
 files:
   - path: packages/work/src/item.ts
     why: the title limit in itemSchema
@@ -41,5 +38,5 @@ doneWhen:
       path: packages/work/tests/item.test.ts
       name: a title over 100 characters or with a newline is refused
   - text: The repository check passes on `.system/items/`, and no file there
-      contains `migrated from STATUS.md` or `named by the STATUS.md line`.
+      contains either placeholder string of `system items migrate`.
 intent: 5bd55ddadb12

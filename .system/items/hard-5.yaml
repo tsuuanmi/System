@@ -1,10 +1,5 @@
 id: hard-5
-title: "packages/work/src/controller.ts (1489 lines) is split into modules of
-  one concern each (propose the seams in the result first: e.g. step dispatch,
-  attempt recording, hold and approval, recovery), each under about 500 lines,
-  with `controller.ts` keeping the `Controller` class as the entry; no behaviour
-  change: the existing tests pass unchanged, no tests are edited except their
-  import paths, and `corepack pnpm check` is green"
+title: controller.ts is split into modules of one concern each, under about 500 lines
 goal: "packages/work/src/controller.ts (1489 lines) is split into modules of one
   concern each (propose the seams in the result first: e.g. step dispatch,
   attempt recording, hold and approval, recovery), each under about 500 lines,
@@ -16,7 +11,7 @@ anchors:
     excerpt: resolvedSpecSchema,
 files:
   - path: packages/work/src/controller.ts
-    why: named by the STATUS.md line
+    why: 1489 lines, split into modules, keeping the `Controller` class as the entry
 tests:
   - path: packages/work/tests/controller.test.ts
     name: "packages/work/src/controller.ts (1489 lines) is split into modules of one

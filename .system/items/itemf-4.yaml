@@ -1,23 +1,5 @@
 id: itemf-4
-title: "The repository check reads Item files (ADR-0033 decision 5).
-  `.system/checks.yaml`: \"run: node packages/work/bin/check-status.ts
-  STATUS.md\" checks only STATUS.md. Make `packages/work/bin/check-status.ts`
-  also check `.system/items/` when it exists: every file against `itemSchema`;
-  the file name and its `id`; duplicate IDs; unknown `after`/`released` IDs and
-  cycles; for files added or changed against SYSTEM_CHECK_BASE, the Anchor rule
-  at the commit that last wrote the file. Also check that
-  .system/item.schema.json equals the generated schema. A `develop` Item without
-  `tests` or `files` is a problem, no longer a warning, as
-  `packages/work/bin/check-status.ts`: \"Item itemlint-1\" only warns today. Add
-  .system/items/**, .system/item.schema.json and packages/work/src/item.ts
-  (written by itemf-1) to the check's `paths`. The check stays an import of no
-  installed package (the zod import needs install: add `reads`/`needs` as the
-  other checks that import packages do). Red first in
-  `packages/work/tests/check-status.test.ts`: a broken file, a duplicate ID, a
-  cycle and an Anchor that does not hold each fail the check with the file
-  named. This touches `.system/checks.yaml`, a Gate path, so the Work is held
-  for `system approve`. (entry: none — a repository check run through its bin,
-  tested through it as the statusmd check is)"
+title: The repository check reads Item files
 goal: "The repository check reads Item files (ADR-0033 decision 5).
   `.system/checks.yaml`: \"run: node packages/work/bin/check-status.ts
   STATUS.md\" checks only STATUS.md. Make `packages/work/bin/check-status.ts`
@@ -44,16 +26,15 @@ anchors:
     excerpt: Item itemlint-1
 files:
   - path: .system/checks.yaml
-    why: named by the STATUS.md line
+    why: checks only STATUS.md; gains the Item paths
   - path: packages/work/bin/check-status.ts
-    why: named by the STATUS.md line
-  - path: .system/items/
-    why: named by the STATUS.md line
+    why: also checks `.system/items/`
   - path: packages/work/tests/check-status.test.ts
-    why: named by the STATUS.md line
+    why: the check's test
 tests:
   - path: packages/work/tests/check-status.test.ts
-    name: migrated from STATUS.md
+    name: a broken file, a duplicate ID, a cycle and an Anchor that does not hold
+      each fail the check with the file named
 entryNone: a repository check run through its bin, tested through it as the
   statusmd check is
 doneWhen: []

@@ -1,24 +1,6 @@
 id: answered-1
-title: "A research report declares whether it answered its question, and the
-  citation check fails one that did not answer it in full (GLOSSARY: Answered):
-  the Worker writes `\"answered\": \"full\"`, `\"partial\"` or `\"none\"` in its
-  output `sources` beside the list `sources`, as the research instructions ask
-  (`packages/workflows/research.yaml`: \"Answer the question with sources you
-  actually read on the web.\"); a new criteria version `citations-v4` of the
-  citation verifier (`packages/verifiers/src/citations.ts`: \"const
-  KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3']\") checks as
-  `citations-v3` does and fails a sources Artifact whose `answered` is missing
-  or not `full`, the reason saying which; `citations-v2` and `citations-v3` keep
-  their behaviour, so a Work pinned to them verifies as before; every bundled
-  Workflow that names `citations-v3` (research.yaml, research-lanes.yaml,
-  canary.yaml) moves to `citations-v4` and its instructions ask for the field;
-  the fail takes the Workflow's existing one further investigate attempt with
-  the failure handed in, then fails the Work; the GLOSSARY's Answered drops
-  \"specified, not built\"; Done when: tests that go red first in
-  `packages/testing/smoke/verify.test.ts` submit the research Workflow through a
-  real Host with a fake Worker whose sources say `partial`, and one whose
-  sources leave the field out: each Work ends failed with a citations fail
-  Verdict whose reason names the cause; one that says `full` passes as today"
+title: A research report declares whether it answered its question; citations-v4
+  fails one that did not
 goal: "A research report declares whether it answered its question, and the
   citation check fails one that did not answer it in full (GLOSSARY: Answered):
   the Worker writes `\"answered\": \"full\"`, `\"partial\"` or `\"none\"` in its
@@ -44,14 +26,15 @@ anchors:
     excerpt: "const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3']"
 files:
   - path: packages/workflows/research.yaml
-    why: named by the STATUS.md line
+    why: asks for the `answered` field in its instructions and moves to citations-v4
   - path: packages/verifiers/src/citations.ts
-    why: named by the STATUS.md line
+    why: adds the criteria version citations-v4
   - path: packages/testing/smoke/verify.test.ts
-    why: named by the STATUS.md line
+    why: the smoke test of the partial, missing and full cases
 tests:
   - path: packages/testing/smoke/verify.test.ts
-    name: migrated from STATUS.md
+    name: each Work ends failed with a citations fail Verdict naming the cause when
+      sources say partial or leave answered out; full passes
 entry: packages/testing/smoke/verify.test.ts
 doneWhen:
   - text: "tests that go red first in `packages/testing/smoke/verify.test.ts` submit

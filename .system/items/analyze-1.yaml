@@ -1,10 +1,6 @@
 id: analyze-1
-title: "An `analyze` Workflow for data analysis, designed on the first real
-  analysis of mtdna_raw (Intent 3b9b6939783e decision 5): a Worker step makes
-  the analysis outputs, a verifier re-runs it and requires the same output
-  hashes and the declared schema, and accept requires it, with no code checks;
-  first the Operator names the analysis and mtdna_raw is bootstrapped (`system
-  bootstrap plan`); this Item is refined into Items then"
+title: An `analyze` Workflow for data analysis, designed on the first mtdna_raw
+  analysis
 goal: "An `analyze` Workflow for data analysis, designed on the first real
   analysis of mtdna_raw (Intent 3b9b6939783e decision 5): a Worker step makes
   the analysis outputs, a verifier re-runs it and requires the same output

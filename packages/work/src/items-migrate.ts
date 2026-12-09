@@ -5,11 +5,10 @@
  */
 import { stringify } from 'yaml'
 import { pathsOf, titleAnchors } from './anchors.ts'
-import { itemSchema, type ItemFile } from './item.ts'
+import { itemSchema, TITLE_MAX, type ItemFile } from './item.ts'
 import { parseStatus, type Item } from './status-parse.ts'
 
 export const MIGRATED = 'migrated from STATUS.md'
-const TICKED = /`([^`]+)`/g
 const TEST_PATH = /\.test\.[A-Za-z0-9]+$|(^|\/)tests?\//
 const SMOKE_PATH = /(^|\/)smoke\/.*\.test\.[A-Za-z0-9]+$/
 const ENTRY_NONE = /\(entry: none — ([^)]*\S[^)]*)\)/
@@ -24,14 +23,27 @@ export interface MigratedItem {
   incomplete?: string
 }
 
+/** The goal's first clause (up to a colon, semicolon, dash or sentence end), cut at the title limit, on one line. */
+export function titleOf(goal: string): string {
+  const line = goal.replace(/\s+/g, ' ').trim()
+  const clause = line.split(/:\s|;\s|\s[—–-]\s|\.\s/, 1)[0]!.trim() || line
+  return clause.slice(0, TITLE_MAX).trim()
+}
+
 /** The paths a line marks `new` (`new <path>` in backticks). */
 function newPaths(title: string): Set<string> {
   const out = new Set<string>()
-  for (const [, token] of title.matchAll(TICKED)) {
+  for (const [, token] of title.matchAll(/`([^`]+)`/g)) {
     const m = /^new\s+(\S+)$/.exec(token!)
     if (m) out.add(m[1]!)
   }
   return out
+}
+
+/** What the line says of a path: its clause (between commas, semicolons, "and" and sentence ends). None when the line has no clause for it, never a placeholder. */
+function whyOf(line: string, path: string): string | undefined {
+  const clause = line.split(/;\s|,\s|\sand\s|\.\s/).find((c) => c.includes(path))
+  return clause?.trim().slice(0, 200) || undefined
 }
 
 function fileOf(item: Item): ItemFile {
@@ -44,10 +56,13 @@ function fileOf(item: Item): ItemFile {
   const done = DONE_WHEN.exec(item.title)?.[1]
   return {
     id: item.id,
-    title: item.title,
+    title: titleOf(item.title),
     goal: item.title,
     anchors,
-    files: paths.map((path) => ({ path, why: 'named by the STATUS.md line', ...(fresh.has(path) ? { new: true } : {}) })),
+    files: paths.flatMap((path) => {
+      const why = whyOf(item.title, path)
+      return why ? [{ path, why, ...(fresh.has(path) ? { new: true } : {}) }] : []
+    }),
     tests,
     ...(entryNone !== undefined ? { entryNone } : smoke !== undefined ? { entry: smoke } : { entryNone: MIGRATED }),
     doneWhen: done ? [{ text: done }] : [],

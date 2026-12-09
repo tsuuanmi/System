@@ -1,11 +1,6 @@
 id: dsh-1
-title: "Atomic writes through `@deepseek-ai/dsh-atomic-write`: `upgrade.json`
-  (packages/host-protocol/src/process.ts, written in place today) and the
-  temp+rename writes of packages/runtime-web/src/{health,evidence,launch}.ts and
-  packages/runtime-cli/src/adapters/{codex,antigravity}.ts, each package.json
-  naming the dependency; packages/runtime-web/src/driver/core/files.ts (which
-  fsyncs) is unchanged; red first: `upgrade.json` keeps mode 0600 and is
-  replaced by a new inode, and fails on the base"
+title: Atomic writes through dsh-atomic-write for upgrade.json and the
+  temp+rename writes
 goal: "Atomic writes through `@deepseek-ai/dsh-atomic-write`: `upgrade.json`
   (packages/host-protocol/src/process.ts, written in place today) and the
   temp+rename writes of packages/runtime-web/src/{health,evidence,launch}.ts and
@@ -18,7 +13,7 @@ anchors:
     excerpt: export { operatorSocketPath, socketPath } from './socket.ts'
 files:
   - path: packages/host-protocol/src/process.ts
-    why: named by the STATUS.md line
+    why: writes `upgrade.json` in place today
 tests:
   - path: packages/host-protocol/tests/api.test.ts
     name: "`upgrade"

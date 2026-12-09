@@ -1,11 +1,5 @@
 id: sysfix-6
-title: "A sandboxed Attempt starts with the base's dependencies: before the
-  Worker runs, System links the built `node_modules` of the Task's base (a cache
-  keyed by the base's `pnpm-lock.yaml` hash, filled once with `pnpm install
-  --frozen-lockfile` outside the Sandbox) into the Attempt's worktree as
-  read-only (packages/attempt/src/workspace.ts), so `pnpm install` is needed
-  only when the lockfile changes; red first: two Attempts on the same base
-  install no package the second time, and fails on the base"
+title: A sandboxed Attempt starts with the base's dependencies, linked read-only
 goal: "A sandboxed Attempt starts with the base's dependencies: before the
   Worker runs, System links the built `node_modules` of the Task's base (a cache
   keyed by the base's `pnpm-lock.yaml` hash, filled once with `pnpm install
@@ -18,7 +12,7 @@ anchors:
     excerpt: export interface Workspace {
 files:
   - path: packages/attempt/src/workspace.ts
-    why: named by the STATUS.md line
+    why: links the cached `node_modules` of the base into the worktree
 tests:
   - path: packages/attempt/tests/dependencies.test.ts
     name: two Attempts on the same base install no package the second time, and

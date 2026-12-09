@@ -57,3 +57,9 @@ test('item@1: the committed JSON Schema equals the generated one', () => {
   const committed = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '.system', 'item.schema.json')
   assert.deepEqual(JSON.parse(readFileSync(committed, 'utf8')), itemJsonSchema())
 })
+
+test('a title over 100 characters or with a newline is refused', () => {
+  assert.equal(itemSchema.safeParse({ ...full, title: 'x'.repeat(100) }).success, true)
+  assert.equal(itemSchema.safeParse({ ...full, title: 'x'.repeat(101) }).success, false)
+  assert.equal(itemSchema.safeParse({ ...full, title: 'one\ntwo' }).success, false)
+})

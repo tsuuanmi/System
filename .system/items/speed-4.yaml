@@ -1,13 +1,5 @@
 id: speed-4
-title: "Publish pushes what was checked (ADR-0027 decision 2): when the base's
-  tip is still the parent of the checked merge commit of speed-3,
-  packages/effects/src/github.ts pushes that commit with the lease and runs no
-  check (its reason says \"pushed the checked merge\"); when the tip moved it
-  builds and checks a new merge as today, ckt-6's disjoint skip included; red
-  first in packages/effects/tests: a publish whose tip is unchanged calls no
-  `check` and pushes the checked commit, and one whose tip moved calls it once,
-  and the first fails on the base; effects/src is touched, so the release waits
-  for the Operator"
+title: Publish pushes the checked merge when the base's tip has not moved
 goal: "Publish pushes what was checked (ADR-0027 decision 2): when the base's
   tip is still the parent of the checked merge commit of speed-3,
   packages/effects/src/github.ts pushes that commit with the lease and runs no
@@ -22,7 +14,7 @@ anchors:
     excerpt: batchPattern,
 files:
   - path: packages/effects/src/github.ts
-    why: named by the STATUS.md line
+    why: pushes the checked commit with the lease and runs no check
 tests:
   - path: packages/effects/tests/github.test.ts
     name: a publish whose tip is unchanged calls no `check` and pushes the checked

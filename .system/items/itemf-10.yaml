@@ -1,51 +1,46 @@
 id: itemf-10
-title: "System's own Items move to files, and STATUS.md goes (ADR-0033 decision 7). Run `system items\
-  \ migrate` on this repository. Review each file (fill `tests` and `doneWhen` from the line where the\
-  \ command could not), commit `.system/items/`, delete `STATUS.md`. Point `AGENTS.md`, `PLAN.md`, `docs/README.md`,\
-  \ `.agents/skills/item-line/SKILL.md`, `packages/workflows/README.md`, the bootstrap text (`packages/bootstrap/src/bootstrap-plan.ts`:\
-  \ \"Write STATUS.md (an\") and the MCP instructions (`packages/mcp/src/mcp.ts`: \"4. Write STATUS.md\
-  \ (Aim and Items)\") to Item files and `item_new`; a new repository starts with `.system/items/`. The\
-  \ STATUS.md reader stays one release (N-1). The `statusmd` check keeps running on `.system/items/`.\
-  \ (entry: none \u2014 a data migration of this repository; the command and readers are tested by itemf-2\
-  \ and itemf-9)"
-goal: "System's own Items move to files, and STATUS.md goes (ADR-0033 decision 7). Run `system items migrate`\
-  \ on this repository. Review each file (fill `tests` and `doneWhen` from the line where the command\
-  \ could not), commit `.system/items/`, delete `STATUS.md`. Point `AGENTS.md`, `PLAN.md`, `docs/README.md`,\
-  \ `.agents/skills/item-line/SKILL.md`, `packages/workflows/README.md`, the bootstrap text (`packages/bootstrap/src/bootstrap-plan.ts`:\
-  \ \"Write STATUS.md (an\") and the MCP instructions (`packages/mcp/src/mcp.ts`: \"4. Write STATUS.md\
-  \ (Aim and Items)\") to Item files and `item_new`; a new repository starts with `.system/items/`. The\
-  \ STATUS.md reader stays one release (N-1). The `statusmd` check keeps running on `.system/items/`.\
-  \ (entry: none \u2014 a data migration of this repository; the command and readers are tested by itemf-2\
-  \ and itemf-9)"
+title: System's own Items move to files, and STATUS.md goes
+goal: "System's own Items move to files, and STATUS.md goes (ADR-0033 decision
+  7). Run `system items migrate` on this repository. Review each file (fill
+  `tests` and `doneWhen` from the line where the command could not), commit
+  `.system/items/`, delete `STATUS.md`. Point `AGENTS.md`, `PLAN.md`,
+  `docs/README.md`, `.agents/skills/item-line/SKILL.md`,
+  `packages/workflows/README.md`, the bootstrap text
+  (`packages/bootstrap/src/bootstrap-plan.ts`: \"Write STATUS.md (an\") and the
+  MCP instructions (`packages/mcp/src/mcp.ts`: \"4. Write STATUS.md (Aim and
+  Items)\") to Item files and `item_new`; a new repository starts with
+  `.system/items/`. The STATUS.md reader stays one release (N-1). The `statusmd`
+  check keeps running on `.system/items/`. (entry: none — a data migration of
+  this repository; the command and readers are tested by itemf-2 and itemf-9)"
 anchors:
-- path: packages/bootstrap/src/bootstrap-plan.ts
-  excerpt: '`git -C ${repo} add .system/items/`,'
-- path: packages/mcp/src/mcp.ts
-  excerpt: 4. Write the Items as files
+  - path: packages/bootstrap/src/bootstrap-plan.ts
+    excerpt: "`git -C ${repo} add .system/items/`,"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: 4. Write the Items as files
 files:
-- path: packages/bootstrap/src/bootstrap-plan.ts
-  why: named by the STATUS.md line
-- path: packages/mcp/src/mcp.ts
-  why: named by the STATUS.md line
-- path: .system/items/
-  why: named by the STATUS.md line
-- path: docs/README.md
-  why: named by the STATUS.md line
-- path: .agents/skills/item-line/SKILL.md
-  why: named by the STATUS.md line
-- path: packages/workflows/README.md
-  why: named by the STATUS.md line
+  - path: packages/bootstrap/src/bootstrap-plan.ts
+    why: its text still says to write STATUS.md
+  - path: packages/mcp/src/mcp.ts
+    why: its instructions still say to write STATUS.md
+  - path: docs/README.md
+    why: points to Item files, not STATUS.md
+  - path: .agents/skills/item-line/SKILL.md
+    why: points to Item files and `item_new`
+  - path: packages/workflows/README.md
+    why: points to Item files, not STATUS.md
 tests:
-- path: packages/bootstrap/tests/bootstrap-plan.test.ts
-  name: System's own Items move to files, and STATUS.md goes (ADR-0033 decision 7). Run `system items
-    migrate` on this repository. Review each file (fill `tests` and `d
-  redFirst: true
-entryNone: a data migration of this repository; the command and readers are tested by itemf-2 and itemf-9
+  - path: packages/bootstrap/tests/bootstrap-plan.test.ts
+    name: System's own Items move to files, and STATUS.md goes (ADR-0033 decision
+      7). Run `system items migrate` on this repository. Review each file (fill
+      `tests` and `d
+    redFirst: true
+entryNone: a data migration of this repository; the command and readers are
+  tested by itemf-2 and itemf-9
 doneWhen: []
 after:
-- itemf-3
-- itemf-6
-- itemf-7
-- itemf-8
-- itemf-9
+  - itemf-3
+  - itemf-6
+  - itemf-7
+  - itemf-8
+  - itemf-9
 intent: 5bd55ddadb12

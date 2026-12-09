@@ -1,10 +1,5 @@
 id: dsh-2
-title: "packages/runtime-cli/src/quota.ts spawns through `ctx.subprocess`
-  (`exchange` and `versionOf`: stdin and stdout `pipe`, `terminate`,
-  `waitForExit`), wired in packages/runtime-cli/src/index.ts; no
-  `node:child_process` import is left in quota.ts; `system doctor` still spawns
-  nothing at start; red first: a quota reader that never answers leaves no
-  process after the timeout, and fails on the base"
+title: The quota reader spawns through ctx.subprocess
 goal: "packages/runtime-cli/src/quota.ts spawns through `ctx.subprocess`
   (`exchange` and `versionOf`: stdin and stdout `pipe`, `terminate`,
   `waitForExit`), wired in packages/runtime-cli/src/index.ts; no
@@ -16,9 +11,10 @@ anchors:
     excerpt: export interface QuotaWindow {
 files:
   - path: packages/runtime-cli/src/quota.ts
-    why: named by the STATUS.md line
+    why: "`exchange` and `versionOf` spawn through `ctx.subprocess`; no
+      `node:child_process` import is left"
   - path: packages/runtime-cli/src/index.ts
-    why: named by the STATUS.md line
+    why: wires `ctx.subprocess` into the quota reader
 tests:
   - path: packages/runtime-cli/tests/quota.test.ts
     name: a quota reader that never answers leaves no process after the timeout, and
