@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
@@ -25,7 +24,7 @@ test('after the install moves to a second release and the Host restarts, status 
     entryOf(current),
   )
   delete cli.env.SYSTEM_CODE
-  const client = new Client({ name: 'front-smoke', version: '0' })
+  let client!: McpClient
   const move = (n: number) => {
     symlinkSync(`releases/r${n}`, join(base, 'current.tmp'))
     renameSync(join(base, 'current.tmp'), current)
@@ -54,17 +53,12 @@ test('after the install moves to a second release and the Host restarts, status 
     assert.equal(cli.run(['init']).status, 0)
     writeFileSync(join(home, '.dsh', 'profiles', 'system', 'cordis.patch.yml'), FAKES)
     let host = await cli.start()
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [entryOf(current), 'mcp'],
-      env: cli.env as Record<string, string>,
-      stderr: 'pipe',
-    })
+    const connected = await connectMcp({ args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, name: 'front-smoke', stderr: 'pipe' })
+    client = connected.client
     let log = ''
-    transport.stderr!.on('data', (data) => {
+    connected.transport.stderr!.on('data', (data) => {
       log += data
     })
-    await client.connect(transport)
 
     const project = mkdtempSync(join(base, 'project-'))
     const git = (...args: string[]) => gitIn(project, args)
@@ -101,7 +95,7 @@ test('after the install moves to a second release and the Host restarts, status 
     const submitted = await tool('work.submit', { workflow: join(repo, 'packages', 'workflows', 'develop.yaml'), input: task })
     assert.match(submitted.id, /^work/)
   } finally {
-    await client.close()
+    await client?.close()
     await cli.stop()
     rmSync(base, { recursive: true, force: true })
   }
@@ -112,23 +106,18 @@ test('the front of @system/mcp starts from its package path and lists the tools'
   const cli = systemCli('mcp-front-pkg', { HOME: join(base, 'home'), SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' }, join(base, 'home', '.dsh'))
   const front = join(repo, 'packages', 'mcp', 'bin', 'mcp-front.mjs')
   const script = `import { front } from ${JSON.stringify(front)}\nprocess.exit(await front({ install: ${JSON.stringify(repo)} }))`
-  const client = new Client({ name: 'front-pkg-smoke', version: '0' })
+  let client: McpClient | undefined
   try {
-    await client.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: ['--input-type=module', '-e', script],
-        env: cli.env as Record<string, string>,
-        stderr: 'pipe',
-      }),
-    )
+    client = (
+      await connectMcp({ args: ['--input-type=module', '-e', script], env: cli.env as Record<string, string>, name: 'front-pkg-smoke', stderr: 'pipe' })
+    ).client
     const { tools } = await client.listTools()
     assert.ok(
       tools.some((t) => t.name === 'status'),
       `tools: ${tools.map((t) => t.name).join(', ')}`,
     )
   } finally {
-    await client.close()
+    await client?.close()
     rmSync(base, { recursive: true, force: true })
   }
 })
