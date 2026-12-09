@@ -41,7 +41,7 @@ test('a launch that never returns fails at the launch clock, kills the Chrome it
       request({ task: await task(artifacts, 'x') }, ['report']),
     )
     assert.equal(result.status, 'failed')
-    assert.equal(result.failure, undefined)
+    assert.deepEqual(result.failure, { kind: 'adapter', cause: 'browser_failed' })
     const evidence = await evidenceOf(artifacts, result)
     assert.equal(evidence.failedStage, 'launch')
     assert.equal(evidence.stages.find((stage: { stage: string }) => stage.stage === 'launch').status, 'failed')

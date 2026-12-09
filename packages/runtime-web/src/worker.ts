@@ -59,12 +59,17 @@ export interface WebAccount {
   log?: (line: string) => void
 }
 
-/** What a failed request says to routing: a usage limit is `quota`, a sign-in wall or a challenge `signed-out`, a text the Site did not take `attach`; the rest say nothing. */
+/** What a failed request says to routing: a usage limit is `quota`, a sign-in wall or a challenge `signed-out`, a text the Site did not take `attach`; a prompt or answer the Site did not show is `site`, a Site or UI map out of step with System's adapter `process`
+ * (ADR-0031); `failed`, the one open case, says nothing until the operator places it. */
 export function failureOf(error: AskError): FailureFields | undefined {
   if (error.code === 'attach_failed') return { kind: 'attach' }
   if (error.code === 'rate_limited') return { kind: 'quota', cause: 'quota_exhausted' }
   if (error.code === 'signed_out') return { kind: 'signed-out', cause: 'reauth_required' }
   if (error.code === 'challenge') return { kind: 'signed-out', cause: 'challenge' }
+  if (error.code === 'send_unknown' || error.code === 'site_error') return { kind: 'site', cause: error.code }
+  if (error.code === 'browser_failed' || (error.code === 'timeout' && error.stage === 'launch')) return { kind: 'adapter', cause: error.code }
+  if (error.code === 'timeout') return { kind: 'site', cause: error.code }
+  if (error.code === 'ui_drift' || error.code === 'invalid_request') return { kind: 'process', cause: error.code }
   return undefined
 }
 

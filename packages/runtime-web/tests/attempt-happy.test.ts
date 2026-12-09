@@ -103,7 +103,7 @@ test("the site's own error answer fails the attempt at once as a site error, and
   const { artifacts, result } = await run({ answer: '', loadFailure: true }, ['report'], { config: { timeouts: { load: 10, answer: 40, stable: 0.5 } } })
   assert.equal(result.status, 'failed')
   assert.equal(result.reason, 'site error: the answer did not load (retryable)')
-  assert.equal(result.failure, undefined, 'a site error is not a routing field')
+  assert.deepEqual(result.failure, { kind: 'site', cause: 'site_error' }, 'a site error is Outside, cause site_error (ADR-0031)')
   const evidence = await evidenceOf(artifacts, result)
   assert.equal(evidence.siteError, true)
   assert.equal(evidence.waitEnded, 'site error')
