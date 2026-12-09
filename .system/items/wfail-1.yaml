@@ -1,0 +1,94 @@
+id: wfail-1
+title: "`failure@1` readers accept the kinds `site` and `process` of ADR-0031,
+  one release before any producer writes them (N-1):
+  `packages/work/src/failure.ts`: \"export const FAILURE_KINDS = ['check',
+  'timeout', 'quota', 'signed-out', 'adapter', 'toolchain', 'restart',
+  'conflict', 'load', 'attach', 'no-change'] as const\" gains both, so a stored
+  record that carries one still parses (`packages/work/src/record.ts`:
+  \"failure: failureSchema.optional()\"); `packages/work/src/outside.ts` gains
+  the Outside cause `site` for the kind `site` (next to \"timeout:
+  'slow-host',\") and places the kind `process` as the existing cause `process`
+  (a Process failure, GLOSSARY); `site` is account-retryable like `adapter`
+  (`packages/work/src/outside.ts`: \"export const isAccountRetryableOutside =
+  (cause?: OutsideCause): boolean => cause === 'toolchain' || cause ===
+  'adapter'\"), so the step goes back to pending, runs on another Account and
+  the Work fails when none is left (`packages/work/src/worker-attempt.ts`: \"if
+  (capableAny.length > 0 && capableAny.every((w) => excluded.has(w.ref))) {\"),
+  and neither kind counts toward a Pass's two-failed-Works rule
+  (`packages/work/src/failures.ts`: \"export function isChangeFailure(record:
+  WorkRecord): boolean {\"); no producer writes either kind in this Item;
+  `process` gets no routing of its own here (wfail-3); Done when: a test that
+  goes red first in `new packages/testing/smoke/failure-kinds.test.ts` runs a
+  Work through a real Host whose fake Worker fails with fields of kind `site`
+  (the fakes plugin returns no fields today, `packages/testing/src/index.ts`:
+  \"if (process.env.SYSTEM_FAKE_FAIL === request.stepId) return { status:
+  'failed', outputs: {}, reason: 'scripted failure' }\"), and `work report`
+  places it under the Outside cause `site`, not `unrecorded` or `unknown`; a
+  unit test in packages/work/tests/ shows a `process` failure placed as a
+  Process failure"
+goal: "`failure@1` readers accept the kinds `site` and `process` of ADR-0031,
+  one release before any producer writes them (N-1):
+  `packages/work/src/failure.ts`: \"export const FAILURE_KINDS = ['check',
+  'timeout', 'quota', 'signed-out', 'adapter', 'toolchain', 'restart',
+  'conflict', 'load', 'attach', 'no-change'] as const\" gains both, so a stored
+  record that carries one still parses (`packages/work/src/record.ts`:
+  \"failure: failureSchema.optional()\"); `packages/work/src/outside.ts` gains
+  the Outside cause `site` for the kind `site` (next to \"timeout:
+  'slow-host',\") and places the kind `process` as the existing cause `process`
+  (a Process failure, GLOSSARY); `site` is account-retryable like `adapter`
+  (`packages/work/src/outside.ts`: \"export const isAccountRetryableOutside =
+  (cause?: OutsideCause): boolean => cause === 'toolchain' || cause ===
+  'adapter'\"), so the step goes back to pending, runs on another Account and
+  the Work fails when none is left (`packages/work/src/worker-attempt.ts`: \"if
+  (capableAny.length > 0 && capableAny.every((w) => excluded.has(w.ref))) {\"),
+  and neither kind counts toward a Pass's two-failed-Works rule
+  (`packages/work/src/failures.ts`: \"export function isChangeFailure(record:
+  WorkRecord): boolean {\"); no producer writes either kind in this Item;
+  `process` gets no routing of its own here (wfail-3); Done when: a test that
+  goes red first in `new packages/testing/smoke/failure-kinds.test.ts` runs a
+  Work through a real Host whose fake Worker fails with fields of kind `site`
+  (the fakes plugin returns no fields today, `packages/testing/src/index.ts`:
+  \"if (process.env.SYSTEM_FAKE_FAIL === request.stepId) return { status:
+  'failed', outputs: {}, reason: 'scripted failure' }\"), and `work report`
+  places it under the Outside cause `site`, not `unrecorded` or `unknown`; a
+  unit test in packages/work/tests/ shows a `process` failure placed as a
+  Process failure"
+anchors:
+  - path: packages/work/src/record.ts
+    excerpt: "failure: failureSchema.optional()"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: if (capableAny.length > 0 && capableAny.every((w) =>
+      excluded.has(w.ref))) {
+  - path: packages/work/src/failures.ts
+    excerpt: "export function isChangeFailure(record: WorkRecord): boolean {"
+files:
+  - path: packages/work/src/failure.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/record.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/outside.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/worker-attempt.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/failures.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/src/index.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: named by the STATUS.md line
+    new: true
+tests:
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: "a test that goes red first in `new
+      packages/testing/smoke/failure-kinds.test.ts` runs a Work through a real
+      Host whose fake Worker fails with fields of kind `site` (the fakes plugin
+      returns no fields today, `packages/testing/src/index.ts`: \"if
+      (process.env.SYSTEM_FAKE_FAIL === request.stepId) return { status:
+      'failed', outputs: {}, reason: 'scripted failure' }\"), and `work report`
+      places it under the Outside cause `site`, not `unrecorded` or `unknown`; a
+      unit test in packages/work/tests/ shows a `process` failure placed as a
+      Process failure"
+intent: 3dd87b4431a0

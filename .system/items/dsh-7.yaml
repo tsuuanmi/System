@@ -1,0 +1,29 @@
+id: dsh-7
+title: "Check-output tails through `TextRetainer` of
+  `@deepseek-ai/dsh-output-retention` (the `slice(-TAIL)` of
+  packages/verifiers/src/checks.ts and packages/verifiers/src/install-check.ts);
+  packages/verifiers/src/reasons.ts still picks the same lines; red first: a
+  tail cut inside a surrogate pair gives valid text, and fails on the base"
+goal: "Check-output tails through `TextRetainer` of
+  `@deepseek-ai/dsh-output-retention` (the `slice(-TAIL)` of
+  packages/verifiers/src/checks.ts and packages/verifiers/src/install-check.ts);
+  packages/verifiers/src/reasons.ts still picks the same lines; red first: a
+  tail cut inside a surrogate pair gives valid text, and fails on the base"
+anchors:
+  - path: packages/verifiers/src/checks.ts
+    excerpt: REPO_CHECKS_RELEASE,
+files:
+  - path: packages/verifiers/src/checks.ts
+    why: named by the STATUS.md line
+  - path: packages/verifiers/src/install-check.ts
+    why: named by the STATUS.md line
+  - path: packages/verifiers/src/reasons.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/verifiers/tests/check-plan.test.ts
+    name: a tail cut inside a surrogate pair gives valid text, and fails on the base
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: ac814b8d8bc7
+branch: m/dsh

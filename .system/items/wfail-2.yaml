@@ -1,0 +1,71 @@
+id: wfail-2
+title: "The web Worker records failure fields for every failed request (ADR-0031
+  decision 1): `packages/runtime-web/src/worker.ts`: \"export function
+  failureOf(error: AskError): FailureFields | undefined {\" keeps `attach`,
+  `quota` and `signed-out` and adds, by code (`packages/runtime-web/src/ask.ts`:
+  \"| 'site_error'\"): `send_unknown`, `site_error` and a `timeout` after the
+  page was launched become kind `site` with the code as `cause`;
+  `browser_failed` and a `timeout` at the launch stage (the error's `stage`)
+  become `adapter`; `ui_drift` and `invalid_request` become `process` with the
+  code as `cause`; `failed` (\"anything else\") stays without fields until the
+  operator places it, and the test names it as the one open case; the unit test
+  that pins the old answer changes
+  (`packages/runtime-web/tests/logic.unit.test.ts`: \"failureOf maps a failed
+  request to the failure fields routing reads, and nothing else\"); Done when: a
+  test that goes red first in `packages/testing/smoke/chatgpt-web.test.ts` runs
+  a Work through a real Host on the fake ChatGPT site
+  (packages/runtime-web/tests/fake-chatgpt.ts, `errorPages?: number` among its
+  options) whose request fails, and `work show` records the attempt's failure
+  kind `site`, and `work report` counts it under the Outside cause `site`"
+goal: "The web Worker records failure fields for every failed request (ADR-0031
+  decision 1): `packages/runtime-web/src/worker.ts`: \"export function
+  failureOf(error: AskError): FailureFields | undefined {\" keeps `attach`,
+  `quota` and `signed-out` and adds, by code (`packages/runtime-web/src/ask.ts`:
+  \"| 'site_error'\"): `send_unknown`, `site_error` and a `timeout` after the
+  page was launched become kind `site` with the code as `cause`;
+  `browser_failed` and a `timeout` at the launch stage (the error's `stage`)
+  become `adapter`; `ui_drift` and `invalid_request` become `process` with the
+  code as `cause`; `failed` (\"anything else\") stays without fields until the
+  operator places it, and the test names it as the one open case; the unit test
+  that pins the old answer changes
+  (`packages/runtime-web/tests/logic.unit.test.ts`: \"failureOf maps a failed
+  request to the failure fields routing reads, and nothing else\"); Done when: a
+  test that goes red first in `packages/testing/smoke/chatgpt-web.test.ts` runs
+  a Work through a real Host on the fake ChatGPT site
+  (packages/runtime-web/tests/fake-chatgpt.ts, `errorPages?: number` among its
+  options) whose request fails, and `work show` records the attempt's failure
+  kind `site`, and `work report` counts it under the Outside cause `site`"
+anchors:
+  - path: packages/runtime-web/src/worker.ts
+    excerpt: "export function failureOf(error: AskError): FailureFields | undefined {"
+  - path: packages/runtime-web/src/ask.ts
+    excerpt: "| 'site_error'"
+  - path: packages/runtime-web/tests/logic.unit.test.ts
+    excerpt: failureOf maps a failed request to the failure fields routing reads,
+      and nothing else
+files:
+  - path: packages/runtime-web/src/worker.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/src/ask.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/tests/logic.unit.test.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/chatgpt-web.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/runtime-web/tests/logic.unit.test.ts
+    name: failureOf maps a failed request to the failure fields routing reads, and
+      nothing else
+  - path: packages/testing/smoke/chatgpt-web.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/chatgpt-web.test.ts
+doneWhen:
+  - text: "a test that goes red first in
+      `packages/testing/smoke/chatgpt-web.test.ts` runs a Work through a real
+      Host on the fake ChatGPT site (packages/runtime-web/tests/fake-chatgpt.ts,
+      `errorPages?: number` among its options) whose request fails, and `work
+      show` records the attempt's failure kind `site`, and `work report` counts
+      it under the Outside cause `site`"
+released:
+  - wfail-1
+intent: 3dd87b4431a0

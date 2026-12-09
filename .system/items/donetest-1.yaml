@@ -1,0 +1,84 @@
+id: donetest-1
+title: "A develop Work's change must touch each test file its Item's Done when
+  names under the repository's `entryTests`: the Anchor rule only checks that
+  the line names one (`packages/work/src/anchors.ts`: \"export function
+  anchorProblems(item: AnchorItem, read: (path: string) => string | undefined,
+  entryTests: readonly string[]): string[] {\"), and wfail-4's Work merged
+  without the smoke test its Done when named (Escaped defect
+  sha256:4ccb7d2194d3); an implement attempt whose change leaves such a file as
+  it is at the Task's base fails where a change that changed nothing fails
+  (`packages/work/src/worker-attempt.ts`: \"// A change that is judged or
+  published must be one: a Worker that changed nothing fails here, not three
+  steps later.\"), with failure kind `no-change`, cause `entry-test-unchanged`
+  and a reason naming each file, so the step's existing retry gives the Worker
+  one more attempt; the files are the backticked paths under `entryTests` after
+  \"Done when:\" in a STATUS.md line, read as the Anchor rule reads the line, or
+  the `test` of each `doneWhen` entry of an Item file
+  (`packages/work/src/item.ts`: \"doneWhen: z.array(z.object({ text, test:
+  testRef.optional() }).strict()),\"); a line with an entry-none marker, a Task
+  without an Item, a Satisfied attempt and a Workflow other than develop are not
+  checked; Done when: a test that goes red first in
+  `packages/testing/smoke/verify.test.ts` runs a develop Work through a real
+  Host for an Item whose Done when names a test under entryTests, with a fake
+  Worker whose change leaves that test unchanged: the implement attempt fails
+  with that cause and names the file; the same Item with a change that adds the
+  test is not refused"
+goal: "A develop Work's change must touch each test file its Item's Done when
+  names under the repository's `entryTests`: the Anchor rule only checks that
+  the line names one (`packages/work/src/anchors.ts`: \"export function
+  anchorProblems(item: AnchorItem, read: (path: string) => string | undefined,
+  entryTests: readonly string[]): string[] {\"), and wfail-4's Work merged
+  without the smoke test its Done when named (Escaped defect
+  sha256:4ccb7d2194d3); an implement attempt whose change leaves such a file as
+  it is at the Task's base fails where a change that changed nothing fails
+  (`packages/work/src/worker-attempt.ts`: \"// A change that is judged or
+  published must be one: a Worker that changed nothing fails here, not three
+  steps later.\"), with failure kind `no-change`, cause `entry-test-unchanged`
+  and a reason naming each file, so the step's existing retry gives the Worker
+  one more attempt; the files are the backticked paths under `entryTests` after
+  \"Done when:\" in a STATUS.md line, read as the Anchor rule reads the line, or
+  the `test` of each `doneWhen` entry of an Item file
+  (`packages/work/src/item.ts`: \"doneWhen: z.array(z.object({ text, test:
+  testRef.optional() }).strict()),\"); a line with an entry-none marker, a Task
+  without an Item, a Satisfied attempt and a Workflow other than develop are not
+  checked; Done when: a test that goes red first in
+  `packages/testing/smoke/verify.test.ts` runs a develop Work through a real
+  Host for an Item whose Done when names a test under entryTests, with a fake
+  Worker whose change leaves that test unchanged: the implement attempt fails
+  with that cause and names the file; the same Item with a change that adds the
+  test is not refused"
+anchors:
+  - path: packages/work/src/anchors.ts
+    excerpt: "export function anchorProblems(item: AnchorItem, read: (path: string)
+      => string | undefined, entryTests: readonly string[]): string[] {"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: "// A change that is judged or published must be one: a Worker that
+      changed nothing fails here, not three steps later."
+  - path: packages/work/src/item.ts
+    excerpt: "doneWhen: z.array(z.object({ text, test: testRef.optional() }).strict()),"
+files:
+  - path: packages/work/src/anchors.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/worker-attempt.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/item.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/verify.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/testing/smoke/verify.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: '" in a STATUS.md line, read as the Anchor rule reads the line, or the
+      `test` of each `doneWhen` entry of an Item file
+      (`packages/work/src/item.ts`: "doneWhen: z.array(z.object({ text, test:
+      testRef.optional() }).strict()),"); a line with an entry-none marker, a
+      Task without an Item, a Satisfied attempt and a Workflow other than
+      develop are not checked; Done when: a test that goes red first in
+      `packages/testing/smoke/verify.test.ts` runs a develop Work through a real
+      Host for an Item whose Done when names a test under entryTests, with a
+      fake Worker whose change leaves that test unchanged: the implement attempt
+      fails with that cause and names the file; the same Item with a change that
+      adds the test is not refused'
+intent: 67b817fe0b33

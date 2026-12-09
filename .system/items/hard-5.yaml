@@ -1,0 +1,30 @@
+id: hard-5
+title: "packages/work/src/controller.ts (1489 lines) is split into modules of
+  one concern each (propose the seams in the result first: e.g. step dispatch,
+  attempt recording, hold and approval, recovery), each under about 500 lines,
+  with `controller.ts` keeping the `Controller` class as the entry; no behaviour
+  change: the existing tests pass unchanged, no tests are edited except their
+  import paths, and `corepack pnpm check` is green"
+goal: "packages/work/src/controller.ts (1489 lines) is split into modules of one
+  concern each (propose the seams in the result first: e.g. step dispatch,
+  attempt recording, hold and approval, recovery), each under about 500 lines,
+  with `controller.ts` keeping the `Controller` class as the entry; no behaviour
+  change: the existing tests pass unchanged, no tests are edited except their
+  import paths, and `corepack pnpm check` is green"
+anchors:
+  - path: packages/work/src/controller.ts
+    excerpt: resolvedSpecSchema,
+files:
+  - path: packages/work/src/controller.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/work/tests/controller.test.ts
+    name: "packages/work/src/controller.ts (1489 lines) is split into modules of one
+      concern each (propose the seams in the result first: e.g. step dispatch,
+      attempt recor"
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 9fb3be7c648f
+workflow: maintain
+branch: m/package-hardening

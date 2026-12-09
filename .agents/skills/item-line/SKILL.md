@@ -1,6 +1,6 @@
 ---
 name: item-line
-description: Use before writing or rewriting an Item line of a STATUS.md that System carries out (any repository), before a task_new or work_submit, and before a Critique's finding becomes an Item. It is the caller's half of ADR-0029, the judgement no parser can check. It grants no permission to submit, merge or release.
+description: Use before writing or rewriting an Item (a file `.system/items/<id>.yaml`, or a line of a not yet migrated STATUS.md) that System carries out (any repository), before a task_new or work_submit, and before a Critique's finding becomes an Item. It is the caller's half of ADR-0029, the judgement no parser can check. It grants no permission to submit, merge or release.
 ---
 
 # Write an Item line a Worker can trust
@@ -12,13 +12,13 @@ names the defect that taught it.
 ## Before you write
 
 1. **Fetch first.** Run `git fetch origin <integration branch>` and read files with `git show origin/<branch>:<path>`.
-   Take Item state from `system status`, not the checkout's STATUS.md.
+   Take Item state from `system status`, not the checkout's `.system/items/`.
 2. **Follow the call from the real entry.** Start at the CLI command, the Host operation handler or the MCP tool, and
    follow the call down to the function you name. The function alone is not enough: a handler can replace or ignore
    what you change (carrybase-1 changed `newTask`, and the handler never reached that branch).
 3. **Read why code exists before removing it.** Run `git log -S '<text>'` and read the commit and the run it cites.
    "Only the stand-ins throw it" was wrong: real Chrome throws it too (webtext-1).
-4. **Pick an unused ID.** It must appear neither in `git log -S '<id> ' -- STATUS.md` nor in
+4. **Pick an unused ID.** It must appear neither in `git log -S '<id>' -- .system/items STATUS.md` nor in
    `system work list --json`. An old Work keeps the ID (flaky-3).
 
 ## The line

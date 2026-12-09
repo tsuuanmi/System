@@ -16,7 +16,7 @@ without deleting their source.
 
 **Current state:** the MVP-0 milestones and the iterations after them (Brainstorm
 among them) are finished and recorded in [PLAN.md](PLAN.md) section 1; open work
-is the Items of [STATUS.md](STATUS.md), and [GLOSSARY.md](GLOSSARY.md) is the
+is the Items of [.system/items/](.system/items/), and [GLOSSARY.md](GLOSSARY.md) is the
 vocabulary. System runs on the `system` DSH profile: `system work` admits
 Workflow files or direct Tasks and runs them durably, with Claude Code and Codex
 accounts as Workers, verifies results with the repository's pinned checks or
@@ -48,7 +48,7 @@ original MVP-0 plan is kept at
   — upstream sources behind the host choice (RES-0003, retired).
 - [Brainstorm architecture](docs/architecture/brainstorm-composition.md) — three attempts, Artifact handoff, no new Team engine, and the shape of the three-attempt Workflow.
 - [Host](docs/architecture/host.md#crash-and-recovery-invariants) — one long-lived process owning every Work; its crash and recovery invariants.
-- [PLAN.md](PLAN.md) — finished milestones, standing decisions and open work; [STATUS.md](STATUS.md) lists the Items.
+- [PLAN.md](PLAN.md) — finished milestones, standing decisions and open work; [.system/items/](.system/items/) lists the Items.
 - [GLOSSARY.md](GLOSSARY.md) — the vocabulary.
 - [Documentation router](docs/README.md) — current knowledge and authority.
 - [Portable documentation governance](docs/governance/documentation-architecture.md)

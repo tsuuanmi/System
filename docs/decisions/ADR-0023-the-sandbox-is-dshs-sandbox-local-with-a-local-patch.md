@@ -10,7 +10,7 @@ related: [ADR-0016, ADR-0004]
 # The Sandbox is DSH's dsh-sandbox-local with a local patch
 
 Amends [ADR-0016](ADR-0016-the-gate-is-enforced-by-reachability.md) decision 2 (what the layer is and what it hides
-and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 in [STATUS.md](../../STATUS.md).
+and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 in [.system/items/](../../.system/items/).
 "Sandbox" is the [GLOSSARY](../../GLOSSARY.md) term.
 
 ## Context

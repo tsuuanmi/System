@@ -9,8 +9,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Command } from 'commander'
-import { addWorktree, git, readAt, removeWorktree, resolve, toplevel } from '@system/git'
-import { branchRef, CHECKS_FILE, CLOCKS, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
+import { parse as parseYaml } from 'yaml'
+import { addWorktree, git, listTree, readAt, removeWorktree, resolve, toplevel } from '@system/git'
+import { branchRef, CHECKS_FILE, CLOCKS, itemSchema, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
 
 interface BootstrapResult {
   name: string
@@ -21,6 +22,8 @@ interface BootstrapResult {
 const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?|[^@/\s:]+@)github\.com[:/]/i
 /** A glob that reaches only documentation: `*.md` (any depth) and `docs/**`. */
 const DOCS_ONLY = /^(?:docs\/.*|(?:\*\*\/)?[^/]*\.md)$/
+
+const ITEMS_DIR = '.system/items/'
 
 const message = (error: unknown): string => (error as Error).message
 
@@ -66,8 +69,18 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
   })
 
   await item('status', async () => {
+    const itemFiles = ref ? (await listTree(top, ref)).filter((f) => f.path.startsWith(ITEMS_DIR) && f.path.endsWith('.yaml')) : []
+    if (itemFiles.length) {
+      for (const file of itemFiles) {
+        const parsed = itemSchema.safeParse(parseYaml((await show(file.path)) ?? ''))
+        if (!parsed.success) return `${file.path}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'item'}: ${i.message}`).join('; ')}`
+        if (file.path !== `${ITEMS_DIR}${parsed.data.id}.yaml`) return `${file.path}: file name does not match id ${parsed.data.id}`
+      }
+      return undefined
+    }
+    // N-1: a repository still on STATUS.md passes; the release after the one that ships itemf-10 removes this path.
     const text = await show('STATUS.md')
-    if (text === undefined) return missing('STATUS.md')
+    if (text === undefined) return missing(`${ITEMS_DIR} or STATUS.md`)
     try {
       parseStatus(text, { strict: true, batchPrefix })
       return undefined
@@ -129,7 +142,7 @@ export async function bootstrapMain(args: string[], out: (text: string) => void)
   bootstrap
     .command('check')
     .description(
-      'read-only: origin on github.com, dev branch, checks file, false-green guard, STATUS.md, docs check; one line per item, non-zero exit if any fails',
+      'read-only: origin on github.com, dev branch, checks file, false-green guard, Item files (STATUS.md before itemf-10), docs check; one line per item, non-zero exit if any fails',
     )
     .option('--repo <path>', 'a git repository', '.')
     .action((options: { repo: string }) => {

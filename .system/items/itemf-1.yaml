@@ -1,0 +1,76 @@
+id: itemf-1
+title: "The `item@1` schema of an Item file (ADR-0033 decision 2,
+  `docs/decisions/ADR-0033-items-are-schema-files.md`: \"The schema is zod,
+  `item@1`\"). Add `new packages/work/src/item.ts` with `ITEM_KIND` and a
+  `.strict()` zod `itemSchema`, following `packages/work/src/kinds.ts`: \"export
+  const TASK_KIND = { kind: 'task', schemaVersion: 1 } as const\". Fields: `id`
+  (the `ITEM_ID` of `packages/work/src/status-parse.ts`: \"export const ITEM_ID
+  = /^[a-z][a-z0-9-]*-[0-9]+$/\"), `title`, `goal`, `anchors[]` of `{path,
+  excerpt}` (excerpt non-empty), `files[]` of `{path, why, new?}`, `tests[]` of
+  `{path, name, redFirst?}`, `entry` or `entryNone` (a reason; never both),
+  `doneWhen[]` of `{text, test?: {path, name}}`, `after[]` and `released[]`
+  (Item IDs), `intent` (12 hex), `workflow`, `branch`, `tier` (`economy`,
+  `standard` or `frontier` only), `runtimes[]`, `invariants[]` and
+  `outOfScope[]`. No `repo` and no state field. Write `new
+  .system/item.schema.json`, JSON Schema 2020-12, generated with
+  `z.toJSONSchema`, as `packages/host-protocol/src/index.ts` does for the tool
+  inputs (\"z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input'
+  })\"), by a script the package's README names. Red first in `new
+  packages/work/tests/item.test.ts`: a full Item parses; each required field
+  missing and an unknown key are refused; a `tier` that is a model name is
+  refused; `entry` with `entryNone` is refused; the committed JSON Schema equals
+  the generated one. Nothing reads the files yet. (entry: none — no Host
+  operation reads an Item file until itemf-2)"
+goal: "The `item@1` schema of an Item file (ADR-0033 decision 2,
+  `docs/decisions/ADR-0033-items-are-schema-files.md`: \"The schema is zod,
+  `item@1`\"). Add `new packages/work/src/item.ts` with `ITEM_KIND` and a
+  `.strict()` zod `itemSchema`, following `packages/work/src/kinds.ts`: \"export
+  const TASK_KIND = { kind: 'task', schemaVersion: 1 } as const\". Fields: `id`
+  (the `ITEM_ID` of `packages/work/src/status-parse.ts`: \"export const ITEM_ID
+  = /^[a-z][a-z0-9-]*-[0-9]+$/\"), `title`, `goal`, `anchors[]` of `{path,
+  excerpt}` (excerpt non-empty), `files[]` of `{path, why, new?}`, `tests[]` of
+  `{path, name, redFirst?}`, `entry` or `entryNone` (a reason; never both),
+  `doneWhen[]` of `{text, test?: {path, name}}`, `after[]` and `released[]`
+  (Item IDs), `intent` (12 hex), `workflow`, `branch`, `tier` (`economy`,
+  `standard` or `frontier` only), `runtimes[]`, `invariants[]` and
+  `outOfScope[]`. No `repo` and no state field. Write `new
+  .system/item.schema.json`, JSON Schema 2020-12, generated with
+  `z.toJSONSchema`, as `packages/host-protocol/src/index.ts` does for the tool
+  inputs (\"z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input'
+  })\"), by a script the package's README names. Red first in `new
+  packages/work/tests/item.test.ts`: a full Item parses; each required field
+  missing and an unknown key are refused; a `tier` that is a model name is
+  refused; `entry` with `entryNone` is refused; the committed JSON Schema equals
+  the generated one. Nothing reads the files yet. (entry: none — no Host
+  operation reads an Item file until itemf-2)"
+anchors:
+  - path: docs/decisions/ADR-0033-items-are-schema-files.md
+    excerpt: The schema is zod, `item@1`
+  - path: packages/work/src/kinds.ts
+    excerpt: "export const TASK_KIND = { kind: 'task', schemaVersion: 1 } as const"
+  - path: packages/work/src/status-parse.ts
+    excerpt: export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
+files:
+  - path: docs/decisions/ADR-0033-items-are-schema-files.md
+    why: named by the STATUS.md line
+  - path: packages/work/src/kinds.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/status-parse.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/item.ts
+    why: named by the STATUS.md line
+    new: true
+  - path: .system/item.schema.json
+    why: named by the STATUS.md line
+    new: true
+  - path: packages/host-protocol/src/index.ts
+    why: named by the STATUS.md line
+  - path: packages/work/tests/item.test.ts
+    why: named by the STATUS.md line
+    new: true
+tests:
+  - path: packages/work/tests/item.test.ts
+    name: migrated from STATUS.md
+entryNone: no Host operation reads an Item file until itemf-2
+doneWhen: []
+intent: 5bd55ddadb12

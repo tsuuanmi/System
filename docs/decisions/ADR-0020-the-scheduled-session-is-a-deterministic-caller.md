@@ -11,7 +11,7 @@ related: [ADR-0004, ADR-0012, ADR-0016, ADR-0019]
 
 Accepted 2026-11-28 by the operator in a grilling session (questions Q1 to Q46; the evidence is
 [[RES-0022]]). Acceptance does not mean the code follows it yet: the moves are Items sch-1 to sch-7 in
-[STATUS.md](../../STATUS.md).
+[.system/items/](../../.system/items/).
 
 ## Context
 

@@ -1,0 +1,95 @@
+id: wfail-5
+title: "A web request whose page is closed while the Account's browser lives
+  fails as `ProviderError` kind `session_broken` (failure kind `adapter`, cause
+  `session_broken`), whatever the pending page call threw: today only the
+  engine's own check before a step raises it
+  (`packages/runtime-web/src/driver/ui-ops/engine.ts`: \"if
+  (this.page.isClosed()) throw new ProviderError('session_broken'\"); a close
+  that lands while a patchright call is pending throws an error named
+  TargetClosedError, and ask's catch replaces the cause only when the browser
+  ended (`packages/runtime-web/src/ask.ts`: \"// The browser ending under the
+  tab (a crash, another tab's forced close) is the cause, whatever the page's
+  call said.\"; `packages/runtime-web/src/session.ts`: \"the Account's browser
+  ended while the tab was open\"), so the error has no kind and is recorded as
+  `process` (`packages/runtime-web/src/worker.ts`: \"if (error.kind ===
+  undefined) return { kind: 'process', cause: 'exception' }\"), Escaped defect
+  sha256:4ccb7d2194d3; that the request's page is closed is read from the page's
+  state (patchright's isClosed), never from the error's words; the other cases
+  keep their outcomes: a cancel stays `cancelled`, a browser that ended stays
+  `browser_failed`, the attempt's time limit keeps its reason (the timedOut case
+  of `packages/runtime-web/tests/attempt-lifecycle.test.ts`), and a page the
+  Site navigated or reloaded is not closed; Done when: a test that goes red
+  first in `packages/testing/smoke/chatgpt-web.test.ts` runs a Work through a
+  real Host on the fake ChatGPT page with an option that closes the page while
+  the adapter waits on a page call during the answer, red on every run before
+  the fix (no timer race), and `work show` records the attempt's failure kind
+  `adapter` with cause `session_broken`; the timing-dependent test of
+  `packages/runtime-web/tests/attempt-lifecycle.test.ts` (\"a page closed during
+  the answer records failure kind\") is made deterministic the same way, or
+  deleted when the smoke test covers it"
+goal: "A web request whose page is closed while the Account's browser lives
+  fails as `ProviderError` kind `session_broken` (failure kind `adapter`, cause
+  `session_broken`), whatever the pending page call threw: today only the
+  engine's own check before a step raises it
+  (`packages/runtime-web/src/driver/ui-ops/engine.ts`: \"if
+  (this.page.isClosed()) throw new ProviderError('session_broken'\"); a close
+  that lands while a patchright call is pending throws an error named
+  TargetClosedError, and ask's catch replaces the cause only when the browser
+  ended (`packages/runtime-web/src/ask.ts`: \"// The browser ending under the
+  tab (a crash, another tab's forced close) is the cause, whatever the page's
+  call said.\"; `packages/runtime-web/src/session.ts`: \"the Account's browser
+  ended while the tab was open\"), so the error has no kind and is recorded as
+  `process` (`packages/runtime-web/src/worker.ts`: \"if (error.kind ===
+  undefined) return { kind: 'process', cause: 'exception' }\"), Escaped defect
+  sha256:4ccb7d2194d3; that the request's page is closed is read from the page's
+  state (patchright's isClosed), never from the error's words; the other cases
+  keep their outcomes: a cancel stays `cancelled`, a browser that ended stays
+  `browser_failed`, the attempt's time limit keeps its reason (the timedOut case
+  of `packages/runtime-web/tests/attempt-lifecycle.test.ts`), and a page the
+  Site navigated or reloaded is not closed; Done when: a test that goes red
+  first in `packages/testing/smoke/chatgpt-web.test.ts` runs a Work through a
+  real Host on the fake ChatGPT page with an option that closes the page while
+  the adapter waits on a page call during the answer, red on every run before
+  the fix (no timer race), and `work show` records the attempt's failure kind
+  `adapter` with cause `session_broken`; the timing-dependent test of
+  `packages/runtime-web/tests/attempt-lifecycle.test.ts` (\"a page closed during
+  the answer records failure kind\") is made deterministic the same way, or
+  deleted when the smoke test covers it"
+anchors:
+  - path: packages/runtime-web/src/driver/ui-ops/engine.ts
+    excerpt: if (this.page.isClosed()) throw new ProviderError('session_broken'
+  - path: packages/runtime-web/src/session.ts
+    excerpt: the Account's browser ended while the tab was open
+  - path: packages/runtime-web/src/worker.ts
+    excerpt: "if (error.kind === undefined) return { kind: 'process', cause:
+      'exception' }"
+files:
+  - path: packages/runtime-web/src/driver/ui-ops/engine.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/src/ask.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/src/session.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/src/worker.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-web/tests/attempt-lifecycle.test.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/chatgpt-web.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/runtime-web/tests/attempt-lifecycle.test.ts
+    name: migrated from STATUS.md
+  - path: packages/testing/smoke/chatgpt-web.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/chatgpt-web.test.ts
+doneWhen:
+  - text: a test that goes red first in `packages/testing/smoke/chatgpt-web.test.ts`
+      runs a Work through a real Host on the fake ChatGPT page with an option
+      that closes the page while the adapter waits on a page call during the
+      answer, red on every run before the fix (no timer race), and `work show`
+      records the attempt's failure kind `adapter` with cause `session_broken`;
+      the timing-dependent test of
+      `packages/runtime-web/tests/attempt-lifecycle.test.ts` ("a page closed
+      during the answer records failure kind") is made deterministic the same
+      way, or deleted when the smoke test covers it
+intent: 3dd87b4431a0

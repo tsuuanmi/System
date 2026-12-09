@@ -1,0 +1,81 @@
+id: retryfail-1
+title: "A caller's retry of a Worker step after a failing verdict hands the
+  Worker that verdict's failing checks, as an automatic reopen does: the
+  automatic reopen records the verdict as `failure`
+  (`packages/work/src/step-dispatch.ts`: \"failure: await
+  core.specs.putVerdict(retry.verdict)\"), from which the Runtime writes
+  `in/failure-<n>-<check>.txt` with each check's stdout and stderr tails
+  (`packages/runtime-cli/src/reopen.ts`: \"'--- stdout (tail) ---',\");
+  `work.retry` records no `failure` (`packages/work/src/drive.ts`: \"previous:
+  partial,\"), so after work:0763f005 ended failed on ship.checks the retried
+  attempt saw only the caller's reason, never the ruff output, and fixed
+  something else; when the Work's last verdict on a verify step that depends on
+  the retried step failed, `work.retry` records that verdict as `failure` and,
+  when the verdict was a conflict with a moved tip, its `base`, as the automatic
+  reopen does (`packages/work/src/next-move.ts`: \"const reopen = (s:
+  WorkerStep, reason: string, failure?: string, base?: string): Reopen => {\"),
+  so the change is carried onto the tip (work:88915052 of itemf-3 conflicted
+  twice: its retried Worker resolved the conflict on the new tip, but the change
+  was still taken against the Task's base); the caller's reason is kept too;
+  Done when: red first, a unit test in packages/work/tests shows the `reopened`
+  event of a caller's retry after a failing `ship.checks` carries `failure`, and
+  after a conflict verdict its `base`, and
+  `packages/testing/smoke/verify.test.ts` (beside \"a change failing a check
+  fails the Work with the check named\") retries `implement` through a real Host
+  and the fake Worker's attempt lists a `failure-1` input"
+goal: "A caller's retry of a Worker step after a failing verdict hands the
+  Worker that verdict's failing checks, as an automatic reopen does: the
+  automatic reopen records the verdict as `failure`
+  (`packages/work/src/step-dispatch.ts`: \"failure: await
+  core.specs.putVerdict(retry.verdict)\"), from which the Runtime writes
+  `in/failure-<n>-<check>.txt` with each check's stdout and stderr tails
+  (`packages/runtime-cli/src/reopen.ts`: \"'--- stdout (tail) ---',\");
+  `work.retry` records no `failure` (`packages/work/src/drive.ts`: \"previous:
+  partial,\"), so after work:0763f005 ended failed on ship.checks the retried
+  attempt saw only the caller's reason, never the ruff output, and fixed
+  something else; when the Work's last verdict on a verify step that depends on
+  the retried step failed, `work.retry` records that verdict as `failure` and,
+  when the verdict was a conflict with a moved tip, its `base`, as the automatic
+  reopen does (`packages/work/src/next-move.ts`: \"const reopen = (s:
+  WorkerStep, reason: string, failure?: string, base?: string): Reopen => {\"),
+  so the change is carried onto the tip (work:88915052 of itemf-3 conflicted
+  twice: its retried Worker resolved the conflict on the new tip, but the change
+  was still taken against the Task's base); the caller's reason is kept too;
+  Done when: red first, a unit test in packages/work/tests shows the `reopened`
+  event of a caller's retry after a failing `ship.checks` carries `failure`, and
+  after a conflict verdict its `base`, and
+  `packages/testing/smoke/verify.test.ts` (beside \"a change failing a check
+  fails the Work with the check named\") retries `implement` through a real Host
+  and the fake Worker's attempt lists a `failure-1` input"
+anchors:
+  - path: packages/work/src/step-dispatch.ts
+    excerpt: "failure: await core.specs.putVerdict(retry.verdict)"
+  - path: packages/runtime-cli/src/reopen.ts
+    excerpt: "'--- stdout (tail) ---',"
+  - path: packages/work/src/drive.ts
+    excerpt: "previous: partial,"
+  - path: packages/work/src/next-move.ts
+    excerpt: "const reopen = (s: WorkerStep, reason: string, failure?: string,
+      base?: string): Reopen => {"
+files:
+  - path: packages/work/src/step-dispatch.ts
+    why: named by the STATUS.md line
+  - path: packages/runtime-cli/src/reopen.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/drive.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/next-move.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/verify.test.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/testing/smoke/verify.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: red first, a unit test in packages/work/tests shows the `reopened` event
+      of a caller's retry after a failing `ship.checks` carries `failure`, and
+      after a conflict verdict its `base`, and
+      `packages/testing/smoke/verify.test.ts` (beside "a change failing a check
+      fails the Work with the check named") retries `implement` through a real
+      Host and the fake Worker's attempt lists a `failure-1` input

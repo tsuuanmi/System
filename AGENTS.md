@@ -3,7 +3,7 @@
 System is a DSH-hosted **durable work control plane**, not a new agent runtime.
 The source is in [packages](packages/README.md); [test support](packages/testing/support/README.md)
 holds the shared test stand-ins. Finished milestones and open work are in
-[PLAN.md](PLAN.md) and [STATUS.md](STATUS.md); [GLOSSARY.md](GLOSSARY.md) is the
+[PLAN.md](PLAN.md) and the Item files in [`.system/items/`](.system/items/); [GLOSSARY.md](GLOSSARY.md) is the
 vocabulary. Changes to this repository are checked by
 [`.system/checks.yaml`](.system/checks.yaml).
 
@@ -91,7 +91,7 @@ vocabulary. Changes to this repository are checked by
     message. Use machine-readable output: `--porcelain`, `-z`, JSON, exit
     codes, structured fields. Only five exceptions: the ChatGPT UI text the
     web driver matches, kept in the UI map YAML; formats System itself
-    specifies (STATUS.md Item lines, `sha256:` IDs); secret redaction; kernel
+    specifies (`sha256:` IDs); secret redaction; kernel
     ABI formats (`/proc`); Chrome's protocol error `session closed`, which
     has no code or name of its own (operator, 2026-12-08).
   - No hardcoded names, paths or hosts: branches and the remote come from
@@ -111,7 +111,7 @@ vocabulary. Changes to this repository are checked by
 
 A session (Claude Code or another) is only how the operator talks to
 System: any session can be replaced by a new one and everything keeps
-working. Keep project state in the repository (STATUS.md, PLAN.md, pull requests, docs) or
+working. Keep project state in the repository (`.system/items/`, PLAN.md, pull requests, docs) or
 in System (Artifacts), never in a session's own memory or
 chat.
 

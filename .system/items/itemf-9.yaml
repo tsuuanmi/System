@@ -1,0 +1,53 @@
+id: itemf-9
+title: "`system items migrate` converts a STATUS.md (ADR-0033 decision 7).
+  `packages/cli/src/items-command.ts`: \"const items =
+  program.command('items').description(\" has only `carry`. Add `migrate [--repo
+  <path>]`. For each open line, write `.system/items/<id>.yaml`: the title from
+  the line text; `anchors` from its Anchor pairs (the extractor of
+  `packages/work/src/anchors.ts`); `files` from its other backticked paths,
+  `new` kept; `after`, `released`, `intent`, `workflow` and `branch` from its
+  markers; `goal` from the text. A line it cannot fill (no tests named) gets
+  `entryNone: migrated from STATUS.md`, and the command lists it. Done lines are
+  written only when an open Item names them in `after`/`released`. It prints one
+  line per file and changes nothing else; the caller reviews, commits and
+  deletes STATUS.md. Red first in `new
+  packages/testing/smoke/items-migrate.test.ts` through a real Host: a STATUS.md
+  with markers, Anchors, `new` paths and a done dependency migrates to files
+  that `itemSchema` and the repository check accept, and `status` lists the same
+  Items with the same states."
+goal: "`system items migrate` converts a STATUS.md (ADR-0033 decision 7).
+  `packages/cli/src/items-command.ts`: \"const items =
+  program.command('items').description(\" has only `carry`. Add `migrate [--repo
+  <path>]`. For each open line, write `.system/items/<id>.yaml`: the title from
+  the line text; `anchors` from its Anchor pairs (the extractor of
+  `packages/work/src/anchors.ts`); `files` from its other backticked paths,
+  `new` kept; `after`, `released`, `intent`, `workflow` and `branch` from its
+  markers; `goal` from the text. A line it cannot fill (no tests named) gets
+  `entryNone: migrated from STATUS.md`, and the command lists it. Done lines are
+  written only when an open Item names them in `after`/`released`. It prints one
+  line per file and changes nothing else; the caller reviews, commits and
+  deletes STATUS.md. Red first in `new
+  packages/testing/smoke/items-migrate.test.ts` through a real Host: a STATUS.md
+  with markers, Anchors, `new` paths and a done dependency migrates to files
+  that `itemSchema` and the repository check accept, and `status` lists the same
+  Items with the same states."
+anchors:
+  - path: packages/cli/src/items-command.ts
+    excerpt: const items = program.command('items').description(
+files:
+  - path: packages/cli/src/items-command.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/anchors.ts
+    why: named by the STATUS.md line
+  - path: packages/testing/smoke/items-migrate.test.ts
+    why: named by the STATUS.md line
+    new: true
+tests:
+  - path: packages/testing/smoke/items-migrate.test.ts
+    name: migrated from STATUS.md
+entry: packages/testing/smoke/items-migrate.test.ts
+doneWhen: []
+after:
+  - itemf-4
+  - itemf-5
+intent: 5bd55ddadb12

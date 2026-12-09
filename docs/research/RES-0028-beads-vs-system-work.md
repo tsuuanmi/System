@@ -25,7 +25,7 @@ System baseline: [Work](../../packages/work/README.md),
 [Work record](../architecture/work-record.md),
 [Schedule](../../packages/schedule/README.md),
 [Artifact](../../packages/artifacts/README.md) and
-[Status](../../STATUS.md), dev 123741c094c1.
+[Items](../../.system/items/), dev 123741c094c1.
 These are actual documented boundaries, but benchmark claims below are still hypotheses.
 
 ## The key distinction: Bead is closest to Item, not a Work

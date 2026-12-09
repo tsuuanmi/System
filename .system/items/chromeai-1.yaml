@@ -1,0 +1,51 @@
+id: chromeai-1
+title: "Which Chrome command-line switches stop Google Chrome 155 on Linux from
+  downloading and running its on-device foundational model, the effect the
+  enterprise policy `GenAILocalFoundationalModelSettings` = 1 has, without root
+  (the policy needs a file under /etc/opt/chrome, which the operator cannot
+  write): the web Runtime starts Chrome with its own switches
+  (`packages/runtime-web/src/launch.ts`: \"export const CHROME_ARGS = [\"), and
+  each web Account's profile holds a 2.7 GB folder `OptGuideOnDeviceModel`
+  (2026-12-09); the answer names each `--disable-features` feature name (or
+  other switch) exactly as Chromium spells it, the Chromium source file or
+  Chrome Enterprise documentation page that defines it, whether it stops the
+  download or only the use, and whether Chrome deletes a model it already
+  downloaded; names are taken only from Chromium's source
+  (chromium.googlesource.com, source.chromium.org) or Google's Chrome Enterprise
+  documentation, never guessed; Done when: the report cites, for each switch,
+  the line of Chromium source or documentation that defines it (entry: none — a
+  research answer, no code)"
+goal: "Which Chrome command-line switches stop Google Chrome 155 on Linux from
+  downloading and running its on-device foundational model, the effect the
+  enterprise policy `GenAILocalFoundationalModelSettings` = 1 has, without root
+  (the policy needs a file under /etc/opt/chrome, which the operator cannot
+  write): the web Runtime starts Chrome with its own switches
+  (`packages/runtime-web/src/launch.ts`: \"export const CHROME_ARGS = [\"), and
+  each web Account's profile holds a 2.7 GB folder `OptGuideOnDeviceModel`
+  (2026-12-09); the answer names each `--disable-features` feature name (or
+  other switch) exactly as Chromium spells it, the Chromium source file or
+  Chrome Enterprise documentation page that defines it, whether it stops the
+  download or only the use, and whether Chrome deletes a model it already
+  downloaded; names are taken only from Chromium's source
+  (chromium.googlesource.com, source.chromium.org) or Google's Chrome Enterprise
+  documentation, never guessed; Done when: the report cites, for each switch,
+  the line of Chromium source or documentation that defines it (entry: none — a
+  research answer, no code)"
+anchors:
+  - path: packages/runtime-web/src/launch.ts
+    excerpt: export const CHROME_ARGS = [
+files:
+  - path: packages/runtime-web/src/launch.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/runtime-web/tests/accounts.test.ts
+    name: Which Chrome command-line switches stop Google Chrome 155 on Linux from
+      downloading and running its on-device foundational model, the effect the
+      enterprise poli
+    redFirst: true
+entryNone: a research answer, no code
+doneWhen:
+  - text: "the report cites, for each switch, the line of Chromium source or
+      documentation that defines it (entry: none — a research answer, no code)"
+intent: be5f8ffdd001
+workflow: research

@@ -1,0 +1,67 @@
+id: chromeai-2
+title: "In Chromium's source at the tag 155.0.8059.39, which code decides that
+  Chrome downloads its on-device foundational model, and the model-execution
+  assets its Local State lists under
+  optimization_guide.model_execution.manifest_asset_ledger (asset ids
+  laya_en_s512_wfp16_component and laya_ml_s256_wfp16_component), into a
+  profile's `OptGuideOnDeviceModel` folder, and which base::Feature or
+  command-line switch, when disabled, stops that download: chromeai-1's report
+  (Work 96dedab1, 2026-12-09) names the features OptimizationGuideOnDeviceModel
+  and OptimizationGuideModelExecution from
+  components/optimization_guide/core/optimization_guide_features.cc but does not
+  establish that disabling either stops the download; on this machine
+  (2026-12-09) the three Gemini Accounts' profiles, signed in to Google, each
+  hold the 2.7 GB folder and that ledger, while the two ChatGPT Accounts'
+  profiles and a Gemini profile not signed in, with the same Chrome
+  155.0.8059.39 and the same switches (`packages/runtime-web/src/launch.ts`:
+  \"export const CHROME_ARGS = [\"), hold neither; the answer names the function
+  and file that registers or requests the download, each condition it checks (a
+  feature, the signed-in state, the device performance class, a page's request
+  through a built-in AI API, or another), the exact feature or switch that turns
+  the download off, and whether Chrome then deletes a model it already
+  downloaded; every claim is cited from chromium.googlesource.com or
+  source.chromium.org at that tag, by file and line, never guessed; Done when:
+  the report cites the source line of each condition and of each feature or
+  switch it names (entry: none — a research answer, no code)"
+goal: "In Chromium's source at the tag 155.0.8059.39, which code decides that
+  Chrome downloads its on-device foundational model, and the model-execution
+  assets its Local State lists under
+  optimization_guide.model_execution.manifest_asset_ledger (asset ids
+  laya_en_s512_wfp16_component and laya_ml_s256_wfp16_component), into a
+  profile's `OptGuideOnDeviceModel` folder, and which base::Feature or
+  command-line switch, when disabled, stops that download: chromeai-1's report
+  (Work 96dedab1, 2026-12-09) names the features OptimizationGuideOnDeviceModel
+  and OptimizationGuideModelExecution from
+  components/optimization_guide/core/optimization_guide_features.cc but does not
+  establish that disabling either stops the download; on this machine
+  (2026-12-09) the three Gemini Accounts' profiles, signed in to Google, each
+  hold the 2.7 GB folder and that ledger, while the two ChatGPT Accounts'
+  profiles and a Gemini profile not signed in, with the same Chrome
+  155.0.8059.39 and the same switches (`packages/runtime-web/src/launch.ts`:
+  \"export const CHROME_ARGS = [\"), hold neither; the answer names the function
+  and file that registers or requests the download, each condition it checks (a
+  feature, the signed-in state, the device performance class, a page's request
+  through a built-in AI API, or another), the exact feature or switch that turns
+  the download off, and whether Chrome then deletes a model it already
+  downloaded; every claim is cited from chromium.googlesource.com or
+  source.chromium.org at that tag, by file and line, never guessed; Done when:
+  the report cites the source line of each condition and of each feature or
+  switch it names (entry: none — a research answer, no code)"
+anchors:
+  - path: packages/runtime-web/src/launch.ts
+    excerpt: export const CHROME_ARGS = [
+files:
+  - path: packages/runtime-web/src/launch.ts
+    why: named by the STATUS.md line
+tests:
+  - path: packages/runtime-web/tests/accounts.test.ts
+    name: In Chromium's source at the tag 155.0.8059.39, which code decides that
+      Chrome downloads its on-device foundational model, and the model-execution
+      assets its Loc
+    redFirst: true
+entryNone: a research answer, no code
+doneWhen:
+  - text: "the report cites the source line of each condition and of each feature or
+      switch it names (entry: none — a research answer, no code)"
+intent: be5f8ffdd001
+workflow: research

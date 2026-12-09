@@ -1,0 +1,48 @@
+id: speed-6
+title: 'docs/architecture/host.md says what speed-3 and speed-4 changed in the
+  files it covers (the integration Work work:ef29d16c of m/speed failed
+  `DOC-IMP-001` on packages/work/src/effects-run.ts and
+  packages/work/src/verifier-attempt.ts): the paragraph on Batch branches and
+  the integration Work (near "The integration Work of a milestone") adds that a
+  verify step with `merge: true` checks the merge of the change with the tip of
+  the Batch branch its Task names, else of the integration branch (ADR-0027
+  decision 1), and that the effect intent carries that checked merge
+  (`checkedMerge`, the first evidence of the last passing required verdict),
+  which the publisher pushes only while the tip is still its parent (decision
+  2); docs only, no code; red first: `python3 scripts/docs.py impact origin/dev`
+  on the branch reports no finding for host.md, where it reports DOC-IMP-001 on
+  the base'
+goal: 'docs/architecture/host.md says what speed-3 and speed-4 changed in the
+  files it covers (the integration Work work:ef29d16c of m/speed failed
+  `DOC-IMP-001` on packages/work/src/effects-run.ts and
+  packages/work/src/verifier-attempt.ts): the paragraph on Batch branches and
+  the integration Work (near "The integration Work of a milestone") adds that a
+  verify step with `merge: true` checks the merge of the change with the tip of
+  the Batch branch its Task names, else of the integration branch (ADR-0027
+  decision 1), and that the effect intent carries that checked merge
+  (`checkedMerge`, the first evidence of the last passing required verdict),
+  which the publisher pushes only while the tip is still its parent (decision
+  2); docs only, no code; red first: `python3 scripts/docs.py impact origin/dev`
+  on the branch reports no finding for host.md, where it reports DOC-IMP-001 on
+  the base'
+anchors:
+  - path: packages/work/src/effects-run.ts
+    excerpt: "export async function interrupt(core: Core, workId: string):
+      Promise<LostAttempt[]> {"
+files:
+  - path: docs/architecture/host.md
+    why: named by the STATUS.md line
+  - path: packages/work/src/effects-run.ts
+    why: named by the STATUS.md line
+  - path: packages/work/src/verifier-attempt.ts
+    why: named by the STATUS.md line
+  - path: scripts/docs.py
+    why: named by the STATUS.md line
+tests:
+  - path: packages/work/tests/abilities.test.ts
+    name: "`python3 scripts/docs"
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 3b9b6939783e
+branch: m/speed

@@ -106,7 +106,7 @@ Worker attempt. Candidates 1, 2 and 7 were settled as Items (see below); the res
 The operator grilled the candidates with a caller session and settled Intent
 `sha256:2cb5277823f2c14955ec1a1c94e0bb7b0cef24cedd57c6a1206f88368bc95345` (Antigravity Workers, and what System learns
 from Orca to run many Accounts and a Work's lifecycle). Its Items are ag-1, q-1, ag-2, ag-3, pid-1, qw-1, idle-1 and
-st-1 in [STATUS.md](../../STATUS.md); GLOSSARY gained Quota wait and Idle, and Provider now names who holds an Account's
+st-1 in [.system/items/](../../.system/items/); GLOSSARY gained Quota wait and Idle, and Provider now names who holds an Account's
 quota. Three further studies fed it: Antigravity CLI facts
 (`sha256:9038baf7f7ecd52be42e0a48961918c1a12e96d6c7b77779d08f4f869dade15f`), the DSH plugin
 [V1ki/dsh-plugin-subscriptions](https://github.com/V1ki/dsh-plugin-subscriptions) at `407256c`

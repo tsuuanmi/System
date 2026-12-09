@@ -1,0 +1,44 @@
+id: ckt-6
+title: "No merge re-check when the target moved elsewhere: when a Work's change
+  is merged into a target that moved since the Work's base, the `merge_group`
+  re-check (packages/work/src/verification.ts and the merge queue that calls it;
+  read registry.ts `event`) is skipped when git merges without conflict and no
+  check of the pinned .system/checks.yaml selects both a file the Work changed
+  and a file the target changed since the base (`paths` and `on:` as the
+  verifier reads them; a check without `paths` selects every file), and the
+  merge record says `re-check skipped: disjoint (<checks>)`; otherwise it runs
+  as today; red first in packages/work/tests: a Work changing
+  packages/web-driver while the target changed only packages/classifier merges
+  with no re-check, and one while the target changed packages/work re-checks,
+  and both fail on the base"
+goal: "No merge re-check when the target moved elsewhere: when a Work's change
+  is merged into a target that moved since the Work's base, the `merge_group`
+  re-check (packages/work/src/verification.ts and the merge queue that calls it;
+  read registry.ts `event`) is skipped when git merges without conflict and no
+  check of the pinned .system/checks.yaml selects both a file the Work changed
+  and a file the target changed since the base (`paths` and `on:` as the
+  verifier reads them; a check without `paths` selects every file), and the
+  merge record says `re-check skipped: disjoint (<checks>)`; otherwise it runs
+  as today; red first in packages/work/tests: a Work changing
+  packages/web-driver while the target changed only packages/classifier merges
+  with no re-check, and one while the target changed packages/work re-checks,
+  and both fail on the base"
+anchors:
+  - path: packages/work/src/verification.ts
+    excerpt: const LEGACY_SETUP_NAMES = ['install', 'build']
+files:
+  - path: packages/work/src/verification.ts
+    why: named by the STATUS.md line
+  - path: .system/checks.yaml
+    why: named by the STATUS.md line
+tests:
+  - path: packages/work/tests/verification.test.ts
+    name: a Work changing packages/web-driver while the target changed only
+      packages/classifier merges with no re-check, and one while the target
+      changed packages/work re
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - ckt-9
+intent: cfbd17c3b787

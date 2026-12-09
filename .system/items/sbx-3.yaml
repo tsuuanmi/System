@@ -1,0 +1,36 @@
+id: sbx-3
+title: "One pure function builds the Sandbox policy of an Attempt
+  (packages/runtime-cli/src/adapters/sandbox.ts): `mode: workspace-write`, the
+  Attempt root as workspace, the git common dir writable, `hiddenRoots` the
+  passwd home and `$DSH_HOME/system`, `readOnlyRoots` the toolchain (`needsOf`
+  of PATH, as today) and the git `config` and `hooks/`, `writableFiles` the
+  links to Account state (`linksUnder`); the plan test at the top of
+  packages/runtime-cli/tests/sandbox.test.ts asserts these fields instead of
+  bwrap argv; red first: that test, and fails on the base"
+goal: "One pure function builds the Sandbox policy of an Attempt
+  (packages/runtime-cli/src/adapters/sandbox.ts): `mode: workspace-write`, the
+  Attempt root as workspace, the git common dir writable, `hiddenRoots` the
+  passwd home and `$DSH_HOME/system`, `readOnlyRoots` the toolchain (`needsOf`
+  of PATH, as today) and the git `config` and `hooks/`, `writableFiles` the
+  links to Account state (`linksUnder`); the plan test at the top of
+  packages/runtime-cli/tests/sandbox.test.ts asserts these fields instead of
+  bwrap argv; red first: that test, and fails on the base"
+anchors:
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: export interface Account {
+files:
+  - path: packages/runtime-cli/src/adapters/sandbox.ts
+    why: named by the STATUS.md line
+    new: true
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    why: the test the line names
+tests:
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    name: the plan test and the real-bwrap cases named by the line
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - sbx-1
+intent: ac814b8d8bc7
+branch: m/dsh
