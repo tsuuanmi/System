@@ -40,15 +40,6 @@ checks:
     run: python3 scripts/docs.py check && python3 scripts/docs.py sync --check && bash scripts/smoke_bootstrap.sh && { [ -z "$SYSTEM_CHECK_BASE" ] || python3 scripts/docs.py impact "$SYSTEM_CHECK_BASE"; }
     reads: [base]
     timeoutSeconds: 600
-  - name: statusmd
-    preflight: true
-    # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). No install needed: it
-    # imports only the parser file, so a change to STATUS.md alone runs it.
-    # Item anchor-1: the Anchor rule (ADR-0029) for the open lines added or changed against SYSTEM_CHECK_BASE.
-    run: node packages/work/bin/check-status.ts STATUS.md
-    reads: [base]
-    timeoutSeconds: 300
-    paths: [STATUS.md, packages/work/bin/check-status.ts, packages/work/src/status-parse.ts, packages/work/src/anchors.ts, .system/checks.yaml]
   - name: secrets
     on: [pull_request, release]
     # Item rb-5: gitleaks on what the change adds to its base (`$SYSTEM_CHECK_BASE..HEAD`, never the whole history), values redacted. No `paths`:
@@ -61,6 +52,15 @@ checks:
     setup: true
     timeoutSeconds: 1200
     paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
+  - name: statusmd
+    preflight: true
+    # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). Item itemf-4: it also checks `.system/items/*.yaml` (the zod schema of
+    # `item@1`, so it runs after `install`: `check-items.ts` is loaded only when that directory exists).
+    # Item anchor-1: the Anchor rule (ADR-0029) for the open lines added or changed against SYSTEM_CHECK_BASE.
+    run: node packages/work/bin/check-status.ts STATUS.md
+    reads: [base]
+    timeoutSeconds: 300
+    paths: [STATUS.md, .system/items/**, .system/item.schema.json, packages/work/bin/check-status.ts, packages/work/bin/check-items.ts, packages/work/src/status-parse.ts, packages/work/src/anchors.ts, packages/work/src/item.ts, .system/checks.yaml]
   - name: build
     run: corepack pnpm build
     setup: true
