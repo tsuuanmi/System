@@ -86,3 +86,18 @@ The one loss seen before that rule came from `process.exit` dropping queued stdo
 
 - MCP fixes reach every open session at the next install, with no reconnect.
 - When a client of System follows MCP tasks or resource subscriptions, either one is a new Intent.
+
+## Re-measured on 2026-12-10
+
+Measured with [`scripts/mcp-tasks-probe.mjs`](../../scripts/mcp-tasks-probe.mjs) (Item mcpappr-2, Intent `43966055b9d0`),
+on Claude Code 2.1.337, the version measured above:
+
+| Session | `server/discover` offers Tasks | `tools/call` offers Tasks |
+|---|---|---|
+| interactive terminal session, in a trusted checkout | yes | **yes** |
+| `claude -p` | yes | no |
+
+Claude Code's MCP documentation says MCP tasks need v2.1.304 or later and that Anthropic turns them on for each kind of
+session. A one-shot `claude -p` run gets none. The measurement in the Context above was taken while they were off for
+that session. Decision 4 still holds until an Intent decides otherwise: a client of System now offers MCP tasks in an
+interactive session, so serving Works as MCP tasks is a question for a new Intent.
