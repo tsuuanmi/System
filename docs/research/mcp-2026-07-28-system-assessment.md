@@ -97,7 +97,7 @@ Safety and correctness: bind request state to caller/work/action, sign or store 
 
 ### C. Tasks extension — P1 adapter
 
-Tasks are server-directed, opt-in through per-request client capabilities. `tools/call` can return `resultType: task`, with task ID and status; client polls via `tasks/get`, sends mid-flight input via `tasks/update`, and cancels via `tasks/cancel`. Client MUST handle either normal or task result. Server MUST NOT return task result to clients that did not advertise extension.
+Tasks are server-directed, opt-in through per-request client capabilities. `tools/call` can return `resultType: task`, with task ID and status; client polls via `tasks/get`, sends mid-flight input via `tasks/update`, and cancels via `tasks/cancel`. Client MUST handle either normal or task result. Server MUST NOT return task result to clients that did not advertise extension. **Upstream clarification:** the Tasks extension overview and SEP-2663 are authoritative on capability gating; the core changelog's wording is inconsistent. See [source audit](mcp-2026-source-audit.md).
 
 Map external task ID to existing internal Work/Task identity; enforce per-request authorization and unguessable IDs. Cancellation is a request, not proof that all external effects were rolled back. Test completed, failed, cancelled, input_required, restart, duplicate update and cross-caller access.
 
@@ -176,3 +176,7 @@ Each PR must include: bounded scope, rollback plan, protocol fixture tests, secu
 ## Explicit non-goals
 
 No runtime changes in this PR. No promise of 2026 compatibility before tests. No automatic upgrade of all dependencies. No change to accepted Product Charter, Vision or stable scope. No speculative new packages. No new second brain, task engine, scheduler, verifier, or artifact database. No treating extension drafts as stable standards.
+
+## Source-level follow-up
+
+See [source-anchored MCP audit](mcp-2026-source-audit.md) for the confirmed SDK 1.32.2 and stdio/front replay behavior, modern compatibility risks, corrected Tasks capability semantics, and protocol test matrix. See [local-agent research completion prompt](mcp-2026-agent-prompt.md) for the next bounded evidence-gathering pass.
