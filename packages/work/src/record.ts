@@ -499,6 +499,8 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
         if (event.status === 'succeeded') s.outputs = { ...event.outputs }
         for (const subject of event.status === 'succeeded' ? Object.values(event.outputs) : [])
           if (event.changedTests || !changedTests[subject]) changedTests[subject] = event.changedTests ?? []
+        // retryprev-1: a succeeded attempt's change is the latest; an older failed attempt's partial no longer is.
+        if (event.status === 'succeeded') delete s.partial
         if (event.partial) s.partial = { ...event.partial }
         break
       }
