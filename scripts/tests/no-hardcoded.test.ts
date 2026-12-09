@@ -9,15 +9,17 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
-test('mcp-probe sends the protocol version of the installed MCP SDK', () => {
+test('mcp-probe sends the protocol version of the installed MCP SDK', async () => {
   const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp/package.json`)('@modelcontextprotocol/server') as {
     LATEST_PROTOCOL_VERSION: string
   }
   const server =
-    "process.stdin.once('data', (d) => { console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: JSON.parse(d).params.protocolVersion } })); setTimeout(() => process.exit(0), 50) })"
+    "process.stdin.once('data', (d) => { console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: JSON.parse(d).params._meta['io.modelcontextprotocol/protocolVersion'] } })); setTimeout(() => process.exit(0), 50) })"
   const run = spawnSync(process.execPath, ['scripts/mcp-probe.mjs', '--timeout', '10', '--', process.execPath, '-e', server], { encoding: 'utf8' })
   assert.equal(run.status, 1)
-  assert.ok(run.stderr.includes(`"message":"${LATEST_PROTOCOL_VERSION}"`), run.stderr)
+  // The probe sends the SDK's own 2026-era version: a revision newer than the newest 2025 one the SDK exports.
+  const sent = /"message":"(\d{4}-\d{2}-\d{2})"/.exec(run.stderr)?.[1]
+  assert.ok(sent !== undefined && sent > LATEST_PROTOCOL_VERSION, run.stderr)
 })
 
 test('install.sh asks scripts/node-bin.ts for its Node and holds no Node version', () => {

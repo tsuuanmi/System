@@ -11,8 +11,8 @@ after(() => rmSync(dir, { recursive: true, force: true }))
 const probe = join(repo, 'scripts', 'mcp-probe.mjs')
 const run = (args: string[], env: NodeJS.ProcessEnv = process.env) => spawnSync(process.execPath, [probe, ...args], { encoding: 'utf8', timeout: 60_000, env })
 
-/** A fake MCP server: answers initialize, and tools/list with `tools`; `hang` never answers tools/list. */
-const fake = (name: string, tools: unknown[], hang = false): string[] => {
+/** A fake MCP server: answers server/discover (the 2026 era) and tools/list; `legacy` answers only a 2025 initialize with `tools`; `hang` never answers tools/list. */
+const fake = (name: string, tools: unknown[], hang = false, legacy = false): string[] => {
   const file = join(dir, `${name}.mjs`)
   writeFileSync(
     file,
@@ -21,6 +21,8 @@ import { createInterface } from 'node:readline'
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line)
   if (m.method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } } }))
+  else if (${legacy}) continue
+  else if (m.method === 'server/discover') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { supportedVersions: [m.params._meta['io.modelcontextprotocol/protocolVersion']], capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } } }))
   else if (m.method === 'tools/list' && ${hang}) await new Promise(() => {})
   else if (m.method === 'tools/list') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: ${JSON.stringify(tools)} } }))
 }
@@ -53,9 +55,11 @@ test('a command that is not there fails', () => {
   assert.match(r.stderr, /could not start|exited/)
 })
 
-test('the real `system` mcp answers initialize and tools/list', () => {
+test('mcpv2-5: the probe passes the real system mcp over 2026-07-28 and fails a server that answers only a 2025 initialize', () => {
   const cli = systemCli('mcp-probe')
   const r = run(['--', process.execPath, entryOf(repo), 'mcp'], cli.env)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /\d+ tools?/)
+  const old = run(['--timeout', '3', '--', ...fake('legacy', [{ name: 'work.list', inputSchema: { type: 'object' } }], false, true)])
+  assert.equal(old.status, 1)
 })
