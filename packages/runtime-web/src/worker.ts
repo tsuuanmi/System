@@ -59,8 +59,7 @@ export interface WebAccount {
   log?: (line: string) => void
 }
 
-/** What a failed request says to routing: a usage limit is `quota`, a sign-in wall or a challenge `signed-out`, a text the Site did not take `attach`; a prompt or answer the Site did not show is `site`, a Site or UI map out of step with System's adapter `process`
- * (ADR-0031); `failed`, the one open case, says nothing until the operator places it. */
+/** What a failed request says to routing: a usage limit is `quota`, a sign-in wall or a challenge `signed-out`, a text the Site did not take `attach`; a prompt or answer the Site did not show or a `network` error is `site`, a Site or UI map out of step with System's adapter or an unexpected exception is `process`, `session_broken` is `adapter` (ADR-0031); `aborted` stays a cancel, never a failure. */
 export function failureOf(error: AskError): FailureFields | undefined {
   if (error.code === 'attach_failed') return { kind: 'attach' }
   if (error.code === 'rate_limited') return { kind: 'quota', cause: 'quota_exhausted' }
@@ -70,6 +69,10 @@ export function failureOf(error: AskError): FailureFields | undefined {
   if (error.code === 'browser_failed' || (error.code === 'timeout' && error.stage === 'launch')) return { kind: 'adapter', cause: error.code }
   if (error.code === 'timeout') return { kind: 'site', cause: error.code }
   if (error.code === 'ui_drift' || error.code === 'invalid_request') return { kind: 'process', cause: error.code }
+  if (error.kind === 'session_broken') return { kind: 'adapter', cause: 'session_broken' }
+  if (error.kind === 'network') return { kind: 'site', cause: 'network' }
+  if (error.kind === 'aborted') return undefined
+  if (error.kind === undefined) return { kind: 'process', cause: 'exception' }
   return undefined
 }
 
