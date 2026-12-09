@@ -9,13 +9,19 @@ import { ITEM_ID } from './status-parse.ts'
 export const ITEM_KIND = { kind: 'item', schemaVersion: 1 } as const
 
 const text = z.string().min(1)
+export const TITLE_MAX = 100
 const itemId = z.string().regex(ITEM_ID)
 const testRef = z.object({ path: text, name: text }).strict()
 
 export const itemSchema = z
   .object({
     id: itemId,
-    title: text,
+    /** One short line. */
+    title: z
+      .string()
+      .min(1)
+      .max(TITLE_MAX)
+      .regex(/^[^\r\n]*$/, 'a title is one line'),
     goal: text,
     /** Where the Item's change starts: a path and an excerpt that must hold at the integration tip. */
     anchors: z.array(z.object({ path: text, excerpt: text }).strict()),

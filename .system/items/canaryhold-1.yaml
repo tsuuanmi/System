@@ -1,26 +1,6 @@
 id: canaryhold-1
-title: "An accept step may say that an inconclusive Verdict of a step it
-  requires fails the Work instead of holding it, and the web canary's Workflow
-  says so: an optional `inconclusive: fail` beside `requires`
-  (`packages/work/src/workflow.ts`: \"accept: z.object({ requires:
-  z.array(id).min(1), approval: z.literal('operator').optional() }).strict()\");
-  without it the hold of today stays (`packages/work/src/next-move.ts`: \"//
-  Missing evidence is never a pass; inconclusive is held for the operator, not
-  failed (ADR-0003 decision 8).\"), and that comment names the rule it keeps,
-  ADR-0004 decision 11 (accepting an inconclusive Verdict needs the operator;
-  failing one accepts nothing); with it the Work ends failed with a reason
-  naming each inconclusive step, as a fail Verdict does; the canary submits `new
-  packages/workflows/canary.yaml` in place of research.yaml
-  (`packages/runtime-web/bin/web-canary`: \"const workflow = join(repo,
-  'packages', 'workflows', 'research.yaml')\"), which is the research Workflow
-  with `inconclusive: fail` on its accept, and the investigate instructions are
-  written once: research.yaml and canary.yaml read one new prompt file under
-  `packages/workflows/prompts/`; the GLOSSARY's Hold says an accept may fail an
-  inconclusive Verdict; a spec pinned without the field keeps holding; Done
-  when: a test that goes red first in `packages/testing/smoke/verify.test.ts`
-  submits canary.yaml through a real Host with a fake Worker that cites a page
-  the citation check cannot read, and the Work ends failed naming citations as
-  inconclusive, not held, while the same Task under research.yaml is still held"
+title: An accept step may fail the Work on an inconclusive Verdict instead of
+  holding it
 goal: "An accept step may say that an inconclusive Verdict of a step it requires
   fails the Work instead of holding it, and the web canary's Workflow says so:
   an optional `inconclusive: fail` beside `requires`
@@ -48,21 +28,23 @@ anchors:
     excerpt: const WORKFLOW_SCHEMA = 'system.workflow/v1'
 files:
   - path: packages/work/src/workflow.ts
-    why: named by the STATUS.md line
+    why: "the accept schema gains the optional `inconclusive: fail`"
   - path: packages/work/src/next-move.ts
-    why: named by the STATUS.md line
+    why: the hold of an inconclusive Verdict stays without the field; with it the
+      Work fails
   - path: packages/runtime-web/bin/web-canary
-    why: named by the STATUS.md line
+    why: submits canary.yaml in place of research.yaml
   - path: packages/workflows/canary.yaml
-    why: named by the STATUS.md line
+    why: "the research Workflow with `inconclusive: fail` on its accept"
     new: true
   - path: packages/workflows/prompts/
-    why: named by the STATUS.md line
+    why: the investigate instructions written once for research.yaml and canary.yaml
   - path: packages/testing/smoke/verify.test.ts
-    why: named by the STATUS.md line
+    why: the smoke test of canary.yaml against research.yaml
 tests:
   - path: packages/testing/smoke/verify.test.ts
-    name: migrated from STATUS.md
+    name: canary.yaml ends failed naming citations as inconclusive, not held, while
+      research.yaml is still held
 entry: packages/testing/smoke/verify.test.ts
 doneWhen:
   - text: a test that goes red first in `packages/testing/smoke/verify.test.ts`

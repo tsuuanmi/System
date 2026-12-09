@@ -1,17 +1,6 @@
 id: hard-1
-title: "No silent failure of state: a `.catch(() => {})` that drops the failure
-  of a Work run or of a write of recorded state logs one line through the row's
-  `ctx.logger` (DSH's logger; System rows use none today) naming what failed,
-  its ID and the error: the recovered and resumed runs of
-  packages/work/src/host.ts (`host.run(id).catch(() => {})`, twice), the health
-  file write of packages/runtime-web/src/health.ts and the evidence write of
-  packages/runtime-web/src/evidence.ts, the quota observation write of
-  packages/runtime-cli/src/adapters/claude-code.ts, and the two notification
-  sends of packages/mcp/src/mcp.ts (to its stderr, it has no Context);
-  best-effort cleanup (a browser `close`, a stream `cancel`, git cleanup after a
-  failed attempt) stays as it is; red first: a Host whose recovered Work's run
-  rejects writes a logger line naming the Work ID, and a health write into a
-  read-only directory logs its path, and both fail on the base"
+title: "No silent failure of state: a dropped failure of a Work run or a state
+  write is logged"
 goal: "No silent failure of state: a `.catch(() => {})` that drops the failure
   of a Work run or of a write of recorded state logs one line through the row's
   `ctx.logger` (DSH's logger; System rows use none today) naming what failed,
@@ -30,15 +19,15 @@ anchors:
     excerpt: WorkController,
 files:
   - path: packages/work/src/host.ts
-    why: named by the STATUS.md line
+    why: the recovered and resumed runs drop `host.run(id).catch(() => {})`
   - path: packages/runtime-web/src/health.ts
-    why: named by the STATUS.md line
+    why: the health file write drops its failure
   - path: packages/runtime-web/src/evidence.ts
-    why: named by the STATUS.md line
+    why: the evidence write drops its failure
   - path: packages/runtime-cli/src/adapters/claude-code.ts
-    why: named by the STATUS.md line
+    why: the quota observation write drops its failure
   - path: packages/mcp/src/mcp.ts
-    why: named by the STATUS.md line
+    why: the two notification sends drop their failure (logged to stderr)
 tests:
   - path: packages/work/tests/host.test.ts
     name: a Host whose recovered Work's run rejects writes a logger line naming the

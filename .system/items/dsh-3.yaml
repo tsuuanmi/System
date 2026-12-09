@@ -1,8 +1,5 @@
 id: dsh-3
-title: "packages/runtime-web/src/display.ts and remote-login.ts spawn through
-  `ctx.subprocess`; red first: each leaves no process after a cancel, and fails
-  on the base (pending-install-check moves with m/plugins and follows after it
-  lands)"
+title: display.ts and remote-login.ts spawn through ctx.subprocess
 goal: "packages/runtime-web/src/display.ts and remote-login.ts spawn through
   `ctx.subprocess`; red first: each leaves no process after a cancel, and fails
   on the base (pending-install-check moves with m/plugins and follows after it
@@ -13,7 +10,7 @@ anchors:
       undefined {"
 files:
   - path: packages/runtime-web/src/display.ts
-    why: named by the STATUS.md line
+    why: spawns through `ctx.subprocess`
 tests:
   - path: packages/runtime-web/tests/accounts.test.ts
     name: each leaves no process after a cancel, and fails on the base

@@ -1,12 +1,5 @@
 id: sbx-3
-title: "One pure function builds the Sandbox policy of an Attempt
-  (packages/runtime-cli/src/adapters/sandbox.ts): `mode: workspace-write`, the
-  Attempt root as workspace, the git common dir writable, `hiddenRoots` the
-  passwd home and `$DSH_HOME/system`, `readOnlyRoots` the toolchain (`needsOf`
-  of PATH, as today) and the git `config` and `hooks/`, `writableFiles` the
-  links to Account state (`linksUnder`); the plan test at the top of
-  packages/runtime-cli/tests/sandbox.test.ts asserts these fields instead of
-  bwrap argv; red first: that test, and fails on the base"
+title: One pure function builds the Sandbox policy of an Attempt
 goal: "One pure function builds the Sandbox policy of an Attempt
   (packages/runtime-cli/src/adapters/sandbox.ts): `mode: workspace-write`, the
   Attempt root as workspace, the git common dir writable, `hiddenRoots` the
@@ -20,7 +13,7 @@ anchors:
     excerpt: export interface Account {
 files:
   - path: packages/runtime-cli/src/adapters/sandbox.ts
-    why: named by the STATUS.md line
+    why: the policy builder
     new: true
   - path: packages/runtime-cli/tests/sandbox.test.ts
     why: the test the line names

@@ -1,14 +1,6 @@
 id: hard-3
-title: "The Host protocol is typed: packages/host-protocol/src/index.ts checks
-  each request (`jsonrpc`, `id`, `method`, `params` an object) and the reply it
-  reads against a schema before use and answers a malformed request with
-  JSON-RPC error -32600 instead of throwing, the operation table's `handler`
-  takes `unknown` params checked by each operation's own schema, and
-  packages/host-protocol/src/client.ts returns `unknown` (or the operation's
-  declared result type) instead of `any`; `grep -n 'any'
-  packages/host-protocol/src` finds no `any` type; red first: a request line
-  `{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":42}` on the socket gets error -32600
-  and the Host keeps serving, and fails on the base"
+title: "The Host protocol is typed: requests and replies checked against a
+  schema, no `any`"
 goal: "The Host protocol is typed: packages/host-protocol/src/index.ts checks
   each request (`jsonrpc`, `id`, `method`, `params` an object) and the reply it
   reads against a schema before use and answers a malformed request with
@@ -24,9 +16,9 @@ anchors:
     excerpt: const NOT_RUN = new Set(['test'])
 files:
   - path: packages/host-protocol/src/index.ts
-    why: named by the STATUS.md line
+    why: checks each request and answers a malformed one with -32600
   - path: packages/host-protocol/src/client.ts
-    why: named by the STATUS.md line
+    why: returns `unknown` or the declared result type instead of `any`
 tests:
   - path: packages/host-protocol/tests/api.test.ts
     name: a request line `{"jsonrpc":"2

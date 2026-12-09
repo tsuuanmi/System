@@ -1,17 +1,5 @@
 id: wfprompt-1
-title: "A Workflow step's instructions may come from a file (ADR-0027 context;
-  the standard considered is GitHub Actions `uses:`): `instructions: { file:
-  <path> }` in `system.workflow/v1`, the path relative to the Workflow file, is
-  read and joined into the pinned `workflow-spec@1` at admission as
-  Sub-workflows are (packages/work/src/workflow-files.ts,
-  packages/work/src/workflow.ts), so a later change of the file affects only
-  later Works; a missing file refuses the admission naming it; the implement
-  instructions of develop.yaml, maintain.yaml and merge.yaml move to
-  packages/workflows/prompts/implement.md where they are the same, each Workflow
-  keeping its own text inline; docs/architecture/workflow-composition.md lists
-  the field; red first in packages/work/tests: a Workflow with `instructions: {
-  file: x.md }` pins the file's text, and fails on the base; Workflow files are
-  touched, so the release waits for the Operator"
+title: A Workflow step's instructions may come from a file
 goal: "A Workflow step's instructions may come from a file (ADR-0027 context;
   the standard considered is GitHub Actions `uses:`): `instructions: { file:
   <path> }` in `system.workflow/v1`, the path relative to the Workflow file, is
@@ -30,13 +18,13 @@ anchors:
     excerpt: "let names: string[]"
 files:
   - path: packages/work/src/workflow-files.ts
-    why: named by the STATUS.md line
+    why: reads the file into the pinned spec at admission
   - path: packages/work/src/workflow.ts
-    why: named by the STATUS.md line
+    why: "the `instructions: { file }` field"
   - path: packages/workflows/prompts/implement.md
-    why: named by the STATUS.md line
+    why: the implement instructions the three Workflows share
   - path: docs/architecture/workflow-composition.md
-    why: named by the STATUS.md line
+    why: lists the field
 tests:
   - path: packages/work/tests/workflow-files.test.ts
     name: "a Workflow with `instructions: { file: x"

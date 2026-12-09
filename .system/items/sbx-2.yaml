@@ -1,11 +1,5 @@
 id: sbx-2
-title: "The bundle mounts DSH's Sandbox: a row `sandbox-local`
-  (`@deepseek-ai/dsh-sandbox-local`) in packages/bundle/cordis.patch.yml, its
-  dependency in packages/bundle/package.json and its reason in
-  packages/bundle/README.md; `EXPECTED_ROWS` of
-  packages/testing/smoke/smoke.test.ts lists it; red first: a smoke test through
-  a real Host that the booted Host has `ctx.sandbox` and a profile
-  `--dump-config` validates, and fails on the base"
+title: The bundle mounts DSH's Sandbox as the row sandbox-local
 goal: "The bundle mounts DSH's Sandbox: a row `sandbox-local`
   (`@deepseek-ai/dsh-sandbox-local`) in packages/bundle/cordis.patch.yml, its
   dependency in packages/bundle/package.json and its reason in
@@ -18,13 +12,13 @@ anchors:
     excerpt: "- id: storage"
 files:
   - path: packages/bundle/cordis.patch.yml
-    why: named by the STATUS.md line
+    why: gains the `sandbox-local` row
   - path: packages/bundle/package.json
-    why: named by the STATUS.md line
+    why: gains the dependency
   - path: packages/bundle/README.md
-    why: named by the STATUS.md line
+    why: gives the reason for the row
   - path: packages/testing/smoke/smoke.test.ts
-    why: named by the STATUS.md line
+    why: "`EXPECTED_ROWS` lists the row; the booted Host has `ctx.sandbox`"
 tests:
   - path: packages/testing/smoke/smoke.test.ts
     name: a smoke test through a real Host that the booted Host has `ctx
