@@ -8,7 +8,7 @@ import { Slots } from '../src/slots.ts'
 import { commitLane, type Lane } from '../src/lane.ts'
 import { fold, TERMINAL, type WorkRecord } from '../src/record.ts'
 import { Capabilities, type WorkerPort, type WorkerRequest, type WorkerResult } from '../src/registry.ts'
-import { directTask, type ResolvedSpec } from '../src/workflow.ts'
+import { directTask, resolve, type ResolvedSpec } from '../src/workflow.ts'
 
 const caller = { type: 'human', operatorId: 'quota-test' } as const
 const digest = (value: string) => `sha256:${createHash('sha256').update(value).digest('hex')}`
@@ -30,7 +30,7 @@ async function eventually(condition: () => boolean, message: string) {
 }
 const dispatched = (record: WorkRecord) => record.events.filter((e) => e.type === 'dispatched')
 
-async function setup(t: TestContext, accounts: Account[], pinned?: string, retry = false, lane?: Lane) {
+async function setup(t: TestContext, accounts: Account[], pinned?: string, retry = false, lane?: Lane, failingVerdicts = 0) {
   const table = memoryWorkTable()
   const capabilities = new Capabilities()
   const stored = new Set<string>()
@@ -45,8 +45,10 @@ async function setup(t: TestContext, accounts: Account[], pinned?: string, retry
     },
     getSpec: (id) => structuredClone(specs.get(id)),
     exists: (id) => stored.has(id) || specs.has(id),
-    putVerdict: async () => {
-      throw new Error('no verifier in quota routing tests')
+    putVerdict: async (verdict) => {
+      const id = digest(JSON.stringify(verdict))
+      stored.add(id)
+      return id
     },
     taskOf: () => undefined,
     withNote: async () => {
@@ -67,12 +69,46 @@ async function setup(t: TestContext, accounts: Account[], pinned?: string, retry
         return { status: 'succeeded', outputs: { result: output } }
       },
     })
+  let verdicts = 0
+  if (failingVerdicts)
+    capabilities.registerVerifier({
+      ref: 'fake-verifier',
+      version: '1',
+      capabilities: ['research.citation-check'],
+      accepts: ['output'],
+      environment: () => 'test',
+      async criteria(request) {
+        const criteria = digest(`criteria/${request.name}`)
+        stored.add(criteria)
+        return criteria
+      },
+      async verify(request) {
+        const evidence = digest(`evidence/${request.attemptId}`)
+        stored.add(evidence)
+        const verdict = verdicts++ < failingVerdicts ? 'fail' : 'pass'
+        return { verdict, reason: 'scripted', subject: request.subject, criteria: request.criteria, evidence: [evidence] }
+      },
+    })
   const slots = new Slots(capabilities)
   // The plan adds a trailing quotaRetryMs constructor argument. Reflect keeps
   // this test seam compilable before that argument exists in production.
   const newController = (): WorkController => Reflect.construct(WorkController, [table, specStore, capabilities, lane, slots, undefined, 20])
   let controller = newController()
-  const spec = directTask(['research'], false, capabilities.available())
+  const spec = failingVerdicts
+    ? resolve(
+        {
+          schema: 'system.workflow/v1',
+          id: 'verified',
+          version: 1,
+          steps: [
+            { id: 'task', capabilities: ['research'], outputs: ['result'], retry: { onFail: ['check'], max: 1 } },
+            { id: 'check', dependsOn: ['task'], verify: { capability: 'research.citation-check', subject: '$steps.task.result', criteria: 'c-v1' } },
+            { id: 'accept', dependsOn: ['check'], accept: { requires: ['check'] } },
+          ],
+        },
+        capabilities.available(),
+      )
+    : directTask(['research'], false, capabilities.available())
   if (retry) Object.assign(spec.steps[0]!, { retry: { onFail: ['task'], max: 1 } })
   const { id } = await controller.admit({ spec, caller, source: { kind: 'direct-task' }, ...(pinned ? { worker: pinned } : {}) })
   const runs: Promise<WorkRecord>[] = []
@@ -120,6 +156,27 @@ test('dispatch chooses the headroom Account and records every candidate reading'
   assert.equal(event?.selected, 'S')
   assert.equal(event?.candidates.find((c) => c.ref === 'P')?.reason, 'over 80% (5h 91%)')
   assert.match(event!.candidates.find((c) => c.ref === 'S')!.reason, /^headroom 60%(?: \(|$)/)
+})
+test('a step reopened after a failing verdict is routed by quota, not blind', async (t) => {
+  let reads = 0
+  const f = await setup(
+    t,
+    [
+      { ref: 'P', quota: async () => (reads++, reading(91, 31)) },
+      { ref: 'S', quota: async () => reading(40) },
+    ],
+    undefined,
+    false,
+    undefined,
+    1,
+  )
+  const done = await f.run()
+  const events = dispatched(done).filter((e) => e.stepId === 'task')
+  assert.equal(events.length, 2, 'the step was dispatched, then reopened and dispatched again')
+  const reopened = events[1]!
+  assert.equal(reopened.selected, 'S')
+  assert.equal(reopened.candidates.find((c) => c.ref === 'P')?.reason, 'over 80% (5h 91%)')
+  assert.match(reopened.candidates.find((c) => c.ref === 'S')!.reason, /^headroom 60%(?: \(|$)/)
 })
 test('dispatch chooses the Account with more headroom', async (t) => {
   const f = await setup(t, [
