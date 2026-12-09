@@ -10,8 +10,8 @@
  * Each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` beside its text (a result that is
  * not an object is the `result` of one). Each Work is also a resource, `system://work/<id>`, whose reading
  * is `work.show`; the Items of a repository are `system://items/<repo>` (`items.query`) and each is `system://item/<repo>/<id>`.
- * One more tool is not a row of the table: `approval.decide` (ADR-0036), listed only when the Operator socket answers, the profile's switch for held-Work
- * approvals is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); it carries
+ * Three more tools are not rows of the table: `approval.decide`, `work.verifyAgain` and `release.approve` (ADR-0036), each listed only when the
+ * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
  * `_meta["anthropic/requiresUserInteraction"]` so that Claude Code asks the person at every call, and each call goes over the Operator socket as a
  * human caller with channel `mcp`. The Host refuses what the policy does not allow, whatever this server listed.
  * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
@@ -245,6 +245,52 @@ const decideTool = {
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
+const VERIFY_AGAIN = 'work.verifyAgain'
+const RELEASE_APPROVE = 'release.approve'
+
+/** The tool `work.verifyAgain` (ADR-0036 decision 1): a verify step of a failed, cancelled or held Work asked again. */
+const verifyAgainTool = {
+  name: VERIFY_AGAIN,
+  description:
+    "Ask a verify step of a failed, cancelled or held Work again, as a new attempt on the same subject with the same pinned criteria, like `system work retry <work> --step <verify step>`. The client asks the person to confirm every call; it is sent to the Host as a human's request recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      workId: { type: 'string', minLength: 1 },
+      step: { type: 'string', minLength: 1, description: 'The verify step.' },
+      reason: { type: 'string' },
+    },
+    required: ['workId', 'step'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The tool `release.approve` (ADR-0036 decision 1): a commit of `dev` approved for release. */
+const releaseApproveTool = {
+  name: RELEASE_APPROVE,
+  description:
+    "Approve a commit of `dev` for release, like `system release approve <commit>`: stores a release-approval@1 Artifact and returns `{ approval }`. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: { commit: { type: 'string', pattern: '^[0-9a-fA-F]{7,40}$', description: 'The commit, 7 to 40 hex characters.' } },
+    required: ['commit'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The three kinds of Approval `system mcp` may offer, each with its own switch in the profile. */
+type Kind = 'heldWork' | 'verifyAgain' | 'releaseApprove'
+const KINDS: Kind[] = ['heldWork', 'verifyAgain', 'releaseApprove']
+const APPROVALS = {
+  heldWork: { tool: decideTool, label: 'approvals of held Works' },
+  verifyAgain: { tool: verifyAgainTool, label: 'asking a verify step again' },
+  releaseApprove: { tool: releaseApproveTool, label: 'approving a commit for release' },
+}
+
 const WORK_URI = /^system:\/\/work\/(.+)$/
 const ITEMS_URI = /^system:\/\/items\/(.+)$/
 const ITEM_URI = /^system:\/\/item\/(.+)\/([^/]+)$/
@@ -337,26 +383,33 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     return error instanceof NotRunning && failure !== error ? new Error(`${failure.message} [${error.message}]`, { cause: error }) : failure
   }
   /**
-   * The connection `approval.decide` goes over, as a human caller with channel `mcp`, or why there is none: the client unnamed or not in the
-   * profile's list, the switch off, the policy unreadable, or the Operator socket not answering.
+   * What `system mcp` may offer this client: its name and the profile's switches, or why nothing: the client unnamed or not in the profile's
+   * list, the policy unreadable.
    */
-  const approver = async (meta: unknown): Promise<{ client: Client } | { why: string }> => {
+  const allowed = async (meta: unknown): Promise<{ name: string; version: string; on: Record<Kind, boolean> } | { why: string }> => {
     const asked = (meta as Record<string, { name?: unknown; version?: unknown } | undefined> | undefined)?.[CLIENT_INFO]
     const held = server.getClientVersion()
     const named = typeof asked?.name === 'string' ? { name: asked.name, version: typeof asked.version === 'string' ? asked.version : '' } : held
     if (!named?.name) return { why: 'the client did not name itself (clientInfo)' }
-    let policy: { heldWork?: boolean; clients?: string[] }
+    let policy: { heldWork?: boolean; verifyAgain?: boolean; releaseApprove?: boolean; clients?: string[] }
     try {
       policy = (await forwarded('approval.policy', {})) as typeof policy
     } catch (error) {
       return { why: `the profile's approval policy cannot be read (${(error as Error).message})` }
     }
-    if (policy.heldWork !== true) return { why: 'approvals of held Works through MCP are switched off in the profile (approval.heldWork)' }
     if (!policy.clients?.includes(named.name)) return { why: `the client ${named.name} is not in the profile's approval.clients` }
+    return {
+      name: named.name,
+      version: named.version || 'unknown',
+      on: { heldWork: policy.heldWork === true, verifyAgain: policy.verifyAgain === true, releaseApprove: policy.releaseApprove === true },
+    }
+  }
+  /** A connection on the Operator socket as a human caller with channel `mcp`, or why there is none. */
+  const asHuman = async (who: { name: string; version: string }): Promise<{ client: Client } | { why: string }> => {
     try {
       return {
         client: await open(
-          { type: 'human', operatorId: operatorId(), channel: { type: 'mcp', client: { name: named.name, version: named.version || 'unknown' } } },
+          { type: 'human', operatorId: operatorId(), channel: { type: 'mcp', client: { name: who.name, version: who.version } } },
           () => {},
           true,
         ),
@@ -365,14 +418,40 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       return { why: 'the Operator socket does not answer' }
     }
   }
+  /** The connection an approval tool of `kind` goes over, or why it is not offered. */
+  const approver = async (meta: unknown, kind: Kind): Promise<{ client: Client } | { why: string }> => {
+    const who = await allowed(meta)
+    if ('why' in who) return who
+    if (!who.on[kind]) return { why: `${APPROVALS[kind].label} through MCP is switched off in the profile (approval.${kind})` }
+    return asHuman(who)
+  }
   server.setRequestHandler('tools/list', async (_request, ctx) => {
-    const offered = await approver(ctx.mcpReq.envelope)
-    if ('client' in offered) offered.client.close()
-    return { tools: ('client' in offered ? [...current, decideTool] : current) as never }
+    const who = await allowed(ctx.mcpReq.envelope)
+    if ('why' in who) return { tools: current as never }
+    const kinds = KINDS.filter((kind) => who.on[kind])
+    if (kinds.length === 0) return { tools: current as never }
+    // The Operator socket must answer for any of them to be listed.
+    const probe = await asHuman(who)
+    if (!('client' in probe)) return { tools: current as never }
+    probe.client.close()
+    return { tools: [...current, ...kinds.map((kind) => APPROVALS[kind].tool)] as never }
   })
+  /** `work.verifyAgain` and `release.approve`: one call on the Operator socket, its result as the Host gave it. */
+  const forwardApproval = async (kind: 'verifyAgain' | 'releaseApprove', args: Record<string, unknown>, meta: unknown) => {
+    const name = APPROVALS[kind].tool.name
+    const offered = await approver(meta, kind)
+    if (!('client' in offered)) throw new Error(`unknown tool ${name}: not offered here, ${offered.why}`)
+    try {
+      return await offered.client.call(name, { ...args, commandId: `mcp-${randomUUID()}` })
+    } catch (error) {
+      throw new Error(error instanceof RpcError ? error.message : (failed(error) as Error).message)
+    } finally {
+      offered.client.close()
+    }
+  }
   /** `approval.decide`: each Work of the call is decided on the Operator socket, in order; a refusal names the Work and those decided before it. */
   const decide = async (args: Record<string, unknown>, meta: unknown) => {
-    const offered = await approver(meta)
+    const offered = await approver(meta, 'heldWork')
     if (!('client' in offered)) throw new Error(`unknown tool ${DECIDE}: not offered here, ${offered.why}`)
     const { workIds, decision, reason } = args as { workIds?: unknown; decision?: unknown; reason?: unknown }
     try {
@@ -435,6 +514,10 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       if (name === DECIDE) {
         const result = await decide(given, meta)
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
+      }
+      if (name === VERIFY_AGAIN || name === RELEASE_APPROVE) {
+        const result = await forwardApproval(name === VERIFY_AGAIN ? 'verifyAgain' : 'releaseApprove', given, meta)
+        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: (result ?? {}) as Record<string, unknown> }
       }
       if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)
       let args = withWorkflowFile(name, given)

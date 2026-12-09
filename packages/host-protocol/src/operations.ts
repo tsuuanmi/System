@@ -134,6 +134,14 @@ interface SubmitParams {
 }
 
 export function operations(services: Services) {
+  /** An mcp-channel call (ADR-0036) is refused when that kind's switch is off or the client is not in the profile's list; other channels are not asked. */
+  const mcpAllowed = (op: string, kind: 'heldWork' | 'verifyAgain' | 'releaseApprove', caller: Caller) => {
+    if (caller.channel?.type !== 'mcp') return
+    const policy = approvalPolicy(services)
+    if (!policy[kind]) throw new RpcError(NOT_ALLOWED, `${op}: this approval through MCP is switched off in the profile (@system/work approval.${kind})`)
+    if (!policy.clients.includes(caller.channel.client.name))
+      throw new RpcError(NOT_ALLOWED, `${op}: the MCP client ${caller.channel.client.name} is not in the profile's approval.clients`)
+  }
   /** One function for the life of the Host, so the answers `projectStatus` remembers per process stay keyed to it. */
   const releaseHolds = services.releaseHolds?.bind(services)
   /** What `status` and `status.items` both print: the Items of the repository's STATUS.md as data, and the notes on reading it. */
@@ -234,12 +242,14 @@ export function operations(services: Services) {
     'work.verifyAgain': row({
       authority: 'operator',
       summary:
-        'Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation.',
+        "Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.verifyAgain` is on and the client is in `approval.clients`.",
       params: z.object({ workId, step: z.string().min(1), reason: z.string().default('retried by the operator'), commandId }).strict(),
-      handler: (host, p, caller) =>
-        started(host, p.workId, (go) =>
+      handler(host, p, caller) {
+        mcpAllowed('work.verifyAgain', 'verifyAgain', caller)
+        return started(host, p.workId, (go) =>
           host.retry(p.workId, { step: p.step, reason: p.reason, caller, verifyAgain: true, commandId: p.commandId, started: go }),
-        ),
+        )
+      },
     }),
     'work.cancel': row({
       destructive: true,
@@ -345,16 +355,7 @@ export function operations(services: Services) {
       params: z.object({ workId, decision: z.enum(['approved', 'denied']), reason: z.string().min(1), commandId }).strict(),
       handler(host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'approval.decide: needs a human caller')
-        if (caller.channel?.type === 'mcp') {
-          const policy = approvalPolicy(services)
-          if (!policy.heldWork)
-            throw new RpcError(
-              NOT_ALLOWED,
-              'approval.decide: approvals of held Works through MCP are switched off in the profile (@system/work approval.heldWork)',
-            )
-          if (!policy.clients.includes(caller.channel.client.name))
-            throw new RpcError(NOT_ALLOWED, `approval.decide: the MCP client ${caller.channel.client.name} is not in the profile's approval.clients`)
-        }
+        mcpAllowed('approval.decide', 'heldWork', caller)
         return started(host, p.workId, (go) => host.decide(p.workId, { decision: p.decision, reason: p.reason, caller, commandId: p.commandId, started: go }))
       },
     }),
@@ -370,10 +371,11 @@ export function operations(services: Services) {
     'release.approve': row({
       authority: 'operator',
       summary:
-        'Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation.',
+        "Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.releaseApprove` is on and the client is in `approval.clients`.",
       params: z.object({ commit: z.string().regex(/^[0-9a-fA-F]{7,40}$/), commandId }).strict(),
       handler(_host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'release.approve: needs a human caller')
+        mcpAllowed('release.approve', 'releaseApprove', caller)
         return services.operatorRecords.add('approval', { commit: p.commit.toLowerCase() }, caller)
       },
     }),
