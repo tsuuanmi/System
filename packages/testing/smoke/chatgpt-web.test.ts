@@ -5,9 +5,10 @@
  * a conversation. No network and no account. A headed Chrome that cannot start fails it (packages/testing/support/headed.ts).
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { repo, systemCli } from '../support/cli.ts'
 import { CHROME, skipHeaded } from '../support/headed.ts'
@@ -128,6 +129,48 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
   const workers = system(['workers'])
   assert.match(workers.stdout, /web\/chatgpt\/1\s+available/)
+})
+
+/** The command lines (a kernel ABI: /proc/<pid>/cmdline) of the Chrome browser processes whose profile is under `home`. */
+function chromeCommandLines(): string[][] {
+  const lines: string[][] = []
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+      if (argv.some((a) => a.startsWith('--user-data-dir=' + home)) && !argv.some((a) => a.startsWith('--type='))) lines.push(argv)
+    } catch {
+      // Gone since the listing.
+    }
+  }
+  return lines
+}
+
+test('the Chrome of an attempt has OptimizationGuideModelExecution disabled next to each feature patchright disables', { skip, timeout: 120_000 }, async () => {
+  const task = system(['task', 'new', '--text', 'Say something about the fake topic.']).stdout.trim().split('\n').at(-1)!
+  // The attempt's Chrome ends with the attempt: read its command line while the Work runs, until the Work ends.
+  const running = cli.runAsync(['work', 'submit', '--capability', 'research', '--input', task])
+  let finished = false
+  void running.done.then(() => (finished = true))
+  let commands: string[][] = []
+  while (commands.length === 0 && !finished) {
+    commands = chromeCommandLines()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  const ran = await running.done
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout)
+  assert.ok(commands.length > 0, "the Account's Chrome was seen running")
+  // patchright's own list, read from the installed package: Chrome reads only the last --disable-features switch.
+  const bundle = join(dirname(createRequire(join(repo, 'packages', 'runtime-web', 'package.json')).resolve('patchright-core')), 'lib', 'coreBundle.js')
+  const own = /disabledFeatures = \[([^\]]*)\]/
+    .exec(readFileSync(bundle, 'utf8'))![1]!
+    .match(/"[A-Za-z]+"/g)!
+    .map((f) => f.slice(1, -1))
+  assert.ok(own.length > 3)
+  for (const argv of commands) {
+    const last = argv.filter((a) => a.startsWith('--disable-features=')).at(-1)!
+    const features = last.slice('--disable-features='.length).split(',')
+    for (const feature of ['OptimizationGuideModelExecution', ...own]) assert.ok(features.includes(feature), `${feature} in ${last}`)
+  }
 })
 
 test('on the Chat menu with no Power control a Work runs on an Account whose `models` names Latest for each tier, and the Site check leaves the page in Chat mode', {
