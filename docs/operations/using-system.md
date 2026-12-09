@@ -158,14 +158,17 @@ needs no new one (the merge checks still run), another commit or a `gates:` list
 
 The session is an agent: it may use every agent operation on every Work, store
 Tasks and files, and list the Workers. A session outside every Sandbox whose client is named in the profile's `approval.clients`
-(Claude Code by default) also sees the tool `approval.decide`, which decides held Works after the client's own per-call prompt
-([ADR-0036](../decisions/ADR-0036-an-approval-may-come-through-system-mcp.md); `approval.heldWork: false` in the `work` row's config turns it off).
-Otherwise it cannot approve or deny, or approve a release commit (`system release approve`;
-only the operator socket serves them, and the session does not reach it:
-[ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)), set
-credentials, sign an account in, or merge into `main`; only a human runs
-`system work retry <work> --step ship.checks` for a check that failed outside
-the change (`system work retry --held --repo <path> --step ship.checks` does it for every Work of that repository held on that step, after one typed confirmation of how many there are). `system workers` shows an account whose quota read failed with an authentication error as
+(Claude Code by default) also sees the approval tools `approval.decide`, `work.verifyAgain` and `release.approve`, each
+used after the client's own per-call prompt and each with its switch in the `work` row's config
+([ADR-0036](../decisions/ADR-0036-an-approval-may-come-through-system-mcp.md); the table is in the
+[`@system/mcp` README](../../packages/mcp/README.md#approval-tools)).
+Otherwise it cannot approve or deny, ask a verify step again, or approve a release commit (only the operator socket
+serves them, and the session does not reach it:
+[ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)): a human runs `system approve`,
+`system deny`, `system work retry <work> --step ship.checks` for a check that failed outside the change
+(`system work retry --held --repo <path> --step ship.checks` does it for every Work of that repository held on that
+step, after one typed confirmation of how many there are) or `system release approve <commit>`. In no case can it set
+credentials, sign an account in, or merge into `main`. `system workers` shows an account whose quota read failed with an authentication error as
 `unavailable` with the reason `signed out`; it takes no step until a later read succeeds (log in again, see
 [accounts and workers](accounts-and-workers.md)). Each Work is also an MCP resource, `system://work/<id>`: read it, but
 `system mcp` serves no subscriptions; to be woken when it ends, is held, waits for approval or stalls, run

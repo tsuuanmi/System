@@ -158,12 +158,18 @@ Bootstrap of a new repository (you do this, there is no script)
    section 9, "Repository profile and agent
    contract", of ~/.system/current/docs/governance/documentation-architecture.md.
 
-Only a human approves, denies or verifies again. Where the tool
-\`approval.decide\` is listed, call it for a held Work only when the operator has
-asked for that decision: your client asks the operator to confirm each call.
-Never try to act as the human otherwise: print the exact command for the operator to run in a terminal, such as
-\`system approve <work>\`, \`system deny <work>\` or
-\`system work retry <work> --step ship.checks\`.
+Approvals
+Only a human approves or denies a held Work, asks a verify step again, or
+approves a commit for release. Where these tools are listed, call one only when
+the operator has asked for that decision; your client asks the operator to
+confirm each call:
+- \`approval.decide\`: approve or deny held Works;
+- \`work.verifyAgain\`: ask a verify step of a Work again;
+- \`release.approve\`: approve a commit of the integration branch for release.
+Where a tool is not listed, never try to act as the human: print the exact
+command for the operator to run in a terminal: \`system approve <work>\`,
+\`system deny <work>\`, \`system work retry <work> --step <verify step>\` or
+\`system release approve <commit>\`.
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */

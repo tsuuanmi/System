@@ -351,6 +351,16 @@ test("the instructions say the Task of an Item is the Item's line, the pack is f
   assert.match(text, /develop unless/)
 })
 
+test('the instructions name the three approval tools, when to call them, and the terminal command for each where they are not listed (ADR-0036)', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  for (const tool of ['approval.decide', 'work.verifyAgain', 'release.approve']) assert.ok(text.includes(`\`${tool}\``), tool)
+  assert.match(text, /only when the operator has asked for that decision/)
+  assert.match(text, /asks the operator to confirm each call/)
+  for (const command of ['system approve <work>', 'system deny <work>', 'system work retry <work> --step <verify step>', 'system release approve <commit>'])
+    assert.ok(text.includes(`\`${command}\``), command)
+})
+
 test('the instructions tell the caller to leave the ref out for an Item (carrybase-5)', async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
