@@ -48,7 +48,7 @@ test('one prompt is sent in a temporary chat in Chat mode, each labelled block f
     [{ type: 'worker', ref: 'web/chatgpt/1' }],
   )
   assert.match(content.asserted.url!, /^http:\/\/127\.0\.0\.1:\d+\/c\/[0-9a-f-]{36}\?temporary-chat=true$/)
-  assert.deepEqual(content.asserted.context, ['ui-map:2026-10-11', 'temporary-chat'])
+  assert.deepEqual(content.asserted.context, ['ui-map:2026-12-09', 'temporary-chat'])
   const links = content.parts.find((p) => p.role === 'attachment')!
   assert.deepEqual(JSON.parse(await text(artifacts, links.artifact)), ['https://example.org/a', 'https://example.org/b?x=1'])
   assert.equal(statSync(config.profileDir).mode & 0o777, 0o700)

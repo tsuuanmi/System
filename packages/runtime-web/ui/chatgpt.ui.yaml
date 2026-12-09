@@ -4,7 +4,7 @@
 # When the site changes, edit this file (and the fixture), not the driver code.
 schema: ui-map@1.14
 provider: chatgpt-web
-uiRevision: '2026-10-11'
+uiRevision: '2026-12-09'
 locales: [en]
 
 # WW1: the Chat/Work switch renders after the composer on a slow page, so a missing switch is waited for
@@ -39,8 +39,6 @@ site:
   abilities: [web.search]
   # The domains whose cookies a cookie import keeps.
   cookieDomains: ['chatgpt.com', 'openai.com']
-  # The Power status "<level>, <n> of <total>.": the level's name, its position, the total.
-  powerReading: '^\s*([^,\n]+),\s*(\d+)\s+of\s+(\d+)'
   temporaryChat: { action: temporary.enable }
 
 # ui-map@1.10: the whole mapping the Procedures use, in one place. Each id is defined below under states, actions or elements.
@@ -59,12 +57,9 @@ composer:
 model:
   open: model.open
   close: model.close
-  showModels: model.show-models
   menu: model.menu
   option: model.option
   selected: model.selected
-  power: model.power
-  powerStatus: model.power-status
 
 # Chat is the required mode and is verified by its own state: the Chat button pressed, or the temporary chat
 # that hides the switch (live: the switch is absent there). Work spends the Codex quota and is forbidden.
@@ -187,36 +182,20 @@ elements:
       - { role: button, name: { en: '^Select ChatGPT model$' } }
 
   model.menu:
-    description: Opened by composer.model. Two views (checked 2026-10-12) - A, the Power slider plus a view toggle labelled with the level; B, after the toggle, the model radios.
+    description: Opened by composer.model (live 2026-12-09, Chat mode). It shows the model radios at once, with no Power slider and no view toggle. Never click `[data-model-picker-view-toggle]` (aria-label "Select model"), the hidden picker of Work mode - it leaves the Account in Work.
     candidates:
       - { role: menu, name: { en: '^Select ChatGPT model$' } }
-  model.view-toggle:
-    description: Switches the model menu between the Power view and the model list.
-    scope: model.menu
-    candidates:
-      - { css: '[data-model-picker-view-toggle]' }
   model.option:
     description: One radio per model (view B); the accessible name starts with the model name.
     scope: model.menu
     cardinality: many
     candidates:
       - { role: menuitemradio }
-  model.power:
-    description: The Power slider; ArrowRight/ArrowLeft step through the levels.
-    scope: model.menu
-    candidates:
-      - { role: menuitem, name: { en: '^Power$' } }
-      - { css: '[data-reasoning-slider]' }
   model.selected:
     description: The model radio that is checked (view B); read, never clicked (WW8a).
     scope: model.menu
     candidates:
       - { css: '[role="menuitemradio"][aria-checked="true"]' }
-  model.power-status:
-    description: 'Reads "<level>, <n> of <total>."'
-    scope: model.menu
-    candidates:
-      - { role: status }
 
   conversation.thread:
     description: >-
@@ -302,12 +281,6 @@ actions:
     key: Escape
     target: composer.model
     verify: { hidden: model.menu }
-    sideEffect: reversible
-    timeouts: { resolveMs: 3000, verifyMs: 3000 }
-  model.show-models:
-    do: click
-    target: model.view-toggle
-    verify: { visible: model.option }
     sideEffect: reversible
     timeouts: { resolveMs: 3000, verifyMs: 3000 }
   composer.clear:
