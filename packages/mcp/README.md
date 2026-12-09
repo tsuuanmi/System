@@ -140,7 +140,7 @@ check-run IDs with `artifact.cat` or run `system work trace`.
 ## Further Exploration
 
 - [`@system/cli`](../cli/README.md#commands) — the `system mcp` row of the command table.
-- [Host protocol](../host-protocol/README.md) — the operation table the tools come from, and `work.changed`.
+- [Host protocol](../host-protocol/README.md) — the operation table the tools come from.
 - [Host architecture, Clients](../../docs/architecture/host.md) — how a client reaches the Host.
 - [Using System from an agent](../../docs/operations/using-system.md#using-system-from-an-agent) — the runbook.
 - [Workflows](../workflows/README.md) — the context pack a develop Task's instructions are written as.

@@ -122,7 +122,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    the integration branch by \`milestone_merge\` with the repository and the branch: it stores the Task
    and runs the \`merge\` Workflow, and its result lists the Items of the branch
    (\`items\`) for when the checks fail.
-4. Follow it with \`work_watch\` or \`work_events\`; read details by ID
+4. Follow it with \`work_events\`; read details by ID
    (\`work_show\`, \`artifact_show\`). To know when a Work is done without
    asking, run \`system work wait <id>\` as a background command.
 

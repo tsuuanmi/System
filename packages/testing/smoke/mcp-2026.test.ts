@@ -8,6 +8,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
+import { VERSION, connect } from '../../host-protocol/src/index.ts'
+import { socketPath } from '../../host-protocol/src/socket.ts'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
@@ -106,5 +108,28 @@ test('mcpexec-1: through a real Host, a request naming no protocol version gets 
     await listen.close()
   } finally {
     await refused.client.close()
+  }
+})
+
+test('mcpexec-2: through a real Host, system mcp lists no work_watch or work_unwatch tool, and the Host refuses work.watch as an unknown method', async () => {
+  const connected = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'mcp-tools' })
+  const names = await connected.client
+    .listTools()
+    .then((listed) => listed.tools.map((tool) => tool.name))
+    .finally(() => connected.client.close())
+  assert.ok(names.includes('work.events'), 'the tools are listed')
+  assert.deepEqual(
+    names.filter((name) => /^work[._](watch|unwatch)$/.test(name)),
+    [],
+  )
+
+  const socket = await connect(socketPath(cli.home))
+  try {
+    await socket.call('host.hello', { version: VERSION, caller: { type: 'agent', operatorId: 'a1' } })
+    for (const method of ['work.watch', 'work.unwatch']) {
+      await assert.rejects(socket.call(method, { workId: 'work:none' }), (error: { code: number }) => error.code === -32601)
+    }
+  } finally {
+    socket.close()
   }
 })

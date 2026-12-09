@@ -151,8 +151,6 @@ test('every method of the table round-trips over the socket', async () => {
     [work.id],
   )
   assert.equal(((await call('work.show', { workId: work.id })) as { id: string }).id, work.id)
-  assert.deepEqual(await call('work.watch', { workId: work.id }), { status: 'running', outcome: 'running', seq: 0 })
-  assert.deepEqual(await call('work.unwatch', { workId: work.id }), { status: 'running', outcome: 'running', seq: 0 })
   assert.equal(((await call('work.cancel', { workId: work.id, reason: 'stop' })) as { state: { status: string } }).state.status, 'cancelled')
   await call('work.retry', { workId: work.id, reason: 'again' })
   // The Work is running again: the operation is reached and refuses on its state.
@@ -471,7 +469,7 @@ test('a worker-authority method is refused on the caller socket', async () => {
 test('approval.decide needs a human even when its row is opened to agents', async () => {
   const { host, table } = await started()
   const decide = table['approval.decide']!
-  await assert.rejects(async () => decide.handler(host, { workId: 'work:x', decision: 'approved', reason: 'ok' }, agent, undefined as never), /human/)
+  await assert.rejects(async () => decide.handler(host, { workId: 'work:x', decision: 'approved', reason: 'ok' }, agent), /human/)
 })
 
 test('a malformed or unknown param is refused with -32602 before the handler', async () => {
@@ -625,108 +623,21 @@ test('a hello of type orchestrator is refused: callers are human or agent', asyn
   client.close()
 })
 
-type Notice = { workId: string; status: string; seq: number; stalled?: boolean }
-
-/** A connection that keeps the `work.changed` notices it is sent. */
-async function listening(open: (caller?: { type: string; operatorId: string }) => Promise<Client>, caller?: { type: string; operatorId: string }) {
-  const client = await open(caller)
-  const notices: Notice[] = []
-  client.onNotice((method, params) => {
-    assert.equal(method, 'work.changed')
-    notices.push(params as Notice)
-  })
-  return { client, notices }
-}
-
-const settled = async (what: string, ok: () => boolean) => {
-  for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (ok()) return
+const settled = async (what: string, ok: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (await ok()) return
   assert.fail(`timed out waiting for ${what}`)
 }
 
-const heldWorkflow = `${workflowFile('develop.yaml')}      approval: operator\n`
-const seUses = { 'checks.yaml': workflowFile('checks.yaml') }
-
-test('work.watch sends one work.changed when the Work finishes, and one when it is held', { timeout: 120_000 }, async () => {
+test('a client reads on from its cursor and loses nothing', { timeout: 120_000 }, async () => {
   const { f, open } = await started()
-  const { client, notices } = await listening(open)
-  const done = (await client.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
-  assert.deepEqual(await client.call('work.watch', { workId: done.id }), { status: 'running', outcome: 'running', seq: 0 })
-  await client.call('work.run', { workId: done.id })
-  await settled('the notice', () => notices.length > 0)
-  const last = (await events(client, done.id)).events.at(-1)!
-  assert.deepEqual(notices, [{ workId: done.id, status: 'succeeded', seq: last.seq }])
-
-  const held = (await client.call('work.submit', { workflow: heldWorkflow, uses: seUses, input: input(f), run: false })) as { id: string }
-  await client.call('work.watch', { workId: held.id })
-  await client.call('work.run', { workId: held.id })
-  await settled('the held notice', () => notices.length > 1)
-  assert.equal(notices[1]!.status, 'held')
-  assert.equal(notices[1]!.workId, held.id)
-  // Approving it is the next change of the same Work: one more notice, the end.
-  const approver = await open(human, 'operator')
-  await approver.call('approval.decide', { workId: held.id, decision: 'approved', reason: 'ok' })
-  await settled('the end after approval', () => notices.length > 2)
-  assert.deepEqual([notices[2]!.status, notices.length], ['succeeded', 3])
-})
-
-test('work.unwatch stops the notices; a watch on another Work is not heard', { timeout: 120_000 }, async () => {
-  const { f, open } = await started()
-  const quiet = await listening(open)
-  const loud = await listening(open)
-  const work = (await quiet.client.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
-  const other = (await quiet.client.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
-  await quiet.client.call('work.watch', { workId: work.id })
-  await quiet.client.call('work.watch', { workId: other.id })
-  await loud.client.call('work.watch', { workId: work.id })
-  await quiet.client.call('work.unwatch', { workId: work.id })
-  await quiet.client.call('work.run', { workId: work.id })
-  // The other connection's notice is sent in the same step as the one that was not.
-  await settled('the notice', () => loud.notices.length > 0)
-  assert.deepEqual(quiet.notices, [])
-  await quiet.client.call('work.run', { workId: other.id })
-  await settled('the other notice', () => quiet.notices.length > 0)
-  assert.deepEqual(
-    (quiet.notices as Notice[]).map((n) => n.workId),
-    [other.id],
-  )
-  await assert.rejects(quiet.client.call('work.watch', { workId: 'work:nope' }), /no Work work:nope/)
-})
-
-test('a closed connection drops its watches', { timeout: 120_000 }, async () => {
-  const { f, host, open } = await started()
-  let live = 0
-  const real = host.view.onChange.bind(host.view)
-  host.view.onChange = (listener) => {
-    live++
-    const stop = real(listener)
-    return () => {
-      live--
-      stop()
-    }
-  }
-  const gone = await open()
-  const work = (await gone.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
-  await gone.call('work.watch', { workId: work.id })
-  assert.equal(live, 1)
-  gone.close()
-  await settled('the watches to drop', () => live === 0)
-  const next = await open()
-  await next.call('work.run', { workId: work.id })
-  assert.equal((await terminal(next, work.id)).status, 'succeeded')
-})
-
-test('a client that missed the notice reads on from its cursor and loses nothing', { timeout: 120_000 }, async () => {
-  const { f, open } = await started()
-  const away = await listening(open)
-  const work = (await away.client.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
-  await away.client.call('work.watch', { workId: work.id })
-  const cursor = (await events(away.client, work.id)).events.at(-1)!.seq
-  away.client.close()
-  // Nobody is connected when the Work ends, so no notice reaches anyone.
+  const away = await open()
+  const work = (await away.call('work.submit', { workflow, input: input(f), run: false })) as { id: string }
+  const cursor = (await events(away, work.id)).events.at(-1)!.seq
+  away.close()
+  // Nobody is connected when the Work ends.
   const other = await open()
   await other.call('work.run', { workId: work.id })
   assert.equal((await terminal(other, work.id)).status, 'succeeded')
-  assert.deepEqual(away.notices, [])
 
   const back = await open()
   const missed = await events(back, work.id, cursor)
@@ -738,8 +649,6 @@ test('a client that missed the notice reads on from its cursor and loses nothing
   )
   assert.equal(missed.events.at(-1)!.type, 'terminal')
   assert.equal(missed.events.length, all.events.length - cursor - 1)
-  // Watching a Work that already ended says so in the reply, which is the same wake-up.
-  assert.deepEqual(await back.call('work.watch', { workId: work.id }), { status: 'succeeded', outcome: 'succeeded', seq: all.events.at(-1)!.seq })
 })
 
 test('workers.login, loginRemote, loginWait and recheck call the Worker found by ref, a Worker without them is refused by name (ADR-0018 decision 2)', async () => {
@@ -794,7 +703,7 @@ test('workers.login, loginRemote, loginWait and recheck call the Worker found by
   await assert.rejects(operator.call('workers.recheck', { ref: 'codex/1' }), /not supported by runtime codex/)
 })
 
-test('a running attempt shows its progress in work.show, and a quiet one sends a stall notice; the record keeps neither', { timeout: 120_000 }, async () => {
+test('a running attempt shows its progress in work.show; the record keeps it not', { timeout: 120_000 }, async () => {
   let twoTurns!: () => void
   const reported = new Promise<void>((resolve) => {
     twoTurns = resolve
@@ -815,9 +724,8 @@ test('a running attempt shows its progress in work.show, and a quiet one sends a
         },
       }),
   })
-  const { client, notices } = await listening(open)
+  const client = await open()
   const work = (await client.call('work.submit', { capabilities: ['quiet-work'], run: false })) as { id: string }
-  await client.call('work.watch', { workId: work.id })
   await client.call('work.run', { workId: work.id })
   await reported
   type Live = {
@@ -836,14 +744,12 @@ test('a running attempt shows its progress in work.show, and a quiet one sends a
   assert.deepEqual([shown.live[0]!.stepId, shown.live[0]!.worker, shown.live[0]!.progress], ['task', 'fake/quiet', { turns: 2, lastTool: 'Read', tokens: 25 }])
   assert.ok(shown.live[0]!.lastActivityAt >= shown.live[0]!.startedAt)
 
-  await settled('the stall notice', () => notices.some((n) => n.stalled))
-  const seq = (await events(client, work.id)).events.at(-1)!.seq
-  assert.deepEqual(notices, [{ workId: work.id, status: 'running', seq, stalled: true }])
+  await settled('the stall flag', async () => ((await client.call('work.show', { workId: work.id })) as { live: Live[] }).live[0]?.stalled === true)
   const stalled = (await client.call('work.show', { workId: work.id })) as { live: Live[] }
   assert.equal(stalled.live[0]!.stalled, true)
 
   await client.call('work.cancel', { workId: work.id, reason: 'quiet too long' })
-  await settled('the end', () => notices.some((n) => n.status === 'cancelled'))
+  assert.equal((await terminal(client, work.id)).status, 'cancelled')
   const record = (await client.call('work.show', { workId: work.id })) as { live?: unknown; events: { type: string }[] }
   assert.equal(record.live, undefined, 'nothing is live once the attempt reported')
   assert.deepEqual(

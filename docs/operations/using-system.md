@@ -16,7 +16,7 @@ Commands that wait follow the Work; Ctrl-C detaches without touching it, and
 only `system work cancel` cancels ([cli README](../../packages/cli/README.md#commands)
 has the exit codes). While attempts run, `work show` prints `live`; one quiet
 for `stallMinutes` (10 by default, the `work` row's config) is `stalled: true`,
-a notice, not a verdict.
+an observation, not a verdict.
 
 `system doctor` also prints the CPU pressure the Host limits attempts by
 (`cpu pressure: <n>%`, or `not available`). The `system-doctor` row (what `system doctor` reads), the `system-host` row

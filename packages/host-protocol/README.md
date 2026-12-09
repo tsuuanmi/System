@@ -50,11 +50,8 @@ await serving.stop()                                // server, then the Host cor
 - **Framing.** [JSON-RPC 2.0](https://www.jsonrpc.org/specification), one JSON
   object per line (NDJSON), as MCP's stdio transport. Requests carry an `id`
   and may be answered out of order; the client matches them by `id`. There are
-  no batches. The Host sends notifications (no `id`) only to a connection that
-  called `work.watch`: `work.changed { workId, status, seq }` when a watched
-  Work becomes terminal, is held, or starts awaiting approval, and the same with `stalled: true` when one of its attempts
-  has been quiet too long (the `work.watch` row says when). A closed connection drops its watches. A notice only
-  wakes the client, which reads `work.events` from its cursor.
+  no batches. The Host sends no notifications: a client
+  follows a Work by reading `work.events` from its cursor and `work.show`.
 - **Limit.** A line is at most 1 MiB (`MAX_FRAME`). A larger one gets
   `-32600` with `id: null`, and the Host closes the connection.
 - **Handshake.** The first request must be `host.hello` with

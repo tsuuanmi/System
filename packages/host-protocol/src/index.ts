@@ -188,13 +188,6 @@ export class NotRunning extends Error {}
 /** A call got no answer in time. A client may repeat a call that carries a `commandId`. */
 export class NotAnswering extends Error {}
 
-/** What a connection watches, for the rows that keep it subscribed (`work.watch`). The connection sends the notices; a closed one drops them. */
-export interface Link {
-  works: Set<string>
-  /** Start hearing the Host's changes, once: call it after adding to `works`. */
-  listen(): void
-}
-
 /** Who may call an operation (GLOSSARY, Authority): `operator` (a human at a terminal, never over MCP), `caller` (an operator or caller session, exposed over MCP), or `worker` (no Host operation today). */
 export const AUTHORITIES = ['operator', 'caller', 'worker'] as const
 export type Authority = (typeof AUTHORITIES)[number]
@@ -207,7 +200,7 @@ export interface Method {
   /** The shape of the reply (ADR-0033 decision 5); required for a `caller` row, whose MCP tool declares it as `outputSchema`. */
   result?: z.ZodType
   /** Takes the params as received: `row` checks them against `params` before its own handler sees them. */
-  handler: (host: Host, params: unknown, caller: Caller, link: Link) => unknown | Promise<unknown>
+  handler: (host: Host, params: unknown, caller: Caller) => unknown | Promise<unknown>
   /** Who may call this operation (GLOSSARY, Authority); required for every row of the table. */
   authority: Authority
   /** It only reads: while the Host upgrades, a read-only connection of any code version may call it. */
@@ -225,17 +218,17 @@ type ParamsOf<P> = P extends z.ZodType ? z.output<P> : unknown
  * against the row's own schema first, refusing a call that does not fit with -32602.
  */
 export function row<P extends z.ZodType | undefined = undefined, R = unknown>(
-  spec: Omit<Method, 'params' | 'handler'> & { params?: P; handler: (host: Host, params: ParamsOf<P>, caller: Caller, link: Link) => R },
-): Omit<Method, 'params' | 'handler'> & { params: P; handler: (host: Host, params: unknown, caller: Caller, link: Link) => R } {
+  spec: Omit<Method, 'params' | 'handler'> & { params?: P; handler: (host: Host, params: ParamsOf<P>, caller: Caller) => R },
+): Omit<Method, 'params' | 'handler'> & { params: P; handler: (host: Host, params: unknown, caller: Caller) => R } {
   const { params: schema, handler, ...rest } = spec
   return {
     ...rest,
     params: schema as P,
-    handler(host, params, caller, link) {
-      if (!schema) return handler(host, params as ParamsOf<P>, caller, link)
+    handler(host, params, caller) {
+      if (!schema) return handler(host, params as ParamsOf<P>, caller)
       const parsed = schema.safeParse(params ?? {})
       if (!parsed.success) throw new RpcError(INVALID_PARAMS, `invalid params: ${describeIssues(parsed.error, 'params')}`)
-      return handler(host, parsed.data as ParamsOf<P>, caller, link)
+      return handler(host, parsed.data as ParamsOf<P>, caller)
     },
   }
 }
@@ -248,11 +241,9 @@ const requestSchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
 })
 
-/** A message the client reads: a reply (`id`, with a `result` or an `error`) or a notice (`method`, no `id`). */
+/** A message the client reads: a reply (`id`, with a `result` or an `error`); the Host sends nothing else. */
 const messageSchema = z.object({
   id: z.union([z.number(), z.string()]).optional(),
-  method: z.string().optional(),
-  params: z.unknown().optional(),
   result: z.unknown().optional(),
   error: z.object({ code: z.number(), message: z.string(), data: z.unknown().optional() }).optional(),
 })
@@ -380,19 +371,6 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
       const send = (message: object) => {
         if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`)
       }
-      // A notice has no id and is no answer: it only wakes the client, which reads `work.events` from its cursor.
-      const notify = ({ workId, status, seq, type }: WorkChange) => {
-        if (type === 'stalled' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq, stalled: true } })
-        else if (type === 'terminal' && link.works.has(workId)) send({ jsonrpc: '2.0', method: 'work.changed', params: { workId, status, seq } })
-      }
-      let stopListening: (() => void) | undefined
-      const link: Link = {
-        works: new Set(),
-        listen() {
-          stopListening ??= host.view.onChange(notify)
-        },
-      }
-      socket.on('close', () => stopListening?.())
       const fail = (id: unknown, code: number, message: string, data?: unknown) =>
         send({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } })
 
@@ -462,7 +440,7 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
           if (method.authority === 'operator' && caller.type !== 'human')
             throw new RpcError(NOT_ALLOWED, `${request.method}: operator authority required (not allowed for agents)`)
           if (method.authority === 'worker') throw new RpcError(NOT_ALLOWED, `${request.method}: worker authority only`)
-          send({ jsonrpc: '2.0', id, result: (await method.handler(host, request.params, caller, link)) ?? null })
+          send({ jsonrpc: '2.0', id, result: (await method.handler(host, request.params, caller)) ?? null })
         } catch (error) {
           if (error instanceof RpcError) fail(id, error.code, error.message, error.data)
           else if (error instanceof AnchorError) fail(id, ANCHORS_REQUIRED, error.message, { problems: error.problems })
@@ -527,8 +505,6 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
 export interface Client {
   /** `timeout` overrides the connection's for this call. */
   call(method: string, params?: unknown, timeout?: number): Promise<unknown>
-  /** Hear the Host's notifications (JSON-RPC messages without an `id`, such as `work.changed`). */
-  onNotice(listener: (method: string, params: unknown) => void): void
   close(): void
 }
 
@@ -615,7 +591,6 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         pinger = undefined
       }
     }
-    const listeners: ((method: string, params: unknown) => void)[] = []
     let next = 1
     let gone: Error | undefined
     const drop = (error: Error) => {
@@ -655,10 +630,6 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
         const read = messageSchema.safeParse(json)
         if (!read.success) continue
         const reply = read.data
-        if (typeof reply.method === 'string' && reply.id === undefined) {
-          for (const listener of listeners) listener(reply.method, reply.params)
-          continue
-        }
         if (reply.id !== undefined && pings.delete(reply.id as number)) {
           for (const call of pending.values()) call.rearm()
           continue
@@ -704,9 +675,6 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
             }, pingMs)
             socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
           })
-        },
-        onNotice(listener) {
-          listeners.push(listener)
         },
         close() {
           socket.destroy()

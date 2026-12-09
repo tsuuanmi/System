@@ -160,14 +160,6 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
     its report, the storage probe and the store walk come from the `system-doctor` row (`@system/doctor`),
     the rows from the Loader. `host` runs the `hostProcess` service of the `system-host` row (`@system/host`);
     its `credentials.*` operations are served only while the `credentials` row is mounted.
-- **Watching a Work (O3).** `work.watch` subscribes the connection to the
-  notice `work.changed { workId, status, seq }` (protocol in the package
-  README). One change hook (`Host.onChange`) is called in the commit lane after
-  each append and admission, and nothing polls storage. A notice only wakes the
-  client; the log is the truth, so a notice sent while it was away loses
-  nothing, and a watch on a Work that already ended replies with its final
-  `{ status, outcome, seq }`. `system mcp` no longer forwards it: it serves no resource subscriptions
-  (ADR-0035; the [runbook](../operations/using-system.md#using-system-from-an-agent)).
 - **Reads.** `work show` and every other read go through the Host.
 - **Approval.** Approval stays human-only. `system approve` shows the exact
   subject at a terminal, and the Host checks that subject again before it
