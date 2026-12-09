@@ -289,6 +289,17 @@ export class Host {
     )
   }
 
+  /** End a session's Claim on an Item (its own, or any with `force`). */
+  release(repository: string, item: string, caller: Caller, force?: boolean, options: Idempotent = {}, who?: string): Promise<Claim> {
+    return this.once(
+      { commandId: options.commandId, op: 'release', args: { repository, item, who: who ?? caller.operatorId, force: force === true } },
+      async () => {
+        const top = await this.gate.claimTarget(repository, item, true)
+        return this.lane(`release ${repository} ${item}`, () => this.gate.release(top, item, caller, force, who))
+      },
+    )
+  }
+
   run(workId: string, options: Starting = {}): Promise<WorkRecord> {
     return this.once({ commandId: options.commandId, op: 'run', args: { workId }, started: options.started }, (command, started) =>
       this.controller.run(workId, command, started),

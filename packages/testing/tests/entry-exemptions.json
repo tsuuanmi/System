@@ -7,7 +7,6 @@
     "defect.add": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "defect.list": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "defect.withdraw": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
-    "item.claim": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "milestone.merge": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "release.approve": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "status": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",

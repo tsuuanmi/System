@@ -16,6 +16,8 @@ import {
   workStatus,
   CLASSIFICATIONS,
   ITEM_ID,
+  itemSchema,
+  type ItemFile,
   WorkError,
   WorkflowError,
   contentIdSchema as artifactId,
@@ -49,6 +51,8 @@ export interface Services {
   ): Promise<{ task: string; base?: string; note?: string }>
   /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
   milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
+  /** `item.new` / `item.update`: write `.system/items/<id>.yaml` into the repository's checkout (nothing committed). */
+  writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }>
   /** The operator's records: Intents, confirmations, Escaped defects and their withdrawals, release approvals. */
   operatorRecords: OperatorRecords
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
@@ -522,6 +526,40 @@ export function operations(services: Services) {
       async handler(host, p, caller) {
         return host.claim(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
       },
+    }),
+    'item.release': row({
+      authority: 'caller',
+      summary:
+        "End the Claim on an Item (`item.claim`): `{ repository, item, who, at }` of the Claim deleted. `status` then shows the Item as `todo` again. Refused when the Item has no Claim, or the Claim's `who` is not the caller's (or the optional `who`, as `item.claim` reads it), unless `force` is true.",
+      params: z
+        .object({
+          repository: z.string().min(1),
+          item: z.string().regex(ITEM_ID),
+          force: z.boolean().optional(),
+          who: z
+            .string()
+            .regex(/^scheduled\/[A-Za-z0-9._-]+$/, 'who must be scheduled/<name>')
+            .optional(),
+          commandId,
+        })
+        .strict(),
+      async handler(host, p, caller) {
+        return host.release(p.repository, p.item, caller, p.force, { commandId: p.commandId }, p.who)
+      },
+    }),
+    'item.new': row({
+      authority: 'caller',
+      summary:
+        "Write a new Item file `.system/items/<id>.yaml` (ADR-0033) into the repository's checkout: `item` is checked against `item@1` (a refusal names each field) and its Anchors at the tip of the integration branch (fetched now). Returns `{ path, yaml }`. Refused when the ID exists (as a file or a STATUS.md line). It commits and pushes nothing: the caller commits it, and the repository check checks it.",
+      params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
+      handler: (_host, p) => services.writeItem(p.repository, p.item, 'new'),
+    }),
+    'item.update': row({
+      authority: 'caller',
+      summary:
+        'Replace the file `.system/items/<id>.yaml` of an existing Item with `item`, checked as `item.new` checks it. Returns `{ path, yaml }`. Refused when the Item has no file. It commits and pushes nothing.',
+      params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
+      handler: (_host, p) => services.writeItem(p.repository, p.item, 'update'),
     }),
     'artifact.put': row({
       authority: 'caller',
