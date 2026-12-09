@@ -8,6 +8,7 @@ import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/clien
 import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
 import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, systemCli } from '../support/cli.ts'
+import { withFakes } from '../support/fakes.ts'
 
 test('a running system mcp calls tools through the current release after two real Host upgrades', { timeout: 240_000 }, async (t) => {
   const base = mkdtempSync('/tmp/sm-update-')
@@ -63,6 +64,94 @@ test('a running system mcp calls tools through the current release after two rea
     }
   } finally {
     await client.close()
+    await cli.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('a running system work wait survives two real Host upgrades and exits with the Work code', { timeout: 240_000 }, async () => {
+  const base = mkdtempSync('/tmp/sm-wait-update-')
+  const home = join(base, 'home')
+  const current = join(base, 'current')
+  const cli = systemCli(
+    'wait-update',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_UPGRADE_POLL_MS: '100' },
+    join(home, '.dsh'),
+    entryOf(current),
+  )
+  delete cli.env.SYSTEM_CODE
+  const move = (n: number) => {
+    symlinkSync(`releases/r${n}`, join(base, 'current.tmp'))
+    renameSync(join(base, 'current.tmp'), current)
+  }
+  try {
+    mkdirSync(join(base, 'releases'), { recursive: true })
+    for (const n of [1, 2, 3]) {
+      const release = join(base, 'releases', `r${n}`)
+      copyRelease(release)
+      if (n > 1) {
+        const file = join(release, 'packages', 'cli', 'lib', 'client.js')
+        const original = readFileSync(file, 'utf8')
+        rmSync(file)
+        writeFileSync(file, `${original}\n// r${n}\n`)
+      }
+    }
+    move(1)
+    const init = cli.run(['init'])
+    assert.equal(init.status, 0, init.stderr)
+    writeFileSync(join(cli.home, 'profiles', 'system', 'cordis.patch.yml'), withFakes({ workers: ['repo.write'] }))
+    const hold = join(base, 'hold')
+    const holdAt = (step: string) => ({ SYSTEM_FAKE_HOLD_AT: step, SYSTEM_FAKE_HOLD_FILE: hold })
+    const wf = join(base, 'three.yaml')
+    writeFileSync(
+      wf,
+      [
+        'schema: system.workflow/v1',
+        'id: three',
+        'version: 1',
+        'steps:',
+        '  - id: a',
+        '    capabilities: [repo.write]',
+        '    outputs: [out]',
+        '  - id: b',
+        '    dependsOn: [a]',
+        '    capabilities: [repo.write]',
+        '    outputs: [out]',
+        '  - id: c',
+        '    dependsOn: [b]',
+        '    capabilities: [repo.write]',
+        '    outputs: [out]',
+        '',
+      ].join('\n'),
+    )
+    let host = await cli.start({ env: holdAt('a') })
+    const submitted = cli.run(['work', 'submit', '--workflow', wf, '--no-run'])
+    assert.equal(submitted.status, 0, submitted.stderr)
+    const workId = submitted.stdout.trim()
+    const waiting = cli.runAsync(['work', 'wait', workId, '--timeout', '2'], {
+      env: { SYSTEM_WAIT_RETRY_MS: '100', SYSTEM_CONNECT_RETRY_MS: '100' },
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 500))
+      for (const n of [2, 3]) {
+        move(n)
+        if (n === 3) {
+          for (const end = Date.now() + 30_000; Date.now() < end && !host.stderr().includes('upgrading:'); ) await new Promise((r) => setTimeout(r, 50))
+          writeFileSync(hold, '')
+        }
+        assert.deepEqual(await host.exited, { code: 75, signal: null }, host.stderr())
+        rmSync(hold, { force: true })
+        host = await cli.start({ env: holdAt(n === 2 ? 'a' : 'b') })
+      }
+      const cancelled = cli.run(['work', 'cancel', workId])
+      assert.ok(cancelled.status === 0 || cancelled.status === 5, cancelled.stderr)
+      const result = await waiting.done
+      assert.equal(result.status, 5, result.stderr)
+      assert.doesNotMatch(result.stderr, /client is older/)
+    } finally {
+      waiting.child.kill()
+    }
+  } finally {
     await cli.stop()
     rmSync(base, { recursive: true, force: true })
   }

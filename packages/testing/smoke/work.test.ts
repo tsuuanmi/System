@@ -161,6 +161,29 @@ test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, al
   }
 })
 
+test('anchordir-1: `task new --item` stores a line that backticks a directory, and refuses an Anchor on a directory as missing', () => {
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'README.md': 'hello world\n',
+      'src/a.ts': 'x\n',
+      'STATUS.md': 'Aim: a project\n- [ ] d-1 Fine `README.md`: "hello world", also reads `src/`\n- [ ] d-2 Dir anchor `src/`: "x"\n',
+    },
+  })
+  try {
+    const local = seed.clone('local')
+    const fine = system(['task', 'new', '--text', 'do d-1', '--repo', local.dir, '--item', 'd-1'])
+    assert.equal(fine.status, 0, fine.stderr)
+    const dir = system(['task', 'new', '--text', 'do d-2', '--repo', local.dir, '--item', 'd-2'])
+    assert.notEqual(dir.status, 0)
+    assert.match(dir.stderr, /missing/)
+    assert.doesNotMatch(dir.stderr, /cat-file|bad file/)
+  } finally {
+    seed.cleanup()
+  }
+})
+
 test('anchorfix-1: a refused Item with a branch leaves no branch on the remote; an empty excerpt is refused', () => {
   const seed = makeRepo({
     branch: 'dev',

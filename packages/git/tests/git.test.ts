@@ -237,6 +237,13 @@ test('readAt tells an absent path or rev from a failure', async () => {
     assert.equal(await readAt(dir, base, 'nope.txt'), undefined)
     assert.equal(readAtSync(dir, base, 'nope.txt'), undefined)
     assert.equal(await readAt(dir, 'no-such-rev', 'a.txt'), undefined)
+    mkdirSync(join(dir, 'sub'))
+    writeFileSync(join(dir, 'sub', 'b.txt'), 'two\n')
+    sh(dir, 'add', '.')
+    sh(dir, 'commit', '-qm', 'sub')
+    assert.equal(await readAt(dir, 'HEAD', 'sub'), undefined, 'a directory is absent')
+    assert.equal(await readAt(dir, 'HEAD', 'sub/'), undefined, 'a directory with a closing slash is absent')
+    assert.equal(readAtSync(dir, 'HEAD', 'sub'), undefined)
     await assert.rejects(readAt(outside, 'HEAD', 'a.txt'), GitError)
     assert.throws(() => readAtSync(outside, 'HEAD', 'a.txt'), GitError)
   } finally {

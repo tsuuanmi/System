@@ -6,7 +6,7 @@
 import type { Caller } from '@system/work'
 import { VERSION, connectHello, type Client } from '@system/host-protocol'
 import { CONNECT_RETRY, errorLine, explain, hostClient, openCurrent, type Code } from '@system/host-protocol/client'
-import { operatorSocketPath, socketPath } from '@system/host-protocol/socket'
+import { operatorSocketPath } from '@system/host-protocol/socket'
 import { buildProgram, type Extension, type Run } from './cli.ts'
 import { confirmHuman, readSecret } from './io.ts'
 
@@ -35,15 +35,15 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     said = true
     err('system: the Host is upgrading and finishing its attempts; waiting for it\n')
   }
-  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> =>
-    connectHello(operator ? operatorSocketPath(home) : socketPath(home), {
-      version: VERSION,
-      caller: who,
+  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> => {
+    const shared = {
       retry,
       onUpgrading,
       ...(timeout === undefined ? {} : { timeout }),
       ...options,
-    })
+    }
+    return operator ? connectHello(operatorSocketPath(home), { version: VERSION, caller: who, ...shared }) : openCurrent(home, who, shared)
+  }
   if (args[0] === 'bootstrap') {
     try {
       // Loaded only here: the check reaches the verifiers, and through them modules of DSH that every other command does not need.
