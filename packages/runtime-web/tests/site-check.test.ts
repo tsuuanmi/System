@@ -6,17 +6,17 @@
  */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { parse, stringify } from 'yaml'
+import { stringify } from 'yaml'
 import { webDefaults, type WebConfig } from '../src/config.ts'
 import { BrowserSession } from '../src/session.ts'
 import { siteCheck, type SiteCheckReport } from '../src/site-check.ts'
 import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
-import { CHATGPT } from './chatgpt-site.ts'
+import { CHATGPT, POWER_CHATGPT, POWER_MAP, POWER_SOURCE } from './chatgpt-site.ts'
 import { FakeChatGpt, type FakeOptions } from './fake-chatgpt.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-site-check-'))
@@ -62,7 +62,9 @@ test('the shipped map holds on the fake ChatGPT: nothing drifted, the models lis
   assert.deepEqual(report.drifted, [])
   assert.equal(report.snapshot, undefined)
   assert.deepEqual(report.models, ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'])
-  assert.equal(report.powerLevels, 5)
+  // The Chat menu of 2026-12-09 has no Power control, and nothing in the map clicks the picker of Work mode.
+  assert.equal(report.powerLevels, null)
+  assert.equal(fake.workToggles, 0, 'the checker clicked the Work-mode picker')
   const by = new Map(report.bindings.map((b) => [b.role, b]))
   // An empty composer shows Voice, not Send: Send cannot be checked without typing, and the Enter fallback is what resolves.
   assert.equal(by.get('composer.send')?.status, 'unchecked')
@@ -73,11 +75,20 @@ test('the shipped map holds on the fake ChatGPT: nothing drifted, the models lis
   assert.equal(fake.sent.length, 0, 'the checker sent a prompt')
 })
 
+test('a map that still binds Power (N-1) reads its levels from the older menu', { skip: skipHeaded }, async () => {
+  const fake = await fakeSite({ powerMenu: true })
+  const web: WebConfig = { ...webDefaults(profile(), POWER_MAP), url: `${fake.origin}/`, executablePath: CHROME }
+  const report = await siteCheck({ site: POWER_CHATGPT, web, session: new BrowserSession({ web, subprocess: realSubprocess() }) })
+  assert.deepEqual(report.drifted, [])
+  assert.equal(report.powerLevels, 5)
+  assert.deepEqual(report.models, ['Latest', 'GPT-6', 'GPT-5.6 Sol', 'GPT-5.5'])
+})
+
 test('a map whose model-list toggle matches nothing: the CLI names that role and what depends on it, with a snapshot, and exits 1', {
   skip: skipHeaded,
 }, async () => {
-  const fake = await fakeSite()
-  const map = parse(readFileSync(join(import.meta.dirname, '..', 'ui', 'chatgpt.ui.yaml'), 'utf8')) as {
+  const fake = await fakeSite({ powerMenu: true })
+  const map = structuredClone(POWER_SOURCE) as unknown as {
     elements: Record<string, { candidates: unknown[] }>
     settings: Record<string, number>
   }

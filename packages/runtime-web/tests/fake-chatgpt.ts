@@ -12,7 +12,9 @@
  *   (it had lost it on 2026-10-11, and lost it again on 2026-10-18: `unmarkedComposer`); another
  *   visible form does too, without the textbox;
  * - the textbox's accessible name is no longer "Ask ChatGPT" (since 2026-10-11; the new text is a stand-in);
- * - the model menu (`menu "Select ChatGPT model"`) has two views, as checked live on 2026-10-12: view A shows
+ * - the model menu (`menu "Select ChatGPT model"`) lists its radios at once since 2026-12-09 (live, Chat mode; `powerMenu` is the
+ *   older menu below);
+ * - until 2026-12-08 the model menu had two views, as checked live on 2026-10-12: view A shows
  *   the Power slider (arrow keys; `status` "Instant, 1 of 5."; levels Instant, Low, Medium, High, Max, or `powers`) and a view toggle
  *   (`[data-model-picker-view-toggle]`) labelled with the level; view B, after the toggle, shows only the model
  *   radios. Choosing a model returns to view A;
@@ -191,6 +193,13 @@ export interface FakeOptions {
   temporaryButton?: boolean
   /** The model menu is already open when the page loads (a previous attempt left it so). */
   menuOpen?: boolean
+  /**
+   * The model menu as it was until 2026-12-08 (the Power view and a view toggle, then the radios), for the tests of Power. Default
+   * false: the Chat menu of 2026-12-09, whose radios show at once, with no Power slider and no status. Then the page also has the
+   * hidden picker of Work mode (`[data-model-picker-view-toggle]`, "Select model"), which switches the page to Work when clicked and
+   * is counted (`GET /_/work-toggles`).
+   */
+  powerMenu?: boolean
   /** The Power levels, lowest first (default five). */
   powers?: string[]
   /** The Power slider ignores the arrow keys: it stays at the first level. */
@@ -345,14 +354,19 @@ ${missing ? `<div role="alert">Unable to load conversation ${missing}</div>` : '
   </main>
 </main>
 ${options.floatingChat ? '<section role="dialog" aria-label="Quick chat" data-floating-chat-surface><div id="float-log"></div><form><div contenteditable="true" role="textbox" aria-label="Message quick chat"></div></form></section>' : ''}
-<div role="menu" aria-label="Select ChatGPT model" id="model-menu" hidden>
+${
+  options.powerMenu
+    ? `<div role="menu" aria-label="Select ChatGPT model" id="model-menu" hidden>
   <div role="menuitem" data-model-picker-view-toggle id="power-label">Instant</div>
   <div id="view-a">
     <div role="status" id="power-status">Instant, 1 of ${options.powers.length}.</div>
     <div role="menuitem" aria-label="Power" tabindex="0" id="power" data-reasoning-slider><span role="slider" aria-hidden="true">●──</span></div>
   </div>
   <div id="model-radios" hidden></div>
-</div>
+</div>`
+    : `<div role="menu" aria-label="Select ChatGPT model" id="model-menu" hidden><div id="model-radios"></div></div>
+<button type="button" aria-label="Select model" data-model-picker-view-toggle id="work-toggle" hidden>Work</button>`
+}
 <div id="tools" hidden>
   <button type="button">Add photos &amp; files Upload from computer</button>
   <button type="button" id="tool-web">Web search Find real-time news and info</button>
@@ -389,19 +403,23 @@ function render() {
   if ($('stop')) $('stop').onclick = () => { running = false; render() }
 }
 function renderMenu() {
-  $('power-label').textContent = POWERS[power]
-  $('power-status').textContent = POWERS[power] + ', ' + (power + 1) + ' of ' + POWERS.length + '.'
-  $('picker').textContent = POWERS[power]
+  if (options.powerMenu) {
+    $('power-label').textContent = POWERS[power]
+    $('power-status').textContent = POWERS[power] + ', ' + (power + 1) + ' of ' + POWERS.length + '.'
+  }
+  $('picker').textContent = options.powerMenu ? POWERS[power] : model
   $('model-radios').innerHTML = options.models.map((m) => '<div role="menuitemradio" aria-checked="' + (m === model) + '"'
     + (options.lockedModels.includes(m) ? ' aria-disabled="true"' : '') + ' data-model="' + m + '">' + m + '</div>').join('')
   for (const el of document.querySelectorAll('[data-model]')) el.onclick = () => {
     if (el.getAttribute('aria-disabled') !== 'true') { model = el.dataset.model; showView('a'); renderMenu() }
   }
 }
-function showView(view) { $('view-a').hidden = view !== 'a'; $('model-radios').hidden = view !== 'b' }
-$('power-label').onclick = () => showView($('model-radios').hidden ? 'b' : 'a')
+function showView(view) { if (options.powerMenu) { $('view-a').hidden = view !== 'a'; $('model-radios').hidden = view !== 'b' } }
+if (options.powerMenu) $('power-label').onclick = () => showView($('model-radios').hidden ? 'b' : 'a')
+// The picker of Work mode: a click on it leaves the page in Work on every later load, as the live site did (2026-12-09).
+$('work-toggle')?.addEventListener('click', () => { mode = 'work'; render(); fetch('/_/work-toggles', { method: 'POST' }) })
 $('picker').onclick = () => { const open = $('model-menu').hidden; $('model-menu').hidden = !open; $('picker').setAttribute('aria-expanded', String(open)); showView('a'); renderMenu() }
-$('power').addEventListener('keydown', (e) => {
+$('power')?.addEventListener('keydown', (e) => {
   if (options.powerStuck) return
   if (e.key === 'ArrowRight') power = Math.min(POWERS.length - 1, power + 1)
   if (e.key === 'ArrowLeft') power = Math.max(0, power - 1)
@@ -647,6 +665,8 @@ export class FakeChatGpt {
   errorPagesShown = 0
   /** App pages served without the model picker so far (`pickerMissingLoads`). */
   pickerMissingShown = 0
+  /** How many times the page's Work-mode picker was clicked: a Site check that clicked it left the Account in Work. */
+  workToggles = 0
   /** Device checks of a `deviceBound` session, in order: whether each passed. */
   readonly deviceChecks: boolean[] = []
   /** Sessions signed in at `/signin` and the device key each was bound to. */
@@ -716,6 +736,7 @@ export class FakeChatGpt {
       halfDrawn: false,
       temporaryButton: true,
       menuOpen: false,
+      powerMenu: false,
       powers: ['Instant', 'Low', 'Medium', 'High', 'Max'],
       powerStuck: false,
       mfa: 'totp',
@@ -848,6 +869,10 @@ export class FakeChatGpt {
         `<!doctype html><html><body><p id="bound" hidden>signed in</p><script>caches.open('device').then((c) => c.put('/device-key', new Response('${key}'))).then(() => { document.getElementById('bound').hidden = false })</script></body></html>`,
       )
       return
+    }
+    if (url.pathname === '/_/work-toggles') {
+      if (req.method === 'POST') this.workToggles++
+      return void res.end(String(this.workToggles))
     }
     if (url.pathname === '/_/device' && req.method === 'POST') {
       let key = ''

@@ -104,6 +104,11 @@ before anything is typed.
 A Site whose map binds no Power control has no levels: there the model is the level. An Account on it offers only the
 tiers its `models` names, and a step's tier selects that model and nothing else.
 
+The shipped ChatGPT map is such a Site since 2026-12-09: its Chat-mode menu "Select ChatGPT model" shows the model
+radios at once, with no Power slider, so its Accounts name `models` for the tiers (`{economy: Latest, standard:
+Latest, frontier: Latest}`: the three alike for now). The map never clicks `[data-model-picker-view-toggle]`, the
+picker of Work mode, which leaves the Account in Work. Power stays in the map format and the driver for other maps.
+
 ### Concurrency: one Chrome, a tab per attempt
 
 Chrome locks a profile, so an Account has one Chrome and each attempt is a tab of it ([session.ts](src/session.ts)).
