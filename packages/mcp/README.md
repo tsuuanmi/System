@@ -176,3 +176,8 @@ check-run IDs with `artifact.cat` or run `system work trace`.
   session to print the command for the human.
 - **Front code read once** — an update of `mcp-front.mjs` reaches the sessions started after it; the release behind
   the front is picked up on every change of `current`.
+
+The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
+mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is
+in the test; `system mcp` serves stdio only) and runs it with `--spec-version 2026-07-28`. Every scenario passes except those the test
+names with a reason: a capability System does not declare (prompts, completions) or a fixture of the suite's reference server it has not.
