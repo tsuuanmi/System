@@ -1,13 +1,19 @@
 ---
 id: ADR-0035
 type: decision
-status: accepted
+status: superseded-in-part
 date: 2026-12-10
 summary: "`system mcp` replaces itself with the new release's server by execve (no front process) and serves no resource subscriptions, only readable resources and the toolsListChanged listen (the Host's work.watch, work.unwatch and work.changed go with them); Works are not MCP tasks while no client of System follows one."
 related: [ADR-0034, ADR-0033]
 ---
 
 # `system mcp` replaces itself and serves no resource subscriptions
+
+Status: superseded in part. Decisions not listed here still stand.
+
+| Decision | Replaced or amended by |
+|---|---|
+| 4 (no MCP tasks) | replaced by [ADR-0037](ADR-0037-a-submitted-work-is-an-mcp-task.md): `work_submit` answers with a task when the client offers Tasks |
 
 Settled by the operator on 2026-12-10. This replaces decisions 3 and 4 of
 [ADR-0034](ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md) and the "subscribable Item resources" of
