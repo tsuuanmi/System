@@ -188,9 +188,7 @@
     "anchors",
     "files",
     "tests",
-    "doneWhen",
-    "intent",
-    "workflow"
+    "doneWhen"
   ],
   "additionalProperties": false
 }
