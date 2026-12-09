@@ -64,7 +64,14 @@ account also needs `quotaGroup` (`gemini` or `3p`) and may set `agyHome`. Exampl
         runtime: codex
         capabilities: [code.tests]
         codexHome: codex/1
+    # attemptData:                      # the operator's data for one repository's Attempts (ADR-0030)
+    #   /home/me/workspaces/DNA: {DNA_RESULTS: /home/me/workspaces/DNA/results}
 ```
+
+`attemptData` maps a repository's absolute path to `{ NAME: value }`. An Attempt whose base is that repository gets the
+variables, and each value that is an existing absolute path is bound **read-only** in its Sandbox (never writable; a
+path that does not exist binds nothing and keeps its variable). An Attempt of another repository, or with no base, gets
+nothing. Only the operator sets it, in the Host profile; names are UPPER_SNAKE_CASE, not `HOME`, `PATH` or `CI`.
 
 ### The `web` Runtime
 

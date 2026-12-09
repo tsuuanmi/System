@@ -6,7 +6,7 @@
  * 30 s grace; whatever the attempt produced is kept as unaccepted partial output.
  * An attempt past its time limit is stopped the same way but fails: nobody cancelled it.
  */
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Artifacts } from '@system/artifacts/contract'
 import type { Tier, WorkerRequest, WorkerResult } from '@system/work'
@@ -86,6 +86,22 @@ export interface AgentWorkerOptions {
   sandbox?: () => Confiner | undefined
   /** The host's facts the Sandbox policy needs; a test injects them. */
   host?: SandboxHost
+  /** The operator's data paths per repository (the row's `attemptData`): an Attempt whose base is that repository gets the variables, and the paths read-only. */
+  attemptData?: Record<string, Record<string, string>>
+}
+
+/** The entry of `attemptData` for the Attempt's base repository; none for another repository or for no base. */
+function dataOf(all: Record<string, Record<string, string>> | undefined, repository: string | undefined): Record<string, string> | undefined {
+  if (!all || !repository) return undefined
+  const real = (p: string) => {
+    try {
+      return realpathSync(p)
+    } catch {
+      return p
+    }
+  }
+  const mine = real(repository)
+  return Object.entries(all).find(([path]) => path === repository || real(path) === mine)?.[1]
 }
 
 /** The Host's slots limit how many attempts of an account run at once, so none queues here. */
@@ -145,7 +161,7 @@ async function attempt(
   spawner: Spawner,
   attemptsDir: string,
   request: WorkerRequest,
-  { graceMs = CLOCKS.attemptGraceMs, drainMs = CLOCKS.drainMs, sandbox = () => undefined, host = realHost() }: AgentWorkerOptions,
+  { graceMs = CLOCKS.attemptGraceMs, drainMs = CLOCKS.drainMs, sandbox = () => undefined, host = realHost(), attemptData }: AgentWorkerOptions,
 ): Promise<WorkerResult> {
   const tier = requestedTier(request.capabilities)
   const model = tier ? account.models?.[tier] : account.models?.standard
@@ -206,7 +222,13 @@ async function attempt(
             // The adapter built the PATH (baseEnv); the Attempt's own `system` goes first on it, and the policy is from the same release (sbxpre-2, sbxpre-3).
             const given = attemptSandbox(
               ws,
-              { state: dirname(attemptsDir), command: account.command, env: invocation.env, writesRepository: writesRepository(request.capabilities) },
+              {
+                state: dirname(attemptsDir),
+                command: account.command,
+                env: invocation.env,
+                writesRepository: writesRepository(request.capabilities),
+                data: dataOf(attemptData, ws.base?.repository),
+              },
               host,
             )
             invocation.env = given.env

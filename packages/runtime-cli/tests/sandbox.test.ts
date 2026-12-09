@@ -84,7 +84,12 @@ async function setup(
   sandbox = true,
   runtime: 'claude-code' | 'antigravity' = 'claude-code',
   confiner: () => Confiner | undefined = () => localSandbox(),
-  options: { capabilities?: string[]; outputs?: string[]; agentScript?: string } = {},
+  options: {
+    capabilities?: string[]
+    outputs?: string[]
+    agentScript?: string
+    attemptData?: (repository: string, home: string) => Record<string, Record<string, string>>
+  } = {},
 ) {
   const dir = mkdtempSync(join(root, 'case-'))
   const home = join(dir, 'home'),
@@ -144,7 +149,11 @@ async function setup(
     signal: new AbortController().signal,
   }
   const attempts = join(state, 'attempts')
-  const worker = agentWorker(account, artifacts, processSpawner, attempts, { sandbox: confiner, host: host(home) })
+  const worker = agentWorker(account, artifacts, processSpawner, attempts, {
+    sandbox: confiner,
+    host: host(home),
+    ...(options.attemptData ? { attemptData: options.attemptData(repository, home) } : {}),
+  })
   return {
     worker,
     request,
@@ -655,6 +664,45 @@ test("an Attempt through the agent's entry gets its own `system` from the instal
     else process.env.SYSTEM_INSTALL = saved.install
     process.env.PATH = saved.path
   }
+})
+
+test("an Attempt reads the operator's data path of its repository read-only and gets its variable; another repository's Attempt gets neither", {
+  skip,
+}, async () => {
+  const probe = systemScript('echo "V=$DATA_DIR;"; cat "$DATA_DIR/panel.txt"; (echo x > "$DATA_DIR/w.txt") 2>/dev/null && echo "WROTE" || echo "READONLY"')
+  const run = async (entryFor: (repository: string) => string, data: string[]) => {
+    const s = await setup(
+      (h) => ({ ...realHost(), home: () => h }),
+      true,
+      'claude-code',
+      () => localSandbox(),
+      {
+        agentScript: probe,
+        attemptData: (repository, h) => {
+          const dir = join(h, 'data')
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(join(dir, 'panel.txt'), 'panel-contents')
+          data.push(dir)
+          return { [entryFor(repository)]: { DATA_DIR: dir, MISSING: join(h, 'nope') } }
+        },
+      },
+    )
+    try {
+      const result = await s.worker.run(s.request)
+      assert.equal(result.status, 'succeeded', result.reason)
+      return { message: result.message ?? '', dir: data[0]! }
+    } finally {
+      s.close()
+    }
+  }
+  const own = await run((r) => r, [])
+  assert.match(own.message, new RegExp(`V=${own.dir};`))
+  assert.match(own.message, /panel-contents/)
+  assert.match(own.message, /READONLY/)
+  assert.doesNotMatch(own.message, /WROTE/)
+  assert.equal(existsSync(join(own.dir, 'w.txt')), false)
+  const other = await run(() => join(root, 'another-repository'), [])
+  assert.doesNotMatch(other.message, /V=\/|panel-contents/)
 })
 
 test("with no install on PATH the Runtime's PATH is the one baseEnv gave", { skip }, async () => {

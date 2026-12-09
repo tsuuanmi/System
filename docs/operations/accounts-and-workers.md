@@ -73,6 +73,9 @@ persists, is shared input to the verdicts of every Work and repository, and must
 
 - Which paths are bound, left unbound or refused (before the checkout as an `error` verdict, or at each check with cause `load`) is in the [verifiers README](../../packages/verifiers/README.md#the-sandbox-item-sbx-6).
 - The paths are resolved once, before the checks run, and every check binds that list. A directory a check creates later under a writable path is not bound by a later check.
+
+A Worker's Attempt gets the same for its own repository through the `runtime-cli` row's `attemptData` (ADR-0030):
+`{ <repository path>: { NAME: value } }`, the variables given and each existing absolute path bound read-only, never writable; see the [runtime-cli README](../../packages/runtime-cli/README.md#composition).
 - A writable file is bound by its inode, so a tool that replaces it by rename fails there; bind its directory instead.
 
 These validations run only with a Sandbox (the check that a `*_HOME` or `*_DIR` path exists runs without one).

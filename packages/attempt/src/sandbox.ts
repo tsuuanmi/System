@@ -254,6 +254,8 @@ interface AttemptInput {
   env: Record<string, string>
   writesRepository: boolean
   release: HostRelease | undefined
+  /** The operator's data for this Attempt's repository (`attemptData`): variables given as they are; a value that is an existing absolute path is bound read-only, never writable. */
+  data?: Record<string, string>
 }
 
 /** The policy of an attempt: the facts are read here, and nothing runs. `command` is the Runtime's binary, `env` the variables it will get. */
@@ -290,7 +292,15 @@ export function attemptPolicy(ws: Workspace, input: AttemptInput, host: SandboxH
   const dir = host.gitCommonDir(ws.work)
   // The Sandbox mounts `hooks/` read-only, so a git directory with none gets an empty one (nothing there for the Host to run).
   if (writes && dir && !existsSync(join(dir, 'hooks'))) mkdirSync(join(dir, 'hooks'), { recursive: true })
-  return sandboxPolicy(ws, { home, state: input.state, ...(dir ? { common: { dir, hooks: true } } : {}), readOnly, readWrite, writesRepository: writes })
+  const data = Object.values(input.data ?? {}).filter((p) => isAbsolute(p) && existsSync(p))
+  return sandboxPolicy(ws, {
+    home,
+    state: input.state,
+    ...(dir ? { common: { dir, hooks: true } } : {}),
+    readOnly: [...new Set([...readOnly, ...data])],
+    readWrite,
+    writesRepository: writes,
+  })
 }
 
 /** The release the Host runs, with its entry (the `bin` field of packages/cli/package.json, as the install's launcher reads it). */
@@ -340,7 +350,7 @@ export function attemptSandbox(
   host: SandboxHost = realHost(),
 ): { env: Record<string, string>; policy: AttemptPolicy } {
   const release = host.release(input.env.PATH)
-  return { env: attemptEnv(ws, input.env, release), policy: attemptPolicy(ws, { ...input, release }, host) }
+  return { env: attemptEnv(ws, { ...input.env, ...input.data }, release), policy: attemptPolicy(ws, { ...input, release }, host) }
 }
 
 function attemptEnv(ws: Workspace, env: Record<string, string>, found: HostRelease | undefined): Record<string, string> {
