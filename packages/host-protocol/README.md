@@ -79,7 +79,7 @@ await serving.stop()                                // server, then the Host cor
   the connection, passed to every handler and recorded as the `caller` of each Work event the call causes. Until a hello
   succeeds, any other
   method is refused.
-- **Methods.** A table `method -> { params, handler, authority }`: `params` is a
+- **Methods.** A table `method -> { params, result, handler, authority }` (`result`, the zod shape of the reply, is required for a `caller` row): `params` is a
   zod schema (a row is built with `row`, whose handler takes `unknown` params checked by that schema), and a call that
   does not fit it gets `-32602` before the handler
   runs. A request that is not JSON-RPC 2.0 (`jsonrpc`, `id`, a string `method`, `params` an object if given) gets

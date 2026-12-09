@@ -10,7 +10,6 @@
     "milestone.merge": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "release.approve": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "status": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
-    "status.items": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "task.new": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "work.cancel": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",
     "work.replay": "no smoke test gives its name to a call or an MCP tool (a command that reaches it may be run); a by-name smoke test is owed",

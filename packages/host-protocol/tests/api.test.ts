@@ -30,3 +30,7 @@ test('every row of the table declares its Authority (operator, caller or worker)
     assert.ok(operators.includes(required), `${required} must have operator authority`)
   }
 })
+
+test('every caller row declares the zod schema of its result (the MCP outputSchema)', () => {
+  for (const [name, method] of Object.entries(table).filter(([, m]) => m.authority === 'caller')) assert.ok(method.result, `${name} has no result schema`)
+})
