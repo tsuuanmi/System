@@ -198,14 +198,15 @@ const code = (e: unknown) => (e instanceof GitError ? e.exitCode : undefined)
 /**
  * The content of `path` at `rev`, or undefined when that path (or rev) does not exist. Absent is told by git's own status:
  * `rev-parse --verify --quiet <rev>:<path>` exits 1 for a missing path or rev and 128 for a real failure (not a repository,
- * unreadable); the blob is then read by its id. A path that is not a file (a directory) is a GitError.
+ * unreadable); the blob is then read by its id. A path that is not a file (a directory, `cat-file -t` is `tree`) is undefined, not an error.
  */
 export async function readAt(repo: string, rev: string, path: string): Promise<string | undefined> {
   const oid = await verify(repo, `${rev}:${path}`)
-  return oid === undefined ? undefined : git(repo, ['cat-file', 'blob', oid])
+  if (oid === undefined) return undefined
+  return (await git(repo, ['cat-file', '-t', oid])).trim() === 'blob' ? git(repo, ['cat-file', 'blob', oid]) : undefined
 }
 
-/** `readAt`, blocking: for a synchronous interface. Unlike `readAt`, a path that is not a file (a directory) is undefined, not an error. */
+/** `readAt`, blocking: for a synchronous interface. Like `readAt`, a path that is not a file (a directory) is undefined, not an error. */
 export function readAtSync(repo: string, rev: string, path: string): string | undefined {
   const oid = verifySync(repo, `${rev}:${path}`)
   if (oid === undefined) return undefined
