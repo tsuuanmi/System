@@ -4,6 +4,7 @@
 //   FAKE:edit     write NOTE.md in the working directory
 //   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --no-commit --no-ff` on it in the working directory, as the merge Workflow's Worker is told to)
 //   FAKE:append   with FAKE:edit, add to NOTE.md instead of replacing it, so an attempt on an earlier change is a change again
+//   FAKE:write=PATH  write PATH (its folders made) in the working directory
 //   FAKE:outputs  write every listed output file
 //   FAKE:output-file=PATH  with FAKE:outputs, copy PATH from the working directory into each output file
 //   FAKE:satisfied  write the optional output listed (the one named `satisfied`) with the line `t/ok.test.mjs "holds"`, and change nothing
@@ -36,7 +37,7 @@
 // The model given with --model / -m is written into ENV.json and reported as served.
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
@@ -199,6 +200,11 @@ if (merged)
   }
 if (has('empty-reads')) appendFileSync(join(cwd, '.system', 'checks.yaml'), '    reads: []\n')
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
+const writes = prompt.match(/FAKE:write=(\S+)/)
+if (writes) {
+  mkdirSync(dirname(join(cwd, writes[1])), { recursive: true })
+  writeFileSync(join(cwd, writes[1]), 'test\n')
+}
 /** An output naming who wrote it and quoting each input file, so a test can see what a step read. */
 function signed(slot) {
   const read = [...prompt.matchAll(/^- ([a-z][a-z0-9-]*): (\/\S+)(?: \(artifact [^)]*\))?$/gm)].map(

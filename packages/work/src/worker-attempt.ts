@@ -268,6 +268,25 @@ export async function observeWorker(core: Core, attempt: WorkerAttempt, { result
       }
     }
   }
+  // donetest-1: a develop change must touch each entry test its Item's Done when names; the step's retry gives the Worker one more attempt.
+  // Not a Satisfied attempt (it wrote an optional output, so `holds`), not a Task without an Item, not another Workflow.
+  let untouched: string[] = []
+  if (status === 'succeeded' && !noChange && spec.workflow.id === 'develop' && s.outputs[0] && !s.mayBeEmpty && isJudged(spec, s.id, s.outputs[0])) {
+    const input = core.require(workId).state.input
+    const change = outputs[s.outputs[0]]
+    const holds = (s.optionalOutputs ?? []).some((slot) => outputs[slot])
+    if (input && change && !holds && core.specs.unchangedEntryTests) {
+      try {
+        untouched = await core.specs.unchangedEntryTests(change, input)
+      } catch {
+        /* a Task base or Item that cannot be read is never a failure of the step */
+      }
+      if (untouched.length) {
+        status = 'failed'
+        reason = `no change to the test${untouched.length > 1 ? 's' : ''} the Item's Done when names: ${untouched.join(', ')} ${untouched.length > 1 ? 'are' : 'is'} as at the Task's base`
+      }
+    }
+  }
   if (dropped) reason = reason ? `${reason}. ${dropped}` : dropped
   // tr-1: disclosure only; a change that edits or deletes an existing test is listed with the Worker's reason, and nothing here holds the step.
   let changedTests: ReturnType<typeof withReasons> | undefined
@@ -284,7 +303,16 @@ export async function observeWorker(core: Core, attempt: WorkerAttempt, { result
   // A cancel request is recorded by the drive, once every attempt of the Work has reported.
   // The attempt's failure as fields: the Runtime's own, else the web Runtime's `cause` marker, else the controller's `no-change`.
   const failure: FailureFields | undefined =
-    status !== 'failed' ? undefined : (result.failure ?? (result.cause ? { kind: result.cause } : noChange ? { kind: 'no-change' } : undefined))
+    status !== 'failed'
+      ? undefined
+      : (result.failure ??
+        (result.cause
+          ? { kind: result.cause }
+          : noChange
+            ? { kind: 'no-change' }
+            : untouched.length
+              ? { kind: 'no-change', cause: 'entry-test-unchanged' }
+              : undefined))
   const limited = status === 'failed' && !aborted && failure?.kind === 'quota'
   if (limited) {
     // Out until the reset the Runtime reported, else 5 hours: no reader failing can put it back in routing sooner.

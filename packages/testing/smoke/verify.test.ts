@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
-import { git } from '../support/repo.ts'
+import { git, makeRepo } from '../support/repo.ts'
 
 const cli = systemCli('system-verify')
 const home = cli.home
@@ -341,5 +341,40 @@ describe('verify', { concurrency: true }, () => {
     const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task('FAKE:outputs')])
     assert.equal(ran.status, 1)
     assert.match((await show(ran.stdout.trim())).events.find((e) => e.type === 'verified')!.verdict!, /^fail$/)
+  })
+
+  // donetest-1: the change must touch each entry test the Item's Done when names.
+  describe('an Item whose Done when names a test under entryTests', () => {
+    const itemRepo = (line: string) =>
+      makeRepo({
+        tmp: home,
+        branch: 'dev',
+        files: {
+          '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
+          '.system/repository.yaml': 'entryTests: [t/]\n',
+          'STATUS.md': `Aim: smoke\n\n- [ ] d-1 ${line}\n`,
+        },
+      })
+    const item = async (dir: string, text: string) =>
+      (await system(['task', 'new', '--text', text, '--repo', dir, '--item', 'd-1'])).stdout.trim().split('\n').at(-1)!
+
+    test('a change that leaves the named test as it is fails the implement attempt with cause entry-test-unchanged, naming the file', async () => {
+      const made = itemRepo('Do `STATUS.md`: "Aim:" Done when: a test `new t/d.test.ts` goes red first')
+      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir, 'FAKE:edit')])
+      assert.equal(ran.status, 1)
+      const record = (await show(ran.stdout.trim())) as unknown as {
+        events: { type: string; stepId?: string; status?: string; reason?: string; failure?: { kind: string; cause?: string } }[]
+      }
+      const observed = record.events.find((e) => e.type === 'observed' && e.stepId === 'implement')!
+      assert.equal(observed.status, 'failed')
+      assert.deepEqual(observed.failure, { kind: 'no-change', cause: 'entry-test-unchanged' })
+      assert.match(observed.reason!, /t\/d\.test\.ts/)
+    })
+
+    test('a change that adds the named test is not refused', async () => {
+      const made = itemRepo('Do `STATUS.md`: "Aim:" Done when: a test `new t/d.test.ts` goes red first')
+      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir, 'FAKE:edit FAKE:write=t/d.test.ts')])
+      assert.equal(ran.status, 0, ran.stderr)
+    })
   })
 })
