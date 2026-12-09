@@ -181,7 +181,9 @@ the Host log and `lastNotice`.
 `ask` never throws for a failure: it returns a response with `status: failed` and `error: { code, message, stage }`.
 `AskErrorCode` in [src/ask.ts](src/ask.ts) is the one list, the same for every Site. The Worker turns it into
 routing's failure fields (`failureOf` in [src/worker.ts](src/worker.ts)): `rate_limited` is `quota`, `signed_out` and
-`challenge` are `signed-out`, `attach_failed` is `attach`; the others say nothing to routing.
+`challenge` are `signed-out`, `attach_failed` is `attach`, `send_unknown`, `site_error`, non-launch `timeout` and `network`
+are `site`, `browser_failed`, launch `timeout` and `session_broken` are `adapter`, `ui_drift`, `invalid_request` and
+unexpected non-`ProviderError` exceptions are `process`, and `aborted` stays a cancel.
 
 | Code | When | What the operator or caller does |
 |---|---|---|

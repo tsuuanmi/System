@@ -250,8 +250,11 @@ test('failureOf maps a failed request to the failure fields routing reads, and n
   assert.deepEqual(failureOf({ code: 'timeout', message: 'x', stage: 'launch' }), { kind: 'adapter', cause: 'timeout' })
   assert.deepEqual(failureOf(error('browser_failed')), { kind: 'adapter', cause: 'browser_failed' })
   for (const code of ['ui_drift', 'invalid_request'] as const) assert.deepEqual(failureOf(error(code)), { kind: 'process', cause: code })
-  // The one open case: `failed` is placed by the operator, so it records no fields yet.
-  assert.equal(failureOf(error('failed')), undefined)
+  // `failed` is placed by `ProviderError.kind` (when one caused it) or as an unexpected exception.
+  assert.deepEqual(failureOf({ code: 'failed', kind: 'session_broken', message: 'x' }), { kind: 'adapter', cause: 'session_broken' })
+  assert.deepEqual(failureOf({ code: 'failed', kind: 'network', message: 'x' }), { kind: 'site', cause: 'network' })
+  assert.deepEqual(failureOf(error('failed')), { kind: 'process', cause: 'exception' })
+  assert.equal(failureOf({ code: 'failed', kind: 'aborted', message: 'x' }), undefined)
 })
 
 test('fillOutputs: a missing output is listed and the others kept; an empty one is `empty`; two blocks with one label are ambiguous', () => {
@@ -324,7 +327,16 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
     ['timeout', 'timeout'],
     ['provider_stalled', 'timeout'],
   ]
-  for (const [kind, code] of kinds) assert.equal(askError(provider(kind), 'wait', 5, 'web/x/y').code, code, kind)
+  for (const [kind, code] of kinds) {
+    const res = askError(provider(kind), 'wait', 5, 'web/x/y')
+    assert.equal(res.code, code, kind)
+    assert.equal(res.kind, kind, kind)
+  }
+  for (const kind of ['session_broken', 'network', 'aborted'] as const) {
+    const res = askError(provider(kind), 'wait', 5, 'web/x/y')
+    assert.equal(res.code, 'failed', kind)
+    assert.equal(res.kind, kind, kind)
+  }
   assert.equal(askError(provider('invalid_input', { attach: true }), 'send', undefined, 'web/x/y').code, 'attach_failed')
   const patchright = new errors.TimeoutError('Timeout 5000ms exceeded')
   assert.equal(askError(patchright, 'wait', 5, 'web/x/y').code, 'timeout')
@@ -335,7 +347,9 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
   assert.equal(askError(new TimedOut(), 'launch', 120, 'web/x/y').code, 'browser_failed')
   assert.equal(askError(new Failure('bad', 'invalid_request'), undefined, undefined, 'web/x/y').code, 'invalid_request')
   assert.equal(askError(new Failure('bad'), undefined, undefined, 'web/x/y').code, 'failed')
+  assert.equal(askError(new Failure('bad'), undefined, undefined, 'web/x/y').kind, undefined)
   assert.equal(askError(new Error('x'), 'launch', undefined, 'web/x/y').code, 'browser_failed')
+  assert.equal(askError(new Error('x'), 'wait', undefined, 'web/x/y').kind, undefined)
   const error = askError(provider('reauth_required'), 'auth', undefined, 'web/x/y')
   assert.ok(error.message.startsWith('web/x/y'), error.message)
   assert.equal(error.stage, 'auth')

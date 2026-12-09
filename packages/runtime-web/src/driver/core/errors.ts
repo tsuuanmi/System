@@ -7,42 +7,26 @@ export type ProviderErrorKind =
   | 'timeout'
   | 'provider_stalled'
   | 'session_broken'
-  | 'conversation_lost'
-  | 'input_dropped'
   | 'reauth_required'
   | 'challenge'
   | 'quota_exhausted'
-  | 'reconciliation_failed'
   | 'ui_drift'
   | 'config_error'
   | 'aborted'
   | 'invalid_input'
-  | 'internal'
   | 'overloaded'
-  | 'egress_denied'
-  | 'worker_changed'
 
 const DISPOSITIONS: Record<ProviderErrorKind, Disposition> = {
   network: 'BACKOFF',
   timeout: 'BACKOFF',
   provider_stalled: 'RECREATE_SESSION',
   session_broken: 'RECREATE_SESSION',
-  // The site positively no longer has the bound conversation: reopening it again cannot help.
-  conversation_lost: 'USER_ACTION',
-  // The site took the text away without answering (over its input limit): sending it again cannot help.
-  input_dropped: 'USER_ACTION',
   reauth_required: 'USER_ACTION',
   challenge: 'USER_ACTION',
   quota_exhausted: 'USER_ACTION',
-  reconciliation_failed: 'USER_ACTION',
   ui_drift: 'CONFIG_FIX', // update the provider's UI map (ADR-0021)
   config_error: 'CODE_FIX',
-  internal: 'CODE_FIX',
   overloaded: 'BACKOFF',
-  egress_denied: 'USER_ACTION',
-  // The Worker's configuration changed while the work waited, and no longer offers what it was routed
-  // to (its tier, or that tier's model; ADR-0073): nothing was sent, and routing serves it again at once.
-  worker_changed: 'IMMEDIATE',
   aborted: 'NONE',
   invalid_input: 'NONE',
 }

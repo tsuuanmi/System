@@ -62,6 +62,8 @@ export type AskErrorCode =
 
 export interface AskError {
   code: AskErrorCode
+  /** The `ProviderError` kind it came from, when one caused the failure. */
+  kind?: ProviderErrorKind
   message: string
   /** The stage that failed, when one had begun. */
   stage?: string
@@ -130,18 +132,23 @@ export function askError(error: unknown, stage: string | undefined, limitSeconds
   const first = (error as Error).message.split('\n')[0] ?? ''
   const at = stage === undefined ? {} : { stage }
   // The Site's own error in place of the answer keeps its one wording, whatever the Account.
-  if (error instanceof ProviderError && error.siteError) return { code: 'site_error', message: error.message, ...at }
+  if (error instanceof ProviderError && error.siteError) return { code: 'site_error', kind: error.kind, message: error.message, ...at }
   // Playwright's own class says it ran out of time.
   const timedOut = error instanceof errors.TimeoutError || error instanceof TimedOut
   const ranOut = timedOut || (error instanceof ProviderError && (error.kind === 'timeout' || error.kind === 'provider_stalled'))
   if (ranOut) {
     const after = limitSeconds === undefined ? '' : ` after ${limitSeconds} s`
     const code = stage === 'launch' ? 'browser_failed' : 'timeout'
-    return { code, message: `${label}: the ${stage ?? 'request'} stage timed out${after}${timedOut ? '' : `: ${first}`}`, ...at }
+    return {
+      code,
+      ...(error instanceof ProviderError ? { kind: error.kind } : {}),
+      message: `${label}: the ${stage ?? 'request'} stage timed out${after}${timedOut ? '' : `: ${first}`}`,
+      ...at,
+    }
   }
   if (error instanceof ProviderError) {
     const code = error.attach ? 'attach_failed' : (CODE_OF_KIND[error.kind] ?? 'failed')
-    return { code, message: `${label}: ${error.message}${code === 'signed_out' ? '; sign in again (system workers login)' : ''}`, ...at }
+    return { code, kind: error.kind, message: `${label}: ${error.message}${code === 'signed_out' ? '; sign in again (system workers login)' : ''}`, ...at }
   }
   if (error instanceof Failure) return { code: (error.code as AskErrorCode | undefined) ?? 'failed', message: `${label}: ${error.message}`, ...at }
   return { code: stage === 'launch' ? 'browser_failed' : 'failed', message: `${label}: ${first}`, ...at }
