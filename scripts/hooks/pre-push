@@ -30,7 +30,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   }
   check 'python3 scripts/docs.py check' python3 scripts/docs.py check
   # With the base, the Anchor rule (ADR-0029, Item cistatus-1) judges the lines the push adds, as the `statusmd` check does.
-  check 'node packages/work/bin/check-status.ts STATUS.md' env SYSTEM_CHECK_BASE=origin/dev "$bin/node" packages/work/bin/check-status.ts STATUS.md
+  check 'node packages/work/bin/check-status.ts' env SYSTEM_CHECK_BASE=origin/dev "$bin/node" packages/work/bin/check-status.ts
   check 'corepack pnpm typecheck' "$bin/corepack" pnpm typecheck
   # Only the packages the push affects since origin/dev (Items ckt-4, ckt-11), every package when origin/dev is missing. `corepack pnpm test` runs in the checks step.
   check 'unit-affected' "$bin/node" "$here/../unit-affected.ts" --base origin/dev --head "$local_sha" </dev/null
