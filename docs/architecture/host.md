@@ -53,7 +53,7 @@ at the same time.
 ```
 
 `system mcp` is an agent client of the same socket: a stdio MCP server that
-offers only the operations the table marks `authority: 'caller'`, and forwards each call.
+offers only the operations the table marks `authority: 'caller'`, and forwards each call; each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` (Item itemf-7).
 
 ## Parts
 

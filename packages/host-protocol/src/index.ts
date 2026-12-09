@@ -204,6 +204,8 @@ export interface Method {
   summary?: string
   /** The shape of `params`; a call that does not fit is refused with -32602 (by `row`), and the handler gets the parsed value. */
   params?: z.ZodType
+  /** The shape of the reply (ADR-0033 decision 5); required for a `caller` row, whose MCP tool declares it as `outputSchema`. */
+  result?: z.ZodType
   /** Takes the params as received: `row` checks them against `params` before its own handler sees them. */
   handler: (host: Host, params: unknown, caller: Caller, link: Link) => unknown | Promise<unknown>
   /** Who may call this operation (GLOSSARY, Authority); required for every row of the table. */
@@ -285,6 +287,7 @@ const builtin = (version: string): Methods => ({
   'host.status': {
     authority: 'caller',
     read: true,
+    result: z.looseObject({ version: z.string(), pid: z.number(), works: z.number(), recordBytes: z.number() }),
     summary:
       'Whether the Host answers, and the memory report (C18) counted from the records, for the growth budget: `{ version, pid, works, recordBytes }`, and `lane: { section, since }` while a commit lane section runs.',
     handler(host) {
@@ -310,6 +313,22 @@ export const annotationsOf = (row: Method): { readOnlyHint: boolean; destructive
 /** A row's JSON Schema of its params, as an MCP tool and `system schema` give it. */
 export const paramsSchemaOf = (row: Method): { type: 'object'; [key: string]: unknown } =>
   z.toJSONSchema(row.params ?? z.object({}).strict(), { io: 'input' }) as { type: 'object'; [key: string]: unknown }
+
+const resultJson = (row: Method) => (row.result ? (z.toJSONSchema(row.result, { io: 'output' }) as { type?: string; [key: string]: unknown }) : undefined)
+
+/**
+ * A row's result as the root object an MCP `outputSchema` must be: a result whose schema is not an object (a list, a text, a union)
+ * is the `result` property of one, and `structuredOf` makes the matching value.
+ */
+export const outputSchemaOf = (row: Method): { type: 'object'; [key: string]: unknown } | undefined => {
+  const json = resultJson(row)
+  if (!json) return undefined
+  return json.type === 'object' ? (json as { type: 'object' }) : { type: 'object', properties: { result: json }, required: ['result'] }
+}
+
+/** The `structuredContent` of a result for `outputSchemaOf`. */
+export const structuredOf = (row: Method, value: unknown): Record<string, unknown> =>
+  resultJson(row)?.type === 'object' ? (value as Record<string, unknown>) : { result: value ?? null }
 
 /** One printed row of the operation table (`system schema`). */
 interface OperationSchema {
