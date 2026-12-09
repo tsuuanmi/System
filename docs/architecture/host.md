@@ -199,7 +199,8 @@ An Account whose quota read fails with an authentication error is `unavailable` 
 reason `signed out`: routing skips it until a later read succeeds, and a step whose failure field
 says `signed-out` is an Outside failure with that cause.
 A Worker attempt that fails with `toolchain` (no usable Node or pnpm in the sandbox) or `adapter`
-(headless tool denial, non-JSON structured final result, or invalid model selection) is tried again
+(headless tool denial, non-JSON structured final result, or invalid model selection), or `site` (ADR-0031: the Site a
+web Worker drives failed; readers accept it before any producer writes it) is tried again
 on another capable Account; when no other Account is left, the Work fails with that reason.
 A step reopened after a retryable failure (route-1) is routed first to an Account of a Runtime
 that did not fail it, then to an Account that did not fail it, and only then to one that did; the

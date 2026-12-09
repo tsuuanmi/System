@@ -7,7 +7,19 @@ import type { FailureFields, FailureKind } from './failure.ts'
 import type { WorkEvent } from './record.ts'
 
 /** `flaky` and `process` (cls-3) are placed by structure in `summarize`, never by a reason's text: a check that passed on the re-run of the same change, and a "no change" after a correct change (a Process failure, GLOSSARY). */
-export type OutsideCause = 'quota' | 'restart' | 'conflict' | 'load' | 'slow-host' | 'attach' | 'flaky' | 'process' | 'signed-out' | 'toolchain' | 'adapter'
+export type OutsideCause =
+  | 'quota'
+  | 'restart'
+  | 'conflict'
+  | 'load'
+  | 'slow-host'
+  | 'attach'
+  | 'flaky'
+  | 'process'
+  | 'signed-out'
+  | 'toolchain'
+  | 'adapter'
+  | 'site'
 
 /** The Outside cause a failure kind stands for; `check` and `no-change` are failures of the change (or the Process), not Outside. */
 const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
@@ -20,10 +32,12 @@ const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
   load: 'load',
   attach: 'attach',
   timeout: 'slow-host',
+  site: 'site',
+  process: 'process',
 }
 
 /** Whether `cause` is a Worker start-up/adapter Outside failure that tries again on another Account and is not counted by a Pass's two-failed-Works rule (agyf-1). */
-export const isAccountRetryableOutside = (cause?: OutsideCause): boolean => cause === 'toolchain' || cause === 'adapter'
+export const isAccountRetryableOutside = (cause?: OutsideCause): boolean => cause === 'toolchain' || cause === 'adapter' || cause === 'site'
 
 /** Outside failures in a row on one step that hold the Work (cm-2); `OutsideRun` is the run kept in the step's state. */
 export type OutsideRun = { count: number; cause: OutsideCause; reason: string }
