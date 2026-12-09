@@ -418,3 +418,7 @@ Satisfied); `status` and `workers.list` (`ready`) use the same check.
 
 itemid-1: `task.new` for an Item also refuses, without `force`, when a succeeded Work of that Item ID and repository
 merged, naming that Work; a new Item cannot take the ID of a finished one.
+
+itemf-6: `items.query` reads the Items the way `status` does and adds the Works of each Item and the totals (ended, accepted, success rate, cost,
+duration, as `work.report` defines them). `status` and `items.query` flag a `todo` Item with an Anchor that no longer holds at the integration
+tip as `stale`, and a Claim with no Work for `claimIdleDays` of `.system/repository.yaml` as idle; nothing is ended or deleted.

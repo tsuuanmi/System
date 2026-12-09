@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import {
   directTask,
   factsOf,
+  itemsQuery,
   projectStatus,
   parseWorkflow,
   resolve,
@@ -506,6 +507,33 @@ export function operations(services: Services) {
         .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
         .strict(),
       handler: (host, p) => statusData(host, p),
+    }),
+    'items.query': row({
+      read: true,
+      authority: 'caller',
+      summary:
+        'Query the Items of a repository (ADR-0033): `{ repository, intent?, state?, since? }` gives `{ repository, items, totals, notes, missing? }`. Each of `items` is `{ id, title, state, works, stale?, staleReason?, idleClaim?, claimedBy?, intent? }` with `state` as `status` derives it and `works` the `{ id, status, admittedAt }` of its Works, oldest first. `stale` marks a `todo` Item with an Anchor that no longer holds at the tip of the integration branch (`staleReason` names it); `idleClaim` a Claim with no Work for `claimIdleDays` of `.system/repository.yaml` (default 7). `totals` are `items` `{ done, doing, todo, stale }` and `works` `{ ended, accepted, successRate, costUsd, worksWithUnknownCost, duration }`, the definitions `work.report` uses (`successRate` is `unknown` with no ended Work). `intent` (12 hex) keeps the Items that carry it, `state` those in that state, `since` the Works admitted at or after it. Nothing is changed or deleted.',
+      params: z
+        .object({
+          repository: z.string().min(1),
+          intent: z
+            .string()
+            .regex(/^[0-9a-f]{12}$/)
+            .optional(),
+          state: z.enum(['todo', 'doing', 'done']).optional(),
+          since: date.optional(),
+        })
+        .strict(),
+      handler: (host, p) =>
+        itemsQuery(p.repository, {
+          records: host.view.list(),
+          claims: host.view.claims(),
+          releaseHolds,
+          live: (workId) => host.view.live(workId),
+          ...(p.intent ? { intent: p.intent } : {}),
+          ...(p.state ? { state: p.state } : {}),
+          ...(p.since ? { since: p.since } : {}),
+        }),
     }),
     'item.claim': row({
       authority: 'caller',

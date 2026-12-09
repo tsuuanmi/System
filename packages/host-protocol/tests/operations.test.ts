@@ -262,6 +262,13 @@ test('every method of the table round-trips over the socket', async () => {
     lines.slice(0, 3),
   )
   assert.equal(data.missing, undefined)
+  // `items.query` counts the same Items (Item itemf-6).
+  const queried = (await call('items.query', { repository: project, state: 'todo' })) as { items: { id: string }[]; totals: { items: { todo: number } } }
+  assert.deepEqual(
+    queried.items.map((i) => i.id),
+    ['p-2', 'p-3'],
+  )
+  assert.equal(queried.totals.items.todo, 2)
   assert.equal(data.notes[1], 'line 4: not an Item line (- [ ] <id> <title>)')
   // A claim before a Work: status shows who and since when; an Item that is not in STATUS.md cannot be claimed.
   const claimed = (await call('item.claim', { repository: project, item: 'p-2', commandId: 'c-claim' })) as { who: string; at: string }
