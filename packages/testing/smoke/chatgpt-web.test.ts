@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { repo, systemCli } from '../support/cli.ts'
@@ -22,6 +22,8 @@ const system = (args: string[], input?: string) => cli.run(args, { input })
 const human = (args: string[], env?: Record<string, string>) => cli.run(args, { terminal: true, env })
 /** The fake sites run in their own processes: the CLI runner blocks this one while it waits. */
 const servers: ChildProcess[] = []
+/** The origin of the fake page the `web/chatgpt/latest` Account and the Site check use: the Chat menu of 2026-12-09, no Power control. */
+let latest = ''
 /** A fake site with these options; its origin. */
 async function site(options: object): Promise<string> {
   const server = spawn(process.execPath, [serve, JSON.stringify(options)], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -33,6 +35,7 @@ before(async () => {
   if (skip) return
   const answer = '```result\ncontent of result\nsecond line\n```'
   const signedIn = await site({ answer })
+  latest = await site({ answer })
   const signedOut = await site({ answer, signedIn: false })
   const erroring = await site({ answer, errorPages: 1000 })
   assert.equal(system(['init']).status, 0)
@@ -51,6 +54,13 @@ before(async () => {
         site: chatgpt
         capabilities: [research]
         url: ${signedIn}/
+        executablePath: ${CHROME}
+        timeouts: {load: 20, answer: 30, stable: 0.5}
+      - ref: web/chatgpt/latest
+        site: chatgpt
+        capabilities: [research.latest]
+        models: {economy: Latest, standard: Latest, frontier: Latest}
+        url: ${latest}/
         executablePath: ${CHROME}
         timeouts: {load: 20, answer: 30, stable: 0.5}
       - ref: web/chatgpt/anon
@@ -118,6 +128,46 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
   const workers = system(['workers'])
   assert.match(workers.stdout, /web\/chatgpt\/1\s+available/)
+})
+
+test('on the Chat menu with no Power control a Work runs on an Account whose `models` names Latest for each tier, and the Site check leaves the page in Chat mode', {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const task = system(['task', 'new', '--text', 'Say something on the new menu.']).stdout.trim().split('\n').at(-1)!
+  const ran = system(['work', 'submit', '--capability', 'research.latest', '--input', task])
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout)
+  const shown = system(['work', 'show', ran.stdout.trim()]).stdout
+  const record = JSON.parse(shown) as {
+    state: { status: string; steps: { task: { partial: { evidence: string } } } }
+    events: { type: string; worker?: { ref: string } }[]
+  }
+  assert.equal(record.state.status, 'succeeded', shown)
+  assert.equal(record.events.find((e) => e.type === 'observed')?.worker?.ref, 'web/chatgpt/latest')
+  const evidence = JSON.parse(system(['artifact', 'cat', record.state.steps.task.partial.evidence]).stdout) as { modelSelected?: string }
+  assert.equal(evidence.modelSelected, 'Latest')
+  // The Site check on the same page: nothing drifted, and the Work-mode picker was not clicked.
+  const checked = await new Promise<{ code: number | null; stdout: string }>((resolve) =>
+    execFile(
+      process.execPath,
+      [
+        join(repo, 'packages', 'runtime-web', 'src', 'site-check.ts'),
+        '--map',
+        join(repo, 'packages', 'runtime-web', 'ui', 'chatgpt.ui.yaml'),
+        '--profile',
+        mkdtempSync(join(home, 'check-')),
+        '--url',
+        `${latest}/`,
+        '--chrome',
+        CHROME,
+        '--json',
+      ],
+      (error, stdout, stderr) => resolve({ code: error ? ((error as { code?: number }).code ?? 1) : 0, stdout: stdout || stderr }),
+    ),
+  )
+  const report = JSON.parse(checked.stdout) as { drifted: string[] }
+  assert.deepEqual([checked.code, report.drifted], [0, []], checked.stdout)
+  assert.equal(await (await fetch(`${latest}/_/work-toggles`)).text(), '0')
 })
 
 test('a request the Site fails records the failure kind `site`, and `work report` counts it under the Outside cause `site`', { skip, timeout: 120_000 }, () => {

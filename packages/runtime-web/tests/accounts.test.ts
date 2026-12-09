@@ -11,7 +11,7 @@ import { after, test } from 'node:test'
 import type { WorkerPort } from '@system/work/contract'
 import { apply, type AccountConfig, type Config } from '../src/index.ts'
 import { offeredTiers } from '../src/worker.ts'
-import { MAP } from './chatgpt-site.ts'
+import { MAP, POWER_MAP } from './chatgpt-site.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'system-accounts-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -245,9 +245,12 @@ test('a url is https unless the host is this machine', () => {
 
 // WW8b: an Account offers the tiers when its Site map binds a Power control and the generic Procedures run it.
 test('a web account offers the three tiers when the map binds Power', () => {
-  assert.deepEqual(offeredTiers(MAP), ['tier.economy', 'tier.standard', 'tier.frontier'])
-  const { 'model.power': _, ...elements } = MAP.elements
-  assert.deepEqual(offeredTiers({ ...MAP, elements }), [])
+  assert.deepEqual(offeredTiers(POWER_MAP), ['tier.economy', 'tier.standard', 'tier.frontier'])
+  const { 'model.power': _, ...elements } = POWER_MAP.elements
+  assert.deepEqual(offeredTiers({ ...POWER_MAP, elements }), [])
+  // The shipped ChatGPT map binds no Power (2026-12-09): the model is the level.
+  assert.deepEqual(offeredTiers(MAP), [])
+  assert.deepEqual(offeredTiers(MAP, { economy: 'Latest', standard: 'Latest', frontier: 'Latest' }), ['tier.economy', 'tier.standard', 'tier.frontier'])
 })
 
 test('a registered web Worker reports the one list it is matched against, its Runtime abilities included (2026-12-01: `system workers` showed no web.search)', async () => {

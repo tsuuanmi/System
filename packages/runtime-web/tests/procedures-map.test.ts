@@ -11,6 +11,7 @@ import { bindings, bindingProblems, bindsModel, bindsPower, atOrigin } from '../
 import { webDefaults } from '../src/config.ts'
 import { loadUiMap } from '../src/driver/ui-ops/map.ts'
 import { loadSites, shippedSite } from '../src/sites.ts'
+import { POWER_MAP } from './chatgpt-site.ts'
 
 const MAP = `
 schema: ui-map@1.10
@@ -113,11 +114,15 @@ describe('the bindings of a map', () => {
     assert.equal(bindsModel(loadUiMap(MAP)), false)
     const chatgpt = shippedSite('chatgpt').map
     assert.equal(bindsModel(chatgpt), true)
-    const { [chatgpt.model.showModels]: _, ...actions } = chatgpt.actions
-    assert.equal(bindsModel({ ...chatgpt, actions }), true)
     const { [chatgpt.model.option]: __, ...elements } = chatgpt.elements
     assert.equal(bindsModel({ ...chatgpt, elements }), false)
-    assert.equal(bindsPower(shippedSite('chatgpt').map), true)
+    // ChatGPT's menu is itself the list since 2026-12-09: no `showModels` and no Power control. A map that binds them (N-1) still does.
+    assert.equal(chatgpt.actions[chatgpt.model.showModels], undefined)
+    assert.equal(bindsPower(chatgpt), false)
+    assert.equal(bindsModel(POWER_MAP), true)
+    assert.equal(bindsPower(POWER_MAP), true)
+    const { [POWER_MAP.model.showModels]: _, ...actions } = POWER_MAP.actions
+    assert.equal(bindsModel({ ...POWER_MAP, actions }), true)
   })
 })
 

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CHATGPT, MAP } from './chatgpt-site.ts'
+import { CHATGPT, MAP, POWER_CHATGPT } from './chatgpt-site.ts'
 import { evidenceOf, run, skip, text } from './attempt-support.ts'
 
 // WW5b (live 2026-11-07): one widget labelled `review` whose raw text holds ```ts and ```json fences, and Copy gives nothing.
@@ -65,7 +65,7 @@ test('the tier of a step selects its Power level before the send, the evidence s
   skip,
   timeout: 60_000,
 }, async () => {
-  const { artifacts, result, fake } = await run({ menuOpen: true }, ['report'], { tier: 'frontier' })
+  const { artifacts, result, fake } = await run({ menuOpen: true, powerMenu: true }, ['report'], { tier: 'frontier', extra: { site: POWER_CHATGPT } })
   assert.equal(result.status, 'succeeded', result.reason)
   const evidence = await evidenceOf(artifacts, result)
   assert.deepEqual([evidence.powerTarget, evidence.power, evidence.powerLevels], ['frontier', 'Max', 5])
@@ -86,9 +86,7 @@ test('on a Site with no Power control the tier of a step selects the model the A
   skip,
   timeout: 60_000,
 }, async () => {
-  const { 'model.power': _power, ...elements } = MAP.elements
-  const site = { ...CHATGPT, id: 'no-power', map: { ...MAP, elements } }
-  const { artifacts, result, fake } = await run({}, ['report'], { tier: 'frontier', extra: { site, models: { frontier: 'GPT-6' } } })
+  const { artifacts, result, fake } = await run({}, ['report'], { tier: 'frontier', extra: { models: { frontier: 'GPT-6' } } })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(fake.sent[0]!.model, 'GPT-6')
   const evidence = await evidenceOf(artifacts, result)
