@@ -1,0 +1,88 @@
+id: mcpv2-1
+title: Tests speak MCP through one helper on SDK v2's client
+goal: "Every test that is an MCP client connects through one helper,
+  `connectMcp` in `packages/testing/support/mcp.ts`, built on
+  `@modelcontextprotocol/client` 2.5.0 (`Client` and `StdioClientTransport` from
+  `@modelcontextprotocol/client/stdio`). The helper uses `versionNegotiation: {
+  mode: 'auto' }`. That mode probes `server/discover` and falls back to
+  `initialize`, so the tests keep passing against today's v1 server. mcpv2-2
+  then pins the helper to 2026-07-28 in one place. No test imports
+  `@modelcontextprotocol/sdk` after this Item. The server, the front and
+  `scripts/mcp-probe.mjs` do not change here."
+anchors:
+  - path: packages/testing/smoke/items.test.ts
+    excerpt: import { Client } from
+      '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: import { ResourceUpdatedNotificationSchema,
+      ToolListChangedNotificationSchema } from
+      '@modelcontextprotocol/sdk/types.js'
+  - path: packages/testing/package.json
+    excerpt: '"@modelcontextprotocol/sdk": "1.32.2",'
+files:
+  - path: packages/testing/support/mcp.ts
+    why: "the one MCP client helper: connect over stdio (command, args, env), with
+      the v2 Client and the notification schemas the tests need"
+    new: true
+  - path: packages/testing/package.json
+    why: add @modelcontextprotocol/client 2.5.0; keep @modelcontextprotocol/sdk
+      until mcpv2-5 only if a non-test file still needs it
+  - path: packages/mcp/tests/mcp.test.ts
+    why: connect through the helper
+  - path: packages/mcp/tests/workers-mcp-quota.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/authority.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/cli-host.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/confirm.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/defect.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/intent.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/items-query.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/items.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/mcp-front.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/mcp-output.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/mcp-restart.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/mcp-update.test.ts
+    why: connect through the helper
+  - path: packages/testing/smoke/trace.test.ts
+    why: connect through the helper
+  - path: pnpm-lock.yaml
+    why: the new dependency
+tests:
+  - path: packages/mcp/tests/mcp.test.ts
+    name: a subscribed resource is updated when its Work ends; reading it gives
+      work.show
+  - path: packages/testing/smoke/mcp-output.test.ts
+    name: "itemf-7: the Item resources read, and a subscriber to an Item is notified
+      when its Work ends"
+  - path: packages/testing/smoke/mcp-front.test.ts
+    name: after the install moves to a second release and the Host restarts, status
+      and work.submit succeed at the first call, served by the new release
+      client
+entryNone: "a test-only refactor: behaviour is unchanged, and the named smoke
+  tests through a real Host keep passing on the new client"
+doneWhen:
+  - text: "`git grep -l '@modelcontextprotocol/sdk' -- packages/testing
+      packages/mcp/tests` lists nothing"
+  - text: every test listed in files passes, unchanged in what it asserts, through
+      `connectMcp`
+intent: 6efb466c9e87
+workflow: maintain
+tier: standard
+invariants:
+  - what each test asserts stays the same
+  - packages/mcp/src, packages/mcp/bin and scripts/mcp-probe.mjs are not changed
+outOfScope:
+  - the server on SDK v2 (mcpv2-2)
+  - pinning the helper to 2026-07-28 (mcpv2-2)
