@@ -34,6 +34,7 @@ before(async () => {
   const answer = '```result\ncontent of result\nsecond line\n```'
   const signedIn = await site({ answer })
   const signedOut = await site({ answer, signedIn: false })
+  const erroring = await site({ answer, errorPages: 1000 })
   assert.equal(system(['init']).status, 0)
   // A second Site, listed in the row's `sites`: the shipped map again under another id, so the same fake page is its website.
   const second = join(home, 'chatgpt2.ui.yaml')
@@ -56,6 +57,12 @@ before(async () => {
         site: chatgpt
         capabilities: [web.search]
         url: ${signedOut}/
+        executablePath: ${CHROME}
+        timeouts: {load: 5, answer: 5, stable: 0.5}
+      - ref: web/chatgpt/broken
+        site: chatgpt
+        capabilities: [research.broken]
+        url: ${erroring}/
         executablePath: ${CHROME}
         timeouts: {load: 5, answer: 5, stable: 0.5}
       - ref: web/chatgpt2/default
@@ -111,6 +118,31 @@ test('a Work runs on the account: the answer fills the slot and the exchange is 
   assert.equal(system(['artifact', 'cat', record.state.steps.task.outputs.result]).stdout, 'content of result\nsecond line')
   const workers = system(['workers'])
   assert.match(workers.stdout, /web\/chatgpt\/1\s+available/)
+})
+
+test('a request the Site fails records the failure kind `site`, and `work report` counts it under the Outside cause `site`', { skip, timeout: 120_000 }, () => {
+  const task = system(['task', 'new', '--text', 'Say something the Site cannot show.']).stdout.trim().split('\n').at(-1)!
+  const ran = system(['work', 'submit', '--capability', 'research.broken', '--input', task])
+  const id = ran.stdout.trim()
+  assert.ok(id, ran.stderr)
+  const record = JSON.parse(system(['work', 'show', id]).stdout) as {
+    state: { status: string }
+    events: { type: string; failure?: { kind: string } }[]
+  }
+  assert.equal(record.state.status, 'failed')
+  assert.equal(record.events.find((e) => e.type === 'observed' && e.failure)?.failure?.kind, 'site')
+  const report = JSON.parse(system(['work', 'report', id]).stdout) as {
+    outsideFailures: number
+    unrecordedFailures: number
+    unknownFailures: number
+    failures: { outside?: string }[]
+  }
+  assert.deepEqual(
+    report.failures.map((f) => f.outside),
+    ['site'],
+  )
+  assert.equal(report.outsideFailures, 1)
+  assert.equal(report.unrecordedFailures + report.unknownFailures, 0)
 })
 
 test('the row settings reach a real Host: an Account on a Site listed in `sites`, with its own maxConcurrentAttempts, runs a Work', {

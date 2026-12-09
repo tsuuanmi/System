@@ -245,8 +245,13 @@ test('failureOf maps a failed request to the failure fields routing reads, and n
   assert.deepEqual(failureOf(error('signed_out')), { kind: 'signed-out', cause: 'reauth_required' })
   assert.deepEqual(failureOf(error('challenge')), { kind: 'signed-out', cause: 'challenge' })
   assert.deepEqual(failureOf(error('attach_failed')), { kind: 'attach' })
-  for (const code of ['site_error', 'timeout', 'failed', 'ui_drift', 'send_unknown', 'browser_failed', 'invalid_request'] as const)
-    assert.equal(failureOf(error(code)), undefined, code)
+  for (const code of ['send_unknown', 'site_error'] as const) assert.deepEqual(failureOf(error(code)), { kind: 'site', cause: code })
+  assert.deepEqual(failureOf({ code: 'timeout', message: 'x', stage: 'wait' }), { kind: 'site', cause: 'timeout' })
+  assert.deepEqual(failureOf({ code: 'timeout', message: 'x', stage: 'launch' }), { kind: 'adapter', cause: 'timeout' })
+  assert.deepEqual(failureOf(error('browser_failed')), { kind: 'adapter', cause: 'browser_failed' })
+  for (const code of ['ui_drift', 'invalid_request'] as const) assert.deepEqual(failureOf(error(code)), { kind: 'process', cause: code })
+  // The one open case: `failed` is placed by the operator, so it records no fields yet.
+  assert.equal(failureOf(error('failed')), undefined)
 })
 
 test('fillOutputs: a missing output is listed and the others kept; an empty one is `empty`; two blocks with one label are ambiguous', () => {
