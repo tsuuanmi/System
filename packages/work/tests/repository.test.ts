@@ -20,7 +20,14 @@ function setup(branch: string, file?: string) {
 test('a repository without the file has the defaults', async () => {
   const s = setup('dev')
   try {
-    assert.deepEqual(await repositoryConfig(s.local), { integrationBranch: 'dev', releaseBranch: 'main', batchPrefix: 'm/', remote: 'origin', entryTests: [] })
+    assert.deepEqual(await repositoryConfig(s.local), {
+      integrationBranch: 'dev',
+      releaseBranch: 'main',
+      batchPrefix: 'm/',
+      remote: 'origin',
+      entryTests: [],
+      claimIdleDays: 7,
+    })
     assert.equal((await readStatus(s.local)).ref, 'origin/dev')
     assert.equal(await branchRef(s.local, 'dev'), 'refs/remotes/origin/dev')
   } finally {
@@ -48,7 +55,14 @@ test('unknown keys, a bad name and a prefix without a slash are refused, naming 
   assert.throws(() => parseRepositoryConfig('integration: dev\n'), /repository\.yaml.*integration/)
   assert.throws(() => parseRepositoryConfig('integrationBranch: "a b"\n'), /integrationBranch/)
   assert.throws(() => parseRepositoryConfig('batchPrefix: batch\n'), /batchPrefix/)
-  assert.deepEqual(parseRepositoryConfig(''), { integrationBranch: 'dev', releaseBranch: 'main', batchPrefix: 'm/', remote: 'origin', entryTests: [] })
+  assert.deepEqual(parseRepositoryConfig(''), {
+    integrationBranch: 'dev',
+    releaseBranch: 'main',
+    batchPrefix: 'm/',
+    remote: 'origin',
+    entryTests: [],
+    claimIdleDays: 7,
+  })
 })
 
 test('a Batch prefix of batch/ is accepted on an Item line and m/ is then refused', () => {

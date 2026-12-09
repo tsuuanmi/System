@@ -52,3 +52,15 @@ test('release holds are asked only for the released: dependencies of this reposi
   await projectStatus(REPO, { records, read: status(text), releaseHolds: unknown })
   assert.equal(asked.filter((a) => a.startsWith('u:')).length, 2, 'an unknown answer is never remembered')
 })
+
+test('itemf-6: a Claim with no Work for more than the idle days is flagged, a young one is not, and nothing is ended', async () => {
+  const text = ['# Status', '', 'Aim: x', '', '- [ ] a-1 Old claim', '- [ ] a-2 Young claim', ''].join('\n')
+  const now = Date.now()
+  const claim = (item: string, ageDays: number) => ({ repository: REPO, item, who: 'tan', at: new Date(now - ageDays * 86_400_000).toISOString() })
+  const result = await projectStatus(REPO, { records: [], claims: [claim('a-1', 30), claim('a-2', 1)], read: status(text) })
+  const [old, young] = result.items
+  assert.equal(old!.idleClaim, true)
+  assert.match(old!.line, /claim idle/)
+  assert.equal(old!.state, 'doing')
+  assert.equal(young!.idleClaim, undefined)
+})

@@ -129,8 +129,16 @@ _Avoid_: rebase (a rebase is how it is applied), re-apply
 
 **Idle**:
 An Item that is claimed or in progress while no Work for it runs or waits;
-shown by `status`, never ended by System.
-_Avoid_: stale, abandoned, expired
+shown by `status`, never ended by System. A Claim with no Work for
+`claimIdleDays` (`.system/repository.yaml`) is flagged idle.
+_Avoid_: abandoned, expired
+
+**Stale**:
+A `todo` Item with an Anchor that no longer holds at the tip of the
+integration branch: the code its claim rests on has changed. Shown by `status`
+and `items.query`, never ended or deleted by System; the Item is rewritten
+or dropped by its author.
+_Avoid_: idle (that is about Work, not about the code), outdated
 
 **Ready**:
 An Item not yet done whose every Item it comes after is done; the Items a
