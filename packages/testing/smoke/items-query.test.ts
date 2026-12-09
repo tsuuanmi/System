@@ -8,8 +8,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
 import { stringify } from 'yaml'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { mergedWork } from '../support/records.ts'
 import { gitIn } from '../support/repo.ts'
@@ -27,8 +26,7 @@ interface Queried {
 }
 
 async function query(args: Record<string, unknown>): Promise<Queried> {
-  const client = new Client({ name: 'items-query', version: '0' })
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'items-query' })
   try {
     const result = (await client.callTool({ name: 'items.query', arguments: { repository: project, ...args } })) as {
       isError?: boolean

@@ -86,7 +86,7 @@ test('every system command is driven by a smoke test, or listed with a reason in
 })
 
 /** The number of exemptions entry-exemptions.json holds: lowered when one goes, so a new exemption means editing this in review. */
-const exemptionCount = { operations: 23, commands: 6 }
+const exemptionCount = { operations: 22, commands: 6 }
 
 test('the exemption lists hold no more than the pinned count', () => {
   assert.equal(Object.keys(exemptions.operations).length, exemptionCount.operations, 'operations exemptions: lower the constant when one goes')

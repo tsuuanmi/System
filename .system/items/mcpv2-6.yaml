@@ -1,0 +1,74 @@
+id: mcpv2-6
+title: The MCP probe learns the protocol version from the server, not from SDK
+  internals
+goal: "`scripts/mcp-probe.mjs` (the `mcp` afterInstall check) takes its 2026-era
+  version from a minified chunk of the SDK's ESM bundle. It finds the chunk file
+  name with a regular expression over the bundle text and picks an unnamed array
+  from that chunk's exports, which breaks at the next SDK release that renames
+  chunks. Replace that with the negotiation the protocol defines. The probe
+  sends `server/discover` with no version in `_meta`. The server answers
+  JSON-RPC error -32022 with the structured `error.data.supported`, and the
+  probe sends `server/discover` again and then `tools/list` with the first entry
+  of `data.supported` as `io.modelcontextprotocol/protocolVersion`. It still
+  exits 0 only when the server lists a tool. A server that answers the first
+  request with a result, or with any error other than -32022 carrying a
+  non-empty `data.supported` of `YYYY-MM-DD` strings, fails the probe with a
+  message naming what came back. The probe imports nothing of the SDK. The
+  `_meta` key names are the spec's own literal strings
+  (`io.modelcontextprotocol/protocolVersion`,
+  `io.modelcontextprotocol/clientCapabilities`,
+  `io.modelcontextprotocol/clientInfo`), written once in the probe as protocol
+  constants, not a version. The no-hardcoded test then asserts that the probe
+  holds no protocol version and sends the one the server named."
+anchors:
+  - path: scripts/mcp-probe.mjs
+    excerpt: const chunk = /from "(\.\/src-[^"]+\.mjs)"/.exec(readFileSync(esm,
+      'utf8'))?.[1]
+  - path: scripts/mcp-probe.mjs
+    excerpt: if (protocolVersion === undefined) throw new Error('the installed MCP
+      SDK lists no 2026-era protocol version')
+  - path: scripts/tests/no-hardcoded.test.ts
+    excerpt: test('mcp-probe sends the protocol version of the installed MCP SDK',
+      async () => {
+files:
+  - path: scripts/mcp-probe.mjs
+    why: negotiate from -32022 data.supported; drop the SDK import and the chunk
+      lookup
+  - path: scripts/tests/no-hardcoded.test.ts
+    why: the probe holds no version and sends the server's
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    why: the fake servers answer the versionless discover with -32022 and
+      data.supported
+tests:
+  - path: scripts/tests/no-hardcoded.test.ts
+    name: mcp-probe holds no protocol version and sends the one the server names in
+      -32022 data.supported
+    redFirst: true
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    name: "mcpv2-5: the probe passes the real system mcp over 2026-07-28 and fails a
+      server that answers only a 2025 initialize"
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    name: a server that lists a tool passes and the tool count is printed
+entry: packages/testing/smoke/mcp-probe.test.ts
+doneWhen:
+  - text: a fake server whose -32022 names a made-up version `2099-01-01` receives
+      `tools/list` with `_meta` version `2099-01-01`; `scripts/mcp-probe.mjs`
+      contains no `YYYY-MM-DD` literal and no import of
+      `@modelcontextprotocol/*`
+    test:
+      path: scripts/tests/no-hardcoded.test.ts
+      name: mcp-probe holds no protocol version and sends the one the server names in
+        -32022 data.supported
+  - text: the probe still passes the real `system mcp` and fails an initialize-only
+      server
+    test:
+      path: packages/testing/smoke/mcp-probe.test.ts
+      name: "mcpv2-5: the probe passes the real system mcp over 2026-07-28 and fails a
+        server that answers only a 2025 initialize"
+intent: 6efb466c9e87
+tier: standard
+invariants:
+  - the probe stays a plain Node script with --timeout and its exit codes
+  - no 2025 initialize and no fallback version
+outOfScope:
+  - the server (it already answers -32022 with data.supported)

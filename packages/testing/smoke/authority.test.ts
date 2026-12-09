@@ -8,8 +8,7 @@ import assert from 'node:assert/strict'
 import { rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp } from '../support/mcp.ts'
 import { NOT_ALLOWED, VERSION, connect, tableOf } from '../../host-protocol/src/index.ts'
 import { operatorSocketPath, socketPath } from '../../host-protocol/src/socket.ts'
 import { operations, type Services } from '../../host-protocol/src/operations.ts'
@@ -38,13 +37,7 @@ test('through a real Host, operator operations are absent from system mcp and re
     .map(([name]) => name)
   assert.ok(operators.includes('approval.decide'), 'approval.decide has operator authority')
 
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entryOf(repo), 'mcp'],
-    env: cli.env as Record<string, string>,
-  })
-  const client = new Client({ name: 'authority-smoke', version: '0' })
-  await client.connect(transport)
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'authority-smoke' })
   try {
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map((t) => t.name).sort(), callers.sort())

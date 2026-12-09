@@ -2,19 +2,18 @@
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { after, before, test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 
 const cli = systemCli('system-intent', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
-const client = new Client({ name: 'intent', version: '0' })
+let client: McpClient
 const BODY = '## Outcome\nA\n\n## Why\nB\n\n## Constraints\nC\n\n## Out of scope\nD\n'
 
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   await cli.start()
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  client = (await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'intent' })).client
 })
 
 after(async () => {

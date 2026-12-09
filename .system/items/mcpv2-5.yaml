@@ -1,0 +1,77 @@
+id: mcpv2-5
+title: "No 2025-era MCP code is left: the probe speaks 2026 and SDK v1 is gone"
+goal: "Finish ADR-0034 decision 1. `scripts/mcp-probe.mjs` is the `mcp`
+  afterInstall check. It runs against the installed release, which by then is
+  the same release as the probe. It speaks only the 2026 era: `server/discover`,
+  then `tools/list` with the request `_meta` envelope, and it exits 0 only when
+  the server lists a tool. It takes its protocol version from the installed SDK
+  v2 (no version written in the script, as the no-hardcoded rule asks), with no
+  fallback version and no `initialize`. Remove `@modelcontextprotocol/sdk` from
+  every package.json and from pnpm-lock.yaml. Add a test that fails when any
+  package.json depends on `@modelcontextprotocol/sdk` or any source, test or
+  script imports it. Update the probe's tests and the no-hardcoded test to the
+  2026 probe. Their fake servers answer `server/discover`, and a fake that
+  answers only `initialize` now fails the probe."
+anchors:
+  - path: scripts/mcp-probe.mjs
+    excerpt: return
+      createRequire(from)('@modelcontextprotocol/server').LATEST_PROTOCOL_VERSION
+  - path: scripts/mcp-probe.mjs
+    excerpt: return '2025-03-26'
+  - path: scripts/tests/no-hardcoded.test.ts
+    excerpt: test('mcp-probe sends the protocol version of the installed MCP SDK',
+      () => {
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    excerpt: test('the real `system` mcp answers initialize and tools/list', () => {
+  - path: .system/checks.yaml
+    excerpt: "run: node scripts/mcp-probe.mjs --timeout 30 -- system mcp"
+files:
+  - path: scripts/mcp-probe.mjs
+    why: 2026 era only, version from the installed SDK v2
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    why: fake servers answer server/discover; an initialize-only fake fails; the
+      real system mcp passes
+  - path: scripts/tests/no-hardcoded.test.ts
+    why: the probe's version comes from SDK v2
+  - path: scripts/tests/no-mcp-sdk-v1.test.ts
+    why: the guard against @modelcontextprotocol/sdk coming back
+    new: true
+  - path: packages/testing/package.json
+    why: drop @modelcontextprotocol/sdk
+  - path: pnpm-lock.yaml
+    why: no @modelcontextprotocol/sdk left
+tests:
+  - path: packages/testing/smoke/mcp-probe.test.ts
+    name: "mcpv2-5: the probe passes the real system mcp over 2026-07-28 and fails a
+      server that answers only a 2025 initialize"
+    redFirst: true
+  - path: scripts/tests/no-mcp-sdk-v1.test.ts
+    name: no package.json depends on @modelcontextprotocol/sdk and no file imports it
+    redFirst: true
+  - path: scripts/tests/no-hardcoded.test.ts
+    name: mcp-probe sends the protocol version of the installed MCP SDK
+entry: packages/testing/smoke/mcp-probe.test.ts
+doneWhen:
+  - text: the probe exits 0 against the real `system mcp` of the checkout and 1
+      against a fake that answers only `initialize`
+    test:
+      path: packages/testing/smoke/mcp-probe.test.ts
+      name: "mcpv2-5: the probe passes the real system mcp over 2026-07-28 and fails a
+        server that answers only a 2025 initialize"
+  - text: "`git grep -n '@modelcontextprotocol/sdk'` lists only the guard test
+      itself and docs that record the change"
+    test:
+      path: scripts/tests/no-mcp-sdk-v1.test.ts
+      name: no package.json depends on @modelcontextprotocol/sdk and no file imports
+        it
+after:
+  - mcpv2-3
+  - mcpv2-4
+intent: 6efb466c9e87
+tier: standard
+invariants:
+  - the probe stays a plain Node script run by path, with its --timeout option
+    and exit codes
+  - the `mcp` check line of .system/checks.yaml keeps its command
+outOfScope:
+  - the server, the front and conformance (mcpv2-2 to mcpv2-4)

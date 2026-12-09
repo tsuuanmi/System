@@ -8,9 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { connectMcp, type McpClient } from '../../testing/support/mcp.ts'
 import { TASK_KIND, taskSchema } from '@system/work'
 import { entryOf, repo } from '../../testing/support/cli.ts'
 import { fixture } from '../../testing/support/fixture.ts'
@@ -41,7 +39,7 @@ const services = {
 const table = tableOf(operations(services))
 let stop: () => Promise<void>
 let human1: Awaited<ReturnType<typeof connect>>
-const clients: Client[] = []
+const clients: McpClient[] = []
 
 before(async () => {
   const f = fixture()
@@ -67,20 +65,14 @@ after(async () => {
 })
 
 /** An MCP client on a `system mcp` child of this Host. */
-async function mcp(env: Record<string, string> = {}): Promise<Client> {
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry, 'mcp'],
-    env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1', ...env } as Record<string, string>,
-  })
-  const client = new Client({ name: 'test', version: '0' })
+async function mcp(env: Record<string, string> = {}): Promise<McpClient> {
+  const { client } = await connectMcp({ args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: home, SYSTEM_OPERATOR_ID: 'o1', ...env } })
   clients.push(client)
-  await client.connect(transport)
   return client
 }
 
 /** The text of a tool result, parsed; `error` when the tool reported one. */
-async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<{ error?: string; value?: any }> {
+async function call(client: McpClient, name: string, args: Record<string, unknown> = {}): Promise<{ error?: string; value?: any }> {
   const result = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { type: string; text: string }[] }
   const text = result.content[0]!.text
   return result.isError ? { error: text } : { value: JSON.parse(text) }
@@ -281,23 +273,25 @@ const textOf = (read: { contents: object[] }) => JSON.parse((read.contents[0] as
 test('a subscribed resource is updated when its Work ends; reading it gives work.show', { timeout: 120_000 }, async () => {
   const client = await mcp()
   const updated: string[] = []
-  client.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => {
+  client.setNotificationHandler('notifications/resources/updated', (n) => {
     updated.push(n.params.uri)
   })
   const id = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
   const uri = `system://work/${id}`
   assert.ok((await client.listResources()).resources.some((r) => r.uri === uri))
-  await client.subscribeResource({ uri })
+  const listen = await client.listen({ resourceSubscriptions: [uri] })
+  assert.deepEqual(listen.honoredFilter, { resourceSubscriptions: [uri] })
   await call(client, 'work.run', { workId: id })
   await until('the update', async () => updated.length > 0)
   assert.deepEqual(updated, [uri])
   const shown = textOf(await client.readResource({ uri }))
   assert.equal(shown.id, id)
   assert.equal(shown.state.status, 'succeeded')
-  // After an unsubscribe a later change says nothing.
+  // After the listen ends a later change says nothing.
+  await listen.close()
   const quiet = (await call(client, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  await client.subscribeResource({ uri: `system://work/${quiet}` })
-  await client.unsubscribeResource({ uri: `system://work/${quiet}` })
+  const other = await client.listen({ resourceSubscriptions: [`system://work/${quiet}`] })
+  await other.close()
   await call(client, 'work.run', { workId: quiet })
   await until('the Work to end', async () => (await call(client, 'work.events', { workId: quiet })).value.status === 'succeeded')
   await new Promise((r) => setTimeout(r, 100))
@@ -309,7 +303,7 @@ test('a subscribed resource is updated when its Work ends; reading it gives work
 test('a notice only wakes the client: one that was away reads work.events from its cursor and misses nothing', { timeout: 120_000 }, async () => {
   const first = await mcp()
   const id = (await call(first, 'work.submit', { capabilities: ['repo.write'], run: false })).value.id as string
-  await first.subscribeResource({ uri: `system://work/${id}` })
+  await first.listen({ resourceSubscriptions: [`system://work/${id}`] })
   const cursor = (await call(first, 'work.events', { workId: id })).value.events.at(-1).seq as number
   await first.close()
   // The Work ends while no client is connected: nobody hears a notice.
@@ -323,7 +317,7 @@ test('a notice only wakes the client: one that was away reads work.events from i
   assert.equal(missed.events.at(-1).type, 'terminal')
 })
 
-test('the initialize result carries instructions: the steps, the checks file and the human-only commands', { timeout: 120_000 }, async () => {
+test('the server/discover result carries instructions: the steps, the checks file and the human-only commands', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   for (const word of [
     'status',
@@ -404,14 +398,8 @@ test('an MCP server of older code than the Host recovers on the code under SYSTE
   const old = await connect(join(dir, 'system', 'host.sock'))
   await assert.rejects(old.call('host.hello', { version: VERSION, caller: human }), /the client is older: restart the client/)
   old.close()
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry, 'mcp'],
-    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
-  })
-  const client = new Client({ name: 'test', version: '0' })
+  const { client } = await connectMcp({ args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } })
   clients.push(client)
-  await client.connect(transport)
   const listed = await call(client, 'work.list')
   assert.equal(listed.error, undefined, listed.error)
   assert.deepEqual(listed.value, [])
@@ -443,14 +431,10 @@ test("an MCP server recovers on every update: the install's current link moves t
   const methods = operations({ capabilities: f.capabilities, artifact: (id: string) => artifacts.get(id) } as Services)
   const listen = (n: number) => serve(host, { path: join(dir, 'system', 'host.sock'), methods, version: `code-${n}`, onDisk: () => `code-${n}` })
   let server = await listen(1)
-  const client = new Client({ name: 'test', version: '0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry, 'mcp'],
-    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: join(dir, 'current'), SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
-  })
+  let client!: McpClient
   try {
-    await client.connect(transport)
+    client = (await connectMcp({ args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: join(dir, 'current'), SYSTEM_OPERATOR_ID: 'o1' } }))
+      .client
     for (const n of [1, 2, 3]) {
       if (n > 1) {
         move(n)
@@ -493,20 +477,19 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
     version: 'newer-code',
     onDisk: () => 'newer-code',
   })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [entry, 'mcp'],
-    env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
-  })
-  const client = new Client({ name: 'test', version: '0' })
-  clients.push(client)
   const changed: unknown[] = []
-  client.setNotificationHandler(ToolListChangedNotificationSchema, (notice) => {
-    changed.push(notice)
-  })
+  let client!: McpClient
   try {
-    await client.connect(transport)
+    client = (
+      await connectMcp({
+        args: [entry, 'mcp'],
+        env: { ...process.env, DSH_HOME: dir, SYSTEM_CODE: dir, SYSTEM_OPERATOR_ID: 'o1' },
+        notifications: { 'notifications/tools/list_changed': (notice) => changed.push(notice) },
+      })
+    ).client
+    clients.push(client)
     assert.equal(client.getServerCapabilities()?.tools?.listChanged, true)
+    await client.listen({ toolsListChanged: true })
     const initial = await client.listTools()
     assert.ok(!initial.tools.some((tool) => tool.name === 'test.ping'))
     const listed = await call(client, 'work.list')
@@ -540,15 +523,8 @@ test('fl-7: the first call after the Host restarts reconnects and is sent again 
     host = await f.startHost(join(dir, 'data'))
     server = await serve(host, { path: join(dir, 'system', 'host.sock'), methods })
   }
-  const client = new Client({ name: 'test', version: '0' })
+  const { client } = await connectMcp({ args: [entry, 'mcp'], env: { ...process.env, DSH_HOME: dir, SYSTEM_OPERATOR_ID: 'o1' } })
   clients.push(client)
-  await client.connect(
-    new StdioClientTransport({
-      command: process.execPath,
-      args: [entry, 'mcp'],
-      env: { ...process.env, DSH_HOME: dir, SYSTEM_OPERATOR_ID: 'o1' } as Record<string, string>,
-    }),
-  )
   const submit = { capabilities: ['repo.write'], run: false, commandId: 'c-restart' }
   const first = await call(client, 'work.submit', submit)
   assert.equal(first.error, undefined, first.error)

@@ -7,8 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { parse } from 'yaml'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { gitIn } from '../support/repo.ts'
 
@@ -17,9 +16,8 @@ const home = cli.home
 let project = ''
 
 /** One MCP tool call through a short-lived `system mcp`: the text of its result and whether it is an error. */
-async function tool(call: (client: Client) => Promise<unknown>): Promise<{ isError: boolean; text: string }> {
-  const client = new Client({ name: 'items', version: '0' })
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+async function tool(call: (client: McpClient) => Promise<unknown>): Promise<{ isError: boolean; text: string }> {
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'items' })
   try {
     const result = (await call(client)) as { isError?: boolean; content: { text: string }[] }
     return { isError: result.isError === true, text: result.content[0]!.text }

@@ -6,20 +6,19 @@ import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
 import { Artifacts, type RecordTable } from '@system/artifacts'
 import { registerRecordKinds } from '../../work/src/operator-records.ts'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { memoryBlobStore } from '../support/memory.ts'
 import { mergedWork } from '../support/records.ts'
 
 const cli = systemCli('system-defect', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
-const client = new Client({ name: 'defect', version: '0' })
+let client: McpClient
 
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   await cli.start()
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  client = (await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'defect' })).client
 })
 
 after(async () => {

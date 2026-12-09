@@ -6,8 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp } from '../support/mcp.ts'
 import { entryOf, fakeAgent, repo, systemCli } from '../support/cli.ts'
 import { gitIn } from '../support/repo.ts'
 
@@ -111,9 +110,7 @@ test('trace-1: system work trace and work.trace show a Work with one failed chec
   assert.equal(data.timeline[6]!.verdict, 'pass')
 
   // Caller operation `work.trace` through `system mcp`
-  const client = new Client({ name: 'trace-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: { ...process.env, DSH_HOME: home } })
-  await client.connect(transport)
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: { ...process.env, DSH_HOME: home }, name: 'trace-test' })
   try {
     const res = (await client.callTool({ name: 'work.trace', arguments: { workId } })) as { isError?: boolean; content: { text: string }[] }
     assert.notEqual(res.isError, true, res.content[0]!.text)

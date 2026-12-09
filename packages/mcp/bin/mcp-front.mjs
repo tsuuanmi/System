@@ -1,10 +1,11 @@
-// The front of `system mcp` (Item mcp-2): it owns the session's stdio and runs the MCP server of the release the install's
-// `current` link points to as a child (`system mcp` with SYSTEM_MCP_CHILD=1). When the link moves (a `system update`), or the
-// child exits, it starts the child again from `current`, replays the session's `initialize` and `notifications/initialized`,
-// sends `notifications/tools/list_changed`, and forwards the requests still unanswered and the new ones. Client fixes of a new
-// release therefore reach a session that began days earlier. It knows no MCP method but those three and imports nothing of a
-// release, so it needs no change to pick up later fixes; its own code is read once, when the session starts (an update of this
-// file reaches the sessions started after it).
+// The front of `system mcp` (Items mcp-2, mcpv2-3): it owns the session's stdio and runs the MCP server of the release the install's
+// `current` link points to as a child (`system mcp` with SYSTEM_MCP_CHILD=1). The server speaks only MCP 2026-07-28, which has no
+// handshake: every request carries what it needs. When the link moves (a `system update`), or the child exits, the front starts the
+// child again from `current` (with SYSTEM_MCP_REPLACED=1) and sends it every request still unanswered, an open `subscriptions/listen`
+// among them; the child tells that listen `notifications/tools/list_changed` itself. The front hides the second
+// `notifications/subscriptions/acknowledged` of a resent listen. Client fixes of a new release therefore reach a session that began
+// days earlier. It imports nothing of a release and no SDK, so it needs no change to pick up later fixes; its own code is read once,
+// when the session starts (an update of this file reaches the sessions started after it).
 import { spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -48,12 +49,12 @@ export function front({
     let swapping = false
     let ended = false
     let starts = []
-    let initialize
-    let initialized
-    let swaps = 0
+    let replaced = false
     /** Requests sent to the child and not answered yet, by id; a new child gets them again. */
     const pending = new Map()
-    const hidden = new Set()
+    /** Ids of the listens the client has seen acknowledged, and of those among them resent to a new child (its acknowledgement is hidden). */
+    const acknowledged = new Set()
+    const resent = new Set()
 
     const send = (line) => {
       if (child?.stdin.writable) child.stdin.write(`${line}\n`)
@@ -80,15 +81,20 @@ export function front({
         finish(1)
         return
       }
-      const spawned = spawn(node, [entry, 'mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...env, SYSTEM_MCP_CHILD: '1' } })
+      const spawned = spawn(node, [entry, 'mcp', ...args], {
+        stdio: ['pipe', 'pipe', 'inherit'],
+        env: { ...env, SYSTEM_MCP_CHILD: '1', SYSTEM_MCP_REPLACED: replaced ? '1' : '' },
+      })
       child = spawned
       spawned.stdin.on('error', () => {})
       createInterface({ input: spawned.stdout }).on('line', (line) => {
         if (child !== spawned) return
         const message = parse(line)
-        if (message && message.method === undefined && 'id' in message) {
-          if (hidden.delete(message.id)) return
-          pending.delete(message.id)
+        if (message && message.method === undefined && 'id' in message) pending.delete(message.id)
+        else if (message?.method === 'notifications/subscriptions/acknowledged') {
+          const id = message.params?._meta?.['io.modelcontextprotocol/subscriptionId']
+          if (resent.delete(id)) return
+          acknowledged.add(id)
         }
         stdout.write(`${line}\n`)
       })
@@ -107,20 +113,15 @@ export function front({
       })
     }
 
-    /** Start a child and bring it to where the session is: initialized, then the unanswered requests. */
+    /** Start a child and send it the requests still unanswered. */
     const launch = () => {
-      swaps++
       start()
-      if (!child || initialize === undefined) {
-        for (const line of pending.values()) send(line)
-        return
+      replaced = true
+      if (!child) return
+      for (const [id, line] of pending) {
+        if (acknowledged.has(id)) resent.add(id)
+        send(line)
       }
-      const id = `mcp-front-${swaps}`
-      hidden.add(id)
-      send(JSON.stringify({ ...initialize, id }))
-      if (initialized) send(initialized)
-      stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n`)
-      for (const line of pending.values()) send(line)
     }
 
     /** The link points to another release than the child's: replace the child. */
@@ -144,9 +145,12 @@ export function front({
     createInterface({ input: stdin }).on('line', (line) => {
       if (!line.trim()) return
       const message = parse(line)
-      if (message?.method === 'initialize') initialize = message
-      else if (message?.method === 'notifications/initialized') initialized = line
       swap()
+      if (message?.method === 'notifications/cancelled') {
+        pending.delete(message.params?.requestId)
+        acknowledged.delete(message.params?.requestId)
+        resent.delete(message.params?.requestId)
+      }
       if (message && message.method !== undefined && 'id' in message) pending.set(message.id, line)
       send(line)
     })

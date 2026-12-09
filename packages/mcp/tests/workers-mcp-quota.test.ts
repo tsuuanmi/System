@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fakeCodexHome } from '../../testing/support/accounts.ts'
 import { entryOf, repo, systemCli } from '../../testing/support/cli.ts'
+import { connectMcp } from '../../testing/support/mcp.ts'
 import { codexRateLimits, fakeQuotaCli, object } from '../../testing/support/quota.ts'
 
 test('workers.list through MCP returns each account quota without a token or a model turn', async (t) => {
@@ -40,9 +39,8 @@ test('workers.list through MCP returns each account quota without a token or a m
   )
   await cli.start()
 
-  const client = new Client({ name: 'quota-smoke', version: '0' })
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: { ...cli.env }, name: 'quota-smoke' })
   t.after(() => client.close())
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: { ...cli.env } as Record<string, string> }))
   const read = async () => {
     const result = await client.callTool({ name: 'workers.list', arguments: {} })
     assert.ok(!result.isError, JSON.stringify(result))

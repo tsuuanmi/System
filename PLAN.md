@@ -502,7 +502,8 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   of the classes `change:docs:` and `change:unit:`, eleven and seven in the three days before, when no Attempt ran the Preflight;
   and 6 Escaped defects in those 27 Items, each of an Item line this session wrote. The operator settled the
   morning's round the same day (Intent `b076cdfffa73`): the five web states and the two read-twice gaps wait until seen,
-  `system update` keeps reading `UPGRADING` as progress, `analyze-1` stays, Chrome's `session closed` is the fifth exception
+  `system update` keeps reading `UPGRADING` as progress, `analyze-1` stays (the operator removed it on 2026-12-09, with
+  no analysis named for it), Chrome's `session closed` is the fifth exception
   of AGENTS.md's rule on English text, and a map's answer clocks take effect (`webclock-1`). Two answers met facts found
   after the question and are asked again: the canary's inconclusive check is held by ADR-0003 decision 8 for every Workflow,
   and a failure's screenshot is an immutable Artifact in a store that deletes nothing. For the checks' Sandbox the operator

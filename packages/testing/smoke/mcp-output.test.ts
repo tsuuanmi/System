@@ -6,9 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
-import { ResourceUpdatedNotificationSchema } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/types.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn } from '../support/repo.ts'
@@ -16,7 +14,7 @@ import { gitIn } from '../support/repo.ts'
 const cli = systemCli('system-mcp-output', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
 let project = ''
-let client: Client
+let client: McpClient
 
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
@@ -30,8 +28,7 @@ before(async () => {
   writeFileSync(join(project, 'STATUS.md'), '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] o-1 Output `STATUS.md`: "Aim:"\n')
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
-  client = new Client({ name: 'mcp-output', version: '0' })
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  client = (await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'mcp-output' })).client
 })
 
 after(async () => {
@@ -73,8 +70,8 @@ test('itemf-7: the Item resources read, and a subscriber to an Item is notified 
   assert.equal(submitted.status, 0, submitted.stderr)
   const workId = submitted.stdout.trim()
 
-  const heard = new Promise<string>((resolve) => client.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => resolve(n.params.uri)))
-  await client.subscribeResource({ uri })
+  const heard = new Promise<string>((resolve) => client.setNotificationHandler('notifications/resources/updated', (n) => resolve(n.params.uri)))
+  await client.listen({ resourceSubscriptions: [uri] })
   const item = JSON.parse(((await client.readResource({ uri })).contents[0] as { text: string }).text)
   assert.equal(item.item.id, 'o-1')
   assert.deepEqual(
