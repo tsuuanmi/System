@@ -205,10 +205,37 @@ function clearStaleLock(profileDir: string, options: ProfileHolderOptions = {}):
 }
 
 /**
+ * The features patchright disables itself (its `disabledFeatures`, chromiumSwitches.ts), and the one System adds. Chrome reads only
+ * the last `--disable-features`, and ours comes after patchright's, so ours holds both lists. OptimizationGuideModelExecution off
+ * has the effect of the policy GenAILocalFoundationalModelSettings = 1 (no root): Chrome 155 neither downloads nor keeps its
+ * on-device model (chromeai-3). The smoke test chatgpt-web.test.ts compares the patchright part with the installed package.
+ */
+const DISABLED_FEATURES = [
+  'AvoidUnnecessaryBeforeUnloadCheckSync',
+  'DestroyProfileOnBrowserClose',
+  'DialMediaRouteProvider',
+  'GlobalMediaControls',
+  'HttpsUpgrades',
+  'LensOverlay',
+  'MediaRouter',
+  'PaintHolding',
+  'ThirdPartyStoragePartitioning',
+  'BlockOriginHeaderModificationOnRedirect',
+  'Translate',
+  'AutoDeElevate',
+  'OptimizationHints',
+  'msForceBrowserSignIn',
+  'msEdgeUpdateLaunchServicesPreferredVersion',
+  'OptimizationGuideModelExecution',
+]
+const DISABLE_FEATURES = `--disable-features=${DISABLED_FEATURES.join(',')}`
+
+/**
  * Chrome's own switches, copied from System 1's browser-patchright (CHROME_ARGS): pages render and update as if in the foreground
  * on a display nobody watches. The window is a real window of the display's size, so there is no emulated viewport.
  */
 export const CHROME_ARGS = [
+  DISABLE_FEATURES,
   '--no-first-run',
   '--no-default-browser-check',
   '--disable-background-timer-throttling',
