@@ -267,13 +267,39 @@ export interface McpSession {
   server: Server
   /** The connection ended: close the Host connection. */
   close(): Promise<void>
+  /** The Tasks adapter (ADR-0037): the answer to a request it serves, or undefined for a request the SDK's server serves. */
+  tasks(message: Request): Promise<Answer | undefined>
+}
+
+/** A JSON-RPC request as the adapter reads it. */
+interface Request {
+  id: string | number
+  method: string
+  params?: any
+}
+/** What the adapter answers: a result or an error. */
+type Answer = { result: Record<string, unknown> } | { error: { code: number; message: string } }
+
+/** The MCP Tasks extension of 2026-07-28, in `capabilities.extensions` and in a request's `clientCapabilities`. */
+const TASKS = 'io.modelcontextprotocol/tasks'
+const CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
+/** How often a client is told to ask `tasks/get` again, in ms. */
+const POLL_INTERVAL_MS = 2000
+
+/** Whether a request offers the Tasks extension. */
+const offersTasks = (message: Request): boolean => {
+  const capabilities = message.params?._meta?.[CLIENT_CAPABILITIES] as { extensions?: Record<string, unknown> } | undefined
+  return !!capabilities?.extensions && typeof capabilities.extensions === 'object' && TASKS in capabilities.extensions
 }
 
 /** The MCP server of one connection: a client of the Host opened on its first call (`open`, as `home`'s caller). */
 export function createMcpServer(home: string, open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>): McpSession {
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
-  const server = new Server({ name: 'system', version: '0.0.0' }, { capabilities: { tools: { listChanged: true }, resources: {} }, instructions: INSTRUCTIONS })
+  const server = new Server(
+    { name: 'system', version: '0.0.0' },
+    { capabilities: { tools: { listChanged: true }, resources: {}, extensions: { [TASKS]: {} } }, instructions: INSTRUCTIONS },
+  )
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
   const noticeFailed = (what: string) => (error: unknown) => {
     process.stderr.write(`system: mcp: ${what} not sent: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -403,26 +429,83 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       throw failed(error)
     }
   }
-  server.setRequestHandler('tools/call', async ({ params }, ctx) => {
+  /** The result of a tool call, as `tools/call` answers it: an error is the result's `isError`, never a protocol error. */
+  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown) => {
     try {
-      if (params.name === DECIDE) {
-        const result = await decide(params.arguments ?? {}, ctx.mcpReq.envelope)
+      if (name === DECIDE) {
+        const result = await decide(given, meta)
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
       }
-      if (!current.some((tool) => tool.name === params.name)) throw new Error(`unknown tool ${params.name}`)
-      let args = withWorkflowFile(params.name, params.arguments ?? {})
-      if (params.name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
-      const result = await forwarded(params.name, args)
-      const shown = params.name === 'work.show' ? boundShow(result) : result
-      const method = methods.get(params.name)
-      return {
-        content: [{ type: 'text' as const, text: boundText(JSON.stringify(shown) ?? 'null', params.name) }],
-        ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
-      }
+      if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)
+      let args = withWorkflowFile(name, given)
+      if (name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
+      return shownResult(name, await forwarded(name, args))
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
     }
-  })
+  }
+  /** A Host result as the tool result `system mcp` gives: bounded text, and `structuredContent` when the row declares a result. */
+  const shownResult = (name: string, result: unknown) => {
+    const shown = name === 'work.show' ? boundShow(result) : result
+    const method = methods.get(name)
+    return {
+      content: [{ type: 'text' as const, text: boundText(JSON.stringify(shown) ?? 'null', name) }],
+      ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
+    }
+  }
+  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope))
+  /**
+   * The Tasks adapter (ADR-0037). The SDK's server (@modelcontextprotocol/server 2.5.0) has no runtime for the 2026-07-28 Tasks extension, so
+   * `work.submit` offered Tasks and `tasks/*` are answered here, before it. Nothing is kept: a task is the Work, and its ID is the Work ID.
+   * Delete this adapter when typescript-sdk issue #2189 ships a server runtime for the extension.
+   */
+  const tasks = async (message: Request): Promise<Answer | undefined> => {
+    const refuse = (code: number, text: string): Answer => ({ error: { code, message: text } })
+    if (message.method === 'tools/call') {
+      if (message.params?.name !== 'work.submit' || !offersTasks(message)) return undefined
+      const result = await callTool('work.submit', message.params.arguments ?? {}, message.params._meta)
+      const id = (result.structuredContent as { id?: unknown } | undefined)?.id
+      // A refused or failed admission is today's answer; the Work is admitted before a task is named.
+      if ('isError' in result || typeof id !== 'string') return { result }
+      const now = new Date().toISOString()
+      const record = result.structuredContent as { state?: { status?: string } }
+      return { result: { resultType: 'task', ...taskOf(id, record, now, now) } }
+    }
+    if (!message.method.startsWith('tasks/')) return undefined
+    if (!offersTasks(message)) return refuse(-32021, `${message.method}: the client did not offer the ${TASKS} extension on this request`)
+    if (message.method !== 'tasks/get') return undefined
+    const taskId = message.params?.taskId
+    if (typeof taskId !== 'string' || !taskId) return refuse(-32602, 'tasks/get: taskId must be a Work ID')
+    let record: unknown
+    try {
+      record = await forwarded('work.show', { workId: taskId })
+    } catch (error) {
+      // The Host answered and refused (it knows no such Work): the ID names no task. Anything else is a Host that does not answer.
+      if (error instanceof RpcError) return refuse(-32602, `no task ${taskId}: ${error.message}`)
+      const now = new Date().toISOString()
+      return {
+        result: {
+          resultType: 'complete',
+          taskId,
+          status: 'failed',
+          createdAt: now,
+          lastUpdatedAt: now,
+          ttlMs: null,
+          error: { code: -32603, message: (error as Error).message },
+        },
+      }
+    }
+    const events = (record as { events?: { at?: string }[] }).events ?? []
+    const state = (record as { state?: { status?: string } }).state?.status
+    const task = taskOf(taskId, record as never, events[0]?.at ?? new Date().toISOString(), events.at(-1)?.at ?? new Date().toISOString())
+    return {
+      result: {
+        resultType: 'complete',
+        ...task,
+        ...(task.status === 'completed' ? { result: { ...shownResult('work.show', record), ...(state === 'succeeded' ? {} : { isError: true }) } } : {}),
+      },
+    }
+  }
   server.setRequestHandler('resources/list', async () => ({
     resources: ((await forwarded('work.list', {})) as { id: string; status: string }[]).map((work) => ({
       uri: `system://work/${work.id}`,
@@ -466,6 +549,22 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     async close() {
       if (session) (await session.catch(() => undefined))?.close()
     },
+    tasks,
+  }
+}
+
+/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; any end is `completed`, a failed or cancelled Work's with `isError` on its result. */
+function taskOf(taskId: string, record: { state?: { status?: string; awaiting?: string; reason?: string } }, createdAt: string, lastUpdatedAt: string) {
+  const status = record.state?.status
+  const ended = status !== undefined && status !== 'running' && status !== 'held'
+  return {
+    taskId,
+    status: ended ? ('completed' as const) : ('working' as const),
+    ...(status === 'held' ? { statusMessage: `held, awaiting ${record.state?.awaiting ?? 'a decision'}` } : {}),
+    createdAt,
+    lastUpdatedAt,
+    ttlMs: null,
+    pollIntervalMs: POLL_INTERVAL_MS,
   }
 }
 
@@ -506,7 +605,7 @@ export interface Follow {
  * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
  * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
-function stdioTransport(onClosed: () => void, follow: Follow | undefined): Transport {
+function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks: (message: Request) => Promise<Answer | undefined>): Transport {
   const { stdin, stdout } = process
   const wrapper: Transport = {
     start: async () => {
@@ -576,6 +675,13 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined): Trans
       }
       if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {
         await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: NO_RESOURCE_SUBSCRIPTIONS } })
+        return
+      }
+    }
+    if (isRequest(message) && (message.method === 'tools/call' || message.method.startsWith('tasks/'))) {
+      const answer = await tasks(message).catch((error): Answer => ({ error: { code: -32603, message: (error as Error).message } }))
+      if (answer) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, ...answer } as JSONRPCMessage)
         return
       }
     }
@@ -691,6 +797,12 @@ export async function runMcp(
     return 2
   }
   const sessions: McpSession[] = []
+  /** The Tasks adapter answers through the newest session (one per connection); with none yet, a session of its own, closed with the others. */
+  const tasks = (message: Request) => {
+    let session = sessions.at(-1)
+    if (!session) sessions.push((session = createMcpServer(home, open)))
+    return session.tasks(message)
+  }
   const closed = new Promise<void>((resolve) => {
     serveStdio(
       () => {
@@ -700,7 +812,7 @@ export async function runMcp(
       },
       {
         legacy: 'reject',
-        transport: stdioTransport(resolve, follow),
+        transport: stdioTransport(resolve, follow, tasks),
         onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
       },
     )
