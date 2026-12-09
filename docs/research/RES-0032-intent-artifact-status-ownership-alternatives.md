@@ -21,7 +21,7 @@ the System ledger. The desired future relationship is developed in
 [RES-0033](RES-0033-intent-to-evidence-graph-vision.md).
 
 System baseline on dev 123741c094c1:
-[PLAN](../../PLAN.md), [STATUS](../../STATUS.md),
+[PLAN](../../PLAN.md), [.system/items/](../../.system/items/),
 [operator records](../../packages/work/src/operator-records.ts),
 [status parser](../../packages/work/src/status-parse.ts),
 [Work gate](../../packages/work/src/gate.ts),

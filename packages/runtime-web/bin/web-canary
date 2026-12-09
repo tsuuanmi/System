@@ -17,7 +17,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const bin = JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')).bin
 const system = process.env.SYSTEM_BIN || process.execPath
 const systemArgs = process.env.SYSTEM_BIN ? [] : [join(repo, 'packages', 'cli', typeof bin === 'string' ? bin : bin.system)]
-const workflow = join(repo, 'packages', 'workflows', 'research.yaml')
+const workflow = join(repo, 'packages', 'workflows', 'canary.yaml')
 
 // A question with a stable answer and one page the citation verifier can read: the
 // canary measures the Website Worker, not whatever third-party page it picks. The
@@ -30,7 +30,7 @@ const OLDER_QUESTIONS = ['What is the capital of France? Cite one page that says
 // is told by the target the run chose (its evidence's `powerTarget`, else the tier its step was dispatched with):
 // runs at another target, or before there was one, are an older series.
 const SERIES_TARGET = 'standard'
-// The Worker step of packages/workflows/research.yaml; the verifier step is `citations`.
+// The Worker step of packages/workflows/canary.yaml; the verifier step is `citations`.
 const WORKER_STEP = 'investigate'
 const VERIFIER_STEP = 'citations'
 // The WW gate: at least this many runs over both Accounts, at least this share accepted.

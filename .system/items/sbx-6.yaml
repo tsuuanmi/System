@@ -1,0 +1,29 @@
+id: sbx-6
+title: The code.required-checks and release.install-check checks run in the Sandbox
+goal: "The checks of `code.required-checks` and `release.install-check` run in
+  the Sandbox (packages/verifiers/src/checks.ts,
+  packages/verifiers/src/install-check.ts) with the same policy builder (the
+  check's worktree and scratch home writable, the home and `$DSH_HOME/system`
+  hidden, network kept); red first in packages/verifiers/tests: a check whose
+  `run` reads a file under `$DSH_HOME/system` fails, and fails on the base; the
+  time of the `unit` and `smoke` checks before and after is in the Item's
+  result"
+anchors:
+  - path: packages/verifiers/src/checks.ts
+    excerpt: REPO_CHECKS_RELEASE,
+files:
+  - path: packages/verifiers/src/checks.ts
+    why: runs the checks in the Sandbox
+  - path: packages/verifiers/src/install-check.ts
+    why: runs the checks in the Sandbox
+tests:
+  - path: packages/verifiers/tests/check-plan.test.ts
+    name: a check whose `run` reads a file under `$DSH_HOME/system` fails, and fails
+      on the base
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - sbx-4
+intent: ac814b8d8bc7
+branch: m/dsh

@@ -4,12 +4,14 @@
 //   FAKE:edit     write NOTE.md in the working directory
 //   (an integration Task, ckt-8, says "Merge `origin/m/<name>` into this tree": run `git merge --no-commit --no-ff` on it in the working directory, as the merge Workflow's Worker is told to)
 //   FAKE:append   with FAKE:edit, add to NOTE.md instead of replacing it, so an attempt on an earlier change is a change again
+//   FAKE:write=PATH  write PATH (its folders made) in the working directory
 //   FAKE:outputs  write every listed output file
 //   FAKE:output-file=PATH  with FAKE:outputs, copy PATH from the working directory into each output file
 //   FAKE:satisfied  write the optional output listed (the one named `satisfied`) with the line `t/ok.test.mjs "holds"`, and change nothing
 //   FAKE:sign     with FAKE:outputs, each file names its runtime, repeats the prompt's Context header and quotes every input file listed
 //   FAKE:hang=STEP:FILE  at step STEP, unless FILE exists: create it and wait (until SIGTERM, then exit 143)
 //   FAKE:cite=URL with FAKE:outputs, "sources" cites URL with the quote QUOTE below, and every other output ends with the citation [s1]
+//   FAKE:answered=VALUE  with FAKE:outputs, sets "answered" in "sources" (default "full" when FAKE:cite is set; "omit" leaves the field out)
 //   FAKE:sleep    unless PARTIAL.md exists: wait; on SIGTERM write PARTIAL.md and exit 143
 //   FAKE:stubborn ignore SIGTERM (the grace then ends in SIGKILL)
 //   FAKE:ready=FILE  with FAKE:sleep or FAKE:stubborn, create FILE once the SIGTERM handler is in place, so a test stops the agent on that, not after a delay
@@ -36,7 +38,7 @@
 // The model given with --model / -m is written into ENV.json and reported as served.
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
@@ -199,6 +201,11 @@ if (merged)
   }
 if (has('empty-reads')) appendFileSync(join(cwd, '.system', 'checks.yaml'), '    reads: []\n')
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
+const writes = prompt.match(/FAKE:write=(\S+)/)
+if (writes) {
+  mkdirSync(dirname(join(cwd, writes[1])), { recursive: true })
+  writeFileSync(join(cwd, writes[1]), 'test\n')
+}
 /** An output naming who wrote it and quoting each input file, so a test can see what a step read. */
 function signed(slot) {
   const read = [...prompt.matchAll(/^- ([a-z][a-z0-9-]*): (\/\S+)(?: \(artifact [^)]*\))?$/gm)].map(
@@ -211,10 +218,12 @@ function signed(slot) {
 }
 const QUOTE = 'System verifies citations exactly'
 const cited = /FAKE:cite=(\S+)/.exec(prompt)?.[1]
+const answered = /FAKE:answered=(\S+)/.exec(prompt)?.[1]
 const outputFile = /FAKE:output-file=(\S+)/.exec(prompt)?.[1]
 if (has('outputs')) {
   for (const [, slot, path] of prompt.matchAll(/^- ([a-z][a-z0-9-]*) \(the file (\/[^)]+)\)$/gm)) {
-    const sources = { sources: cited ? [{ id: 's1', url: cited, quote: QUOTE, claims: ['System checks quotes'] }] : [] }
+    const declared = answered === 'omit' ? {} : answered ? { answered } : cited ? { answered: 'full' } : {}
+    const sources = { ...declared, sources: cited ? [{ id: 's1', url: cited, quote: QUOTE, claims: ['System checks quotes'] }] : [] }
     writeFileSync(
       path,
       outputFile

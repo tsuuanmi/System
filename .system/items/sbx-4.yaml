@@ -1,0 +1,32 @@
+id: sbx-4
+title: A sandboxed Attempt runs through ctx.sandbox.confine
+goal: "A sandboxed Attempt runs through `ctx.sandbox.confine`
+  (packages/runtime-cli/src/agent.ts): it refuses an `enforcement` other than
+  `full` and maps `SandboxUnavailableError`/`SandboxPreparationError` to cause
+  `load` as today, records `scope.sandbox` from the runner's facts, sets
+  `npm_config_store_dir` under the Attempt in the spawn env and creates an empty
+  `hooks/` when the git dir has none; `sandboxArgv`, `SandboxPlan` and the bwrap
+  probe of sandbox.ts are deleted; every real-bwrap case of
+  packages/runtime-cli/tests/sandbox.test.ts still passes; red first: a case
+  that a Worker running `cat` on a file of the credential store under
+  `$DSH_HOME/system` fails, and a case that a non-`full` report fails the
+  Attempt with cause `load`, both failing on the base"
+anchors:
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: export interface Account {
+files:
+  - path: packages/runtime-cli/src/agent.ts
+    why: runs the Attempt through `ctx.sandbox.confine`
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    why: the test the line names
+tests:
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    name: the plan test and the real-bwrap cases named by the line
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+after:
+  - sbx-2
+  - sbx-3
+intent: ac814b8d8bc7
+branch: m/dsh

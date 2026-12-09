@@ -23,6 +23,10 @@
  * `citations-v3` (verifier version 5): as v2, except that the completeness
  * check ignores text inside inline code and fenced code blocks when it collects
  * the report's `[id]`s. Quote matching is unchanged.
+ *
+ * `citations-v4` (verifier version 6): as v3, except that the `sources`
+ * Artifact must declare `"answered": "full"` (one of `"full"`, `"partial"`,
+ * `"none"`): missing or anything other than `"full"` fails the check.
  */
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
@@ -71,6 +75,12 @@ const sourcesSchema = z
         })
         .strict(),
     ),
+  })
+  .strict()
+
+const sourcesSchemaV4 = sourcesSchema
+  .extend({
+    answered: z.enum(['full', 'partial', 'none']).optional(),
   })
   .strict()
 
@@ -126,7 +136,7 @@ export function normalize(text: string): string {
     .toLowerCase()
 }
 
-const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3']
+const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3', 'citations-v4']
 const USER_AGENT_V2 = 'System-citation-check/1.0 (+https://github.com/tsuuanmi/System)'
 const MAX_PASSAGE = 300
 
@@ -278,7 +288,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
   const producer = { type: 'verifier' as const, ref: 'research.citation-check' }
   return {
     ref: 'research.citation-check',
-    version: '5',
+    version: '6',
     capabilities: ['research.citation-check'],
     accepts: ['file'],
     async criteria({ name }) {
@@ -302,13 +312,19 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
         }
       const problems: string[] = []
       const results: CheckResult[] = []
-      let parsed: z.infer<typeof sourcesSchema> | undefined
+      const isV4 = criteria.name === 'citations-v4'
+      let parsed: z.infer<typeof sourcesSchemaV4> | undefined
       try {
-        const checked = sourcesSchema.safeParse(JSON.parse(Buffer.from(await artifacts.readBytes(request.subject)).toString('utf8')))
+        const raw = JSON.parse(Buffer.from(await artifacts.readBytes(request.subject)).toString('utf8')) as unknown
+        const checked = (isV4 ? sourcesSchemaV4 : sourcesSchema).safeParse(raw)
         if (checked.success) parsed = checked.data
         else problems.push(describeIssues(checked.error, ''))
       } catch (error) {
         problems.push(`not JSON: ${(error as Error).message}`)
+      }
+      if (parsed && isV4) {
+        if (parsed.answered === undefined) problems.push('missing "answered" (must be "full")')
+        else if (parsed.answered !== 'full') problems.push(`"answered" is "${parsed.answered}", not "full"`)
       }
       if (parsed) {
         if (parsed.sources.length < criteria.minSources) problems.push(`${parsed.sources.length} source(s); at least ${criteria.minSources} required`)
@@ -325,7 +341,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
             return undefined
           },
         )
-        if (read !== undefined) problems.push(...completeness(read, parsed.sources, criteria.name === 'citations-v3'))
+        if (read !== undefined) problems.push(...completeness(read, parsed.sources, criteria.name === 'citations-v3' || isV4))
       }
       if (parsed && !problems.length) {
         for (const source of parsed.sources) {

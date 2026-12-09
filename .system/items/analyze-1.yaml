@@ -1,0 +1,28 @@
+id: analyze-1
+title: An `analyze` Workflow for data analysis, designed on the first mtdna_raw
+  analysis
+goal: "An `analyze` Workflow for data analysis, designed on the first real
+  analysis of mtdna_raw (Intent 3b9b6939783e decision 5): a Worker step makes
+  the analysis outputs, a verifier re-runs it and requires the same output
+  hashes and the declared schema, and accept requires it, with no code checks;
+  first the Operator names the analysis and mtdna_raw is bootstrapped (`system
+  bootstrap plan`); this Item is refined into Items then"
+anchors:
+  - path: packages/workflows/research.yaml
+    excerpt: "id: research"
+files:
+  - path: packages/workflows/research.yaml
+    why: the nearest Workflow; the analyze Workflow is designed on it
+tests:
+  - path: packages/work/tests/workflow-files.test.ts
+    name: the analyze Workflow loads and has no code checks (to refine when the Item
+      is split)
+    redFirst: true
+entryNone: a Workflow file; the Item is refined into Items before it is carried
+doneWhen: []
+after:
+  - speed-1
+  - speed-2
+  - speed-3
+  - speed-4
+intent: 3b9b6939783e

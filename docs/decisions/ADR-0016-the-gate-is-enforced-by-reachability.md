@@ -11,7 +11,7 @@ related: [ADR-0011, ADR-0004, ADR-0007, ADR-0008]
 
 Accepted 2026-11-27 by the operator (Intent
 `sha256:21e4cf418770515cce1a4e980346d48cb5d7b56febc278e497dd64d632947632`).
-Its Items are iso-1, iso-2 and iso-3 in [STATUS.md](../../STATUS.md); until
+Its Items are iso-1, iso-2 and iso-3 in [.system/items/](../../.system/items/); until
 they are released, [ADR-0011](ADR-0011-human-caller-needs-a-terminal.md)
 decision 1 describes what runs.
 

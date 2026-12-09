@@ -11,7 +11,7 @@ related: [RES-0015, ADR-0011, ADR-0015]
 **Research as of 2026-11-26; evidence for a decision, not the decision.** It follows [RES-0015](RES-0015-orca-study.md)
 (same Orca commit `196cf89`, MIT, Lovecast Inc.) and asks what Orca teaches about the failures System recorded that day.
 The operator settled Intent `sha256:f3003547e10c7e96ec63c75137f5836d337e7e206d4a42028c33cc8bc811a812`; its Items are
-redact-1, agyhome-1, ctx-1, finish-1, reopen-1 and runbook-1 in [STATUS.md](../../STATUS.md). Everything else below is a
+redact-1, agyhome-1, ctx-1, finish-1, reopen-1 and runbook-1 in [.system/items/](../../.system/items/). Everything else below is a
 candidate.
 
 ## Sources

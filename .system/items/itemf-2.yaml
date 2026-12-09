@@ -1,0 +1,53 @@
+id: itemf-2
+title: System reads Items from `.system/items/<id>.yaml`
+goal: "System reads Items from `.system/items/<id>.yaml` (ADR-0033 decisions 1
+  and 3). `packages/work/src/gate.ts`: \"const text = await readAt(repository,
+  commit, 'STATUS.md')\" reads only STATUS.md. When the integration tip has
+  `.system/items/`, read every `*.yaml` there with `itemSchema` instead: the
+  file name must equal its `id`; a file that does not parse is a problem named
+  by its path, as a bad STATUS.md line is today. Map each file to the `Item` the
+  rest of the code reads (`packages/work/src/status-parse.ts`: \"export
+  interface Item {\"), keeping `after`, `released`, `intent`, `workflow` and
+  `branch`, so `status`, `status.items`, the Gate, `item.claim` and `task.new`
+  work unchanged. A file Item is never `done` by a box: its state comes from its
+  Works only. The Anchor rule of `task.new` (`packages/work/src/index.ts`:
+  \"const problems = anchorProblems(line, (path) => files.get(path),
+  entryTests)\") reads the file's `anchors[]` and its `files[]` that are not
+  `new`, not regexes over the title. Without `.system/items/`, STATUS.md is read
+  as today. `packages/work/src/item.ts`: \"intent:
+  z.string().regex(/^[0-9a-f]{12}$/),\" makes `intent` and `workflow` required,
+  but most Items have neither marker: make both optional (no `workflow` is
+  `develop`, as a line without `(workflow:)` is today), and regenerate
+  .system/item.schema.json. Say in a comment that this path is kept for one
+  release (N-1) and which release removes it. Red first in
+  `packages/testing/smoke/work.test.ts`, beside \"anchor-2: `task new --item`
+  refuses a line that breaks the Anchor rule, also with --force, and stores a
+  conforming one\": a repository with only `.system/items/` lists its Items in
+  `status`, stores a Task for a conforming file, and refuses a file whose Anchor
+  does not hold, also with --force. A repository with only STATUS.md still
+  works."
+anchors:
+  - path: packages/work/src/gate.ts
+    excerpt: const text = await readAt(repository, commit, 'STATUS.md')
+  - path: packages/work/src/status-parse.ts
+    excerpt: export interface Item {
+files:
+  - path: packages/work/src/gate.ts
+    why: reads only STATUS.md today
+  - path: packages/work/src/status-parse.ts
+    why: the `Item` the files map to
+  - path: packages/work/src/index.ts
+    why: the Anchor rule of `task.new` reads the file's `anchors[]`
+  - path: packages/work/src/item.ts
+    why: "`intent` and `workflow` become optional"
+  - path: packages/testing/smoke/work.test.ts
+    why: the smoke test beside anchor-2
+tests:
+  - path: packages/testing/smoke/work.test.ts
+    name: a repository with only .system/items/ lists its Items, stores a Task for a
+      conforming file and refuses one whose Anchor fails, also with --force
+entry: packages/testing/smoke/work.test.ts
+doneWhen: []
+after:
+  - itemf-1
+intent: 5bd55ddadb12

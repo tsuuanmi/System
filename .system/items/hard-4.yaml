@@ -1,0 +1,32 @@
+id: hard-4
+title: Every field of a row's Config has a one-sentence description
+goal: "Every field of a row's Config says what it is: each field of the Config
+  schemas of packages/effects/src/index.ts, packages/runtime-cli/src/index.ts,
+  packages/runtime-web/src/index.ts and packages/work/src/index.ts has a
+  `.description()` of one sentence (its unit and what it bounds, as the package
+  README says; one home per fact: the README links the schema instead of
+  restating it); red first: a test in packages/bundle/tests walks the Config
+  schema of every row of cordis.patch.yml and fails on a field without a
+  description, and fails on the base; effects/src is touched, so the release
+  with it waits for the Operator"
+anchors:
+  - path: packages/effects/src/index.ts
+    excerpt: export const name = 'system-effects'
+files:
+  - path: packages/effects/src/index.ts
+    why: its Config fields lack a `.description()`
+  - path: packages/runtime-cli/src/index.ts
+    why: its Config fields lack a `.description()`
+  - path: packages/runtime-web/src/index.ts
+    why: its Config fields lack a `.description()`
+  - path: packages/work/src/index.ts
+    why: its Config fields lack a `.description()`
+tests:
+  - path: packages/effects/tests/github.test.ts
+    name: a test in packages/bundle/tests walks the Config schema of every row of
+      cordis
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 9fb3be7c648f
+branch: m/package-hardening

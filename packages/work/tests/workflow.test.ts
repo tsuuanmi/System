@@ -34,7 +34,7 @@ function problems(yaml: string, caps: AvailableCapabilities = available): string
 
 test('both repository Workflow files parse and resolve with the same schema', () => {
   const se = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
-  const research = resolve(parseWorkflow(fixture('research.yaml')), available)
+  const research = resolve(parseWorkflow(fixture('research.yaml')), available, fixture)
   assert.deepEqual(
     se.steps.map((s) => s.id),
     ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'],
@@ -49,7 +49,7 @@ test('both repository Workflow files parse and resolve with the same schema', ()
 })
 
 test('research.yaml: a failing citations verdict reopens investigate once with the verdict as `failure`; a second one is the outcome', () => {
-  const research = resolve(parseWorkflow(fixture('research.yaml')), available)
+  const research = resolve(parseWorkflow(fixture('research.yaml')), available, fixture)
   const id = (c: string) => `sha256:${c.repeat(64)}`
   const turn = (n: number, verdictId: string): object[] => [
     {
@@ -144,6 +144,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       .sort(),
     [
       'brainstorm.yaml',
+      'canary.yaml',
       'checks.yaml',
       'critique.yaml',
       'develop.yaml',

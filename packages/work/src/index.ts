@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { stringify as stringifyYaml } from 'yaml'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import Schema from '@deepseek-ai/schemastery'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import type { Artifacts, Envelope } from '@system/artifacts/contract'
@@ -16,14 +16,15 @@ import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
 import { changedTests } from './changed-tests.ts'
 import { exists, remoteRef } from './refs.ts'
-import { readAt, resolve } from '@system/git'
+import { git, readAt, resolve } from '@system/git'
 import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
+import { parseStatus } from './status-parse.ts'
 import { batchPattern, parseRepositoryConfig } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, itemFileAnchorProblems, pathsOf } from './anchors.ts'
+import { anchorProblems, doneWhenFileTests, doneWhenTests, itemFileAnchorProblems, pathsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { ITEM_KIND, itemSchema, type ItemFile } from './item.ts'
 import type { Item } from './status-parse.ts'
@@ -374,6 +375,37 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
       const taskBase = task?.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
       const from = taskBase?.repository === tree.repository ? taskBase.commit : tree.parent
       return from ? changedTests(tree.repository, from, tree.commit) : undefined
+    },
+    async unchangedEntryTests(id, taskId) {
+      const tree = artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)
+      const task = artifacts.content<Task>(taskId, TASK_KIND.kind)
+      const taskBase = task?.base ? artifacts.content<GitTreeContent>(task.base, GIT_TREE_KIND.kind) : undefined
+      if (!tree || !task?.item || !taskBase || taskBase.repository !== tree.repository) return []
+      const { repository, commit: base } = taskBase
+      const configText = await readAt(repository, base, '.system/repository.yaml')
+      // A file this release cannot read turns the rule off, as in anchorProblemsAt; the Host's own config read has refused an invalid one.
+      let config: ReturnType<typeof parseRepositoryConfig> | undefined
+      try {
+        config = configText === undefined ? undefined : parseRepositoryConfig(configText)
+      } catch {
+        return []
+      }
+      const entryTests = config?.entryTests ?? []
+      if (!entryTests.length) return []
+      // The Item as the Task's base holds it: its file, else (N-1, ADR-0033 decision 7) its STATUS.md line.
+      const file = await readAt(repository, base, `.system/items/${task.item}.yaml`)
+      let named: string[]
+      if (file !== undefined) {
+        const parsed = itemSchema.safeParse(parseYaml(file))
+        named = parsed.success ? doneWhenFileTests(parsed.data, entryTests) : []
+      } else {
+        const text = await readAt(repository, base, 'STATUS.md')
+        const line = text === undefined ? undefined : parseStatus(text, { batchPrefix: config!.batchPrefix }).items.find((i) => i.id === task.item)
+        named = line ? doneWhenTests(line.title, entryTests) : []
+      }
+      if (!named.length) return []
+      const touched = new Set((await git(repository, ['diff', '--name-only', '--no-renames', '-z', base, tree.commit])).split('\0'))
+      return named.filter((path) => !touched.has(path))
     },
     commitOf: (id) => artifacts.content<GitTreeContent>(id, GIT_TREE_KIND.kind)?.commit,
     taskOf(id) {

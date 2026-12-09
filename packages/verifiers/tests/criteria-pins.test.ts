@@ -94,6 +94,9 @@ test('Workflows pin only criteria versions the last release knows (Q0 rule)', (t
   // N-1 compatibility (removed in the release after itemf-8): `plan.yaml` is read only from the installed release's
   // bundled workflows (never by `system update` on the previous release), so `plan-items-v1` takes effect with its release.
   known.add('plan-items-v1')
+  // N-1 compatibility (removed in the release after answered-1): the Item answered-1 adds `citations-v4` and moves the bundled
+  // research Workflows to it in one change, as it asks; delete this line once the release that adds it is the last release.
+  known.add('citations-v4')
   assert.deepEqual(unknownPins(pins, known), [], `criteria unknown to ${ref}`)
 })
 

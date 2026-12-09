@@ -1,0 +1,34 @@
+id: speed-2
+title: "Preflight code: `system checks preflight` runs the cheap checks a change
+  selects"
+goal: "Preflight (GLOSSARY, ADR-0027 decision 4), the code only: the check
+  schema in packages/verifiers/src accepts and documents `preflight: true`;
+  `system checks preflight [--base <ref>]` (packages/cli/src) runs, in the
+  current working directory and with no Host, the Preflight checks that the
+  check's `paths` selects for the files changed against the base (committed,
+  staged, unstaged and untracked), with the same selection code as the checks
+  step, prints one line per check and exits 0 only when all pass (and says so
+  when no check is Preflight); .system/checks.yaml and the Workflow files do not
+  change here: a new key is used only in a release after the one that adds it
+  (the Q0 rule of packages/verifiers/tests/criteria-pins.test.ts, Escaped defect
+  7; work:2b87758d failed on it); a smoke test runs the command through the
+  built CLI on a fixture repository whose checks file marks a check; red first:
+  in that fixture an uncommitted change to a covered path makes the command exit
+  1 naming the check, and passes once fixed, and fails on the base"
+anchors:
+  - path: packages/verifiers/tests/criteria-pins.test.ts
+    excerpt: const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..',
+      '..')
+files:
+  - path: packages/verifiers/tests/criteria-pins.test.ts
+    why: "the Q0 rule: a new key is used only in a release after the one that adds
+      it"
+tests:
+  - path: packages/verifiers/tests/criteria-pins.test.ts
+    name: in that fixture an uncommitted change to a covered path makes the command
+      exit 1 naming the check, and passes once fixed, and fails on the base
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 3b9b6939783e
+branch: m/speed

@@ -77,7 +77,9 @@ test('itemf-9: items migrate writes Item files the schema and the check accept, 
     { path: 'src/greet.ts', excerpt: 'hello' },
     { path: 'src/loud.test.ts', excerpt: "test('loud'" },
   ])
-  assert.ok(m2.files.some((f) => f.path === 'src/loud.ts' && f.new === true))
+  assert.ok(m2.files.some((f) => f.path === 'src/loud.ts' && f.new === true && f.why.includes('src/loud.ts')))
+  assert.ok(m2.files.every((f) => f.why !== 'named by the STATUS.md line'))
+  assert.ok(m2.title.length <= 100 && !m2.title.includes('\n'))
   assert.deepEqual(m2.after, ['m-1'])
   assert.equal(m2.intent, '0123456789ab')
   assert.equal(m2.workflow, 'develop')

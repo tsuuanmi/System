@@ -234,8 +234,9 @@ function settleMove(record: Rec, spec: ResolvedSpec): Finish {
 export function acceptMove(record: Rec, spec: ResolvedSpec, s: Extract<Step, { accept: unknown }>): Finish {
   const verdicts = s.accept.requires.map((stepId) => [stepId, verdictOf(record.state, spec, stepId)] as const)
   const notPass = verdicts.filter(([, verdict]) => verdict !== 'pass')
-  // Missing evidence is never a pass; inconclusive is held for the operator, not failed (ADR-0003 decision 8).
-  if (notPass.some(([, verdict]) => verdict !== 'inconclusive'))
+  // Missing evidence is never a pass; inconclusive is held for the operator, not failed (ADR-0003 decision 8), unless the step says `inconclusive: fail`,
+  // which accepts nothing, so it keeps ADR-0004 decision 11 (only accepting an inconclusive Verdict needs the operator).
+  if (notPass.some(([, verdict]) => verdict !== 'inconclusive') || (s.accept.inconclusive === 'fail' && notPass.length))
     return {
       move: 'finish',
       outcome: 'failed',

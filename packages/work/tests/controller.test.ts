@@ -188,7 +188,7 @@ test("a verify step's `event` (ckt-8) reaches the verifier in its request; witho
       },
     })
     const text = fixture('research.yaml').replace(/(\n\s+)criteria: (\S+)/, `$1criteria: $2${event ? `$1event: ${event}` : ''}`)
-    const spec = resolve(parseWorkflow(text), h.capabilities.available())
+    const spec = resolve(parseWorkflow(text), h.capabilities.available(), fixture)
     const admitted = await h.controller.admit({ spec, input: await input(h), caller, source: { kind: 'workflow-file', path: 'research.yaml' } })
     assert.equal((await h.controller.run(admitted.id)).state.status, 'succeeded')
     return [...seen]

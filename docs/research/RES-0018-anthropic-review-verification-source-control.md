@@ -11,7 +11,7 @@ related: [RES-0016, RES-0017, ADR-0011, ADR-0014]
 **Research as of 2026-11-26; evidence for a decision, not the decision.** The operator asked which direction suits
 System
 after reading three posts; the decisions they settled are the Intent
-`sha256:0e0a2c42aa37213102fb97784218e6f4346022a03ccafa24d396b7d1552a82d8` and its Items in [STATUS.md](../../STATUS.md).
+`sha256:0e0a2c42aa37213102fb97784218e6f4346022a03ccafa24d396b7d1552a82d8` and its Items in [.system/items/](../../.system/items/).
 Each post was read by a page reader; its figures are Anthropic's own, not independently checked.
 
 ## The posts
@@ -95,8 +95,8 @@ conflicts; "a proper merge queue doesn't make much sense at agent scale".
 | high tier and sensitive paths | gate-1 |
 | merge queue (dropped at scale) | kept: RES-0018's own decision, because of scale |
 | `latest` then `stable` | dev and main, the `system update` rehearsal and afterInstall |
-| revert and incident | Escaped defect; no revert path yet ([revert-1](../../STATUS.md)) |
-| eval case from each miss | Guardrail; no eval set yet ([evalset-1](../../STATUS.md)) |
+| revert and incident | Escaped defect; no revert path yet ([revert-1](../../.system/items/)) |
+| eval case from each miss | Guardrail; no eval set yet ([evalset-1](../../.system/items/)) |
 | flaky tests deleted with a reason | flaky-pol-1 |
 
 Principles, as quoted: "Everything is reversible", "Blast radius sets the bar", "The change sets the tier, not the
@@ -104,6 +104,6 @@ author", "Whoever prompted the change is on the hook for it", "Review has to con
 PRs doubled from June to September, reverts fell by more than 40%, and review rounds to pass fell from 2.08 to 1.32.
 
 **Conclusion.** Human attention is allocated by risk, and safety comes from reversibility as much as from gates.
-System's gaps are a release revert path ([revert-1](../../STATUS.md)), an eval set of misses
-([evalset-1](../../STATUS.md)) and measured rounds ([rounds-1](../../STATUS.md)); they are Items under Intent
+System's gaps are a release revert path ([revert-1](../../.system/items/)), an eval set of misses
+([evalset-1](../../.system/items/)) and measured rounds ([rounds-1](../../.system/items/)); they are Items under Intent
 `sha256:25a45ced0d2aaab001a43701a50208d288625dd5d0eb0bb4b3f0e18a83169b64`.

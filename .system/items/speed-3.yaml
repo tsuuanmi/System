@@ -1,0 +1,41 @@
+id: speed-3
+title: The checks step checks the merge with the base's tip
+goal: "The checks step checks the merge with the base's tip (ADR-0027 decisions
+  1 and 3; read packages/effects/src/github.ts `mergeTree`/`disjoint` and
+  packages/verifiers/src/checks.ts first): in a Workflow whose effect step
+  merges (`ship.yaml`), the checks step builds the merge commit of the change
+  with the base's current tip, stores it as a `git-tree` Artifact whose parent
+  is the tip, and runs the checks on it with the `merge_group` event; a conflict
+  is a failing verdict whose failure is `conflict` and reopens the Worker step
+  on the new tip as a refused publish does; the `paths` of `upgrade` and
+  `install-guide` in .system/checks.yaml are narrowed to the install, host and
+  update-path files, with one line in the Item's result per path kept and why;
+  packages/verifiers/README.md and docs/architecture/workflow-composition.md say
+  so; red first: a fake repository whose base moved after the Work's base gets a
+  verdict bound to the merge commit (two parents, the tip first), and a
+  conflicting one a `conflict` failure, and both fail on the base; verifiers/src
+  is touched, so the release waits for the Operator"
+anchors:
+  - path: packages/effects/src/github.ts
+    excerpt: batchPattern,
+files:
+  - path: packages/effects/src/github.ts
+    why: "`mergeTree` and `disjoint`, read first"
+  - path: packages/verifiers/src/checks.ts
+    why: builds and checks the merge commit
+  - path: .system/checks.yaml
+    why: the `paths` of `upgrade` and `install-guide` are narrowed
+  - path: packages/verifiers/README.md
+    why: says so
+  - path: docs/architecture/workflow-composition.md
+    why: says so
+tests:
+  - path: packages/effects/tests/github.test.ts
+    name: a fake repository whose base moved after the Work's base gets a verdict
+      bound to the merge commit (two parents, the tip first), and a conflicting
+      one a `conflic
+    redFirst: true
+entryNone: a library change of this repository; no new operation
+doneWhen: []
+intent: 3b9b6939783e
+branch: m/speed

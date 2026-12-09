@@ -1,0 +1,36 @@
+id: itemf-3
+title: The Task of an Item carries its file as an `item@1` Artifact
+goal: "The Task of an Item carries its file (ADR-0033 decision 6).
+  `packages/work/src/kinds.ts`: \"item: z.string().regex(ITEM_ID).optional(),\"
+  keeps only the ID. For a file Item, `task.new` stores the file as an `item@1`
+  Artifact (the `itemSchema` of itemf-1), adds it to the Task's `context` beside
+  the Intent, and writes instructions that name the Item and give its YAML.
+  `packages/schedule/src/carry.ts`: \"Carry out Item ${id} of STATUS.md:
+  ${itemLine}\" does the same for a Pass. A STATUS.md Item keeps today's
+  instructions. Stored Tasks stay readable. Update GLOSSARY.md: Item (the file
+  is the brief) and Task (the Task of an Item carries its file). Red first in
+  `packages/testing/smoke/items-carry.test.ts`, beside \"sch-1: system items
+  carry carries a Ready Item through a real Host and skips a Blocked Item\": a
+  Pass over a file Item gives the Worker a Task whose `context` holds the
+  `item@1` Artifact of that file, at the commit it was read at."
+anchors:
+  - path: packages/work/src/kinds.ts
+    excerpt: "item: z.string().regex(ITEM_ID).optional(),"
+  - path: packages/schedule/src/carry.ts
+    excerpt: "Carry out Item ${id} of STATUS.md: ${itemLine}"
+files:
+  - path: packages/work/src/kinds.ts
+    why: the Task's `item` keeps only the ID
+  - path: packages/schedule/src/carry.ts
+    why: writes the Pass instructions for a file Item
+  - path: packages/testing/smoke/items-carry.test.ts
+    why: the smoke test beside sch-1
+tests:
+  - path: packages/testing/smoke/items-carry.test.ts
+    name: a Pass over a file Item gives the Worker a Task whose context holds the
+      item@1 Artifact of that file
+entry: packages/testing/smoke/items-carry.test.ts
+doneWhen: []
+after:
+  - itemf-2
+intent: 5bd55ddadb12

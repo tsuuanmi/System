@@ -151,7 +151,7 @@ Bootstrap of a new repository (you do this, there is no script)
 2. Ask the operator before creating the integration branch (\`dev\`) from the release branch (\`main\`).
 3. The first \`.system/checks.yaml\` is a direct commit on \`dev\` that the operator reviews: admission
    refuses a Work without one.
-4. Write STATUS.md (Aim and Items) and commit it on \`dev\` before the push.
+4. Write the Items as files, \`.system/items/<id>.yaml\` (the tool \`item_new\`), and commit them on \`dev\` before the push.
 5. Run \`system bootstrap check\` until it passes. If AGENTS.md is missing, write it from
    section 9, "Repository profile and agent
    contract", of ~/.system/current/docs/governance/documentation-architecture.md.

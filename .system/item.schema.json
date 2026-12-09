@@ -8,7 +8,9 @@
     },
     "title": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[^\\r\\n]*$"
     },
     "goal": {
       "type": "string",

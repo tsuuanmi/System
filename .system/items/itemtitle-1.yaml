@@ -1,0 +1,42 @@
+id: itemtitle-1
+title: An Item's title is one short line, and migrated files lose their placeholders
+goal: "Make the migrated Item files readable and useful to later mechanisms.
+  `system items migrate` copied the whole STATUS.md line into both `title` and
+  `goal`, so `status` and `items_query` show paragraphs as titles. It also wrote
+  placeholders in `tests[].name` and `files[].why`. `itemSchema` refuses a `title` longer than 100
+  characters or holding a newline. The `title` of every file in `.system/items/`
+  becomes a short summary of its goal. Each placeholder is replaced by what the
+  line says: the test's name from the Done when, and why the Item touches the
+  file. Where the line gives nothing, the field is removed when it is optional,
+  or the entry is removed. `migrate` writes the goal's first clause, cut at 100
+  characters, as the title, and writes no placeholder `why`."
+anchors:
+  - path: packages/work/src/item.ts
+    excerpt: const text = z.string().min(1)
+  - path: packages/work/src/items-migrate.ts
+    excerpt: export const MIGRATED
+files:
+  - path: packages/work/src/item.ts
+    why: the title limit in itemSchema
+  - path: .system/item.schema.json
+    why: regenerated from itemSchema
+  - path: packages/work/src/items-migrate.ts
+    why: a short title and no placeholder why
+  - path: .system/items/analyze-1.yaml
+    why: one of the files whose title and placeholders are rewritten; every file in
+      .system/items/ is
+tests:
+  - path: packages/work/tests/item.test.ts
+    name: a title over 100 characters or with a newline is refused
+    redFirst: true
+entryNone: a schema rule and a data fix of this repository's Item files; the
+  repository check runs them
+doneWhen:
+  - text: Red first, `packages/work/tests/item.test.ts` refuses a title over 100
+      characters and one with a newline.
+    test:
+      path: packages/work/tests/item.test.ts
+      name: a title over 100 characters or with a newline is refused
+  - text: The repository check passes on `.system/items/`, and no file there
+      contains either placeholder string of `system items migrate`.
+intent: 5bd55ddadb12

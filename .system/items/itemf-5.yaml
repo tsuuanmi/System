@@ -1,0 +1,34 @@
+id: itemf-5
+title: "MCP writes Items and releases Claims: item.new, item.update, item.release"
+goal: "MCP writes Items and releases Claims (ADR-0033 decisions 4 and 5).
+  `packages/host-protocol/src/operations.ts`: \"'item.claim': row({\" claims,
+  and nothing releases a claim. Add caller operations, and so MCP tools:
+  `item.new` (refused when the ID exists), `item.update` (replaces the file of
+  an existing ID), and `item.release`. `item.new` and `item.update` check the
+  file against `itemSchema` and its Anchors at the integration tip, then write
+  `.system/items/<id>.yaml` into the repository's checkout and return the path
+  and the YAML. They do not commit or push: the caller commits, as it does a
+  STATUS.md line today, and the repository check checks it. `item.release`
+  deletes the Claim when its `who` is the caller's, or with `force`. Update
+  GLOSSARY.md: Claim (ends when taken over or released). Red first in `new
+  packages/testing/smoke/items.test.ts` through a real Host: `item.new` writes a
+  valid file and refuses a bad one by field; `item.update` replaces it; a claim
+  then `item.release` leaves the Item `todo`."
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "'item.claim': row({"
+files:
+  - path: packages/host-protocol/src/operations.ts
+    why: has `item.claim` and nothing that releases a claim
+  - path: packages/testing/smoke/items.test.ts
+    why: "new: the smoke test through a real Host"
+    new: true
+tests:
+  - path: packages/testing/smoke/items.test.ts
+    name: item.new writes a valid file and refuses a bad one by field; item.update
+      replaces it; a claim then item.release leaves the Item todo
+entry: packages/testing/smoke/items.test.ts
+doneWhen: []
+after:
+  - itemf-2
+intent: 5bd55ddadb12

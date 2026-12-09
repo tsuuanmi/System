@@ -17,7 +17,7 @@
  * - `toolchain`: the sandbox lacked the toolchain the repository asks for.
  * - `restart`: the Host stopped before the attempt reported. `conflict`: a merge conflict at publish. `load`: the base fails
  *   the check too, or the sandbox layer was unavailable. `attach`: the web Runtime could not attach its text.
- * - `no-change`: the Worker's attempt changed nothing (the controller's own failure).
+ * - `no-change`: the Worker's attempt changed nothing (the controller's own failure); `cause: 'entry-test-unchanged'` when a develop change leaves as it is a test its Item's Done when names under `entryTests` (donetest-1).
  * - `site`: the Site a web Worker drives failed (ADR-0031: a sent prompt it never showed, an answer it never finished); an Outside failure.
  * - `process`: System's own adapter or UI map is out of step with its Site (ADR-0031); a Process failure. Readers accept both kinds one release before
  *   any producer writes them (N-1, wfail-1; the producers are wfail-2); the release after that needs no compatibility path.

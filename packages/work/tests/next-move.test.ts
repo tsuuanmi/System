@@ -333,3 +333,11 @@ test('accept: passes, fails on a missing verdict, holds for approval and for an 
     hold: 'inconclusive',
   })
 })
+
+test('accept with `inconclusive: fail` fails an inconclusive verdict, naming the step; without it the Work is held', () => {
+  const accept = { id: 'accept', dependsOn: ['check'], accept: { requires: ['check'], inconclusive: 'fail' } }
+  const s = spec(undefined, accept)
+  const events = [dispatched('work'), observed('work', 'succeeded'), dispatched('check'), verified('inconclusive')]
+  const move = acceptMove(record(s, ...events), s, s.steps[2] as Parameters<typeof acceptMove>[2])
+  assert.deepEqual(move, { move: 'finish', outcome: 'failed', reason: 'required verification did not pass: check=inconclusive' })
+})

@@ -140,3 +140,25 @@ export function itemFileAnchorProblems(item: AnchorFileItem, read: (path: string
   checkEntryTests(named, item.workflow, entryTests, item.entryNone !== undefined, 'name one, or set entryNone', problems)
   return problems
 }
+
+const underDirs = (path: string, entryTests: readonly string[]): boolean =>
+  !path.endsWith('/') && entryTests.some((d) => path.startsWith(d.endsWith('/') ? d : `${d}/`))
+
+/**
+ * donetest-1: the test files a STATUS.md line's Done when names under `entryTests`: the backticked paths after "Done when:", read as the Anchor
+ * rule reads the line (`pathsOf`). None for a line with an entry-none marker or without a Done when.
+ */
+export function doneWhenTests(title: string, entryTests: readonly string[]): string[] {
+  const at = /\bDone when:\s*/.exec(title)
+  if (!at || ENTRY_NONE.test(title)) return []
+  return pathsOf(title.slice(at.index + at[0].length)).filter((p) => underDirs(p, entryTests))
+}
+
+/** donetest-1: the same for an `item@1` file: the `test` path of each `doneWhen` entry under `entryTests`; none when it says `entryNone`. */
+export function doneWhenFileTests(
+  item: { doneWhen: readonly { test?: { path: string } | undefined }[]; entryNone?: string | undefined },
+  entryTests: readonly string[],
+): string[] {
+  if (item.entryNone !== undefined) return []
+  return [...new Set(item.doneWhen.flatMap((d) => (d.test && underDirs(d.test.path, entryTests) ? [d.test.path] : [])))]
+}

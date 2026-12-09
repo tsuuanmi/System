@@ -178,8 +178,8 @@ test('the plan prints the sections and the commands in order, and writes nothing
     [...at].sort((a, b) => a - b),
   )
   const commands = text.slice(at[3]!)
-  const order = ['branch dev main', 'commit', 'STATUS.md', 'Aim:', '- [ ] <id> <title>', 'push', 'bootstrap check'].map((s) => commands.indexOf(s))
-  assert.ok(commands.indexOf('git -C', commands.indexOf('Aim:')) < commands.indexOf('push -u'), 'STATUS.md is committed before the push')
+  const order = ['branch dev main', 'commit', '.system/items/', 'item_new', 'push', 'bootstrap check'].map((s) => commands.indexOf(s))
+  assert.ok(commands.indexOf('git -C', commands.indexOf('item_new')) < commands.indexOf('push -u'), 'the Item files are committed before the push')
   assert.ok(
     order.every((i) => i >= 0),
     commands,

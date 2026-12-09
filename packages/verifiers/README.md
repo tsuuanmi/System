@@ -299,17 +299,17 @@ A named path, a credential included, is readable by every check, and checks have
 approved, and they read the install's `current` link and ask the Host on its socket, which the Sandbox hides. Its `HOME`
 is its scratch directory.
 
-### `research.citation-check` (version 4)
+### `research.citation-check` (version 6)
 
 - **Accepts:** `file` (the Worker's `sources` output).
 - **Criteria:** `citation-criteria@1`: at least 1 source, quotes of at least 8 characters, 20 s fetch timeout, 2 MiB per
-  page, and `minConfirmedRatio` (0 to 1, default 0.5), plus `minWordMatch` (0.8) for `citations-v2` and `citations-v3`.
+  page, and `minConfirmedRatio` (0 to 1, default 0.5), plus `minWordMatch` (0.8) for `citations-v2`, `citations-v3` and `citations-v4`.
   **`citations-v1` (exact match) was removed on 2026-11-16:** asking for it refuses the Work at admission, naming the
-  known criteria; criteria already pinned to it (or to any name but v2 and v3, or without `minWordMatch`) give an
+  known criteria; criteria already pinned to it (or to any name but v2, v3 and v4, or without `minWordMatch`) give an
   `error` verdict, never a pass, so a Work pinned to v1 cannot be retried. `work replay` reads events only and keeps
   working.
-- **Format:** `{"sources": [{"id", "url", "quote", "claims": [..]}]}`; the Research Workflow's step instructions tell
-  the Worker this shape.
+- **Format:** `{"answered": "full"|"partial"|"none", "sources": [{"id", "url", "quote", "claims": [..]}]}` (`answered`
+  is required from `citations-v4` onward); the Research Workflow's step instructions tell the Worker this shape.
 - **Verify:** fetch each URL and search its text for the quote, ignoring markup, scripts, entities, Markdown
   code/emphasis
   marks (`` ` ``, `*`, `_`), Markdown link syntax (`[text](url)` reads as `text`), `|` (a table cell separator), case,
@@ -342,9 +342,12 @@ is its scratch directory.
     counted. The `verifiers` row's Config `citationInternalHosts` (host names or addresses, empty by default, never set
     in the Operator's profile) lists hosts that may be fetched anyway;
     [`packages/testing/smoke/verify.test.ts`](../testing/smoke/verify.test.ts) sets it for its 127.0.0.1 site.
-- **`citations-v3`** (verifier version 5; v2 is unchanged; the Research Workflows use v3): v2, except that completeness
+- **`citations-v3`** (verifier version 5; v2 is unchanged): v2, except that completeness
   ignores text inside inline code and fenced code blocks when it collects the report's `[id]`s (`?.[1]` in backticks is
   not a citation). `[s1]` in prose still counts, and an id not in `sources` still fails. Quote matching is unchanged.
+- **`citations-v4`** (verifier version 6; v2 and v3 are unchanged; the Research Workflows use v4): v3, except that the
+  `sources` Artifact must declare `"answered": "full"` (one of `"full"`, `"partial"`, `"none"`). Missing `"answered"` or
+  any value other than `"full"` fails the check, naming the cause.
   - HTTP 4xx/5xx or a fetch error makes a source unreadable: neither confirmed nor wrong. The ratio is over the readable
     sources; with none readable the verdict is `inconclusive`.
   - **Verdicts:** `fail` for a malformed file or an incomplete report; `pass` when the confirmed ratio of the readable

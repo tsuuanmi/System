@@ -222,7 +222,8 @@ _Avoid_: side effect, action, deploy
 
 **Hold**:
 A Work stopped at a step until a human decides: it awaits an Approval, or an
-inconclusive Verdict the operator must resolve. A hold is not a failure.
+inconclusive Verdict the operator must resolve (an accept step may instead
+fail an inconclusive Verdict, `inconclusive: fail`). A hold is not a failure.
 _Avoid_: pause, block (a Blocked Item awaits other Items), wait (a Quota wait needs no human)
 
 **Sub-workflow**:
@@ -320,7 +321,7 @@ or a check that the base fails too, after one re-run on the change and the base,
 Only a check of the Artifact's own form may fail it. A fail or inconclusive Verdict carries its failure as fields (the failed check and its first failing test), stored in the Verdict Artifact and its `verified` event.
 _Avoid_: score, review, result
 
-**Answered** (specified, not built; Item answered-1):
+**Answered**:
 A research report that answers every part of its question, as its Worker
 declares. A report answered in part or not at all is not accepted, however
 good its sources.

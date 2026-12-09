@@ -125,12 +125,13 @@ test('no shipped Workflow names a retired capability', () => {
   }
 })
 
-test('research investigate instructions state the bracket rule of citations-v3', () => {
+test('research investigate instructions state the bracket rule of citations-v4', () => {
   const spec = resolve(parseWorkflow(fixture('research.yaml')), everything, fixture)
   const text = String(Reflect.get(spec.steps.find((s) => s.id === 'investigate')!, 'instructions')).replace(/\s+/g, ' ')
+  assert.match(text, /"answered": "full"\|"partial"\|"none"/)
   assert.match(text, /square brackets in the report are only for source ids such as \[s1\]/i)
   assert.match(text, /every \[id\] must be in "?sources"?/)
   assert.match(text, /every source must be cited at least once/)
   assert.match(text, /without square brackets/)
-  assert.match(text, /citations-v3/)
+  assert.match(text, /citations-v4/)
 })
