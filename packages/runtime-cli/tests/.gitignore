@@ -1,0 +1,3 @@
+# sandbox.test.ts (sbxhome-1) makes its homes beside itself, outside /tmp, while it runs;
+# the docs check, which may run at the same time, must not see them as source directories.
+homes-*/
