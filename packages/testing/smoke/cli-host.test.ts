@@ -8,8 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp } from '../support/mcp.ts'
 import { entryOf, repo, systemCli, type Running } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn } from '../support/repo.ts'
@@ -23,8 +22,7 @@ const status = (workId: string) => (JSON.parse(system('work', 'show', workId).st
 
 /** One MCP tool call through a short-lived `system mcp` on this Host (the client path of a caller session): its JSON result. */
 async function tool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const client = new Client({ name: 'cli-host', version: '0' })
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string> }))
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'cli-host' })
   try {
     const result = await client.callTool({ name, arguments: args })
     const text = (result.content as { text: string }[])[0]!.text

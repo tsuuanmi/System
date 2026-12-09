@@ -4,8 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, 
 import { join } from 'node:path'
 import { test } from 'node:test'
 // The SDK belongs to the app workspace, not to the smoke-test root.
-import { Client } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
-import { StdioClientTransport } from '../node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
+import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
@@ -22,7 +21,7 @@ test('a running system mcp calls tools through the current release after two rea
   )
   // Let `system` infer SYSTEM_CODE from the install, regardless of the test runner's environment.
   delete cli.env.SYSTEM_CODE
-  const client = new Client({ name: 'update-smoke', version: '0' })
+  let client!: McpClient
   const move = (n: number) => {
     symlinkSync(`releases/r${n}`, join(base, 'current.tmp'))
     renameSync(join(base, 'current.tmp'), current)
@@ -45,7 +44,7 @@ test('a running system mcp calls tools through the current release after two rea
     const init = cli.run(['init'])
     assert.equal(init.status, 0, init.stderr)
     let host = await cli.start()
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string> }))
+    client = (await connectMcp({ args: [entryOf(current), 'mcp'], env: cli.env as Record<string, string>, name: 'update-smoke' })).client
     for (const n of [1, 2, 3]) {
       if (n > 1) {
         move(n)

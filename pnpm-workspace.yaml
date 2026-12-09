@@ -12,6 +12,9 @@ allowBuilds:
   pnpm: false
 # Dependency fixes and why: patches/README.md.
 # Transitive security fixes, scoped to the vulnerable ranges: patches/README.md.
+minimumReleaseAgeExclude:
+  - '@modelcontextprotocol/client@2.5.0'
+  - '@modelcontextprotocol/core@2.5.0'
 overrides:
   '@modelcontextprotocol/client@>=2.0.0 <2.3.0': 2.3.0
   'undici@>=8.0.0 <8.12.2': 8.12.2
