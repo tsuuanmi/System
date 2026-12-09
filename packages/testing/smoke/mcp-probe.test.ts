@@ -22,7 +22,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line)
   if (m.method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } } }))
   else if (${legacy}) continue
-  else if (m.method === 'server/discover') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { supportedVersions: [m.params._meta['io.modelcontextprotocol/protocolVersion']], capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } } }))
+  else if (m.method === 'server/discover' && m.params._meta['io.modelcontextprotocol/protocolVersion'] === undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32022, message: 'unsupported', data: { supported: ['2099-01-01'] } } }))
+  else if (m.method === 'server/discover') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { supportedVersions: ['2099-01-01'], capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '0' } } }))
   else if (m.method === 'tools/list' && ${hang}) await new Promise(() => {})
   else if (m.method === 'tools/list') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: ${JSON.stringify(tools)} } }))
 }

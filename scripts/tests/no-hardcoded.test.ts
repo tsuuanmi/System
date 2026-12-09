@@ -1,25 +1,25 @@
 /**
- * The operator rule "no hardcoded names or paths" for the scripts that run by path: mcp-probe asks the installed MCP SDK for its protocol version,
+ * The operator rule "no hardcoded names or paths" for the scripts that run by path: mcp-probe takes its protocol version from the server,
  * install.sh takes the Node it needs from the repository (scripts/node-bin.ts, `engines.node`) instead of a version of its own, and the upgrade
  * rehearsal names neither the repository's owner nor `/tmp`.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
-test('mcp-probe sends the protocol version of the installed MCP SDK', async () => {
-  const { LATEST_PROTOCOL_VERSION } = createRequire(`${process.cwd()}/packages/mcp/package.json`)('@modelcontextprotocol/server') as {
-    LATEST_PROTOCOL_VERSION: string
-  }
-  const server =
-    "process.stdin.once('data', (d) => { console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: JSON.parse(d).params._meta['io.modelcontextprotocol/protocolVersion'] } })); setTimeout(() => process.exit(0), 50) })"
+test('mcp-probe holds no protocol version and sends the one the server names in -32022 data.supported', () => {
+  const text = readFileSync('scripts/mcp-probe.mjs', 'utf8')
+  assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}/)
+  assert.doesNotMatch(text, /@modelcontextprotocol/)
+  const key = 'io.modelcontextprotocol/protocolVersion'
+  const server = `process.stdin.on('data', (d) => { for (const line of String(d).split('\\n').filter(Boolean)) { const m = JSON.parse(line); const v = m.params._meta['${key}']
+    if (m.method === 'server/discover' && v === undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32022, message: 'unsupported', data: { supported: ['2099-01-01'] } } }))
+    else if (m.method === 'server/discover') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }))
+    else console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'seen-' + v }] } })) } })`
   const run = spawnSync(process.execPath, ['scripts/mcp-probe.mjs', '--timeout', '10', '--', process.execPath, '-e', server], { encoding: 'utf8' })
-  assert.equal(run.status, 1)
-  // The probe sends the SDK's own 2026-era version: a revision newer than the newest 2025 one the SDK exports.
-  const sent = /"message":"(\d{4}-\d{2}-\d{2})"/.exec(run.stderr)?.[1]
-  assert.ok(sent !== undefined && sent > LATEST_PROTOCOL_VERSION, run.stderr)
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /seen-2099-01-01/)
 })
 
 test('install.sh asks scripts/node-bin.ts for its Node and holds no Node version', () => {
