@@ -180,11 +180,22 @@ export class Host {
         this.commands.set(receipt.commandId, { args: receipt.args, result: async () => this.controller.get(record.id), begun: Promise.resolve() })
       }
       if (TERMINAL.has(record.state.status)) continue
-      // An effect left intended, absent or unknown is reconciled by `interrupt`; the Work still waits for the operator.
-      const resolved = Object.values(record.state.effects).every((e) => e.state === 'applied' || e.state === 'failed')
+      // An effect left intended, absent or unknown is reconciled by `interrupt`; the Work still waits for the operator. One that
+      // reconciles to absent counts as resolved when the operator approved its step after the hold (resumeok-1): the publish
+      // was never observed, so it runs on. An unknown side effect is never retried blindly, and a denied Work is finished.
+      const before = record.state.effects
       const attempts = await this.lane(`host:recover ${record.id}`, () => this.controller.interrupt(record.id))
       if (!attempts.length) {
-        if (resolved) carried.push(record.id)
+        const now = this.controller.get(record.id)!
+        if (
+          Object.entries(before).every(
+            ([key, e]) =>
+              e.state === 'applied' ||
+              e.state === 'failed' ||
+              ((e.state === 'intended' || e.state === 'absent') && now.state.effects[key]?.state === 'absent' && approvedAfterHold(now, e.stepId)),
+          )
+        )
+          carried.push(record.id)
         continue
       }
       this.lostAtStart.add(record.id)
@@ -338,4 +349,10 @@ function workIdOf(commandId: string): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80
   const hex = bytes.toString('hex')
   return `work:${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/** Whether the operator approved `stepId` after the Work was last held. */
+function approvedAfterHold(record: WorkRecord, stepId: string): boolean {
+  const hold = record.events.findLastIndex((e) => e.type === 'terminal' && e.outcome === 'held')
+  return record.events.some((e, i) => i > hold && e.type === 'decided' && e.stepId === stepId && e.decision === 'approved')
 }

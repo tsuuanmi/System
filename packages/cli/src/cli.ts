@@ -547,7 +547,9 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     )
   work
     .command('cancel <workId>')
-    .description('stop running Work: its attempt gets SIGTERM, then SIGKILL after 30 s; partial output is kept, unaccepted')
+    .description(
+      'stop running Work (its attempt gets SIGTERM, then SIGKILL after 30 s; partial output is kept, unaccepted) or drop a held Work with no applied or unknown effect',
+    )
     .option('--reason <text>', 'why', 'cancelled by the operator')
     .option('--wait', 'wait until the running host has recorded the cancellation')
     .action((workId: string, options: { reason: string; wait?: boolean }) => {

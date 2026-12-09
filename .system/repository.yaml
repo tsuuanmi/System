@@ -1,0 +1,2 @@
+# ADR-0029 rule 4: a develop Item that names a source file names a test under one of these directories.
+entryTests: [packages/testing/smoke/]

@@ -240,7 +240,8 @@ attempt runs in its own worktree with no external effect, so running it again re
 attempt stays recorded and the new one is a new attempt. Every other interrupted Work waits for the operator, or an
 agent session, to run it: one with a verifier run lost, an effect left `intended`, `absent` or `unknown`, or a lost
 attempt whose process is not confirmed gone. At start the Host also carries on a Work that was only waiting (a slot, a
-quota, a step pending: no lost attempt, no unresolved effect). A held Work stays held. The third Outside failure in a
+quota, a step pending: no lost attempt, no unresolved effect), and one whose held publish the operator approved but whose effect is
+still `absent` (resumeok-1; an `unknown` or `intended` one that does not reconcile to absent is not). A held Work stays held. The third Outside failure in a
 row on a step (`attempt-lost` or `limited`, counted from the Work's events, reset when an attempt of the step finishes)
 holds the Work instead of dispatching again (cm-2); only a human's Approval or retry goes on.
 
@@ -369,7 +370,8 @@ guarantees and their tests are in the table below.
 6. **Verifier:** bind the verdict to the exact subject/criteria; a replayed verdict does not retroactively attest a
    changed Artifact.
 7. **Cancellation:** preserve observed partial outputs as unaccepted Artifacts; a cancel from a client never grants
-   another process the right to run a step.
+   another process the right to run a step. A caller may also cancel a held Work (superseded by another); it is
+   refused, naming the step, when an effect of the Work is applied or not known. Approve and deny stay human acts.
 8. **Operator:** a Work status, actual effect outcome and reason remain explainable after recovery.
 
 The implementation is a **trusted, single-operator prototype**. These invariants address correctness and durability,

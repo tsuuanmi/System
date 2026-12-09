@@ -94,3 +94,28 @@ test('a human can deny instead; the Work fails and nothing is published', { skip
   assert.match(show(workId).state.reason!, /publish denied by tester: not now/)
   assert.equal((await gh.state()).pulls.length, 0)
 })
+
+test('a caller may cancel a held Work it no longer needs; nothing is published', async () => {
+  const gh = await github()
+  profile(gh.url)
+  await restart()
+  const p = project()
+  const ready = join(home, 'ready-cancel.yaml')
+  writeFileSync(
+    join(home, 'ship-ready.yaml'),
+    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+  )
+  writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
+  const held = system(['work', 'submit', '--workflow', ready, '--input', p.task])
+  assert.equal(held.status, 3, held.stderr)
+  const workId = held.stdout.trim()
+  assert.equal(show(workId).state.status, 'held')
+  const cancelled = system(['work', 'cancel', workId, '--reason', 'superseded'])
+  assert.equal(cancelled.status, 5, cancelled.stderr + cancelled.stdout)
+  assert.equal(show(workId).state.status, 'cancelled')
+  assert.match(show(workId).state.reason!, /superseded/)
+  assert.equal((await gh.state()).pulls.length, 0)
+  const again = system(['work', 'cancel', workId])
+  assert.notEqual(again.status, 0)
+  assert.match(again.stderr, /already cancelled/)
+})

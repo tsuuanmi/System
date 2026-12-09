@@ -337,6 +337,32 @@ test('askError gives each failure its code: a ProviderError by its kind, attach,
 })
 
 const blk = (label: string, code: string) => ({ label, code })
+
+// Guardrail of webfence-3's Escaped defect: it read this answer as ambiguous.
+test('fillOutputs: a block whose label is followed by widget text is the block, though prose later quotes its code after the label (wfguard-1)', () => {
+  const fenced = '~~~~report\nsample\n~~~~'
+  const quoted = fillOutputs({ text: `report\nCopy code\n${fenced}\nQuoted report ${fenced}`, blocks: [blk('report', fenced)] }, ['report'], [])
+  assert.equal(quoted.ambiguous, undefined)
+  assert.deepEqual([quoted.contents, quoted.filled], [{ report: fenced }, { report: 'block' }])
+
+  const sourcesFenced = '~~~~sources\n[]\n~~~~'
+  const multi = fillOutputs(
+    {
+      text: `report\nCopy code\n${fenced}\nQuoted report ${fenced}\nsources\nCopy code\n${sourcesFenced}\nQuoted sources ${sourcesFenced}`,
+      blocks: [blk('report', fenced), blk('sources', sourcesFenced)],
+    },
+    ['report', 'sources'],
+    [],
+  )
+  assert.equal(multi.ambiguous, undefined)
+  assert.deepEqual(
+    [multi.contents, multi.filled],
+    [
+      { report: fenced, sources: sourcesFenced },
+      { report: 'block', sources: 'block' },
+    ],
+  )
+})
 // Live on gemini.google.com (2026-12-06): a fence's name is shown nowhere, every block is headed "Code snippet".
 const UNNAMED = { text: 'Code snippet\nA [s1]\n\nCode snippet\n{"a":1}', blocks: [blk('Code snippet', 'A [s1]'), blk('Code snippet', '{"a":1}')] }
 
