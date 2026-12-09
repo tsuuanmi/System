@@ -19,7 +19,7 @@ import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, pathsOf } from './anchors.ts'
+import { anchorProblems, itemFileAnchorProblems, pathsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
@@ -217,8 +217,12 @@ export class WorkService {
         const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
         const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
+        const itemFile = status.itemFiles?.get(item)
         const files = new Map<string, string | undefined>()
-        for (const path of pathsOf(line.title)) files.set(path, await readAt(repo!.top, commit, path))
+        const paths = itemFile
+          ? [...new Set([...itemFile.anchors.map((a) => a.path), ...itemFile.files.filter((f) => !f.new).map((f) => f.path)])]
+          : pathsOf(line.title)
+        for (const path of paths) files.set(path, await readAt(repo!.top, commit, path))
         const entryText = await readAt(repo!.top, commit, '.system/repository.yaml')
         let entryTests: string[] = []
         try {
@@ -226,7 +230,9 @@ export class WorkService {
         } catch {
           // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
         }
-        const problems = anchorProblems(line, (path) => files.get(path), entryTests)
+        const problems = itemFile
+          ? itemFileAnchorProblems(itemFile, (path) => files.get(path), entryTests)
+          : anchorProblems(line, (path) => files.get(path), entryTests)
         if (problems.length) throw new AnchorError(item, problems)
       }
       if (branch !== undefined) {

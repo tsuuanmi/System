@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { itemFileAnchorProblems } from '../src/anchors.ts'
 import { ItemFinishedError, WorkError } from '../src/errors.ts'
-import { ItemGate, type ClaimTable } from '../src/gate.ts'
+import { ItemGate, readStatus, type ClaimTable } from '../src/gate.ts'
 import { parseStatus } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
 import { addWorktree, captureTree, isAncestor } from '@system/git'
@@ -266,4 +267,88 @@ test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the W
   )
   await gate.checkTask('a-2', REPO, true)
   await gate.checkTask('a-1', REPO)
+})
+
+test('itemf-2: readStatus reads .system/items/ when present, names bad files by path, keeps markers, and checks itemFileAnchorProblems', async () => {
+  const r = makeRepo({
+    branch: 'dev',
+    files: {
+      'src/a.ts': 'export const a = 1\n',
+      '.system/items/it-1.yaml': [
+        'id: it-1',
+        'title: First',
+        'goal: Do it-1',
+        'anchors:',
+        '  - path: src/a.ts',
+        '    excerpt: export const a = 1',
+        'files:',
+        '  - path: src/a.ts',
+        '    why: edit',
+        '  - path: src/new.ts',
+        '    why: create',
+        '    new: true',
+        'tests:',
+        '  - path: tests/a.test.ts',
+        '    name: a',
+        'entryNone: unit only',
+        'doneWhen:',
+        '  - text: passes',
+        'after: [it-0]',
+        'released: [it-0]',
+        'intent: 0123456789ab',
+        'workflow: develop',
+        'branch: m/items',
+        '',
+      ].join('\n'),
+      '.system/items/wrong-name.yaml': [
+        'id: it-2',
+        'title: Mismatched',
+        'goal: Do it-2',
+        'anchors:',
+        '  - path: src/a.ts',
+        '    excerpt: export const a = 1',
+        'files: []',
+        'tests: []',
+        'entryNone: none',
+        'doneWhen: []',
+        '',
+      ].join('\n'),
+      '.system/items/bad-1.yaml': 'id: bad-1\ntitle: [unclosed\n',
+    },
+  })
+  try {
+    const st = await readStatus(r.dir)
+    assert.equal(st.missing, undefined)
+    assert.equal(st.items.length, 1)
+    assert.deepEqual(st.items[0], {
+      id: 'it-1',
+      title: 'First',
+      done: false,
+      after: ['it-0'],
+      released: ['it-0'],
+      intent: '0123456789ab',
+      workflow: 'develop',
+      branch: 'm/items',
+    })
+    assert.ok(st.problems.some((p) => p.startsWith('.system/items/bad-1.yaml:')))
+    assert.ok(st.problems.some((p) => p.startsWith('.system/items/wrong-name.yaml: file name does not match id it-2')))
+    assert.ok(st.problems.some((p) => p.startsWith('.system/items/it-1.yaml: Item it-1 comes after unknown id it-0')))
+
+    const itemFile = st.itemFiles?.get('it-1')
+    assert.ok(itemFile)
+    const files = new Map<string, string | undefined>([
+      ['src/a.ts', 'export const a = 1\n'],
+      ['src/new.ts', undefined],
+    ])
+    assert.deepEqual(
+      itemFileAnchorProblems(itemFile, (p) => files.get(p), ['tests/']),
+      [],
+    )
+    assert.deepEqual(
+      itemFileAnchorProblems({ ...itemFile, files: [{ path: 'src/missing.ts', new: false }] }, (p) => files.get(p), ['tests/']),
+      ['path `src/missing.ts` is missing (mark it new: true for a file to create)'],
+    )
+  } finally {
+    rmSync(r.root, { recursive: true, force: true })
+  }
 })

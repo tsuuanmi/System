@@ -28,8 +28,11 @@ export const itemSchema = z
     after: z.array(itemId).optional(),
     released: z.array(itemId).optional(),
     /** The first 12 hex digits of the `intent@1` Artifact this Item serves. */
-    intent: z.string().regex(/^[0-9a-f]{12}$/),
-    workflow: text,
+    intent: z
+      .string()
+      .regex(/^[0-9a-f]{12}$/)
+      .optional(),
+    workflow: text.optional(),
     branch: text.optional(),
     /** A tier, never a model name. */
     tier: z.enum(['economy', 'standard', 'frontier']).optional(),

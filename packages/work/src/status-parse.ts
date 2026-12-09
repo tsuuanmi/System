@@ -85,6 +85,22 @@ export function cyclic(items: Item[]): Set<string> {
 
 export type BlockedReason = 'cycle' | { after?: string[]; released?: string[] }
 
+/** Dependency problems of `items`: unknown `after` / `released` IDs and dependency cycles. */
+export function dependencyProblems(items: Item[], where: (id: string) => string): string[] {
+  const ids = new Set(items.map((i) => i.id))
+  const problems: string[] = []
+  for (const item of items) {
+    for (const id of item.after ?? []) {
+      if (!ids.has(id)) problems.push(`${where(item.id)}: Item ${item.id} comes after unknown id ${id}`)
+    }
+    for (const id of item.released ?? []) {
+      if (!ids.has(id)) problems.push(`${where(item.id)}: Item ${item.id} waits for release of unknown id ${id}`)
+    }
+  }
+  for (const cycle of cycles(items)) problems.push(`cycle: ${cycle.join(' -> ')}`)
+  return problems
+}
+
 /**
  * Why an Item that is not done is Blocked, or undefined when it is Ready: `cycle`, or the IDs of the Items it comes after
  * that are not done and/or the IDs it waits to be released that are not done and in the running release (an ID with no line
@@ -212,15 +228,7 @@ export function parseStatus(
       if (!title) problems.push(`${here}: Item ${item[2]} has no title`)
     }
   }
-  for (const item of items) {
-    for (const id of item.after ?? []) {
-      if (!at.has(id)) problems.push(`line ${at.get(item.id)}: Item ${item.id} comes after unknown id ${id}`)
-    }
-    for (const id of item.released ?? []) {
-      if (!at.has(id)) problems.push(`line ${at.get(item.id)}: Item ${item.id} waits for release of unknown id ${id}`)
-    }
-  }
-  for (const cycle of cycles(items)) problems.push(`cycle: ${cycle.join(' -> ')}`)
+  problems.push(...dependencyProblems(items, (id) => `line ${at.get(id)}`))
   if (!aim.length) problems.push('no Aim: line')
   if (aim.length > MAX_AIM) problems.push(`the aim has ${aim.length} lines; keep it to ${MAX_AIM}`)
   if (lines.length > MAX_LINES) problems.push(`STATUS.md has ${lines.length} lines; keep it to about ${MAX_LINES} and link the details`)

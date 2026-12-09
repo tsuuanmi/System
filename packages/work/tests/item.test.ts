@@ -27,15 +27,16 @@ const full = {
 }
 const without = (key: string) => Object.fromEntries(Object.entries(full).filter(([k]) => k !== key))
 
-test('item@1: a full Item parses', () => {
+test('item@1: a full Item parses, and intent and workflow are optional', () => {
   assert.deepEqual(ITEM_KIND, { kind: 'item', schemaVersion: 1 })
   assert.equal(itemSchema.safeParse(full).success, true)
   assert.equal(itemSchema.safeParse({ ...without('entryNone'), entry: 'item.claim' }).success, true)
+  const minimal = Object.fromEntries(Object.entries(full).filter(([k]) => k !== 'intent' && k !== 'workflow'))
+  assert.equal(itemSchema.safeParse(minimal).success, true)
 })
 
 test('item@1: each required field missing, and an unknown key, are refused', () => {
-  for (const key of ['id', 'title', 'goal', 'anchors', 'files', 'tests', 'doneWhen', 'intent', 'workflow'])
-    assert.equal(itemSchema.safeParse(without(key)).success, false, key)
+  for (const key of ['id', 'title', 'goal', 'anchors', 'files', 'tests', 'doneWhen']) assert.equal(itemSchema.safeParse(without(key)).success, false, key)
   assert.equal(itemSchema.safeParse(without('entryNone')).success, false, 'entry or entryNone')
   assert.equal(itemSchema.safeParse({ ...full, repo: '/x' }).success, false)
   assert.equal(itemSchema.safeParse({ ...full, state: 'done' }).success, false)
