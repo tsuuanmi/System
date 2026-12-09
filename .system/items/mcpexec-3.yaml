@@ -1,0 +1,149 @@
+id: mcpexec-3
+title: "`system mcp` replaces itself by execve; the front is deleted"
+goal: "ADR-0035 decisions 1 and 2. `system mcp` is the process the client starts
+  and keeps: `packages/cli/src/bin.ts` sends `mcp` straight to `runMcp`, and the
+  front (`packages/mcp/bin/mcp-front.mjs`, its `.d.mts`, `bin/README.md`, the
+  `./front` export, `SYSTEM_MCP_CHILD`) is deleted. `runMcp` takes the install's
+  `current` link (bin.ts's `install`) and notes its real path at start. It looks
+  at the link on every request and every 30 s while idle. When the link points
+  to another release: (a) it waits until no request is open but
+  `subscriptions/listen`s; (b) it pauses stdin; (c) if it holds no partial line
+  it has read and not parsed, `process.stdin.readableLength` is 0 and
+  `process.stdout.writableLength` is 0, it calls
+  `process.execve(process.execPath, [process.execPath, releaseEntry(<new
+  release>, existsSync), 'mcp'], env)` at once in the same tick, with each open
+  listen's id and filter in an environment variable; (d) otherwise it resumes
+  stdin and tries again on the next turn of the event loop. The SDK's
+  `StdioServerTransport` keeps its read buffer private, so the server reads
+  stdin lines itself (`listenTransport` already wraps every message), with the
+  SDK entry still answering them. The new process takes the listens it was
+  given: on each that asked for `toolsListChanged`, it sends
+  `notifications/tools/list_changed` with that listen's
+  `io.modelcontextprotocol/subscriptionId`, and a later
+  `notifications/cancelled` for that id ends it. That replaces
+  `SYSTEM_MCP_REPLACED`. When the new release has no `bin` (as `releaseEntry`
+  reports) or `execve` throws, the running server goes on, writes `system: mcp:
+  <why>` to stderr once for that release, and does not try that release again.
+  Nothing restarts a server that crashed. The prototype found that
+  `process.exit` can drop queued stdout, so the server never exits or execs with
+  `stdout.writableLength` above 0. Rename
+  `packages/testing/smoke/mcp-front.test.ts` to `mcp-exec.test.ts`, with its
+  test set (`scripts/test-sets.json`,
+  `packages/testing/tests/smoke-sets.test.ts`, the smoke README). Update
+  `packages/mcp/README.md` and `docs/architecture/host.md` where they describe
+  the front."
+anchors:
+  - path: packages/cli/src/bin.ts
+    excerpt: if (args[0] === 'mcp' && !process.env.SYSTEM_MCP_CHILD) {
+  - path: packages/cli/src/bin.ts
+    excerpt: "const runMcp = args[0] === 'mcp' ? (await
+      import('@system/mcp')).runMcp : undefined"
+  - path: packages/cli/src/bin.ts
+    excerpt: const install = installRoot(repo, existsSync)
+  - path: packages/mcp/package.json
+    excerpt: '"./front": "./bin/mcp-front.mjs"'
+  - path: packages/mcp/bin/mcp-front.mjs
+    excerpt: entry = releaseEntry(release, existsSync)
+  - path: packages/mcp/bin/mcp-front.mjs
+    excerpt: if (starts.length > 5) {
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "export async function runMcp(args: string[], home: string, open: (who:
+      Caller, onCode: (code: Code) => void) => Promise<Client>): Promise<number>
+      {"
+  - path: packages/mcp/tests/front-release.test.ts
+    excerpt: test('a current release without a bin field ends the session with a
+      message that names it', async () => {
+  - path: packages/testing/smoke/mcp-front.test.ts
+    excerpt: "test(\"mcpv2-3: after the install moves to a second release, a 2026
+      client's open listen hears tools/list_changed, its pending call is
+      answered, and the front sends the new child no initialize\", {"
+  - path: packages/testing/smoke/mcp-front.test.ts
+    excerpt: test('after the install moves to a second release and the Host
+      restarts, status and work.submit succeed at the first call, served by the
+      new release client', {
+  - path: scripts/test-sets.json
+    excerpt: '"packages/testing/smoke/mcp-front.test.ts",'
+  - path: packages/testing/tests/smoke-sets.test.ts
+    excerpt: "'authority', 'mcp-front', 'publish'"
+  - path: docs/architecture/host.md
+    excerpt: A session keeps `system mcp` for days, so `system mcp` is a small front
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: runMcp watches current and execs into the new release; its own stdin line
+      reading; listens handed over by environment
+  - path: packages/cli/src/bin.ts
+    why: mcp goes straight to runMcp with the install link
+  - path: packages/mcp/bin/mcp-front.mjs
+    why: deleted
+  - path: packages/mcp/bin/mcp-front.d.mts
+    why: deleted
+  - path: packages/mcp/bin/README.md
+    why: deleted
+  - path: packages/mcp/package.json
+    why: the ./front export and bin files go
+  - path: packages/mcp/tests/front-release.test.ts
+    why: "becomes: a release without bin keeps the running server and names the
+      release on stderr"
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    why: the renamed mcp-front.test.ts, with the entry test
+    new: true
+  - path: packages/testing/smoke/mcp-front.test.ts
+    why: renamed to mcp-exec.test.ts; the package-path test of the front goes
+  - path: scripts/test-sets.json
+    why: the renamed file
+  - path: packages/testing/tests/smoke-sets.test.ts
+    why: the renamed set
+  - path: packages/testing/smoke/README.md
+    why: the renamed set
+  - path: packages/mcp/README.md
+    why: no front; the server replaces itself
+  - path: docs/architecture/host.md
+    why: the paragraph on the front
+tests:
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: "mcpexec-3: after the install moves to a second release, system mcp keeps
+      its pid, serves its next call from the new release, and its open
+      toolsListChanged listen hears tools/list_changed"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: after the install moves to a second release and the Host restarts, status
+      and work.submit succeed at the first call, served by the new release
+  - path: packages/mcp/tests/front-release.test.ts
+    name: a current release without a bin field leaves the running server serving
+      and names the release on stderr
+  - path: packages/testing/smoke/mcp-update.test.ts
+    name: a running system mcp calls tools through the current release after two
+      real Host upgrades
+  - path: packages/testing/smoke/mcp-restart.test.ts
+    name: status and work.submit succeed at the first call after a Host restart, and
+      the submit makes one Work
+entry: packages/testing/smoke/mcp-exec.test.ts
+doneWhen:
+  - text: "through a real Host and install: a 2026 client of `system mcp` with an
+      open `toolsListChanged` listen sees the same pid before and after
+      `current` moves to a second release, hears
+      `notifications/tools/list_changed` on that listen, and its next `status`
+      is answered by the second release's code; a burst of requests sent while
+      the link moves gets every answer once"
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: "mcpexec-3: after the install moves to a second release, system mcp keeps
+        its pid, serves its next call from the new release, and its open
+        toolsListChanged listen hears tools/list_changed"
+  - text: '`git grep -n -E
+      "mcp-front|SYSTEM_MCP_CHILD|SYSTEM_MCP_REPLACED|@system/mcp/front" --
+      packages scripts docs/architecture` lists nothing'
+  - text: the mcp-update and mcp-restart smoke tests pass unchanged
+after:
+  - mcpexec-1
+intent: 7867072a4ba6
+tier: frontier
+invariants:
+  - the tool contract and the Host authority of each call are unchanged
+  - a call after a Host restart is retried as fl-7 says (commandId)
+  - no request or response line is lost or reordered across the exec
+  - nothing restarts a crashed server
+outOfScope:
+  - resource subscriptions (mcpexec-1) and the Host's work.watch (mcpexec-2)
+  - MCP tasks
+  - MCP over HTTP

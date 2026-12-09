@@ -1,0 +1,119 @@
+id: mcpexec-1
+title: "`system mcp` serves no resource subscriptions and tells an old session
+  to reconnect"
+goal: "In `packages/mcp/src/mcp.ts` (ADR-0035 decisions 3 and 5): (1) A
+  `subscriptions/listen` may name only `toolsListChanged`. A listen whose filter
+  names `resourceSubscriptions` (with or without `toolsListChanged`) is answered
+  with JSON-RPC error -32602 whose message says that `system mcp` serves no
+  resource subscriptions, and that a session reads the resource or runs `system
+  work wait <id>` as a background command; it is not acknowledged. The
+  capability `resources.subscribe` is no longer declared. Delete what only
+  served resource subscriptions: the listen and unlisten bookkeeping (`listens`,
+  `held`, `subscribed`, `itemWatches`, `hold`, `release`, `refreshItems`,
+  `worksOf`, the `work.changed` handler `heard`, the re-watch in `connectHost`,
+  and the refresh after `work.submit|run|retry` and `milestone.merge`), and
+  every `work.watch` and `work.unwatch` call of this file. The Work and Item
+  resources stay listed and readable exactly as now (`resources/list`,
+  `resources/read`, `resources/templates/list`, minus the 'A subscriber hears'
+  sentences of the template descriptions). `toolsListChanged` listens behave as
+  now, including the `notifications/tools/list_changed` a replacing child sends.
+  (2) A request (a message with an `id`) whose `params._meta` names no
+  `io.modelcontextprotocol/protocolVersion` gets error -32022 with
+  `data.supported: [\"2026-07-28\"]`, as the SDK answers now, but its message
+  says the session opened before `system mcp` moved to MCP 2026-07-28 or speaks
+  an older MCP, and that the client reconnects the server (`/mcp` in Claude
+  Code). A 2025 `initialize` gets the same answer. A notification without a
+  version is dropped as now. Answer these before the SDK entry sees them, in
+  `listenTransport`, which already sees every message first. The Host's
+  `work.watch` row is deleted by mcpexec-2, not here. Update the docs that say a
+  session subscribes to a Work."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "{ capabilities: { tools: { listChanged: true }, resources: {
+      subscribe: true } }, instructions: INSTRUCTIONS },"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: const itemWatches = new Map<string, Set<string>>()
+  - path: packages/mcp/src/mcp.ts
+    excerpt: await session.listen(message.id, (message.params?.notifications ?? {})
+      as SubscriptionFilter)
+  - path: packages/mcp/src/mcp.ts
+    excerpt: if (/^(work\.(submit|run|retry)|milestone\.merge)$/.test(params.name))
+      void refreshItems([...itemWatches.keys()])
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "legacy: 'reject',"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "'The Items of a repository with their state and Works, and the totals
+      (`items.query`). A subscriber hears when a Work of one of them changes.',"
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: "test('a subscribed resource is updated when its Work ends; reading it
+      gives work.show', { timeout: 120_000 }, async () => {"
+  - path: packages/testing/smoke/mcp-output.test.ts
+    excerpt: "test('itemf-7: the Item resources read, and a subscriber to an Item is
+      notified when its Work ends', async () => {"
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    excerpt: "test('mcpv2-2: a client pinned to 2026-07-28 discovers system mcp,
+      calls status and hears a Work end on a listen; a 2025 initialize is
+      refused with -32022', async () => {"
+  - path: docs/operations/using-system.md
+    excerpt: "Each Work is also an MCP resource, `system://work/<id>`: subscribe"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: refuse resource subscriptions and delete their bookkeeping; the reconnect
+      message for a request with no version
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: the entry test of the refusal and the reconnect message; the mcpv2-2 test
+      no longer hears a Work end on a listen
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the subscribed-resource test becomes a read test
+  - path: packages/testing/smoke/mcp-output.test.ts
+    why: the Item resources are read, not subscribed
+  - path: packages/mcp/README.md
+    why: "Resources: readable, no subscriptions; the listen takes toolsListChanged
+      only; the reconnect error"
+  - path: docs/operations/using-system.md
+    why: a session reads a Work resource or runs system work wait; it does not
+      subscribe
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpexec-1: through a real Host, a request naming no protocol version gets
+      -32022 telling the session to reconnect, and a listen naming a resource is
+      refused while a toolsListChanged listen is acknowledged"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpv2-2: a client pinned to 2026-07-28 discovers system mcp and calls
+      status; a 2025 initialize is refused with -32022"
+  - path: packages/mcp/tests/mcp.test.ts
+    name: reading a Work resource gives work.show
+  - path: packages/testing/smoke/mcp-output.test.ts
+    name: "itemf-7: the Item resources read"
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: "through a real Host and `system mcp`: a raw `tools/list` line with no
+      `_meta` version gets error -32022 whose message names `/mcp` and whose
+      `data.supported` is [\"2026-07-28\"]; a 2026 client's listen naming
+      `system://work/<id>` gets -32602 and no acknowledgement; its listen naming
+      only `toolsListChanged` is acknowledged"
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpexec-1: through a real Host, a request naming no protocol version gets
+        -32022 telling the session to reconnect, and a listen naming a resource
+        is refused while a toolsListChanged listen is acknowledged"
+  - text: '`git grep -n -E "work\.(watch|unwatch)|resourceSubscriptions|subscribe:
+      true" -- packages/mcp/src` lists nothing but the refusal of
+      `resourceSubscriptions`'
+  - text: the renamed tests above pass, and the mcpv2-3 front test
+      (`packages/testing/smoke/mcp-front.test.ts`) still passes unchanged
+intent: 7867072a4ba6
+tier: frontier
+invariants:
+  - the tool names, input schemas, outputSchema, structuredContent and
+    RESULT_BOUND cuts are unchanged
+  - the Work and Item resource URIs, their listing and their reads are unchanged
+  - who may call what is the Host's; MCP decides nothing
+  - "no compatibility path for a 2025 client: only the message of the -32022
+    answer changes"
+outOfScope:
+  - the Host's work.watch, work.unwatch and work.changed and the MCP tools
+    work_watch and work_unwatch (mcpexec-2)
+  - the front and execve (mcpexec-3)
+  - MCP tasks
