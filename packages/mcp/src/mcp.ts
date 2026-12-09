@@ -484,9 +484,20 @@ const isRequest = (message: JSONRPCMessage): message is JSONRPCMessage & { id: s
  */
 function listenTransport(current: () => McpSession | undefined, onClosed: () => void): Transport {
   const inner = new StdioServerTransport()
+  const replaced = process.env.SYSTEM_MCP_REPLACED === '1'
   const wrapper: Transport = {
     start: () => inner.start(),
-    send: (message) => inner.send(message),
+    send: async (message) => {
+      await inner.send(message)
+      // A child that replaced another (the front sets SYSTEM_MCP_REPLACED) tells the resent listen that the tools may have changed.
+      if (replaced && 'method' in message && message.method === 'notifications/subscriptions/acknowledged') {
+        const honored = (message.params as { notifications?: { toolsListChanged?: boolean } } | undefined)?.notifications
+        if (honored?.toolsListChanged === true)
+          await current()
+            ?.server.sendToolListChanged()
+            .catch(() => undefined)
+      }
+    },
     close: () => inner.close(),
   }
   let queue: Promise<void> = Promise.resolve()

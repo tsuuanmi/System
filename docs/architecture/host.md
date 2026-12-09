@@ -330,9 +330,9 @@ attempt to do it.
   A session keeps `system mcp` for days, so `system mcp` is a small front
   (`packages/mcp/bin/mcp-front.mjs`, no release code) that owns the session's stdio and runs
   the MCP server of the release `current` points to as a child. When the link
-  moves, or the child exits, it starts the child from `current`, replays the
-  session's `initialize` and `notifications/initialized`, sends
-  `notifications/tools/list_changed` and sends the unanswered requests again;
+  moves, or the child exits, it starts the child from `current` and sends it the unanswered requests
+  again, an open `subscriptions/listen` among them (the new child tells that listen
+  `notifications/tools/list_changed`; MCP 2026 has no handshake to replay);
   so client fixes of a new release reach it. The front's own code is read once,
   when the session starts.
 

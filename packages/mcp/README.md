@@ -105,9 +105,10 @@ no authority. The front is a separate small file that imports no release code bu
 
 The front ([`bin/mcp-front.mjs`](bin/mcp-front.mjs), Item mcp-2) owns the session's stdio and runs the MCP server of
 the release the install's `current` link points to as a child (`system mcp` with `SYSTEM_MCP_CHILD=1`). When the link
-moves (a `system update`), or the child exits, it starts the child again from `current`, replays the session's
-`initialize` and `notifications/initialized`, sends `notifications/tools/list_changed`, and forwards the requests
-still unanswered and the new ones. It knows no MCP method but those three. Its own code is read once, when the
+moves (a `system update`), or the child exits, it starts the child again from `current` (with `SYSTEM_MCP_REPLACED=1`) and sends it the requests still unanswered,
+an open `subscriptions/listen` among them, and then the new ones. MCP 2026 has no handshake to replay: the replacing
+child sends `notifications/tools/list_changed` on the resent listen when it asked for `toolsListChanged`, and the front
+hides the second `notifications/subscriptions/acknowledged` of that listen. Its own code is read once, when the
 session starts. It looks at the link on every request from the client and every 30 s while idle. It ends the session,
 naming the release, when `current` declares no `bin` entry, and gives up (exit 1) when the child starts more than 5
 times in 10 s.
