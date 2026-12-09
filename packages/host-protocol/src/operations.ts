@@ -64,9 +64,15 @@ export interface Services {
     describe(name: string): Promise<{ configured: boolean; source?: string }>
   }
   workers(): Promise<{ registered: string[]; accounts: { ref: string; quota?: QuotaReading }[] }>
+  /** The profile's policy for Approvals through `system mcp` (ADR-0036); the defaults without it. */
+  approvalPolicy?(): { heldWork: boolean; verifyAgain: boolean; releaseApprove: boolean; clients: string[] }
   /** Whether `commit` is in the running release of `repository`: false when it is not, undefined when unknown. */
   releaseHolds?(repository: string, commit: string): Promise<boolean | undefined>
 }
+
+/** The policy of `services`, or the defaults of ADR-0036 decision 3 when it gives none. */
+const approvalPolicy = (services: Services) =>
+  services.approvalPolicy?.() ?? { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] }
 
 /** The sentence of the summaries that name `dev`, `main`, `m/<name>` and `origin`: written once. */
 const BRANCH_DEFAULTS =
@@ -339,8 +345,27 @@ export function operations(services: Services) {
       params: z.object({ workId, decision: z.enum(['approved', 'denied']), reason: z.string().min(1), commandId }).strict(),
       handler(host, p, caller) {
         if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED, 'approval.decide: needs a human caller')
+        if (caller.channel?.type === 'mcp') {
+          const policy = approvalPolicy(services)
+          if (!policy.heldWork)
+            throw new RpcError(
+              NOT_ALLOWED,
+              'approval.decide: approvals of held Works through MCP are switched off in the profile (@system/work approval.heldWork)',
+            )
+          if (!policy.clients.includes(caller.channel.client.name))
+            throw new RpcError(NOT_ALLOWED, `approval.decide: the MCP client ${caller.channel.client.name} is not in the profile's approval.clients`)
+        }
         return started(host, p.workId, (go) => host.decide(p.workId, { decision: p.decision, reason: p.reason, caller, commandId: p.commandId, started: go }))
       },
+    }),
+    'approval.policy': row({
+      read: true,
+      authority: 'caller',
+      result: z.looseObject({ heldWork: z.boolean(), verifyAgain: z.boolean(), releaseApprove: z.boolean(), clients: z.array(z.string()) }),
+      summary:
+        "The profile's policy for Approvals given through `system mcp` (ADR-0036): `{ heldWork, verifyAgain, releaseApprove, clients }`, the switch of each kind and the names of the clients that see the tools. `system mcp` reads it to decide what it lists; it is not an MCP tool.",
+      params: z.object({}).strict(),
+      handler: () => approvalPolicy(services),
     }),
     'release.approve': row({
       authority: 'operator',

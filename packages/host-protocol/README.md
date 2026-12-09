@@ -86,7 +86,8 @@ await serving.stop()                                // server, then the Host cor
   other than `human` (at a terminal, per [ADR-0011](../../docs/decisions/ADR-0011-human-caller-needs-a-terminal.md))
   and is not exposed as an MCP tool, `caller` rows are open to caller sessions
   and MCP, and `worker` rows are refused on the caller socket. `approval.decide`
-  also checks, in its handler, that the caller is a human.
+  also checks, in its handler, that the caller is a human, and, for an MCP-channel caller (ADR-0036), the profile's
+  `approval` policy, which `system mcp` reads through the `approval.policy` row (not a tool).
   `operations(services)` (`src/operations.ts`) builds the rows of the Work
   operations; `Services` is what they need besides the `Host`: Artifacts,
   credentials and the Workers view; `system host` brings the DSH-backed ones.
