@@ -222,7 +222,8 @@ _Avoid_: side effect, action, deploy
 
 **Hold**:
 A Work stopped at a step until a human decides: it awaits an Approval, or an
-inconclusive Verdict the operator must resolve. A hold is not a failure.
+inconclusive Verdict the operator must resolve (an accept step may instead
+fail an inconclusive Verdict, `inconclusive: fail`). A hold is not a failure.
 _Avoid_: pause, block (a Blocked Item awaits other Items), wait (a Quota wait needs no human)
 
 **Sub-workflow**:

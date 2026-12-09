@@ -101,7 +101,7 @@ const acceptStep = z
     id,
     dependsOn: z.array(id).optional(),
     ...condition,
-    accept: z.object({ requires: z.array(id).min(1), approval: z.literal('operator').optional() }).strict(),
+    accept: z.object({ requires: z.array(id).min(1), approval: z.literal('operator').optional(), inconclusive: z.literal('fail').optional() }).strict(),
   })
   .strict()
 

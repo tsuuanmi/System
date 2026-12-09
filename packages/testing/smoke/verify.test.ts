@@ -103,6 +103,7 @@ writeFileSync(
     .replace('ship.checks, ship.publish', 'ship.checks'),
 )
 const RESEARCH = join(repo, 'packages', 'workflows', 'research.yaml')
+const CANARY = join(repo, 'packages', 'workflows', 'canary.yaml')
 
 describe('verify', { concurrency: true }, () => {
   test("Software Engineering: the exact changed commit passes the base commit's pinned checks", async () => {
@@ -307,6 +308,18 @@ describe('verify', { concurrency: true }, () => {
     const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(`FAKE:outputs FAKE:cite=${site}/gone`)])
     assert.equal(ran.status, 3)
     assert.match((await show(ran.stdout.trim())).state.reason!, /inconclusive verification needs an operator decision: citations/)
+  })
+
+  test('Research: the canary Workflow fails an inconclusive citation check that research.yaml holds', async () => {
+    const text = `FAKE:outputs FAKE:cite=${site}/gone`
+    const held = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(text)])
+    assert.equal(held.status, 3)
+    const ran = await system(['work', 'submit', '--workflow', CANARY, '--input', await task(text)])
+    assert.equal(ran.status, 1, ran.stderr)
+    const record = await show(ran.stdout.trim())
+    assert.equal(record.state.status, 'failed')
+    assert.match(record.state.reason!, /inconclusive/)
+    assert.match(record.state.reason!, /citations/)
   })
 
   test('retry --held verifies again every Work held on a step of the repository, with one confirmation', async () => {

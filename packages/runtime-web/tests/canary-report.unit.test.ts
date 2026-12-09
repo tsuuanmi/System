@@ -155,7 +155,7 @@ describe('web-canary report', { concurrency: true }, () => {
         const args = submits[i]!
         assert.equal(args[args.indexOf('--worker') + 1], ref)
         assert.equal(args[args.indexOf('--input') + 1], TASK)
-        assert.match(args[args.indexOf('--workflow') + 1]!, /workflows\/research\.yaml$/)
+        assert.match(args[args.indexOf('--workflow') + 1]!, /workflows\/canary\.yaml$/)
       }
     } finally {
       rmSync(s.dir, { recursive: true, force: true })
