@@ -30,8 +30,12 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 scripts/docs.py impact "origin/${{ github.base_ref }}"
-      # Item cistatus-1: the Anchor rule (ADR-0029) needs the base to see the lines this change adds; no install or build is needed.
-      - name: Check STATUS.md
+      # Item cistatus-1: the Anchor rule (ADR-0029) needs the base to see the lines this change adds; check-items.ts imports yaml, so the workspace is installed first (no build).
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Check Items
         env:
           SYSTEM_CHECK_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-        run: node packages/work/bin/check-status.ts STATUS.md
+        run: node packages/work/bin/check-status.ts
