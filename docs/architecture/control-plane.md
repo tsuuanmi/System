@@ -67,6 +67,12 @@ separation, additional daemon or independent scheduler.
 | Plugins | required capability contracts, safe admission/drain policy | installation, config layering, service lifecycle, enabled state |
 | Operator | meaningful approval, override and decision records | presentation surfaces / notification transport |
 
+A human gives an Approval at a terminal (`system approve`, `deny`), or, for the decision on held Works,
+through `system mcp` ([ADR-0036](../decisions/ADR-0036-an-approval-may-come-through-system-mcp.md)): the tool `approval.decide` is
+listed only where the Operator socket answers, only when the `work` row's `approval.heldWork` switch is on and only to a client named in
+`approval.clients` (default `claude-code`); it asks the client to confirm each call and is recorded as a human's decision with channel
+`mcp`. The Host refuses an MCP-channel decision the profile does not allow, whatever the server listed.
+
 DSH can supply persistence, approvals, credentials or sandbox plugins.
 System SHOULD reuse them **where proven**; reuse does not transfer the
 responsibility for correct work semantics, permission enforcement or safe

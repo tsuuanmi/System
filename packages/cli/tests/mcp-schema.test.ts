@@ -52,7 +52,8 @@ test('system schema prints one entry per operation: name, summary, authority, ac
 })
 
 test('the printed table matches the registered MCP tools, with their annotations', async () => {
-  const schema = (await printed()).filter((o) => o.authority === 'caller')
+  // `approval.policy` is the Host's read for `system mcp` itself (mcpappr-4), not a tool.
+  const schema = (await printed()).filter((o) => o.authority === 'caller' && o.name !== 'approval.policy')
   assert.deepEqual(tools.map((t) => t.name).sort(), schema.map((o) => o.name).sort())
   for (const tool of tools) {
     const op = schema.find((o) => o.name === tool.name)

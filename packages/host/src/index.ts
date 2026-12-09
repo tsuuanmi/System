@@ -171,6 +171,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       newTask: (instructions, repository, ref, context, who, item, against) => work.newTask(instructions, repository, ref, who, context, item, against),
       writeItem: (repository, file, mode) => work.writeItem(repository, file, mode),
       operatorRecords: work.operatorRecords,
+      approvalPolicy: () => work.approvalPolicy(),
       workflowFile: (name, input) => workflowFile(artifacts, name, input),
       credentials,
       workers: () => workersView(mounted),

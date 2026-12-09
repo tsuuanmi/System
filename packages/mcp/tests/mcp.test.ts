@@ -174,7 +174,8 @@ test('the instructions and the work.submit description agree on paths and conten
 test('the tools are exactly the rows with authority: caller; every operator operation is absent and refused over MCP', { timeout: 120_000 }, async () => {
   const client = await mcp()
   const { tools } = await client.listTools()
-  const open = Object.entries(table).filter(([, method]) => method.authority === 'caller')
+  // `approval.policy` is the Host's read for `system mcp` itself (mcpappr-4), not a tool; `approval.decide` needs the Operator socket and a listed client.
+  const open = Object.entries(table).filter(([name, method]) => method.authority === 'caller' && name !== 'approval.policy')
   const operators = Object.entries(table).filter(([, method]) => method.authority === 'operator')
   assert.ok(operators.length > 0, 'the table has operator operations')
   assert.deepEqual(tools.map((t) => t.name).sort(), open.map(([name]) => name).sort())
@@ -473,8 +474,8 @@ test('an MCP session refreshes its tools and notifies after recovering on newer 
     clients.push(client)
     assert.equal(client.getServerCapabilities()?.tools?.listChanged, true)
     await client.listen({ toolsListChanged: true })
-    const initial = await client.listTools()
-    assert.ok(!initial.tools.some((tool) => tool.name === 'test.ping'))
+    // Listing reads the Host's approval policy (mcpappr-4), so it opens the connection and may already learn of the newer code.
+    await client.listTools()
     const listed = await call(client, 'work.list')
     assert.equal(listed.error, undefined, listed.error)
     await until('tools/list_changed', async () => changed.length > 0)
