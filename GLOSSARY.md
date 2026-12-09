@@ -157,6 +157,7 @@ _Avoid_: criterion (criteria are a Verifier's), requirement, acceptance test
 **Work**:
 One durable carrying-out of a Task through a pinned Workflow, with its
 attempts, verdicts and record; cancel, retry and approve act on a Work.
+Not ChatGPT's own "Work" mode, called the Site's Codex mode here (operator, 2026-12-09).
 _Avoid_: run, job, Task (for the execution)
 
 **Workflow**:
