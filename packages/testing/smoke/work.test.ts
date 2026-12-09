@@ -161,6 +161,54 @@ test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, al
   }
 })
 
+test('itemf-2: a repository with only .system/items/ lists its Items in status, stores a Task for a conforming file, and refuses a broken Anchor even with --force', () => {
+  const itemYaml = (id: string, title: string, excerpt: string) =>
+    [
+      `id: ${id}`,
+      `title: ${title}`,
+      `goal: Do ${id}`,
+      'anchors:',
+      `  - path: README.md`,
+      `    excerpt: ${JSON.stringify(excerpt)}`,
+      'files:',
+      `  - path: README.md`,
+      `    why: already there`,
+      'tests:',
+      `  - path: tests/${id}.test.ts`,
+      `    name: ${id}`,
+      'entryNone: smoke test',
+      'doneWhen:',
+      '  - text: it passes',
+      '',
+    ].join('\n')
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'README.md': 'hello world\n',
+      '.system/items/ok-1.yaml': itemYaml('ok-1', 'Fine item', 'hello   world'),
+      '.system/items/w-1.yaml': itemYaml('w-1', 'Wrong anchor', 'goodbye'),
+    },
+  })
+  try {
+    const local = seed.clone('local')
+    const st = system(['status', '--repo', local.dir])
+    assert.equal(st.status, 0, st.stderr)
+    assert.match(st.stdout, /ok-1 Fine item - todo: nobody/)
+    assert.match(st.stdout, /w-1 Wrong anchor - todo: nobody/)
+    const wrong = system(['task', 'new', '--text', 'do w-1', '--repo', local.dir, '--item', 'w-1'])
+    assert.notEqual(wrong.status, 0)
+    assert.match(wrong.stderr, /does not hold "goodbye"/)
+    const forced = system(['task', 'new', '--text', 'do w-1', '--repo', local.dir, '--item', 'w-1', '--force'])
+    assert.notEqual(forced.status, 0, 'force does not lift the Anchor rule')
+    assert.match(forced.stderr, /does not hold "goodbye"/)
+    const fine = system(['task', 'new', '--text', 'do ok-1', '--repo', local.dir, '--item', 'ok-1'])
+    assert.equal(fine.status, 0, fine.stderr)
+  } finally {
+    seed.cleanup()
+  }
+})
+
 test('anchordir-1: `task new --item` stores a line that backticks a directory, and refuses an Anchor on a directory as missing', () => {
   const seed = makeRepo({
     branch: 'dev',

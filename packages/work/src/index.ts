@@ -3,7 +3,11 @@
  * registry) and `ctx.work` (what the Host core is built over) over the DSH
  * storage domain `system_work`, one key per Work (ADR-0004 decision 9).
  */
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { stringify as stringifyYaml } from 'yaml'
 import Schema from '@deepseek-ai/schemastery'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import type { Artifacts, Envelope } from '@system/artifacts/contract'
@@ -19,8 +23,10 @@ import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, pathsOf } from './anchors.ts'
+import { anchorProblems, itemFileAnchorProblems, pathsOf } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
+import type { ItemFile } from './item.ts'
+import type { Item } from './status-parse.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
@@ -28,6 +34,24 @@ import type { Caller } from './record.ts'
 import { claimSchema, workRecordSchema } from './record.ts'
 import { Capabilities } from './registry.ts'
 import type { ResolvedSpec } from './workflow.ts'
+
+/** The Anchor rule over an Item (a STATUS.md line or an `item@1` file) at `commit` of the repository at `top`. */
+async function anchorProblemsAt(top: string, commit: string, item: ItemFile | Item): Promise<string[]> {
+  const files = new Map<string, string | undefined>()
+  const file = 'anchors' in item ? item : undefined
+  const paths = file
+    ? [...new Set([...file.anchors.map((a) => a.path), ...file.files.filter((f) => !f.new).map((f) => f.path)])]
+    : pathsOf((item as Item).title)
+  for (const path of paths) files.set(path, await readAt(top, commit, path))
+  const entryText = await readAt(top, commit, '.system/repository.yaml')
+  let entryTests: string[] = []
+  try {
+    entryTests = entryText === undefined ? [] : parseRepositoryConfig(entryText).entryTests
+  } catch {
+    // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
+  }
+  return file ? itemFileAnchorProblems(file, (path) => files.get(path), entryTests) : anchorProblems(item as Item, (path) => files.get(path), entryTests)
+}
 
 /** What other packages import from `@system/work` (everything else is reached through `@system/work/contract` or stays inside the row). */
 export { type Admission, type SpecStore, type WorkChange, WorkController, type WorkTable, resolvedSpecSchema } from './controller.ts'
@@ -177,6 +201,27 @@ export class WorkService {
   }
 
   /**
+   * `item.new` and `item.update` (ADR-0033 decision 5): check `file` against `itemSchema` (the caller did) and its Anchors at the tip of the
+   * integration branch, then write `.system/items/<id>.yaml` into the repository's checkout. It commits and pushes nothing.
+   */
+  async writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }> {
+    const status = await readStatus(repository, { fetchAfterMs: 0 })
+    const path = `.system/items/${file.id}.yaml`
+    const target = join(status.repository, path)
+    const listed = status.items.some((i) => i.id === file.id)
+    if (mode === 'new' && (listed || existsSync(target)))
+      throw new WorkError(`Item ${file.id} exists already (${path} or STATUS.md on ${status.ref}); item.update replaces it`)
+    if (mode === 'update' && !status.itemFiles?.has(file.id) && !existsSync(target))
+      throw new WorkError(`Item ${file.id} has no file ${path}; item.new makes one`)
+    const problems = await anchorProblemsAt(status.repository, status.commit, file)
+    if (problems.length) throw new AnchorError(file.id, problems)
+    const yaml = stringifyYaml(file)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, yaml)
+    return { path, yaml }
+  }
+
+  /**
    * Store a `task@1` input; with a repository, first snapshot `ref` there as a
    * `git-tree@1` Artifact the task starts from.
    */
@@ -217,16 +262,8 @@ export class WorkService {
         const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
         const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
-        const files = new Map<string, string | undefined>()
-        for (const path of pathsOf(line.title)) files.set(path, await readAt(repo!.top, commit, path))
-        const entryText = await readAt(repo!.top, commit, '.system/repository.yaml')
-        let entryTests: string[] = []
-        try {
-          entryTests = entryText === undefined ? [] : parseRepositoryConfig(entryText).entryTests
-        } catch {
-          // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
-        }
-        const problems = anchorProblems(line, (path) => files.get(path), entryTests)
+        const itemFile = status.itemFiles?.get(item)
+        const problems = await anchorProblemsAt(repo!.top, commit, itemFile ?? line)
         if (problems.length) throw new AnchorError(item, problems)
       }
       if (branch !== undefined) {

@@ -189,6 +189,26 @@ async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedu
   }
   const auth = (['signed-in', 'signed-out', 'challenge', 'error-page'] as const).find((value) => value === result.evidence.auth) ?? 'unknown'
 
+  // The Account's mode as the page shows it, read now and again before the page closes: an action that changed it is the map's defect.
+  let lastAction: string | undefined
+  const act = async (id: string): Promise<void> => {
+    lastAction = id
+    await engine.act(id)
+  }
+  const modeIds = map.modes ? [map.modes.required, ...(map.modes.forbidden ?? [])] : []
+  const readModes = async (): Promise<string[]> =>
+    Promise.all(
+      modeIds.map(async (id) => {
+        try {
+          return `${id}: ${(await engine.state(id)) ? 'holds' : 'does not hold'}`
+        } catch (error) {
+          if (!pageError(error)) throw error
+          return `${id}: unreadable`
+        }
+      }),
+    )
+  const modesBefore = auth === 'signed-in' ? await readModes() : undefined
+
   const list = bindings(map)
   const checks = new Map<string, SiteBindingCheck>()
   const put = (b: Binding, patch: Pick<SiteBindingCheck, 'status'> & Partial<SiteBindingCheck>): void => {
@@ -288,7 +308,7 @@ async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedu
       const second = menu.filter((b) => !first.includes(b))
       const reached = new Set<string>()
       try {
-        if ((await engine.count(model.menu)) === 0) await engine.act(model.open)
+        if ((await engine.count(model.menu)) === 0) await act(model.open)
         await read(first)
         for (const b of first) reached.add(b.role)
         if (bindsPower(site.map) && checks.get('model.powerStatus')?.status === 'ok') {
@@ -297,7 +317,7 @@ async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedu
         }
         // The list view is reached through the action; one whose target is gone cannot be tried, and what it reveals is not reached.
         if (showList && checks.get('model.showModels')?.status === 'ok') {
-          await engine.act(model.showModels)
+          await act(model.showModels)
           await read(second)
           for (const b of second) reached.add(b.role)
         }
@@ -314,12 +334,18 @@ async function check(site: Site, web: WebConfig, map: UiMap, page: Page, procedu
       }
       // Whatever happened, the menu is closed again, and a menu that stays open is the close action's drift.
       try {
-        if ((await engine.count(model.menu)) > 0) await engine.act(model.close)
+        if ((await engine.count(model.menu)) > 0) await act(model.close)
       } catch (error) {
         if (!pageError(error)) throw error
         fail(byRole.get('model.close') ?? list.find((b) => b.role === 'model.close')!, `the model menu did not close: ${firstLine(error.message)}`)
       }
     }
+  }
+
+  if (modesBefore) {
+    const modesAfter = await readModes()
+    const changed = modesAfter.flatMap((now, i) => (now === modesBefore[i] ? [] : [`${now} (was ${modesBefore[i]!.split(': ')[1]})`]))
+    if (changed.length) throw new Error(`the check changed the Account: ${changed.join('; ')}; the last action it ran was ${lastAction ?? 'none'}`)
   }
 
   const done = list.map((b) => checks.get(b.role)!)

@@ -20,6 +20,8 @@ export function withoutCpuLimit(patch: string): string {
 
 export interface FakesConfig {
   workers: string[]
+  /** Refs of the fake Workers (default one, `fake-worker`); `a/x` is an Account of the Provider `a`. */
+  workerRefs?: string[]
   verifiers?: string[]
   effects?: string[]
 }

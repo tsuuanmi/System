@@ -53,6 +53,9 @@ function services(f: Fixture, artifacts: Artifacts): Services & { seen: Record<s
     async newTask(instructions, repository, ref, context) {
       return { task: `task:${instructions}:${repository ?? ''}:${ref ?? ''}:${context.join(',')}` }
     },
+    async writeItem(repository, file, mode) {
+      return { path: `.system/items/${file.id}.yaml`, yaml: `${mode}:${repository}:${file.id}\n` }
+    },
     async milestoneTask(repository, branch) {
       return { task: input(f), items: [`item-of:${repository}:${branch}`] }
     },
@@ -276,6 +279,15 @@ test('every method of the table round-trips over the socket', async () => {
   assert.deepEqual(await call('item.claim', { repository: project, item: 'p-3', commandId: 'c-twice' }), first)
   await assert.rejects(call('item.claim', { repository: project, item: 'p-2', commandId: 'c-twice' }), /different arguments/)
   await assert.rejects(call('item.claim', { repository: project, item: 'p-9' }), /p-9 has no line in STATUS\.md/)
+  // item.release ends the claim; with none left it is refused (the smoke test items.test.ts drives it through MCP).
+  await assert.rejects(call('item.release', { repository: project, item: 'p-2', who: 'scheduled/other' }), /claimed by scheduled\/daily/)
+  assert.equal(((await call('item.release', { repository: project, item: 'p-2', force: true })) as { who: string }).who, 'scheduled/daily')
+  await assert.rejects(call('item.release', { repository: project, item: 'p-2' }), /no Claim/)
+  // item.new and item.update take the Item as a `item@1` object, checked by the row; the Services write it.
+  const file = { id: 'p-7', title: 't', goal: 'g', anchors: [], files: [], tests: [], entryNone: 'x', doneWhen: [] }
+  assert.deepEqual(await call('item.new', { repository: project, item: file }), { path: '.system/items/p-7.yaml', yaml: `new:${project}:p-7\n` })
+  assert.deepEqual(await call('item.update', { repository: project, item: file }), { path: '.system/items/p-7.yaml', yaml: `update:${project}:p-7\n` })
+  await assert.rejects(call('item.new', { repository: project, item: { ...file, goal: '' } }), /-32602|goal/)
   await assert.rejects(call('status', { repository: project, item: 'Bad' }), /-32602|invalid|item/i)
   await assert.rejects(call('task.new', { instructions: 'x', item: 'Bad' }), /-32602|invalid|item/i)
   // `force` and `item` are accepted by the rows; the refusal itself is the controller's (packages/work/tests/status.test.ts).

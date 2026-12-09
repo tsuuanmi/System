@@ -9,6 +9,15 @@ export interface AnchorItem {
   workflow?: string | undefined
 }
 
+/** The part of an `item@1` file `itemFileAnchorProblems` reads. */
+export interface AnchorFileItem {
+  anchors: readonly { path: string; excerpt: string }[]
+  files: readonly { path: string; new?: boolean | undefined }[]
+  tests?: readonly { path: string }[]
+  entryNone?: string | undefined
+  workflow?: string | undefined
+}
+
 const ANCHOR = /`([^`\s]+)`:\s*"([^"]*)"/g
 const TICKED = /`([^`]+)`/g
 /** A backticked token as a path: `new <path>` (a file to create) or one token without whitespace; anything else (a command) is none. */
@@ -64,22 +73,45 @@ export function entryTestsOf(text: string): string[] {
     .map((d) => (d.endsWith('/') ? d : `${d}/`))
 }
 
+function checkAnchors(anchors: readonly { path: string; excerpt: string }[], read: (path: string) => string | undefined, emptyReason: string): string[] {
+  const problems: string[] = []
+  if (!anchors.length) problems.push(emptyReason)
+  for (const { path, excerpt } of anchors) {
+    const text = read(path)
+    if (text === undefined) problems.push(`Anchor \`${path}\` is missing`)
+    else if (!normalise(excerpt)) problems.push(`Anchor \`${path}\` has an empty excerpt (quote the text that must be there)`)
+    else if (!normalise(text).includes(normalise(excerpt))) problems.push(`Anchor \`${path}\` does not hold "${excerpt}"`)
+  }
+  return problems
+}
+
+function checkEntryTests(
+  named: readonly string[],
+  workflow: string | undefined,
+  entryTests: readonly string[],
+  hasEntryNone: boolean,
+  noneHint: string,
+  problems: string[],
+): void {
+  if (!entryTests.length || (workflow !== undefined && workflow !== 'develop')) return
+  const source = named.some((p) => !p.endsWith('/') && !/\.md$/i.test(p))
+  const dirs = entryTests.map((d) => (d.endsWith('/') ? d : `${d}/`))
+  if (source && !named.some((p) => dirs.some((d) => p.startsWith(d))) && !hasEntryNone)
+    problems.push(`names a source file but no test under ${dirs.join(' or ')} (${noneHint})`)
+}
+
 /**
  * The problems of one Item line, empty when it conforms. `read` gives a file of the tree the Task starts from (undefined when absent);
  * `entryTests` the repository's entry-test directories (empty turns rule 4 off).
  */
 export function anchorProblems(item: AnchorItem, read: (path: string) => string | undefined, entryTests: readonly string[]): string[] {
-  const problems: string[] = []
-  const anchors = [...item.title.matchAll(ANCHOR)]
-  if (!anchors.length) problems.push('no Anchor (a backticked path followed by `: "excerpt"`)')
-  const named: string[] = []
-  for (const [, path, excerpt] of anchors) {
-    named.push(path!)
-    const text = read(path!)
-    if (text === undefined) problems.push(`Anchor \`${path}\` is missing`)
-    else if (!normalise(excerpt!)) problems.push(`Anchor \`${path}\` has an empty excerpt (quote the text that must be there)`)
-    else if (!normalise(text).includes(normalise(excerpt!))) problems.push(`Anchor \`${path}\` does not hold "${excerpt}"`)
-  }
+  const matches = [...item.title.matchAll(ANCHOR)]
+  const problems = checkAnchors(
+    matches.map((m) => ({ path: m[1]!, excerpt: m[2]! })),
+    read,
+    'no Anchor (a backticked path followed by `: "excerpt"`)',
+  )
+  const named: string[] = matches.map((m) => m[1]!)
   const rest = item.title.replace(ANCHOR, ' ')
   for (const [, token] of rest.matchAll(TICKED)) {
     const m = TOKEN.exec(token!)
@@ -88,11 +120,18 @@ export function anchorProblems(item: AnchorItem, read: (path: string) => string 
     named.push(path)
     if (!m[1] && read(path) === undefined && !path.endsWith('/')) problems.push(`path \`${path}\` is missing (write \`new ${path}\` for a file to create)`)
   }
-  if (entryTests.length && (item.workflow === undefined || item.workflow === 'develop')) {
-    const source = named.some((p) => !p.endsWith('/') && !/\.md$/i.test(p))
-    const dirs = entryTests.map((d) => (d.endsWith('/') ? d : `${d}/`))
-    if (source && !named.some((p) => dirs.some((d) => p.startsWith(d))) && !ENTRY_NONE.test(item.title))
-      problems.push(`names a source file but no test under ${dirs.join(' or ')} (name one, or write (entry: none — <reason>))`)
+  checkEntryTests(named, item.workflow, entryTests, ENTRY_NONE.test(item.title), 'name one, or write (entry: none — <reason>)', problems)
+  return problems
+}
+
+/** The Anchor rule for an `item@1` file: its `anchors[]`, its `files[]` that are not `new`, and `entryTests` when applicable. */
+export function itemFileAnchorProblems(item: AnchorFileItem, read: (path: string) => string | undefined, entryTests: readonly string[]): string[] {
+  const problems = checkAnchors(item.anchors, read, 'no Anchor (anchors[] is empty)')
+  for (const file of item.files) {
+    if (!file.new && read(file.path) === undefined && !file.path.endsWith('/'))
+      problems.push(`path \`${file.path}\` is missing (mark it new: true for a file to create)`)
   }
+  const named = [...item.anchors.map((a) => a.path), ...item.files.map((f) => f.path), ...(item.tests?.map((t) => t.path) ?? [])]
+  checkEntryTests(named, item.workflow, entryTests, item.entryNone !== undefined, 'name one, or set entryNone', problems)
   return problems
 }

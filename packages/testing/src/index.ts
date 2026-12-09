@@ -17,6 +17,8 @@ export const inject = ['capabilities', 'artifacts']
 
 export interface Config {
   workers?: string[]
+  /** Refs of the fake Workers (default `fake-worker`); `a/x` is an Account of the Provider `a`. Each has the capabilities of `workers`. */
+  workerRefs?: string[]
   verifiers?: string[]
   effects?: string[]
 }
@@ -66,55 +68,56 @@ export function apply(ctx: Context, config: Config = {}): void {
         attemptId: request.attemptId,
       })
     ).id
+  const workerRun = (ref: string): Parameters<Capabilities['registerWorker']>[0] => ({
+    ref,
+    // It runs no process: a lost attempt of it is gone at once.
+    async gone() {
+      return true
+    },
+    capabilities: config.workers ?? [],
+    async run(request) {
+      if (process.env.SYSTEM_FAKE_LOG) appendFileSync(process.env.SYSTEM_FAKE_LOG, `${request.workId} ${request.stepId} ${request.attemptId}\n`)
+      if (process.env.SYSTEM_FAKE_CRASH_AT === request.stepId) process.kill(process.pid, 'SIGKILL')
+      if (process.env.SYSTEM_FAKE_FAIL === request.stepId && (!process.env.SYSTEM_FAKE_FAIL_REF || ref.split('/')[0] === process.env.SYSTEM_FAKE_FAIL_REF)) {
+        // SYSTEM_FAKE_FAIL_KIND scripts the failure fields (`failure@1`) the failed attempt carries; without it none.
+        const kind = process.env.SYSTEM_FAKE_FAIL_KIND
+        return { status: 'failed', outputs: {}, reason: 'scripted failure', ...(kind ? { failure: { kind } as FailureFields } : {}) }
+      }
+      const held = process.env.SYSTEM_FAKE_HOLD_AT === request.stepId && process.env.SYSTEM_FAKE_HOLD_FILE
+      if (held) {
+        while (!existsSync(held) && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, CLOCKS.holdFilePollMs))
+      }
+      if (process.env.SYSTEM_FAKE_SLEEP_AT === request.stepId || (held && request.signal.aborted)) {
+        await new Promise<void>((resolve) => {
+          if (request.signal.aborted) resolve()
+          else request.signal.addEventListener('abort', () => resolve(), { once: true })
+        })
+        const partial = await put(request, request.outputs[0]!, 'partial')
+        return { status: 'cancelled', outputs: {}, partial: { [request.outputs[0]!]: partial }, reason: 'stopped when cancelled' }
+      }
+      const outputs: Record<string, string> = {}
+      for (const slot of request.outputs) outputs[slot] = await put(request, slot, 'complete')
+      const logBytes = Number(process.env.SYSTEM_FAKE_LOG_BYTES ?? 0)
+      const log =
+        logBytes > 0
+          ? (
+              await artifacts.putBytes({
+                kind: 'file',
+                schemaVersion: 1,
+                data: Uint8Array.from({ length: logBytes }, (_, i) => i % 251),
+                mediaType: 'application/octet-stream',
+                classification: 'public',
+                producer: { type: 'worker', ref: 'fake-worker' },
+                workId: request.workId,
+                attemptId: request.attemptId,
+              })
+            ).id
+          : undefined
+      return { status: 'succeeded', outputs, executor: { ref }, ...(log ? { log } : {}) }
+    },
+  })
+  for (const ref of config.workerRefs ?? ['fake-worker']) dispose.push(capabilities.registerWorker(workerRun(ref)))
   dispose.push(
-    capabilities.registerWorker({
-      ref: 'fake-worker',
-      // It runs no process: a lost attempt of it is gone at once.
-      async gone() {
-        return true
-      },
-      capabilities: config.workers ?? [],
-      async run(request) {
-        if (process.env.SYSTEM_FAKE_LOG) appendFileSync(process.env.SYSTEM_FAKE_LOG, `${request.workId} ${request.stepId} ${request.attemptId}\n`)
-        if (process.env.SYSTEM_FAKE_CRASH_AT === request.stepId) process.kill(process.pid, 'SIGKILL')
-        if (process.env.SYSTEM_FAKE_FAIL === request.stepId) {
-          // SYSTEM_FAKE_FAIL_KIND scripts the failure fields (`failure@1`) the failed attempt carries; without it none.
-          const kind = process.env.SYSTEM_FAKE_FAIL_KIND
-          return { status: 'failed', outputs: {}, reason: 'scripted failure', ...(kind ? { failure: { kind } as FailureFields } : {}) }
-        }
-        const held = process.env.SYSTEM_FAKE_HOLD_AT === request.stepId && process.env.SYSTEM_FAKE_HOLD_FILE
-        if (held) {
-          while (!existsSync(held) && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, CLOCKS.holdFilePollMs))
-        }
-        if (process.env.SYSTEM_FAKE_SLEEP_AT === request.stepId || (held && request.signal.aborted)) {
-          await new Promise<void>((resolve) => {
-            if (request.signal.aborted) resolve()
-            else request.signal.addEventListener('abort', () => resolve(), { once: true })
-          })
-          const partial = await put(request, request.outputs[0]!, 'partial')
-          return { status: 'cancelled', outputs: {}, partial: { [request.outputs[0]!]: partial }, reason: 'stopped when cancelled' }
-        }
-        const outputs: Record<string, string> = {}
-        for (const slot of request.outputs) outputs[slot] = await put(request, slot, 'complete')
-        const logBytes = Number(process.env.SYSTEM_FAKE_LOG_BYTES ?? 0)
-        const log =
-          logBytes > 0
-            ? (
-                await artifacts.putBytes({
-                  kind: 'file',
-                  schemaVersion: 1,
-                  data: Uint8Array.from({ length: logBytes }, (_, i) => i % 251),
-                  mediaType: 'application/octet-stream',
-                  classification: 'public',
-                  producer: { type: 'worker', ref: 'fake-worker' },
-                  workId: request.workId,
-                  attemptId: request.attemptId,
-                })
-              ).id
-            : undefined
-        return { status: 'succeeded', outputs, executor: { ref: 'fake-worker' }, ...(log ? { log } : {}) }
-      },
-    }),
     capabilities.registerVerifier({
       ref: 'fake-verifier',
       version: '1',

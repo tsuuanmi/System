@@ -6,14 +6,14 @@
  */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { webDefaults, type WebConfig } from '../src/config.ts'
 import { BrowserSession } from '../src/session.ts'
-import { siteCheck, type SiteCheckReport } from '../src/site-check.ts'
+import { main, siteCheck, type SiteCheckReport } from '../src/site-check.ts'
 import { CHROME, skipHeaded } from '../../testing/support/headed.ts'
 import { realSubprocess } from '../../testing/support/process.ts'
 import { CHATGPT, POWER_CHATGPT, POWER_MAP, POWER_SOURCE } from './chatgpt-site.ts'
@@ -133,4 +133,49 @@ test('a map that does not load exits 2 and starts no browser', async () => {
   assert.equal(ran.code, 2)
   assert.ok(ran.stderr.length > 0)
   assert.equal(ran.stdout, '')
+})
+
+/** `main` in this process: its exit code and what it wrote. */
+async function runMain(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  let out = ''
+  let err = ''
+  const code = await main(args, { out: (t) => (out += t), err: (t) => (err += t) })
+  return { code, out, err }
+}
+
+test('an action that changes the Account is reported: the checker exits 2 naming it, and the shipped map exits 0 leaving the page in Chat mode', {
+  skip: skipHeaded,
+}, async () => {
+  // The shipped map: nothing changes, exit 0, the hidden picker of Work was never clicked.
+  const calm = await fakeSite({ startOnWork: false })
+  const shipped = join(root, 'shipped', 'chatgpt.ui.yaml')
+  mkdirSync(join(root, 'shipped'))
+  writeFileSync(shipped, readFileSync(new URL('../ui/chatgpt.ui.yaml', import.meta.url), 'utf8'))
+  const fine = await runMain(['--map', shipped, '--profile', profile(), '--url', `${calm.origin}/`, '--chrome', CHROME])
+  assert.equal(fine.code, 0, fine.err + fine.out)
+  assert.equal(calm.workToggles, 0)
+
+  // A map whose model.open clicks the hidden picker of Work: it leaves the Account in Work, and the check says which action did.
+  const fake = await fakeSite({ startOnWork: false })
+  const map = parse(readFileSync(new URL('../ui/chatgpt.ui.yaml', import.meta.url), 'utf8')) as {
+    elements: Record<string, { candidates: unknown[] }>
+    actions: Record<string, { do: string; target: string; verify?: unknown; sideEffect?: string; timeouts?: Record<string, number> }>
+    settings: Record<string, number>
+  }
+  map.elements['work.picker'] = { candidates: [{ css: '#work-toggle' }] }
+  map.actions['model.open'] = {
+    do: 'click',
+    target: 'work.picker',
+    verify: { visible: 'work.picker' },
+    sideEffect: 'reversible',
+    timeouts: { resolveMs: 3000, verifyMs: 500 },
+  }
+  map.settings.resolveMs = 500
+  const file = join(root, 'changing', 'chatgpt.ui.yaml')
+  mkdirSync(join(root, 'changing'))
+  writeFileSync(file, stringify(map))
+  const ran = await runMain(['--map', file, '--profile', profile(), '--url', `${fake.origin}/`, '--chrome', CHROME])
+  assert.equal(ran.code, 2, ran.out + ran.err)
+  assert.match(ran.err, /model\.open/)
+  assert.equal(fake.workToggles, 1)
 })

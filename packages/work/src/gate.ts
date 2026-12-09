@@ -5,12 +5,15 @@
  * table, and words every refusal. Reading is async and happens before the commit lane; deciding is synchronous
  * and runs in the lane, so "busy" cannot race.
  */
+import { parse as parseYaml } from 'yaml'
 import { CLOCKS } from './clocks.ts'
 import { ItemFinishedError, WorkError } from './errors.ts'
 import { git, readAt, resolve, toplevel } from '@system/git'
+import { batchPattern } from './branch-names.ts'
 import { fetchOrigin, snapshot } from './git.ts'
+import { itemSchema, type ItemFile } from './item.ts'
 import { repositoryConfig } from './repository.ts'
-import { parseStatus, type ParsedStatus } from './status-parse.ts'
+import { dependencyProblems, parseStatus, type Item, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
 import { releaseMap } from './release-map.ts'
 import { factsOf, type ItemRef } from './facts.ts'
@@ -27,6 +30,8 @@ export interface ClaimTable {
 export interface StatusFile extends ParsedStatus {
   /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
   missing?: true
+  /** Parsed `item@1` files by ID when the tip has `.system/items/`. */
+  itemFiles?: ReadonlyMap<string, ItemFile>
   /** The repository's top level, as a Work's Task records it. */
   repository: string
   /** The tip it was read at. */
@@ -58,8 +63,69 @@ interface ReadStatusOptions {
   fetchAfterMs?: number
 }
 
+async function readItemFiles(repository: string, commit: string, batchPrefix: string): Promise<ParsedStatus & { itemFiles: ReadonlyMap<string, ItemFile> }> {
+  const out = await git(repository, ['ls-tree', '-z', `${commit}:.system/items`])
+  const names = out
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf('\t')
+      const [, type] = entry.slice(0, tab).split(' ')
+      return { type, name: entry.slice(tab + 1) }
+    })
+    .filter((e) => e.type === 'blob' && e.name.endsWith('.yaml'))
+    .map((e) => e.name)
+    .sort()
+  const batch = batchPattern(batchPrefix)
+  const items: Item[] = []
+  const problems: string[] = []
+  const itemFiles = new Map<string, ItemFile>()
+  for (const name of names) {
+    const path = `.system/items/${name}`
+    const text = await readAt(repository, commit, path)
+    let raw: unknown
+    try {
+      raw = parseYaml(text ?? '')
+    } catch (error) {
+      problems.push(`${path}: ${(error as Error).message}`)
+      continue
+    }
+    const parsed = itemSchema.safeParse(raw)
+    if (!parsed.success) {
+      const why = parsed.error.issues.map((i) => `${i.path.join('.') || 'item'}: ${i.message}`).join('; ')
+      problems.push(`${path}: ${why}`)
+      continue
+    }
+    const data = parsed.data
+    if (name !== `${data.id}.yaml`) {
+      problems.push(`${path}: file name does not match id ${data.id}`)
+      continue
+    }
+    if (itemFiles.has(data.id)) {
+      problems.push(`${path}: Item ${data.id} is listed already`)
+      continue
+    }
+    if (data.branch !== undefined && !batch.test(data.branch)) {
+      problems.push(`${path}: Item ${data.id} has branch ${data.branch}: expected ${batchPrefix}<name>`)
+    }
+    itemFiles.set(data.id, data)
+    items.push({
+      id: data.id,
+      title: data.title,
+      done: false,
+      ...(data.after?.length ? { after: data.after } : {}),
+      ...(data.released?.length ? { released: data.released } : {}),
+      ...(data.intent ? { intent: data.intent } : {}),
+      ...(data.workflow ? { workflow: data.workflow } : {}),
+      ...(data.branch ? { branch: data.branch } : {}),
+    })
+  }
+  problems.push(...dependencyProblems(items, (id) => `.system/items/${id}.yaml`))
+  return { aim: [], items, problems, itemFiles }
+}
+
 /**
- * `STATUS.md` at the tip of the remote's integration branch (`origin/dev` by default, `.system/repository.yaml`) when the repository that contains
+ * `.system/items/` (or `STATUS.md` when absent) at the tip of the remote's integration branch (`origin/dev` by default, `.system/repository.yaml`) when the repository that contains
  * `path` has that remote-tracking ref, else of the local branch; read from git
  * and never from the working tree. Before reading it fetches `origin dev`
  * unless that was done within `fetchAfterMs`; a failed fetch is no refusal: the
@@ -85,6 +151,17 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
   const age = remote && !fetched ? await refAge(repository, ref) : undefined
   const how = fetched ?? (failed ? `fetch failed (${failed}), not fetched: ${age ?? 'age unknown'}` : `not fetched: ${age ?? 'age unknown'}`)
   const note = `read ${ref} (${commit.slice(0, 12)})${remote ? `, ${how}` : `, no ${origin}/${integrationBranch} here`}`
+  const itemsDir = await git(repository, ['ls-tree', '-z', commit, '--', '.system/items'])
+  const hasItemsDir = itemsDir
+    .split('\0')
+    .filter(Boolean)
+    .some((entry) => entry.slice(0, entry.indexOf('\t')).split(' ')[1] === 'tree')
+  if (hasItemsDir) {
+    const parsed = await readItemFiles(repository, commit, batchPrefix)
+    return { repository, commit, ref, note, ...parsed }
+  }
+  // N-1 compatibility (ADR-0033 decision 7): STATUS.md is still read when `.system/items/` is absent;
+  // the release after the one that ships itemf-10 removes this path.
   const text = await readAt(repository, commit, 'STATUS.md')
   const parsed =
     text === undefined
@@ -226,6 +303,20 @@ export class ItemGate {
     if (!reading.status) throw new WorkError(unreadable(repository, reading.error))
     if (!reading.status.items.some((i) => i.id === item)) throw new WorkError(noLine(item, reading.status))
     return reading.status.repository
+  }
+
+  /**
+   * End the Claim on an Item: `caller`'s own (or a `scheduled/<name>` one they hold the same `who` of), or anyone's with `force`.
+   * Refused when there is no Claim. Call it in the commit lane.
+   */
+  async release(repository: string, item: string, caller: Caller, force = false, who?: string): Promise<Claim> {
+    const holder = who ?? caller.operatorId
+    const held = this.claimed.get(claimKey(repository, item))
+    if (!held) throw new WorkError(`Item ${item} has no Claim to release`)
+    if (held.who !== holder && !force)
+      throw new WorkError(`Item ${item} is claimed by ${held.who}, not ${holder}; to release it on purpose, give force (--force)`)
+    await this.claimed.delete(claimKey(repository, item))
+    return held
   }
 
   /** The claims on Items, by session. */

@@ -118,8 +118,9 @@ _Avoid_: citation, evidence, reference
 
 **Claim**:
 A session's notice that it drives an Item before any Work for it exists; a
-Work for the Item takes it over. It never expires: it ends only when taken
-over, by that Work or by another session that claims the Item anyway.
+Work for the Item takes it over. It never expires: it ends when taken
+over, by that Work or by another session that claims the Item anyway, or when
+released (`item.release`, by its holder or with `force`).
 _Avoid_: lock, lease, assignment
 
 **Carry-over**:
@@ -157,6 +158,7 @@ _Avoid_: criterion (criteria are a Verifier's), requirement, acceptance test
 **Work**:
 One durable carrying-out of a Task through a pinned Workflow, with its
 attempts, verdicts and record; cancel, retry and approve act on a Work.
+Not ChatGPT's own "Work" mode, called the Site's Codex mode here (operator, 2026-12-09).
 _Avoid_: run, job, Task (for the execution)
 
 **Workflow**:

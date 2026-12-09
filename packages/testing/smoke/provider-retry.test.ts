@@ -1,0 +1,69 @@
+/**
+ * wfail-3 (ADR-0031 decision 3): a `process` failure runs again on another Provider when the step has one; with one
+ * Provider the Work fails after one attempt.
+ */
+import assert from 'node:assert/strict'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { systemCli } from '../support/cli.ts'
+import { withFakes } from '../support/fakes.ts'
+import { gitIn } from '../support/repo.ts'
+
+const caps = ['repo.write', 'develop.implement', 'tier.standard']
+const setups = {
+  two: { refs: ['alpha/one', 'alpha/two', 'beta/one'] },
+  one: { refs: ['alpha/one', 'alpha/two'] },
+}
+
+function repoIn(home: string): string {
+  const repo = mkdtempSync(join(home, 'repo-'))
+  const git = (...args: string[]) => gitIn(repo, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(repo, 'STATUS.md'), '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] f-1 Fails in the Process `STATUS.md`: "Aim:"\n')
+  mkdirSync(join(repo, 'workflows'), { recursive: true })
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  return repo
+}
+
+for (const [name, { refs }] of Object.entries(setups)) {
+  const cli = systemCli(`system-provider-retry-${name}`, { SYSTEM_OPERATOR_ID: 'tester' })
+  const home = cli.home
+  const log = join(home, 'fake.log')
+  before(async () => {
+    assert.equal(cli.run(['init']).status, 0)
+    writeFileSync(
+      join(home, 'profiles', 'system', 'cordis.patch.yml'),
+      withFakes({ workers: caps, workerRefs: refs, verifiers: ['code.required-checks'], effects: ['git.publish'] }),
+    )
+    appendFileSync(log, '')
+    await cli.start({ env: { SYSTEM_FAKE_FAIL: 'implement', SYSTEM_FAKE_FAIL_KIND: 'process', SYSTEM_FAKE_FAIL_REF: 'alpha', SYSTEM_FAKE_LOG: log } })
+  })
+  after(async () => {
+    await cli.stop()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  test(`wfail-3: a process failure with ${name} Provider(s)`, () => {
+    const repo = repoIn(home)
+    // `work report` lists a class from two Works on.
+    for (let i = 0; i < (name === 'two' ? 1 : 2); i += 1) cli.run(['items', 'carry', 'f-1', '--repo', repo])
+    const report = JSON.parse(cli.run(['work', 'report', '--since', '2000-01-01']).stdout)
+    const attempts = readFileSync(log, 'utf8')
+      .split('\n')
+      .filter((l) => l.includes(' implement ')).length
+    if (name === 'two') {
+      // alpha/one failed; alpha/two (same Provider) is skipped; beta/one takes the step.
+      assert.equal(attempts, 2)
+      assert.ok(!report.recurringClasses.some((c: { class: string }) => c.class === 'process'), JSON.stringify(report))
+    } else {
+      // One attempt per Work: the other Account of the Provider is not tried.
+      assert.equal(attempts, 2)
+      assert.deepEqual(
+        report.recurringClasses.map((c: { class: string; count: number }) => [c.class, c.count]),
+        [['process', 2]],
+      )
+    }
+  })
+}
