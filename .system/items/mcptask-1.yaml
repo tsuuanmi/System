@@ -39,7 +39,7 @@ anchors:
   - path: packages/mcp/src/mcp.ts
     excerpt: if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
   - path: packages/mcp/src/mcp.ts
-    excerpt: server.setRequestHandler('tools/call', async ({ params }) => {
+    excerpt: server.setRequestHandler('tools/call', async ({ params }, ctx) => {
   - path: packages/mcp/src/mcp.ts
     excerpt: "const server = new Server({ name: 'system', version: '0.0.0' }, {
       capabilities: { tools: { listChanged: true }, resources: {} },
