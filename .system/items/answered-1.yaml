@@ -1,6 +1,5 @@
 id: answered-1
-title: A research report declares whether it answered its question, and the
-  citation check fails one that did not answer it in full
+title: A research report says whether it answered its question; the citation check fails a partial one
 goal: "A research report declares whether it answered its question, and the
   citation check fails one that did not answer it in full (GLOSSARY: Answered).
   The Worker writes `\"answered\": \"full\"`, `\"partial\"` or `\"none\"` in its
