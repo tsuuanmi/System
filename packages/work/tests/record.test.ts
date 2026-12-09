@@ -231,3 +231,16 @@ test('a record stored before the failure schema still loads and folds: its cause
     ],
   )
 })
+
+// retryprev-1: a retry continues from the step's latest change, not from an older failed attempt's partial.
+test('a succeeded observation clears the step partial of an earlier failed attempt; a later failure leaves its own', () => {
+  const old = { change: `sha256:${'9'.repeat(64)}` }
+  const fresh = { change: `sha256:${'4'.repeat(64)}` }
+  const failed = observed(2, 'task', { status: 'failed', reason: 'x', partial: old })
+  const succeeded = observed(3, 'task', { outputs: fresh })
+  const after = fold(['task'], at1([admitted(), failed, succeeded])).steps.task!
+  assert.deepEqual(after.outputs, fresh)
+  assert.equal(after.partial, undefined)
+  const later = observed(4, 'task', { status: 'failed', reason: 'y', partial: old })
+  assert.deepEqual(fold(['task'], at1([admitted(), failed, succeeded, later])).steps.task!.partial, old)
+})

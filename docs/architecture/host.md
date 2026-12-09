@@ -126,7 +126,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   Workflow's bare name, and send its contents; see
   [the cli README](../../packages/cli/README.md#commands)), and `work.run`, `work.retry` and `approval.decide`
   answer once the Work is being driven, so a refusal still reaches the caller
-  and a long run does not hold the call. `work.retry` hands the step's partial output, or the change a held Work's
+  and a long run does not hold the call. `work.retry` hands the step's latest change, or the partial output of a later failed attempt, or the change a held Work's
   step produced, to the new attempt as `previous`, and its `--reason` to the Worker's prompt
   ("Why this step runs again"); it refuses a verify step whatever the
   caller type; asking a check again is `work.verifyAgain`, an `operator` operation served only on the operator

@@ -43,6 +43,7 @@ a rewording changes no class and no hold. A record written before the fields (in
 retired `cause` and `rateLimited` marks, which still load) has no `failure` and classes `unrecorded` (counted apart, never recurring; `unknown` is a failure with fields System could not place);
 nothing is read back from its text. A failed attempt whose `failure.kind` is `toolchain` or
 `adapter` keeps the step `pending` in `fold` so the controller tries another Account.
+A succeeded attempt clears the step's `partial` in `fold`, so a retry's `previous` is the latest change, never an older failed attempt's partial.
 
 A flaky check is one more field, not words: a pass that followed a failed run of the same change carries
 `flaky` (`firstRun`, or the `checks` of the Verifier's own re-run) on `verified` and in `verdict@1`; `flaky()`
