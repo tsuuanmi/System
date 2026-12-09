@@ -51,6 +51,8 @@ Its `Config` ([src/index.ts](src/index.ts)) has two fields:
 |---|---|
 | `stallMinutes` | Minutes a running attempt may be quiet before the Host reports it stalled (default 10). |
 | `admission.maxCpuPressure` | The Host opens no new attempt while `/proc/pressure/cpu` "some avg60" is above this percent (default 30; off without that file). |
+| `approval.heldWork` | Whether `system mcp` may decide held Works (`approval.decide`, ADR-0036; default on). The Host refuses an MCP-channel decision when it is off. `approval.verifyAgain` and `approval.releaseApprove` (default on) are the switches of the other two kinds. |
+| `approval.clients` | Names of the MCP clients (`clientInfo`) that see the approval tools (default `['claude-code']`). |
 
 ### Storage and specs
 

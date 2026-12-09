@@ -40,7 +40,7 @@ export function operatorId(): string {
 /** Who made this CLI call (ADR-0011): a human only at a terminal; SYSTEM_CALLER=agent may lower that, nothing raises it. */
 export function caller(): Caller {
   const type = process.env.SYSTEM_CALLER === 'agent' || !process.stdin.isTTY ? 'agent' : 'human'
-  return { type, operatorId: operatorId() }
+  return type === 'human' ? { type, operatorId: operatorId(), channel: { type: 'terminal' } } : { type, operatorId: operatorId() }
 }
 
 /** What an operator reads when a command fails: one line, and the stack only with SYSTEM_DEBUG=1. */
@@ -350,7 +350,7 @@ export function hostClient(remote: Remote): HostClient {
     },
     async decide(params, operator, hooks) {
       // A decision is a human's: its own connection, on the operator socket, says so, whoever the other calls are.
-      await onOperatorSocket('approval.decide', params, undefined, { type: 'human', operatorId: operator })
+      await onOperatorSocket('approval.decide', params, undefined, { type: 'human', operatorId: operator, channel: { type: 'terminal' } })
       hooks?.recorded?.()
       return follow(params.workId, { onEvent: hooks?.onEvent })
     },

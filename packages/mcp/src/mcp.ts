@@ -10,14 +10,20 @@
  * Each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` beside its text (a result that is
  * not an object is the `result` of one). Each Work is also a resource, `system://work/<id>`, whose reading
  * is `work.show`; the Items of a repository are `system://items/<repo>` (`items.query`) and each is `system://item/<repo>/<id>`.
+ * Three more tools are not rows of the table: `approval.decide`, `work.verifyAgain` and `release.approve` (ADR-0036), each listed only when the
+ * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
+ * `_meta["anthropic/requiresUserInteraction"]` so that Claude Code asks the person at every call, and each call goes over the Operator socket as a
+ * human caller with channel `mcp`. The Host refuses what the policy does not allow, whatever this server listed.
  * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
  * telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
  */
+import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
+import { CLOCKS } from '@system/work/contract'
 import { NotRunning, RpcError, annotationsOf, outputSchemaOf, paramsSchemaOf, structuredOf, tableOf, type Client, type Methods } from '@system/host-protocol'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { explain, operatorId, repeatable, rowsOf, withCommandId, type Code, type Row } from '@system/host-protocol/client'
@@ -30,7 +36,7 @@ export type { Code }
 /** The MCP tools of a code's table, for its shapes only (no handler runs here): one per row with `authority: 'caller'`. */
 export const toolsOf = ({ operations, tableOf }: Code) =>
   Object.entries(tableOf(operations({} as Services)))
-    .filter(([, row]) => row.authority === 'caller')
+    .filter(([name, row]) => row.authority === 'caller' && !HOST_ONLY.has(name))
     .map(([name, row]) => ({
       name,
       description: row.summary,
@@ -38,6 +44,9 @@ export const toolsOf = ({ operations, tableOf }: Code) =>
       outputSchema: outputSchemaOf(row),
       annotations: annotationsOf(row),
     }))
+
+/** Rows of the table that are the Host's answers to this server itself, not tools. */
+const HOST_ONLY = new Set(['approval.policy'])
 
 export const tools = toolsOf({ operations, tableOf })
 
@@ -104,7 +113,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
    Read the skill \`item-line\` before writing or rewriting an Item line
-   (.agents/skills/item-line/SKILL.md): a claim about the code rests on an
+   (installed as ~/.claude/skills/item-line by system init and system
+   update): a claim about the code rests on an
    Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
    that breaks the Anchor rule (force does not lift it); a Pass skips it as
    "needs Anchors".
@@ -148,8 +158,10 @@ Bootstrap of a new repository (you do this, there is no script)
    section 9, "Repository profile and agent
    contract", of ~/.system/current/docs/governance/documentation-architecture.md.
 
-Only a human approves, denies or verifies again. Never try to act as the
-human: print the exact command for the operator to run in a terminal, such as
+Only a human approves, denies or verifies again. Where the tool
+\`approval.decide\` is listed, call it for a held Work only when the operator has
+asked for that decision: your client asks the operator to confirm each call.
+Never try to act as the human otherwise: print the exact command for the operator to run in a terminal, such as
 \`system approve <work>\`, \`system deny <work>\` or
 \`system work retry <work> --step ship.checks\`.
 `
@@ -203,6 +215,83 @@ function boundText(text: string, tool: string): string {
   return `${kept}\n[cut: the result is ${size} bytes, the first ${Buffer.byteLength(kept)} are shown; ${rest}]`
 }
 
+const DECIDE = 'approval.decide'
+
+/** The client a request names (`clientInfo` in its envelope, MCP 2026-07-28), else the one the SDK holds from the session. */
+const CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
+
+/** The tool `approval.decide` (ADR-0036 decision 1): one or several held Works, one decision, one reason. */
+const decideTool = {
+  name: DECIDE,
+  description:
+    "Approve or deny the held Works `workIds` and continue them, with one decision and one reason, like `system approve` and `system deny`. The client asks the person to confirm every call; it is sent to the Host as a human's decision recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      workIds: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, description: 'The held Works to decide.' },
+      decision: { type: 'string', enum: ['approved', 'denied'] },
+      reason: { type: 'string', minLength: 1 },
+    },
+    required: ['workIds', 'decision', 'reason'],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: 'object' as const,
+    properties: {
+      decided: { type: 'array', items: { type: 'object', properties: { workId: { type: 'string' }, status: { type: 'string' } }, required: ['workId'] } },
+    },
+    required: ['decided'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+const VERIFY_AGAIN = 'work.verifyAgain'
+const RELEASE_APPROVE = 'release.approve'
+
+/** The tool `work.verifyAgain` (ADR-0036 decision 1): a verify step of a failed, cancelled or held Work asked again. */
+const verifyAgainTool = {
+  name: VERIFY_AGAIN,
+  description:
+    "Ask a verify step of a failed, cancelled or held Work again, as a new attempt on the same subject with the same pinned criteria, like `system work retry <work> --step <verify step>`. The client asks the person to confirm every call; it is sent to the Host as a human's request recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      workId: { type: 'string', minLength: 1 },
+      step: { type: 'string', minLength: 1, description: 'The verify step.' },
+      reason: { type: 'string' },
+    },
+    required: ['workId', 'step'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The tool `release.approve` (ADR-0036 decision 1): a commit of `dev` approved for release. */
+const releaseApproveTool = {
+  name: RELEASE_APPROVE,
+  description:
+    "Approve a commit of `dev` for release, like `system release approve <commit>`: stores a release-approval@1 Artifact and returns `{ approval }`. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: { commit: { type: 'string', pattern: '^[0-9a-fA-F]{7,40}$', description: 'The commit, 7 to 40 hex characters.' } },
+    required: ['commit'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The three kinds of Approval `system mcp` may offer, each with its own switch in the profile. */
+type Kind = 'heldWork' | 'verifyAgain' | 'releaseApprove'
+const KINDS: Kind[] = ['heldWork', 'verifyAgain', 'releaseApprove']
+const APPROVALS = {
+  heldWork: { tool: decideTool, label: 'approvals of held Works' },
+  verifyAgain: { tool: verifyAgainTool, label: 'asking a verify step again' },
+  releaseApprove: { tool: releaseApproveTool, label: 'approving a commit for release' },
+}
+
 const WORK_URI = /^system:\/\/work\/(.+)$/
 const ITEMS_URI = /^system:\/\/items\/(.+)$/
 const ITEM_URI = /^system:\/\/item\/(.+)\/([^/]+)$/
@@ -225,13 +314,36 @@ export interface McpSession {
   server: Server
   /** The connection ended: close the Host connection. */
   close(): Promise<void>
+  /** The Tasks adapter (ADR-0037): the answer to a request it serves, or undefined for a request the SDK's server serves. */
+  tasks(message: Request): Promise<Answer | undefined>
+}
+
+/** A JSON-RPC request as the adapter reads it. */
+interface Request {
+  id: string | number
+  method: string
+  params?: any
+}
+/** What the adapter answers: a result or an error. */
+type Answer = { result: Record<string, unknown> } | { error: { code: number; message: string } }
+
+/** The MCP Tasks extension of 2026-07-28, in `capabilities.extensions` and in a request's `clientCapabilities`. */
+const TASKS = 'io.modelcontextprotocol/tasks'
+const CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
+/** Whether a request offers the Tasks extension. */
+const offersTasks = (message: Request): boolean => {
+  const capabilities = message.params?._meta?.[CLIENT_CAPABILITIES] as { extensions?: Record<string, unknown> } | undefined
+  return !!capabilities?.extensions && typeof capabilities.extensions === 'object' && TASKS in capabilities.extensions
 }
 
 /** The MCP server of one connection: a client of the Host opened on its first call (`open`, as `home`'s caller). */
-export function createMcpServer(home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>): McpSession {
+export function createMcpServer(home: string, open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>): McpSession {
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
-  const server = new Server({ name: 'system', version: '0.0.0' }, { capabilities: { tools: { listChanged: true }, resources: {} }, instructions: INSTRUCTIONS })
+  const server = new Server(
+    { name: 'system', version: '0.0.0' },
+    { capabilities: { tools: { listChanged: true }, resources: {}, extensions: { [TASKS]: {} } }, instructions: INSTRUCTIONS },
+  )
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
   const noticeFailed = (what: string) => (error: unknown) => {
     process.stderr.write(`system: mcp: ${what} not sent: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -268,7 +380,100 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     // A lost connection says why (the Host stopped or was restarted), so a session can tell it from a Host that never ran.
     return error instanceof NotRunning && failure !== error ? new Error(`${failure.message} [${error.message}]`, { cause: error }) : failure
   }
-  server.setRequestHandler('tools/list', () => ({ tools: current as never }))
+  /**
+   * What `system mcp` may offer this client: its name and the profile's switches, or why nothing: the client unnamed or not in the profile's
+   * list, the policy unreadable.
+   */
+  const allowed = async (meta: unknown): Promise<{ name: string; version: string; on: Record<Kind, boolean> } | { why: string }> => {
+    const asked = (meta as Record<string, { name?: unknown; version?: unknown } | undefined> | undefined)?.[CLIENT_INFO]
+    const held = server.getClientVersion()
+    const named = typeof asked?.name === 'string' ? { name: asked.name, version: typeof asked.version === 'string' ? asked.version : '' } : held
+    if (!named?.name) return { why: 'the client did not name itself (clientInfo)' }
+    let policy: { heldWork?: boolean; verifyAgain?: boolean; releaseApprove?: boolean; clients?: string[] }
+    try {
+      policy = (await forwarded('approval.policy', {})) as typeof policy
+    } catch (error) {
+      return { why: `the profile's approval policy cannot be read (${(error as Error).message})` }
+    }
+    if (!policy.clients?.includes(named.name)) return { why: `the client ${named.name} is not in the profile's approval.clients` }
+    return {
+      name: named.name,
+      version: named.version || 'unknown',
+      on: { heldWork: policy.heldWork === true, verifyAgain: policy.verifyAgain === true, releaseApprove: policy.releaseApprove === true },
+    }
+  }
+  /** A connection on the Operator socket as a human caller with channel `mcp`, or why there is none. */
+  const asHuman = async (who: { name: string; version: string }): Promise<{ client: Client } | { why: string }> => {
+    try {
+      return {
+        client: await open(
+          { type: 'human', operatorId: operatorId(), channel: { type: 'mcp', client: { name: who.name, version: who.version } } },
+          () => {},
+          true,
+        ),
+      }
+    } catch {
+      return { why: 'the Operator socket does not answer' }
+    }
+  }
+  /** The connection an approval tool of `kind` goes over, or why it is not offered. */
+  const approver = async (meta: unknown, kind: Kind): Promise<{ client: Client } | { why: string }> => {
+    const who = await allowed(meta)
+    if ('why' in who) return who
+    if (!who.on[kind]) return { why: `${APPROVALS[kind].label} through MCP is switched off in the profile (approval.${kind})` }
+    return asHuman(who)
+  }
+  server.setRequestHandler('tools/list', async (_request, ctx) => {
+    const who = await allowed(ctx.mcpReq.envelope)
+    if ('why' in who) return { tools: current as never }
+    const kinds = KINDS.filter((kind) => who.on[kind])
+    if (kinds.length === 0) return { tools: current as never }
+    // The Operator socket must answer for any of them to be listed.
+    const probe = await asHuman(who)
+    if (!('client' in probe)) return { tools: current as never }
+    probe.client.close()
+    return { tools: [...current, ...kinds.map((kind) => APPROVALS[kind].tool)] as never }
+  })
+  /** `work.verifyAgain` and `release.approve`: one call on the Operator socket, its result as the Host gave it. */
+  const forwardApproval = async (kind: 'verifyAgain' | 'releaseApprove', args: Record<string, unknown>, meta: unknown) => {
+    const name = APPROVALS[kind].tool.name
+    const offered = await approver(meta, kind)
+    if (!('client' in offered)) throw new Error(`unknown tool ${name}: not offered here, ${offered.why}`)
+    try {
+      return await offered.client.call(name, { ...args, commandId: `mcp-${randomUUID()}` })
+    } catch (error) {
+      throw new Error(error instanceof RpcError ? error.message : (failed(error) as Error).message)
+    } finally {
+      offered.client.close()
+    }
+  }
+  /** `approval.decide`: each Work of the call is decided on the Operator socket, in order; a refusal names the Work and those decided before it. */
+  const decide = async (args: Record<string, unknown>, meta: unknown) => {
+    const offered = await approver(meta, 'heldWork')
+    if (!('client' in offered)) throw new Error(`unknown tool ${DECIDE}: not offered here, ${offered.why}`)
+    const { workIds, decision, reason } = args as { workIds?: unknown; decision?: unknown; reason?: unknown }
+    try {
+      if (!Array.isArray(workIds) || workIds.length === 0 || !workIds.every((id) => typeof id === 'string' && id))
+        throw new Error(`${DECIDE}: workIds must be a list of Work IDs`)
+      if (decision !== 'approved' && decision !== 'denied') throw new Error(`${DECIDE}: decision must be approved or denied`)
+      if (typeof reason !== 'string' || !reason) throw new Error(`${DECIDE}: a reason is required`)
+      const decided: { workId: string; status?: string }[] = []
+      for (const workId of workIds as string[]) {
+        try {
+          const record = (await offered.client.call(DECIDE, { workId, decision, reason, commandId: `mcp-${randomUUID()}` })) as {
+            state?: { status?: string }
+          } | null
+          decided.push({ workId, ...(record?.state?.status ? { status: record.state.status } : {}) })
+        } catch (error) {
+          const done = decided.length ? `; decided before it: ${decided.map((d) => d.workId).join(', ')}` : ''
+          throw new Error(`${workId}: ${error instanceof RpcError ? error.message : (failed(error) as Error).message}${done}`)
+        }
+      }
+      return { decided }
+    } finally {
+      offered.client.close()
+    }
+  }
   /** A closed connection; by name too, because a client of newer code (see `openCurrent`) throws that code's own NotRunning class. */
   const lost = (error: unknown) => error instanceof NotRunning || (error instanceof Error && error.constructor.name === 'NotRunning')
   /**
@@ -301,22 +506,98 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       throw failed(error)
     }
   }
-  server.setRequestHandler('tools/call', async ({ params }) => {
+  /** The result of a tool call, as `tools/call` answers it: an error is the result's `isError`, never a protocol error. */
+  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown) => {
     try {
-      if (!current.some((tool) => tool.name === params.name)) throw new Error(`unknown tool ${params.name}`)
-      let args = withWorkflowFile(params.name, params.arguments ?? {})
-      if (params.name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
-      const result = await forwarded(params.name, args)
-      const shown = params.name === 'work.show' ? boundShow(result) : result
-      const method = methods.get(params.name)
-      return {
-        content: [{ type: 'text' as const, text: boundText(JSON.stringify(shown) ?? 'null', params.name) }],
-        ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
+      if (name === DECIDE) {
+        const result = await decide(given, meta)
+        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
       }
+      if (name === VERIFY_AGAIN || name === RELEASE_APPROVE) {
+        const result = await forwardApproval(name === VERIFY_AGAIN ? 'verifyAgain' : 'releaseApprove', given, meta)
+        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: (result ?? {}) as Record<string, unknown> }
+      }
+      if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)
+      let args = withWorkflowFile(name, given)
+      if (name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
+      return shownResult(name, await forwarded(name, args))
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
     }
-  })
+  }
+  /** A Host result as the tool result `system mcp` gives: bounded text, and `structuredContent` when the row declares a result. */
+  const shownResult = (name: string, result: unknown) => {
+    const shown = name === 'work.show' ? boundShow(result) : result
+    const method = methods.get(name)
+    return {
+      content: [{ type: 'text' as const, text: boundText(JSON.stringify(shown) ?? 'null', name) }],
+      ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
+    }
+  }
+  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope))
+  /**
+   * The Tasks adapter (ADR-0037). The SDK's server (@modelcontextprotocol/server 2.5.0) has no runtime for the 2026-07-28 Tasks extension, so
+   * `work.submit` offered Tasks and `tasks/*` are answered here, before it. Nothing is kept: a task is the Work, and its ID is the Work ID.
+   * Delete this adapter when typescript-sdk issue #2189 ships a server runtime for the extension.
+   */
+  const tasks = async (message: Request): Promise<Answer | undefined> => {
+    const refuse = (code: number, text: string): Answer => ({ error: { code, message: text } })
+    if (message.method === 'tools/call') {
+      if (message.params?.name !== 'work.submit' || !offersTasks(message)) return undefined
+      const result = await callTool('work.submit', message.params.arguments ?? {}, message.params._meta)
+      const id = (result.structuredContent as { id?: unknown } | undefined)?.id
+      // A refused or failed admission is today's answer; the Work is admitted before a task is named.
+      if ('isError' in result || typeof id !== 'string') return { result }
+      const now = new Date().toISOString()
+      const record = result.structuredContent as { state?: { status?: string } }
+      return { result: { resultType: 'task', ...taskOf(id, record, now, now) } }
+    }
+    if (!message.method.startsWith('tasks/')) return undefined
+    if (!offersTasks(message)) return refuse(-32021, `${message.method}: the client did not offer the ${TASKS} extension on this request`)
+    if (message.method !== 'tasks/get' && message.method !== 'tasks/cancel') return undefined
+    const taskId = message.params?.taskId
+    if (typeof taskId !== 'string' || !taskId) return refuse(-32602, `${message.method}: taskId must be a Work ID`)
+    if (message.method === 'tasks/cancel') {
+      try {
+        const status = ((await forwarded('work.show', { workId: taskId })) as { state?: { status?: string } }).state?.status
+        // A Work already ended is left as it is; the next tasks/get reports its real end.
+        if (status === 'running' || status === 'held') await forwarded('work.cancel', { workId: taskId, reason: 'cancelled through MCP tasks/cancel' })
+      } catch (error) {
+        if (error instanceof RpcError) return refuse(-32602, `no task ${taskId}: ${error.message}`)
+        return refuse(-32603, (error as Error).message)
+      }
+      return { result: { resultType: 'complete' } }
+    }
+    let record: unknown
+    try {
+      record = await forwarded('work.show', { workId: taskId })
+    } catch (error) {
+      // The Host answered and refused (it knows no such Work): the ID names no task. Anything else is a Host that does not answer.
+      if (error instanceof RpcError) return refuse(-32602, `no task ${taskId}: ${error.message}`)
+      const now = new Date().toISOString()
+      return {
+        result: {
+          resultType: 'complete',
+          taskId,
+          status: 'failed',
+          createdAt: now,
+          lastUpdatedAt: now,
+          ttlMs: null,
+          error: { code: -32603, message: (error as Error).message },
+        },
+      }
+    }
+    const events = (record as { events?: { at?: string }[] }).events ?? []
+    const state = (record as { state?: { status?: string } }).state?.status
+    const task = taskOf(taskId, record as never, events[0]?.at ?? new Date().toISOString(), events.at(-1)?.at ?? new Date().toISOString())
+    return {
+      result: {
+        resultType: 'complete',
+        ...task,
+        ...(task.status === 'completed' ? { result: { ...shownResult('work.show', record), ...(state === 'succeeded' ? {} : { isError: true }) } } : {}),
+      },
+    }
+  }
   server.setRequestHandler('resources/list', async () => ({
     resources: ((await forwarded('work.list', {})) as { id: string; status: string }[]).map((work) => ({
       uri: `system://work/${work.id}`,
@@ -360,6 +641,22 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     async close() {
       if (session) (await session.catch(() => undefined))?.close()
     },
+    tasks,
+  }
+}
+
+/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; any end is `completed`, a failed or cancelled Work's with `isError` on its result. */
+function taskOf(taskId: string, record: { state?: { status?: string; awaiting?: string; reason?: string } }, createdAt: string, lastUpdatedAt: string) {
+  const status = record.state?.status
+  const ended = status !== undefined && status !== 'running' && status !== 'held'
+  return {
+    taskId,
+    status: ended ? ('completed' as const) : ('working' as const),
+    ...(status === 'held' ? { statusMessage: `held, awaiting ${record.state?.awaiting ?? 'a decision'}` } : {}),
+    createdAt,
+    lastUpdatedAt,
+    ttlMs: null,
+    pollIntervalMs: CLOCKS.taskPollMs,
   }
 }
 
@@ -400,7 +697,7 @@ export interface Follow {
  * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
  * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
-function stdioTransport(onClosed: () => void, follow: Follow | undefined): Transport {
+function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks: (message: Request) => Promise<Answer | undefined>): Transport {
   const { stdin, stdout } = process
   const wrapper: Transport = {
     start: async () => {
@@ -470,6 +767,13 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined): Trans
       }
       if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {
         await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: NO_RESOURCE_SUBSCRIPTIONS } })
+        return
+      }
+    }
+    if (isRequest(message) && (message.method === 'tools/call' || message.method.startsWith('tasks/'))) {
+      const answer = await tasks(message).catch((error): Answer => ({ error: { code: -32603, message: (error as Error).message } }))
+      if (answer) {
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, ...answer } as JSONRPCMessage)
         return
       }
     }
@@ -575,7 +879,7 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined): Trans
 export async function runMcp(
   args: string[],
   home: string,
-  open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>,
+  open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>,
   follow?: Follow,
 ): Promise<number> {
   try {
@@ -585,6 +889,12 @@ export async function runMcp(
     return 2
   }
   const sessions: McpSession[] = []
+  /** The Tasks adapter answers through the newest session (one per connection); with none yet, a session of its own, closed with the others. */
+  const tasks = (message: Request) => {
+    let session = sessions.at(-1)
+    if (!session) sessions.push((session = createMcpServer(home, open)))
+    return session.tasks(message)
+  }
   const closed = new Promise<void>((resolve) => {
     serveStdio(
       () => {
@@ -594,7 +904,7 @@ export async function runMcp(
       },
       {
         legacy: 'reject',
-        transport: stdioTransport(resolve, follow),
+        transport: stdioTransport(resolve, follow, tasks),
         onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
       },
     )

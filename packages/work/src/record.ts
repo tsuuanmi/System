@@ -14,7 +14,13 @@ const TERMINAL_STATUSES = ['succeeded', 'failed', 'held', 'cancelled'] as const
 const status = z.enum(['running', ...TERMINAL_STATUSES])
 const operatorId = z.string().min(1)
 /** Who issues a command: the only callers a new event carries. `host` is the Host itself (it verifies again when the check environment changed, reverify-1). */
-export const callerSchema = z.object({ type: z.enum(['human', 'agent', 'host']), operatorId }).strict()
+export const channelSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('terminal') }).strict(),
+  z.object({ type: z.literal('mcp'), client: z.object({ name: z.string().min(1), version: z.string().min(1) }).strict() }).strict(),
+])
+/** How an Approval came (ADR-0036 decision 4): at a terminal, or through a client's prompt over `system mcp`. A record without it counts as `terminal`. */
+export type Channel = z.infer<typeof channelSchema>
+export const callerSchema = z.object({ type: z.enum(['human', 'agent', 'host']), operatorId, channel: channelSchema.optional() }).strict()
 /**
  * A caller as a stored event may name it. `orchestrator` is no longer issued (ADR-0009 is superseded); it stays
  * accepted so records stored before still open and replay.

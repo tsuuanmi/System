@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { eventSchema, fold, workRecordSchema, type WorkEvent } from '../src/record.ts'
+import { callerSchema, eventSchema, fold, workRecordSchema, type WorkEvent } from '../src/record.ts'
 
 const prefix: WorkEvent[] = [
   {
@@ -243,4 +243,15 @@ test('a succeeded observation clears the step partial of an earlier failed attem
   assert.equal(after.partial, undefined)
   const later = observed(4, 'task', { status: 'failed', reason: 'y', partial: old })
   assert.deepEqual(fold(['task'], at1([admitted(), failed, succeeded, later])).steps.task!.partial, old)
+})
+
+test('mcpappr-3: a caller stored without a channel parses and replays as before', () => {
+  const old = { type: 'decided', caller: { type: 'human', operatorId: 'o' }, stepId: 'publish', decision: 'approved', reason: 'r' }
+  assert.deepEqual((eventSchema.parse({ ...old, seq: 0, at: 'x' }) as { caller?: unknown }).caller, old.caller)
+  assert.deepEqual(callerSchema.parse({ type: 'human', operatorId: 'o' }), { type: 'human', operatorId: 'o' })
+  assert.deepEqual(callerSchema.parse({ type: 'human', operatorId: 'o', channel: { type: 'terminal' } }).channel, { type: 'terminal' })
+  assert.deepEqual(callerSchema.parse({ type: 'human', operatorId: 'o', channel: { type: 'mcp', client: { name: 'c', version: '1' } } }).channel, {
+    type: 'mcp',
+    client: { name: 'c', version: '1' },
+  })
 })

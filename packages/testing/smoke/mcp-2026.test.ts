@@ -133,3 +133,144 @@ test('mcpexec-2: through a real Host, system mcp lists no work_watch or work_unw
     socket.close()
   }
 })
+
+test('mcpappr-1: through a real system mcp, the instructions name the skill item-line and no path under .agents/skills/', async () => {
+  const instructions = client.getInstructions() ?? ''
+  assert.match(instructions, /skill `item-line`/)
+  assert.match(instructions, /~\/\.claude\/skills\/item-line/)
+  assert.doesNotMatch(instructions, /\.agents\/skills\//)
+})
+
+/** A raw `system mcp` over stdio: the SDK client cannot offer the Tasks extension, so these tests send the 2026-07-28 envelope themselves. */
+function rawMcp() {
+  const child = spawn(process.execPath, [entryOf(repo), 'mcp'], { env: cli.env as Record<string, string>, stdio: ['pipe', 'pipe', 'ignore'] })
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  let id = 0
+  const request = async (method: string, params: Record<string, unknown>, tasks: boolean): Promise<any> => {
+    const meta = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '0' },
+      'io.modelcontextprotocol/clientCapabilities': tasks ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {},
+    }
+    id += 1
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: meta } })}\n`)
+    const reply = JSON.parse((await lines.next()).value as string)
+    assert.equal(reply.id, id)
+    return reply
+  }
+  return { request, close: () => child.kill() }
+}
+
+const TASKS = 'io.modelcontextprotocol/tasks'
+
+test('mcptask-1: through a real Host, a work.submit that offers Tasks gets a task named by the Work ID, and tasks/get reports it working then completed with the Work record inline', async () => {
+  const mcp = rawMcp()
+  try {
+    const discovered = await mcp.request('server/discover', {}, true)
+    assert.ok(discovered.result.capabilities.extensions[TASKS], JSON.stringify(discovered))
+
+    // Admitted and not run: a running Work is `working`.
+    const submitted = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } }, true)
+    assert.equal(submitted.result.resultType, 'task', JSON.stringify(submitted))
+    const taskId = submitted.result.taskId as string
+    assert.match(taskId, /^work/)
+    for (const field of ['status', 'createdAt', 'lastUpdatedAt', 'pollIntervalMs']) assert.notEqual(submitted.result[field], undefined, field)
+    assert.equal(submitted.result.ttlMs, null)
+    assert.equal(submitted.result.status, 'working')
+
+    const working = await mcp.request('tasks/get', { taskId }, true)
+    assert.equal(working.result.taskId, taskId)
+    assert.equal(working.result.status, 'working')
+    assert.equal(working.result.result, undefined)
+
+    // Cancelled: completed, with isError and the Work record.
+    const cancelled = await mcp.request('tools/call', { name: 'work.cancel', arguments: { workId: taskId } }, true)
+    assert.notEqual(cancelled.result.resultType, 'task', 'only work.submit becomes a task')
+    const ended = await mcp.request('tasks/get', { taskId }, true)
+    assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
+    assert.equal(ended.result.result.isError, true)
+    assert.equal(JSON.parse(ended.result.result.content[0].text).id, taskId)
+    assert.equal(ended.result.result.structuredContent.id, taskId)
+
+    // A Work that runs to success: completed, not an error.
+    const run = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'] } }, true)
+    const runId = run.result.taskId as string
+    let done: any
+    for (let i = 0; i < 600; i += 1) {
+      done = await mcp.request('tasks/get', { taskId: runId }, true)
+      if (done.result.status !== 'working') break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(done.result.status, 'completed', JSON.stringify(done))
+    assert.notEqual(done.result.result.isError, true)
+    assert.equal(JSON.parse(done.result.result.content[0].text).state.status, 'succeeded')
+  } finally {
+    mcp.close()
+  }
+})
+
+test('mcptask-1: a work.submit without the Tasks extension gets the Work record as before; tasks/get without the extension gets -32021 and for an unknown ID -32602', async () => {
+  const mcp = rawMcp()
+  try {
+    const plain = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } }, false)
+    assert.notEqual(plain.result.resultType, 'task')
+    assert.equal(plain.result.isError, undefined)
+    const record = JSON.parse(plain.result.content[0].text)
+    assert.match(record.id, /^work/)
+
+    const refused = await mcp.request('tasks/get', { taskId: record.id }, false)
+    assert.equal(refused.error.code, -32021)
+
+    const unknown = await mcp.request('tasks/get', { taskId: 'work:nothing' }, true)
+    assert.equal(unknown.error.code, -32602)
+
+    // Another tool, with the extension, answers as before.
+    const listed = await mcp.request('tools/call', { name: 'work.list', arguments: {} }, true)
+    assert.notEqual(listed.result.resultType, 'task')
+    assert.ok(Array.isArray(JSON.parse(listed.result.content[0].text)))
+  } finally {
+    mcp.close()
+  }
+})
+
+test("mcptask-2: through a real Host, tasks/cancel of a running Work's task cancels the Work and acknowledges; for an ended Work it acknowledges and changes nothing; an unknown ID gets -32602", async () => {
+  const mcp = rawMcp()
+  try {
+    const submitted = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } }, true)
+    const taskId = submitted.result.taskId as string
+
+    const refused = await mcp.request('tasks/cancel', { taskId }, false)
+    assert.equal(refused.error.code, -32021)
+
+    const cancelled = await mcp.request('tasks/cancel', { taskId }, true)
+    assert.deepEqual(cancelled.result, { resultType: 'complete' }, JSON.stringify(cancelled))
+    const ended = await mcp.request('tasks/get', { taskId }, true)
+    assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
+    assert.equal(ended.result.result.isError, true)
+    assert.equal(ended.result.result.structuredContent.state.status, 'cancelled')
+
+    // Cancelling it again leaves it as it is.
+    const again = await mcp.request('tasks/cancel', { taskId }, true)
+    assert.deepEqual(again.result, { resultType: 'complete' }, JSON.stringify(again))
+
+    // A Work that ran to success stays succeeded.
+    const run = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'] } }, true)
+    const runId = run.result.taskId as string
+    let done: any
+    for (let i = 0; i < 600; i += 1) {
+      done = await mcp.request('tasks/get', { taskId: runId }, true)
+      if (done.result.status !== 'working') break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(done.result.status, 'completed', JSON.stringify(done))
+    const ack = await mcp.request('tasks/cancel', { taskId: runId }, true)
+    assert.deepEqual(ack.result, { resultType: 'complete' }, JSON.stringify(ack))
+    const after = await mcp.request('tasks/get', { taskId: runId }, true)
+    assert.equal(after.result.result.structuredContent.state.status, 'succeeded')
+
+    const unknown = await mcp.request('tasks/cancel', { taskId: 'work:nothing' }, true)
+    assert.equal(unknown.error.code, -32602)
+  } finally {
+    mcp.close()
+  }
+})

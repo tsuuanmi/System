@@ -1,0 +1,83 @@
+id: mcpappr-5
+title: system mcp offers work.verifyAgain and release.approve as approval tools too
+goal: >-
+  ADR-0036 decision 1 covers three kinds of Approval; mcpappr-4 makes the first,
+  `approval.decide`, an MCP tool. The other two follow the same rules:
+
+  - asking a verify step again (`work.verifyAgain`, today `system work retry
+  <work> --step <verify step>` at a terminal);
+
+  - approving a commit for release (`release.approve`, today `system release
+  approve <commit>` at a terminal).
+
+
+  Each is listed by `system mcp` with
+  `_meta["anthropic/requiresUserInteraction"]: true` only where the Operator
+  socket answers, the client is in the profile's client list, and that kind's
+  own switch is on (verify again; release approve; both default on). Each call
+  goes over the Operator socket as a human caller with channel mcp. The Host
+  refuses an mcp-channel call of a kind switched off, or from a client not
+  listed. A release approval given this way stores a release-approval@1 record
+  with channel mcp (mcpappr-3).
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: Only a human caller, on the operator socket; the CLI sends it as
+      `system work retry <work> --step <verify step>` after its terminal
+      confirmation.
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "if (caller.type !== 'human') throw new RpcError(NOT_ALLOWED,
+      'release.approve: needs a human caller')"
+  - path: packages/cli/src/cli.ts
+    excerpt: const created = await host.call('release.approve', given({ commit }))
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: list work.verifyAgain and release.approve under the same conditions as
+      approval.decide, each with its own switch
+  - path: packages/host-protocol/src/operations.ts
+    why: work.verifyAgain and release.approve refuse an mcp-channel caller when
+      their switch is off or the client is not listed; their summaries name the
+      MCP channel
+  - path: packages/testing/smoke/authority.test.ts
+    why: the entry tests
+tests:
+  - path: packages/testing/smoke/authority.test.ts
+    name: "mcpappr-5: through a real Host, a client named claude-code asks a verify
+      step again and approves a release commit over system mcp, each recorded
+      with channel mcp"
+    redFirst: true
+  - path: packages/testing/smoke/authority.test.ts
+    name: "mcpappr-5: through a real Host, switching off verify again or release
+      approve removes only that tool and the Host refuses it over the mcp
+      channel"
+    redFirst: true
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: Through a real Host and a real `system mcp`, a client named claude-code
+      lists work.verifyAgain and release.approve, each with _meta
+      anthropic/requiresUserInteraction true. work.verifyAgain on a held Work's
+      verify step starts a new attempt whose caller has channel mcp.
+      release.approve stores a release-approval@1 record with channel mcp.
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "mcpappr-5: through a real Host, a client named claude-code asks a verify
+        step again and approves a release commit over system mcp, each recorded
+        with channel mcp"
+  - text: With the verify-again switch off, only work.verifyAgain is unlisted and
+      the Host refuses it over the mcp channel; the same holds for release
+      approve; approval.decide is unaffected.
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "mcpappr-5: through a real Host, switching off verify again or release
+        approve removes only that tool and the Host refuses it over the mcp
+        channel"
+after:
+  - mcpappr-4
+intent: 43966055b9d0
+tier: standard
+invariants:
+  - system work retry --step and system release approve at a terminal behave as
+    before.
+  - The workers.* and credentials.* operator operations stay absent from system
+    mcp.
+outOfScope:
+  - Any change to what a release approval permits (ADR-0019 decision 3).

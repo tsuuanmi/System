@@ -62,6 +62,13 @@ is not acknowledged; a session reads the resource, or runs `system work wait <id
 the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)). A listen asking for `toolsListChanged` hears
 `notifications/tools/list_changed` when the Host recovers on newer code.
 
+A `tools/call` of `work.submit` whose request offers `io.modelcontextprotocol/tasks` is answered with an MCP task
+([ADR-0037](../../docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md)): `taskId` is the Work ID, and `tasks/get` reads
+`work.show` (running or held: `working`; any end: `completed`, with the tool result inline and `isError` for a failed or
+cancelled Work; a Host that does not answer: `failed`). An unknown ID gets -32602, a `tasks/*` request without the extension
+-32021; `server/discover` lists the extension. Nothing is kept in the process. The adapter is in front of the SDK's server
+(it has no runtime for the extension) and goes when typescript-sdk issue #2189 ships one.
+
 Each tool declares the `outputSchema` of its row's `result` (a zod schema, written beside `params`; a test fails for a caller
 row without one) and returns `structuredContent` beside the text. A result that is not an object (a list, a text) is the
 `result` property of one.

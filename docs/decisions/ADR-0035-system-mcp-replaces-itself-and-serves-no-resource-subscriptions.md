@@ -1,13 +1,19 @@
 ---
 id: ADR-0035
 type: decision
-status: accepted
+status: superseded-in-part
 date: 2026-12-10
 summary: "`system mcp` replaces itself with the new release's server by execve (no front process) and serves no resource subscriptions, only readable resources and the toolsListChanged listen (the Host's work.watch, work.unwatch and work.changed go with them); Works are not MCP tasks while no client of System follows one."
 related: [ADR-0034, ADR-0033]
 ---
 
 # `system mcp` replaces itself and serves no resource subscriptions
+
+Status: superseded in part. Decisions not listed here still stand.
+
+| Decision | Replaced or amended by |
+|---|---|
+| 4 (no MCP tasks) | replaced by [ADR-0037](ADR-0037-a-submitted-work-is-an-mcp-task.md): `work_submit` answers with a task when the client offers Tasks |
 
 Settled by the operator on 2026-12-10. This replaces decisions 3 and 4 of
 [ADR-0034](ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md) and the "subscribable Item resources" of
@@ -86,3 +92,18 @@ The one loss seen before that rule came from `process.exit` dropping queued stdo
 
 - MCP fixes reach every open session at the next install, with no reconnect.
 - When a client of System follows MCP tasks or resource subscriptions, either one is a new Intent.
+
+## Re-measured on 2026-12-10
+
+Measured with [`scripts/mcp-tasks-probe.mjs`](../../scripts/mcp-tasks-probe.mjs) (Item mcpappr-2, Intent `43966055b9d0`),
+on Claude Code 2.1.337, the version measured above:
+
+| Session | `server/discover` offers Tasks | `tools/call` offers Tasks |
+|---|---|---|
+| interactive terminal session, in a trusted checkout | yes | **yes** |
+| `claude -p` | yes | no |
+
+Claude Code's MCP documentation says MCP tasks need v2.1.304 or later and that Anthropic turns them on for each kind of
+session. A one-shot `claude -p` run gets none. The measurement in the Context above was taken while they were off for
+that session. Decision 4 still holds until an Intent decides otherwise: a client of System now offers MCP tasks in an
+interactive session, so serving Works as MCP tasks is a question for a new Intent.

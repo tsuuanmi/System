@@ -114,7 +114,22 @@ export interface Config {
     /** The Host opens no new attempt while `/proc/pressure/cpu` "some avg60" is above this percent; default `DEFAULT_MAX_CPU_PRESSURE` (30). Off without that file. */
     maxCpuPressure: number
   }
+  /** Approvals through `system mcp` (ADR-0036): a switch for each kind (default on) and the clients that may give them (default `['claude-code']`). */
+  approval: ApprovalPolicy
 }
+
+/** What the profile says of an Approval given through `system mcp`; the Host refuses one the policy does not allow. */
+export interface ApprovalPolicy {
+  /** The decision on held Works (`approval.decide`). */
+  heldWork: boolean
+  /** A verify step asked again (`work.verifyAgain`). */
+  verifyAgain: boolean
+  /** A release approved at a commit (`release.approve`). */
+  releaseApprove: boolean
+  /** The names (`clientInfo`) of the MCP clients that see the tools. */
+  clients: string[]
+}
+export const DEFAULT_APPROVAL: ApprovalPolicy = { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] }
 export const Config: Schema<Config> = Schema.object({
   stallMinutes: Schema.number()
     .min(0)
@@ -128,6 +143,14 @@ export const Config: Schema<Config> = Schema.object({
   })
     .default({ maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE })
     .description('Admission controls that decide whether the Host may start a new attempt.'),
+  approval: Schema.object({
+    heldWork: Schema.boolean().default(true).description('Whether a held Work may be approved or denied through `system mcp`.'),
+    verifyAgain: Schema.boolean().default(true).description('Whether a verify step may be asked again through `system mcp`.'),
+    releaseApprove: Schema.boolean().default(true).description('Whether a release may be approved through `system mcp`.'),
+    clients: Schema.array(Schema.string()).default(['claude-code']).description('Names of the MCP clients (their `clientInfo`) that see the approval tools.'),
+  })
+    .default(DEFAULT_APPROVAL)
+    .description('Approvals through `system mcp` (ADR-0036).'),
 })
 
 /** What the Host core is built over: the row's own table and specs. */
@@ -151,13 +174,18 @@ export class WorkService {
     capabilities: Capabilities,
     artifacts: Artifacts,
     storage: HostStorage,
-    config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE } },
+    config: Config = { stallMinutes: DEFAULT_STALL_MINUTES, admission: { maxCpuPressure: DEFAULT_MAX_CPU_PRESSURE }, approval: DEFAULT_APPROVAL },
   ) {
     this.capabilities = capabilities
     this.artifacts = artifacts
     this.storage = storage
     this.config = config
     this.operatorRecords = new OperatorRecords(artifacts)
+  }
+
+  /** The profile's policy for Approvals through `system mcp`. */
+  approvalPolicy(): ApprovalPolicy {
+    return { ...DEFAULT_APPROVAL, ...this.config.approval }
   }
 
   /** The Host core over this row's table, specs and capabilities (PROP-0004 C1): takes the lock for `home`, then recovers. */

@@ -163,7 +163,8 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
 - **Reads.** `work show` and every other read go through the Host.
 - **Approval.** Approval stays human-only. `system approve` shows the exact
   subject at a terminal, and the Host checks that subject again before it
-  records the decision.
+  records the decision. An MCP-channel `approval.decide`, `work.verifyAgain` or `release.approve` (ADR-0036) is also a human's, sent on the operator socket by `system mcp`;
+  the Host refuses it when the `work` row's `approval` policy has that kind's switch off or does not list the client, whatever `system mcp` listed.
 
 ### Attempts and slots
 

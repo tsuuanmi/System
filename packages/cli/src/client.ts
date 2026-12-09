@@ -11,7 +11,7 @@ import { buildProgram, type Extension, type Run } from './cli.ts'
 import { confirmHuman, readSecret } from './io.ts'
 
 /** `system mcp`'s runner, given by `system` (the MCP server is `@system/mcp`'s). */
-type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void) => Promise<Client>) => Promise<number>
+type RunMcp = (args: string[], home: string, open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>) => Promise<number>
 
 /** A test-only override in milliseconds (SYSTEM_WAIT_RECONNECT_MS, SYSTEM_WAIT_RETRY_MS, SYSTEM_CALL_TIMEOUT_MS, SYSTEM_CONNECT_RETRY_MS); unset or not a positive number is none. */
 function testMs(name: string): number | undefined {
@@ -35,7 +35,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     said = true
     err('system: the Host is upgrading and finishing its attempts; waiting for it\n')
   }
-  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean } = {}): Promise<Client> => {
+  const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean; retry?: number } = {}): Promise<Client> => {
     const shared = {
       retry,
       onUpgrading,
@@ -58,7 +58,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     // The code version of this client, so a log shows which release serves a session (Item mcp-2: the front swaps it).
     err(`system mcp: client code ${VERSION}\n`)
     if (!runMcp) throw new Error('system mcp: no MCP server given to the client')
-    return runMcp(args.slice(1), home, (who, onCode) => openCurrent(home, who, { onCode }))
+    return runMcp(args.slice(1), home, (who, onCode, operator) => (operator ? open(who, { operator: true, retry: 0 }) : openCurrent(home, who, { onCode })))
   }
   let selected: Run | undefined
   const io = {

@@ -59,7 +59,11 @@ test('the defaults of today are the schema defaults', () => {
   return import('../../work/src/index.ts').then(async (work) => {
     const effects = await import('../../effects/src/index.ts')
     const verifiers = await import('../../verifiers/src/index.ts')
-    assert.deepEqual(parse(work.Config, undefined), { stallMinutes: 10, admission: { maxCpuPressure: 30 } })
+    assert.deepEqual(parse(work.Config, undefined), {
+      stallMinutes: 10,
+      admission: { maxCpuPressure: 30 },
+      approval: { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] },
+    })
     assert.deepEqual(parse(effects.Config, undefined), {
       remote: 'origin',
       base: 'dev',

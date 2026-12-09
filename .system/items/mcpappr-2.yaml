@@ -1,0 +1,79 @@
+id: mcpappr-2
+title: A hand-run probe server shows whether a client sends the MCP Tasks
+  extension on tools/call
+goal: "ADR-0035 decided that Works are not MCP tasks because Claude Code 2.1.337
+  removed the Tasks extension from tools/call in a local session, measured
+  against a prototype server that was not kept. Claude Code's documentation now
+  says MCP tasks exist from v2.1.304, turned on per kind of session by
+  Anthropic. Keep a small probe in the repository so the measurement can be
+  repeated with one command: a stdio MCP server of the 2026-07-28 era that a
+  client is configured to start, with one tool declaring execution.taskSupport
+  \"optional\". For server/discover and every tools/call it appends one JSON
+  line to a log file named on its command line. The line holds the method, the
+  client's name and version from
+  `_meta[\"io.modelcontextprotocol/clientInfo\"]`, and whether
+  `io.modelcontextprotocol/tasks` is among the extensions of
+  `_meta[\"io.modelcontextprotocol/clientCapabilities\"]`. It answers every
+  tools/call with a complete result and never returns a task. Plain Node, no
+  dependency, like scripts/mcp-probe.mjs."
+anchors:
+  - path: scripts/mcp-probe.mjs
+    excerpt: const CAPABILITIES_KEY = 'io.modelcontextprotocol/clientCapabilities'
+  - path: scripts/mcp-probe.mjs
+    excerpt: const INFO_KEY = 'io.modelcontextprotocol/clientInfo'
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    excerpt: 'checked against a prototype server whose tool declared
+      `execution.taskSupport: "optional"`'
+files:
+  - path: scripts/mcp-tasks-probe.mjs
+    why: "the probe server: `node scripts/mcp-tasks-probe.mjs --log <file>`; a
+      header comment says how to add it to Claude Code (claude mcp add) and how
+      to read the log"
+    new: true
+  - path: scripts/tests/mcp-tasks-probe.test.ts
+    why: drive the probe over stdio with JSON lines and check what it answers and
+      logs
+    new: true
+  - path: scripts/README.md
+    why: one line naming the probe and what it is for
+tests:
+  - path: scripts/tests/mcp-tasks-probe.test.ts
+    name: "mcpappr-2: the probe lists one tool with execution.taskSupport optional,
+      and logs for each tools/call the client and whether it sent the Tasks
+      extension"
+    redFirst: true
+  - path: scripts/tests/mcp-tasks-probe.test.ts
+    name: "mcpappr-2: the probe answers a request that names no protocol version
+      with -32022 naming 2026-07-28"
+    redFirst: true
+entryNone: "a hand-run measurement script, not a System entry: it is started by
+  the client under test (claude mcp add), never by the CLI, a Host or system
+  mcp, and it is not in .system/checks.yaml"
+doneWhen:
+  - text: "Driven over stdio, the probe answers server/discover, and its tools/list
+      holds one tool whose execution.taskSupport is \"optional\". For a
+      tools/call that carries `io.modelcontextprotocol/tasks` among the client's
+      extensions it logs tasks: true with the client's name and version, for one
+      without it logs tasks: false, and it answers both with a complete result."
+    test:
+      path: scripts/tests/mcp-tasks-probe.test.ts
+      name: "mcpappr-2: the probe lists one tool with execution.taskSupport optional,
+        and logs for each tools/call the client and whether it sent the Tasks
+        extension"
+  - text: A request with no protocol version gets -32022 whose data names
+      2026-07-28, as system mcp answers.
+    test:
+      path: scripts/tests/mcp-tasks-probe.test.ts
+      name: "mcpappr-2: the probe answers a request that names no protocol version
+        with -32022 naming 2026-07-28"
+intent: 43966055b9d0
+tier: standard
+invariants:
+  - No package imports the probe and .system/checks.yaml does not run it.
+  - "system mcp is unchanged: it still returns no MCP task (ADR-0035 decision
+    4)."
+outOfScope:
+  - "Running the measurement with Claude Code and recording its result in
+    ADR-0035: the caller session does that after this Item merges."
+  - "Serving Works as MCP tasks: a later Intent, only if the measurement shows
+    Tasks on."

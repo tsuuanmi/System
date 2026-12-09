@@ -12,7 +12,7 @@
 import { contentIdSchema, type Artifacts } from '@system/artifacts/contract'
 import { z } from 'zod'
 import { WorkError } from './errors.ts'
-import type { Caller } from './record.ts'
+import { channelSchema, type Caller } from './record.ts'
 import { ITEM_ID } from './status-parse.ts'
 
 type KindId = { kind: string; schemaVersion: number }
@@ -101,6 +101,8 @@ const releaseApprovalSchema = z
     commit: z.string().regex(COMMIT_PREFIX),
     operator: z.string().min(1),
     at: date,
+    /** How the Operator approved (ADR-0036 decision 4); a record stored before has none and counts as `terminal`. */
+    channel: channelSchema.optional(),
   })
   .strict()
 type ReleaseApproval = z.infer<typeof releaseApprovalSchema>
@@ -126,7 +128,7 @@ function record<In, Row, Result extends string>(def: {
   schema: z.ZodType
   result: Result
   /** The content to store for `input` (validated, referenced Artifacts checked); a `supersedes` in it is also put in the Artifact's lineage. */
-  prepare(input: In, ctx: { artifacts: Artifacts; operator: string; now: string }): object
+  prepare(input: In, ctx: { artifacts: Artifacts; operator: string; channel?: Caller['channel']; now: string }): object
   row(stored: Stored): Row
 }) {
   return def
@@ -202,7 +204,8 @@ const RECORDS = {
     stored: RELEASE_APPROVAL_KIND,
     schema: releaseApprovalSchema,
     result: 'approval',
-    prepare: (input, { operator, now }) => releaseApprovalSchema.parse({ commit: input.commit.toLowerCase(), operator, at: now }),
+    prepare: (input, { operator, channel, now }) =>
+      releaseApprovalSchema.parse({ commit: input.commit.toLowerCase(), operator, at: now, ...(channel ? { channel } : {}) }),
     row: ({ content }) => content as ReleaseApproval,
   }),
 }
@@ -230,9 +233,11 @@ export class OperatorRecords {
   }
 
   /** Store a record of `kind` as the operator of `caller`; answers `{ <intent|defect|withdrawal|confirmation|approval>: <Artifact ID> }`. */
-  async add<K extends RecordKind>(kind: K, input: InputOf<K>, caller: Pick<Caller, 'operatorId'>): Promise<ResultOf<K>> {
+  async add<K extends RecordKind>(kind: K, input: InputOf<K>, caller: Pick<Caller, 'operatorId' | 'channel'>): Promise<ResultOf<K>> {
     const def = RECORDS[kind] as unknown as Records['defect']
-    const content = def.prepare(input as never, { artifacts: this.artifacts, operator: caller.operatorId, now: this.now() }) as { supersedes?: string }
+    const content = def.prepare(input as never, { artifacts: this.artifacts, operator: caller.operatorId, channel: caller.channel, now: this.now() }) as {
+      supersedes?: string
+    }
     const envelope = await this.artifacts.put({
       ...def.stored,
       content,
