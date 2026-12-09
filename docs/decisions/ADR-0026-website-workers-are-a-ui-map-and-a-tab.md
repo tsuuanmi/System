@@ -86,7 +86,8 @@ accepted them the same day, with a first trial on real Sites ([PLAN.md](../../PL
    `site.<id>`, so a Workflow step chooses the Site the way it chooses anything else: by listing a capability.
 8. **A changed Site is repaired by a check and a procedure.** [site-check.ts](../../packages/runtime-web/src/site-check.ts)
    opens the Site in the Account's profile, types and sends nothing, and reports which bindings of the map no longer
-   hold, the models the menu offers and a structure-only snapshot of the page. The skill
+   hold, the models the menu offers and a structure-only snapshot of the page; it reads the Site's mode states
+   after the load and again before it closes, and exits 2 naming the last action it ran when they differ. The skill
    [site-map](../../.agents/skills/site-map/SKILL.md) is the procedure from that report to a verified map edit, the same
    for a changed Site, a changed model list and a new Site. No model repairs a map inside an attempt.
 
