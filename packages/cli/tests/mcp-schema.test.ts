@@ -61,6 +61,9 @@ test('the printed table matches the registered MCP tools, with their annotations
     assert.deepEqual(tool.inputSchema, op.params)
     assert.equal(tool.annotations.readOnlyHint, op.access === 'read')
     assert.equal(tool.annotations.destructiveHint, op.access === 'write' && op.destructive)
+    assert.equal(tool.annotations.idempotentHint, op.access === 'read')
+    assert.equal(tool.annotations.openWorldHint, false)
+    assert.equal(tool.title, tool.annotations.title)
   }
   assert.equal(tools.find((t) => t.name === 'work.show')!.annotations.readOnlyHint, true)
   assert.equal(tools.find((t) => t.name === 'work.cancel')!.annotations.destructiveHint, true)

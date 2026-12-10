@@ -207,6 +207,10 @@ export interface Method {
   read?: boolean
   /** A write that destroys or overwrites what it touches (MCP `destructiveHint`); meaningless for a read. */
   destructive?: boolean
+  /** A write that is safe to repeat with the same arguments (MCP `idempotentHint`). A write is not by its `commandId` through MCP: the server makes a fresh one per call. */
+  idempotent?: boolean
+  /** The tool's title where the one derived from the operation name is not right. */
+  title?: string
 }
 export type Methods = Record<string, Method>
 
@@ -295,10 +299,26 @@ const builtin = (version: string): Methods => ({
   },
 })
 
-/** The MCP tool annotations of a row: the one place they are derived from the table. */
-export const annotationsOf = (row: Method): { readOnlyHint: boolean; destructiveHint: boolean } => ({
+/** An operation name as a short human title: `work.verifyAgain` is "Work verify again". */
+const titleOf = (name: string): string => {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/\./g, ' ')
+    .toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** The MCP tool annotations of an operation: the one place they are derived from the table (the approval tools of `system mcp` too). */
+export const annotationsOf = (
+  name: string,
+  row: Pick<Method, 'read' | 'destructive' | 'idempotent' | 'title'>,
+): { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: false } => ({
+  title: row.title ?? titleOf(name),
   readOnlyHint: row.read === true,
   destructiveHint: row.read !== true && row.destructive === true,
+  idempotentHint: row.read === true || row.idempotent === true,
+  // Every tool talks only to the local Host.
+  openWorldHint: false,
 })
 
 /** A row's JSON Schema of its params, as an MCP tool and `system schema` give it. */
@@ -338,7 +358,7 @@ export const schemaOf = (table: Methods): OperationSchema[] =>
     summary: row.summary ?? '',
     authority: row.authority,
     access: row.read === true ? 'read' : 'write',
-    destructive: annotationsOf(row).destructiveHint,
+    destructive: annotationsOf(name, row).destructiveHint,
     params: paramsSchemaOf(row),
   }))
 

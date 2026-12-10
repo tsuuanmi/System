@@ -43,7 +43,8 @@ export const toolsOf = ({ operations, tableOf }: Code) =>
       description: row.summary,
       inputSchema: paramsSchemaOf(row),
       outputSchema: outputSchemaOf(row),
-      annotations: annotationsOf(row),
+      title: annotationsOf(name, row).title,
+      annotations: annotationsOf(name, row),
     }))
 
 /** Rows of the table that are the Host's answers to this server itself, not tools. */
@@ -243,6 +244,16 @@ function boundText(text: string, tool: string): string {
 
 const DECIDE = 'approval.decide'
 
+/** The table's rows, for the shapes of the approval tools that forward one (`outputSchema`). */
+const ROWS = tableOf(operations({} as Services))
+/** The `outputSchema` of the row an approval tool forwards. */
+const outputOf = (name: string) => outputSchemaOf(ROWS[name]!)
+/** The `title` and `annotations` of an approval tool, derived as a table row's are: a write, not idempotent. */
+const metaOf = (name: string) => {
+  const annotations = annotationsOf(name, {})
+  return { title: annotations.title, annotations }
+}
+
 /** The client a request names (`clientInfo` in its envelope, MCP 2026-07-28), else the one the SDK holds from the session. */
 const CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
 
@@ -268,7 +279,7 @@ const decideTool = {
     },
     required: ['decided'],
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  ...metaOf('approval.decide'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -290,7 +301,8 @@ const verifyAgainTool = {
     required: ['workId', 'step'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('work.verifyAgain'),
+  ...metaOf('work.verifyAgain'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -305,7 +317,8 @@ const releaseApproveTool = {
     required: ['commit'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('release.approve'),
+  ...metaOf('release.approve'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -323,7 +336,8 @@ const recheckTool = {
     required: ['ref'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('workers.recheck'),
+  ...metaOf('workers.recheck'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -338,7 +352,8 @@ const loginRemoteTool = {
     required: ['ref'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('workers.loginRemote'),
+  ...metaOf('workers.loginRemote'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
