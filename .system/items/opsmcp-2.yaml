@@ -1,0 +1,84 @@
+id: opsmcp-2
+title: workers.recheck and workers.loginRemote as confirmed system mcp tools
+  (ADR-0038 decision 1)
+goal: "ADR-0038 decision 1: `system mcp` serves `workers.recheck` and
+  `workers.loginRemote` as ADR-0036 serves an Approval. Each is listed only when
+  the Operator socket answers, the profile's new switch `approval.accounts` (one
+  switch for the two, default on) is on and the client is in `approval.clients`;
+  each carries `_meta[\"anthropic/requiresUserInteraction\"]: true`; each call
+  goes on the Operator socket as a human caller with channel `mcp`. The Host
+  refuses either over the mcp channel when `approval.accounts` is off or the
+  client is not listed (as mcpAllowed does for the three Approval kinds),
+  whatever the server listed. `workers.loginRemote` returns `{ url, port, ssh,
+  expiresAt }` as it does to the CLI. The terminal path (`system workers
+  recheck`, `system workers login --remote`) is unchanged. A profile written for
+  the release before (no `approval.accounts`) reads as on."
+anchors:
+  - path: packages/work/src/index.ts
+    excerpt: "export const DEFAULT_APPROVAL: ApprovalPolicy = { heldWork: true,
+      verifyAgain: true, releaseApprove: true, clients: ['claude-code'] }"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "const mcpAllowed = (op: string, kind: 'heldWork' | 'verifyAgain' |
+      'releaseApprove', caller: Caller) => {"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "'workers.recheck': row({"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "const KINDS: Kind[] = ['heldWork', 'verifyAgain', 'releaseApprove']"
+  - path: packages/testing/smoke/authority.test.ts
+    excerpt: for (const name of ['work.verifyAgain', 'release.approve']) {
+files:
+  - path: packages/work/src/index.ts
+    why: ApprovalPolicy and its Schema gain `accounts` (default true)
+  - path: packages/host-protocol/src/operations.ts
+    why: mcpAllowed gains the kind `accounts`, called by workers.recheck and
+      workers.loginRemote; approval.policy returns it
+  - path: packages/mcp/src/mcp.ts
+    why: the two tools in KINDS/APPROVALS, forwarded on the Operator socket with
+      channel mcp; the header comment
+  - path: packages/testing/smoke/authority.test.ts
+    why: new tests through a real Host; the absent-operation lists drop the two
+  - path: packages/mcp/README.md
+    why: "Approval tools table: the two tools and their switch"
+  - path: packages/work/README.md
+    why: "the profile table: approval.accounts"
+tests:
+  - path: packages/testing/smoke/authority.test.ts
+    name: "opsmcp-2: through a real Host, a client named claude-code sees
+      workers.recheck and workers.loginRemote marked requiresUserInteraction and
+      calls them over the Operator socket with channel mcp"
+    redFirst: true
+  - path: packages/testing/smoke/authority.test.ts
+    name: "opsmcp-2: through a real Host, with approval.accounts off or a client not
+      listed, workers.recheck and workers.loginRemote are not listed and the
+      Host refuses them over the mcp channel"
+    redFirst: true
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: A claude-code client lists both tools with requiresUserInteraction and its
+      calls reach the Host as a human caller with channel mcp
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "opsmcp-2: through a real Host, a client named claude-code sees
+        workers.recheck and workers.loginRemote marked requiresUserInteraction
+        and calls them over the Operator socket with channel mcp"
+  - text: "approval.accounts off, or a client not in approval.clients: neither tool
+      is listed and the Host refuses an mcp-channel call"
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "opsmcp-2: through a real Host, with approval.accounts off or a client not
+        listed, workers.recheck and workers.loginRemote are not listed and the
+        Host refuses them over the mcp channel"
+  - text: (The caller session, after release, not the Worker) from a desktop app
+      session, workers_recheck shows the per-call prompt
+after:
+  - opsmcp-1
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - A process inside a Sandbox never sees the tools (Operator socket only,
+    ADR-0016)
+  - A profile without approval.accounts reads as on (N-1)
+  - The CLI commands are unchanged
+outOfScope:
+  - credentials.set and workers.login (ADR-0038 decision 3)
+  - The Approvals text of the instructions (opsmcp-3)

@@ -10,8 +10,9 @@
  * Each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` beside its text (a result that is
  * not an object is the `result` of one). Each Work is also a resource, `system://work/<id>`, whose reading
  * is `work.show`; the Items of a repository are `system://items/<repo>` (`items.query`) and each is `system://item/<repo>/<id>`.
- * Three more tools are not rows of the table: `approval.decide`, `work.verifyAgain` and `release.approve` (ADR-0036), each listed only when the
- * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
+ * Five more tools are not rows of the table: `approval.decide`, `work.verifyAgain` and `release.approve` (ADR-0036), and `workers.recheck` and
+ * `workers.loginRemote` (ADR-0038; one switch, `accounts`), each listed only when the
+ * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`, `accounts`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
  * `_meta["anthropic/requiresUserInteraction"]` so that Claude Code asks the person at every call, and each call goes over the Operator socket as a
  * human caller with channel `mcp`. The Host refuses what the policy does not allow, whatever this server listed.
  * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
@@ -142,7 +143,9 @@ Intent
 When the operator settles what they want ("chốt", "đồng ý", "yes"), store it
 with \`intent_new\` (title; Markdown body with Outcome, Why, Constraints and
 Out of scope) before you write Items. Encouraged for new Items, not required.
-Set \`settledByOperator: true\` only when the operator settled that Intent in
+When it is about what the operator does or sees, its Constraints name the
+channel the operator uses (the desktop app or Remote Control, a terminal, a
+phone), and its Items measure on that channel. Set \`settledByOperator: true\` only when the operator settled that Intent in
 this session; System does not see the conversation, so an Intent without it is
 not counted as an operator act. Likewise call \`artifact_confirm\` (the stored
 Artifact's ID and a note) only when the operator confirmed that dataset or
@@ -159,17 +162,27 @@ Bootstrap of a new repository (you do this, there is no script)
    contract", of ~/.system/current/docs/governance/documentation-architecture.md.
 
 Approvals
-Only a human approves or denies a held Work, asks a verify step again, or
-approves a commit for release. Where these tools are listed, call one only when
-the operator has asked for that decision; your client asks the operator to
-confirm each call:
+Only a human approves or denies a held Work, asks a verify step again, approves a
+commit for release, or rechecks or signs in a browser Account. When a Work is
+held, a verify step should run again, a commit of the integration branch awaits
+release approval, or a browser Account needs a recheck or a remote sign-in, the
+caller says in chat what it awaits and why, then calls the tool itself with the
+decision it recommends and that why as \`reason\`; your client asks the operator to
+confirm each call, and that prompt is the question. Allow is the operator's decision. Deny in the prompt decides nothing:
+the caller does not call again for the same Works or Account and asks the
+operator in chat.
 - \`approval.decide\`: approve or deny held Works;
 - \`work.verifyAgain\`: ask a verify step of a Work again;
-- \`release.approve\`: approve a commit of the integration branch for release.
-Where a tool is not listed, never try to act as the human: print the exact
-command for the operator to run in a terminal: \`system approve <work>\`,
-\`system deny <work>\`, \`system work retry <work> --step <verify step>\` or
-\`system release approve <commit>\`.
+- \`release.approve\`: approve a commit of the integration branch for release;
+- \`workers.recheck\`: recheck a browser Account (\`system workers recheck <ref>\`);
+- \`workers.loginRemote\`: sign a browser Account in remotely (\`system workers login <ref> --remote\`).
+Print the terminal command only where the tool is not listed, or the client
+denied the call without asking (a \`claude -p\` or scheduled session). Never try
+to act as the human: the commands are \`system approve <work>\`,
+\`system deny <work>\`, \`system work retry <work> --step <verify step>\`,
+\`system release approve <commit>\`, \`system workers recheck <ref>\` and
+\`system workers login <ref> --remote\`. \`credentials.set\` and \`workers.login\`
+with cookies stay at a terminal because their values would pass through the model.
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */
@@ -289,13 +302,54 @@ const releaseApproveTool = {
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
-/** The three kinds of Approval `system mcp` may offer, each with its own switch in the profile. */
-type Kind = 'heldWork' | 'verifyAgain' | 'releaseApprove'
-const KINDS: Kind[] = ['heldWork', 'verifyAgain', 'releaseApprove']
-const APPROVALS = {
-  heldWork: { tool: decideTool, label: 'approvals of held Works' },
-  verifyAgain: { tool: verifyAgainTool, label: 'asking a verify step again' },
-  releaseApprove: { tool: releaseApproveTool, label: 'approving a commit for release' },
+const RECHECK = 'workers.recheck'
+const LOGIN_REMOTE = 'workers.loginRemote'
+
+/** The tool `workers.recheck` (ADR-0038 decision 1): a quarantined or cooling-down browser Account rechecked. */
+const recheckTool = {
+  name: RECHECK,
+  description:
+    "Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
+    required: ['ref'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The tool `workers.loginRemote` (ADR-0038 decision 1): a remote sign-in of a browser Account started. */
+const loginRemoteTool = {
+  name: LOGIN_REMOTE,
+  description:
+    "Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+  inputSchema: {
+    type: 'object' as const,
+    properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
+    required: ['ref'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false },
+  _meta: { 'anthropic/requiresUserInteraction': true },
+}
+
+/** The kinds of operator operation `system mcp` may offer, each with its own switch in the profile (`accounts` is one switch for two tools). */
+type Kind = 'heldWork' | 'verifyAgain' | 'releaseApprove' | 'accounts'
+const KINDS: Kind[] = ['heldWork', 'verifyAgain', 'releaseApprove', 'accounts']
+const APPROVALS: Record<Kind, { tools: { name: string }[]; label: string }> = {
+  heldWork: { tools: [decideTool], label: 'approvals of held Works' },
+  verifyAgain: { tools: [verifyAgainTool], label: 'asking a verify step again' },
+  releaseApprove: { tools: [releaseApproveTool], label: 'approving a commit for release' },
+  accounts: { tools: [recheckTool, loginRemoteTool], label: 'rechecking or signing in an Account' },
+}
+/** The kind a forwarded tool belongs to. */
+const FORWARDED: Record<string, Exclude<Kind, 'heldWork'>> = {
+  [VERIFY_AGAIN]: 'verifyAgain',
+  [RELEASE_APPROVE]: 'releaseApprove',
+  [RECHECK]: 'accounts',
+  [LOGIN_REMOTE]: 'accounts',
 }
 
 const WORK_URI = /^system:\/\/work\/(.+)$/
@@ -395,7 +449,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     const held = server.getClientVersion()
     const named = typeof asked?.name === 'string' ? { name: asked.name, version: typeof asked.version === 'string' ? asked.version : '' } : held
     if (!named?.name) return { why: 'the client did not name itself (clientInfo)' }
-    let policy: { heldWork?: boolean; verifyAgain?: boolean; releaseApprove?: boolean; clients?: string[] }
+    let policy: { heldWork?: boolean; verifyAgain?: boolean; releaseApprove?: boolean; accounts?: boolean; clients?: string[] }
     try {
       policy = (await forwarded('approval.policy', {})) as typeof policy
     } catch (error) {
@@ -405,7 +459,12 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     return {
       name: named.name,
       version: named.version || 'unknown',
-      on: { heldWork: policy.heldWork === true, verifyAgain: policy.verifyAgain === true, releaseApprove: policy.releaseApprove === true },
+      on: {
+        heldWork: policy.heldWork === true,
+        verifyAgain: policy.verifyAgain === true,
+        releaseApprove: policy.releaseApprove === true,
+        accounts: policy.accounts !== false,
+      },
     }
   }
   /** A connection on the Operator socket as a human caller with channel `mcp`, or why there is none. */
@@ -438,15 +497,16 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     const probe = await asHuman(who)
     if (!('client' in probe)) return { tools: current as never }
     probe.client.close()
-    return { tools: [...current, ...kinds.map((kind) => APPROVALS[kind].tool)] as never }
+    return { tools: [...current, ...kinds.flatMap((kind) => APPROVALS[kind].tools)] as never }
   })
-  /** `work.verifyAgain` and `release.approve`: one call on the Operator socket, its result as the Host gave it. */
-  const forwardApproval = async (kind: 'verifyAgain' | 'releaseApprove', args: Record<string, unknown>, meta: unknown) => {
-    const name = APPROVALS[kind].tool.name
+  /** `work.verifyAgain`, `release.approve`, `workers.recheck` and `workers.loginRemote`: one call on the Operator socket, its result as the Host gave it. */
+  const forwardApproval = async (name: string, args: Record<string, unknown>, meta: unknown) => {
+    const kind = FORWARDED[name]!
     const offered = await approver(meta, kind)
     if (!('client' in offered)) throw new Error(`unknown tool ${name}: not offered here, ${offered.why}`)
     try {
-      return await offered.client.call(name, { ...args, commandId: `mcp-${randomUUID()}` })
+      // The two account rows take no `commandId`: a recheck or a sign-in is not repeated by a receipt.
+      return await offered.client.call(name, kind === 'accounts' ? args : { ...args, commandId: `mcp-${randomUUID()}` })
     } catch (error) {
       throw new Error(error instanceof RpcError ? error.message : (failed(error) as Error).message)
     } finally {
@@ -519,8 +579,8 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
         const result = await decide(given, meta)
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
       }
-      if (name === VERIFY_AGAIN || name === RELEASE_APPROVE) {
-        const result = await forwardApproval(name === VERIFY_AGAIN ? 'verifyAgain' : 'releaseApprove', given, meta)
+      if (Object.hasOwn(FORWARDED, name)) {
+        const result = await forwardApproval(name, given, meta)
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: (result ?? {}) as Record<string, unknown> }
       }
       if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)

@@ -403,7 +403,7 @@ export function hostClient(remote: Remote): HostClient {
     // A manual sign-in waits for the operator: the call is kept alive by the Host's keepalive, so it needs no time of its own.
     loginRemote: async (ref, show) => {
       show((await call('workers.loginRemote', { ref })) as RemoteLoginView)
-      // `workers.loginWait` is an operator operation: it goes over the operator socket, each call on its own connection
+      // `workers.loginWait` goes over the operator socket like `workers.loginRemote`, each call on its own connection
       // (`onOperatorSocket` opens one per call), so the Ctrl-C cancel is not queued behind the pending wait.
       // Ctrl-C ends the session in the Host; the wait below then returns its report.
       const onInterrupt = () => {

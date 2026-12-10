@@ -1,0 +1,68 @@
+id: opsmcp-3
+title: "Instructions: the caller calls an approval tool itself, so the client's
+  prompt is the question"
+goal: "Intent 7bdf7d929384: the operator answers the client's per-call prompt
+  instead of typing a command. The Approvals section of the `system mcp`
+  instructions says today: call a tool 'only when the operator has asked for
+  that decision'. It changes to: when a Work is held, a verify step should run
+  again, a commit of the integration branch awaits release approval, or a
+  browser Account needs a recheck or a remote sign-in, the caller says in chat
+  what it awaits and why, then calls the tool itself with the decision it
+  recommends and that why as `reason`; the client's prompt is the question.
+  Allow is the operator's decision. Deny in the prompt decides nothing: the
+  caller does not call again for the same Works or Account and asks the operator
+  in chat. It prints the terminal command only where the tool is not listed, or
+  the client denied the call without asking (a `claude -p` or scheduled
+  session). The section also names `workers.recheck` and `workers.loginRemote`
+  (opsmcp-2) with their commands (`system workers recheck <ref>`, `system
+  workers login <ref> --remote`), and says `credentials.set` and `workers.login`
+  with cookies stay at a terminal because their values would pass through the
+  model."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: approves a commit for release. Where these tools are listed, call one
+      only when
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: assert.match(text, /only when the operator has asked for that decision/)
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: the Approvals section of INSTRUCTIONS
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the ADR-0036 instructions test changes with the text; a new test pins each
+      new sentence
+  - path: packages/mcp/README.md
+    why: the instructions summary
+tests:
+  - path: packages/mcp/tests/mcp.test.ts
+    name: the instructions say the caller calls an approval tool itself with its
+      recommended decision and reason, a Deny in the prompt decides nothing, and
+      the command is printed only where the tool is not listed or the client
+      denies without asking
+    redFirst: true
+  - path: packages/mcp/tests/mcp.test.ts
+    name: the instructions name the three approval tools, when to call them, and the
+      terminal command for each where they are not listed (ADR-0036)
+entryNone: the instructions are a constant that system mcp sends unchanged at
+  initialize; mcp.test.ts reads that constant, and the after-install mcp check
+  starts the installed system mcp
+doneWhen:
+  - text: The instructions carry each rule of the goal, and the old 'only when the
+      operator has asked' rule is gone
+    test:
+      path: packages/mcp/tests/mcp.test.ts
+      name: the instructions say the caller calls an approval tool itself with its
+        recommended decision and reason, a Deny in the prompt decides nothing,
+        and the command is printed only where the tool is not listed or the
+        client denies without asking
+  - text: (The caller session, after release, not the Worker) a new desktop app
+      session with a held Work calls approval_decide itself after saying what
+      the Work awaits
+after:
+  - opsmcp-2
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - "Only a human decides: the client's prompt confirms each call (ADR-0036)"
+  - Where a tool is not listed the caller never acts as the human
+outOfScope:
+  - Any change to the tools themselves (opsmcp-1, opsmcp-2)

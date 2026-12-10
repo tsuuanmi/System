@@ -301,10 +301,11 @@ test('accept: passes, fails on a missing verdict, holds for approval and for an 
   const s = spec(undefined, accept)
   const ok = [dispatched('work'), observed('work', 'succeeded'), dispatched('check'), verified('pass')]
   const step = s.steps[2] as Parameters<typeof acceptMove>[2]
-  assert.deepEqual(acceptMove(record(s, ...ok), s, step), { move: 'finish', outcome: 'succeeded', reason: 'accepted on check' })
+  assert.deepEqual(acceptMove(record(s, ...ok), s, step), { move: 'finish', outcome: 'succeeded', accept: 'accept', reason: 'accepted on check' })
   assert.deepEqual(acceptMove(record(s, dispatched('work'), observed('work', 'succeeded')), s, step), {
     move: 'finish',
     outcome: 'failed',
+    accept: 'accept',
     reason: 'required verification did not pass: check=missing',
   })
   const operator = spec(undefined, { ...accept, accept: { requires: ['check'], approval: 'operator' } })
@@ -323,7 +324,7 @@ test('accept: passes, fails on a missing verdict, holds for approval and for an 
     decision: 'approved',
     reason: 'fine',
   } as Partial_)
-  assert.deepEqual(acceptMove(approved, operator, opStep), { move: 'finish', outcome: 'succeeded', reason: 'accepted by op: fine' })
+  assert.deepEqual(acceptMove(approved, operator, opStep), { move: 'finish', outcome: 'succeeded', accept: 'accept', reason: 'accepted by op: fine' })
   const unsure = [dispatched('work'), observed('work', 'succeeded'), dispatched('check'), verified('inconclusive')]
   assert.deepEqual(acceptMove(record(s, ...unsure), s, step), {
     move: 'finish',
@@ -339,5 +340,5 @@ test('accept with `inconclusive: fail` fails an inconclusive verdict, naming the
   const s = spec(undefined, accept)
   const events = [dispatched('work'), observed('work', 'succeeded'), dispatched('check'), verified('inconclusive')]
   const move = acceptMove(record(s, ...events), s, s.steps[2] as Parameters<typeof acceptMove>[2])
-  assert.deepEqual(move, { move: 'finish', outcome: 'failed', reason: 'required verification did not pass: check=inconclusive' })
+  assert.deepEqual(move, { move: 'finish', outcome: 'failed', accept: 'accept', reason: 'required verification did not pass: check=inconclusive' })
 })

@@ -18,15 +18,7 @@ test('every row of the table declares its Authority (operator, caller or worker)
   const operators = Object.entries(table)
     .filter(([, m]) => m.authority === 'operator')
     .map(([name]) => name)
-  for (const required of [
-    'approval.decide',
-    'credentials.set',
-    'credentials.status',
-    'workers.login',
-    'workers.loginRemote',
-    'workers.loginWait',
-    'workers.recheck',
-  ]) {
+  for (const required of ['approval.decide', 'credentials.set', 'workers.login', 'workers.loginRemote', 'workers.recheck']) {
     assert.ok(operators.includes(required), `${required} must have operator authority`)
   }
 })

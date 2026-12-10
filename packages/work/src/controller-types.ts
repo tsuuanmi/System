@@ -198,6 +198,6 @@ export interface Core {
     record: WorkRecord,
     outcome: Finish['outcome'],
     reason: string,
-    extra?: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure'>,
+    extra?: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure' | 'accept'>,
   ): Promise<WorkRecord>
 }

@@ -65,14 +65,14 @@ export interface Services {
   }
   workers(): Promise<{ registered: string[]; accounts: { ref: string; quota?: QuotaReading }[] }>
   /** The profile's policy for Approvals through `system mcp` (ADR-0036); the defaults without it. */
-  approvalPolicy?(): { heldWork: boolean; verifyAgain: boolean; releaseApprove: boolean; clients: string[] }
+  approvalPolicy?(): { heldWork: boolean; verifyAgain: boolean; releaseApprove: boolean; accounts: boolean; clients: string[] }
   /** Whether `commit` is in the running release of `repository`: false when it is not, undefined when unknown. */
   releaseHolds?(repository: string, commit: string): Promise<boolean | undefined>
 }
 
 /** The policy of `services`, or the defaults of ADR-0036 decision 3 when it gives none. */
 const approvalPolicy = (services: Services) =>
-  services.approvalPolicy?.() ?? { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] }
+  services.approvalPolicy?.() ?? { heldWork: true, verifyAgain: true, releaseApprove: true, accounts: true, clients: ['claude-code'] }
 
 /** The sentence of the summaries that name `dev`, `main`, `m/<name>` and `origin`: written once. */
 const BRANCH_DEFAULTS =
@@ -135,10 +135,10 @@ interface SubmitParams {
 
 export function operations(services: Services) {
   /** An mcp-channel call (ADR-0036) is refused when that kind's switch is off or the client is not in the profile's list; other channels are not asked. */
-  const mcpAllowed = (op: string, kind: 'heldWork' | 'verifyAgain' | 'releaseApprove', caller: Caller) => {
+  const mcpAllowed = (op: string, kind: 'heldWork' | 'verifyAgain' | 'releaseApprove' | 'accounts', caller: Caller) => {
     if (caller.channel?.type !== 'mcp') return
     const policy = approvalPolicy(services)
-    if (!policy[kind]) throw new RpcError(NOT_ALLOWED, `${op}: this approval through MCP is switched off in the profile (@system/work approval.${kind})`)
+    if (!policy[kind]) throw new RpcError(NOT_ALLOWED, `${op}: this operation through MCP is switched off in the profile (@system/work approval.${kind})`)
     if (!policy.clients.includes(caller.channel.client.name))
       throw new RpcError(NOT_ALLOWED, `${op}: the MCP client ${caller.channel.client.name} is not in the profile's approval.clients`)
   }
@@ -363,9 +363,15 @@ export function operations(services: Services) {
     'approval.policy': row({
       read: true,
       authority: 'caller',
-      result: z.looseObject({ heldWork: z.boolean(), verifyAgain: z.boolean(), releaseApprove: z.boolean(), clients: z.array(z.string()) }),
+      result: z.looseObject({
+        heldWork: z.boolean(),
+        verifyAgain: z.boolean(),
+        releaseApprove: z.boolean(),
+        accounts: z.boolean(),
+        clients: z.array(z.string()),
+      }),
       summary:
-        "The profile's policy for Approvals given through `system mcp` (ADR-0036): `{ heldWork, verifyAgain, releaseApprove, clients }`, the switch of each kind and the names of the clients that see the tools. `system mcp` reads it to decide what it lists; it is not an MCP tool.",
+        "The profile's policy for Approvals given through `system mcp` (ADR-0036): `{ heldWork, verifyAgain, releaseApprove, accounts, clients }`, the switch of each kind and the names of the clients that see the tools. `system mcp` reads it to decide what it lists; it is not an MCP tool.",
       params: z.object({}).strict(),
       handler: () => approvalPolicy(services),
     }),
@@ -687,12 +693,16 @@ export function operations(services: Services) {
     'workers.loginRemote': row({
       authority: 'operator',
       summary:
-        'Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`.',
+        "Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`. `system mcp` offers it as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
       params: z.object({ ref: z.string().min(1) }).strict(),
-      handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'remote' })),
+      handler(_host, p, caller) {
+        mcpAllowed('workers.loginRemote', 'accounts', caller)
+        return services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'remote' }))
+      },
     }),
     'workers.loginWait': row({
-      authority: 'operator',
+      authority: 'caller',
+      result: z.looseObject({ signedIn: z.boolean(), detail: z.string() }),
       summary:
         'Wait until the remote sign-in of an Account ends (Save, Cancel in the viewer, or its 15 minutes), or with `cancel` end it now. Returns whether the profile is signed in.',
       params: z.object({ ref: z.string().min(1), cancel: z.boolean().optional() }).strict(),
@@ -701,13 +711,17 @@ export function operations(services: Services) {
     'workers.recheck': row({
       authority: 'operator',
       summary:
-        'Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`.',
+        "Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`. The CLI sends it as `system workers recheck`, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
       params: z.object({ ref: z.string().min(1) }).strict(),
-      handler: (_host, p) => services.capabilities.operateOn(p.ref, 'recheck', (w) => w.recheck?.()),
+      handler(_host, p, caller) {
+        mcpAllowed('workers.recheck', 'accounts', caller)
+        return services.capabilities.operateOn(p.ref, 'recheck', (w) => w.recheck?.())
+      },
     }),
     'credentials.status': row({
       read: true,
-      authority: 'operator',
+      authority: 'caller',
+      result: z.array(z.looseObject({ name: z.string(), configured: z.boolean() })),
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
       handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...(await services.credentials!.describe(name)) }))),

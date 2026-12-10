@@ -75,14 +75,16 @@ read fails with a message that asks for a path or the contents.
 <a id="approval-tools"></a>
 ### Approval tools
 
-Three tools are not rows of the table ([ADR-0036](../../docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md)):
-each does what an operator command does after its terminal confirmation.
+Five tools are not rows of the table ([ADR-0036](../../docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md),
+ADR-0038): each does what an operator command does after its terminal confirmation.
 
 | Tool | Like | Profile switch (`@system/work`) |
 |---|---|---|
 | `approval.decide` | `system approve` / `system deny`: one decision and one reason for one or several held Works | `approval.heldWork` |
 | `work.verifyAgain` | `system work retry <work> --step <verify step>` | `approval.verifyAgain` |
 | `release.approve` | `system release approve <commit>`: returns `{ approval }`, a `release-approval@1` Artifact | `approval.releaseApprove` |
+| `workers.recheck` | `system workers recheck <ref>`: returns `{ ready, state, detail }` (ADR-0038) | `approval.accounts` |
+| `workers.loginRemote` | `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }` (ADR-0038) | `approval.accounts` |
 
 - **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
   the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy
@@ -228,9 +230,11 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 - **Tasks.** A client that offers the Tasks extension gets a submitted Work as a task it can poll and cancel.
 - **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
-  [Workflows](../workflows/README.md), and says to call an approval tool only when the operator asked for that
-  decision, and otherwise to print the operator's command (`system approve`, `system deny`, `system work retry --step`,
-  `system release approve`).
+  [Workflows](../workflows/README.md), and says the caller states what it awaits and calls an approval tool itself with its
+  recommended decision and reason (the client's prompt is the question; a Deny decides nothing), and prints the operator's
+  command (`system approve`, `system deny`, `system work retry --step`, `system release approve`, `system workers recheck`,
+  `system workers login --remote`) only where the tool is not listed or the client denies without asking; `credentials.set`
+  and cookie logins stay at a terminal.
 - **Resources.** `system://work/<id>`, one per Work, read as the JSON of `work.show` (`application/json`); `system://items/<repo>` and `system://item/<repo>/<id>` as above, listed as resource templates.
 - **Bounded results.** A tool result over 32 KiB ends in a `[cut: ...]` marker naming the call that returns the rest.
 
@@ -241,10 +245,12 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 
 - **MCP notices do not wake an idle session** — a session that must know when a Work is done runs
   `system work wait <id>` as a background command; the instructions say so.
-- **Approval tools need a person at the client** — a non-interactive client (`claude -p`, `dontAsk`) denies them; the
-  other operator operations (`workers.*`, `credentials.*`) are not tools.
+- **Approval tools need a person at the client** — a terminal session and a desktop app session ask the person
+  (ADR-0036); a client with nobody to answer (`claude -p`, `dontAsk`) denies them; the
+  `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
+  operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive session. The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive terminal session, not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

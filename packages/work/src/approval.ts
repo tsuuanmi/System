@@ -18,7 +18,9 @@ export async function decide(core: Core, workId: string, decision: Approval, com
       if (!stepId) throw new WorkError(`nothing awaits a decision on ${workId} (it is ${record.state.status})`)
       const decided = await core.append(record, { type: 'decided', caller: decision.caller, stepId, decision: decision.decision, reason: decision.reason })
       return decision.decision === 'denied'
-        ? core.finish(decided, 'failed', `${stepId} denied by ${decision.caller.operatorId}: ${decision.reason}`)
+        ? core.finish(decided, 'failed', `${stepId} denied by ${decision.caller.operatorId}: ${decision.reason}`, {
+            ...(core.specOf(decided).steps.some((s) => s.id === stepId && 'accept' in s) ? { accept: stepId } : {}),
+          })
         : undefined
     })
     started?.()
