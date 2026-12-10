@@ -4,7 +4,7 @@ type: research
 status: active
 date: 2026-12-03
 summary: Dated inventory of agent orchestration projects and reusable mechanisms.
-related: [RES-0015, RES-0016, RES-0017, RES-0021, RES-0022, ADR-0017, ADR-0018, ADR-0025]
+related: [RES-0015, RES-0017, RES-0021, RES-0022, ADR-0017, ADR-0018, ADR-0025]
 ---
 
 # Agent orchestration landscape: repositories and reusable mechanisms

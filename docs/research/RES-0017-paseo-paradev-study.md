@@ -3,13 +3,13 @@ id: RES-0017
 type: research
 status: active
 summary: What System can take from Paseo (getpaseo/paseo, Apache-2.0) and Paradev (paradevai/paradev, MIT), read on 2026-11-26 by eleven subagent studies and one probe of agyhome-1's design; candidates only, none settled.
-related: [RES-0015, RES-0016, ADR-0011]
+related: [RES-0015, ADR-0011]
 ---
 
 # What System can take from Paseo and Paradev
 
 **Research as of 2026-11-26; evidence for a decision, not the decision.** It extends [RES-0015](RES-0015-orca-study.md)
-and [RES-0016](RES-0016-orca-study-round-2.md) to two more agent workspaces the operator named. Nothing here is settled;
+and [RES-0015](RES-0015-orca-study.md) to two more agent workspaces the operator named. Nothing here is settled;
 copied code keeps its licence notice and the commit below.
 
 | Project | Commit | Licence | What it is |

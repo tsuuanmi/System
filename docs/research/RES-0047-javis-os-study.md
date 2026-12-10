@@ -3,13 +3,13 @@ id: RES-0047
 type: research
 status: active
 summary: Study of Javis OS (blogminhquy/javis-os at 50e851a2, 2026-12-10) by ten System Works (nine repository lanes, one web question) - no code is taken; what System can learn is how failures are told to the owner, what a subscription account lock looks like, and a paired record for judging a changed prompt.
-related: [RES-0034, RES-0035, RES-0046, ADR-0013, ADR-0020, ADR-0029]
+related: [RES-0034, RES-0035, RES-0015, ADR-0013, ADR-0020, ADR-0029]
 ---
 
 # What System can learn from Javis OS
 
 **Research as of 2026-12-10; evidence for a decision, not the decision.** The operator asked for Javis OS to be read
-the way Orca was ([RES-0046](RES-0046-orca-study-round-4.md)). Javis OS (MIT, Nguyễn Minh Quý) was read at
+the way Orca was ([RES-0015](RES-0015-orca-study.md)). Javis OS (MIT, Nguyễn Minh Quý) was read at
 `blogminhquy/javis-os@50e851a23e9812a6e35dc45afd633af7a13191d5`, version 0.712.3: a self-hosted personal assistant,
 one Python server of about 700 modules that runs the owner's subscription agent CLIs (Claude Code through the Agent
 SDK, Codex, Antigravity, Grok) or API models behind its own MCP hub, with background work, teams of agents and a

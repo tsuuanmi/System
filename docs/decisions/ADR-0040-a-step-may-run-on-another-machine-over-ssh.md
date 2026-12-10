@@ -4,13 +4,13 @@ type: decision
 status: proposed
 date: 2026-12-10
 summary: "Proposed: the Host may run a step on another Machine it reaches over SSH - checks first, Worker attempts later; still one Host and one store, the Sandbox required on the other Machine, no server installed there, pinned host keys, code and results carried as hashed bundles, an Account signed in on the Machine it runs on, and an `ssh` exit without the command's exit code recorded as unknown. Nothing is built before the stable release."
-related: [ADR-0001, ADR-0007, ADR-0013, ADR-0014, RES-0046, RES-0047]
+related: [ADR-0001, ADR-0007, ADR-0013, ADR-0014, RES-0015, RES-0047]
 ---
 
 # A step may run on another Machine over SSH
 
 Proposed. The operator settled these decisions on 2026-12-10 in a grilling session over
-[RES-0046](../research/RES-0046-orca-study-round-4.md), and settled that no Item opens before the stable release
+[RES-0015](../research/RES-0015-orca-study.md), and settled that no Item opens before the stable release
 ([stability](../requirements/stability.md)): this is a new integration and a change of authority, both outside the
 frozen scope. Nothing here is implemented.
 

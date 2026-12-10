@@ -3,7 +3,7 @@ id: RES-0018
 type: research
 status: active
 summary: Three Anthropic posts of 2026-10 and 2026-11 on code review, verification and source control at agent scale, read against System's records of 2026-11-26; what they change in the decisions on smoke, the merge queue, gates that need a person and model review.
-related: [RES-0016, RES-0017, ADR-0011, ADR-0014]
+related: [RES-0015, RES-0017, ADR-0011, ADR-0014]
 ---
 
 # Review, verification and source control at Anthropic, against System

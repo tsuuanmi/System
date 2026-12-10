@@ -307,6 +307,22 @@ class Graph:
                 self.errors.append(
                     f"DOC-GRF-001 docs/{doc.rel}: no typed edge in front matter ({', '.join(RELATIONS)})")
 
+    def check_ledger_ids(self) -> None:
+        """An ID in the first column of a ledger row is retired: no live document may still carry it."""
+        ledger = first(self.profile, "ledger")
+        if not ledger:
+            return
+        path = ROOT / "docs" / ledger
+        if not path.is_file():
+            return
+        for line in path.read_text(encoding="utf-8").splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if not line.lstrip().startswith("|") or not cells or cells[0] in ("id", "") or set(cells[0]) <= {"-", ":"}:
+                continue
+            live = self.by_id.get(cells[0])
+            if live and live.rel != ledger:
+                self.errors.append(f"DOC-RET-002 docs/{ledger}: {cells[0]} is also a live document docs/{live.rel}")
+
     def check_reachability(self) -> None:
         index = self.by_identity.get("")
         if not index:
@@ -457,6 +473,7 @@ class Graph:
         self.check_structure()
         self.check_identity_links()
         self.check_typed_edges()
+        self.check_ledger_ids()
         self.check_reachability()
         if self.errors:
             print("\n".join(self.errors), file=sys.stderr)

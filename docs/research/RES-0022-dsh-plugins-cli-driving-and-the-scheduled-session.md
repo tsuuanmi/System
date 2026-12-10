@@ -3,7 +3,7 @@ id: RES-0022
 type: research
 status: active
 summary: What System can use from the DSH bundles dsh-base and dsh-web-app, how Orca, Paradev and dsh-oh-my-claude drive Claude Code, Codex and Antigravity (also over ACP and DSH headless), what System records about tokens and Attempt logs, what resuming a Worker's session would save, and how the Scheduled session did over 11 starts; settled on 2026-11-28 as ADR-0020 and Items sch-1 to sch-7, alog-1, alog-2, sum-1, fin-1, trace-1 and cite-1.
-related: [ADR-0020, ADR-0004, ADR-0012, ADR-0016, RES-0015, RES-0016, RES-0017, RES-0021]
+related: [ADR-0020, ADR-0004, ADR-0012, ADR-0016, RES-0015, RES-0017, RES-0021]
 ---
 
 # DSH plugins, how others drive the agent CLIs, and the Scheduled session
