@@ -72,7 +72,7 @@ capabilities: a step needing one is refused at admission.
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `canary.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `critique.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
 - [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s and `canary.yaml`'s `investigate`.
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
@@ -131,7 +131,7 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   (`research.synthesis`, `tier.frontier`; no browsing, each source's `url` and `quote` copied, ends with the section
   "Where the lanes differ"; `retry` once) → `citations` on the merged sources → `accept` requiring the three checks.
   `research.yaml` stays the one-lane form.
-- [critique.yaml](critique.yaml) — four Workers read one repository at a ref, or one change against its base, each from one
+- [review.yaml](review.yaml) — four Workers read one repository at a ref, or one change against its base, each from one
   angle: `find-correctness`, `find-design` (design and simplicity), `find-tests` (tests and evidence) and `find-risk`
   (operational and security risk) (`critique.finding`, `repo.read`, `tier.standard`; each names the other three in
   `preferOtherProvider`; `retry` once after its own failure) write `findings` (at most ten, each with where, the evidence

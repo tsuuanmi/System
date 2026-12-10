@@ -146,7 +146,6 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'brainstorm.yaml',
       'canary.yaml',
       'checks.yaml',
-      'critique.yaml',
       'develop.yaml',
       'land.yaml',
       'maintain.yaml',
@@ -154,6 +153,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'plan.yaml',
       'research-lanes.yaml',
       'research.yaml',
+      'review.yaml',
       'ship.yaml',
     ],
   )
@@ -784,13 +784,13 @@ test('research-lanes.yaml compiles: the two lanes name each other and accept req
   assert.deepEqual([...accept.accept.requires].sort(), ['citations', 'citations-a', 'citations-b'])
 })
 
-test('critique.yaml compiles: each finding step names the other three and synthesis follows the four on the frontier tier', () => {
+test('review.yaml compiles: each finding step names the other three and synthesis follows the four on the frontier tier', () => {
   const roles = {
     workers: new Set(['critique.finding', 'critique.synthesis', 'repo.read', 'tier.standard', 'tier.frontier']),
     verifiers: new Set<string>(),
     effects: new Set<string>(),
   }
-  const spec = resolve(parseWorkflow(fixture('critique.yaml')), roles)
+  const spec = resolve(parseWorkflow(fixture('review.yaml')), roles)
   assert.deepEqual(
     spec.steps.map((s) => s.id),
     ['find-correctness', 'find-design', 'find-tests', 'find-risk', 'synthesis'],
