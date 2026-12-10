@@ -46,7 +46,7 @@ export interface Account {
   codexHome?: string
   /** antigravity: the Account's System-owned HOME, holding `.gemini/antigravity-cli` (its login, and the permission rules System writes). */
   agyHome?: string
-  /** antigravity: the model group the Account draws on, which its quota reads. */
+  /** antigravity: accepted for profiles of the previous release; nothing reads it (agyusage-1). */
   quotaGroup?: 'gemini' | '3p'
   /** The model to run for each offered tier; a step with no tier gets `standard`, else the CLI's default. */
   models?: Partial<Record<Tier, string>>

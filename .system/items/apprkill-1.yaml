@@ -1,0 +1,85 @@
+id: apprkill-1
+title: "A smoke test: an Approval and the pinned criteria survive a killed Host"
+goal: "The stable gate asks that a restart or crash loses no Work, Artifact,
+  criteria or Approval (docs/requirements/stability.md, S3). The one test of an
+  Approval followed by a new Host is in-process (resumeok-1 in
+  packages/work/tests/host.test.ts): it closes the first Host instead of killing
+  it, and asserts the status, the number of publishes and the last two event
+  types, not the criteria and not that the Work is held only once. The smoke
+  tests that approve a held Work (publish-approval.test.ts, authority.test.ts)
+  never restart the Host, and those that kill a Host (publish-crash.test.ts)
+  have no Approval. This Item adds exactly one smoke test and changes no source.
+  With the publish harness (a real Host process, the fake GitHub, a file origin,
+  the fake agent): a Work is held on its `publish` step for the operator's
+  Approval, as the approval tests make it (the `ready: true` form of ship.yaml);
+  the test reads `state.specId`, `state.criteria` and `state.verifiers`; it
+  approves at a terminal; the Host is killed with SIGKILL after the `decided`
+  event is stored and before the Work's last `terminal` event, by a hook of the
+  harness that kills the Host when the publish reaches the remote
+  (publish-crash.test.ts has two, the fake GitHub's `--kill-host-on-create` and
+  a git hook running `kill -9`; the test uses whichever the held publish
+  passes); a new Host starts on the same home (`h.restart()`). It then asserts:
+  the record holds exactly one `decided` event, `approved`, by the human caller;
+  exactly one `terminal` event with outcome `held`, standing before the
+  `decided` event; `state.specId`, `state.criteria` and `state.verifiers` equal
+  what was read before the Approval and what the `admitted` event pinned; the
+  Work ends `succeeded` with no second Approval asked (by itself, or after the
+  one `work run` that an effect of unknown outcome needs, as
+  publish-crash.test.ts does; the test says which); and the remote holds one
+  pull request, marked ready. What the `approve` command itself prints or exits
+  with when its Host dies under it is not asserted."
+anchors:
+  - path: packages/work/tests/host.test.ts
+    excerpt: test('a Work whose held publish the operator approved while the Host
+      drained is run on by the next Host (resumeok-1)', async () => {
+  - path: packages/testing/smoke/publish-approval.test.ts
+    excerpt: test('marking the pull request ready waits for a human at a terminal;
+      an agent or a pipe cannot approve', {
+  - path: packages/testing/smoke/publish-crash.test.ts
+    excerpt: const gh = await h.github('--kill-host-on-create', h.hostPid)
+  - path: packages/work/src/approval.ts
+    excerpt: "const decided = await core.append(record, { type: 'decided', caller:
+      decision.caller, stepId, decision: decision.decision, reason:
+      decision.reason })"
+  - path: packages/work/src/host.ts
+    excerpt: "function approvedAfterHold(record: WorkRecord, stepId: string): boolean {"
+  - path: packages/work/src/record.ts
+    excerpt: "criteria: z.record(z.string(), contentIdSchema).optional(),"
+  - path: docs/requirements/stability.md
+    excerpt: "- [ ] A restart or crash loses no Work, Artifact, criteria or Approval;"
+files:
+  - path: packages/testing/smoke/publish-crash.test.ts
+    why: the one new test, beside the other killed-Host publish cases and on their
+      harness
+tests:
+  - path: packages/testing/smoke/publish-crash.test.ts
+    name: "apprkill-1: a Host killed after an Approval keeps the decided event and
+      the pinned criteria; the next Host carries the Work on without a second
+      Hold"
+entry: packages/testing/smoke/publish-crash.test.ts
+doneWhen:
+  - text: Through a real Host killed with SIGKILL between the stored `decided` event
+      and the Work's end, the restarted Host shows one `decided` event, one
+      `held` terminal before it, the pinned `specId`, `criteria` and `verifiers`
+      unchanged, the Work `succeeded` and one ready pull request
+    test:
+      path: packages/testing/smoke/publish-crash.test.ts
+      name: "apprkill-1: a Host killed after an Approval keeps the decided event and
+        the pinned criteria; the next Host carries the Work on without a second
+        Hold"
+  - text: The test passes 5 times in a row on the Worker's machine and waits on
+      conditions only (no sleep); the result says how the kill is timed
+intent: c411581e02a8
+tier: standard
+invariants:
+  - No file under packages/*/src changes. When the test shows a lost Approval, a
+    second Hold or changed criteria, the Worker says so in the result with the
+    record's events, makes the smallest fix in packages/work/src and names it
+  - The existing tests of packages/testing/smoke/publish-crash.test.ts and
+    publish-approval.test.ts are unchanged
+  - The smoke sets of scripts/test-sets.json are unchanged (the file stays in
+    smoke:full)
+outOfScope:
+  - An Approval given over MCP
+  - A deny, a cancel, or an Approval of an inconclusive verdict
+  - What the approve command reports when its Host dies

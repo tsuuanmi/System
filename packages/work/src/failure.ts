@@ -13,6 +13,7 @@
  * - `timeout`: an attempt was stopped by its stall limit or time limit (a check's own timeout is `check` with `cause: 'timeout'`).
  * - `quota`: the Account is out of quota or credits or rate limited (`resetsAt` is an ISO time when the vendor said one).
  * - `signed-out`: the Account's sign-in is missing, expired or refused.
+ * - `locked`: the Account has been locked or disabled by its provider.
  * - `adapter`: the Runtime's CLI could not run the attempt (a denied headless action, a bad structured result, a bad model).
  * - `toolchain`: the sandbox lacked the toolchain the repository asks for.
  * - `restart`: the Host stopped before the attempt reported. `conflict`: a merge conflict at publish. `load`: the base fails
@@ -21,7 +22,7 @@
  * - `site`: the Site a web Worker drives failed (ADR-0031: a sent prompt it never showed, an answer it never finished); an Outside failure.
  * - `process`: System's own adapter or UI map is out of step with its Site (ADR-0031); a Process failure. Readers accept both kinds one release before
  *   any producer writes them (N-1, wfail-1; the producers are wfail-2); the release after that needs no compatibility path.
- * `cause` is the machine code the vendor gave (for example `RESOURCE_EXHAUSTED`, `http-429`), for the audit; nothing reads it.
+ * `cause` is the machine code the vendor gave (for example `RESOURCE_EXHAUSTED`, `http-429`), for the audit; `work report` groups a recurring class's failures by it and `check` (reportcause-1).
  */
 import { z } from 'zod'
 
@@ -49,6 +50,7 @@ export const FAILURE_KINDS = [
   'no-change',
   'site',
   'process',
+  'locked',
 ] as const
 export type FailureKind = (typeof FAILURE_KINDS)[number]
 

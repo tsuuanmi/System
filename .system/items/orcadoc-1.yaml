@@ -1,0 +1,170 @@
+id: orcadoc-1
+title: The Orca study is one record, RES-0015; RES-0016 and RES-0046 fold into
+  it and are retired
+goal: "The study of Orca is four rounds in three records:
+  docs/research/RES-0015-orca-study.md (round 1),
+  docs/research/RES-0016-orca-study-round-2.md (round 2) and
+  docs/research/RES-0046-orca-study-round-4.md (round 4, which carries round 3).
+  Each has its own sources, candidates and \"Not to take\", a later round
+  corrects an earlier one in places, and a reader must read all three to know
+  what holds. The operator asked on 2026-12-10 for one document (Intent
+  10fcc3c65765). RES-0015 becomes that record and keeps its ID and file name;
+  RES-0016 and RES-0046 are folded into it and retired by the repository's own
+  rule (docs/governance/documentation-architecture.md, section 6). The one
+  record is ordered by subject, not by round: (1) sources, one table with a row
+  per round: date, the Orca commit, the System commit, how it was studied; (2)
+  evidence, one table of every Work the rounds ran: round, question, Work ID,
+  verdict, and the Artifact IDs the sources cite; (3) what Orca is in System's
+  terms, once; (4) what System took, by subject: every Item ID the sources name,
+  with the round that found it and no Item state (state lives in .system/items
+  and PLAN.md); (5) what the operator settled, each decision once with its date;
+  (6) candidates that are not Items, each with what would trigger it; (7) one
+  \"Not to take\", each entry once with its reason; (8) one \"Not verified\".
+  Where a later round corrected or replaced a statement of an earlier one, only
+  the later form stays, with the round that changed it named. A decision that an
+  ADR now states (ADR-0040 for a step on another Machine) is one line pointing
+  to the ADR; the record keeps the evidence (what Orca does, with its file and
+  line), not a second copy of the decision. Nothing is stated twice, and the
+  record has fewer lines than the three had together at the Task's base. Its
+  front matter keeps `status: active`, its `summary` names the four rounds, and
+  its `related` is the union of the three records' edges without RES-0015,
+  RES-0016 and RES-0046. Retiring: docs/governance/retired.md gains one row for
+  RES-0016 and one for RES-0046 (outcome `concluded (folded into RES-0015)`,
+  superseded-by RES-0015, the day of the change, and as full text the Task's
+  base commit and the file's path, which is the last commit that holds the
+  file); both files are deleted; every live document that links to either file
+  or names either ID in a front-matter edge points to RES-0015 instead, with no
+  ID twice in one edge list; the generated index is written with `python3
+  scripts/docs.py sync`, never by hand. So that a retirement cannot leave the
+  file behind, `python3 scripts/docs.py check` gains one rule: an ID in the
+  first column of a row of the ledger (the profile's `ledger` file, a table
+  whose columns the standard fixes) that is also the `id` of a live document
+  fails with `DOC-RET-002 docs/<ledger>: <ID> is also a live document
+  docs/<path>`; the 23 rows of today name no live ID, so the repository passes
+  before and after. The description of the change lists each statement of the
+  three sources that the one record leaves out, and why (said elsewhere in the
+  record, replaced by a later round, or now stated by an ADR)."
+anchors:
+  - path: docs/research/RES-0015-orca-study.md
+    excerpt: "# What System can take from Orca"
+  - path: docs/research/RES-0016-orca-study-round-2.md
+    excerpt: "related: [RES-0015, ADR-0011, ADR-0015]"
+  - path: docs/research/RES-0046-orca-study-round-4.md
+    excerpt: "# What System can take from Orca, round 4: an upgrade plan"
+  - path: docs/research/RES-0046-orca-study-round-4.md
+    excerpt: "## Round 3, carried from pull request #970"
+  - path: docs/research/RES-0046-orca-study-round-4.md
+    excerpt: "related: [RES-0015, RES-0016, RES-0022, RES-0034, RES-0035, RES-0047,
+      ADR-0012, ADR-0013, ADR-0020, ADR-0028, ADR-0029, ADR-0039]"
+  - path: docs/governance/documentation-architecture.md
+    excerpt: "Retire only after: (a) an allowed terminal status, (b) current facts
+      are folded"
+  - path: docs/governance/documentation-architecture.md
+    excerpt: "**DOC-RET-002:** Ledger references and row fields are valid."
+  - path: docs/governance/retired.md
+    excerpt: "| id | title | outcome | superseded-by | retired | full-text |"
+  - path: scripts/docs.py
+    excerpt: ledger = first(self.profile, "ledger")
+  - path: scripts/tests/docs.test.ts
+    excerpt: "test('the repository passes: every document has a typed edge', () => {"
+  - path: docs/research/RES-0017-paseo-paradev-study.md
+    excerpt: "related: [RES-0015, RES-0016, ADR-0011]"
+  - path: docs/research/RES-0017-paseo-paradev-study.md
+    excerpt: and [RES-0016](RES-0016-orca-study-round-2.md) to two more agent
+      workspaces the operator named.
+  - path: docs/research/RES-0018-anthropic-review-verification-source-control.md
+    excerpt: "related: [RES-0016, RES-0017, ADR-0011, ADR-0014]"
+  - path: docs/research/RES-0020-review-eval-set.md
+    excerpt: lines and [RES-0016](RES-0016-orca-study-round-2.md), and two misstated
+      their defect
+  - path: docs/research/RES-0022-dsh-plugins-cli-driving-and-the-scheduled-session.md
+    excerpt: "related: [ADR-0020, ADR-0004, ADR-0012, ADR-0016, RES-0015, RES-0016,
+      RES-0017, RES-0021]"
+  - path: docs/research/RES-0025-agent-orchestration-landscape-20261203.md
+    excerpt: "related: [RES-0015, RES-0016, RES-0017, RES-0021, RES-0022, ADR-0017,
+      ADR-0018, ADR-0025]"
+  - path: docs/research/RES-0047-javis-os-study.md
+    excerpt: "related: [RES-0034, RES-0035, RES-0046, ADR-0013, ADR-0020, ADR-0029]"
+  - path: docs/research/RES-0047-javis-os-study.md
+    excerpt: the way Orca was ([RES-0046](RES-0046-orca-study-round-4.md)). Javis OS
+      (MIT, Nguyễn Minh Quý) was read at
+  - path: docs/decisions/ADR-0040-a-step-may-run-on-another-machine-over-ssh.md
+    excerpt: "related: [ADR-0001, ADR-0007, ADR-0013, ADR-0014, RES-0046, RES-0047]"
+  - path: docs/decisions/ADR-0040-a-step-may-run-on-another-machine-over-ssh.md
+    excerpt: "[RES-0046](../research/RES-0046-orca-study-round-4.md), and settled
+      that no Item opens before the stable release"
+files:
+  - path: docs/research/RES-0015-orca-study.md
+    why: the one record of the Orca study
+  - path: docs/research/RES-0016-orca-study-round-2.md
+    why: folded into RES-0015 and deleted
+  - path: docs/research/RES-0046-orca-study-round-4.md
+    why: folded into RES-0015 and deleted
+  - path: docs/governance/retired.md
+    why: one row each for RES-0016 and RES-0046
+  - path: docs/research/RES-0017-paseo-paradev-study.md
+    why: its edge and links to RES-0016 point to RES-0015
+  - path: docs/research/RES-0018-anthropic-review-verification-source-control.md
+    why: its edge to RES-0016
+  - path: docs/research/RES-0020-review-eval-set.md
+    why: its link to RES-0016
+  - path: docs/research/RES-0022-dsh-plugins-cli-driving-and-the-scheduled-session.md
+    why: its edge to RES-0016
+  - path: docs/research/RES-0025-agent-orchestration-landscape-20261203.md
+    why: its edge to RES-0016
+  - path: docs/research/RES-0047-javis-os-study.md
+    why: its edge and links to RES-0046
+  - path: docs/decisions/ADR-0040-a-step-may-run-on-another-machine-over-ssh.md
+    why: its edge and link to RES-0046
+  - path: docs/research/README.md
+    why: the generated index, written by docs.py sync
+  - path: scripts/docs.py
+    why: "check: a ledger row whose ID is also a live document fails"
+  - path: scripts/tests/docs.test.ts
+    why: the rule's test, on a copy of the repository
+tests:
+  - path: scripts/tests/docs.test.ts
+    name: "orcadoc-1: a ledger row whose ID is also a live document fails docs.py
+      check, naming DOC-RET-002, the ID and the document"
+    redFirst: true
+  - path: scripts/tests/docs.test.ts
+    name: "the repository passes: every document has a typed edge"
+entryNone: scripts/docs.py is a repository script, not a System entry; the test
+  runs it as a process on a copy of the repository
+doneWhen:
+  - text: On a copy of the repository whose ledger gains a row for the ID of a live
+      document, `python3 scripts/docs.py check` exits non-zero and its stderr
+      names DOC-RET-002, the ID and the document's path; without that row it
+      exits 0
+    test:
+      path: scripts/tests/docs.test.ts
+      name: "orcadoc-1: a ledger row whose ID is also a live document fails docs.py
+        check, naming DOC-RET-002, the ID and the document"
+  - text: The two files are gone, the ledger has their two rows, no live document
+      links to them or names RES-0016 or RES-0046 in an edge, and `python3
+      scripts/docs.py check` and `sync --check` pass on the repository
+    test:
+      path: scripts/tests/docs.test.ts
+      name: "the repository passes: every document has a typed edge"
+  - text: Every `work:` ID, every `sha256:` ID and every Item ID that RES-0015,
+      RES-0016 or RES-0046 names at the Task's base is in RES-0015 after the
+      change; it has one Sources table, one "Not to take", one "Not verified",
+      and fewer lines than the three had together
+  - text: The description of the change lists each statement left out and why
+intent: 10fcc3c65765
+tier: standard
+invariants:
+  - No ID is reused and RES-0015 keeps its ID and its file name
+  - No finding, decision or measurement of the three records changes its
+    meaning; nothing new about Orca is added
+  - A statement about System's code stays as the round recorded it, with its
+    date; it is not re-checked or updated here
+  - Every ledger row of today still passes the check
+outOfScope:
+  - Studies of other projects that mention Orca (RES-0017, RES-0022, RES-0025,
+    RES-0026, RES-0027) beyond their links, and the text of RES-0047 and
+    ADR-0040 beyond their links
+  - "Comments in packages/ and Item files that name RES-0016 or RES-0046: a
+    retired ID is found through the ledger"
+  - "A `docs-retired/<date>` tag: the repository has none"
+  - Any other ledger rule (the full-text commit, the superseded-by target)

@@ -1,0 +1,95 @@
+id: citetext-1
+title: The citation check removes tags only from a page served as HTML
+goal: "work:ff63e3eb-c418-5381-9805-86da79a21887 (research on a repository's
+  source, 2026-12-10) failed research.citation-check twice on a correct
+  citation: source s8 was a C file served as text/plain (HTTP 200) whose quote
+  stands verbatim at its line 251, and the check found 0% of the quote.
+  `normalize` removes script and style blocks, inline tags and every `<[^>]+>`
+  from every page whatever it is, so a file that is not HTML loses everything
+  between a `<` and the next `>` (that page went from 12,763 to 6,879 bytes),
+  and under citations-v5 a readable page with word share 0 is a fail. Tags are
+  markup only in HTML. `fetchText` also returns the media type of the final
+  response: the type and subtype of its Content-Type header, lower-cased,
+  parameters dropped, read with the platform's parser (`MIMEType` of node:util),
+  never by a pattern of its own. A page is HTML when that type is text/html or
+  application/xhtml+xml, or when the response has no Content-Type header or one
+  the parser refuses (what the release before did for every page). For a page
+  that is not HTML the three tag steps (script/style blocks, inline tags, every
+  other tag) are left out, for the page and for that source's quote alike; the
+  Markdown, entity and whitespace steps stay for both. For an HTML page nothing
+  changes. The rule holds under every known criteria name, no criteria name is
+  added, and the verifier version becomes 8; packages/verifiers/README.md says
+  the rule once and names version 8 (its heading still says 6). These paths
+  (packages/verifiers/src) take effect only at a release the Operator approved."
+anchors:
+  - path: packages/verifiers/src/citations.ts
+    excerpt: .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+  - path: packages/verifiers/src/citations.ts
+    excerpt: .replace(/<[^>]+>/g, ' ')
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "const near = readable ? looseMatch(normalize(page.text),
+      normalize(source.quote), loose) : { ratio: 0, passage: '' }"
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "async function fetchText(start: string, criteria: CitationCriteria,
+      options: CitationOptions): Promise<{ status: number; text: string;
+      contentHash: string }> {"
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "version: '7',"
+  - path: packages/verifiers/README.md
+    excerpt: "### `research.citation-check` (version 6)"
+  - path: packages/testing/smoke/verify.test.ts
+    excerpt: "res.writeHead(req.url === '/article' || req.url === '/other' ? 200 :
+      404, { 'content-type': 'text/html' })"
+files:
+  - path: packages/verifiers/src/citations.ts
+    why: fetchText returns the media type; the tag steps run only for an HTML page,
+      for the page and its quote; version 8
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: the cases by media type
+  - path: packages/testing/smoke/verify.test.ts
+    why: a text/plain source through a real Host
+  - path: packages/verifiers/README.md
+    why: the rule and the version, once
+tests:
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "citetext-1: a quote that stands between a < and a later > is found on a
+      text/plain page and on a page with no Content-Type it is matched as
+      before; the same bytes as text/html lose their tags as before"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "citetext-1: through a real Host, the research Workflow's citation step
+      passes a source served as text/plain whose quote stands between a < and a
+      later >"
+    redFirst: true
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: A text/plain page whose quote stands between a `<` and a later `>`
+      (several lines apart) is confirmed under citations-v5; with the header
+      text/html the same bytes give the verdict of today; with no Content-Type
+      header the page is read as HTML
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "citetext-1: a quote that stands between a < and a later > is found on a
+        text/plain page and on a page with no Content-Type it is matched as
+        before; the same bytes as text/html lose their tags as before"
+  - text: Through a real Host the bundled research Workflow accepts such a source
+      and the verified event names verifier version 8
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "citetext-1: through a real Host, the research Workflow's citation step
+        passes a source served as text/plain whose quote stands between a < and
+        a later >"
+intent: c411581e02a8
+tier: standard
+invariants:
+  - "An HTML page and its quote are normalised exactly as today: the existing
+    tests of packages/verifiers/tests/verifiers.test.ts stay green, and only
+    an assertion of the version number may change"
+  - A verdict recorded by verifier version 7 is not changed, and no criteria
+    name is added or removed
+  - The internal-address guard and the redirect rule of fetchText are unchanged
+outOfScope:
+  - PDF or any other binary source
+  - The fields of the evidence Artifact
+  - minConfirmedRatio, minWordMatch and the word-share rule of citations-v5
+  - Decoding more HTML entities

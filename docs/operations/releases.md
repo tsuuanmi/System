@@ -160,7 +160,8 @@ through the same switch, drain and `afterInstall` check as an update (the pendin
 it runs it, a failed check or a Host that does not come up switches back to the release it left). It fetches,
 builds and checks nothing: a kept release passed that when it was installed. A release not in `releases/` is
 refused and nothing changes; the release already current is nothing to do. `packages/install/bin/upgrade-rehearsal.mjs`
-rehearses a revert to the previous release.
+rehearses a revert to the previous release and, through that release's CLI, reads back a Work the new release wrote, and fails
+naming the Work when it cannot. A revert never touches the store.
 
 ```
 system update --to <commit>

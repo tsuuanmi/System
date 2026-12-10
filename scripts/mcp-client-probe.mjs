@@ -5,8 +5,10 @@
 // clientCapabilities): `tasks` is whether `io.modelcontextprotocol/tasks` is among the extensions, `elicitation` which modes are declared
 // (an empty `elicitation: {}` declares form). Two tools, neither ever returns a task:
 //   probe          declares execution.taskSupport optional and answers with a complete result.
-//   probe_confirm  the first call returns resultType input_required with one form-mode elicitation/create (a boolean `confirm`) and an
-//                  opaque requestState; the retry that carries inputResponses logs the action and content as `inputResponse`, then completes.
+//   probe_confirm  the first call returns resultType input_required with one form-mode elicitation/create and an opaque requestState:
+//                  a required string enum `decision` (approve, deny) and an optional boolean `confirm` with default false, so one answer
+//                  shows whether the client lets the person pick an enum value and change a boolean; the retry that carries inputResponses
+//                  logs the action and content as `inputResponse`, then completes.
 // Not a System entry: the client under test starts it, and no check runs it. Plain Node, no dependency.
 //   claude mcp add client-probe -- node /path/to/scripts/mcp-client-probe.mjs --log /tmp/client-probe.jsonl
 //   (start a session, ask it to call `probe` and `probe_confirm`, then) cat /tmp/client-probe.jsonl
@@ -37,7 +39,8 @@ const tools = [
   },
   {
     name: 'probe_confirm',
-    description: 'Asks the client one form elicitation (confirm: boolean) through a multi round trip request; call it to record whether the client answers.',
+    description:
+      'Asks the client one form elicitation (decision: approve or deny; confirm: boolean) through a multi round trip request; call it to record whether the client answers.',
     inputSchema: { type: 'object', properties: {} },
   },
 ]
@@ -99,7 +102,14 @@ for await (const line of createInterface({ input: process.stdin })) {
             params: {
               mode: 'form',
               message: 'mcp-client-probe: confirm?',
-              requestedSchema: { type: 'object', properties: { confirm: { type: 'boolean', title: 'Confirm' } }, required: ['confirm'] },
+              requestedSchema: {
+                type: 'object',
+                properties: {
+                  decision: { type: 'string', title: 'Decision', enum: ['approve', 'deny'] },
+                  confirm: { type: 'boolean', title: 'Confirm', default: false },
+                },
+                required: ['decision'],
+              },
             },
           },
         },

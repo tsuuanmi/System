@@ -299,7 +299,7 @@ A named path, a credential included, is readable by every check, and checks have
 approved, and they read the install's `current` link and ask the Host on its socket, which the Sandbox hides. Its `HOME`
 is its scratch directory.
 
-### `research.citation-check` (version 6)
+### `research.citation-check` (version 8)
 
 - **Accepts:** `file` (the Worker's `sources` output).
 - **Criteria:** `citation-criteria@1`: at least 1 source, quotes of at least 8 characters, 20 s fetch timeout, 2 MiB per
@@ -314,7 +314,11 @@ is its scratch directory.
   code/emphasis
   marks (`` ` ``, `*`, `_`), Markdown link syntax (`[text](url)` reads as `text`), `|` (a table cell separator), case,
   whitespace and a space before `,.;:!?)`, on both the page and the quote. Inline tags (`a`, `span`, `em`...) are no
-  word boundary (`(<span>[<a>TCP</a>]</span>)` reads as `([TCP])`); other tags are. One `citation-check@1` evidence
+  word boundary (`(<span>[<a>TCP</a>]</span>)` reads as `([TCP])`); other tags are. Tags are
+  markup only in HTML (version 8, Item citetext-1): a page is HTML when its Content-Type is `text/html` or
+  `application/xhtml+xml` (type and subtype read with `MIMEType` of `node:util`), or has none or one the parser
+  refuses; for any other page, and that source's quote, the script/style, inline-tag and other-tag steps are left out,
+  so `a < b ... c > d` stays. One `citation-check@1` evidence
   Artifact records each URL's status and page hash, plus the confirmed ratio and the threshold used.
   - `fail`: a malformed file, too few sources or too-short quotes.
   - `pass`: at least `minConfirmedRatio` of the sources are confirmed.

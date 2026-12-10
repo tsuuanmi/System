@@ -96,4 +96,23 @@ for (const [name, { refs }] of Object.entries(setups)) {
       .filter((l) => l.includes(' implement ')).length
     assert.equal(attempts, 2)
   })
+  test('reportspend-1: through a real Host, work report puts a failed attempt under spend.failed and the attempt that succeeded after it under spend.accepted', () => {
+    const repo = repoIn(home)
+    assert.equal(JSON.parse(cli.run(['items', 'carry', 'f-1', '--repo', repo]).stdout).outcome, 'succeeded')
+    const { spend } = JSON.parse(cli.run(['work', 'report', '--since', '2000-01-01']).stdout)
+    const count = (part: { attempts: Record<string, number> }) => Object.values(part.attempts).reduce((n, c) => n + c, 0)
+    assert.ok(count(spend.failed) >= 1, JSON.stringify(spend))
+    assert.ok(count(spend.accepted) >= 1, JSON.stringify(spend))
+    assert.equal(count(spend.unaccepted), 0, JSON.stringify(spend))
+  })
+  test('reportoper-1: through a real Host, work report lists a signed-out failure under needsOperator', () => {
+    const repo = repoIn(home)
+    // The Host is shared with the tests above, which carried the same Item: only the Works of this carry are in the range.
+    const since = new Date().toISOString()
+    assert.equal(JSON.parse(cli.run(['items', 'carry', 'f-1', '--repo', repo]).stdout).outcome, 'succeeded')
+    const { needsOperator } = JSON.parse(cli.run(['work', 'report', '--since', since]).stdout)
+    assert.equal(needsOperator.length, 1, JSON.stringify(needsOperator))
+    assert.equal(needsOperator[0].cause, 'signed-out')
+    assert.equal(needsOperator[0].count, 1)
+  })
 }

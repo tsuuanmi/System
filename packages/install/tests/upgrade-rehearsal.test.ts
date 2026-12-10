@@ -41,6 +41,12 @@ test('an update from the last release keeps this commit as the release, with its
   assert.match(ran.output, /upgrade rehearsal passed/)
 })
 
+test('revertstore-1: after the revert the previous release shows the Work the new release wrote', { timeout: 850_000 }, async () => {
+  const ran = await good
+  assert.equal(ran.status, 0, ran.output)
+  assert.match(ran.output, /the previous release read work:\S+ after the revert, with its terminal event/)
+})
+
 test('Escaped defect 7: a checks.yaml key that the last release does not know fails the rehearsal, naming the refusal', { timeout: 850_000 }, async () => {
   const ran = await bad
   assert.notEqual(ran.status, 0, ran.output)

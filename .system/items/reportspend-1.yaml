@@ -1,0 +1,86 @@
+id: reportspend-1
+title: "work report says where tokens and cost went: accepted, failed, redone,
+  not accepted"
+goal: "The operator judges the runtime by token tracking (RES-0047, from Javis
+  OS's waste report). `usageTotals` sums every `observed` attempt of the Works
+  admitted in the range, whatever its status, and `costPerVerifiedWork` puts the
+  cost of failed Works in its numerator, so the report cannot say how much of
+  the spend bought nothing. The range report gains `spend`: the same attempts as
+  `usage.total`, each in exactly one of four parts, by the first rule that fits:
+  `failed`, the attempt's status is `failed` or `cancelled`; `redone`, the
+  attempt succeeded and a later `reopened` event of its Work resets its step
+  (the event's `stepId` or its `reset` list names it), so its output was
+  replaced; `unaccepted`, the attempt succeeded, was not redone and its Work has
+  not ended `succeeded` (failed, cancelled, held or still running); `accepted`,
+  the rest. Each part has the shape of `usage.total` (tokens, cache-read share,
+  priced cost where known, attempts by usage outcome), so an attempt without
+  usage (a web Worker) is counted by outcome and never as zero. The four parts
+  add up to `usage.total` in every summed field. Everything is read from records
+  already kept; nothing new is recorded. The `work.report` summary in
+  packages/host-protocol/src/operations.ts names `spend` once."
+anchors:
+  - path: packages/work/src/usage.ts
+    excerpt: "export function usageTotals(records: readonly WorkRecord[]):
+      UsageReport {"
+  - path: packages/work/src/usage.ts
+    excerpt: if (event.type !== 'observed') continue
+  - path: packages/work/src/measures.ts
+    excerpt: "usage: usageTotals(inRange),"
+  - path: packages/work/src/measures.ts
+    excerpt: "* API-equivalent cost over the Works whose cost is fully known (every
+      attempt reports `usage.costUsd`), accepted or not:"
+  - path: packages/work/src/controller-helpers.ts
+    excerpt: if (event.type === 'reopened' && (event.stepId === stepId ||
+      event.reset?.includes(stepId))) {
+  - path: packages/testing/smoke/provider-retry.test.ts
+    excerpt: "signretry-1: a signed-out failure runs again on another Account and
+      succeeds"
+files:
+  - path: packages/work/src/usage.ts
+    why: the four parts, beside usageTotals
+  - path: packages/work/src/measures.ts
+    why: "`spend` in the range report"
+  - path: packages/host-protocol/src/operations.ts
+    why: the work.report summary names `spend`
+  - path: packages/work/tests/usage.test.ts
+    why: the four parts and their sum
+  - path: packages/testing/smoke/provider-retry.test.ts
+    why: a failed attempt and the one that succeeded after it, through a real Host
+tests:
+  - path: packages/work/tests/usage.test.ts
+    name: "reportspend-1: each observed attempt is in one of failed, redone,
+      unaccepted and accepted, and the four add up to the total"
+    redFirst: true
+  - path: packages/testing/smoke/provider-retry.test.ts
+    name: "reportspend-1: through a real Host, work report puts a failed attempt
+      under spend.failed and the attempt that succeeded after it under
+      spend.accepted"
+    redFirst: true
+entry: packages/testing/smoke/provider-retry.test.ts
+doneWhen:
+  - text: Over fixed records (an accepted Work with a failed attempt, a succeeded
+      attempt whose step was reopened and the attempt that replaced it; a failed
+      Work with a succeeded attempt; an attempt without usage), each attempt is
+      in the part its rule names and the parts add up to `usage.total`
+    test:
+      path: packages/work/tests/usage.test.ts
+      name: "reportspend-1: each observed attempt is in one of failed, redone,
+        unaccepted and accepted, and the four add up to the total"
+  - text: Through a real Host, after a step failed on one Account and succeeded on
+      another, `system work report` counts one attempt under `spend.failed` and
+      the other under `spend.accepted`
+    test:
+      path: packages/testing/smoke/provider-retry.test.ts
+      name: "reportspend-1: through a real Host, work report puts a failed attempt
+        under spend.failed and the attempt that succeeded after it under
+        spend.accepted"
+intent: c411581e02a8
+tier: standard
+invariants:
+  - "`usage`, `costPerVerifiedWork` and every other field of the report are as
+    today"
+  - No stored record changes and no producer is changed
+  - An attempt without usage is never counted as zero tokens or zero cost
+outOfScope:
+  - A price table for Codex or Antigravity tokens
+  - Budgets, alerts and any use of the figures by routing

@@ -32,7 +32,7 @@ on the set.
 | finish-1 | [finish-1.json](review-evalset/finish-1.json) | the structured final result read from a field the real `agy` fills with prose |
 
 Each answer key is written from the Host's defect record that `record` names. The first keys were written from the Item
-lines and [RES-0016](RES-0016-orca-study-round-2.md), and two misstated their defect
+lines and [RES-0015](RES-0015-orca-study.md), and two misstated their defect
 ([RES-0034](RES-0034-verification-production-readiness-audit.md), V-08); they were rewritten on 2026-12-03.
 
 ## Use

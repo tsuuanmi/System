@@ -1,0 +1,120 @@
+id: lockkind-3
+title: A locked Account is kept locked across a restart; it and its Runtime's
+  other Accounts take no step
+goal: "After lockkind-2 a lock stops only the step that met it: the next Work
+  routes the same Account again, and a signed-out mark, the nearest thing, lives
+  in memory and is gone at the next Host start. The operator settled on
+  2026-12-10 (Intent 6c57dcf0aaba) that a lock is kept and that the other
+  Accounts of the same Runtime stop too, as Javis OS pauses every account of a
+  plan on its first lock. When an attempt of a runtime-cli Account ends with
+  `failure.kind` `locked`, the row stores the lock under the Account's ref
+  (when, and the attempt) in its `system_agents` domain, so a Host restart and
+  an update keep it. While a lock is stored: (1) the Account's status is
+  `available: false` with the reason `locked by its provider`; (2) nothing
+  spawns its CLI to read a quota: its reading is `{ unreadable: 'locked by its
+  provider', locked: true }`, cached reading or not; (3) routing never selects
+  it and names why (`unavailable: locked by its provider`); (4) routing never
+  selects another Account whose ref has the same first part (the Runtime:
+  `antigravity/2` when `antigravity/1` is locked) and names why (`unavailable:
+  <ref> of the same Runtime is locked`), for every Work and step; an Account of
+  another Runtime is ranked as today; when no Account is left the step waits as
+  it does when every Account is signed out. Nothing clears a lock here: not a
+  later read, not a successful attempt of another Account, not time, not a
+  restart (lockkind-4 gives the operator the way). The previous release must
+  still start on this store after a revert: the result says how that was checked
+  (the upgrade rehearsal, or the domain's own rule for a table or key it does
+  not name)."
+anchors:
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "const signedOut = new Map<string, { byAttempt: boolean; digest?:
+      string }>()"
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: if (result.failure?.kind === 'signed-out') await done(true)
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "quota: domainTable(z.object({ observedAt: z.number(), windows:
+      z.object({ five_hour: windowSchema.optional(), seven_day:
+      windowSchema.optional() }) })),"
+  - path: packages/runtime-cli/src/service.ts
+    excerpt: export const SIGNED_OUT_REASON = 'signed out'
+  - path: packages/work/src/headroom.ts
+    excerpt: if (reading && 'unreadable' in reading && reading.signedOut) {
+  - path: packages/work/src/registry.ts
+    excerpt: const pool = rankable.filter((w) => !limited.has(w.ref) &&
+      !excluded.has(w.ref))
+  - path: packages/work/src/controller-helpers.ts
+    excerpt: "const providerOfRef = (ref: string): string => ref.split('/')[0]!"
+  - path: packages/work/tests/signed-out-routing.test.ts
+    excerpt: test('routeWorker skips the signed-out Account and names why', () => {
+  - path: packages/testing/smoke/agents.test.ts
+    excerpt: test('quota readings survive a Host restart', async () => {
+files:
+  - path: packages/runtime-cli/src/index.ts
+    why: the stored lock, the status, the reading, no quota read while locked
+  - path: packages/work/src/headroom.ts
+    why: a locked reading is never selected and is named
+  - path: packages/work/src/registry.ts
+    why: the other Accounts of a locked Account's Runtime are not selected
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    why: "beside the signed-out mark: the lock, stored and read back"
+  - path: packages/work/tests/signed-out-routing.test.ts
+    why: routing with a locked reading
+  - path: packages/testing/smoke/agents.test.ts
+    why: a lock through a real Host and across its restart
+  - path: docs/operations/accounts-and-workers.md
+    why: what a locked Account shows and what the operator does
+tests:
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    name: "lockkind-3: an attempt failing locked stores the lock; a new row on the
+      same store shows the Account locked and spawns no quota reader for it"
+    redFirst: true
+  - path: packages/work/tests/signed-out-routing.test.ts
+    name: "lockkind-3: routing selects neither a locked Account nor another Account
+      of its Runtime, names why, and ranks another Runtime's Account as before"
+    redFirst: true
+  - path: packages/testing/smoke/agents.test.ts
+    name: "lockkind-3: through a real Host, after an attempt fails locked no step
+      goes to that Account or to its Runtime's other Account, also after the
+      Host restarts"
+    redFirst: true
+entry: packages/testing/smoke/agents.test.ts
+doneWhen:
+  - text: A lock written by one row is read by a new row on the same store; the
+      Account's status and reading say locked, and asking for its quota (fresh
+      or not) spawns nothing
+    test:
+      path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+      name: "lockkind-3: an attempt failing locked stores the lock; a new row on the
+        same store shows the Account locked and spawns no quota reader for it"
+  - text: With `a/1` locked, `routeWorker` selects neither `a/1` nor `a/2` and gives
+      each its reason; `b/1` is selected as it would be without them; with only
+      `a/1` and `a/2` capable the step waits
+    test:
+      path: packages/work/tests/signed-out-routing.test.ts
+      name: "lockkind-3: routing selects neither a locked Account nor another Account
+        of its Runtime, names why, and ranks another Runtime's Account as
+        before"
+  - text: "Through a real Host: a first Work's attempt fails `locked` on one of two
+      Accounts of a Runtime; a second Work's step goes to an Account of another
+      Runtime; after a SIGTERM and a new Host on the same home, `system workers`
+      still shows the lock and a third Work is routed the same way"
+    test:
+      path: packages/testing/smoke/agents.test.ts
+      name: "lockkind-3: through a real Host, after an attempt fails locked no step
+        goes to that Account or to its Runtime's other Account, also after the
+        Host restarts"
+after:
+  - lockkind-2
+released:
+  - lockkind-1
+intent: 6c57dcf0aaba
+tier: frontier
+invariants:
+  - The signed-out mark, the quota cache and the ranking of Accounts that are
+    not locked are unchanged
+  - A web Account and an Account of another Runtime are never paused by a lock
+  - A stored Work record is unchanged; the previous release still starts on the
+    store
+outOfScope:
+  - Clearing a lock (lockkind-4)
+  - Pausing Accounts of the same company on another Runtime
+  - Notifying the operator outside `system workers` and `work report`

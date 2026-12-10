@@ -1,0 +1,96 @@
+id: i-5
+title: The Workflow critique is named review; the old name is refused naming it
+goal: "Intent 79907bcfe599: Workflow names follow widely used phase verbs, and
+  `review` is the name for findings on a repository or a change (code review,
+  peer review). `packages/workflows/critique.yaml` becomes
+  `packages/workflows/review.yaml` with `id: review`; its steps, capabilities,
+  instructions and outputs are unchanged. The Role names `critique.finding` and
+  `critique.synthesis` stay as they are: an Account's Roles are a key of the
+  operator's profile, a public format that keeps what the previous release
+  accepted. A bare `critique` given as a Workflow name (`system work submit
+  --workflow critique`, the MCP tool `work_submit`, an Item's `workflow:
+  critique`) is refused as the other old names are, the message naming `review`;
+  no alias runs. A stored Work pinned to `critique` is shown and replayed as
+  before, from its pinned spec. The caller instructions of `system mcp`,
+  `packages/workflows/README.md`, docs/operations/accounts-and-workers.md,
+  docs/architecture/workflow-composition.md and docs/requirements/stability.md
+  name `review`; the skill `item-line` says \"a Review's finding\". PLAN.md's
+  history keeps the old name."
+anchors:
+  - path: packages/workflows/critique.yaml
+    excerpt: "id: critique"
+  - path: packages/workflows/critique.yaml
+    excerpt: "    capabilities: [critique.finding, repo.read, tier.standard]"
+  - path: packages/workflows/src/index.ts
+    excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain',
+      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "   critique (findings on a repository or a change from four angles,
+      one summary),"
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: "  for (const name of ['maintain', 'research', 'research-lanes',
+      'critique', 'plan', 'brainstorm', 'checks'])"
+  - path: packages/work/tests/workflow.test.ts
+    excerpt: "test('critique.yaml compiles: each finding step names the other three
+      and synthesis follows the four on the frontier tier', () => {"
+  - path: packages/testing/smoke/workflow-names.test.ts
+    excerpt: test('`--workflow maintain` admits maintain.yaml; `--workflow hygiene`
+      is refused naming maintain', async () => {
+  - path: docs/operations/accounts-and-workers.md
+    excerpt: "The `critique` Workflow needs two Roles: `critique.finding`"
+  - path: docs/requirements/stability.md
+    excerpt: "  and `research`. `research-lanes`, `critique`, `plan`, `brainstorm` and"
+files:
+  - path: packages/workflows/critique.yaml
+    why: moved to review.yaml
+  - path: packages/workflows/review.yaml
+    why: the Workflow under its new name and id
+    new: true
+  - path: packages/workflows/src/index.ts
+    why: critique joins the old names
+  - path: packages/mcp/src/mcp.ts
+    why: the caller instructions name review
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the list of bundled names
+  - path: packages/work/tests/workflow.test.ts
+    why: the file name in the bundled list and the compile test
+  - path: packages/testing/smoke/workflow-names.test.ts
+    why: review is admitted, critique refused naming it
+  - path: packages/workflows/README.md
+    why: the entry and the list of bundled Workflows
+  - path: docs/operations/accounts-and-workers.md
+    why: the Workflow's name beside its Roles
+  - path: docs/architecture/workflow-composition.md
+    why: the Workflow's name
+  - path: docs/requirements/stability.md
+    why: the Workflow's name
+  - path: .agents/skills/item-line/SKILL.md
+    why: a Review's finding
+tests:
+  - path: packages/testing/smoke/workflow-names.test.ts
+    name: "i-5: `--workflow review` admits review.yaml; `--workflow critique` is
+      refused naming review"
+    redFirst: true
+entry: packages/testing/smoke/workflow-names.test.ts
+doneWhen:
+  - text: Through a real Host `system work submit --workflow review` admits a Work,
+      and `--workflow critique` is refused with `workflow "critique" is now
+      "review"` and creates no Work
+    test:
+      path: packages/testing/smoke/workflow-names.test.ts
+      name: "i-5: `--workflow review` admits review.yaml; `--workflow critique` is
+        refused naming review"
+  - text: No file `packages/workflows/critique.yaml` remains, and the Roles
+      `critique.finding` and `critique.synthesis` are named as before in
+      packages/bundle/cordis.patch.yml
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - The Role names `critique.finding` and `critique.synthesis` and
+    packages/bundle/cordis.patch.yml are unchanged
+  - The steps, capabilities and instructions of the Workflow are unchanged
+  - A stored Work pinned to critique replays from its pinned spec
+outOfScope:
+  - Renaming checks, ship or land
+  - Renaming the Roles
+  - PLAN.md's history

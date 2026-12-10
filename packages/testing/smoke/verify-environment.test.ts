@@ -94,3 +94,31 @@ test('a Work held inconclusive is verified again once when the Host starts with 
   await new Promise((r) => setTimeout(r, 500))
   assert.equal(await verifiedCount(), 2, 'its new verdict came from this environment: no third run')
 })
+
+test('failcount-1: through a real Host, a Work held on an inconclusive verdict adds one failure to work report, not two', async () => {
+  const failures = async () =>
+    (JSON.parse((await system(['work', 'report', '--since', '2000-01-01'])).stdout) as { recurringFailureRate: { failures: number } }).recurringFailureRate
+      .failures
+  const before = await failures()
+  const dir = mkdtempSync(join(home, 'repo-'))
+  git(dir, 'init', '--quiet')
+  writeFileSync(join(dir, 'README.md'), 'base\n')
+  mkdirSync(join(dir, '.system'))
+  writeFileSync(join(dir, '.system', 'checks.yaml'), 'checks:\n  - name: unit\n    run: "false"\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '--quiet', '-m', 'base')
+  const task = (await system(['task', 'new', '--text', 'FAKE:edit', '--repo', dir])).stdout.trim().split('\n').at(-1)!
+  const workflow = join(home, 'software-engineering-checks-2.yaml')
+  writeFileSync(
+    workflow,
+    readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
+      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('    with: { event: pull_request }\n', '')
+      .replace('ship.checks, ship.publish', 'ship.checks'),
+  )
+  const ran = await system(['work', 'submit', '--workflow', workflow, '--input', task])
+  assert.equal(ran.status, 3, `${ran.stdout}\n${ran.stderr}`)
+  const log = await events(ran.stdout.trim())
+  assert.ok(log.some((e) => e.type === 'verified' && e.verdict === 'inconclusive'))
+  assert.equal((await failures()) - before, 1)
+})

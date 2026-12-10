@@ -273,7 +273,7 @@ test('recurringClasses: classes seen 2+ times, by count, latest example, top 10,
     ],
     { since: '2026-11-15' },
   )
-  assert.deepEqual(r.recurringClasses, [
+  assert.deepEqual(base(r.recurringClasses), [
     { class: failureClass({ kind: 'verdict', failure: unitF('t1') }), count: 3, example: 'work:r' },
     { class: 'unknown', count: 2, example: 'work:q' },
   ])
@@ -286,13 +286,73 @@ test('recurringClasses: classes seen 2+ times, by count, latest example, top 10,
     ],
     { since: '2026-11-15' },
   )
-  assert.deepEqual(agy.recurringClasses, [
+  assert.deepEqual(base(agy.recurringClasses), [
     { class: 'toolchain', count: 2, example: 'work:t2' },
     { class: 'adapter', count: 2, example: 'work:a2' },
   ])
   assert.deepEqual(rangeReport([A, C], { since: '2026-11-15' }).recurringClasses.length, 0, 'a class seen once is not listed')
   const many = Array.from({ length: 12 }, (_, i) => [work(`m${i}a`, '15', [fail('15', `k${i}`)]), work(`m${i}b`, '16', [fail('16', `k${i}`)])]).flat()
   assert.equal(rangeReport(many, { since: '2026-11-15' }).recurringClasses.length, 10)
+})
+
+// reportcause-1: the fields a recurring class had before `first`, `last` and `parts`.
+const base = (cs: { class: string; count: number; example: string }[]) => cs.map(({ class: c, count, example }) => ({ class: c, count, example }))
+
+test("reportcause-1: a recurring class names its parts by check and cause, their counts add up to the class's, and first and last are the admissions of its earliest and latest Work", () => {
+  const load = (day: string, check: string | undefined, cause?: string) =>
+    record(`l${day}${check}${cause}`, 'failed', [
+      admitted(T(day)),
+      verdictFail(T(day, '00:00:01'), 'base fails too', { kind: 'load', ...(check ? { check } : {}), ...(cause ? { cause } : {}) }),
+      terminal(T(day, '01:00:00'), 'failed'),
+    ])
+  const r = rangeReport([load('16', 'unit'), load('15', 'docs'), load('17', 'unit'), load('18', 'unit', 'timeout'), load('19', undefined)], {
+    since: '2026-11-15',
+  })
+  const [c] = r.recurringClasses
+  assert.equal(c!.class, 'load')
+  assert.equal(c!.count, 5)
+  assert.equal(c!.first, T('15'))
+  assert.equal(c!.last, T('19'))
+  assert.deepEqual(c!.parts, [
+    { check: 'unit', count: 2, example: 'work:l17unitundefined' },
+    { count: 1, example: 'work:l19undefinedundefined' },
+    { check: 'unit', cause: 'timeout', count: 1, example: 'work:l18unittimeout' },
+    { check: 'docs', count: 1, example: 'work:l15docsundefined' },
+  ])
+  assert.equal(
+    c!.parts.reduce((n, p) => n + p.count, 0),
+    c!.count,
+  )
+})
+
+test('reportoper-1: needsOperator lists signed-out, toolchain and locked failures from their first one, latest first, and no other cause', () => {
+  const attempt = (name: string, day: string, kind: string) =>
+    record(name, 'failed', [
+      admitted(T(day)),
+      dispatch(T(day, '00:00:01'), 1),
+      { ...observed(T(day, '00:00:02'), 1, 'unknown'), status: 'failed', reason: 'r', failure: { kind } } as Unnumbered,
+      terminal(T(day, '01:00:00'), 'failed'),
+    ])
+  const load = (name: string, day: string) =>
+    record(name, 'failed', [admitted(T(day)), verdictFail(T(day, '00:00:01'), 'base fails too', { kind: 'load' }), terminal(T(day, '01:00:00'), 'failed')])
+  const r = rangeReport(
+    [
+      attempt('s', '15', 'signed-out'),
+      attempt('t1', '16', 'toolchain'),
+      attempt('t2', '18', 'toolchain'),
+      attempt('k', '17', 'locked'),
+      load('l1', '19'),
+      load('l2', '20'),
+      load('l3', '21'),
+    ],
+    { since: '2026-11-15' },
+  )
+  assert.deepEqual(r.needsOperator, [
+    { cause: 'toolchain', count: 2, example: 'work:t2', last: T('18') },
+    { cause: 'locked', count: 1, example: 'work:k', last: T('17') },
+    { cause: 'signed-out', count: 1, example: 'work:s', last: T('15') },
+  ])
+  assert.deepEqual(rangeReport([load('l', '19')], { since: '2026-11-15' }).needsOperator, [])
 })
 
 const human = { type: 'human' as const, operatorId: 'tan' }
@@ -489,7 +549,7 @@ test('ir-6: a flaky failure is keyed by its check and test; two Works failing th
   }
   const x = 'x.test.ts "name"'
   const same = rangeReport([work('1', '15', [x]), work('2', '16', [x])], { since: '2026-11-15' })
-  assert.deepEqual(same.recurringClasses, [{ class: 'flaky:unit:x.test.ts "name"', count: 2, example: 'work:2' }])
+  assert.deepEqual(base(same.recurringClasses), [{ class: 'flaky:unit:x.test.ts "name"', count: 2, example: 'work:2' }])
   const different = rangeReport([work('3', '15', [x]), work('4', '16', ['y.test.ts "other"'])], { since: '2026-11-15' })
   assert.deepEqual(different.recurringClasses, [])
   assert.equal(
@@ -686,4 +746,26 @@ test('speed-1: rangeReport includes duration over succeeded Works in the range',
     },
     reopenedShare: 0,
   })
+})
+
+test('failcount-1: two Works, each with one inconclusive verdict of cause load followed by its hold, report load with count 2 and 2 failures', () => {
+  const held = (name: string, day: string) =>
+    record(name, 'held', [
+      admitted(T(day)),
+      {
+        type: 'verified',
+        at: T(day, '00:01:00'),
+        stepId: 'checks',
+        verdict: 'inconclusive',
+        reason: 'z',
+        failure: { kind: 'load', check: 'unit' },
+      } as unknown as Unnumbered,
+      { ...terminal(T(day, '00:02:00'), 'held', 'inconclusive verification needs an operator decision'), hold: 'inconclusive' } as unknown as Unnumbered,
+    ])
+  const r = rangeReport([held('l1', '16'), held('l2', '17')], { since: '2026-11-15' })
+  assert.deepEqual(
+    r.recurringClasses.map((c) => [c.class, c.count]),
+    [['load', 2]],
+  )
+  assert.equal(r.recurringFailureRate.failures, 2)
 })

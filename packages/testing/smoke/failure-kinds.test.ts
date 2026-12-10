@@ -47,3 +47,49 @@ test('wfail-1: two Works whose Worker fails with kind site are counted under the
     [['site', 2]],
   )
 })
+
+test('lockkind-1: two Works whose Worker fails with kind locked are counted under the Outside cause locked', async () => {
+  const lockedCli = systemCli('system-failure-kinds-locked', { SYSTEM_OPERATOR_ID: 'tester' })
+  const lockedHome = lockedCli.home
+  try {
+    assert.equal(lockedCli.run(['init']).status, 0)
+    writeFileSync(
+      join(lockedHome, 'profiles', 'system', 'cordis.patch.yml'),
+      withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] }),
+    )
+    await lockedCli.start({ env: { SYSTEM_FAKE_FAIL: 'implement', SYSTEM_FAKE_FAIL_KIND: 'locked' } })
+    const repo = mkdtempSync(join(lockedHome, 'repo-'))
+    const git = (...args: string[]) => gitIn(repo, args)
+    git('init', '--quiet', '-b', 'dev')
+    writeFileSync(join(repo, 'STATUS.md'), '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] f-1 Account locked `STATUS.md`: "Aim:"\n')
+    mkdirSync(join(repo, 'workflows'), { recursive: true })
+    git('add', '.')
+    git('commit', '--quiet', '-m', 'init')
+    for (let i = 0; i < 2; i += 1) lockedCli.run(['items', 'carry', 'f-1', '--repo', repo])
+    const report = lockedCli.run(['work', 'report', '--since', '2000-01-01'])
+    assert.equal(report.status, 0, report.stderr)
+    const parsed = JSON.parse(report.stdout)
+    assert.equal(parsed.unrecordedFailures, 0)
+    assert.equal(parsed.unknownFailures, 0)
+    assert.deepEqual(
+      parsed.recurringClasses.map((c: { class: string; count: number }) => [c.class, c.count]),
+      [['locked', 2]],
+    )
+  } finally {
+    await lockedCli.stop()
+    rmSync(lockedHome, { recursive: true, force: true })
+  }
+})
+
+test('reportcause-1: through a real Host, work report gives a recurring class its parts and when it was first and last seen', () => {
+  const report = cli.run(['work', 'report', '--since', '2000-01-01'])
+  assert.equal(report.status, 0, report.stderr)
+  const site = JSON.parse(report.stdout).recurringClasses.find((c: { class: string }) => c.class === 'site')
+  assert.ok(site, report.stdout)
+  assert.ok(Date.parse(site.first) <= Date.parse(site.last), report.stdout)
+  assert.ok(Array.isArray(site.parts) && site.parts.length >= 1, report.stdout)
+  assert.equal(
+    site.parts.reduce((n: number, p: { count: number }) => n + p.count, 0),
+    site.count,
+  )
+})

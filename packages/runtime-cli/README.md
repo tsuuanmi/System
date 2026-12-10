@@ -40,7 +40,7 @@ records keep it. Renaming an Account: see the [runbook](../../docs/operations/ac
 ### Composition
 
 Every config field, its unit and default are described on `Config` in [src/index.ts](src/index.ts). An Antigravity
-account also needs `quotaGroup` (`gemini` or `3p`) and may set `agyHome`. Example row:
+account may set `agyHome`; `quotaGroup` (`gemini` or `3p`) is still accepted and nothing reads it. System runs `agy` only for an attempt, so the Account has no quota reader (`quota: unreadable - no quota reader for <ref>`). Example row:
 
 ```yaml
 - id: runtime-cli

@@ -3,7 +3,8 @@
  * never by hand; records are only read. A measure with nothing to divide by, or an input nobody gave, is `unknown`,
  * never zero. Admission decides the range: `since` inclusive, `until` exclusive.
  */
-import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from './usage.ts'
+import { OPERATOR_CAUSES, type OutsideCause } from './outside.ts'
+import { costCoverage, spendTotals, usageTotals, type CostCoverage, type Spend, type UsageReport } from './usage.ts'
 import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
 import { failureClass } from './failures.ts'
@@ -46,7 +47,7 @@ export interface RangeReport {
   works: number
   /** Works accepted (`succeeded`) over Works ended (`succeeded`, `failed`, `cancelled`; a running or held Work has not ended). */
   verifiedSuccessRate: { rate: number | Unknown; accepted: number; ended: number }
-  /** Failures (not operator touches) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause (`unknownFailures`) and of `unrecorded` ones (records before `failure@1`: `unrecordedFailures`) are counted apart, in neither. */
+  /** Failures (not operator touches; a hold on an inconclusive verdict is the verdict's, counted once) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause (`unknownFailures`) and of `unrecorded` ones (records before `failure@1`: `unrecordedFailures`) are counted apart, in neither. */
   recurringFailureRate: { rate: number | Unknown; recurring: number; failures: number }
   unknownFailures: number
   unrecordedFailures: number
@@ -55,7 +56,16 @@ export interface RangeReport {
   /** The active core's lines (.ts of packages/work/src and packages/artifacts/src on `dev`) at the range's start and end; `unknown` without git. A trend (ADR-0015). */
   activeCoreLines: CoreLines
   /** The failure classes (as `failureClass`; `unknown` is one class) seen 2 or more times in the range, most frequent first (ties: latest example first), at most 10; `example` is the latest Work that had the class. Turn each into a root-cause Item. */
-  recurringClasses: { class: string; count: number; example: string }[]
+  recurringClasses: {
+    class: string
+    count: number
+    example: string
+    first: string
+    last: string
+    parts: { check?: string; cause?: string; count: number; example: string }[]
+  }[]
+  /** reportoper-1: the Outside causes only the operator can end (`OPERATOR_CAUSES`) with at least one counted failure in the range, as `{ cause, count, example, last }` (`example` the latest Work with it, `last` its admission time), latest first; from `failure@1` fields only. */
+  needsOperator: { cause: OutsideCause; count: number; example: string; last: string }[]
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
   headline: {
     itemsMerged: number
@@ -83,6 +93,8 @@ export interface RangeReport {
   costCoverage: CostCoverage
   /** sum-1: token totals, the cache-read share, the priced cost and the attempts by usage outcome, in total and by Runtime, Account and local day of admission; an attempt without usage is only counted by outcome. */
   usage: UsageReport
+  /** reportspend-1: the attempts of `usage.total` in four parts by the first rule that fits: `failed` (failed or cancelled), `redone` (succeeded, its step reset by a later reopening), `unaccepted` (succeeded, its Work did not end succeeded), `accepted`; each part has the shape of `usage.total`. */
+  spend: Spend
   /** meas-1 (GLOSSARY: Unassisted Item): Items whose Works ended in the range and had no assisting act (`assistingActs`, plus `handMerges`: a merge no Work made, the act `hand-merge`) over all Items that ended (no Work running or held); `assisted` names each other Item, its Works and its acts. */
   unassistedRate: { rate: number | Unknown; unassisted: number; ended: number; assisted: { item: string; works: string[]; acts: string[] }[] }
   /** Admission to acceptance of the accepted Works. */
@@ -140,7 +152,17 @@ export function rangeReport(
   let worksWithUnknownCost = 0
   let acceptedWithKnownCost = 0
   const seen = new Set<string>()
-  const tally = new Map<string, { count: number; example: string; last: number }>()
+  const tally = new Map<
+    string,
+    {
+      count: number
+      example: string
+      last: number
+      first: number
+      parts: Map<string, { check?: string; cause?: string; count: number; example: string; last: number }>
+    }
+  >()
+  const operator = new Map<OutsideCause, { count: number; example: string; last: number }>()
   const merged = new Set<string>()
   const mergedItems = new Set<string>()
   const mergedCommits: string[] = []
@@ -180,17 +202,40 @@ export function rangeReport(
     if (status === 'failed' && record.events.some((e) => e.type === 'reopened' && e.automatic)) failedAfterCap.push(record.id)
     operatorTouches += summary.operatorTouches
     approvalHolds += summary.approvalHolds ?? 0
-    const counted = summary.failures.filter((f) => f.kind !== 'touch')
+    // failcount-1: a hold on an inconclusive verdict repeats that verdict's fields and class; the verdict is the one failure.
+    const repeatsVerdict = (f: (typeof summary.failures)[number], i: number) => {
+      const event = record.events[Number(f.event.slice(f.event.lastIndexOf('#') + 1))]
+      return f.kind === 'hold' && event?.type === 'terminal' && event.hold === 'inconclusive' && summary.failures.slice(0, i).some((v) => v.kind === 'verdict')
+    }
+    const counted = summary.failures.filter((f, i) => f.kind !== 'touch' && !repeatsVerdict(f, i))
     unknownFailures += counted.filter((f) => f.unknown).length
     unrecordedFailures += counted.filter((f) => f.unrecorded).length
     const classes = counted.filter((f) => !f.unknown && !f.unrecorded).map(failureClass)
     failures += classes.length
     recurring += classes.filter((c) => seen.has(c)).length
     for (const c of classes) seen.add(c)
+    for (const f of counted) {
+      if (!f.outside || !OPERATOR_CAUSES.includes(f.outside)) continue
+      const o = operator.get(f.outside)
+      operator.set(f.outside, { count: (o?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
+    }
     for (const f of counted.filter((f) => !f.unrecorded)) {
       const c = failureClass(f)
       const t = tally.get(c)
-      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
+      const at = ms(facts.admittedAt)
+      // reportcause-1: a class's parts are its failures by the fields (check, cause); no reason text is read.
+      const check = f.failure?.check
+      const cause = f.failure?.cause
+      const key = JSON.stringify([check ?? null, cause ?? null])
+      const parts = t?.parts ?? new Map()
+      const p = parts.get(key)
+      parts.set(key, {
+        ...(check !== undefined ? { check } : {}),
+        ...(cause !== undefined ? { cause } : {}),
+        count: (p?.count ?? 0) + 1,
+        ...(p && p.last > at ? { example: p.example, last: p.last } : { example: record.id, last: at }),
+      })
+      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: at, first: Math.min(t?.first ?? at, at), parts })
     }
     for (const event of record.events) {
       if (event.type === 'verified' && event.verdict === 'fail' && event.criteria === 'repo-checks-release-v1') {
@@ -237,7 +282,17 @@ export function rangeReport(
     .filter(([, t]) => t.count >= 2)
     .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
     .slice(0, 10)
-    .map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
+    .map(([c, t]) => ({
+      class: c,
+      count: t.count,
+      example: t.example,
+      first: new Date(t.first).toISOString(),
+      last: new Date(t.last).toISOString(),
+      parts: [...t.parts.values()].sort((a, b) => b.count - a.count || b.last - a.last).map(({ last: _last, ...part }) => part),
+    }))
+  const needsOperator = [...operator]
+    .sort((a, b) => b[1].last - a[1].last)
+    .map(([cause, o]) => ({ cause, count: o.count, example: o.example, last: new Date(o.last).toISOString() }))
   return {
     since,
     ...(until === undefined ? {} : { until }),
@@ -247,6 +302,7 @@ export function rangeReport(
     unrecordedFailures,
     approvalHolds,
     recurringClasses,
+    needsOperator,
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },
     recurringFailureRate: { rate: ratio(recurring, failures), recurring, failures },
     headline: {
@@ -273,6 +329,7 @@ export function rangeReport(
     lateCaughtDefects: { count: late.length, checks: [...new Set(late)].sort() },
     costCoverage: costCoverage(inRange),
     usage: usageTotals(inRange),
+    spend: spendTotals(inRange),
     costPerVerifiedWork: {
       usd: acceptedWithKnownCost === 0 ? 'unknown' : knownCostUsd / acceptedWithKnownCost,
       knownCostUsd,

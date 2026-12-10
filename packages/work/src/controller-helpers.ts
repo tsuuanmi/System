@@ -40,7 +40,7 @@ const providerOfRef = (ref: string): string => ref.split('/')[0]!
 
 /**
  * Accounts that already failed `stepId` with a `signed-out`, `toolchain`, `adapter` or `site` Outside failure since the last reopen (agyf-1, signretry-1), and,
- * for a `process` failure (ADR-0031 decision 3), every Account of `candidates` with the failed Account's Provider: they share its UI map.
+ * for a `process` failure (ADR-0031 decision 3) or a `locked` failure (lockkind-1), every Account of `candidates` with the failed Account's Provider: they share its UI map or provider lock.
  */
 export function failedOutsideAccounts(record: WorkRecord, stepId: string, candidates: readonly string[] = []): Set<string> {
   const excluded = new Set<string>()
@@ -54,7 +54,8 @@ export function failedOutsideAccounts(record: WorkRecord, stepId: string, candid
     } else if (event.type === 'observed' && event.stepId === stepId && event.status === 'failed' && isAccountRetryableOutside(outsideCause(event.failure))) {
       const ref = accountByAttempt.get(event.attemptId)
       if (ref) excluded.add(ref)
-      if (ref && outsideCause(event.failure) === 'process') for (const c of candidates) if (providerOfRef(c) === providerOfRef(ref)) excluded.add(c)
+      if (ref && (outsideCause(event.failure) === 'process' || outsideCause(event.failure) === 'locked'))
+        for (const c of candidates) if (providerOfRef(c) === providerOfRef(ref)) excluded.add(c)
     }
   }
   return excluded

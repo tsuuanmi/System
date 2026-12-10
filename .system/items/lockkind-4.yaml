@@ -1,0 +1,89 @@
+id: lockkind-4
+title: system workers recheck clears the lock of a CLI Account
+goal: "lockkind-3 keeps a lock until someone clears it, and nothing can:
+  `workers.recheck` exists for a web Account only, and for a runtime-cli Account
+  it answers \"is not supported by runtime\". The operator settled on 2026-12-10
+  (Intent 6c57dcf0aaba) that only the operator clears a lock, with `system
+  workers recheck <ref>`. A runtime-cli Account gains `recheck`: for a locked
+  Account it removes the stored lock and answers `{ ready: true, state: 'ready',
+  detail }`, the detail naming when the lock was recorded; for an Account that
+  is not locked it changes nothing and answers `{ ready: true, state: 'ready',
+  detail: 'not locked' }`. It sends nothing to the provider and spawns no CLI:
+  the operator, who has looked at the account, vouches for it, and when the
+  provider still refuses, the next attempt fails `locked` and the lock is stored
+  again. The other Accounts of the Runtime take steps again once no Account of
+  that Runtime is locked. The operation keeps the authority `operator` and its
+  `accounts` gate for a call through `system mcp`; its summary in
+  packages/host-protocol/src/operations.ts says what it does for a CLI Account,
+  beside what it says for a browser Account.
+  docs/operations/accounts-and-workers.md has the operator's steps once: appeal
+  or fix the account with the provider, then recheck."
+anchors:
+  - path: packages/work/src/registry.ts
+    excerpt: "recheck?(): Promise<RecheckReport>"
+  - path: packages/work/src/registry.ts
+    excerpt: if (!pending) throw new Error(`${what} is not supported by runtime
+      ${(await this.statuses()).find((s) => s.ref === ref)?.runtime ??
+      'unknown'}`)
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: return services.capabilities.operateOn(p.ref, 'recheck', (w) =>
+      w.recheck?.())
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: mcpAllowed('workers.recheck', 'accounts', caller)
+  - path: packages/testing/smoke/chatgpt-web.test.ts
+    excerpt: const passed = human(['workers', 'recheck', 'web/chatgpt/1'])
+files:
+  - path: packages/runtime-cli/src/index.ts
+    why: "`recheck` of a runtime-cli Account: clears the stored lock"
+  - path: packages/host-protocol/src/operations.ts
+    why: the summary of workers.recheck
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    why: recheck of a locked and of an unlocked Account
+  - path: packages/testing/smoke/agents.test.ts
+    why: the operator's recheck through a real Host
+  - path: docs/operations/accounts-and-workers.md
+    why: the operator's steps for a locked Account
+tests:
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    name: "lockkind-4: recheck removes a stored lock and says when it was recorded;
+      on an Account that is not locked it changes nothing; neither spawns a
+      process"
+    redFirst: true
+  - path: packages/testing/smoke/agents.test.ts
+    name: "lockkind-4: through a real Host, the operator's workers recheck at a
+      terminal clears a lock and the Account and its Runtime's other Account
+      take steps again"
+    redFirst: true
+entry: packages/testing/smoke/agents.test.ts
+doneWhen:
+  - text: "`recheck` of a locked runtime-cli Account removes the lock from the store
+      and returns ready with the time it was recorded; of an unlocked one it
+      returns ready with `not locked`; no process is spawned in either case"
+    test:
+      path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+      name: "lockkind-4: recheck removes a stored lock and says when it was recorded;
+        on an Account that is not locked it changes nothing; neither spawns a
+        process"
+  - text: "Through a real Host: with a lock stored, `system workers recheck <ref>`
+      from a pseudo-terminal answers ready, `system workers` shows the Account
+      available, and the next Work's step can go to it; the same call by an
+      agent caller is refused as today"
+    test:
+      path: packages/testing/smoke/agents.test.ts
+      name: "lockkind-4: through a real Host, the operator's workers recheck at a
+        terminal clears a lock and the Account and its Runtime's other Account
+        take steps again"
+after:
+  - lockkind-3
+released:
+  - lockkind-1
+intent: 6c57dcf0aaba
+tier: standard
+invariants:
+  - "`workers.recheck` of a web Account is unchanged"
+  - The authority of `workers.recheck` stays `operator`; an agent caller cannot
+    clear a lock
+  - Nothing but this operation clears a lock
+outOfScope:
+  - Checking with the provider that the lock is lifted
+  - A recheck that clears a signed-out mark

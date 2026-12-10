@@ -1,0 +1,119 @@
+id: i-7
+title: The Sub-workflow ship is named integrate; its steps are integrate.checks
+  and integrate.publish
+goal: "Intent 79907bcfe599 (the operator confirmed the rename again on
+  2026-12-10): Workflow names follow widely used phase verbs, and the checks of
+  a change followed by its merge into the base is `integrate`.
+  `packages/workflows/ship.yaml` becomes `packages/workflows/integrate.yaml`
+  with `id: integrate`; its two steps `checks` and `publish`, their criteria,
+  `merge: true` and `with: { event }` are unchanged. `develop.yaml`,
+  `maintain.yaml`, `merge.yaml` and `land.yaml` name their using step
+  `integrate` and `uses: integrate.yaml`, so a new Work's steps are
+  `integrate.checks` and `integrate.publish`, and each `retry.onFail`,
+  `dependsOn`, `unless` and `accept.requires` names those. The table of old
+  names: the entry `integrate: 'merge'` goes, because `integrate` is a bundled
+  name again, and `ship` is added, so a bare `ship` is refused with `workflow
+  \"ship\" is now \"integrate\"`; no alias runs. A Work admitted before the
+  change keeps its pinned spec: it is shown, replayed and retried with
+  `ship.checks` and `ship.publish` (`system work retry <work> --step
+  ship.checks` still works for it), so nothing that reads a stored Work may
+  assume the new IDs. Every test, README and doc that names `ship.yaml`,
+  `ship.checks` or `ship.publish` for a new Work says the new name (find them
+  with a search for `ship.`, among them packages/work/README.md,
+  packages/cli/README.md, packages/verifiers/README.md,
+  packages/workflows/README.md, docs/architecture/workflow-composition.md,
+  docs/operations/using-system.md and .agents/project.md); ADR-0028 and PLAN.md
+  keep their history."
+anchors:
+  - path: packages/workflows/ship.yaml
+    excerpt: "id: ship"
+  - path: packages/workflows/develop.yaml
+    excerpt: "    retry: { onFail: [ship.checks, ship.publish], max: 1,
+      rerunUnchanged: true }"
+  - path: packages/workflows/develop.yaml
+    excerpt: "      requires: [ship.checks]"
+  - path: packages/workflows/maintain.yaml
+    excerpt: "    uses: ship.yaml"
+  - path: packages/workflows/merge.yaml
+    excerpt: "    retry: { onFail: [ship.publish], max: 1 }"
+  - path: packages/workflows/land.yaml
+    excerpt: "    uses: ship.yaml"
+  - path: packages/workflows/src/index.ts
+    excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain',
+      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }"
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    excerpt: "    .replace('uses: ship.yaml', 'uses: checks.yaml')"
+  - path: packages/testing/smoke/publish.test.ts
+    excerpt: "test('a Work with merge: true moves main to exactly the checked commit
+      through the merge queue; running again changes nothing', async () => {"
+files:
+  - path: packages/workflows/ship.yaml
+    why: moved to integrate.yaml
+  - path: packages/workflows/integrate.yaml
+    why: the Sub-workflow under its new name and id
+    new: true
+  - path: packages/workflows/develop.yaml
+    why: the using step and every reference to its steps
+  - path: packages/workflows/maintain.yaml
+    why: the using step and every reference to its steps
+  - path: packages/workflows/merge.yaml
+    why: the using step and every reference to its steps
+  - path: packages/workflows/land.yaml
+    why: the using step and its accept
+  - path: packages/workflows/src/index.ts
+    why: "the old names: integrate leaves, ship enters"
+  - path: packages/testing/smoke/workflow-names.test.ts
+    why: ship is refused naming integrate
+  - path: packages/testing/smoke/publish.test.ts
+    why: the step IDs of a new Work
+  - path: packages/testing/support/publish.ts
+    why: the step IDs the stand-in names
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list and the joined step IDs
+  - path: packages/workflows/README.md
+    why: the entries of integrate and of the Workflows that use it
+  - path: docs/architecture/workflow-composition.md
+    why: the shared tail's name
+  - path: docs/operations/using-system.md
+    why: the step a caller retries
+tests:
+  - path: packages/testing/smoke/workflow-names.test.ts
+    name: "i-7: `--workflow ship` is refused naming integrate, and a develop Work's
+      steps are integrate.checks and integrate.publish"
+    redFirst: true
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-7: develop, maintain, merge and land resolve to integrate.checks and
+      integrate.publish"
+    redFirst: true
+entry: packages/testing/smoke/workflow-names.test.ts
+doneWhen:
+  - text: Through a real Host `system work submit --workflow ship` is refused with
+      `workflow "ship" is now "integrate"` and creates no Work, and a Work on
+      `develop` lists the steps `integrate.checks` and `integrate.publish`
+    test:
+      path: packages/testing/smoke/workflow-names.test.ts
+      name: "i-7: `--workflow ship` is refused naming integrate, and a develop Work's
+        steps are integrate.checks and integrate.publish"
+  - text: The four bundled Workflows that used ship.yaml resolve to the same steps
+      as before under the new IDs, and no file `packages/workflows/ship.yaml`
+      remains
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-7: develop, maintain, merge and land resolve to integrate.checks and
+        integrate.publish"
+  - text: Every smoke and unit test that named `ship.checks` or `ship.publish` for a
+      new Work passes with the new IDs, and a test that reads a stored spec with
+      the old IDs still passes
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - "The criteria, `merge: true`, the `event` passed by `with` and what publish
+    does are unchanged"
+  - A Work admitted before the change replays and is retried by its pinned step
+    IDs
+  - "`land` stays a bundled Workflow here (i-9 folds it into integrate)"
+  - "`checks.yaml` is unchanged (i-8)"
+outOfScope:
+  - An accept step in integrate.yaml and the removal of land.yaml (i-9)
+  - Renaming checks.yaml (i-8)
+  - The history in PLAN.md and in ADR-0028

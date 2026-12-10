@@ -94,16 +94,21 @@ test('mcpprobe-1: probe_confirm answers input_required with a form elicitation, 
   const req = r.inputRequests[key]
   assert.equal(req.method, 'elicitation/create')
   assert.equal(req.params.mode, 'form')
-  assert.equal(req.params.requestedSchema.properties.confirm.type, 'boolean')
+  // A required string enum and an optional boolean with a default: Claude Code 2.1.341 over --remote-control showed a required boolean
+  // without a default as "not set" with no control to set it, and a defaulted one could not be changed (operator, 2026-12-10).
+  const schema = req.params.requestedSchema
+  assert.deepEqual(schema.properties.decision, { type: 'string', title: 'Decision', enum: ['approve', 'deny'] })
+  assert.deepEqual(schema.properties.confirm, { type: 'boolean', title: 'Confirm', default: false })
+  assert.deepEqual(schema.required, ['decision'])
   assert.equal(typeof r.requestState, 'string')
   const retry = await drive([
     call(1, {}),
-    call(2, { inputResponses: { [key]: { action: 'accept', content: { confirm: true } } }, requestState: r.requestState }),
+    call(2, { inputResponses: { [key]: { action: 'accept', content: { decision: 'approve', confirm: true } } }, requestState: r.requestState }),
   ])
   assert.equal(retry.answers.get(2).result.resultType, 'complete')
   assert.equal(retry.answers.get(2).result.task, undefined)
   const last = retry.logged[retry.logged.length - 1]
-  assert.deepEqual(last.inputResponse, { action: 'accept', content: { confirm: true } })
+  assert.deepEqual(last.inputResponse, { action: 'accept', content: { decision: 'approve', confirm: true } })
 })
 
 test('mcpprobe-1: the probe answers a request that names no protocol version with -32022 naming 2026-07-28', async () => {

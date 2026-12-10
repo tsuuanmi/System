@@ -286,6 +286,18 @@ describe('docs.py check: typed edges', () => {
     assert.match(run.stderr, /DOC-GRF-001 docs\/architecture\/orphan-edge\.md: no typed edge/)
   })
 
+  test('orcadoc-1: a ledger row whose ID is also a live document fails docs.py check, naming DOC-RET-002, the ID and the document', () => {
+    const run = check((root) => {
+      const ledger = join(root, 'docs/governance/retired.md')
+      writeFileSync(
+        ledger,
+        `${readFileSync(ledger, 'utf8').trimEnd()}\n| RES-0017 | Left behind | concluded | RES-0015 | 2026-12-10 | \`abc1234:docs/research/RES-0017-paseo-paradev-study.md\` |\n`,
+      )
+    })
+    assert.notEqual(run.status, 0)
+    assert.match(run.stderr, /DOC-RET-002 docs\/governance\/retired\.md: RES-0017 is also a live document docs\/research\/RES-0017-paseo-paradev-study\.md/)
+  })
+
   test('a document with a related edge passes', () => {
     const run = check((root) => {
       writeFileSync(

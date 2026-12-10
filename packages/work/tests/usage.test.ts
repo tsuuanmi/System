@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { costCoverage, usageOutcome, usageRecord, usageTotals } from '../src/usage.ts'
+import { costCoverage, spendTotals, usageOutcome, usageRecord, usageTotals } from '../src/usage.ts'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 
 const counts = { inputTokens: 10, cacheReadTokens: 2, outputTokens: 3, source: 's' }
@@ -127,4 +127,58 @@ test('usageTotals: nothing observed gives unknown share and no cost, not zero', 
   assert.equal('costUsd' in t.total, false)
   assert.deepEqual(t.total.attempts, { known: 0, partial: 0, unavailable: 1 })
   assert.equal(usageTotals([]).total.cacheReadShare, 'unknown')
+})
+
+test('reportspend-1: each observed attempt is in one of failed, redone, unaccepted and accepted, and the four add up to the total', () => {
+  const u = (n: number, costUsd?: number) => usageRecord({ inputTokens: n, outputTokens: 1, source: 's', ...(costUsd === undefined ? {} : { costUsd }) })
+  const ev = (type: string, extra: object) => ({ type, seq: 0, at, ...extra }) as unknown as WorkEvent
+  const obs = (id: string, step: string, status: string, usage: ReturnType<typeof usageRecord>) =>
+    ev('observed', { stepId: step, attemptId: id, status, outputs: {}, usage })
+  const rec = (name: string, status: string, events: WorkEvent[]) =>
+    ({ id: `work:${name}`, state: { status }, events: [ev('admitted', {}), ...events] }) as unknown as WorkRecord
+  const records = [
+    // accepted Work: a failed attempt, a redone one (step reopened by its own stepId), the one that replaced it, and one reset by a later step
+    rec('ok', 'succeeded', [
+      obs('a1', 's', 'failed', u(10, 1)),
+      obs('a2', 's', 'succeeded', u(20, 2)),
+      obs('a4', 't', 'succeeded', u(5, 0.5)),
+      ev('reopened', { stepId: 's', reason: 'r', reset: ['t'] }),
+      obs('a3', 's', 'succeeded', u(30, 3)),
+      obs('a5', 't', 'succeeded', u(6, 0.6)),
+    ]),
+    // failed Work with a succeeded attempt, a cancelled one and one without usage
+    rec('bad', 'failed', [
+      obs('b1', 's', 'succeeded', u(40, 4)),
+      obs('b2', 's', 'cancelled', u(50)),
+      obs('b3', 's', 'succeeded', { state: 'unknown' } as never),
+    ]),
+  ]
+  const spend = spendTotals(records)
+  const parts = ['failed', 'redone', 'unaccepted', 'accepted'] as const
+  assert.deepEqual(
+    parts.map((p) => spend[p].inputTokens),
+    [60, 25, 40, 36],
+  )
+  assert.deepEqual(spend.failed.attempts, { known: 0, partial: 2, unavailable: 0 })
+  assert.deepEqual(spend.unaccepted.attempts, { known: 0, partial: 1, unavailable: 1 })
+  assert.equal(spend.failed.costUsd, 1)
+  assert.equal('costUsd' in spend.unaccepted, true)
+  const total = usageTotals(records).total
+  assert.equal(
+    parts.reduce((n, p) => n + spend[p].inputTokens, 0),
+    total.inputTokens,
+  )
+  assert.equal(
+    parts.reduce((n, p) => n + spend[p].outputTokens, 0),
+    total.outputTokens,
+  )
+  assert.equal(
+    parts.reduce((n, p) => n + (spend[p].costUsd ?? 0), 0),
+    total.costUsd,
+  )
+  for (const k of ['known', 'partial', 'unavailable'] as const)
+    assert.equal(
+      parts.reduce((n, p) => n + spend[p].attempts[k], 0),
+      total.attempts[k],
+    )
 })

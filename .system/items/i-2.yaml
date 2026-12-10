@@ -1,0 +1,62 @@
+id: i-2
+title: item.new and item.update warn when a not-done Item names the same files
+goal: "Intent 79907bcfe599 and GLOSSARY \"Independent\": two Items are
+  Independent when their `files` do not intersect and neither comes after the
+  other. Today nothing reads `files` of two Items together, so a caller who
+  splits work for parallel Works learns of an overlap only from a conflict. New
+  behaviour of the Host operations `item.new` and `item.update` (and their MCP
+  tools): the result gains `warnings`, an array of strings, empty when there is
+  nothing to say. There is one warning for each other Item that (a) is not done
+  (todo or doing, as `status` derives it at the integration tip, or a file only
+  in the checkout), (b) names at least one path that the written Item's `files`
+  also names (the same path string after normalising `./`), and (c) is not
+  before or after the written Item through `after`, directly or through other
+  Items. The warning names the other Item's ID and the shared paths. It never
+  refuses, never adds `after`, and writes the file exactly as without it. A done
+  Item never warns; an Item with no `files` never warns. The summaries of both
+  operations say what `warnings` holds."
+anchors:
+  - path: packages/work/src/index.ts
+    excerpt: "async writeItem(repository: string, file: ItemFile, mode: 'new' |
+      'update'): Promise<{ path: string; yaml: string }> {"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, p) => services.writeItem(p.repository, p.item,
+      'update'),"
+  - path: GLOSSARY.md
+    excerpt: "`after:` names a real dependency, never a priority;"
+files:
+  - path: packages/work/src/index.ts
+    why: writeItem compares `files` with the not-done Items and returns the warnings
+  - path: packages/host-protocol/src/operations.ts
+    why: the result and summary of item.new and item.update
+  - path: packages/work/README.md
+    why: what the warnings mean
+  - path: packages/testing/smoke/items.test.ts
+    why: the cases through a real Host
+tests:
+  - path: packages/testing/smoke/items.test.ts
+    name: "i-2: item.new warns naming a todo Item that shares a file, not a done one
+      nor one it comes after, and still writes the file"
+    redFirst: true
+entry: packages/testing/smoke/items.test.ts
+doneWhen:
+  - text: "Through a real Host: with a todo Item naming `src/a.ts`, `item.new` of an
+      Item naming `src/a.ts` returns one warning with that Item's ID and the
+      path, and the file is written; with `after` naming that Item, or with that
+      Item done, `warnings` is empty; `item.update` warns the same way"
+    test:
+      path: packages/testing/smoke/items.test.ts
+      name: "i-2: item.new warns naming a todo Item that shares a file, not a done one
+        nor one it comes after, and still writes the file"
+after:
+  - i-1
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - No Item is refused for an overlap and no `after` is added
+  - The written file, the Anchor check and the ID allocation of i-1 are unchanged
+outOfScope:
+  - The same warning in the `plan` Workflow's check
+  - Keeping the Scheduled session from running two Items with shared files at
+    once
+  - Overlap of a directory with a file inside it

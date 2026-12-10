@@ -8,6 +8,8 @@
 //   3. THAT install's `system update` runs (its Host drains and the supervisor starts the new code, as the user unit would).
 // It passes only when the update ends with `current` on the new release and its afterInstall Verdict passed, and then a revert
 // (`system update --to <last release>`, Item revert-1) ends with `current` back on the last release (its afterInstall Verdict passed).
+// Item revertstore-1: after the revert the previous release's `work show` reads the Work the new release's afterInstall check wrote (a release
+// that cannot read a record fails there, naming the Work).
 // What differs from a real update, so the rehearsal needs no network and stays short: the commit it installs has the `run` of each check
 // of `.system/checks.yaml` replaced by `true` (the update's own run of the whole suite, `upgrade` included, would recurse). Every key,
 // every `paths` and the `afterInstall` list are kept, so the old Host still reads the file as it would. `--add-check-key <name>` adds
@@ -222,6 +224,12 @@ async function rehearse(scratch) {
     if (existsSync(join(install, PENDING)))
       throw new Failed('the update kept the new release but its afterInstall Verdict did not pass (the Install record is still there)')
     log(`ok: current is ${next.slice(0, 12)} and its afterInstall checks passed`)
+    // The Work the afterInstall check wrote: the update logs `...passed: <Work ID>` (its own format, update.mjs).
+    const installWork = updated.output
+      .split('\n')
+      .map((line) => line.split('passed: ').at(1)?.trim())
+      .findLast((id) => id?.startsWith('work:'))
+    if (!installWork) throw new Failed('the update passed its afterInstall checks but named no Work for them')
 
     // Item revert-1: the way back. The new release's `system update --to` (cli follows `current`) switches to the previous release
     // through the same drain and afterInstall check; the supervisor starts the old code again.
@@ -259,6 +267,20 @@ async function rehearse(scratch) {
     })()
     if (linked !== join(install, 'current', '.agents', 'skills', 'item-line'))
       throw new Failed(`the update did not link the skill item-line: ${skill} is ${linked ?? 'missing'}`)
+    // The previous release's own CLI (`current` is back on it): it reads the Work the new release wrote.
+    const shown = spawnSync(process.execPath, [cliNow(), 'work', 'show', installWork], { env, encoding: 'utf8', maxBuffer: 1 << 28 })
+    const record = (() => {
+      try {
+        return JSON.parse(shown.stdout)
+      } catch {
+        return undefined
+      }
+    })()
+    if (shown.status !== 0 || record?.events?.at(-1)?.type !== 'terminal')
+      throw new Failed(
+        `the previous release ${old.slice(0, 12)} cannot show ${installWork} after the revert (exit ${shown.status}, last event ${record?.events?.at(-1)?.type ?? 'unreadable'}): ${shown.stderr.trim().split('\n').slice(-3).join('\n')}`,
+      )
+    log(`ok: the previous release read ${installWork} after the revert, with its terminal event`)
     log(`ok: reverted to ${old.slice(0, 12)}${hadChecks ? ' and its afterInstall checks passed' : ''}`)
   } finally {
     await host.stop()

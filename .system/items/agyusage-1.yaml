@@ -1,0 +1,112 @@
+id: agyusage-1
+title: "System runs agy only for attempts: the Antigravity quota read is removed"
+goal: "System runs `agy` for two things: an attempt, and a quota read (`agy -p
+  /usage --output-format json --print-timeout 30s`) each time routing or `system
+  workers` wants a reading older than `quotaTtlMs` (10 minutes). RES-0046 and
+  RES-0047: Antigravity's guidance calls wrapping `agy` in other tools
+  unsupported, Javis OS records a Google account locked on 2026-12-09 and reads
+  no Antigravity usage at all, and antigravity/2 answers the read with \"not
+  eligible\" every time it is asked. The operator settled on 2026-12-10 to stop
+  the read and keep the attempts. The antigravity adapter registers no quota
+  reader; packages/runtime-cli/src/quota/antigravity.ts and the tests of the
+  read are deleted (code nothing reads is deleted), and nothing spawns `agy`
+  except an attempt. What follows from rules that stay as they are, and is
+  intended: (1) the Account's reading is the existing `{ unreadable: 'no quota
+  reader for <ref>' }`, so routing ranks it after every Account with a known
+  Headroom under its ceiling and, among unreadable Accounts, by fewest attempts
+  that day; (2) it is out of quota only when an attempt says so
+  (`RESOURCE_EXHAUSTED`, the existing limit path); (3) a signed-out Antigravity
+  Account is found only by a failed attempt (`UNAUTHENTICATED` or the vendor
+  text), which marks it and sends the step to another Account as today, and a
+  later successful attempt brings it back. `quotaGroup` stays an accepted key of
+  an Account, because profiles of the previous release name it; it is no longer
+  required and nothing reads it for quota.
+  packages/runtime-cli/src/adapters/README.md and
+  docs/operations/accounts-and-workers.md (the line on what `agy -p /usage`
+  calls \"not eligible\") say what is now true."
+anchors:
+  - path: packages/runtime-cli/src/quota/antigravity.ts
+    excerpt: "args: ['-p', '/usage', '--output-format', 'json', '--print-timeout',
+      '30s'],"
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    excerpt: if (group !== 'gemini' && group !== '3p') throw new Error(`quotaGroup
+      must be one of ${Object.keys(AGY_GROUPS).join(', ')}`)
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    excerpt: "read: () => readAntigravityQuota({ subprocess, command, home: agyHome,
+      group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs
+      }),"
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "return { unreadable: status.available ? `no quota reader for ${ref}` :
+      `not registered: ${status.reason}` }"
+  - path: packages/work/src/headroom.ts
+    excerpt: "reasons[ref] = !reading ? 'no quota reader' : 'unreadable' in reading
+      ? `quota unreadable: ${reading.unreadable}` : 'quota unreadable: no window
+      reported'"
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    excerpt: "if (status === 'UNAUTHENTICATED') return { kind: 'signed-out', cause:
+      status }"
+  - path: packages/runtime-cli/tests/antigravity.test.ts
+    excerpt: "the usage reading: Gemini and Claude-and-GPT groups from one answer; a
+      reset of 1970 is unknown, not past"
+  - path: packages/runtime-cli/tests/signed-out.test.ts
+    excerpt: "antigravity: another ERROR result or a missing group is not signed out"
+  - path: docs/operations/accounts-and-workers.md
+    excerpt: all Accounts. A Google account that `agy -p /usage` calls "not
+      eligible" must be verified in a browser
+files:
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    why: registers no quota reader; `quotaGroup` optional
+  - path: packages/runtime-cli/src/quota/antigravity.ts
+    why: deleted
+  - path: packages/runtime-cli/tests/antigravity.test.ts
+    why: the three tests of the usage reading go; the new case
+  - path: packages/runtime-cli/tests/signed-out.test.ts
+    why: the two tests of a signed-out Antigravity read go
+  - path: packages/runtime-cli/tests/quota-read.test.ts
+    why: its list of reader files names quota/antigravity.ts
+  - path: packages/testing/smoke/agents.test.ts
+    why: an Antigravity Account on the fake agent through a real Host
+  - path: packages/runtime-cli/src/adapters/README.md
+    why: what System runs agy for
+  - path: docs/operations/accounts-and-workers.md
+    why: the operator's steps no longer rest on the read
+tests:
+  - path: packages/runtime-cli/tests/antigravity.test.ts
+    name: "agyusage-1: registering an Antigravity Account and asking for its quota
+      spawn nothing, and the reading is unreadable with no quota reader"
+    redFirst: true
+  - path: packages/testing/smoke/agents.test.ts
+    name: "agyusage-1: through a real Host, workers lists an Antigravity Account
+      with no quota reader and the fake agy is run only for an attempt"
+    redFirst: true
+entry: packages/testing/smoke/agents.test.ts
+doneWhen:
+  - text: "Registering an Antigravity Account, with or without `quotaGroup`, and
+      asking for its quota (fresh or not) spawn no process; the reading is `{
+      unreadable: 'no quota reader for <ref>' }`"
+    test:
+      path: packages/runtime-cli/tests/antigravity.test.ts
+      name: "agyusage-1: registering an Antigravity Account and asking for its quota
+        spawn nothing, and the reading is unreadable with no quota reader"
+  - text: Through a real Host with an Antigravity Account on the fake agent, `system
+      workers` shows the Account without a quota line of its own reading, a step
+      the Account takes runs the fake `agy` once, and the fake's log holds no
+      `/usage` call
+    test:
+      path: packages/testing/smoke/agents.test.ts
+      name: "agyusage-1: through a real Host, workers lists an Antigravity Account
+        with no quota reader and the fake agy is run only for an attempt"
+intent: c411581e02a8
+tier: standard
+invariants:
+  - An attempt on an Antigravity Account runs exactly as today (argv, home, the
+    per-home lock between attempts)
+  - A profile of the previous release that names `quotaGroup` still loads
+  - The quota readers of Claude Code and Codex and the ranking in
+    packages/work/src/headroom.ts are unchanged
+outOfScope:
+  - An ACP adapter for agy
+  - The failure kind `locked` and what a lock does to routing (lockkind-1 and
+    what follows it)
+  - Taking an Account marked signed out by an attempt out of routing for other
+    Works
