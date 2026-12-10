@@ -813,7 +813,8 @@ test('Codex takes over cancelled Claude work from the partial Artifact, in one W
   const done = await controller.retry(admitted.id, { worker: 'codex/1', caller: { type: 'human', operatorId: 't' }, reason: 'take over' })
   assert.equal(done.state.status, 'succeeded', done.state.reason)
   const final = treeOf(artifacts, done.state.steps.implement!.outputs.change!)
-  assert.equal(final.parent, treeOf(artifacts, partialId).commit, 'the takeover started from the partial commit')
+  // reopenbase-1: the partial change is carried onto the Task's base uncommitted, so the takeover's change sits on the base and holds the partial output.
+  assert.equal(final.parent, treeOf(artifacts, partialId).parent, "the takeover's change sits on the Task's base")
   assert.equal(gitRaw(repository, 'show', `${final.commit}:PARTIAL.md`), 'half done\n')
   assert.equal(gitRaw(repository, 'show', `${final.commit}:NOTE.md`), 'edited by codex\n')
   const dispatched = done.events.filter((e) => e.type === 'dispatched')
@@ -952,7 +953,7 @@ for (const mode of ['event', 'none', 'throwing'] as const) {
 }
 
 for (const withBase of [true, false]) {
-  test(`publish reopening workspace: ${withBase ? 'base wins over previous' : 'takeover still starts at previous'}`, async () => {
+  test(`publish reopening workspace: ${withBase ? 'base wins over previous' : 'takeover starts at the base of the Task with previous carried'}`, async () => {
     const { artifacts } = memory()
     const repository = repo()
     const input = await task(artifacts, 'reapply the previous change', repository)
@@ -965,6 +966,10 @@ for (const withBase of [true, false]) {
           producer: { type: 'system', ref: 'test' },
         })
       ).id
+    const taskBase = git(repository, 'rev-parse', 'HEAD').trim()
+    writeFileSync(join(repository, 'PREV.md'), 'previous change\n')
+    git(repository, 'add', '.')
+    git(repository, 'commit', '--quiet', '-m', 'previous change')
     const previous = await putTree()
     writeFileSync(join(repository, 'TIP.md'), 'new base tip\n')
     git(repository, 'add', '.')
@@ -983,7 +988,8 @@ for (const withBase of [true, false]) {
     const req = request({ task: input, previous, ...(withBase ? { base, failure } : {}) }, ['change'])
     const ws = await prepare(artifacts, req, join(root, `ws-publish-${withBase}`), undefined, reopen)
     try {
-      const commit = treeOf(artifacts, withBase ? base : previous).commit
+      // reopenbase-1: without `base`, the attempt starts from the Task's base and `previous` is carried onto it uncommitted.
+      const commit = withBase ? treeOf(artifacts, base).commit : taskBase
       assert.equal(ws.base?.commit, commit)
       assert.equal(git(ws.work, 'rev-parse', 'HEAD').trim(), commit)
       const text = prompt(ws, req)
@@ -991,7 +997,11 @@ for (const withBase of [true, false]) {
         assert.ok(text.includes(`- base: the working directory starts from commit ${commit}`))
         assert.match(text, /- previous: .*(already applied|did not apply cleanly)/)
         assert.doesNotMatch(text, /- previous: the working directory starts/)
-      } else assert.ok(text.includes(`- previous: the working directory starts from commit ${commit}`))
+      } else {
+        assert.match(text, /- previous: .*already applied/)
+        assert.equal(readFileSync(join(ws.work, 'PREV.md'), 'utf8'), 'previous change\n')
+        assert.equal(git(ws.work, 'status', '--porcelain').trim(), 'A  PREV.md', 'carried uncommitted')
+      }
     } finally {
       await cleanup(ws)
     }

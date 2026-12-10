@@ -86,15 +86,23 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   // `base` (the base branch's new tip after a refused publish) wins as the starting tree, then `previous` (a takeover's partial output); then inputs in name order.
   const rank = (name: string) => (name === 'base' ? 0 : name === 'previous' ? 1 : 2)
   const names = Object.keys(request.inputs).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))
-  let carried: { name: string; commit: string } | undefined
+  let carried: { name: string; commit: string; repository: string } | undefined
+  // reopenbase-1: with `previous` and no `base`, the attempt starts from the Task's base and `previous` is carried onto it uncommitted, so the change it captures sits directly on the Task's base (a commit of the earlier attempt is not in base..HEAD).
+  let taskBase: string | undefined
+  if (!request.inputs.base && request.inputs.previous)
+    for (const name of names) {
+      const envelope = envelopeOf(artifacts, request.inputs[name]!)
+      if (envelope.kind === TASK_KIND.kind) taskBase = artifacts.requireContent<Task>(envelope.id, TASK_KIND.kind).base
+    }
+  const fromTask = taskBase !== undefined
   for (const name of names) {
     const envelope = envelopeOf(artifacts, request.inputs[name]!)
     if (envelope.kind === GIT_TREE_KIND.kind) {
       const tree = artifacts.requireContent<GitTreeContent>(envelope.id, GIT_TREE_KIND.kind)
-      const start = !ws.base
+      const start = !ws.base && !(fromTask && name === 'previous')
       if (start) ws.base = tree
       const commit = tree.commit
-      if (!start && name === 'previous' && ws.base!.repository === tree.repository) carried = { name, commit }
+      if (!start && name === 'previous' && (!ws.base || ws.base.repository === tree.repository)) carried = { name, commit, repository: tree.repository }
       ws.listed.push({
         name,
         where: start
@@ -123,7 +131,7 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   if (ws.base) {
     await addWorktree(ws.base.repository, ws.work, ws.base.commit)
     if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies)
-    if (carried && names[0] === 'base' && reopen) {
+    if (carried && ws.base.repository === carried.repository && (names[0] === 'base' || fromTask) && reopen) {
       const entry = ws.listed.find((i) => i.name === carried!.name)!
       entry.where = await reopen.carried(ws, carried.commit)
       ws.carried = carried.commit

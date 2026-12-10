@@ -150,6 +150,25 @@ describe('verify', { concurrency: true }, () => {
     assert.equal(reopened.previous, last)
   })
 
+  // reopenbase-1: a reopened implement starts from the Task's base, so a commit of the first attempt is dropped.
+  test("reopenbase-1: Software Engineering: a reopened implement after a failing check captures a change whose parent is the Task's base, so a commit of the first attempt is not in base..HEAD", async () => {
+    // The first attempt's NOTE.md has one line, so it fails; the second appends a line, and its change must sit directly on the base (two commits in all).
+    const repository = gitRepo(
+      'checks:\n  - name: on-base\n    run: test ! -f NOTE.md || { test "$(wc -l < NOTE.md)" = 2 && test "$(git rev-list --count HEAD)" = 2; }\n',
+    )
+    const ran = await system(['work', 'submit', '--workflow', SE, '--input', await task('FAKE:edit FAKE:append', repository)])
+    assert.equal(ran.status, 0, 'the Work reopens implement after the first change fails the check, and the second passes')
+    const record = await show(ran.stdout.trim())
+    assert.deepEqual(
+      record.events.filter((e) => e.type === 'verified').map((e) => e.verdict),
+      ['fail', 'pass'],
+    )
+    assert.ok(record.events.some((e) => e.type === 'reopened' && e.stepId === 'implement'))
+    const change = (await artifact(record.state.steps.implement!.outputs.change!)).envelope.content as { commit: string; parent: string }
+    const base = git(repository, 'rev-list', '--max-parents=0', change.commit).trim()
+    assert.equal(change.parent, base, "the change sits on the Task's base, not on the first attempt's change")
+  })
+
   // retryfail-1: a caller's retry after a failing verdict hands the Worker that verdict's failing checks.
   test('Software Engineering: work retry of the implement step after a failing check hands the Worker the verdict as input failure', async () => {
     const repository = gitRepo('checks:\n  - name: no-env\n    run: test ! -f ENV.json\n')

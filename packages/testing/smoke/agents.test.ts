@@ -177,7 +177,9 @@ test('cancel from another process stops the attempt, keeps its partial tree, and
   )
   assert.equal(done.events.filter((e) => e.type === 'dispatched')[1]!.inputs!.previous, partialId)
   const final = tree(done.state.steps.task.outputs.result!)
-  assert.equal(final.parent, partial.commit, 'Codex started from the partial commit, not a transcript')
+  // reopenbase-1: the partial tree is carried onto the Task's base uncommitted, so the change sits on the base and holds the partial output.
+  assert.equal(final.parent, partial.parent, "Codex's change sits on the Task's base")
+  assert.equal(gitRaw(gitRepo, 'show', `${final.commit}:PARTIAL.md`), 'half done\n', 'Codex started from the partial tree, not a transcript')
   assert.equal(gitRaw(gitRepo, 'show', `${final.commit}:NOTE.md`), 'edited by codex\n')
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
