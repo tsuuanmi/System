@@ -32,7 +32,7 @@ The share of a quota window above which an Account takes no new step.
 _Avoid_: limit, threshold
 
 **Outside failure**:
-A failure, hold or operator touch of a Work caused by its surroundings (machine load, an Account's quota, a Host restart, a conflict with other work, a slow Host, a Worker that cannot start on one Account, a web Site that did not show the sent prompt or did not finish its answer), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring. A failure written after the fields without them is a defect of its producer, not `unrecorded` by right (operator, 2026-12-08).
+A failure, hold or operator touch of a Work caused by its surroundings (a base that fails the same check too, or a broken check environment or Sandbox: the cause `load`; an Account's quota, a Host restart, a conflict with other work, a slow Host, a Worker that cannot start on one Account, a web Site that did not show the sent prompt or did not finish its answer), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring. A failure written after the fields without them is a defect of its producer, not `unrecorded` by right (operator, 2026-12-08).
 _Avoid_: infra error, flake (a flake is one kind)
 
 **Process failure**:
@@ -265,6 +265,10 @@ _Avoid_: timeout, hang, failure
 The one long-lived System process on a machine that owns every Work; the
 CLI and agents act on Work only by asking it.
 _Avoid_: daemon, server, backend
+
+**Machine**:
+A computer the Host can run a step on: its own, or another it reaches over SSH.
+_Avoid_: remote host, node, runner, server
 
 **Release**:
 Merging one commit of `dev` into `main` and installing it, after the operator
