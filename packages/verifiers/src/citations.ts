@@ -36,6 +36,7 @@
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { MIMEType } from 'node:util'
 import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import type { VerifyResult } from '@system/work'
 import type { VerifierPort } from '@system/work/contract'
@@ -119,13 +120,16 @@ type CheckResult = z.infer<typeof citationCheckSchema>['results'][number]
 const INLINE_TAG = /<\/?(?:a|abbr|b|bdi|bdo|cite|code|data|dfn|em|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)(?:\s[^>]*)?>/gi
 
 /** Text for matching: scripts and styles removed, inline tags (`a`, `span`, `em`...) removed with nothing because they are not word boundaries, every other tag read as a space, Markdown links reduced to their text and code/emphasis marks dropped, common entities decoded, `|` read as whitespace, case and whitespace folded, and no space before `,.;:!?)`. */
-export function normalize(text: string): string {
-  return text
-    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
-    .replace(/[`*_]/g, '')
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
-    .replace(INLINE_TAG, '')
-    .replace(/<[^>]+>/g, ' ')
+export function normalize(text: string, html = true): string {
+  const marked = text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/[`*_]/g, '')
+  // Tags are markup only in HTML: a page of another media type keeps every `<` and `>` (Item citetext-1).
+  const tagless = html
+    ? marked
+        .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+        .replace(INLINE_TAG, '')
+        .replace(/<[^>]+>/g, ' ')
+    : marked
+  return tagless
     .replace(/&nbsp;|&#160;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
@@ -261,8 +265,24 @@ async function refuseInternal(url: URL, options: CitationOptions): Promise<void>
   if (addresses.some((a) => isInternalAddress(a)) && !addresses.every((a) => allowed.has(a.toLowerCase()))) throw new Error('internal address')
 }
 
+/** The page is HTML when its media type (type/subtype, lower-cased, read by node:util's MIMEType) is text/html or application/xhtml+xml, or when there is none or the parser refuses it (what the release before did for every page). */
+function isHtml(contentType: string | null): boolean {
+  if (contentType === null) return true
+  let essence: string
+  try {
+    essence = new MIMEType(contentType).essence
+  } catch {
+    return true
+  }
+  return essence === 'text/html' || essence === 'application/xhtml+xml'
+}
+
 /** Follows redirects itself (at most 10), checking every URL before the request. */
-async function fetchText(start: string, criteria: CitationCriteria, options: CitationOptions): Promise<{ status: number; text: string; contentHash: string }> {
+async function fetchText(
+  start: string,
+  criteria: CitationCriteria,
+  options: CitationOptions,
+): Promise<{ status: number; text: string; contentHash: string; html: boolean }> {
   const signal = AbortSignal.timeout(criteria.fetchTimeoutMs)
   let url = new URL(start)
   let response: Response
@@ -286,14 +306,19 @@ async function fetchText(start: string, criteria: CitationCriteria, options: Cit
   }
   await reader?.cancel().catch(() => undefined)
   const bytes = Buffer.concat(chunks).subarray(0, criteria.maxBytes)
-  return { status: response.status, text: bytes.toString('utf8'), contentHash: `sha256:${createHash('sha256').update(bytes).digest('hex')}` }
+  return {
+    status: response.status,
+    text: bytes.toString('utf8'),
+    html: isHtml(response.headers.get('content-type')),
+    contentHash: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+  }
 }
 
 export function citationCheck(artifacts: Artifacts, options: CitationOptions = {}): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'research.citation-check' }
   return {
     ref: 'research.citation-check',
-    version: '7',
+    version: '8',
     capabilities: ['research.citation-check'],
     accepts: ['file'],
     async criteria({ name }) {
@@ -354,7 +379,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
           try {
             const page = await fetchText(source.url, criteria, options)
             const readable = page.status < 400
-            const near = readable ? looseMatch(normalize(page.text), normalize(source.quote), loose) : { ratio: 0, passage: '' }
+            const near = readable ? looseMatch(normalize(page.text, page.html), normalize(source.quote, page.html), loose) : { ratio: 0, passage: '' }
             results.push({
               id: source.id,
               url: source.url,

@@ -63,6 +63,10 @@ before(async () => {
     } else if (req.url === '/france') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end('<p>Paris is the capital and most populous city of France.</p>')
+    } else if (req.url === '/code-plain' || req.url === '/code-html' || req.url === '/code-bare') {
+      if (req.url === '/code-bare') res.writeHead(200)
+      else res.writeHead(200, { 'content-type': req.url === '/code-plain' ? 'text/plain; charset=utf-8' : 'text/html' })
+      res.end('if (a < b) {\n  // Paris is the capital and largest city of France.\n  run()\n} else if (c > d) {}\n')
     } else if (req.url === '/forbidden') {
       res.writeHead(403)
       res.end('no bots')
@@ -1517,6 +1521,22 @@ test("citev5-1: citations-v5 fails on a readable source with none of its quote's
   const partialAnswer = await citeV2({ ...two(franceQuote, `${base}/france`), answered: 'partial' }, report, 'citations-v5')
   assert.equal(partialAnswer.result.verdict, 'fail')
   assert.match(partialAnswer.result.reason, /"answered" is "partial"/)
+})
+
+test('citetext-1: a quote that stands between a < and a later > is found on a text/plain page and on a page with no Content-Type it is matched as before; the same bytes as text/html lose their tags as before', async () => {
+  const one = (path: string, name: string) => ({
+    ...(name === 'citations-v5' ? { answered: 'full' } : {}),
+    sources: [{ id: 's1', url: `${base}${path}`, quote: franceQuote, claims: ['c'] }],
+  })
+  for (const name of ['citations-v2', 'citations-v5']) {
+    const plain = await citeV2(one('/code-plain', name), 'A [s1].', name)
+    assert.equal(plain.result.verdict, 'pass', `${name}: ${plain.result.reason}`)
+    // As HTML, or with no Content-Type, the tags are removed as before and the quote is not found.
+    for (const path of ['/code-html', '/code-bare']) {
+      const html = await citeV2(one(path, name), 'A [s1].', name)
+      assert.notEqual(html.result.verdict, 'pass', `${name} ${path}`)
+    }
+  }
 })
 
 /** ct-1: `on:` names the events a check runs on (GitHub Actions' `on:`); the event comes from the request or the criteria name, never from a check's name. */

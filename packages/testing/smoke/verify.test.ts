@@ -21,6 +21,10 @@ let site = ''
 const SITE = `
 const { createServer } = require('node:http')
 const server = createServer((req, res) => {
+  if (req.url === '/plain') {
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+    return res.end('if (a < b) {\\n  // System verifies citations exactly\\n  run()\\n} else if (c > d) {}\\n')
+  }
   res.writeHead(req.url === '/article' || req.url === '/other' ? 200 : 404, { 'content-type': 'text/html' })
   res.end(req.url === '/article' ? '<p>System <i>verifies</i> citations exactly.</p>' : req.url === '/other' ? '<p>Nothing relevant here at all.</p>' : 'gone')
 })
@@ -386,6 +390,16 @@ describe('verify', { concurrency: true }, () => {
     assert.equal(verified.at(-1)!.verdict, 'fail')
     const verdict = await artifact(verified.at(-1)!.verdictId!)
     assert.match(String(verdict.envelope.content.reason), /s2/)
+  })
+
+  test("citetext-1: through a real Host, the research Workflow's citation step passes a source served as text/plain whose quote stands between a < and a later >", async () => {
+    const ran = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(`FAKE:outputs FAKE:cite=${site}/plain`)])
+    assert.equal(ran.status, 0, ran.stderr)
+    const record = await show(ran.stdout.trim())
+    const verified = record.events.filter((e) => e.type === 'verified' && e.stepId === 'citations').at(-1)!
+    assert.equal(verified.verdict, 'pass', JSON.stringify(record))
+    const verdict = await artifact(verified.verdictId!)
+    assert.equal((verdict.envelope.content.verifier as { version: string }).version, '8')
   })
 
   test('Research: an empty sources file fails', async () => {
