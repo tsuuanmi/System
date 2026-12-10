@@ -1,0 +1,66 @@
+id: opsmcp-1
+title: workers.loginWait and credentials.status become caller operations
+  (ADR-0038 decision 2)
+goal: "ADR-0038 decision 2: `workers.loginWait` (wait for, or end, a remote
+  sign-in that `workers.loginRemote` started) and `credentials.status` (whether
+  a name is configured and from where, never a value) become `authority:
+  'caller'`, so a caller session reaches them through `system mcp` as ordinary
+  tools with no per-call prompt (no `anthropic/requiresUserInteraction`).
+  `workers.login`, `workers.loginRemote`, `workers.recheck` and
+  `credentials.set` stay operator operations, absent from `system mcp` (opsmcp-2
+  adds two of them as confirmed tools). The CLI commands that call them (`system
+  workers login --remote`, `system credentials status`) keep working as today."
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "'workers.loginWait': row({"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "'credentials.status': row({"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: .filter(([name, row]) => row.authority === 'caller' &&
+      !HOST_ONLY.has(name))
+  - path: packages/testing/smoke/authority.test.ts
+    excerpt: for (const op of ['workers.login', 'workers.loginRemote',
+      'workers.loginWait', 'workers.recheck', 'credentials.status',
+      'credentials.set'])
+files:
+  - path: packages/host-protocol/src/operations.ts
+    why: the two rows' authority becomes caller; their summaries say so (ADR-0038)
+  - path: packages/testing/smoke/authority.test.ts
+    why: the lists of operator operations absent from system mcp drop the two; a new
+      test reaches them through system mcp
+  - path: packages/mcp/README.md
+    why: the tools section names the two as caller tools
+  - path: GLOSSARY.md
+    why: Authority lists what the Operator does; check it still reads right
+tests:
+  - path: packages/testing/smoke/authority.test.ts
+    name: "opsmcp-1: through a real Host, a client named claude-code lists
+      workers.loginWait and credentials.status with no per-call prompt, and
+      credentials.status returns no value"
+    redFirst: true
+  - path: packages/testing/smoke/authority.test.ts
+    name: through a real Host, operator operations are absent from system mcp and
+      refused over MCP
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: Through a real Host, system mcp lists workers.loginWait and
+      credentials.status with no anthropic/requiresUserInteraction;
+      credentials.status answers { name, configured } with no value;
+      workers.login, workers.loginRemote, workers.recheck and credentials.set
+      stay absent
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "opsmcp-1: through a real Host, a client named claude-code lists
+        workers.loginWait and credentials.status with no per-call prompt, and
+        credentials.status returns no value"
+  - text: (The caller session, after release, not the Worker) from a desktop app
+      session, credentials_status answers with no prompt
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - credentials.status never returns a value
+  - A Worker reaches no Host operation
+  - credentials.set and workers.login stay at a terminal (ADR-0038 decision 3)
+outOfScope:
+  - workers.recheck and workers.loginRemote as confirmed tools (opsmcp-2)
+  - The Approvals text of the instructions (opsmcp-3)
