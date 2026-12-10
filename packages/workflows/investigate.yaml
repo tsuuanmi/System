@@ -1,0 +1,18 @@
+# Investigate. One web Worker answers a question with a report and its sources,
+# with the instructions research.yaml uses. There is no verifier and no accept:
+# a finished Work means the two outputs exist, not that they are right (as
+# brainstorm.yaml says of its own). It is the gathering step of a larger
+# research, whose one synthesis is checked; research.yaml stays the form whose
+# report is checked. Same schema and controller as the other Workflows.
+schema: system.workflow/v1
+id: investigate
+version: 1
+steps:
+  - id: investigate
+    capabilities: [web.search, tier.standard]
+    # One further attempt after its own retryable failure.
+    retry: { onFail: [investigate], max: 1 }
+    inputs:
+      question: $work.input
+    outputs: [report, sources]
+    instructions: { file: prompts/investigate.md }

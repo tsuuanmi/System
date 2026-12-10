@@ -147,6 +147,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'canary.yaml',
       'checks.yaml',
       'develop.yaml',
+      'investigate.yaml',
       'land.yaml',
       'maintain.yaml',
       'merge.yaml',
@@ -164,6 +165,20 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       .filter((n) => !['lib', 'src', 'tests', 'prompts'].includes(n)),
     [],
   )
+})
+
+test('i-6: investigate.yaml compiles to one Worker step with no verify and no accept step', () => {
+  const spec = resolve(parseWorkflow(fixture('investigate.yaml')), available, fixture)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['investigate'],
+  )
+  const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[] }
+  assert.ok(isWorkerStep(spec.steps[0]!))
+  assert.deepEqual(step.capabilities, ['web.search', 'tier.standard'])
+  assert.deepEqual(step.inputs, { question: '$work.input' })
+  assert.deepEqual(step.outputs, ['report', 'sources'])
+  assert.ok(!spec.steps.some((s) => 'verify' in s || isAcceptStep(s)))
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {

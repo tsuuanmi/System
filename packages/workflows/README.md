@@ -72,9 +72,9 @@ capabilities: a step needing one is refused at admission.
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `canary.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
 
-- [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s and `canary.yaml`'s `investigate`.
+- [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s, `canary.yaml`'s and `investigate.yaml`'s `investigate`.
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
 - [develop.yaml](develop.yaml) — the default for any change to a repository: `implement` (`repo.write`,
   `develop.implement`, `tier.standard`; works test-first: the tests for the new behaviour fail for the right reason,
@@ -143,6 +143,10 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
 - [brainstorm.yaml](brainstorm.yaml) — `idea-a` and `idea-b` (both `brainstorm.idea`, each preferring another Provider than the
   other's) each write a `proposal` from the brief alone, with a stance each (pragmatist, skeptic); `synthesis` (`brainstorm.synthesis`)
   reads both exact proposals and writes a `summary`. No verifier: success means the three outputs exist.
+- [investigate.yaml](investigate.yaml) — one `investigate` step (`web.search`, `tier.standard`; the instructions of `research.yaml`'s
+  `investigate`; `retry` once after its own failure) writes a `report` and its `sources` from the question. No verify and no accept:
+  success means the two outputs exist, and the report is not checked. It is the gathering of a research of many searches, each
+  an Item with `workflow: investigate`, followed by one checked synthesis; `research.yaml` stays the form whose report is checked.
 - [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the
   Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml` when `.system/items/` exists, else
   the N-1 `STATUS.md`), and writes the output `items`: a YAML stream of `item@1` documents accepted by `itemSchema` (each with
