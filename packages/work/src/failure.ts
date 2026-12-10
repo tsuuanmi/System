@@ -13,6 +13,7 @@
  * - `timeout`: an attempt was stopped by its stall limit or time limit (a check's own timeout is `check` with `cause: 'timeout'`).
  * - `quota`: the Account is out of quota or credits or rate limited (`resetsAt` is an ISO time when the vendor said one).
  * - `signed-out`: the Account's sign-in is missing, expired or refused.
+ * - `locked`: the Account has been locked or disabled by its provider.
  * - `adapter`: the Runtime's CLI could not run the attempt (a denied headless action, a bad structured result, a bad model).
  * - `toolchain`: the sandbox lacked the toolchain the repository asks for.
  * - `restart`: the Host stopped before the attempt reported. `conflict`: a merge conflict at publish. `load`: the base fails
@@ -49,6 +50,7 @@ export const FAILURE_KINDS = [
   'no-change',
   'site',
   'process',
+  'locked',
 ] as const
 export type FailureKind = (typeof FAILURE_KINDS)[number]
 

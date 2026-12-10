@@ -20,6 +20,7 @@ export type OutsideCause =
   | 'toolchain'
   | 'adapter'
   | 'site'
+  | 'locked'
 
 /** The Outside cause a failure kind stands for; `check` and `no-change` are failures of the change (or the Process), not Outside. */
 const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
@@ -34,11 +35,12 @@ const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
   timeout: 'slow-host',
   site: 'site',
   process: 'process',
+  locked: 'locked',
 }
 
-/** Whether `cause` is a Worker start-up/adapter/sign-in Outside failure (or a `process` failure, which goes to another Provider) that tries again on another Account (`signed-out`, `toolchain`, `adapter`, `site`, `process`) and is not counted by a Pass's two-failed-Works rule (agyf-1, signretry-1). */
+/** Whether `cause` is a Worker start-up/adapter/sign-in Outside failure (or a `process` or `locked` failure, which goes to another Provider) that tries again on another Account (`signed-out`, `toolchain`, `adapter`, `site`, `process`, `locked`) and is not counted by a Pass's two-failed-Works rule (agyf-1, signretry-1, lockkind-1). */
 export const isAccountRetryableOutside = (cause?: OutsideCause): boolean =>
-  cause === 'signed-out' || cause === 'toolchain' || cause === 'adapter' || cause === 'site' || cause === 'process'
+  cause === 'signed-out' || cause === 'toolchain' || cause === 'adapter' || cause === 'site' || cause === 'process' || cause === 'locked'
 
 /** Outside failures in a row on one step that hold the Work (cm-2); `OutsideRun` is the run kept in the step's state. */
 export type OutsideRun = { count: number; cause: OutsideCause; reason: string }

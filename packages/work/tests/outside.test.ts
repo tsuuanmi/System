@@ -139,3 +139,30 @@ test('signretry-1: signed-out is account-retryable and excludes only the failed 
   } as unknown as Parameters<typeof failedOutsideAccounts>[0]
   assert.deepEqual([...failedOutsideAccounts(record, 'implement', ['alpha/one', 'alpha/two', 'beta/one'])], ['alpha/one'])
 })
+
+test("lockkind-1: locked is an Outside cause that excludes the failed Account and every other Account of its Provider for the step, and leaves another Provider's Account", async () => {
+  const { failureSchema } = await import('../src/failure.ts')
+  const { isAccountRetryableOutside } = await import('../src/outside.ts')
+  const { failedOutsideAccounts } = await import('../src/controller-helpers.ts')
+  assert.equal(failureSchema.safeParse({ kind: 'locked' }).success, true)
+  assert.equal(outsideCause({ kind: 'locked' }), 'locked')
+  assert.equal(attemptCause({ kind: 'locked' }), 'locked')
+  assert.equal(isAccountRetryableOutside('locked'), true)
+  const record = {
+    id: 'w1',
+    state: { status: 'running', steps: {} },
+    events: [
+      { type: 'dispatched', at: '2026-01-01T00:00:00Z', stepId: 'implement', attemptId: 'a1', executor: 'worker', selected: 'alpha/one' },
+      {
+        type: 'observed',
+        at: '2026-01-01T00:00:01Z',
+        stepId: 'implement',
+        attemptId: 'a1',
+        status: 'failed',
+        reason: 'This service has been disabled in this account for violation of Terms of Service',
+        failure: { kind: 'locked' },
+      },
+    ],
+  } as unknown as Parameters<typeof failedOutsideAccounts>[0]
+  assert.deepEqual([...failedOutsideAccounts(record, 'implement', ['alpha/one', 'alpha/two', 'beta/one'])], ['alpha/one', 'alpha/two'])
+})
