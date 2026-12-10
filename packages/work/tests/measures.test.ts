@@ -325,6 +325,36 @@ test("reportcause-1: a recurring class names its parts by check and cause, their
   )
 })
 
+test('reportoper-1: needsOperator lists signed-out, toolchain and locked failures from their first one, latest first, and no other cause', () => {
+  const attempt = (name: string, day: string, kind: string) =>
+    record(name, 'failed', [
+      admitted(T(day)),
+      dispatch(T(day, '00:00:01'), 1),
+      { ...observed(T(day, '00:00:02'), 1, 'unknown'), status: 'failed', reason: 'r', failure: { kind } } as Unnumbered,
+      terminal(T(day, '01:00:00'), 'failed'),
+    ])
+  const load = (name: string, day: string) =>
+    record(name, 'failed', [admitted(T(day)), verdictFail(T(day, '00:00:01'), 'base fails too', { kind: 'load' }), terminal(T(day, '01:00:00'), 'failed')])
+  const r = rangeReport(
+    [
+      attempt('s', '15', 'signed-out'),
+      attempt('t1', '16', 'toolchain'),
+      attempt('t2', '18', 'toolchain'),
+      attempt('k', '17', 'locked'),
+      load('l1', '19'),
+      load('l2', '20'),
+      load('l3', '21'),
+    ],
+    { since: '2026-11-15' },
+  )
+  assert.deepEqual(r.needsOperator, [
+    { cause: 'toolchain', count: 2, example: 'work:t2', last: T('18') },
+    { cause: 'locked', count: 1, example: 'work:k', last: T('17') },
+    { cause: 'signed-out', count: 1, example: 'work:s', last: T('15') },
+  ])
+  assert.deepEqual(rangeReport([load('l', '19')], { since: '2026-11-15' }).needsOperator, [])
+})
+
 const human = { type: 'human' as const, operatorId: 'tan' }
 const reopenedBy = (at: string, caller: typeof human | typeof agent): Unnumbered =>
   ({ type: 'reopened', at, caller, stepId: 'task', reason: 'again' }) as Unnumbered

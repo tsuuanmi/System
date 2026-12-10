@@ -544,3 +544,20 @@ test('speed-1: work report --since prints duration median, p90, parts and reopen
   assert.deepEqual(JSON.parse(res.out), report)
   assert.match(res.err, /duration \(3 succeeded\): median 12\.0m, p90 30\.0m \(wait 2\.0m, worker 5\.0m, verify 4\.0m, effect 2\.0m\); reopened 33%/)
 })
+
+test('reportoper-1: work report --since prints one stderr line per needsOperator entry before its other lines, and none when the list is empty', async () => {
+  const needsOperator = [
+    { cause: 'toolchain', count: 2, example: 'work:b', last: '2026-11-18T00:00:00.000Z' },
+    { cause: 'signed-out', count: 1, example: 'work:a', last: '2026-11-15T00:00:00.000Z' },
+  ]
+  const report = { works: 3, needsOperator, costPerVerifiedWork: { usd: 1, accepted: 1, acceptedWithKnownCost: 1 } }
+  const res = await system(['work', 'report', '--since', '2026-11-18T00:00:00Z'], fakeHost({ 'work.report': () => report }))
+  assert.equal(res.code, 0)
+  assert.deepEqual(JSON.parse(res.out), report)
+  const lines = res.err.split('\n').filter(Boolean)
+  assert.match(lines[0]!, /needs operator: toolchain × 2, latest work:b at 2026-11-18T00:00:00\.000Z/)
+  assert.match(lines[1]!, /needs operator: signed-out × 1, latest work:a at 2026-11-15T00:00:00\.000Z/)
+  assert.match(lines[2]!, /cost per verified Work/)
+  const none = await system(['work', 'report', '--since', '2026-11-18T00:00:00Z'], fakeHost({ 'work.report': () => ({ works: 0, needsOperator: [] }) }))
+  assert.doesNotMatch(none.err, /needs operator/)
+})

@@ -22,6 +22,9 @@ export type OutsideCause =
   | 'site'
   | 'locked'
 
+/** reportoper-1: the Outside causes only the operator can end (a sign-in, a missing tool, a locked account); the rest pass by themselves. */
+export const OPERATOR_CAUSES: readonly OutsideCause[] = ['signed-out', 'toolchain', 'locked']
+
 /** The Outside cause a failure kind stands for; `check` and `no-change` are failures of the change (or the Process), not Outside. */
 const OUTSIDE_OF_KIND: Partial<Record<FailureKind, OutsideCause>> = {
   quota: 'quota',

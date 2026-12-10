@@ -776,6 +776,8 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         // A date with no zone is read as UTC, not as the caller's local time: say which instant that is.
         const sinceUtc = zonelessUtc(options.since!)
         if (sinceUtc) io.err(`system: --since ${options.since} has no zone and is read as UTC: ${sinceUtc}\n`)
+        for (const n of (report as { needsOperator?: { cause: string; count: number; example: string; last: string }[] }).needsOperator ?? [])
+          io.err(`system: needs operator: ${n.cause} × ${n.count}, latest ${n.example} at ${n.last}\n`)
         for (const v of (report as { releaseViolations?: { merge: string; paths: string[] }[] }).releaseViolations ?? [])
           io.err(`system: release ${v.merge.slice(0, 12)} by a caller touched what is not delegated: ${v.paths.join(', ')}\n`)
         const cost = (report as { costPerVerifiedWork?: { usd: number | string; accepted: number; acceptedWithKnownCost: number } }).costPerVerifiedWork

@@ -3,6 +3,7 @@
  * never by hand; records are only read. A measure with nothing to divide by, or an input nobody gave, is `unknown`,
  * never zero. Admission decides the range: `since` inclusive, `until` exclusive.
  */
+import { OPERATOR_CAUSES, type OutsideCause } from './outside.ts'
 import { costCoverage, spendTotals, usageTotals, type CostCoverage, type Spend, type UsageReport } from './usage.ts'
 import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
@@ -63,6 +64,8 @@ export interface RangeReport {
     last: string
     parts: { check?: string; cause?: string; count: number; example: string }[]
   }[]
+  /** reportoper-1: the Outside causes only the operator can end (`OPERATOR_CAUSES`) with at least one counted failure in the range, as `{ cause, count, example, last }` (`example` the latest Work with it, `last` its admission time), latest first; from `failure@1` fields only. */
+  needsOperator: { cause: OutsideCause; count: number; example: string; last: string }[]
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
   headline: {
     itemsMerged: number
@@ -159,6 +162,7 @@ export function rangeReport(
       parts: Map<string, { check?: string; cause?: string; count: number; example: string; last: number }>
     }
   >()
+  const operator = new Map<OutsideCause, { count: number; example: string; last: number }>()
   const merged = new Set<string>()
   const mergedItems = new Set<string>()
   const mergedCommits: string[] = []
@@ -210,6 +214,11 @@ export function rangeReport(
     failures += classes.length
     recurring += classes.filter((c) => seen.has(c)).length
     for (const c of classes) seen.add(c)
+    for (const f of counted) {
+      if (!f.outside || !OPERATOR_CAUSES.includes(f.outside)) continue
+      const o = operator.get(f.outside)
+      operator.set(f.outside, { count: (o?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
+    }
     for (const f of counted.filter((f) => !f.unrecorded)) {
       const c = failureClass(f)
       const t = tally.get(c)
@@ -281,6 +290,9 @@ export function rangeReport(
       last: new Date(t.last).toISOString(),
       parts: [...t.parts.values()].sort((a, b) => b.count - a.count || b.last - a.last).map(({ last: _last, ...part }) => part),
     }))
+  const needsOperator = [...operator]
+    .sort((a, b) => b[1].last - a[1].last)
+    .map(([cause, o]) => ({ cause, count: o.count, example: o.example, last: new Date(o.last).toISOString() }))
   return {
     since,
     ...(until === undefined ? {} : { until }),
@@ -290,6 +302,7 @@ export function rangeReport(
     unrecordedFailures,
     approvalHolds,
     recurringClasses,
+    needsOperator,
     verifiedSuccessRate: { rate: ratio(accepted, ended), accepted, ended },
     recurringFailureRate: { rate: ratio(recurring, failures), recurring, failures },
     headline: {
