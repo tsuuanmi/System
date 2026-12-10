@@ -8,7 +8,6 @@ import { claudeUsage, codexRateLimits, fakeQuotaCli, object } from '../../testin
 import { memoryArtifacts } from '../../testing/support/memory.ts'
 import { nodeSubprocess } from '../../testing/support/process.ts'
 import { apply, type AccountConfig } from '../src/index.ts'
-import { readAntigravityQuota } from '../src/quota/antigravity.ts'
 import { observed, viewOf } from '../../testing/support/accounts-view.ts'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
@@ -117,35 +116,4 @@ test('an unreadable quota that is not an authentication error leaves the Account
   const report = await row.quota(spec.ref)
   assert.ok('unreadable' in report && !report.signedOut)
   assert.equal((await row.accounts())[0]!.available, true)
-})
-
-for (const text of [
-  'authentication failed or timed out',
-  'Authentication required',
-  'Verification Required',
-  'Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.',
-]) {
-  test(`antigravity: an ERROR result "${text}" is a signed-out read`, async (t) => {
-    const dir = tempDir('signed-out-agy-')
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    const home = join(dir, 'home')
-    mkdirSync(home, { recursive: true })
-    const bin = join(dir, 'agy')
-    writeFileSync(bin, `#!/bin/sh\necho '{"status":"ERROR","error":"${text}"}'\n`)
-    chmodSync(bin, 0o700)
-    const report = await readAntigravityQuota({ subprocess, command: bin, home, group: 'gemini' })
-    assert.deepEqual(report, { unreadable: `usage failed: ${text}`, signedOut: true })
-  })
-}
-
-test('antigravity: another ERROR result or a missing group is not signed out', async (t) => {
-  const dir = tempDir('signed-out-agy-')
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const home = join(dir, 'home')
-  mkdirSync(home, { recursive: true })
-  const bin = join(dir, 'agy')
-  writeFileSync(bin, `#!/bin/sh\necho '{"status":"ERROR","error":"Eligibility check failed: quota service unavailable"}'\n`)
-  chmodSync(bin, 0o700)
-  const report = await readAntigravityQuota({ subprocess, command: bin, home, group: 'gemini' })
-  assert.ok('unreadable' in report && report.signedOut === undefined)
 })

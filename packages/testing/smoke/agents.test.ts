@@ -5,7 +5,7 @@
  * work, all through `system`. No model credentials are used.
  */
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { VERSION, connectHello } from '../../host-protocol/src/index.ts'
@@ -36,9 +36,13 @@ const tree = (id: string) =>
   (JSON.parse(system(['artifact', 'show', id]).stdout) as { envelope: { content: { commit: string; parent: string } } }).envelope.content
 
 let gitRepo = ''
+/** The fake agent behind a wrapper that logs each call's argv, so a test can tell an attempt from any other run of `agy`. */
+const agyLog = join(home, 'agy-calls.log')
+const agyLogged = join(home, 'agy-logged')
 
 before(async () => {
   assert.equal(system(['init']).status, 0)
+  writeFileSync(agyLogged, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(agyLog)}\nexec ${JSON.stringify(fakeAgent)} "$@"\n`, { mode: 0o755 })
   writeFileSync(
     join(home, 'profiles', 'system', 'cordis.patch.yml'),
     `- id: runtime-cli
@@ -353,4 +357,51 @@ exec '${fakeAgent}' "$@"
   const restarted = system(['workers'])
   assert.equal(restarted.status, 0, restarted.stderr)
   assert.match(restarted.stdout, /quota: 7d 77%.*from the last attempt/)
+})
+
+test('agyusage-1: through a real Host, workers lists an Antigravity Account with no quota reader and the fake agy is run only for an attempt', async () => {
+  // The profile holds this Account alone for this test; the earlier tests' profile is put back after.
+  const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
+  const original = readFileSync(patch, 'utf8')
+  mkdirSync(join(home, 'system', 'antigravity', '1', '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(join(home, 'system', 'antigravity', '1', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  writeFileSync(
+    patch,
+    `- id: runtime-cli
+  config:
+    $patch: replace
+    accounts:
+      - ref: antigravity/1
+        runtime: antigravity
+        capabilities: [repo.write]
+        command: ${agyLogged}
+        agyHome: antigravity/1
+`,
+  )
+  try {
+    await cli.start()
+    const out = system(['workers'])
+    assert.equal(out.status, 0, out.stderr)
+    const block = out.stdout
+      .trimEnd()
+      .split(/\n(?=\S)/)
+      .find((b) => b.startsWith('antigravity/1'))
+    assert.ok(block, out.stdout)
+    assert.match(block, /^  quota: unreadable - no quota reader for antigravity\/1$/m)
+    const calls = () => (existsSync(agyLog) ? readFileSync(agyLog, 'utf8').split('\n').filter(Boolean) : [])
+    const attempts = () => calls().filter((c) => c.includes('--mode')).length
+    const before = attempts()
+    const ran = system(['work', 'submit', '--capability', 'repo.write', '--input', newTask('FAKE:edit')])
+    assert.equal(ran.status, 0, ran.stderr)
+    assert.equal(show(ran.stdout.trim()).state.status, 'succeeded')
+    system(['workers'])
+    assert.equal(attempts(), before + 1)
+    assert.deepEqual(
+      calls().filter((c) => c.includes('/usage')),
+      [],
+    )
+  } finally {
+    writeFileSync(patch, original)
+    await cli.start()
+  }
 })

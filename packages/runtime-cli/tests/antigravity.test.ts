@@ -11,7 +11,8 @@ import { adapterFor } from '../src/adapters/index.ts'
 import { nodeSubprocess, processSpawner } from '../../testing/support/process.ts'
 import { gitRaw, makeRepo } from '../../testing/support/repo.ts'
 import { agentWorker, type Account } from '../src/agent.ts'
-import { readAntigravityQuota } from '../src/quota/antigravity.ts'
+import { apply } from '../src/index.ts'
+import { viewOf, observed } from '../../testing/support/accounts-view.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, snapshot, taskSchema, type WorkerRequest } from '@system/work'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
@@ -253,58 +254,43 @@ test('preflight needs an agyHome; staging writes the settings file and links it 
   assert.deepEqual(JSON.parse(fixture('settings.json')), SETTINGS)
 })
 
-test('the usage reading: Gemini and Claude-and-GPT groups from one answer; a reset of 1970 is unknown, not past', async () => {
-  const run = async (answerFile: string, quotaGroup: 'gemini' | '3p') => {
-    const bin = join(root, `agy-usage-${Math.random().toString(16).slice(2)}`)
-    writeFileSync(
-      bin,
-      `#!/bin/sh\nprintf '%s\\n' "$*" > "$0.argv"\nprintf 'HOME=%s DBUS=%s\\n' "$HOME" "\${DBUS_SESSION_BUS_ADDRESS-unset}" > "$0.env"\ncat ${JSON.stringify(join(dir, 'fixtures', 'antigravity', answerFile))} | tr -d '\\n'; echo\n`,
+test('agyusage-1: registering an Antigravity Account and asking for its quota spawn nothing, and the reading is unreadable with no quota reader', async () => {
+  for (const quotaGroup of [undefined, 'gemini', '3p'] as const) {
+    const dir = mkdtempSync(join(root, 'reg-'))
+    mkdirSync(join(dir, 'home', '.gemini', 'antigravity-cli'), { recursive: true })
+    writeFileSync(join(dir, 'home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+    const stand = nodeSubprocess()
+    const capabilities = observed()
+    const services: Record<string, unknown> = {
+      storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
+      dshHomePath: (...segments: string[]) => join(dir, ...segments),
+      artifacts: memoryArtifacts(),
+      subprocess: stand,
+      credentials: { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'tok' }) },
+      capabilities,
+    }
+    const ctx = {
+      baseDir: dir,
+      get: (key: string): unknown => services[key],
+      inject: (_names: string[], callback: (c: { get(key: string): unknown }) => void) => callback({ get: (key) => services[key] }),
+      effect: () => {},
+      logger: () => ({ info() {}, error() {} }),
+    }
+    const ref = 'antigravity/q1'
+    await apply(
+      ctx as never,
+      {
+        accounts: [
+          { ref, runtime: 'antigravity', capabilities: ['repo.write'], command: fake, agyHome: join(dir, 'home'), ...(quotaGroup ? { quotaGroup } : {}) },
+        ],
+      } as never,
     )
-    chmodSync(bin, 0o700)
-    const home = join(root, 'usage-home')
-    mkdirSync(home, { recursive: true })
-    const report = await readAntigravityQuota({ subprocess, command: bin, home, group: quotaGroup, now: () => Date.parse('2026-11-26T10:00:00Z') })
-    return { report, argv: readFileSync(`${bin}.argv`, 'utf8').trim(), env: readFileSync(`${bin}.env`, 'utf8').trim(), home }
+    const view = viewOf(capabilities)
+    assert.deepEqual(await view.quota(ref), { unreadable: `no quota reader for ${ref}` })
+    assert.deepEqual(await view.quota(ref), { unreadable: `no quota reader for ${ref}` })
+    assert.deepEqual(stand.spawned, [])
+    assert.equal((await view.accounts())[0]!.available, true, String(quotaGroup))
   }
-  const a1 = await run('usage-a1.json', 'gemini')
-  assert.equal(a1.argv, '-p /usage --output-format json --print-timeout 30s')
-  assert.equal(a1.env, `HOME=${a1.home} DBUS=unset`)
-  assert.deepEqual(a1.report, {
-    observedAt: '2026-11-26T10:00:00.000Z',
-    windows: { five_hour: { percentUsed: 0, resetsAt: '2026-11-26T14:53:18.000Z' }, seven_day: { percentUsed: 0, resetsAt: '2026-12-03T09:53:18.000Z' } },
-  })
-  assert.deepEqual((await run('usage-a1.json', '3p')).report, a1.report)
-  const a2 = await run('usage-a2-3p-1970.json', '3p')
-  assert.deepEqual(a2.report, { observedAt: '2026-11-26T10:00:00.000Z', windows: { five_hour: { percentUsed: 0 }, seven_day: { percentUsed: 0 } } })
-  const gemini = await run('usage-a2-3p-1970.json', 'gemini')
-  assert.equal((gemini.report as { windows: { five_hour: { resetsAt: string } } }).windows.five_hour.resetsAt, '2026-11-26T14:53:24.000Z')
-})
-
-test('the usage reading shows used share, refuses a malformed answer and a missing group, and names an ERROR result', async () => {
-  const answer = JSON.parse(fixture('usage-a1.json')) as { command: { data: { groups: Array<{ buckets: Array<Record<string, unknown>> }> } } }
-  const cli = (body: unknown) => {
-    const bin = join(root, `agy-q-${Math.random().toString(16).slice(2)}`)
-    writeFileSync(`${bin}.json`, `${JSON.stringify(body)}\n`)
-    writeFileSync(bin, `#!/bin/sh\ncat ${JSON.stringify(`${bin}.json`)}\n`)
-    chmodSync(bin, 0o700)
-    return bin
-  }
-  const home = join(root, 'usage-home')
-  mkdirSync(home, { recursive: true })
-  const read = (body: unknown, group: 'gemini' | '3p' = 'gemini') =>
-    readAntigravityQuota({ subprocess, command: cli(body), home, group, now: () => Date.parse('2026-11-26T10:00:00Z') })
-  answer.command.data.groups[0]!.buckets[0]!.remaining_fraction = 0.25
-  const used = await read(answer)
-  assert.ok('windows' in used, JSON.stringify(used))
-  assert.equal(used.windows.seven_day?.percentUsed, 75)
-  answer.command.data.groups[0]!.buckets[0]!.remaining_fraction = 1.5
-  assert.match(String(((await read(answer)) as { unreadable: string }).unreadable), /does not match the checked schema/)
-  assert.match(
-    String(((await read({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } })) as { unreadable: string }).unreadable),
-    /Gemini Models/,
-  )
-  const failed = await read({ status: 'ERROR', error: 'Eligibility check failed: not eligible' })
-  assert.match(String((failed as { unreadable: string }).unreadable), /Eligibility check failed/)
 })
 
 test('the argv of a real attempt: env has throwaway HOME with only .gemini linked and no DBUS_SESSION_BUS_ADDRESS, and two attempts do not see each other HOME files', async () => {
@@ -437,32 +423,4 @@ test('two Accounts of one agyHome never run attempts at once; two of different h
   assert.equal(adapter.slotKey!(account({ agyHome: '/h/one' })), '/h/one')
   assert.equal(adapter.slotKey!(account({ ref: 'antigravity/a1-3p', agyHome: '/h/one/' })), '/h/one')
   assert.equal(adapterFor('codex')!.slotKey, undefined)
-})
-
-test('a quota read waits while an attempt of the same agyHome runs, not for another home', async () => {
-  const { exclusiveHome } = await import('../src/exclusive-home.ts')
-  const home = join(root, 'quota-home')
-  const other = join(root, 'quota-other')
-  mkdirSync(home)
-  mkdirSync(other)
-  const marker = join(root, 'quota-ran')
-  const cli = join(root, 'quota-cli.sh')
-  writeFileSync(cli, `#!/bin/sh\necho "$HOME" >> ${marker}\n`, { mode: 0o755 })
-  let release!: () => void
-  const attempt = exclusiveHome(
-    home,
-    () =>
-      new Promise<void>((r) => {
-        release = r
-      }),
-  )
-  const waiting = readAntigravityQuota({ subprocess, command: cli, home, group: 'gemini' })
-  await readAntigravityQuota({ subprocess, command: cli, home: other, group: 'gemini' })
-  assert.equal(readFileSync(marker, 'utf8').trim(), other, 'the other home read at once')
-  await new Promise((r) => setTimeout(r, 50))
-  assert.equal(readFileSync(marker, 'utf8').trim(), other, 'the same home waits for the attempt')
-  release()
-  await attempt
-  await waiting
-  assert.deepEqual(readFileSync(marker, 'utf8').trim().split('\n'), [other, home])
 })

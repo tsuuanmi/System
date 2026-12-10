@@ -262,6 +262,6 @@ test('a quota reader that never answers is spawned through ctx.subprocess and te
   await until(() => gone(pid), 'quota process exit')
 })
 test('no quota module imports node:child_process', () => {
-  for (const file of ['quota.ts', 'quota/claude-code.ts', 'quota/codex.ts', 'quota/antigravity.ts'])
+  for (const file of ['quota.ts', 'quota/claude-code.ts', 'quota/codex.ts'])
     assert.doesNotMatch(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /node:child_process/, file)
 })

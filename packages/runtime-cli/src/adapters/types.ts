@@ -80,6 +80,6 @@ export interface CliAdapter {
   rateLimitEvents?(stdout: string): QuotaEvent[]
   /** The provider's account ID from the files in `dir`, or undefined. */
   accountId(dir: string): string | undefined
-  /** Check the credential, set the Account's fields and build its quota reader; throws why the account cannot register. */
-  register(input: RegisterInput): Promise<{ quota: QuotaCache; providerAccount?: string }>
+  /** Check the credential, set the Account's fields and build its quota reader (none for an Account System cannot read, which routing ranks as unreadable); throws why the account cannot register. */
+  register(input: RegisterInput): Promise<{ quota?: QuotaCache; providerAccount?: string }>
 }

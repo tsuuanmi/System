@@ -52,7 +52,7 @@ export interface AccountConfig {
   codexHome?: string
   /** antigravity: the Account's HOME (holds `.gemini/antigravity-cli` with its login), relative to $DSH_HOME/system unless absolute; default `antigravity/<name>`. */
   agyHome?: string
-  /** antigravity: the model group the Account draws on and whose quota it reads: `gemini` (Gemini Models) or `3p` (Claude and GPT models). Required. */
+  /** antigravity: the model group the Account draws on (`gemini` or `3p`). Optional and read by nothing: kept so a profile of the previous release still loads. */
   quotaGroup?: 'gemini' | '3p'
   /** The model per tier; each listed tier adds the capability `tier.<name>`. */
   models?: Partial<Record<Tier, string>>
@@ -104,7 +104,7 @@ const accountSchema = Schema.object({
   claudeHome: Schema.string().description('Directory holding the Claude Code account .claude.json, relative to $DSH_HOME/system unless absolute.'),
   codexHome: Schema.string().description('CODEX_HOME directory for a Codex account, relative to $DSH_HOME/system unless absolute.'),
   agyHome: Schema.string().description('HOME directory holding an Antigravity account login, relative to $DSH_HOME/system unless absolute.'),
-  quotaGroup: Schema.string().description('Antigravity model quota group this account draws on (gemini or 3p).'),
+  quotaGroup: Schema.string().description('Antigravity model group this account draws on (gemini or 3p); accepted for earlier profiles, nothing reads it.'),
   models: Schema.dict(Schema.string())
     .default(undefined as never)
     .description('Map of tier name (economy, standard, frontier) to model identifier, adding each tier.<name> capability.'),
@@ -288,7 +288,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         observations,
         logger: ctx.logger('system-runtime-cli'),
       })
-      quotas.set(account.ref, cache)
+      if (cache) quotas.set(account.ref, cache)
       const key = id && `${account.runtime}:${id}`
       if (id) status.providerAccount = id
       if (key && seen.has(key))
