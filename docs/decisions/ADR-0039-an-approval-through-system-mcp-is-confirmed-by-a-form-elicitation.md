@@ -35,7 +35,10 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
     in three of three answers; a boolean is toggled by Space, which the form names only while the field has the
     focus, and the operator left it unset or at its default in five tries before finding the key.
   - a `claude remote-control` server-mode session (2.1.336) followed from the Claude desktop app declares
-    `elicitation: {form, url}` too, but showed no form: the call waited at its first round with no retry.
+    `elicitation: {form, url}` too, but showed no form: the call waited at its first round with no retry;
+  - an interactive `--remote-control` session (2.1.341) followed from the desktop app showed "Waiting for you on
+    your computer" and no form. Its `clientInfo` and capabilities are the same as the terminal's, so the server
+    cannot tell the two apart.
   The phone app and claude.ai on the web were not measured.
 
 ## Decision
@@ -85,4 +88,8 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
   boundary ADR-0011 decision 1 accepts.
 - The Approval record gains how it was confirmed; a record without it reads as `client-prompt` when its channel is
   `mcp`, and as before otherwise.
-- Items: mcpelicit-1 (decisions 1 to 4), mcpelicit-2 (decision 5).
+- Items: mcpelicit-1 (decisions 1 to 4), mcpelicit-2 (decision 5). Not opened (operator, 2026-12-10): decision 4's
+  condition is not met, because a person following a session from the desktop app is not shown the form, and the
+  approval tools keep the client's prompt, which reached the person in a desktop app session and in a
+  `--remote-control` session. Measure again when Claude Code
+  shows a form over Remote Control.
