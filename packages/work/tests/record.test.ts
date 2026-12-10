@@ -255,3 +255,17 @@ test('mcpappr-3: a caller stored without a channel parses and replays as before'
     client: { name: 'c', version: '1' },
   })
 })
+
+test("an accept step's state follows the outcome it decided: succeeded, failed, pending while held or not reached", () => {
+  const ids = ['task', 'accept']
+  const terminal = (extra: object) => ({ type: 'terminal', outcome: 'succeeded', reason: 'r', results: {}, ...extra })
+  const accept = (events: object[]) => fold(ids, at1([admitted(), ...events])).steps.accept!.state
+  assert.equal(accept([terminal({ accept: 'accept' })]), 'succeeded')
+  assert.equal(accept([terminal({ accept: 'accept', outcome: 'failed' })]), 'failed')
+  assert.equal(accept([terminal({ outcome: 'held', awaiting: 'accept', hold: 'approval' })]), 'pending')
+  assert.equal(accept([terminal({ outcome: 'failed' })]), 'pending', 'ended before the accept step')
+  assert.equal(accept([terminal({})]), 'pending', 'a stored record without the field reads as before')
+  assert.equal(accept([terminal({ outcome: 'cancelled' })]), 'pending')
+  assert.equal(eventSchema.safeParse({ seq: 1, at, ...terminal({ accept: 'accept' }) }).success, true)
+  assert.equal(eventSchema.safeParse({ seq: 1, at, ...terminal({}) }).success, true)
+})

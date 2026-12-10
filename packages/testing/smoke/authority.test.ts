@@ -231,6 +231,10 @@ test('mcpappr-4: through a real Host, a client named claude-code sees approval.d
       const decided = h.show(id).events.find((e) => e.type === 'decided') as unknown as { caller: { type: string; channel?: unknown } }
       assert.equal(decided.caller.type, 'human')
       assert.deepEqual(decided.caller.channel, { type: 'mcp', client: { name: 'claude-code', version: '0' } })
+      // accstate-1: the Work the approval let run on is succeeded, and so is the accept step that decided it.
+      const state = h.show(id).state
+      assert.equal(state.status, 'succeeded')
+      assert.equal(state.steps.accept!.state, 'succeeded')
     }
   } finally {
     await h.close()
