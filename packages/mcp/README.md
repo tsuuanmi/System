@@ -105,7 +105,7 @@ Nothing is kept in the process: each answer is read from the Host.
 | Request | Answer |
 |---|---|
 | `work.submit` offering Tasks | a task whose `taskId` is the Work ID (unguessable: the `commandId` is `mcp-<uuid>`), polled every `CLOCKS.taskPollMs` |
-| `tasks/get` | from `work.show`: running or held is `working`; any end is `completed`, with the tool result inline and `isError` for a failed or cancelled Work; a Host that does not answer is `failed` |
+| `tasks/get` | from `work.show`: running or held is `working`; succeeded or failed is `completed`, with the tool result inline and `isError` for a failed Work; cancelled is `cancelled`, with the Work's reason as `statusMessage`; a Host that does not answer is `failed` |
 | `tasks/cancel` | `work.cancel` with the reason `cancelled through MCP tasks/cancel`, then an empty acknowledgement; an ended Work is left as it is |
 | an unknown task ID | -32602 |
 | `tasks/*` without the extension | -32021 |

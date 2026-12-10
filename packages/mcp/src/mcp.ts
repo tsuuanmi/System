@@ -711,14 +711,15 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   }
 }
 
-/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; any end is `completed`, a failed or cancelled Work's with `isError` on its result. */
+/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; a succeeded or failed Work is `completed`, a failed one with `isError` on its result; a cancelled Work is `cancelled`, with its reason as the `statusMessage` (changed 2026-12-10, Item mcptask-3). */
 function taskOf(taskId: string, record: { state?: { status?: string; awaiting?: string; reason?: string } }, createdAt: string, lastUpdatedAt: string) {
   const status = record.state?.status
   const ended = status !== undefined && status !== 'running' && status !== 'held'
   return {
     taskId,
-    status: ended ? ('completed' as const) : ('working' as const),
+    status: status === 'cancelled' ? ('cancelled' as const) : ended ? ('completed' as const) : ('working' as const),
     ...(status === 'held' ? { statusMessage: `held, awaiting ${record.state?.awaiting ?? 'a decision'}` } : {}),
+    ...(status === 'cancelled' && record.state?.reason ? { statusMessage: record.state.reason } : {}),
     createdAt,
     lastUpdatedAt,
     ttlMs: null,
