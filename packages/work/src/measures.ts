@@ -55,7 +55,14 @@ export interface RangeReport {
   /** The active core's lines (.ts of packages/work/src and packages/artifacts/src on `dev`) at the range's start and end; `unknown` without git. A trend (ADR-0015). */
   activeCoreLines: CoreLines
   /** The failure classes (as `failureClass`; `unknown` is one class) seen 2 or more times in the range, most frequent first (ties: latest example first), at most 10; `example` is the latest Work that had the class. Turn each into a root-cause Item. */
-  recurringClasses: { class: string; count: number; example: string }[]
+  recurringClasses: {
+    class: string
+    count: number
+    example: string
+    first: string
+    last: string
+    parts: { check?: string; cause?: string; count: number; example: string }[]
+  }[]
   /** The headline measure (Charter): distinct Items merged (verified, then merged) per operator act; `operatorActs` is the sum of `parts` (`releasesByCaller` is apart, not counted): Intents the operator settled, confirmations, releases, and the human touches `summarize` counts (human callers only). With no acts `itemsPerAct` is `no acts`, never Infinity. */
   headline: {
     itemsMerged: number
@@ -140,7 +147,16 @@ export function rangeReport(
   let worksWithUnknownCost = 0
   let acceptedWithKnownCost = 0
   const seen = new Set<string>()
-  const tally = new Map<string, { count: number; example: string; last: number }>()
+  const tally = new Map<
+    string,
+    {
+      count: number
+      example: string
+      last: number
+      first: number
+      parts: Map<string, { check?: string; cause?: string; count: number; example: string; last: number }>
+    }
+  >()
   const merged = new Set<string>()
   const mergedItems = new Set<string>()
   const mergedCommits: string[] = []
@@ -195,7 +211,20 @@ export function rangeReport(
     for (const f of counted.filter((f) => !f.unrecorded)) {
       const c = failureClass(f)
       const t = tally.get(c)
-      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: ms(facts.admittedAt) })
+      const at = ms(facts.admittedAt)
+      // reportcause-1: a class's parts are its failures by the fields (check, cause); no reason text is read.
+      const check = f.failure?.check
+      const cause = f.failure?.cause
+      const key = JSON.stringify([check ?? null, cause ?? null])
+      const parts = t?.parts ?? new Map()
+      const p = parts.get(key)
+      parts.set(key, {
+        ...(check !== undefined ? { check } : {}),
+        ...(cause !== undefined ? { cause } : {}),
+        count: (p?.count ?? 0) + 1,
+        ...(p && p.last > at ? { example: p.example, last: p.last } : { example: record.id, last: at }),
+      })
+      tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last: at, first: Math.min(t?.first ?? at, at), parts })
     }
     for (const event of record.events) {
       if (event.type === 'verified' && event.verdict === 'fail' && event.criteria === 'repo-checks-release-v1') {
@@ -242,7 +271,14 @@ export function rangeReport(
     .filter(([, t]) => t.count >= 2)
     .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
     .slice(0, 10)
-    .map(([c, t]) => ({ class: c, count: t.count, example: t.example }))
+    .map(([c, t]) => ({
+      class: c,
+      count: t.count,
+      example: t.example,
+      first: new Date(t.first).toISOString(),
+      last: new Date(t.last).toISOString(),
+      parts: [...t.parts.values()].sort((a, b) => b.count - a.count || b.last - a.last).map(({ last: _last, ...part }) => part),
+    }))
   return {
     since,
     ...(until === undefined ? {} : { until }),
