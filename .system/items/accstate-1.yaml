@@ -1,0 +1,66 @@
+id: accstate-1
+title: An accept step's state follows the outcome it decided, not pending on
+  every ended Work
+goal: 'Every ended Work shows `state.steps.<accept>.state: "pending"`, also one
+  that succeeded through that accept step
+  (work:1fd33fcf-079b-5b51-9303-a92cf8eb1797 approved through MCP;
+  work:6bd9748e-e55f-45a6-a3c0-6545e54373dd with no approval). An accept step
+  has no event of its own: the controller ends the Work with a `terminal` event,
+  and the fold of that event does not touch the accept step. A reader of `work
+  show` sees an accept that never ran on a Work it decided. Cases: the Work ends
+  succeeded by its accept step -> that step is `succeeded`; it ends failed by
+  its accept step (a required verdict did not pass, or the operator denied) ->
+  `failed`; it is held at the accept step -> stays `pending` (with `awaiting`
+  naming it, as today); it ends before reaching the accept step (an earlier step
+  failed, cancelled, or a `satisfied` result) -> stays `pending`. A stored
+  record written before the change reads as it does today.'
+anchors:
+  - path: packages/work/src/record.ts
+    excerpt: for (const step of Object.values(steps)) delete step.waiting
+  - path: packages/work/src/next-move.ts
+    excerpt: if (s.accept.approval === 'operator' && !decided)
+files:
+  - path: packages/work/src/record.ts
+    why: the fold of the `terminal` event sets the state of the accept step that
+      decided the outcome
+  - path: packages/work/src/next-move.ts
+    why: acceptMove's finish names the accept step, so the terminal event can say
+      which step decided, if the fold needs it
+  - path: packages/work/tests/record.test.ts
+    why: the fold cases above
+  - path: packages/testing/smoke/authority.test.ts
+    why: the mcpappr-4 test approves a held Work through a real Host; it also
+      asserts the accept step's state
+tests:
+  - path: packages/work/tests/record.test.ts
+    name: "an accept step's state follows the outcome it decided: succeeded, failed,
+      pending while held or not reached"
+    redFirst: true
+  - path: packages/testing/smoke/authority.test.ts
+    name: "mcpappr-4: through a real Host, a client named claude-code sees
+      approval.decide marked requiresUserInteraction and approves a held Work,
+      recorded with channel mcp"
+    redFirst: true
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: After an approval through MCP the Work is succeeded and its accept step is
+      succeeded
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "mcpappr-4: through a real Host, a client named claude-code sees
+        approval.decide marked requiresUserInteraction and approves a held Work,
+        recorded with channel mcp"
+  - text: Each case of the goal holds in the fold, and a stored record without any
+      new field reads as before
+    test:
+      path: packages/work/tests/record.test.ts
+      name: "an accept step's state follows the outcome it decided: succeeded, failed,
+        pending while held or not reached"
+tier: standard
+invariants:
+  - A stored Work record stays readable as it was written; a new field on the
+    terminal event is optional
+  - Replay of a Work still matches
+outOfScope:
+  - The state of effect or verify steps
+  - How `work show` prints the record

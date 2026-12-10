@@ -142,7 +142,9 @@ Intent
 When the operator settles what they want ("chốt", "đồng ý", "yes"), store it
 with \`intent_new\` (title; Markdown body with Outcome, Why, Constraints and
 Out of scope) before you write Items. Encouraged for new Items, not required.
-Set \`settledByOperator: true\` only when the operator settled that Intent in
+When it is about what the operator does or sees, its Constraints name the
+channel the operator uses (the desktop app or Remote Control, a terminal, a
+phone), and its Items measure on that channel. Set \`settledByOperator: true\` only when the operator settled that Intent in
 this session; System does not see the conversation, so an Intent without it is
 not counted as an operator act. Likewise call \`artifact_confirm\` (the stored
 Artifact's ID and a note) only when the operator confirmed that dataset or

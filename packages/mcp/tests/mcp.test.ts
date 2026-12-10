@@ -361,6 +361,14 @@ test('the instructions name the three approval tools, when to call them, and the
     assert.ok(text.includes(`\`${command}\``), command)
 })
 
+test("the instructions say an Intent about the operator's own use names the channel the operator uses, and its Items measure there", async () => {
+  // ADR-0035/0037 measured a terminal and `claude -p`, never the desktop app the operator approves from.
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /its Constraints name the channel the operator uses/)
+  assert.match(text, /its Items measure on that channel/)
+})
+
 test('the instructions tell the caller to leave the ref out for an Item (carrybase-5)', async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')

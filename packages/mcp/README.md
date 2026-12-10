@@ -241,10 +241,11 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 
 - **MCP notices do not wake an idle session** — a session that must know when a Work is done runs
   `system work wait <id>` as a background command; the instructions say so.
-- **Approval tools need a person at the client** — a non-interactive client (`claude -p`, `dontAsk`) denies them; the
+- **Approval tools need a person at the client** — a terminal session and a desktop app session ask the person
+  (ADR-0036); a client with nobody to answer (`claude -p`, `dontAsk`) denies them; the
   other operator operations (`workers.*`, `credentials.*`) are not tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive session. The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive terminal session, not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

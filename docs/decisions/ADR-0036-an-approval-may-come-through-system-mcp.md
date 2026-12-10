@@ -68,6 +68,8 @@ The metadata is Claude Code's own extension, not part of MCP. Another client may
 ## Consequences
 
 - An interactive session approves through a prompt the operator answers, with no terminal.
+  Measured on 2026-12-10: a desktop app session (bridge, Claude Code 2.1.336, `auto` mode) showed the prompt for
+  `approval.decide`, with Deny and Allow once only, and the call reached the Host after the operator allowed it.
 - A client that ignores `anthropic/requiresUserInteraction` would approve without asking. The client list exists for
   that reason; widening it is the operator's choice.
 - The record schema gains an optional field for the channel, which a revert does not undo.
