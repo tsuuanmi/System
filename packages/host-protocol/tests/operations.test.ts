@@ -303,7 +303,7 @@ test('every method of the table round-trips over the socket', async () => {
   assert.deepEqual(await call('artifact.confirm', { subject: `sha256:${'a'.repeat(64)}`, note: 'ok' }), {
     confirmation: `confirmation:sha256:${'a'.repeat(64)}`,
   })
-  assert.deepEqual(await call('approval.policy', {}), { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] })
+  assert.deepEqual(await call('approval.policy', {}), { heldWork: true, verifyAgain: true, releaseApprove: true, accounts: true, clients: ['claude-code'] })
   assert.deepEqual(await call('release.approve', { commit: 'ABCDEF1' }), { approval: 'approval:abcdef1' })
   assert.deepEqual(await call('defect.add', { subject: 'p-1', foundBy: 'work:x', reason: 'broke', guardrail: 'packages/work/tests/defect.test.ts' }), {
     defect: 'defect:p-1',

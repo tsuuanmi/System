@@ -75,14 +75,16 @@ read fails with a message that asks for a path or the contents.
 <a id="approval-tools"></a>
 ### Approval tools
 
-Three tools are not rows of the table ([ADR-0036](../../docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md)):
-each does what an operator command does after its terminal confirmation.
+Five tools are not rows of the table ([ADR-0036](../../docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md),
+ADR-0038): each does what an operator command does after its terminal confirmation.
 
 | Tool | Like | Profile switch (`@system/work`) |
 |---|---|---|
 | `approval.decide` | `system approve` / `system deny`: one decision and one reason for one or several held Works | `approval.heldWork` |
 | `work.verifyAgain` | `system work retry <work> --step <verify step>` | `approval.verifyAgain` |
 | `release.approve` | `system release approve <commit>`: returns `{ approval }`, a `release-approval@1` Artifact | `approval.releaseApprove` |
+| `workers.recheck` | `system workers recheck <ref>`: returns `{ ready, state, detail }` (ADR-0038) | `approval.accounts` |
+| `workers.loginRemote` | `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }` (ADR-0038) | `approval.accounts` |
 
 - **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
   the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy

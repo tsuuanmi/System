@@ -73,8 +73,7 @@ test('opsmcp-1: through a real Host, a client named claude-code lists workers.lo
       assert.ok(tool, `${name} is listed`)
       assert.equal(tool._meta?.['anthropic/requiresUserInteraction'], undefined, `${name} asks no one`)
     }
-    for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
-      assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
+    for (const op of ['workers.login', 'credentials.set']) assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
     const result = (await client.callTool({ name: 'credentials.status', arguments: { names: ['OPSMCP_1_UNSET_NAME'] } })) as Called
     assert.notEqual(result.isError, true, result.content[0]?.text)
     assert.deepEqual(JSON.parse(result.content[0]!.text), [{ name: 'OPSMCP_1_UNSET_NAME', configured: false, writable: true }])
@@ -203,7 +202,13 @@ test('mcpappr-4: through a real Host, a client named claude-code sees approval.d
     const raw = await connect(socketPath(h.home))
     try {
       await raw.call('host.hello', { version: VERSION, caller: { type: 'agent', operatorId: 'a1' } })
-      assert.deepEqual(await raw.call('approval.policy', {}), { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] })
+      assert.deepEqual(await raw.call('approval.policy', {}), {
+        heldWork: true,
+        verifyAgain: true,
+        releaseApprove: true,
+        accounts: true,
+        clients: ['claude-code'],
+      })
     } finally {
       raw.close()
     }
@@ -213,8 +218,7 @@ test('mcpappr-4: through a real Host, a client named claude-code sees approval.d
       const decide = tools.find((t) => t.name === 'approval.decide')
       assert.ok(decide, 'approval.decide is listed')
       assert.equal(decide._meta?.['anthropic/requiresUserInteraction'], true)
-      for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
-        assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
+      for (const op of ['workers.login', 'credentials.set']) assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
       const result = (await client.callTool({
         name: 'approval.decide',
         arguments: { workIds: [first, second], decision: 'approved', reason: 'reviewed' },
@@ -347,6 +351,89 @@ ${extra}`,
   return { v, fix: () => writeFileSync(join(dir, '.git', 'environment-fixed'), ''), failed, show }
 }
 
+const ACCOUNT_TOOLS = ['workers.recheck', 'workers.loginRemote']
+
+test('opsmcp-2: through a real Host, a client named claude-code sees workers.recheck and workers.loginRemote marked requiresUserInteraction and calls them over the Operator socket with channel mcp', {
+  timeout: 120_000,
+}, async () => {
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'claude-code' })
+  try {
+    const { tools } = await client.listTools()
+    for (const name of ACCOUNT_TOOLS) {
+      const tool = tools.find((t) => t.name === name)
+      assert.ok(tool, `${name} is listed`)
+      assert.equal(tool._meta?.['anthropic/requiresUserInteraction'], true)
+    }
+    for (const op of ['workers.login', 'credentials.set']) assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
+    // The Host answers for the Account itself: an unregistered one is its own refusal, not "unknown tool" or "not allowed".
+    for (const name of ACCOUNT_TOOLS) {
+      const called = (await client.callTool({ name, arguments: { ref: 'web/chatgpt/none' } })) as Called
+      assert.equal(called.isError, true)
+      assert.match(called.content[0]!.text, /web\/chatgpt\/none/)
+      assert.doesNotMatch(called.content[0]!.text, /unknown tool|not allowed|switched off/)
+    }
+  } finally {
+    await client.close()
+  }
+})
+
+test('opsmcp-2: through a real Host, with approval.accounts off or a client not listed, workers.recheck and workers.loginRemote are not listed and the Host refuses them over the mcp channel', {
+  timeout: 300_000,
+}, async () => {
+  const direct = async (home: string, name: string) => {
+    const socket = await connectHello(operatorSocketPath(home), {
+      version: VERSION,
+      caller: { type: 'human', operatorId: 'a1', channel: { type: 'mcp', client: { name, version: '0' } } },
+    })
+    try {
+      const refused: { code: number; message: string }[] = []
+      for (const op of ACCOUNT_TOOLS)
+        refused.push(
+          await socket.call(op, { ref: 'web/chatgpt/none' }).then(
+            () => ({ code: 0, message: '' }),
+            (e: { code: number; message: string }) => e,
+          ),
+        )
+      return refused
+    } finally {
+      socket.close()
+    }
+  }
+  const unlisted = async (env: unknown, name: string) => {
+    const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: env as Record<string, string>, name })
+    try {
+      const names = (await client.listTools()).tools.map((t) => t.name)
+      for (const op of ACCOUNT_TOOLS) assert.ok(!names.includes(op), `${op} is unlisted`)
+      const called = (await client.callTool({ name: ACCOUNT_TOOLS[0]!, arguments: { ref: 'web/chatgpt/none' } })) as Called
+      assert.equal(called.isError, true)
+      assert.match(called.content[0]!.text, /unknown tool/)
+    } finally {
+      await client.close()
+    }
+  }
+  // A client not in approval.clients, the switch on.
+  await unlisted(cli.env, 'some-other-client')
+  for (const refused of await direct(cli.home, 'some-other-client')) {
+    assert.equal(refused.code, NOT_ALLOWED)
+    assert.match(refused.message, /some-other-client/)
+  }
+  // The switch off in the profile.
+  const off = systemCli('authority-mcp-accounts-off')
+  assert.equal(off.run(['init']).status, 0)
+  writeFileSync(join(off.home, 'profiles', 'system', 'cordis.patch.yml'), '- id: work\n  config:\n    approval:\n      accounts: false\n')
+  await off.start()
+  try {
+    await unlisted(off.env, 'claude-code')
+    for (const refused of await direct(off.home, 'claude-code')) {
+      assert.equal(refused.code, NOT_ALLOWED)
+      assert.match(refused.message, /accounts/)
+    }
+  } finally {
+    await off.stop()
+    rmSync(off.home, { recursive: true, force: true })
+  }
+})
+
 const verifyArgs = (workId: string) => ({ workId, step: 'ship.checks', reason: 'the environment is fixed' })
 
 test('mcpappr-5: through a real Host, a client named claude-code asks a verify step again and approves a release commit over system mcp, each recorded with channel mcp', {
@@ -364,8 +451,7 @@ test('mcpappr-5: through a real Host, a client named claude-code asks a verify s
         assert.ok(tool, `${name} is listed`)
         assert.equal(tool._meta?.['anthropic/requiresUserInteraction'], true)
       }
-      for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
-        assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
+      for (const op of ['workers.login', 'credentials.set']) assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
       const again = (await client.callTool({ name: 'work.verifyAgain', arguments: verifyArgs(workId) })) as Called
       assert.notEqual(again.isError, true, again.content[0]?.text)
       const released = (await client.callTool({ name: 'release.approve', arguments: { commit: 'abcdef1' } })) as Called

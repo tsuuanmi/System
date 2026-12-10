@@ -62,7 +62,7 @@ test('the defaults of today are the schema defaults', () => {
     assert.deepEqual(parse(work.Config, undefined), {
       stallMinutes: 10,
       admission: { maxCpuPressure: 30 },
-      approval: { heldWork: true, verifyAgain: true, releaseApprove: true, clients: ['claude-code'] },
+      approval: { heldWork: true, verifyAgain: true, releaseApprove: true, accounts: true, clients: ['claude-code'] },
     })
     assert.deepEqual(parse(effects.Config, undefined), {
       remote: 'origin',
