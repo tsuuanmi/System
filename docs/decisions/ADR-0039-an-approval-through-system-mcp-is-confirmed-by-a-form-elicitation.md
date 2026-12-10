@@ -34,7 +34,9 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
   - in the terminal form a required string enum reads `not set` until picked, and the operator picked it unaided
     in three of three answers; a boolean is toggled by Space, which the form names only while the field has the
     focus, and the operator left it unset or at its default in five tries before finding the key.
-  The desktop app, and a `--remote-control` session answered from claude.ai, were not measured.
+  - a `claude remote-control` server-mode session (2.1.336) followed from the Claude desktop app declares
+    `elicitation: {form, url}` too, but showed no form: the call waited at its first round with no retry.
+  The phone app and claude.ai on the web were not measured.
 
 ## Decision
 
