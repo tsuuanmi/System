@@ -429,7 +429,7 @@ test('a step that uses another Workflow is expanded in place, with namespaced st
   assert.deepEqual(resolve(parseWorkflow(review), available), resolve(parseWorkflow(review), available, files({})))
 })
 
-test('Sub-workflows: recursion, depth 4, a missing file, an accept step inside and a dotted step ID are refused', () => {
+test('Sub-workflows: recursion, depth 4, a missing file, a dotted step ID are refused', () => {
   const using = (id: string, name: string) => `schema: system.workflow/v1
 id: ${id}
 version: 1
@@ -456,12 +456,40 @@ steps:
   )
   assert.match(refused(using('top', 'l1.yaml'), { ...chain, 'l3.yaml': using('l3', 'l4.yaml'), 'l4.yaml': review }), /deeper than 3/)
   assert.match(refused(using('top', 'nope.yaml'), {}), /nope\.yaml/)
-  assert.match(
-    refused(using('top', 'acc.yaml'), { 'acc.yaml': `${review}  - id: accept\n    dependsOn: [check]\n    accept: { requires: [check] }\n` }),
-    /accept step/,
-  )
   assert.match(refused(`${base}  - id: a.b\n    capabilities: [web.search]\n    outputs: [x]\n`, {}), /a\.b/)
   assert.match(refused(`${base}  - id: s\n    uses: ../escape.yaml\n`, {}), /uses/)
+})
+
+test("i-3: a used Workflow's accept step is dropped at the join, at any depth, and one with approval: operator is refused naming it", () => {
+  const using = (id: string, name: string, tail = '') => `schema: system.workflow/v1
+id: ${id}
+version: 1
+steps:
+  - id: inner
+    uses: ${name}
+${tail}`
+  const acc = (extra = '') => `${review}  - id: accept\n    dependsOn: [check]\n    accept: { requires: [check]${extra} }\n`
+  const ids = (outer: string, texts: Record<string, string>) => resolve(parseWorkflow(outer), available, files(texts)).steps.map((s) => s.id)
+  assert.deepEqual(ids(using('top', 'acc.yaml'), { 'acc.yaml': acc() }), ['inner.write', 'inner.check'])
+  assert.deepEqual(ids(using('top', 'acc.yaml'), { 'acc.yaml': acc(', inconclusive: fail') }), ['inner.write', 'inner.check'])
+  // The using Workflow accepts on the joined verify step.
+  const own = using('top', 'acc.yaml', '  - id: accept\n    dependsOn: [inner]\n    accept: { requires: [inner.check] }\n')
+  assert.deepEqual(ids(own, { 'acc.yaml': acc() }), ['inner.write', 'inner.check', 'accept'])
+  // Two levels down.
+  assert.deepEqual(ids(using('top', 'l1.yaml'), { 'l1.yaml': using('l1', 'acc.yaml'), 'acc.yaml': acc() }), ['inner.inner.write', 'inner.inner.check'])
+  const refusal = (outer: string, texts: Record<string, string>) => {
+    try {
+      ids(outer, texts)
+    } catch (error) {
+      assert.ok(error instanceof WorkflowError)
+      return error.problems.join('; ')
+    }
+    return assert.fail('expected a refusal')
+  }
+  assert.match(refusal(using('top', 'acc.yaml'), { 'acc.yaml': acc(', approval: operator') }), /step inner uses acc\.yaml.*accept.*approval/)
+  assert.match(refusal(using('top', 'l1.yaml'), { 'l1.yaml': using('l1', 'acc.yaml'), 'acc.yaml': acc(', approval: operator') }), /acc\.yaml.*accept/)
+  // On its own the file keeps its accept step.
+  assert.deepEqual(ids(acc(), {}), ['write', 'check', 'accept'])
 })
 
 test('retry names steps that fail and are tried again: the step itself or later verify steps; max is a small count', () => {

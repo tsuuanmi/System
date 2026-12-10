@@ -78,8 +78,10 @@ parameters: the Sub-workflow reads `$with.<name>` in a verify step's `event` and
 values. A `$with` name the step does not give, and a `with` key the Sub-workflow
 does not read, are refused at admission naming both. A `dependsOn`
 on the using step means all its steps; `requires` names joined steps by their
-full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accept step, a `.` in a step ID, more than 32
-steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the
+full ID. A Sub-workflow's own accept step is dropped when it is joined (the using Workflow may accept on the joined
+verify steps as `<uses step>.<step>`); one with `approval: operator` is refused. The compiler's refusals (recursion, depth,
+a Sub-workflow whose accept step has an Approval, a `.` in a step ID, more than 32
+steps once joined, counted after the drop) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
 `develop.yaml`, `maintain.yaml`, `merge.yaml` and `land.yaml` (no Worker step) share one tail this way:
 [`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`

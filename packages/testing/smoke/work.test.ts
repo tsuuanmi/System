@@ -269,6 +269,48 @@ test('a bare Workflow name submits the bundled Workflow, as its file does', () =
   assert.match(unknown.stderr, /unknown workflow "no-such-workflow".*research/)
 })
 
+test('i-3: a Workflow that uses a Workflow with an accept step is admitted and its Work is accepted on the joined verify step', () => {
+  const dir = mkdtempSync(join(home, 'i3-'))
+  writeFileSync(
+    join(dir, 'inner.yaml'),
+    `schema: system.workflow/v1
+id: inner
+version: 1
+steps:
+  - id: write
+    capabilities: [repo.write]
+    inputs: { task: $work.input }
+    outputs: [change]
+  - id: check
+    dependsOn: [write]
+    verify: { capability: code.required-checks, subject: $steps.write.change, criteria: c }
+  - id: accept
+    dependsOn: [check]
+    accept: { requires: [check] }
+`,
+  )
+  const outer = join(dir, 'outer.yaml')
+  writeFileSync(
+    outer,
+    `schema: system.workflow/v1
+id: outer
+version: 1
+steps:
+  - id: sub
+    uses: inner.yaml
+    inputs: { input: $work.input }
+  - id: accept
+    dependsOn: [sub]
+    accept: { requires: [sub.check] }
+`,
+  )
+  const ran = system(['work', 'submit', '--workflow', outer, '--input', input])
+  assert.equal(ran.status, 0, ran.stderr)
+  const state = show(ran.stdout.trim().split('\n')[0]!).state
+  assert.equal(state.status, 'succeeded')
+  assert.deepEqual(Object.keys(state.steps).sort(), ['accept', 'sub.check', 'sub.write'])
+})
+
 test('an invalid Workflow is refused before any Worker runs, and no Work is created', () => {
   rmSync(log, { force: true })
   const broken = join(home, 'broken.yaml')
