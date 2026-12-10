@@ -109,3 +109,5 @@ Claude Code's MCP documentation says MCP tasks need v2.1.304 or later and that A
 session. A one-shot `claude -p` run gets none. The measurement in the Context above was taken while they were off for
 that session. Decision 4 still holds until an Intent decides otherwise: a client of System now offers MCP tasks in an
 interactive session, so serving Works as MCP tasks is a question for a new Intent.
+
+Note: decision 4 was replaced by [ADR-0037](ADR-0037-a-submitted-work-is-an-mcp-task.md) (System serves Works as MCP tasks).

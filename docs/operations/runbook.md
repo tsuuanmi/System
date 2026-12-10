@@ -28,5 +28,7 @@ so a Host must run for them.
   — The deterministic caller, Schedules, the check before a pass and the notifier.
 - [Using System](using-system.md)
   — Following a Work, the STATUS.md of a project, and using System from an agent.
+- [MCP clients](mcp-clients.md)
+  — What each MCP client and session kind offers `system mcp`, measured.
 - [Recovery](recovery.md)
   — Backing up, reading logs, and what to do when the Host or a check fails.

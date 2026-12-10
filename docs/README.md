@@ -24,6 +24,7 @@ source and tests are the authority for implementation behavior.
 | What do System's terms mean? | [GLOSSARY.md](../GLOSSARY.md) | The vocabulary |
 | How does Brainstorm reuse Workers? | [Brainstorm architecture](architecture/brainstorm-composition.md) | Implemented; `packages/workflows/brainstorm.yaml` |
 | How do I start, stop and diagnose the Host? | [Operations runbook](operations/README.md) | Current procedure |
+| What does each MCP client offer `system mcp`? | [MCP clients](operations/mcp-clients.md) | Measured table |
 | How is documentation organized and retired? | [Governance](governance/README.md) | Local documentation policy |
 | How can another repo bootstrap governance? | [Portable bootstrap](governance/bootstrap.md) | Reusable, product-agnostic |
 

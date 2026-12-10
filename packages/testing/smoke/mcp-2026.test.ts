@@ -137,8 +137,13 @@ test('mcpexec-2: through a real Host, system mcp lists no work_watch or work_unw
 test('mcpappr-1: through a real system mcp, the instructions name the skill item-line and no path under .agents/skills/', async () => {
   const instructions = client.getInstructions() ?? ''
   assert.match(instructions, /skill `item-line`/)
-  assert.match(instructions, /~\/\.claude\/skills\/item-line/)
   assert.doesNotMatch(instructions, /\.agents\/skills\//)
+})
+
+test('mcpdoc-1: through a real system mcp, the instructions name the skill item-line and no path under ~/.claude', async () => {
+  const instructions = client.getInstructions() ?? ''
+  assert.match(instructions, /skill `item-line`/)
+  assert.doesNotMatch(instructions, /~\/\.claude/)
 })
 
 /** A raw `system mcp` over stdio: the SDK client cannot offer the Tasks extension, so these tests send the 2026-07-28 envelope themselves. */

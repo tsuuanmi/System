@@ -9,7 +9,7 @@ kind: "package-reference"
 
 `system mcp` ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)) is the way a
 caller session reaches System: a stdio MCP server that is a client of the [Host](../host-protocol/README.md). It serves
-the Host's caller operations as tools, the three approval tools where a person can confirm them, a submitted Work as an
+the Host's caller operations as tools, the five approval tools where a person can confirm them, a submitted Work as an
 MCP task, and Works and Items as resources. It replaces itself (`execve`) with the release the install's `current` link
 points to after a `system update`.
 
@@ -40,7 +40,7 @@ What a session gets, by MCP feature:
 
 | Feature | What `system mcp` serves | Section |
 |---|---|---|
-| Tools | one per caller operation of the Host, and three approval tools where allowed | [Tools](#tools), [Approval tools](#approval-tools) |
+| Tools | one per caller operation of the Host, and five approval tools where allowed | [Tools](#tools), [Approval tools](#approval-tools) |
 | Tasks extension | `work.submit` answered as an MCP task; `tasks/get`, `tasks/cancel` | [A submitted Work as an MCP task](#tasks) |
 | Resources | Works and Items, read only; no subscriptions | [Resources](#resources) |
 | `server/discover` | the capabilities and `INSTRUCTIONS` | [Protocol version](#protocol) |
@@ -51,10 +51,10 @@ What a session gets, by MCP feature:
 
 `system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2;
 [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)). `serveStdio` with `legacy: 'reject'`
-refuses a 2025 `initialize`, and `listenTransport` answers, before the entry sees it, a request (a message with an `id`)
+refuses a 2025 `initialize`, and `stdioTransport` answers, before the entry sees it, a request (a message with an `id`)
 whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before the move, or an
 older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the server
-(`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
+(`/mcp` in Claude Code); a notification is passed to the SDK unchanged (only requests are checked). `server/discover` returns the capabilities and
 `INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
 an HTTP front serves from); it returns the SDK `Server`, its `close` and its Tasks adapter.
 
@@ -229,7 +229,8 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 
 - **Tools.** The caller-authority operations above, named as the table names them (shown with `_` for `.` by some
   clients), each with the operation's summary, JSON Schema of its params and `outputSchema`; and, where allowed, the
-  three approval tools, which the client confirms with the person at every call.
+  five approval tools, which the client confirms with the person at every call (four of the five have no
+  `outputSchema` yet; Item mcpmeta-1 adds them).
 - **Tasks.** A client that offers the Tasks extension gets a submitted Work as a task it can poll and cancel.
 - **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
@@ -251,9 +252,9 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 - **Approval tools need a person at the client** — a terminal session and a desktop app session ask the person
   (ADR-0036); a client with nobody to answer (`claude -p`, `dontAsk`) denies them; the
   `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
-  operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
+  operator operations (`workers.login`, `credentials.set`) are not tools; `workers.recheck` and `workers.loginRemote` are approval tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (what each client offers: [MCP clients](../../docs/operations/mcp-clients.md); ADR-0035, ADR-0037). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

@@ -61,6 +61,7 @@ The metadata is Claude Code's own extension, not part of MCP. Another client may
   that ADR-0016 does not already enforce better.
 - **MCP elicitation through `input_required`:** this is the protocol's own way to ask the person. Claude Code documents
   it only inside its MCP Tasks flow, and System serves no MCP tasks (ADR-0035).
+  Note: System now serves them ([ADR-0037](ADR-0037-a-submitted-work-is-an-mcp-task.md)).
 - **The server checks that a person confirmed:** a stdio server cannot see the client's prompt. Any process that can run
   `system mcp` outside a Sandbox can write a `tools/call` to it. That is the same advisory boundary ADR-0011 decision 1
   already accepts.

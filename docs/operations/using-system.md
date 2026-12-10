@@ -158,10 +158,10 @@ needs no new one (the merge checks still run), another commit or a `gates:` list
 
 The session is an agent: it may use every agent operation on every Work, store
 Tasks and files, and list the Workers. A session outside every Sandbox whose client is named in the profile's `approval.clients`
-(Claude Code by default) also sees the approval tools `approval.decide`, `work.verifyAgain` and `release.approve`, each
+(Claude Code by default) also sees the five approval tools (`approval.decide`, `work.verifyAgain`, `release.approve`, `workers.recheck`, `workers.loginRemote`), each
 used after the client's own per-call prompt and each with its switch in the `work` row's config
 ([ADR-0036](../decisions/ADR-0036-an-approval-may-come-through-system-mcp.md); the table is in the
-[`@system/mcp` README](../../packages/mcp/README.md#approval-tools)).
+[`@system/mcp` README](../../packages/mcp/README.md#approval-tools); which clients show the prompt: [MCP clients](mcp-clients.md)).
 Otherwise it cannot approve or deny, ask a verify step again, or approve a release commit (only the operator socket
 serves them, and the session does not reach it:
 [ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)): a human runs `system approve`,
