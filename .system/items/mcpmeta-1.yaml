@@ -1,0 +1,58 @@
+id: mcpmeta-1
+title: Every system mcp tool has a title, an outputSchema and accurate hints
+goal: "Tools carry only readOnlyHint and destructiveHint, no title, and four of
+  the five approval tools (work.verifyAgain, release.approve, workers.recheck,
+  workers.loginRemote) have no outputSchema. Behaviour: every tool of tools/list
+  has (1) a `title`, a short human name derived from the operation name, which a
+  row may override; (2) `openWorldHint: false`, since every tool talks only to
+  the local Host; (3) `idempotentHint: true` for a read, false for a write
+  unless its row says it is idempotent. A write is not idempotent by its
+  commandId through MCP: the server makes a fresh `mcp-<uuid>` commandId on each
+  call that gives none, so a client that repeats the same tools/call (Claude
+  Code repeats once a call pending at a closed connection) would write twice;
+  (4) an outputSchema, including the four approval tools, matching what each
+  returns. The annotations stay derived in one place (annotationsOf)."
+anchors:
+  - path: packages/host-protocol/src/index.ts
+    excerpt: "export const annotationsOf = (row: Method): { readOnlyHint: boolean;
+      destructiveHint: boolean } => ({"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "annotations: { readOnlyHint: false, destructiveHint: false },"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "return await offered.client.call(name, kind === 'accounts' ? args : {
+      ...args, commandId: `mcp-${randomUUID()}` })"
+files:
+  - path: packages/host-protocol/src/index.ts
+    why: annotationsOf derives title, openWorldHint and idempotentHint
+  - path: packages/host-protocol/src/operations.ts
+    why: a row may set an idempotent flag or a title override, only where needed
+  - path: packages/mcp/src/mcp.ts
+    why: "approval tools: title, hints and outputSchema"
+  - path: packages/testing/smoke/mcp-output.test.ts
+    why: the test through a real Host
+  - path: packages/mcp/README.md
+    why: "Tools and Approval tools: the metadata served"
+tests:
+  - path: packages/testing/smoke/mcp-output.test.ts
+    name: "mcpmeta-1: through a real Host, every listed tool has a title, an
+      outputSchema and openWorldHint false, and idempotentHint is true for reads
+      only unless the row says so"
+    redFirst: true
+  - path: packages/cli/tests/mcp-schema.test.ts
+    name: the printed table matches the registered MCP tools, with their annotations
+entry: packages/testing/smoke/mcp-output.test.ts
+doneWhen:
+  - text: Every listed tool, the approval tools included, has a title, an
+      outputSchema and accurate hints
+    test:
+      path: packages/testing/smoke/mcp-output.test.ts
+      name: "mcpmeta-1: through a real Host, every listed tool has a title, an
+        outputSchema and openWorldHint false, and idempotentHint is true for
+        reads only unless the row says so"
+intent: 37218c624cc8
+tier: standard
+invariants:
+  - Tool names, input schemas and results do not change
+  - No icons
+outOfScope:
+  - Elicitation for approvals (ADR-0039, later)

@@ -34,8 +34,8 @@ const sessions: McpSession[] = []
 let url = ''
 
 /**
- * Scenarios of the suite that do not apply to this server: a capability it does not declare (it declares `tools` with `listChanged` and `resources` with
- * `subscribe`), or a fixture of the suite's reference server it has not. Each has its reason. The suite runs them and they fail; every other scenario must pass.
+ * Scenarios of the suite that do not apply to this server: a capability it does not declare (it declares `tools` with `listChanged`, `resources: {}` and the
+ * Tasks extension), or a fixture of the suite's reference server it has not. Each has its reason. The suite runs them and they fail; every other scenario must pass.
  */
 const NOT_APPLICABLE: Record<string, string> = {
   'completion-complete': 'completions: the server declares no `completions` capability',

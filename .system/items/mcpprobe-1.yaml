@@ -1,0 +1,86 @@
+id: mcpprobe-1
+title: One hand-run MCP client probe replaces the Tasks probe
+goal: "Measuring what a client offers is done by scripts/mcp-tasks-probe.mjs,
+  which records only whether tools/call offers the Tasks extension. The Intent
+  needs more before ADR-0039: whether a client declares elicitation (form, url)
+  and whether it answers a form-mode MRTR elicitation inside a plain tools/call.
+  Replace it with new scripts/mcp-client-probe.mjs, a stdio MCP server of the
+  2026-07-28 era (plain Node, no dependency, like the old one) that appends one
+  JSON line per server/discover, tools/call and tasks/* to the log given by
+  --log: {at, method, client: {name, version}, protocolVersion, tasks,
+  elicitation: {form, url}} read from the request's _meta (clientInfo,
+  clientCapabilities). It serves two tools: `probe` (declares
+  execution.taskSupport optional, answers with a complete result, as the old
+  one) and `probe_confirm`, which on its first call returns resultType
+  input_required with one form-mode elicitation/create (a boolean field
+  `confirm`) and an opaque requestState, and on the retry that carries
+  inputResponses logs the action (accept, decline, cancel) and the content, then
+  answers with a complete result. It never returns a task. Delete
+  scripts/mcp-tasks-probe.mjs and scripts/tests/mcp-tasks-probe.test.ts;
+  scripts/README.md, ADR-0035 and ADR-0037 link to the new script;
+  docs/operations/mcp-clients.md (created by mcpdoc-1, which this Item comes
+  after) says how a row is measured with it."
+anchors:
+  - path: scripts/mcp-tasks-probe.mjs
+    excerpt: "// A hand-run measurement (Item mcpappr-2, ADR-0035): does a client
+      send the MCP Tasks extension on `tools/call`? An MCP server over stdio"
+  - path: scripts/README.md
+    excerpt: "- **`scripts/mcp-tasks-probe.mjs`** is a hand-run probe, not a check:
+      a client under test starts it (`claude mcp add`) to show whether it sends
+      the MCP Tasks extension on `tools/call`."
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    excerpt: Measured with
+      [`scripts/mcp-tasks-probe.mjs`](../../scripts/mcp-tasks-probe.mjs)
+  - path: docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md
+    excerpt: Re-measured on 2026-12-10 with `scripts/mcp-tasks-probe.mjs`
+files:
+  - path: scripts/mcp-client-probe.mjs
+    why: the probe
+    new: true
+  - path: scripts/tests/mcp-client-probe.test.ts
+    why: drives the script as a child process over stdio, as the old test did
+    new: true
+  - path: scripts/mcp-tasks-probe.mjs
+    why: deleted
+  - path: scripts/tests/mcp-tasks-probe.test.ts
+    why: deleted; its cases move to the new test
+  - path: scripts/README.md
+    why: the new script's line replaces the old
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    why: link to the new script
+  - path: docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md
+    why: link to the new script
+tests:
+  - path: scripts/tests/mcp-client-probe.test.ts
+    name: "mcpprobe-1: the probe logs clientInfo, protocol version, Tasks and
+      declared elicitation modes for server/discover and tools/call"
+    redFirst: true
+  - path: scripts/tests/mcp-client-probe.test.ts
+    name: "mcpprobe-1: probe_confirm answers input_required with a form elicitation,
+      and a retry with inputResponses logs the action and completes"
+    redFirst: true
+entryNone: a hand-run script, not a System entry; the test runs it as a process over stdio
+doneWhen:
+  - text: The probe logs the declared capabilities of each request
+    test:
+      path: scripts/tests/mcp-client-probe.test.ts
+      name: "mcpprobe-1: the probe logs clientInfo, protocol version, Tasks and
+        declared elicitation modes for server/discover and tools/call"
+  - text: probe_confirm runs one MRTR round trip and logs the answer
+    test:
+      path: scripts/tests/mcp-client-probe.test.ts
+      name: "mcpprobe-1: probe_confirm answers input_required with a form elicitation,
+        and a retry with inputResponses logs the action and completes"
+  - text: scripts/mcp-tasks-probe.mjs and its test are gone and no file links to
+      them; docs/operations/mcp-clients.md says how a row is measured with the
+      new probe
+after:
+  - mcpdoc-1
+intent: 37218c624cc8
+tier: standard
+invariants:
+  - scripts/mcp-probe.mjs (the mcp afterInstall check) is unchanged
+  - No regex over English text
+outOfScope:
+  - Running the measurement on real clients (the caller session does it)
+  - Any change to system mcp

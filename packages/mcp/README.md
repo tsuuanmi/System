@@ -9,7 +9,7 @@ kind: "package-reference"
 
 `system mcp` ([ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)) is the way a
 caller session reaches System: a stdio MCP server that is a client of the [Host](../host-protocol/README.md). It serves
-the Host's caller operations as tools, the three approval tools where a person can confirm them, a submitted Work as an
+the Host's caller operations as tools, the five approval tools where a person can confirm them, a submitted Work as an
 MCP task, and Works and Items as resources. It replaces itself (`execve`) with the release the install's `current` link
 points to after a `system update`.
 
@@ -40,7 +40,7 @@ What a session gets, by MCP feature:
 
 | Feature | What `system mcp` serves | Section |
 |---|---|---|
-| Tools | one per caller operation of the Host, and three approval tools where allowed | [Tools](#tools), [Approval tools](#approval-tools) |
+| Tools | one per caller operation of the Host, and five approval tools where allowed | [Tools](#tools), [Approval tools](#approval-tools) |
 | Tasks extension | `work.submit` answered as an MCP task; `tasks/get`, `tasks/cancel` | [A submitted Work as an MCP task](#tasks) |
 | Resources | Works and Items, read only; no subscriptions | [Resources](#resources) |
 | `server/discover` | the capabilities and `INSTRUCTIONS` | [Protocol version](#protocol) |
@@ -51,19 +51,21 @@ What a session gets, by MCP feature:
 
 `system mcp` serves only MCP 2026-07-28 on `@modelcontextprotocol/server` (SDK v2;
 [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)). `serveStdio` with `legacy: 'reject'`
-refuses a 2025 `initialize`, and `listenTransport` answers, before the entry sees it, a request (a message with an `id`)
+refuses a 2025 `initialize`, and `stdioTransport` answers, before the entry sees it, a request (a message with an `id`)
 whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before the move, or an
-older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the server
-(`/mcp` in Claude Code); a notification without a version is dropped. `server/discover` returns the capabilities and
-`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
+older MCP) with -32602 (a request missing a required field, `basic/index` `_meta`) and a message telling the client to reconnect the server
+(`/mcp` in Claude Code); a request naming a version no server supports gets the SDK's -32022 with `data.supported: ["2026-07-28"]`;
+a notification is passed to the SDK unchanged (only requests are checked). `server/discover` returns the capabilities, `INSTRUCTIONS` and `serverInfo` with the running release's version (as `system --version` reads it). `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
 an HTTP front serves from); it returns the SDK `Server`, its `close` and its Tasks adapter.
 
 <a id="tools"></a>
 ### Tools
 
 One tool per operation of the Host's table marked `authority: 'caller'`, with the row's zod params as JSON Schema, its
-summary as the description, its `result` as `outputSchema`, and `readOnlyHint` and `destructiveHint` annotations from
-the same row (`toolsOf`, `tools`). Each call is forwarded over the socket to the Host as an `agent` caller, and returns
+summary as the description, its `result` as `outputSchema`, a `title` (derived from the name; a row's `title` overrides it)
+and the annotations `readOnlyHint`, `destructiveHint`, `idempotentHint` (true for a read, false for a write unless its row
+says `idempotent`: a `commandId` made by this server is fresh per call, so a repeated write would write twice) and
+`openWorldHint: false`, all from the same row (`annotationsOf`, `toolsOf`, `tools`). Each call is forwarded over the socket to the Host as an `agent` caller, and returns
 `structuredContent` beside the text; a result that is not an object (a list, a text) is the `result` property of one.
 A test fails for a caller row without a `result` schema.
 
@@ -86,6 +88,7 @@ ADR-0038): each does what an operator command does after its terminal confirmati
 | `workers.recheck` | `system workers recheck <ref>`: returns `{ ready, state, detail }` (ADR-0038) | `approval.accounts` |
 | `workers.loginRemote` | `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }` (ADR-0038) | `approval.accounts` |
 
+- **Metadata as the table's.** The five carry a `title` and the same annotations (`annotationsOf`: writes, not idempotent, not open-world) and an `outputSchema`; the four that forward a row take it from that row's `result`.
 - **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
   the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy
   from the Host's `approval.policy`.
@@ -130,6 +133,12 @@ a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resou
 -32602 and is not acknowledged. A session reads the resource, or runs `system work wait <id>` as a background command
 (see the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
 
+A URI that names no resource, and an Item a repository does not have, are answered with -32602 and `data.uri` (`server/resources`, Error
+Handling). `server/discover`, `tools/list`, `resources/list`, `resources/templates/list` and `resources/read` carry `ttlMs: 0` and
+`cacheScope: "private"` (the SDK 2.5.0 default; `utilities/caching` requires the hints): a client keeps no list past the next call, so a
+`tools/list` that varies with the Operator socket and the client is never stale. A task's `ttlMs` is `null`, which the Tasks extension
+schema allows ("null for unlimited"). `tools/list` is in the order of the Host's method table, then the approval tools, the same each time.
+
 <a id="recovery"></a>
 ### Across `system update`
 
@@ -154,6 +163,10 @@ A session outlives `system update`:
   `unknown tool <name>`.
 - A lost connection says why (the Host stopped or was restarted), so a session can tell it from a Host that never ran.
 - An unreadable resource URI is `unknown resource <uri>: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`.
+- `notifications/cancelled` for an open `tools/call` or `resources/read` that only reads (a row with `read`) aborts its Host call, and
+  for `workers.loginWait` ends the wait as its own `cancel` does; no response is sent for that id. A write already sent is not undone or
+  retried: the Host finishes and records it and only its response is not sent. An unknown or finished id changes nothing; a Task is
+  cancelled only by `tasks/cancel`.
 - A notification the client never got goes to stderr as `system: mcp: <what> not sent: <reason>`.
 - `system mcp` takes no argument; one is refused with `usage: system mcp` and exit code 2.
 - The session ends when the client closes stdin; the exit code is 0.
@@ -229,7 +242,8 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 
 - **Tools.** The caller-authority operations above, named as the table names them (shown with `_` for `.` by some
   clients), each with the operation's summary, JSON Schema of its params and `outputSchema`; and, where allowed, the
-  three approval tools, which the client confirms with the person at every call.
+  five approval tools, which the client confirms with the person at every call (four of the five have no
+  `outputSchema` yet; Item mcpmeta-1 adds them).
 - **Tasks.** A client that offers the Tasks extension gets a submitted Work as a task it can poll and cancel.
 - **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
@@ -251,9 +265,9 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 - **Approval tools need a person at the client** — a terminal session and a desktop app session ask the person
   (ADR-0036); a client with nobody to answer (`claude -p`, `dontAsk`) denies them; the
   `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
-  operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
+  operator operations (`workers.login`, `credentials.set`) are not tools; `workers.recheck` and `workers.loginRemote` are approval tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (what each client offers: [MCP clients](../../docs/operations/mcp-clients.md); ADR-0035, ADR-0037). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

@@ -68,6 +68,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         attemptId: request.attemptId,
       })
     ).id
+  const ending: ((report: { signedIn: boolean; detail: string }) => void)[] = []
   const workerRun = (ref: string): Parameters<Capabilities['registerWorker']>[0] => ({
     ref,
     // It runs no process: a lost attempt of it is gone at once.
@@ -75,6 +76,23 @@ export function apply(ctx: Context, config: Config = {}): void {
       return true
     },
     capabilities: config.workers ?? [],
+    // SYSTEM_FAKE_SIGNIN_LOG: a sign-in `wait` that stays until a `cancel` ends it; each call is a line of the file.
+    ...(process.env.SYSTEM_FAKE_SIGNIN_LOG
+      ? {
+          async signIn(step: { step: string; cancel?: boolean }) {
+            const log = process.env.SYSTEM_FAKE_SIGNIN_LOG!
+            if (step.step !== 'wait') throw new Error('the fake sign-in only waits')
+            appendFileSync(log, `${step.cancel ? 'cancel' : 'wait'} ${ref}\n`)
+            const report = { signedIn: false, detail: 'cancelled' }
+            if (step.cancel) {
+              for (const end of ending) end(report)
+              ending.length = 0
+              return report
+            }
+            return new Promise<typeof report>((resolve) => ending.push(resolve))
+          },
+        }
+      : {}),
     async run(request) {
       if (process.env.SYSTEM_FAKE_LOG) appendFileSync(process.env.SYSTEM_FAKE_LOG, `${request.workId} ${request.stepId} ${request.attemptId}\n`)
       if (process.env.SYSTEM_FAKE_CRASH_AT === request.stepId) process.kill(process.pid, 'SIGKILL')

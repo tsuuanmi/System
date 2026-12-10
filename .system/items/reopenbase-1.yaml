@@ -1,0 +1,65 @@
+id: reopenbase-1
+title: A reopened implement starts from the Task's base, so a retry can drop a
+  bad commit
+goal: "work:64ea02a8-d9cd-5fc5-809e-91bb51def86e (credmask-1, 2026-12-10): the
+  first implement commit 1d2868cf held a token-shaped test value; the secrets
+  check (gitleaks over base..HEAD) failed; the reopened attempt fixed the file
+  and said it squashed, but its change commit 167b19f6 had parent 1d2868cf, so
+  the secrets check failed again on 1d2868cf, and no retry could pass: the Work
+  had to be cancelled and submitted anew. Cause: a reopened attempt's inputs are
+  `task`, `previous` and `failure` with no `base`, and the workspace starts from
+  the first git-tree input by rank, `previous`, so the new change is built on
+  the previous commit. Behaviour: when an attempt has `previous` and no `base`,
+  the working directory starts from the Task's base commit and the previous
+  change is carried onto it uncommitted, as `reopen.carried` already does after
+  a refused publish (where `base` is given); the change the attempt captures
+  then has the Task's base as its parent, and its tree is the attempt's own. The
+  previous change stays readable as the `previous` input. A takeover's partial
+  output (also `previous`) is carried the same way."
+anchors:
+  - path: packages/attempt/src/workspace.ts
+    excerpt: "const rank = (name: string) => (name === 'base' ? 0 : name ===
+      'previous' ? 1 : 2)"
+  - path: packages/attempt/src/workspace.ts
+    excerpt: if (carried && names[0] === 'base' && reopen) {
+  - path: packages/attempt/src/workspace.ts
+    excerpt: if (task.base && !ws.base) ws.base =
+      artifacts.requireContent<GitTreeContent>(task.base, GIT_TREE_KIND.kind)
+files:
+  - path: packages/attempt/src/workspace.ts
+    why: with `previous` and no `base`, start from the Task's base and carry
+      `previous` uncommitted
+  - path: packages/attempt/tests/lifecycle.test.ts
+    why: the workspace cases
+  - path: packages/testing/smoke/verify.test.ts
+    why: the reopen tests of implement through a real Host; a new one for the
+      dropped commit
+tests:
+  - path: packages/testing/smoke/verify.test.ts
+    name: "reopenbase-1: Software Engineering: a reopened implement after a failing
+      check captures a change whose parent is the Task's base, so a commit of
+      the first attempt is not in base..HEAD"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "Software Engineering: work retry of the implement step records the step's
+      last output as previous"
+  - path: packages/testing/smoke/verify.test.ts
+    name: "Software Engineering: work retry of the implement step after a failing
+      check hands the Worker the verdict as input failure"
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: A reopened implement's change has the Task's base as parent and holds the
+      attempt's tree; a commit only the first attempt made is not in base..HEAD
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "reopenbase-1: Software Engineering: a reopened implement after a failing
+        check captures a change whose parent is the Task's base, so a commit of
+        the first attempt is not in base..HEAD"
+tier: standard
+invariants:
+  - The previous change stays an input the Worker can read (`previous`)
+  - After a refused publish (`base` given) the attempt starts from `base` as
+    today
+  - A stored change Artifact is never rewritten
+outOfScope:
+  - What the secrets check scans

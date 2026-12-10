@@ -53,7 +53,7 @@ at the same time.
 ```
 
 `system mcp` is an agent client of the same socket: a stdio MCP server that
-offers only the operations the table marks `authority: 'caller'`, and forwards each call; each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` (Item itemf-7).
+offers the operations the table marks `authority: 'caller'` and forwards each call, and also serves the five approval tools ([ADR-0036](../decisions/ADR-0036-an-approval-may-come-through-system-mcp.md), ADR-0038) and the Tasks adapter ([ADR-0037](../decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md)); each tool declares the `outputSchema` of its row's `result` and returns `structuredContent` (Item itemf-7).
 
 ## Parts
 

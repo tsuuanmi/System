@@ -241,6 +241,7 @@ export function operations(services: Services) {
     }),
     'work.verifyAgain': row({
       authority: 'operator',
+      result: workRecord,
       summary:
         "Ask a verify step of failed, cancelled or held Work again as a new attempt on the same subject with the same pinned criteria, and return its record once it is running; its earlier verdict stays recorded and no longer counts, the steps after it are reset. Only a human caller, on the operator socket; the CLI sends it as `system work retry <work> --step <verify step>` after its terminal confirmation, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.verifyAgain` is on and the client is in `approval.clients`.",
       params: z.object({ workId, step: z.string().min(1), reason: z.string().default('retried by the operator'), commandId }).strict(),
@@ -377,6 +378,7 @@ export function operations(services: Services) {
     }),
     'release.approve': row({
       authority: 'operator',
+      result: z.looseObject({ approval: z.string() }),
       summary:
         "Store a `release-approval@1` Artifact: the Operator approves the commit of `dev` (7 to 40 hex characters) for release: `{ approval }`, the Artifact ID. A caller session may then release that commit also when it touches what is not delegated; `work.report` does not list it in `releaseViolations`. Only a human caller, on the operator socket; the CLI sends it as `system release approve <commit>` after its terminal confirmation, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.releaseApprove` is on and the client is in `approval.clients`.",
       params: z.object({ commit: z.string().regex(/^[0-9a-fA-F]{7,40}$/), commandId }).strict(),
@@ -692,6 +694,7 @@ export function operations(services: Services) {
     }),
     'workers.loginRemote': row({
       authority: 'operator',
+      result: z.looseObject({ url: z.string(), port: z.number(), ssh: z.string(), expiresAt: z.number() }),
       summary:
         "Start a remote sign-in of a browser Account: its profile opens headed on a private display and a viewer is served on 127.0.0.1 behind a random token. Returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. Follow with `workers.loginWait`. `system mcp` offers it as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
       params: z.object({ ref: z.string().min(1) }).strict(),
@@ -710,6 +713,7 @@ export function operations(services: Services) {
     }),
     'workers.recheck': row({
       authority: 'operator',
+      result: z.looseObject({ ready: z.boolean(), state: z.string(), detail: z.string() }),
       summary:
         "Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`. The CLI sends it as `system workers recheck`, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
       params: z.object({ ref: z.string().min(1) }).strict(),

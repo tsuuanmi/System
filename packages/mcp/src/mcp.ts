@@ -15,13 +15,15 @@
  * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`, `accounts`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
  * `_meta["anthropic/requiresUserInteraction"]` so that Claude Code asks the person at every call, and each call goes over the Operator socket as a
  * human caller with channel `mcp`. The Host refuses what the policy does not allow, whatever this server listed.
- * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
- * telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
+ * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version is refused with -32602 and a 2025 `initialize` with -32022,
+ * both telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
+import { ProtocolError, ProtocolErrorCode, Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
 import { CLOCKS } from '@system/work/contract'
@@ -43,7 +45,8 @@ export const toolsOf = ({ operations, tableOf }: Code) =>
       description: row.summary,
       inputSchema: paramsSchemaOf(row),
       outputSchema: outputSchemaOf(row),
-      annotations: annotationsOf(row),
+      title: annotationsOf(name, row).title,
+      annotations: annotationsOf(name, row),
     }))
 
 /** Rows of the table that are the Host's answers to this server itself, not tools. */
@@ -114,8 +117,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
    Read the skill \`item-line\` before writing or rewriting an Item line
-   (installed as ~/.claude/skills/item-line by system init and system
-   update): a claim about the code rests on an
+   (system init and system update
+   install it): a claim about the code rests on an
    Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
    that breaks the Anchor rule (force does not lift it); a Pass skips it as
    "needs Anchors".
@@ -243,6 +246,16 @@ function boundText(text: string, tool: string): string {
 
 const DECIDE = 'approval.decide'
 
+/** The table's rows, for the shapes of the approval tools that forward one (`outputSchema`). */
+const ROWS = tableOf(operations({} as Services))
+/** The `outputSchema` of the row an approval tool forwards. */
+const outputOf = (name: string) => outputSchemaOf(ROWS[name]!)
+/** The `title` and `annotations` of an approval tool, derived as a table row's are: a write, not idempotent. */
+const metaOf = (name: string) => {
+  const annotations = annotationsOf(name, {})
+  return { title: annotations.title, annotations }
+}
+
 /** The client a request names (`clientInfo` in its envelope, MCP 2026-07-28), else the one the SDK holds from the session. */
 const CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
 
@@ -268,7 +281,7 @@ const decideTool = {
     },
     required: ['decided'],
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  ...metaOf('approval.decide'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -290,7 +303,8 @@ const verifyAgainTool = {
     required: ['workId', 'step'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('work.verifyAgain'),
+  ...metaOf('work.verifyAgain'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -305,12 +319,14 @@ const releaseApproveTool = {
     required: ['commit'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('release.approve'),
+  ...metaOf('release.approve'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 const RECHECK = 'workers.recheck'
 const LOGIN_REMOTE = 'workers.loginRemote'
+const LOGIN_WAIT = 'workers.loginWait'
 
 /** The tool `workers.recheck` (ADR-0038 decision 1): a quarantined or cooling-down browser Account rechecked. */
 const recheckTool = {
@@ -323,7 +339,8 @@ const recheckTool = {
     required: ['ref'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('workers.recheck'),
+  ...metaOf('workers.recheck'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -338,7 +355,8 @@ const loginRemoteTool = {
     required: ['ref'],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false },
+  outputSchema: outputOf('workers.loginRemote'),
+  ...metaOf('workers.loginRemote'),
   _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
@@ -373,7 +391,18 @@ const resourceOf = (uri: string): Resource => {
   if (item) return { kind: 'item', repository: item[1]!, item: item[2]! }
   const items = ITEMS_URI.exec(uri)?.[1]
   if (items) return { kind: 'items', repository: items }
-  throw new Error(`unknown resource ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`)
+  // server/resources, Error Handling (2026-07-28): a resource that does not exist is -32602 with `data.uri`.
+  throw new ProtocolError(
+    ProtocolErrorCode.InvalidParams,
+    `resource not found: ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`,
+    { uri },
+  )
+}
+
+/** The running release's version, as `system --version` reads it: `packages/cli/package.json` of the tree this file is in (a checkout or `releases/<commit>`). */
+const releaseVersion = (): string => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+  return (JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string }).version
 }
 
 /** What `createMcpServer` returns: the SDK server, and the close of its Host connection. */
@@ -408,7 +437,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
   const server = new Server(
-    { name: 'system', version: '0.0.0' },
+    { name: 'system', version: releaseVersion() },
     { capabilities: { tools: { listChanged: true }, resources: {}, extensions: { [TASKS]: {} } }, instructions: INSTRUCTIONS },
   )
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
@@ -587,9 +616,29 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
    * repeat from its receipt). Any other write may have been done before the connection closed, so it reports the
    * error and the next call reconnects.
    */
-  const forwarded = async (method: string, given: object): Promise<unknown> => {
+  const forwarded = async (method: string, given: object, cancelled?: AbortSignal): Promise<unknown> => {
     // A write that takes a `commandId` gets one here, before the first send, so that the repeat reuses it.
     const row = rows.get(method)
+    // A cancel ends only what reads or waits; a write already sent is not undone or repeated, the Host finishes it (its response is not sent).
+    const signal = row?.read || method === LOGIN_WAIT ? cancelled : undefined
+    if (method === LOGIN_WAIT && signal) {
+      // The wait ends as `system workers login --remote` ends it on Ctrl-C: a call of its own, on its own connection.
+      signal.addEventListener(
+        'abort',
+        () => {
+          void open(who, () => {})
+            .then(async (own) => {
+              try {
+                await own.call(LOGIN_WAIT, { ...(given as { ref: string }), cancel: true })
+              } finally {
+                own.close()
+              }
+            })
+            .catch(() => {})
+        },
+        { once: true },
+      )
+    }
     const params = withCommandId(row, given, 'mcp-')
     const again = repeatable(row, params)
     let client: Client
@@ -599,19 +648,21 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       throw failed(error)
     }
     try {
-      return await client.call(method, params)
+      return await client.call(method, params, undefined, signal)
     } catch (error) {
+      if (signal?.aborted) throw error
       if (!lost(error) || !again) throw failed(error)
       session = undefined
     }
     try {
-      return await (await link()).call(method, params)
+      return await (await link()).call(method, params, undefined, signal)
     } catch (error) {
+      if (signal?.aborted) throw error
       throw failed(error)
     }
   }
   /** The result of a tool call, as `tools/call` answers it: an error is the result's `isError`, never a protocol error. */
-  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown) => {
+  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown, cancelled?: AbortSignal) => {
     try {
       if (name === DECIDE) {
         const result = await decide(given, meta)
@@ -624,7 +675,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)
       let args = withWorkflowFile(name, given)
       if (name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
-      return shownResult(name, await forwarded(name, args))
+      return shownResult(name, await forwarded(name, args, cancelled))
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
     }
@@ -638,7 +689,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
     }
   }
-  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope))
+  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope, ctx.mcpReq.signal))
   /**
    * The Tasks adapter (ADR-0037). The SDK's server (@modelcontextprotocol/server 2.5.0) has no runtime for the 2026-07-28 Tasks extension, so
    * `work.submit` offered Tasks and `tasks/*` are answered here, before it. Nothing is kept: a task is the Work, and its ID is the Work ID.
@@ -711,16 +762,19 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     })),
   }))
   /** The data of a resource: a Work's record, the `items.query` of a repository, or one Item of it. */
-  const readResource = async (resource: Resource): Promise<{ data: unknown; tool: string }> => {
-    if (resource.kind === 'work') return { data: boundShow(await forwarded('work.show', { workId: resource.workId })), tool: 'work.show' }
-    const query = (await forwarded('items.query', { repository: resource.repository })) as { items: { id: string }[] }
+  const readResource = async (resource: Resource, cancelled?: AbortSignal): Promise<{ data: unknown; tool: string }> => {
+    if (resource.kind === 'work') return { data: boundShow(await forwarded('work.show', { workId: resource.workId }, cancelled)), tool: 'work.show' }
+    const query = (await forwarded('items.query', { repository: resource.repository }, cancelled)) as { items: { id: string }[] }
     if (resource.kind === 'items') return { data: query, tool: 'items.query' }
     const item = query.items.find((i) => i.id === resource.item)
-    if (!item) throw new Error(`no Item ${resource.item} in ${resource.repository}`)
+    if (!item)
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `resource not found: no Item ${resource.item} in ${resource.repository}`, {
+        uri: `system://item/${resource.repository}/${resource.item}`,
+      })
     return { data: { repository: resource.repository, item }, tool: 'items.query' }
   }
-  server.setRequestHandler('resources/read', async ({ params }) => {
-    const { data, tool } = await readResource(resourceOf(params.uri))
+  server.setRequestHandler('resources/read', async ({ params }, ctx) => {
+    const { data, tool } = await readResource(resourceOf(params.uri), ctx.mcpReq.signal)
     return { contents: [{ uri: params.uri, mimeType: 'application/json', text: boundText(JSON.stringify(data), tool) }] }
   })
   server.setRequestHandler('resources/templates/list', () => ({
@@ -771,7 +825,7 @@ const isRequest = (message: JSONRPCMessage): message is JSONRPCMessage & { id: s
 
 const PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion'
 
-/** The answer to a request that names no protocol version, or a 2025 `initialize`: the session predates MCP 2026-07-28 and reconnects. */
+/** The answer to a request that names no protocol version (-32602) or a 2025 `initialize`: the session predates MCP 2026-07-28 and reconnects. */
 const RECONNECT =
   'This session opened before `system mcp` moved to MCP 2026-07-28, or speaks an older MCP: it names no protocol version. Reconnect the server (`/mcp` in Claude Code).'
 
@@ -800,7 +854,7 @@ export interface Follow {
 /**
  * A stdio transport over the process's own stdin and stdout. It reads the lines itself (the SDK's stdio transport keeps its buffer private,
  * and a server may exec only when none is held), answers before the SDK entry sees them what `system mcp` does not serve (a request naming
- * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
+ * no protocol version: -32602, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
  * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
 function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks: (message: Request) => Promise<Answer | undefined>): Transport {
@@ -868,7 +922,11 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks:
   const deliver = async (message: JSONRPCMessage): Promise<void> => {
     if (isRequest(message)) {
       if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
-        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })
+        // basic/index `_meta`: a request missing a required field MUST get -32602 (an unsupported version is -32022, served by the SDK).
+        // A 2025 `initialize` is a version no server of this era supports: -32022 with what is supported.
+        const error =
+          message.method === 'initialize' ? { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } : { code: -32602, message: RECONNECT }
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error })
         return
       }
       if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {

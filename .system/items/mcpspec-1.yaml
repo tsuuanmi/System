@@ -1,0 +1,94 @@
+id: mcpspec-1
+title: system mcp follows the 2026-07-28 spec on serverInfo, cache hints and
+  error codes
+goal: "Check each point against the MCP 2026-07-28 specification
+  (modelcontextprotocol.io/specification/2026-07-28: changelog, basic,
+  basic/transports/stdio, server/resources, server/tools) and the Tasks
+  extension, and fix what differs, each with a test red first; a point already
+  right is written in the Work's result as already right with the spec text, and
+  gets no code change. (1) serverInfo says version 0.0.0; it should be the
+  running release's version (from the install, as `system --version` reads it).
+  (2) ttlMs and cacheScope on server/discover, tools/list, resources/list,
+  resources/templates/list and resources/read: whether the revision requires
+  them, and whether SDK 2.5.0 fills them; tools/list varies with the Operator
+  socket and the client, so its cache hint must not let a client keep a list
+  without the approval tools (or with them) longer than the server's next
+  tools/list_changed. (3) A task's ttlMs is null: whether the Tasks extension
+  allows null. (4) An unknown resource throws a plain Error; the spec's code for
+  a resource not found. (5) A request without
+  io.modelcontextprotocol/protocolVersion is answered -32022 with
+  data.supported; the spec (basic/index, `_meta`, read 2026-12-10) says a request
+  missing a required field MUST get -32602, and an unsupported version gets
+  -32022 with data.supported (basic/versioning). So the missing field gets
+  -32602 with the reconnect message kept, and this amends ADR-0035 decision 5
+  (add one note line there). scripts/mcp-probe.mjs (the mcp afterInstall check)
+  must still hold no protocol version (scripts/tests/no-hardcoded.test.ts, test
+  \"mcp-probe holds no protocol version and sends the one the server names in
+  -32022 data.supported\", keeps passing, renamed if its wording changes): it
+  sends server/discover naming a version no server supports (not a date) and
+  speaks the first of the -32022 data.supported. (6)
+  tools/list returns tools in a deterministic order."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "{ name: 'system', version: '0.0.0' },"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "ttlMs: null,"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "throw new Error(`unknown resource ${uri}: a resource is
+      system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`)"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code:
+      -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: the fixes
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: tests through a real Host
+  - path: packages/mcp/README.md
+    why: "Protocol version and Observable outcomes: the codes and hints as served"
+  - path: scripts/mcp-probe.mjs
+    why: asks with a version no server supports instead of none
+  - path: scripts/tests/no-hardcoded.test.ts
+    why: its fake server answers -32022 to the unsupported version
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    why: one note line, decision 5 amended to -32602 per the spec
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpspec-1: through a real Host, server/discover names the running
+      release's version in serverInfo"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpspec-1: through a real Host, an unknown resource and a request naming
+      no protocol version get the spec's error codes"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpexec-1: through a real Host, a request naming no protocol version gets
+      -32022 telling the session to reconnect, and a listen naming a resource is
+      refused while a toolsListChanged listen is
+      acknowledged"
+  - path: packages/testing/smoke/mcp-conformance.test.ts
+    name: "mcpv2-4: the MCP conformance suite for 2026-07-28 passes every scenario
+      that applies to system's server over HTTP"
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: serverInfo carries the release version
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpspec-1: through a real Host, server/discover names the running
+        release's version in serverInfo"
+  - text: Error codes follow the spec (or the result records them as already right,
+      citing the spec)
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpspec-1: through a real Host, an unknown resource and a request naming
+        no protocol version get the spec's error codes"
+  - text: Points 2, 3 and 6 are fixed with a test or recorded as already right with
+      the spec text, and the conformance test still passes
+intent: 37218c624cc8
+tier: standard
+invariants:
+  - Only the 2026-07-28 era is served (ADR-0034)
+  - The reconnect message stays for a session older than the install
+outOfScope:
+  - Tool metadata (mcpmeta-1)
+  - Cancellation (mcpcancel-1)
