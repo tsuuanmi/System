@@ -3,7 +3,7 @@
  * never by hand; records are only read. A measure with nothing to divide by, or an input nobody gave, is `unknown`,
  * never zero. Admission decides the range: `since` inclusive, `until` exclusive.
  */
-import { costCoverage, usageTotals, type CostCoverage, type UsageReport } from './usage.ts'
+import { costCoverage, spendTotals, usageTotals, type CostCoverage, type Spend, type UsageReport } from './usage.ts'
 import type { WorkRecord } from './record.ts'
 import { laterPasses } from './later-pass.ts'
 import { failureClass } from './failures.ts'
@@ -90,6 +90,8 @@ export interface RangeReport {
   costCoverage: CostCoverage
   /** sum-1: token totals, the cache-read share, the priced cost and the attempts by usage outcome, in total and by Runtime, Account and local day of admission; an attempt without usage is only counted by outcome. */
   usage: UsageReport
+  /** reportspend-1: the attempts of `usage.total` in four parts by the first rule that fits: `failed` (failed or cancelled), `redone` (succeeded, its step reset by a later reopening), `unaccepted` (succeeded, its Work did not end succeeded), `accepted`; each part has the shape of `usage.total`. */
+  spend: Spend
   /** meas-1 (GLOSSARY: Unassisted Item): Items whose Works ended in the range and had no assisting act (`assistingActs`, plus `handMerges`: a merge no Work made, the act `hand-merge`) over all Items that ended (no Work running or held); `assisted` names each other Item, its Works and its acts. */
   unassistedRate: { rate: number | Unknown; unassisted: number; ended: number; assisted: { item: string; works: string[]; acts: string[] }[] }
   /** Admission to acceptance of the accepted Works. */
@@ -314,6 +316,7 @@ export function rangeReport(
     lateCaughtDefects: { count: late.length, checks: [...new Set(late)].sort() },
     costCoverage: costCoverage(inRange),
     usage: usageTotals(inRange),
+    spend: spendTotals(inRange),
     costPerVerifiedWork: {
       usd: acceptedWithKnownCost === 0 ? 'unknown' : knownCostUsd / acceptedWithKnownCost,
       knownCostUsd,

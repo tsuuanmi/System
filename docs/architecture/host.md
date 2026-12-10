@@ -204,7 +204,8 @@ that did not fail it, then to an Account that did not fail it, and only then to 
 routing record's candidate reasons say which.
 Old records carry `rateLimited` on a failed step, which stays failed.
 `system work report` sums the waits and limits as `waitedForSlotMs` and
-`rateLimitedAttempts`. The wait is measured in the Host's memory, so a Host
+`rateLimitedAttempts`. Its `spend` splits the attempts of `usage.total` into `failed`, `redone`,
+`unaccepted` and `accepted` (`packages/work/src/usage.ts`). The wait is measured in the Host's memory, so a Host
 restart starts it again. The report also classes each failure as an Outside
 failure or a failure of the change, from the recorded failure fields
 ([GLOSSARY](../../GLOSSARY.md); `packages/work/src/failure.ts` and `outside.ts`;
