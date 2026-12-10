@@ -168,7 +168,14 @@ held, a verify step should run again, a commit of the integration branch awaits
 release approval, or a browser Account needs a recheck or a remote sign-in, the
 caller says in chat what it awaits and why, then calls the tool itself with the
 decision it recommends and that why as \`reason\`; your client asks the operator to
-confirm each call, and that prompt is the question. Allow is the operator's decision. Deny in the prompt decides nothing:
+confirm each call, and that prompt is the question. The client shows this prompt
+in every permission mode, auto and bypassPermissions included, and offers no
+'always allow'; so the caller does not ask in chat first, it calls the tool and
+the prompt is the question. When the evidence is weak (a verdict passed at its
+edge, a source that did not confirm), it still calls, with the decision it
+recommends (\`denied\`, or a verify step asked again) and the weakness in
+\`reason\`, which the prompt shows. Allow is the operator's decision. Deny in the
+prompt decides nothing:
 the caller does not call again for the same Works or Account and asks the
 operator in chat.
 - \`approval.decide\`: approve or deny held Works;

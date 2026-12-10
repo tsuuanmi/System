@@ -366,6 +366,17 @@ test('the instructions say the caller calls an approval tool itself with its rec
   assert.match(text, /`credentials.set` and `workers.login` with cookies stay at a terminal because their values would pass through the model/)
 })
 
+test('apprask-1: the instructions say the prompt shows in every permission mode including auto, the caller does not ask in chat first, and weak evidence goes in reason with the recommended decision', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /shows this prompt in every permission mode, auto and bypassPermissions included, and offers no 'always allow'/)
+  assert.match(text, /the caller does not ask in chat first, it calls the tool and the prompt is the question/)
+  assert.match(
+    text,
+    /When the evidence is weak \(a verdict passed at its edge, a source that did not confirm\), it still calls, with the decision it recommends \(`denied`, or a verify step asked again\) and the weakness in `reason`, which the prompt shows/,
+  )
+})
+
 test('the instructions name the three approval tools, when to call them, and the terminal command for each where they are not listed (ADR-0036)', async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
