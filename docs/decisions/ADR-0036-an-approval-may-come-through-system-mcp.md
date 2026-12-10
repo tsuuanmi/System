@@ -1,13 +1,20 @@
 ---
 id: ADR-0036
 type: decision
-status: accepted
+status: superseded-in-part
 date: 2026-12-10
 summary: "An Approval (a held Work's decision, a verify step asked again, a release approved) may come through `system mcp` from an interactive Claude Code session, each call confirmed by the client's own per-call prompt (`anthropic/requiresUserInteraction`); the tools exist only where the Operator socket is reachable, each kind has a profile switch (on by default), a profile list names the clients that see them (`claude-code` by default), and every Approval records its channel."
 related: [ADR-0011, ADR-0016, ADR-0035]
 ---
 
 # An Approval may come through `system mcp`
+
+Status: superseded in part. Decisions not listed here still stand.
+
+| Decision | Replaced or amended by |
+|---|---|
+| 1 (the tools carry `anthropic/requiresUserInteraction`) | amended by [ADR-0039](ADR-0039-an-approval-through-system-mcp-is-confirmed-by-a-form-elicitation.md): a form elicitation confirms when the client declares it; the key stays for a listed client without elicitation |
+| 3 (a list of client names) | amended by [ADR-0039](ADR-0039-an-approval-through-system-mcp-is-confirmed-by-a-form-elicitation.md): a client that declares `elicitation.form` sees the tools too, behind the switch `approval.elicitation` |
 
 Settled by the operator on 2026-12-10 (Intent `43966055b9d0`). This replaces part of decision 2 and part of decision 3 of
 [ADR-0011](ADR-0011-human-caller-needs-a-terminal.md).

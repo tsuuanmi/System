@@ -1,13 +1,19 @@
 ---
 id: ADR-0038
 type: decision
-status: accepted
+status: superseded-in-part
 date: 2026-12-10
 summary: "A browser Account's recheck and remote sign-in may come through `system mcp` as tools the client confirms at every call, in the shape of ADR-0036; `workers.loginWait` and `credentials.status` become caller operations with no confirmation; storing a secret and signing in with cookies stay at a terminal because their values would pass through the model."
 related: [ADR-0036, ADR-0016, ADR-0011]
 ---
 
 # A browser Account's recheck and remote sign-in may come through `system mcp`
+
+Status: superseded in part. Decisions not listed here still stand.
+
+| Decision | Replaced or amended by |
+|---|---|
+| 1 (confirmed tools) | amended by [ADR-0039](ADR-0039-an-approval-through-system-mcp-is-confirmed-by-a-form-elicitation.md): confirmed by a form elicitation when the client declares it |
 
 Settled by the operator on 2026-12-10 (Intent `7bdf7d929384`). It extends [ADR-0036](ADR-0036-an-approval-may-come-through-system-mcp.md)
 from Approvals to the Operator's operations on browser Accounts.
