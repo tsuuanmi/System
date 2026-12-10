@@ -230,9 +230,11 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
 - **Tasks.** A client that offers the Tasks extension gets a submitted Work as a task it can poll and cancel.
 - **Instructions.** The `server/discover` result carries `INSTRUCTIONS` ([`src/mcp.ts`](src/mcp.ts)), written so a session can
   use System from any repository without reading System's docs; it points to the context pack template of
-  [Workflows](../workflows/README.md), and says to call an approval tool only when the operator asked for that
-  decision, and otherwise to print the operator's command (`system approve`, `system deny`, `system work retry --step`,
-  `system release approve`).
+  [Workflows](../workflows/README.md), and says the caller states what it awaits and calls an approval tool itself with its
+  recommended decision and reason (the client's prompt is the question; a Deny decides nothing), and prints the operator's
+  command (`system approve`, `system deny`, `system work retry --step`, `system release approve`, `system workers recheck`,
+  `system workers login --remote`) only where the tool is not listed or the client denies without asking; `credentials.set`
+  and cookie logins stay at a terminal.
 - **Resources.** `system://work/<id>`, one per Work, read as the JSON of `work.show` (`application/json`); `system://items/<repo>` and `system://item/<repo>/<id>` as above, listed as resource templates.
 - **Bounded results.** A tool result over 32 KiB ends in a `[cut: ...]` marker naming the call that returns the rest.
 

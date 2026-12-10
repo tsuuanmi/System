@@ -351,11 +351,26 @@ test("the instructions say the Task of an Item is the Item's line, the pack is f
   assert.match(text, /develop unless/)
 })
 
+test('the instructions say the caller calls an approval tool itself with its recommended decision and reason, a Deny in the prompt decides nothing, and the command is printed only where the tool is not listed or the client denies without asking', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.ok(!text.includes('only when the operator has asked'))
+  assert.match(text, /says in chat what it awaits and why, then calls the tool itself with the decision it recommends and that why as `reason`/)
+  assert.match(text, /that prompt is the question/)
+  assert.match(text, /Allow is the operator's decision/)
+  assert.match(text, /Deny in the prompt decides nothing/)
+  assert.match(text, /does not call again for the same Works or Account and asks the operator in chat/)
+  assert.match(text, /only where the tool is not listed, or the client denied the call without asking \(a `claude -p` or scheduled session\)/)
+  for (const tool of ['workers.recheck', 'workers.loginRemote', 'system workers recheck <ref>', 'system workers login <ref> --remote'])
+    assert.ok(text.includes(`\`${tool}\``), tool)
+  assert.match(text, /`credentials.set` and `workers.login` with cookies stay at a terminal because their values would pass through the model/)
+})
+
 test('the instructions name the three approval tools, when to call them, and the terminal command for each where they are not listed (ADR-0036)', async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   for (const tool of ['approval.decide', 'work.verifyAgain', 'release.approve']) assert.ok(text.includes(`\`${tool}\``), tool)
-  assert.match(text, /only when the operator has asked for that decision/)
+  assert.ok(!text.includes('only when the operator has asked'))
   assert.match(text, /asks the operator to confirm each call/)
   for (const command of ['system approve <work>', 'system deny <work>', 'system work retry <work> --step <verify step>', 'system release approve <commit>'])
     assert.ok(text.includes(`\`${command}\``), command)

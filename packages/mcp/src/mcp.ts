@@ -162,17 +162,27 @@ Bootstrap of a new repository (you do this, there is no script)
    contract", of ~/.system/current/docs/governance/documentation-architecture.md.
 
 Approvals
-Only a human approves or denies a held Work, asks a verify step again, or
-approves a commit for release. Where these tools are listed, call one only when
-the operator has asked for that decision; your client asks the operator to
-confirm each call:
+Only a human approves or denies a held Work, asks a verify step again, approves a
+commit for release, or rechecks or signs in a browser Account. When a Work is
+held, a verify step should run again, a commit of the integration branch awaits
+release approval, or a browser Account needs a recheck or a remote sign-in, the
+caller says in chat what it awaits and why, then calls the tool itself with the
+decision it recommends and that why as \`reason\`; your client asks the operator to
+confirm each call, and that prompt is the question. Allow is the operator's decision. Deny in the prompt decides nothing:
+the caller does not call again for the same Works or Account and asks the
+operator in chat.
 - \`approval.decide\`: approve or deny held Works;
 - \`work.verifyAgain\`: ask a verify step of a Work again;
-- \`release.approve\`: approve a commit of the integration branch for release.
-Where a tool is not listed, never try to act as the human: print the exact
-command for the operator to run in a terminal: \`system approve <work>\`,
-\`system deny <work>\`, \`system work retry <work> --step <verify step>\` or
-\`system release approve <commit>\`.
+- \`release.approve\`: approve a commit of the integration branch for release;
+- \`workers.recheck\`: recheck a browser Account (\`system workers recheck <ref>\`);
+- \`workers.loginRemote\`: sign a browser Account in remotely (\`system workers login <ref> --remote\`).
+Print the terminal command only where the tool is not listed, or the client
+denied the call without asking (a \`claude -p\` or scheduled session). Never try
+to act as the human: the commands are \`system approve <work>\`,
+\`system deny <work>\`, \`system work retry <work> --step <verify step>\`,
+\`system release approve <commit>\`, \`system workers recheck <ref>\` and
+\`system workers login <ref> --remote\`. \`credentials.set\` and \`workers.login\`
+with cookies stay at a terminal because their values would pass through the model.
 `
 
 /** The most an MCP tool result shows, in bytes (alog-2): reads are bounded where they are shown; the Host and the CLI keep everything. */
