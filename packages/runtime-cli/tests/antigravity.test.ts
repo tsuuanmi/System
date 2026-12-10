@@ -424,3 +424,13 @@ test('two Accounts of one agyHome never run attempts at once; two of different h
   assert.equal(adapter.slotKey!(account({ ref: 'antigravity/a1-3p', agyHome: '/h/one/' })), '/h/one')
   assert.equal(adapterFor('codex')!.slotKey, undefined)
 })
+
+test('lockkind-2: an ERROR result whose error is the lock sentence fails with kind locked; the same sentence in a response or in a SUCCESS result does not', () => {
+  const LOCK = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.'
+  const run = (result: object) => adapter.parse(JSON.stringify({ event: 'result', result }))
+  assert.deepEqual(run({ status: 'ERROR', error: LOCK }).failure, { kind: 'locked', cause: 'vendor-text' })
+  assert.equal(run({ status: 'ERROR', response: LOCK }).failure, undefined)
+  assert.equal(run({ status: 'ERROR', error: 'boom', response: LOCK }).failure, undefined)
+  const ok = run({ status: 'SUCCESS', response: LOCK, error: LOCK })
+  assert.notEqual(ok.failure?.kind, 'locked')
+})

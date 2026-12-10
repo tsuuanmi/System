@@ -405,3 +405,40 @@ test('agyusage-1: through a real Host, workers lists an Antigravity Account with
     await cli.start()
   }
 })
+
+test("lockkind-2: through a real Host, an agy attempt that ends with the provider's lock sentence is recorded with failure kind locked", async () => {
+  const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
+  const original = readFileSync(patch, 'utf8')
+  mkdirSync(join(home, 'system', 'antigravity', '1', '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(join(home, 'system', 'antigravity', '1', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  writeFileSync(
+    patch,
+    `- id: runtime-cli
+  config:
+    $patch: replace
+    accounts:
+      - ref: antigravity/1
+        runtime: antigravity
+        capabilities: [repo.write]
+        command: ${agyLogged}
+        agyHome: antigravity/1
+`,
+  )
+  try {
+    await cli.start()
+    const ran = system(['work', 'submit', '--capability', 'repo.write', '--input', newTask('FAKE:locked')])
+    const id = ran.stdout.trim()
+    assert.ok(id, ran.stderr)
+    const record = show(id) as unknown as { state: { status: string }; events: { type: string; failure?: { kind: string } }[] }
+    assert.equal(record.state.status, 'failed')
+    assert.equal(record.events.find((e) => e.type === 'observed' && e.failure)?.failure?.kind, 'locked')
+    const report = JSON.parse(system(['work', 'report', id]).stdout) as { failures: { outside?: string }[] }
+    assert.deepEqual(
+      report.failures.map((f) => f.outside),
+      ['locked'],
+    )
+  } finally {
+    writeFileSync(patch, original)
+    await cli.start()
+  }
+})

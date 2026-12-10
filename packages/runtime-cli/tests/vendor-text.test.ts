@@ -40,3 +40,15 @@ test('vendorFailure turns a vendor message into fields: quota, signed out, toolc
   assert.equal(vendorFailure('tests failed: 3 assertions'), undefined)
   assert.equal(vendorFailure(undefined), undefined)
 })
+
+const LOCK = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.'
+
+test("lockkind-2: the provider's lock sentence is the kind locked, before quota and signed out; a text without it is not", () => {
+  const locked = { kind: 'locked', cause: 'vendor-text' }
+  assert.deepEqual(vendorFailure(LOCK), locked)
+  assert.deepEqual(vendorFailure(LOCK.toUpperCase()), locked)
+  assert.deepEqual(vendorFailure(`rate limit reached. ${LOCK}`), locked)
+  assert.deepEqual(vendorFailure(`${LOCK} Please run /login`), locked)
+  assert.equal(vendorFailure('This service has been disabled for maintenance'), undefined)
+  assert.equal(vendorFailure('rate limit reached')?.kind, 'quota')
+})
