@@ -1,0 +1,112 @@
+id: i-8
+title: The Workflow checks is named verify; checks.yaml stays one release for
+  the update path
+goal: "Intent 79907bcfe599 (the operator confirmed the rename again on
+  2026-12-10): the Workflow that runs a repository's required checks on a commit
+  as it is, is `verify`. New file `packages/workflows/verify.yaml` with `id:
+  verify` and the one verify step of `checks.yaml` (step ID `checks`, capability
+  `code.required-checks`, criteria `repo-checks-v2`), unchanged. The bare name
+  `checks` joins the old names: `system work submit --workflow checks`, the MCP
+  tool `work_submit` and an Item's `workflow: checks` are refused with `workflow
+  \"checks\" is now \"verify\"`; no alias runs. The file
+  `packages/workflows/checks.yaml` STAYS in this release, with a comment that
+  says the release after this one removes it (Item i-10): `system update` of an
+  install on the previous release may read `packages/workflows/checks.yaml` of
+  the release it installs, by path (`releaseWorkflow(release, 'checks.yaml')`),
+  and a path is not refused by the table of old names.
+  `packages/install/bin/update.mjs` of this release reads `verify.yaml` at that
+  place. Everything else that named the Workflow says `verify`: the caller
+  instructions of `system mcp`, the tests that copy the file,
+  packages/workflows/README.md and the docs. The repository's own check file
+  `.system/checks.yaml`, the CLI command `system checks`, the capability
+  `code.required-checks` and the step ID `checks` inside integrate/ship keep
+  their names: only the Workflow is renamed."
+anchors:
+  - path: packages/workflows/checks.yaml
+    excerpt: "id: checks"
+  - path: packages/workflows/checks.yaml
+    excerpt: "      criteria: repo-checks-v2"
+  - path: packages/install/bin/update.mjs
+    excerpt: "        knowsRelease ? join(install, 'release-check.yaml') :
+      releaseWorkflow(release, 'checks.yaml'),"
+  - path: packages/install/bin/service.mjs
+    excerpt: export function releaseWorkflow(release, name) {
+  - path: packages/workflows/src/index.ts
+    excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain',
+      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }"
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: "  for (const name of ['maintain', 'research', 'research-lanes',
+      'critique', 'plan', 'brainstorm', 'checks'])"
+  - path: packages/testing/smoke/work.test.ts
+    excerpt: "  copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'),
+      join(home, 'checks.yaml'))"
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    excerpt: writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo,
+      'packages', 'workflows', 'checks.yaml')))
+files:
+  - path: packages/workflows/verify.yaml
+    why: the Workflow under its new name and id
+    new: true
+  - path: packages/workflows/checks.yaml
+    why: stays one release; a comment names the release and Item that remove it
+  - path: packages/workflows/src/index.ts
+    why: checks joins the old names; `code-checks` now names verify
+  - path: packages/install/bin/update.mjs
+    why: reads verify.yaml of the release it installs
+  - path: packages/install/tests/update.test.ts
+    why: the file the update path reads
+  - path: packages/mcp/src/mcp.ts
+    why: the caller instructions name verify
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the list of bundled names
+  - path: packages/testing/smoke/workflow-names.test.ts
+    why: verify is admitted, checks refused naming it
+  - path: packages/testing/smoke/work.test.ts
+    why: copies the Workflow file by its new name
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    why: copies the Workflow file by its new name
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list
+  - path: packages/workflows/README.md
+    why: the entry, the list, and why checks.yaml is still there
+tests:
+  - path: packages/testing/smoke/workflow-names.test.ts
+    name: "i-8: `--workflow verify` admits verify.yaml; `--workflow checks` is
+      refused naming verify; the file checks.yaml given by path is still
+      admitted"
+    redFirst: true
+  - path: packages/install/tests/update.test.ts
+    name: "i-8: the update path reads verify.yaml of the release it installs, and a
+      release still holds checks.yaml for the previous release's update"
+    redFirst: true
+entry: packages/testing/smoke/workflow-names.test.ts
+doneWhen:
+  - text: Through a real Host `--workflow verify` admits a Work on a Task with a
+      base, `--workflow checks` is refused with `workflow "checks" is now
+      "verify"`, and `--workflow <path to checks.yaml>` is admitted
+    test:
+      path: packages/testing/smoke/workflow-names.test.ts
+      name: "i-8: `--workflow verify` admits verify.yaml; `--workflow checks` is
+        refused naming verify; the file checks.yaml given by path is still
+        admitted"
+  - text: "`update.mjs` reads `verify.yaml`, and `packages/workflows/checks.yaml`
+      exists with the comment naming its removal"
+    test:
+      path: packages/install/tests/update.test.ts
+      name: "i-8: the update path reads verify.yaml of the release it installs, and a
+        release still holds checks.yaml for the previous release's update"
+  - text: "The repository check `upgrade`
+      (packages/install/tests/upgrade-rehearsal.test.ts) passes: an install on
+      the previous release updates to this one"
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - "`.system/checks.yaml`, the CLI command `system checks`, the capability
+    `code.required-checks`, the criteria versions and every step ID are
+    unchanged"
+  - An install on the previous release updates to this release
+  - A stored Work pinned to checks replays from its pinned spec
+outOfScope:
+  - Deleting checks.yaml (i-10)
+  - Renaming ship.yaml (i-7) or land.yaml (i-9)
+  - The Q0 rule and any criteria version

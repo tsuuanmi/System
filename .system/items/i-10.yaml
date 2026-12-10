@@ -1,0 +1,54 @@
+id: i-10
+title: checks.yaml is deleted one release after verify.yaml replaced it
+goal: "Intent 79907bcfe599: Item i-8 names the Workflow `verify` and keeps the
+  file `packages/workflows/checks.yaml` for one release, because `system update`
+  of an install on the release before i-8 may read that file, by path, from the
+  release it installs. Once i-8 is in the running release, every install's
+  update path reads `verify.yaml`, and the compatibility file goes
+  (compatibility is kept with the previous release only):
+  `packages/workflows/checks.yaml` is deleted, and packages/workflows/README.md
+  no longer says it is kept. The bare name `checks` stays refused naming
+  `verify`. Carry this Item out only when i-8 is released (`released: [i-8]`)."
+anchors:
+  - path: packages/workflows/checks.yaml
+    excerpt: "id: checks"
+  - path: packages/install/bin/service.mjs
+    excerpt: export function releaseWorkflow(release, name) {
+  - path: AGENTS.md
+    excerpt: "  - Compatibility is kept with the previous release only (N-1); each"
+files:
+  - path: packages/workflows/checks.yaml
+    why: deleted
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list no longer holds checks.yaml
+  - path: packages/testing/smoke/workflow-names.test.ts
+    why: checks.yaml is no longer a bundled file; the bare name is still refused
+      naming verify
+  - path: packages/workflows/README.md
+    why: the note that checks.yaml is kept goes
+tests:
+  - path: packages/testing/smoke/workflow-names.test.ts
+    name: "i-10: no bundled file checks.yaml remains, and `--workflow checks` is
+      still refused naming verify"
+    redFirst: true
+entry: packages/testing/smoke/workflow-names.test.ts
+doneWhen:
+  - text: No file `packages/workflows/checks.yaml` exists, and through a real Host
+      `--workflow checks` is refused with `workflow "checks" is now "verify"`
+    test:
+      path: packages/testing/smoke/workflow-names.test.ts
+      name: "i-10: no bundled file checks.yaml remains, and `--workflow checks` is
+        still refused naming verify"
+  - text: "The repository check `upgrade` passes: an install on the previous
+      release, which has verify.yaml, updates to this one"
+after:
+  - i-8
+released:
+  - i-8
+intent: 79907bcfe599
+tier: economy
+invariants:
+  - "`.system/checks.yaml` and the CLI command `system checks` are untouched"
+  - An install on the previous release updates to this release
+outOfScope:
+  - Any other Workflow file
