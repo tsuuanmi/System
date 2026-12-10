@@ -1,0 +1,105 @@
+id: lockkind-2
+title: An agy attempt whose provider error is the lock sentence fails with kind locked
+goal: "The producer half of lockkind-1, one release after it. A Javis OS user's
+  Google account was locked on 2026-12-09 with the sentence \"This service has
+  been disabled in this account for violation of Terms of Service. Please submit
+  an appeal to continue using this product.\" (RES-0047). In System that text
+  matches none of the vendor patterns, so `vendorFailure` returns nothing, the
+  failure has no fields and classes `unknown`, and the Account stays in routing.
+  `vendor-text.ts` gains one pattern, the lock sentence of Antigravity
+  (\"disabled in this account for violation of Terms of Service\", any case),
+  and `vendorFailure` answers it with `{ kind: 'locked', cause: 'vendor-text'
+  }`; it is tested before the other patterns, so a text that also names a limit
+  or a sign-in is a lock. A lock is read only from the provider's own error of a
+  failed run: for `agy`, the `error` of a result whose status is not `SUCCESS`,
+  or the stderr of a run that failed; never from `result.response` (an answer
+  may quote the sentence) and never from a run that succeeded. For an error that
+  is not a lock, what `failureOf` reads stays as today. No sentence of Claude
+  Code or Codex is added: one is added when it is seen in a real error. The list
+  of patterns in packages/runtime-cli/src/adapters/README.md (the vendor-text
+  exception) names the new one. These files take effect at a release after the
+  one that holds lockkind-1."
+anchors:
+  - path: packages/runtime-cli/src/vendor-text.ts
+    excerpt: "export function vendorFailure(text: string | undefined): FailureFields
+      | undefined {"
+  - path: packages/runtime-cli/src/vendor-text.ts
+    excerpt: "if (SIGNED_OUT.test(message)) return { kind: 'signed-out', cause:
+      'vendor-text' }"
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    excerpt: return vendorFailure(String(result.error ?? result.response ?? status))
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: const fields = parsed.failure ?? vendorFailure(spawned.stderr())
+  - path: packages/runtime-cli/tests/vendor-text.test.ts
+    excerpt: "vendorFailure turns a vendor message into fields: quota, signed out,
+      toolchain, adapter; else none"
+  - path: packages/runtime-cli/tests/fake-agent.mjs
+    excerpt: "//   (agy: told by `--mode`; prints the init and result events of
+      `--output-format stream-json`, and FAKE:fail prints an ERROR result)"
+files:
+  - path: packages/runtime-cli/src/vendor-text.ts
+    why: the lock pattern, tested first
+  - path: packages/runtime-cli/src/adapters/antigravity.ts
+    why: a lock is read from the error of a failed result, never from its response
+  - path: packages/runtime-cli/src/adapters/README.md
+    why: the vendor-text exception lists the pattern
+  - path: packages/runtime-cli/tests/vendor-text.test.ts
+    why: the sentence and what is not a lock
+  - path: packages/runtime-cli/tests/antigravity.test.ts
+    why: error against response, failed against succeeded
+  - path: packages/runtime-cli/tests/fake-agent.mjs
+    why: an ERROR result with a given text, if FAKE:fail cannot say it
+  - path: packages/testing/smoke/agents.test.ts
+    why: the kind through a real Host
+tests:
+  - path: packages/runtime-cli/tests/vendor-text.test.ts
+    name: "lockkind-2: the provider's lock sentence is the kind locked, before quota
+      and signed out; a text without it is not"
+    redFirst: true
+  - path: packages/runtime-cli/tests/antigravity.test.ts
+    name: "lockkind-2: an ERROR result whose error is the lock sentence fails with
+      kind locked; the same sentence in a response or in a SUCCESS result does
+      not"
+    redFirst: true
+  - path: packages/testing/smoke/agents.test.ts
+    name: "lockkind-2: through a real Host, an agy attempt that ends with the
+      provider's lock sentence is recorded with failure kind locked"
+    redFirst: true
+entry: packages/testing/smoke/agents.test.ts
+doneWhen:
+  - text: "`vendorFailure` gives `{ kind: 'locked', cause: 'vendor-text' }` for the
+      sentence in any case, also when the text names a rate limit too, and its
+      answers for every text of the existing test are unchanged"
+    test:
+      path: packages/runtime-cli/tests/vendor-text.test.ts
+      name: "lockkind-2: the provider's lock sentence is the kind locked, before quota
+        and signed out; a text without it is not"
+  - text: For `agy`, the sentence in the `error` of a non-SUCCESS result gives the
+      kind `locked`; in `result.response`, or in a SUCCESS result, it gives no
+      `locked`
+    test:
+      path: packages/runtime-cli/tests/antigravity.test.ts
+      name: "lockkind-2: an ERROR result whose error is the lock sentence fails with
+        kind locked; the same sentence in a response or in a SUCCESS result does
+        not"
+  - text: Through a real Host with an Antigravity Account on the fake agent, the
+      Work's `observed` event carries `failure.kind` `locked` and `work report`
+      classes it `locked`
+    test:
+      path: packages/testing/smoke/agents.test.ts
+      name: "lockkind-2: through a real Host, an agy attempt that ends with the
+        provider's lock sentence is recorded with failure kind locked"
+after:
+  - lockkind-1
+released:
+  - lockkind-1
+intent: 6c57dcf0aaba
+tier: standard
+invariants:
+  - Every text of the existing vendor-text tests keeps its kind
+  - Nothing is read from a successful run or from an answer
+  - No pattern for another provider is added
+outOfScope:
+  - Keeping the lock beyond the step and pausing the Runtime's other Accounts
+    across Works (lockkind-3)
+  - Clearing a lock (lockkind-4)
