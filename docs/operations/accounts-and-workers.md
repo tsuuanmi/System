@@ -120,8 +120,11 @@ domain, so a Host restart and an update keep it. The Account is then `unavailabl
 nothing spawns its CLI to read its quota (`quota: unreadable - locked by its provider`), and routing selects
 neither it nor another Account of the same Runtime (the first part of the ref: `antigravity/2` when
 `antigravity/1` is locked), naming why (`unavailable: antigravity/1 of the same Runtime is locked`); an
-Account of another Runtime is ranked as before, and a step waits when none is left. Nothing clears the lock
-here: not a later read, a successful attempt, time or a restart.
+Account of another Runtime is ranked as before, and a step waits when none is left. Not a later read, a
+successful attempt, time or a restart clears the lock; only the operator does: appeal or fix the account with the
+provider, then `system workers recheck <ref>`. It removes the stored lock, sends nothing to the provider and spawns
+no CLI (an Account not locked is left as it is). When the provider still refuses, the next attempt fails `locked`
+and the lock is stored again. A call through `system mcp` keeps the `accounts` gate.
 
 The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
 "some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting

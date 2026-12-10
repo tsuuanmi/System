@@ -18,6 +18,8 @@ const cli = systemCli('system-agents')
 const { home } = cli
 
 const system = (args: string[], input?: string) => cli.run(args, { input })
+/** Rechecking is a human's: a pseudo-terminal (ADR-0011). */
+const human = (args: string[]) => cli.run(args, { terminal: true })
 
 type Record = {
   events: { type: string; selected?: string; inputs?: { previous?: string }; worker?: { ref: string; version?: string }; status?: string }[]
@@ -470,6 +472,8 @@ test("lockkind-3: through a real Host, after an attempt fails locked no step goe
   const ranOn = (record: Record) => record.events.find((e) => e.type === 'observed')?.worker?.ref
   try {
     await cli.start()
+    // An earlier test's lock of antigravity/1 is stored in the same home; only the operator clears it (lockkind-4).
+    human(['workers', 'recheck', 'antigravity/1'])
     const first = submit('FAKE:locked', '--worker', 'antigravity/1')
     assert.equal(first.state.status, 'failed')
     assert.equal(ranOn(first), 'antigravity/1')
@@ -481,6 +485,52 @@ test("lockkind-3: through a real Host, after an attempt fails locked no step goe
       assert.equal(next.state.status, 'succeeded', phase)
       assert.equal(ranOn(next), 'claude-code/other', phase)
     }
+  } finally {
+    writeFileSync(patch, original)
+    await cli.start()
+  }
+})
+
+test("lockkind-4: through a real Host, the operator's workers recheck at a terminal clears a lock and the Account and its Runtime's other Account take steps again", async () => {
+  const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
+  const original = readFileSync(patch, 'utf8')
+  for (const n of ['1', '2']) {
+    mkdirSync(join(home, 'system', 'antigravity', n, '.gemini', 'antigravity-cli'), { recursive: true })
+    writeFileSync(join(home, 'system', 'antigravity', n, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  }
+  writeFileSync(
+    patch,
+    `- id: runtime-cli
+  config:
+    $patch: replace
+    accounts:
+      - {ref: antigravity/1, runtime: antigravity, capabilities: [repo.write], command: ${agyLogged}, agyHome: antigravity/1}
+      - {ref: antigravity/2, runtime: antigravity, capabilities: [repo.write], command: ${agyLogged}, agyHome: antigravity/2}
+`,
+  )
+  const submit = (instructions: string, ...only: string[]) => {
+    const ran = cli.run(['work', 'submit', '--capability', 'repo.write', ...only, '--input', newTask(instructions)], { timeoutMs: 120_000 })
+    const id = ran.stdout.trim()
+    assert.ok(id, ran.stderr)
+    return show(id)
+  }
+  const ranOn = (record: Record) => record.events.find((e) => e.type === 'observed')?.worker?.ref
+  try {
+    await cli.start()
+    // An earlier test's lock of antigravity/1 is stored in the same home.
+    human(['workers', 'recheck', 'antigravity/1'])
+    assert.equal(submit('FAKE:locked', '--worker', 'antigravity/1').state.status, 'failed')
+    assert.match(system(['workers']).stdout, /locked by its provider/)
+    const agent = system(['workers', 'recheck', 'antigravity/1'])
+    assert.notEqual(agent.status, 0, 'an agent caller is refused')
+    assert.match(system(['workers']).stdout, /locked by its provider/)
+    const cleared = human(['workers', 'recheck', 'antigravity/1'])
+    assert.match(cleared.stdout, /ready/, cleared.stdout)
+    assert.doesNotMatch(system(['workers']).stdout, /locked by its provider/)
+    const next = submit('FAKE:edit', '--worker', 'antigravity/1')
+    assert.equal(next.state.status, 'succeeded')
+    assert.equal(ranOn(next), 'antigravity/1')
+    assert.equal(submit('FAKE:edit', '--worker', 'antigravity/2').state.status, 'succeeded')
   } finally {
     writeFileSync(patch, original)
     await cli.start()

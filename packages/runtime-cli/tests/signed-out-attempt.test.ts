@@ -19,7 +19,12 @@ const storeOf = (store: Store) => ({
   open: async () => ({
     table: (name: string) => {
       const rows = store.get(name) ?? store.set(name, new Map()).get(name)!
-      return { get: (key: string) => rows.get(key), put: async (key: string, value: unknown) => void rows.set(key, value), entries: () => rows.entries() }
+      return {
+        get: (key: string) => rows.get(key),
+        put: async (key: string, value: unknown) => void rows.set(key, value),
+        delete: async (key: string) => rows.delete(key),
+        entries: () => rows.entries(),
+      }
     },
     close: async () => {},
   }),
@@ -37,7 +42,7 @@ async function mount(
   const services: Record<string, unknown> = {
     storageDomain: extra.store
       ? storeOf(extra.store)
-      : { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
+      : { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {}, delete: async () => false }), close: async () => {} }) },
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts,
     subprocess: extra.subprocess ?? nodeSubprocess(),
@@ -74,7 +79,7 @@ async function mount(
     }
     return worker!.run(request)
   }
-  return { ...viewOf(capabilities), run }
+  return { ...viewOf(capabilities), run, recheck: () => worker!.recheck?.() }
 }
 
 const claude = (dir: string, extra: Partial<AccountConfig> = {}): AccountConfig => ({
@@ -158,4 +163,32 @@ test('lockkind-3: an attempt failing locked stores the lock; a new row on the sa
   await second.run('hello')
   assert.equal((await second.accounts())[0]!.available, false)
   assert.equal((await (await mount(dir, agy(), { value: 'tok' }, { store })).accounts())[0]!.available, false, 'a third row still reads it')
+})
+
+test('lockkind-4: recheck removes a stored lock and says when it was recorded; on an Account that is not locked it changes nothing; neither spawns a process', async (t) => {
+  const dir = tempDir('lock-')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, 'agy-home')
+  mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  const agy = (): AccountConfig => ({ ref: 'antigravity/1', runtime: 'antigravity', capabilities: ['research'], command: fake, agyHome: home })
+  const store: Store = new Map()
+  const stand = nodeSubprocess()
+  const row = await mount(dir, agy(), { value: 'tok' }, { store, subprocess: stand })
+  const spawned = stand.spawned.length
+  assert.deepEqual(await row.recheck(), { ready: true, state: 'ready', detail: 'not locked' })
+  assert.equal((await row.accounts())[0]!.available, true)
+  await row.run('FAKE:locked')
+  const at = new Date((store.get('lock')!.get('antigravity/1') as { at: number }).at).toISOString()
+  assert.equal((await row.accounts())[0]!.available, false)
+  const after = stand.spawned.length
+  const report = await row.recheck()
+  assert.equal(report!.ready, true)
+  assert.equal(report!.state, 'ready')
+  assert.ok(report!.detail.includes(at), report!.detail)
+  assert.equal(stand.spawned.length, after, 'recheck spawns nothing')
+  assert.equal(store.get('lock')!.size, 0)
+  assert.equal((await row.accounts())[0]!.available, true)
+  assert.equal((await (await mount(dir, agy(), { value: 'tok' }, { store })).accounts())[0]!.available, true, 'a new row reads no lock')
+  assert.equal(spawned <= after, true)
 })

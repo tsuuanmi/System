@@ -34,7 +34,7 @@ const agentsDomain = defineDomain({
   version: 1,
   tables: {
     quota: domainTable(z.object({ observedAt: z.number(), windows: z.object({ five_hour: windowSchema.optional(), seven_day: windowSchema.optional() }) })),
-    /** lockkind-3: the Accounts the provider locked, by ref: when and by which attempt. Nothing clears a row here. The previous release declares no such table and does not read it. */
+    /** lockkind-3: the Accounts the provider locked, by ref: when and by which attempt. Only the Worker's `recheck` deletes a row. The previous release declares no such table and does not read it. */
     lock: domainTable(z.object({ at: z.number(), attempt: z.string() })),
   },
 })
@@ -195,7 +195,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return signedOut.has(status.ref) ? { ...status, available: false, reason: SIGNED_OUT_REASON } : { ...status }
   }
   const quotas = new Map<string, QuotaCache>()
-  // lockkind-3: Accounts the provider locked, read from the stored `lock` table once the domain is open; nothing here clears one (lockkind-4 does).
+  // lockkind-3: Accounts the provider locked, read from the stored `lock` table once the domain is open; only `recheck` below clears one (lockkind-4).
   const locks = new Map<string, { at: number; attempt: string }>()
   const spawner = subprocessSpawner(subprocess)
   const quota = async (ref: string, options?: { fresh?: boolean }): Promise<QuotaReport> => {
@@ -321,6 +321,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           ),
           status: () => statusOf(status),
           version: askVersion,
+          // lockkind-4: the operator, who has looked at the account, vouches for it; nothing goes to the provider and no CLI is spawned.
+          // When the provider still refuses, the next attempt fails `locked` and stores the lock again.
+          recheck: async () => {
+            const lock = locks.get(account.ref)
+            if (!lock) return { ready: true, state: 'ready', detail: 'not locked' }
+            await lockTable?.delete(account.ref)
+            locks.delete(account.ref)
+            return { ready: true, state: 'ready', detail: `lock recorded at ${new Date(lock.at).toISOString()} cleared` }
+          },
         }),
       )
       if (key) seen.set(key, account.ref)
