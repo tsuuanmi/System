@@ -103,6 +103,7 @@ on Claude Code 2.1.337, the version measured above:
 | interactive terminal session, in a trusted checkout | yes | **yes** |
 | `claude -p` | yes | no |
 | desktop app session (bridge), Claude Code 2.1.336, measured 2026-12-10 by a `work_submit` with `run: false` | not measured | no: the Work record came back |
+| interactive `claude --remote-control` in tmux, Claude Code 2.1.341, measured 2026-12-10 | not measured | **yes**: `work_submit` became a background task |
 
 Claude Code's MCP documentation says MCP tasks need v2.1.304 or later and that Anthropic turns them on for each kind of
 session. A one-shot `claude -p` run gets none. The measurement in the Context above was taken while they were off for

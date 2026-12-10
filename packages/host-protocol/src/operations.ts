@@ -61,7 +61,7 @@ export interface Services {
   /** The credential store, when its row is mounted: without it the Host serves no `credentials.*` operation (`serveHost`), though the table, which the clients derive from, lists them. */
   credentials?: {
     set(name: string, value: string): Promise<void>
-    describe(name: string): Promise<{ configured: boolean; source?: string }>
+    describe(name: string): Promise<{ configured: boolean; source?: string; writable?: boolean }>
   }
   workers(): Promise<{ registered: string[]; accounts: { ref: string; quota?: QuotaReading }[] }>
   /** The profile's policy for Approvals through `system mcp` (ADR-0036); the defaults without it. */
@@ -724,7 +724,14 @@ export function operations(services: Services) {
       result: z.array(z.looseObject({ name: z.string(), configured: z.boolean() })),
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
-      handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...(await services.credentials!.describe(name)) }))),
+      // A whitelist: describe() also returns `masked` (the ends of the secret), and a new field of it must not reach a caller (ADR-0038 decision 2).
+      handler: async (_host, p) =>
+        Promise.all(
+          p.names.map(async (name: string) => {
+            const { configured, source, writable } = await services.credentials!.describe(name)
+            return { name, configured, ...(source === undefined ? {} : { source }), ...(writable === undefined ? {} : { writable }) }
+          }),
+        ),
     }),
     'credentials.set': row({
       destructive: true,

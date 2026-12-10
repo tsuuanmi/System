@@ -599,10 +599,10 @@ test('an unknown criteria version, citations-v1 among them, is refused at admiss
   const artifacts = store()
   const verifier = citationCheck(artifacts, LOCAL)
   const subject = await sources(artifacts, { sources: [{ id: 's1', url: `${base}/article`, quote: 'system verifies citations', claims: ['c'] }] })
-  for (const name of ['citations-v1', 'citations-v5', 'v1']) {
+  for (const name of ['citations-v1', 'citations-v6', 'v1']) {
     await assert.rejects(
       verifier.criteria({ capability: 'research.citation-check', name, operatorId: 't' }),
-      /unknown criteria .* known: citations-v2, citations-v3, citations-v4$/,
+      /unknown criteria .* known: citations-v2, citations-v3, citations-v4, citations-v5$/,
       name,
     )
     // Criteria already pinned under that name (a Work admitted before its removal), with or without the loose-match setting.
@@ -1490,6 +1490,33 @@ test('v4: requires answered to be full, keeps v3 code-bracket rule, and leaves v
   assert.match(missing.result.reason, /missing "answered"/)
   const v3StillPasses = await citeV2(oneSource(), codeReport, 'citations-v3')
   assert.equal(v3StillPasses.result.verdict, 'pass', v3StillPasses.result.reason)
+})
+
+test("citev5-1: citations-v5 fails on a readable source with none of its quote's words, passes as v4 otherwise, and citations-v4 keeps its verdict on the same sources", async () => {
+  const two = (quote2: string, url2 = `${base}/paris`) => ({
+    answered: 'full',
+    sources: [
+      { id: 's1', url: `${base}/france`, quote: franceQuote, claims: ['c'] },
+      { id: 's2', url: url2, quote: quote2, claims: ['c'] },
+    ],
+  })
+  const report = 'A [s1] and B [s2].'
+  const nonsense = 'zebra quartz mango violin'
+  const v5 = await citeV2(two(nonsense), report, 'citations-v5')
+  assert.equal(v5.result.verdict, 'fail')
+  assert.match(v5.result.reason, /s2/)
+  assert.match(v5.result.reason, /0%/)
+  const v4 = await citeV2(two(nonsense), report, 'citations-v4')
+  assert.equal(v4.result.verdict, 'pass', v4.result.reason)
+  // As v4 otherwise: a partial match stays unconfirmed, an unreadable source counts neither way, v4's own rules hold.
+  const partialQuote = 'Paris is the capital of a place with zebra quartz mango violin tuba'
+  const partial = await citeV2(two(partialQuote), report, 'citations-v5')
+  assert.equal(partial.result.verdict, 'pass', partial.result.reason)
+  const unreadable = await citeV2(two(nonsense, `${base}/forbidden`), report, 'citations-v5')
+  assert.equal(unreadable.result.verdict, 'pass', unreadable.result.reason)
+  const partialAnswer = await citeV2({ ...two(franceQuote, `${base}/france`), answered: 'partial' }, report, 'citations-v5')
+  assert.equal(partialAnswer.result.verdict, 'fail')
+  assert.match(partialAnswer.result.reason, /"answered" is "partial"/)
 })
 
 /** ct-1: `on:` names the events a check runs on (GitHub Actions' `on:`); the event comes from the request or the criteria name, never from a check's name. */

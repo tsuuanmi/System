@@ -32,13 +32,13 @@ steps:
       once. Give each id its own pair of brackets: write [s1][s2], never
       [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
       verified or unknown) without square brackets, because the citation check
-      (citations-v4) reads every bracket outside code as a source id.
+      (citations-v5) reads every bracket outside code as a source id.
   - id: citations-a
     dependsOn: [lane-a]
     verify:
       capability: research.citation-check
       subject: $steps.lane-a.sources
-      criteria: citations-v4
+      criteria: citations-v5
       inputs:
         report: $steps.lane-a.report
   - id: lane-b
@@ -65,13 +65,13 @@ steps:
       once. Give each id its own pair of brackets: write [s1][s2], never
       [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
       verified or unknown) without square brackets, because the citation check
-      (citations-v4) reads every bracket outside code as a source id.
+      (citations-v5) reads every bracket outside code as a source id.
   - id: citations-b
     dependsOn: [lane-b]
     verify:
       capability: research.citation-check
       subject: $steps.lane-b.sources
-      criteria: citations-v4
+      criteria: citations-v5
       inputs:
         report: $steps.lane-b.report
   - id: synthesis
@@ -108,14 +108,14 @@ steps:
       every [id] must be in "sources" and every source must be cited at least
       once. Give each id its own pair of brackets: write [s1][s2], never
       [s1, s2]. Write any other bracketed text without square brackets, because
-      the citation check (citations-v4) reads every bracket outside code as a
+      the citation check (citations-v5) reads every bracket outside code as a
       source id.
   - id: citations
     dependsOn: [synthesis]
     verify:
       capability: research.citation-check
       subject: $steps.synthesis.sources
-      criteria: citations-v4
+      criteria: citations-v5
       inputs:
         report: $steps.synthesis.report
   - id: accept

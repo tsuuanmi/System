@@ -1,0 +1,59 @@
+id: apprask-1
+title: "Approvals instructions: the prompt shows in every permission mode, so
+  the caller calls the tool"
+goal: "Check c of 2026-12-10: a new session with a held Work
+  (work:45bd86a7-2704-51ca-bc79-dca3278b718f) said what it awaited, then asked
+  the operator in chat instead of calling approval_decide. It believed auto mode
+  may run the tool without a prompt. Measured the same day, Claude Code showed
+  the prompt of a tool marked anthropic/requiresUserInteraction in auto mode in
+  a desktop app session (2.1.336), a terminal session (2.1.340) and an
+  interactive --remote-control session (2.1.341, workers_recheck and
+  approval_decide), with Deny and Allow once only. The Approvals section of the
+  instructions says so: the client shows this prompt in every permission mode,
+  auto and bypassPermissions included, and offers no 'always allow'; so the
+  caller does not ask in chat first, it calls the tool and the prompt is the
+  question. When the evidence is weak (a verdict passed at its edge, a source
+  that did not confirm), it still calls, with the decision it recommends
+  (`denied`, or a verify step asked again) and the weakness in `reason`, which
+  the prompt shows."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "confirm each call, and that prompt is the question. Allow is the
+      operator's decision. Deny in the prompt decides nothing:"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: the Approvals section of INSTRUCTIONS
+  - path: packages/mcp/tests/mcp.test.ts
+    why: a test pins the new sentences
+tests:
+  - path: packages/mcp/tests/mcp.test.ts
+    name: "apprask-1: the instructions say the prompt shows in every permission mode
+      including auto, the caller does not ask in chat first, and weak evidence
+      goes in reason with the recommended decision"
+    redFirst: true
+  - path: packages/mcp/tests/mcp.test.ts
+    name: the instructions name the three approval tools, when to call them, and the
+      terminal command for each where they are not listed (ADR-0036)
+entryNone: the instructions are a constant that system mcp sends unchanged at
+  initialize; mcp.test.ts reads that constant, and the after-install mcp check
+  starts the installed system mcp
+doneWhen:
+  - text: The instructions carry each sentence of the goal
+    test:
+      path: packages/mcp/tests/mcp.test.ts
+      name: "apprask-1: the instructions say the prompt shows in every permission mode
+        including auto, the caller does not ask in chat first, and weak evidence
+        goes in reason with the recommended decision"
+  - text: (The caller session, after release, not the Worker) a new session in auto
+      mode with a held Work states what it awaits and calls approval_decide
+      itself, with no chat question first
+after:
+  - mcplist-1
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - "Only a human decides: the client's prompt confirms each call (ADR-0036)"
+  - Where a tool is not listed the caller prints the command and never acts as
+    the human
+outOfScope:
+  - The tools themselves

@@ -1,0 +1,59 @@
+id: mcptask-3
+title: A cancelled Work's MCP task reads `cancelled`, not completed with isError
+goal: "ADR-0037 decision 2 as changed by the operator on 2026-12-10: `tasks/get`
+  maps a cancelled Work to the task status `cancelled`. Today every ended Work
+  maps to `completed` and a cancelled one carries `isError: true`, which Claude
+  Code 2.1.341 showed as \"Task failed\" after a `work_cancel`
+  (work:3292b944-a7a3-54f0-9e1f-2ac7c9f07e93). Cases: running or held ->
+  `working` (held with its statusMessage, as today); succeeded -> `completed`
+  with the Work record inline; failed -> `completed` with `isError: true`, as
+  today; cancelled -> `cancelled`, whether through `work.cancel` or
+  `tasks/cancel`, with the Work's reason as `statusMessage` if the extension
+  allows one; a Host that does not answer -> `failed`, as today. Check the
+  2026-07-28 Tasks extension for what a `cancelled` task carries (status
+  message, result) and follow it."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "status: ended ? ('completed' as const) : ('working' as const),"
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    excerpt: assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
+  - path: docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md
+    excerpt: cancelled → `cancelled`
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: taskOf and the tasks/get answer map a cancelled Work to `cancelled`
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: mcptask-2 asserts `completed` for a cancelled Work's task; it changes, and
+      a work.cancel case is added
+  - path: packages/mcp/README.md
+    why: the tasks/get row of the Tasks table
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcptask-2: through a real Host, tasks/cancel of a running Work's task
+      cancels the Work and acknowledges; for an ended Work it acknowledges and
+      changes nothing; an unknown ID gets -32602"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcptask-3: through a real Host, a Work cancelled through work.cancel
+      reads as a cancelled task, and a failed Work still reads completed with
+      isError"
+    redFirst: true
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: A Work cancelled through tasks/cancel or work.cancel reads `cancelled`
+      through tasks/get; a failed Work still reads `completed` with isError
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcptask-3: through a real Host, a Work cancelled through work.cancel
+        reads as a cancelled task, and a failed Work still reads completed with
+        isError"
+  - text: (The caller session, after release, not the Worker) in an interactive
+      `claude --remote-control` session, a work_submit task stopped with
+      TaskStop shows as cancelled, not failed
+tier: standard
+invariants:
+  - The task ID is the Work ID; nothing about a task is kept in system mcp
+  - A succeeded or failed Work reads as today
+outOfScope:
+  - A task for a Work submitted with run false stays working until it runs or is
+    cancelled (operator, 2026-12-10)

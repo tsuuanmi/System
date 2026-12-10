@@ -41,7 +41,8 @@ Settled by the operator on 2026-12-10 (Intent `7ad9d0f09aa4`). This replaces dec
 2. **The Host's record is the task.**
    - `tasks/get` reads the Work and maps its status: running → `working`; held → `working`, with a `statusMessage`
      naming what it awaits; succeeded → `completed`, with the
-     Work record as the inline result; failed or cancelled → `completed` with `isError: true`. A Work's failure is
+     Work record as the inline result; failed → `completed` with `isError: true`; cancelled → `cancelled` (changed by
+     the operator on 2026-12-10, Item mcptask-3: Claude Code showed a cancelled Work as "Task failed"). A Work's failure is
      the tool's result, not a protocol error.
    - `failed` is kept for a protocol error, such as a Host that does not answer.
    - Nothing about a task is kept in `system mcp`, so a task outlives the process, its `execve` replacement and a

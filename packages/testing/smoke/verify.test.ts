@@ -21,8 +21,8 @@ let site = ''
 const SITE = `
 const { createServer } = require('node:http')
 const server = createServer((req, res) => {
-  res.writeHead(req.url === '/article' ? 200 : 404, { 'content-type': 'text/html' })
-  res.end(req.url === '/article' ? '<p>System <i>verifies</i> citations exactly.</p>' : 'gone')
+  res.writeHead(req.url === '/article' || req.url === '/other' ? 200 : 404, { 'content-type': 'text/html' })
+  res.end(req.url === '/article' ? '<p>System <i>verifies</i> citations exactly.</p>' : req.url === '/other' ? '<p>Nothing relevant here at all.</p>' : 'gone')
 })
 server.listen(0, '127.0.0.1', () => console.log(server.address().port))
 `
@@ -348,6 +348,25 @@ describe('verify', { concurrency: true }, () => {
     const done = await retry.done
     assert.equal(done.status, 0, done.stdout + done.stderr)
     for (const id of works) assert.match(done.stdout, new RegExp(`${id}: verifying citations again`))
+  })
+
+  test("citev5-1: through a real Host, the research Workflow's citation step pinned to citations-v5 fails a report one of whose two readable sources holds none of its quote's words", async () => {
+    const ran = await system([
+      'work',
+      'submit',
+      '--workflow',
+      RESEARCH,
+      '--input',
+      await task(`FAKE:outputs FAKE:cite=${site}/article FAKE:cite2=${site}/other`),
+    ])
+    assert.equal(ran.status, 1, ran.stderr)
+    const record = await show(ran.stdout.trim())
+    assert.equal(record.state.status, 'failed', JSON.stringify(record))
+    assert.equal((await artifact(record.state.criteria.citations!)).envelope.content.name, 'citations-v5')
+    const verified = record.events.filter((e) => e.type === 'verified' && e.stepId === 'citations')
+    assert.equal(verified.at(-1)!.verdict, 'fail')
+    const verdict = await artifact(verified.at(-1)!.verdictId!)
+    assert.match(String(verdict.envelope.content.reason), /s2/)
   })
 
   test('Research: an empty sources file fails', async () => {

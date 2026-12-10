@@ -1,0 +1,69 @@
+id: mcplist-1
+title: An open system mcp lists the approval tools again once the Operator
+  socket answers after a restart
+goal: "At `system update` on 2026-12-10 every open session lost approval.decide,
+  work.verifyAgain, release.approve, workers.recheck and workers.loginRemote.
+  The Host's new code made `system mcp` send tools/list_changed; the client
+  listed tools again while the Host was restarting; tools/list leaves the
+  approval tools out when approval.policy or the Operator socket does not
+  answer; and nothing announces them once the Host answers again. `/mcp
+  reconnect all` does not bring them back, because `system` is still connected
+  (it reconnects only servers marked not connected); only `/mcp reconnect
+  system` does. Behaviour: when a tools/list leaves approval tools out only
+  because the Host or the Operator socket did not answer (not because the client
+  is unlisted or a switch is off), `system mcp` checks again while its
+  connection lasts and, once they answer, sends tools/list_changed, so the next
+  list holds them. The wait between checks is read from the clocks table
+  (`CLOCKS`), not a constant; it stops when the list is complete or the session
+  ends. A refusal by policy (client not listed, switch off) sends nothing."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: // The Operator socket must answer for any of them to be listed.
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "if (!('client' in probe)) return { tools: current as never }"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "return { why: `the profile's approval policy cannot be read (${(error
+      as Error).message})` }"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: tools/list notes a list made short by an unanswering Host and checks again
+      until the tools can be listed, then sends tools/list_changed
+  - path: packages/work/src/contract.ts
+    why: the clocks table gains the wait between checks, if no existing clock fits
+      (scripts/tests/clocks.test.ts checks the table)
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    why: a test through a real Host that restarts
+  - path: packages/mcp/README.md
+    why: "Approval tools: listed again after a restart; the reconnect note"
+tests:
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: "mcplist-1: through a real Host restarted under an open system mcp, a
+      client named claude-code that listed while the Operator socket was down
+      gets tools/list_changed and then the approval tools, with no reconnect"
+    redFirst: true
+  - path: packages/testing/smoke/authority.test.ts
+    name: "mcpappr-4: through a real Host, approval.decide is not listed and is
+      refused for a client not in the list, with the switch off, or when the
+      Operator socket does not answer"
+entry: packages/testing/smoke/mcp-exec.test.ts
+doneWhen:
+  - text: After a real Host restart, an open system mcp announces the approval tools
+      again with no reconnect; a client not listed, or a switch off, is never
+      announced
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: "mcplist-1: through a real Host restarted under an open system mcp, a
+        client named claude-code that listed while the Operator socket was down
+        gets tools/list_changed and then the approval tools, with no reconnect"
+  - text: (The caller session, after the next system update, not the Worker) an open
+      desktop app session keeps approval_decide with no /mcp reconnect
+after:
+  - credmask-1
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - The tools are listed only when the Operator socket answers (ADR-0036
+    decision 2)
+  - "No total-time limit: the checks go on while the connection lasts"
+outOfScope:
+  - Claude Code's own /mcp reconnect behaviour

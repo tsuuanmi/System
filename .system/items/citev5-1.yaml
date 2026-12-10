@@ -1,0 +1,78 @@
+id: citev5-1
+title: "citations-v5: a readable source with none of its quote's words fails the
+  citation check"
+goal: "work:45bd86a7-2704-51ca-bc79-dca3278b718f (research, 2026-12-10) passed
+  citations-v4 with 1 of 2 readable sources confirmed: source s2 answered HTTP
+  200 and 0% of its quote's words were on the page, which v4 counts only as
+  unconfirmed, and 1/2 meets minConfirmedRatio 0.5. A readable page that holds
+  none of the quote's words is a wrong citation, not a weak one. New criteria
+  `citations-v5` (and a new verifier version): as v4, except that a readable
+  source whose quote has a word share of 0 (none of its words found in order
+  nearby) gives the verdict `fail`, naming the source, whatever the ratio; an
+  unreadable source still counts neither way, and a partial match below
+  minWordMatch stays unconfirmed. `citations-v4` stays known and unchanged, so
+  pinned specs and replay keep their verdicts. The bundled Workflows that pin
+  citations-v4 (research.yaml, research-lanes.yaml, canary.yaml) pin
+  citations-v5. These paths (packages/verifiers/src, packages/workflows/*.yaml)
+  take effect only at a release the Operator approved."
+anchors:
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3',
+      'citations-v4']"
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "minConfirmedRatio: 0.5,"
+  - path: packages/workflows/research.yaml
+    excerpt: "criteria: citations-v4"
+  - path: packages/workflows/canary.yaml
+    excerpt: "criteria: citations-v4"
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: "criteria: citations-v4"
+files:
+  - path: packages/verifiers/src/citations.ts
+    why: "citations-v5: a readable source with word share 0 fails; v4 unchanged"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: the v5 cases
+  - path: packages/verifiers/tests/criteria-pins.test.ts
+    why: the pin of citations-v5
+  - path: packages/workflows/research.yaml
+    why: pins citations-v5
+  - path: packages/workflows/research-lanes.yaml
+    why: pins citations-v5 and its prose names it
+  - path: packages/workflows/canary.yaml
+    why: pins citations-v5
+  - path: packages/testing/smoke/verify.test.ts
+    why: a run through a real Host of the bundled research Workflow's citation step
+tests:
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "citev5-1: citations-v5 fails on a readable source with none of its
+      quote's words, passes as v4 otherwise, and citations-v4 keeps its verdict
+      on the same sources"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "citev5-1: through a real Host, the research Workflow's citation step
+      pinned to citations-v5 fails a report one of whose two readable sources
+      holds none of its quote's words"
+    redFirst: true
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: v5 fails on a readable source with word share 0, naming it; v4's verdict
+      on the same input is unchanged
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "citev5-1: citations-v5 fails on a readable source with none of its
+        quote's words, passes as v4 otherwise, and citations-v4 keeps its
+        verdict on the same sources"
+  - text: Through a real Host the bundled research Workflow pins citations-v5 and
+      fails the case of work:45bd86a7
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "citev5-1: through a real Host, the research Workflow's citation step
+        pinned to citations-v5 fails a report one of whose two readable sources
+        holds none of its quote's words"
+tier: standard
+invariants:
+  - citations-v4 and its verdicts are unchanged (pinned specs, replay)
+  - An unreadable source counts neither way
+outOfScope:
+  - minConfirmedRatio and minWordMatch values
+  - What the research Worker writes

@@ -1,0 +1,76 @@
+id: credmask-1
+title: credentials.status returns no part of a value; Account tool descriptions
+  claim no record
+goal: "Two Escaped defects of opsmcp (sha256:4166ade840c2…,
+  sha256:a10c774c234b…). (1) Since opsmcp-1 made `credentials.status` a caller
+  operation, any caller session reads through `system mcp`, with no prompt, what
+  the DSH credential service's describe() returns, including `masked`: the first
+  9 and last 4 characters of the secret (seen for GITHUB_TOKEN on 2026-12-10).
+  ADR-0038 decision 2 says it never returns a value. The handler returns only `{
+  name, configured, source?, writable? }`, for every caller: a whitelist of
+  fields, so a new field of describe() never reaches a caller. (2) The `system
+  mcp` descriptions of `workers.recheck` and `workers.loginRemote` say \"it is
+  recorded with channel `mcp` and the client's name and version\"; the Host
+  records nothing for an Account operation (ADR-0038). They say instead that the
+  call is sent to the Host as a human caller with channel `mcp`."
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: async (_host, p) => Promise.all(p.names.map(async (name:
+      string) => ({ name, ...(await services.credentials!.describe(name)) }))),"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: Returns `{ ready, state, detail }`. The client asks the person to
+      confirm every call; it is recorded with channel `mcp` and the client's
+      name and version.
+  - path: packages/mcp/src/mcp.ts
+    excerpt: the operator tunnels to the port over SSH. The client asks the person
+      to confirm every call; it is recorded with channel `mcp` and the client's
+      name and version.
+files:
+  - path: packages/host-protocol/src/operations.ts
+    why: the credentials.status handler keeps only name, configured, source and
+      writable
+  - path: packages/mcp/src/mcp.ts
+    why: the two descriptions
+  - path: packages/testing/smoke/authority.test.ts
+    why: the opsmcp-1 test checks only that no `value` field is returned; it gains
+      the guardrail below
+tests:
+  - path: packages/testing/smoke/authority.test.ts
+    name: "credmask-1: through a real Host and system mcp, credentials.status of a
+      configured secret returns only name, configured, source and writable, and
+      no substring of the value of 4 or more characters"
+    redFirst: true
+  - path: packages/mcp/tests/mcp.test.ts
+    name: "credmask-1: the descriptions of workers.recheck and workers.loginRemote
+      say the call is sent as a human caller with channel mcp and claim no
+      record"
+    redFirst: true
+entry: packages/testing/smoke/authority.test.ts
+doneWhen:
+  - text: credentials.status through system mcp, for a secret stored through
+      credentials.set, returns no part of its value and no field outside the
+      whitelist
+    test:
+      path: packages/testing/smoke/authority.test.ts
+      name: "credmask-1: through a real Host and system mcp, credentials.status of a
+        configured secret returns only name, configured, source and writable,
+        and no substring of the value of 4 or more characters"
+  - text: The two descriptions no longer say "recorded"
+    test:
+      path: packages/mcp/tests/mcp.test.ts
+      name: "credmask-1: the descriptions of workers.recheck and workers.loginRemote
+        say the call is sent as a human caller with channel mcp and claim no
+        record"
+  - text: (The caller session, after release, not the Worker) credentials_status
+      from a session shows no `masked`
+intent: 7bdf7d929384
+tier: standard
+invariants:
+  - credentials.status stays a caller operation (ADR-0038 decision 2)
+  - credentials.set is unchanged
+  - "No commit of the change holds a value shaped like a credential (no `ghp_`,
+    `sk-`, `AKIA` or long random token): the secrets check runs gitleaks over
+    every commit from the base, and a first attempt failed on `ghp_...`. The
+    test secret is plain words, such as 'credmask-test-value-plain-words'."
+outOfScope:
+  - What the CLI prints for credentials status at a terminal beyond these fields

@@ -121,13 +121,13 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
 - [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, one `retry` after
   its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
-  criteria `citations-v4`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search`.
+  criteria `citations-v5`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search`.
 - [canary.yaml](canary.yaml) — `research.yaml` with `inconclusive: fail` on its `accept`: the web canary's Workflow, whose
   inconclusive citation check fails the Work instead of holding it (an accept without the field holds).
 - [research-lanes.yaml](research-lanes.yaml) — research in two lanes (Scientific Research): `lane-a` and `lane-b`
   (`research.lane`, `web.search`, `tier.standard`; each prefers another Provider than the other's; the instructions of
   `investigate`; `retry` once after its own failure and once after its own failing check) each answer the question
-  alone → `citations-a` and `citations-b` (`research.citation-check`, `citations-v4`) → `synthesis`
+  alone → `citations-a` and `citations-b` (`research.citation-check`, `citations-v5`) → `synthesis`
   (`research.synthesis`, `tier.frontier`; no browsing, each source's `url` and `quote` copied, ends with the section
   "Where the lanes differ"; `retry` once) → `citations` on the merged sources → `accept` requiring the three checks.
   `research.yaml` stays the one-lane form.

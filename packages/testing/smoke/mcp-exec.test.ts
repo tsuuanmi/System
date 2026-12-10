@@ -174,3 +174,41 @@ test('mcpexec-3: after the install moves to a second release, system mcp keeps i
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('mcplist-1: through a real Host restarted under an open system mcp, a client named claude-code that listed while the Operator socket was down gets tools/list_changed and then the approval tools, with no reconnect', {
+  timeout: 240_000,
+}, async () => {
+  const cli = systemCli('mcp-list-again', { SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1' })
+  let client: McpClient | undefined
+  try {
+    assert.equal(cli.run(['init']).status, 0)
+    await cli.start()
+    const heard: string[] = []
+    const connected = await connectMcp({
+      args: [entryOf(repo), 'mcp'],
+      env: cli.env as Record<string, string>,
+      name: 'claude-code',
+      notifications: { 'notifications/tools/list_changed': () => heard.push('tools') },
+      listen: { toolsListChanged: true },
+    })
+    client = connected.client
+    assert.ok(
+      (await client.listTools()).tools.some((t) => t.name === 'approval.decide'),
+      'listed while the Host answers',
+    )
+    await cli.stop()
+    heard.length = 0
+    assert.ok(!(await client.listTools()).tools.some((t) => t.name === 'approval.decide'), 'left out while the Host is down')
+    await cli.start()
+    for (const end = Date.now() + 60_000; !heard.includes('tools') && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
+    assert.ok(heard.includes('tools'), 'tools/list_changed arrives once the Operator socket answers')
+    assert.ok(
+      (await client.listTools()).tools.some((t) => t.name === 'approval.decide'),
+      'the next list holds the approval tools',
+    )
+  } finally {
+    await client?.close()
+    await cli.stop()
+    rmSync(cli.home, { recursive: true, force: true })
+  }
+})

@@ -168,7 +168,14 @@ held, a verify step should run again, a commit of the integration branch awaits
 release approval, or a browser Account needs a recheck or a remote sign-in, the
 caller says in chat what it awaits and why, then calls the tool itself with the
 decision it recommends and that why as \`reason\`; your client asks the operator to
-confirm each call, and that prompt is the question. Allow is the operator's decision. Deny in the prompt decides nothing:
+confirm each call, and that prompt is the question. The client shows this prompt
+in every permission mode, auto and bypassPermissions included, and offers no
+'always allow'; so the caller does not ask in chat first, it calls the tool and
+the prompt is the question. When the evidence is weak (a verdict passed at its
+edge, a source that did not confirm), it still calls, with the decision it
+recommends (\`denied\`, or a verify step asked again) and the weakness in
+\`reason\`, which the prompt shows. Allow is the operator's decision. Deny in the
+prompt decides nothing:
 the caller does not call again for the same Works or Account and asks the
 operator in chat.
 - \`approval.decide\`: approve or deny held Works;
@@ -309,7 +316,7 @@ const LOGIN_REMOTE = 'workers.loginRemote'
 const recheckTool = {
   name: RECHECK,
   description:
-    "Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+    'Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
   inputSchema: {
     type: 'object' as const,
     properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
@@ -324,7 +331,7 @@ const recheckTool = {
 const loginRemoteTool = {
   name: LOGIN_REMOTE,
   description:
-    "Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+    'Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
   inputSchema: {
     type: 'object' as const,
     properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
@@ -444,7 +451,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
    * What `system mcp` may offer this client: its name and the profile's switches, or why nothing: the client unnamed or not in the profile's
    * list, the policy unreadable.
    */
-  const allowed = async (meta: unknown): Promise<{ name: string; version: string; on: Record<Kind, boolean> } | { why: string }> => {
+  const allowed = async (meta: unknown): Promise<{ name: string; version: string; on: Record<Kind, boolean> } | { why: string; down?: true }> => {
     const asked = (meta as Record<string, { name?: unknown; version?: unknown } | undefined> | undefined)?.[CLIENT_INFO]
     const held = server.getClientVersion()
     const named = typeof asked?.name === 'string' ? { name: asked.name, version: typeof asked.version === 'string' ? asked.version : '' } : held
@@ -453,7 +460,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     try {
       policy = (await forwarded('approval.policy', {})) as typeof policy
     } catch (error) {
-      return { why: `the profile's approval policy cannot be read (${(error as Error).message})` }
+      return { why: `the profile's approval policy cannot be read (${(error as Error).message})`, down: true }
     }
     if (!policy.clients?.includes(named.name)) return { why: `the client ${named.name} is not in the profile's approval.clients` }
     return {
@@ -468,7 +475,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     }
   }
   /** A connection on the Operator socket as a human caller with channel `mcp`, or why there is none. */
-  const asHuman = async (who: { name: string; version: string }): Promise<{ client: Client } | { why: string }> => {
+  const asHuman = async (who: { name: string; version: string }): Promise<{ client: Client } | { why: string; down?: true }> => {
     try {
       return {
         client: await open(
@@ -478,7 +485,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
         ),
       }
     } catch {
-      return { why: 'the Operator socket does not answer' }
+      return { why: 'the Operator socket does not answer', down: true }
     }
   }
   /** The connection an approval tool of `kind` goes over, or why it is not offered. */
@@ -488,16 +495,47 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     if (!who.on[kind]) return { why: `${APPROVALS[kind].label} through MCP is switched off in the profile (approval.${kind})` }
     return asHuman(who)
   }
-  server.setRequestHandler('tools/list', async (_request, ctx) => {
-    const who = await allowed(ctx.mcpReq.envelope)
-    if ('why' in who) return { tools: current as never }
+  /** The tools of one list, and whether it is short only because the Host or the Operator socket did not answer (not by policy). */
+  const listing = async (meta: unknown): Promise<{ tools: unknown[]; short: boolean }> => {
+    const who = await allowed(meta)
+    if ('why' in who) return { tools: current, short: who.down === true }
     const kinds = KINDS.filter((kind) => who.on[kind])
-    if (kinds.length === 0) return { tools: current as never }
+    if (kinds.length === 0) return { tools: current, short: false }
     // The Operator socket must answer for any of them to be listed.
     const probe = await asHuman(who)
-    if (!('client' in probe)) return { tools: current as never }
+    if (!('client' in probe)) return { tools: current, short: true }
     probe.client.close()
-    return { tools: [...current, ...kinds.flatMap((kind) => APPROVALS[kind].tools)] as never }
+    return { tools: [...current, ...kinds.flatMap((kind) => APPROVALS[kind].tools)], short: false }
+  }
+  let ended = false
+  let checking = false
+  /** A list that left approval tools out for want of an answer is checked again while the connection lasts; once it is complete, the client is told. */
+  const checkAgain = async (meta: unknown) => {
+    if (checking) return
+    checking = true
+    try {
+      while (!ended) {
+        await new Promise((resolve) => setTimeout(resolve, CLOCKS.approvalListPollMs).unref())
+        if (ended) return
+        const again = await listing(meta).catch(() => undefined)
+        if (!again) continue
+        if (again.short) continue
+        // A refusal by policy sends nothing; a complete list is announced.
+        if (again.tools.length > current.length) void server.sendToolListChanged().catch(noticeFailed('tool list change'))
+        return
+      }
+    } finally {
+      checking = false
+    }
+  }
+  server.onclose = () => {
+    ended = true
+  }
+  server.setRequestHandler('tools/list', async (_request, ctx) => {
+    const meta = ctx.mcpReq.envelope
+    const { tools, short } = await listing(meta)
+    if (short) void checkAgain(meta)
+    return { tools: tools as never }
   })
   /** `work.verifyAgain`, `release.approve`, `workers.recheck` and `workers.loginRemote`: one call on the Operator socket, its result as the Host gave it. */
   const forwardApproval = async (name: string, args: Record<string, unknown>, meta: unknown) => {
@@ -705,20 +743,22 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   return {
     server,
     async close() {
+      ended = true
       if (session) (await session.catch(() => undefined))?.close()
     },
     tasks,
   }
 }
 
-/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; any end is `completed`, a failed or cancelled Work's with `isError` on its result. */
+/** A Work's status as the fields of a task (ADR-0037 decision 2): a running or held Work is `working`; a succeeded or failed Work is `completed`, a failed one with `isError` on its result; a cancelled Work is `cancelled`, with its reason as the `statusMessage` (changed 2026-12-10, Item mcptask-3). */
 function taskOf(taskId: string, record: { state?: { status?: string; awaiting?: string; reason?: string } }, createdAt: string, lastUpdatedAt: string) {
   const status = record.state?.status
   const ended = status !== undefined && status !== 'running' && status !== 'held'
   return {
     taskId,
-    status: ended ? ('completed' as const) : ('working' as const),
+    status: status === 'cancelled' ? ('cancelled' as const) : ended ? ('completed' as const) : ('working' as const),
     ...(status === 'held' ? { statusMessage: `held, awaiting ${record.state?.awaiting ?? 'a decision'}` } : {}),
+    ...(status === 'cancelled' && record.state?.reason ? { statusMessage: record.state.reason } : {}),
     createdAt,
     lastUpdatedAt,
     ttlMs: null,

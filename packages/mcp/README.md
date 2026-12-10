@@ -89,6 +89,9 @@ ADR-0038): each does what an operator command does after its terminal confirmati
 - **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
   the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy
   from the Host's `approval.policy`.
+- **Listed again after a restart.** A list left short only because the Host or the Operator socket did not answer is
+  checked again every `CLOCKS.approvalListPollMs` while the connection lasts; once the tools can be listed the server
+  sends `tools/list_changed`, so the client lists again with no `/mcp reconnect`. A refusal by policy sends nothing.
 - **A person confirms each call.** Each tool carries `_meta["anthropic/requiresUserInteraction"]`, so Claude Code asks
   the person at every call, in every permission mode; a client that cannot ask (`claude -p`, `dontAsk`) denies it.
 - **Sent and recorded as a human's.** A call goes over the Operator socket as a `human` caller with channel `mcp`, the
@@ -105,7 +108,7 @@ Nothing is kept in the process: each answer is read from the Host.
 | Request | Answer |
 |---|---|
 | `work.submit` offering Tasks | a task whose `taskId` is the Work ID (unguessable: the `commandId` is `mcp-<uuid>`), polled every `CLOCKS.taskPollMs` |
-| `tasks/get` | from `work.show`: running or held is `working`; any end is `completed`, with the tool result inline and `isError` for a failed or cancelled Work; a Host that does not answer is `failed` |
+| `tasks/get` | from `work.show`: running or held is `working`; succeeded or failed is `completed`, with the tool result inline and `isError` for a failed Work; cancelled is `cancelled`, with the Work's reason as `statusMessage`; a Host that does not answer is `failed` |
 | `tasks/cancel` | `work.cancel` with the reason `cancelled through MCP tasks/cancel`, then an empty acknowledgement; an ended Work is left as it is |
 | an unknown task ID | -32602 |
 | `tasks/*` without the extension | -32021 |
@@ -250,7 +253,7 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
   `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
   operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive terminal session, not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is

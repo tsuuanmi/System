@@ -23,7 +23,7 @@ let client: McpClient
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), withFakes({ workers: ['repo.write'] }))
-  await cli.start()
+  await cli.start({ env: { SYSTEM_FAKE_FAIL: 'boom' } })
   project = realpathSync(mkdtempSync(join(home, 'repo-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
@@ -183,14 +183,11 @@ test('mcptask-1: through a real Host, a work.submit that offers Tasks gets a tas
     assert.equal(working.result.status, 'working')
     assert.equal(working.result.result, undefined)
 
-    // Cancelled: completed, with isError and the Work record.
+    // Cancelled: `cancelled` (mcptask-3).
     const cancelled = await mcp.request('tools/call', { name: 'work.cancel', arguments: { workId: taskId } }, true)
     assert.notEqual(cancelled.result.resultType, 'task', 'only work.submit becomes a task')
     const ended = await mcp.request('tasks/get', { taskId }, true)
-    assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
-    assert.equal(ended.result.result.isError, true)
-    assert.equal(JSON.parse(ended.result.result.content[0].text).id, taskId)
-    assert.equal(ended.result.result.structuredContent.id, taskId)
+    assert.equal(ended.result.status, 'cancelled', JSON.stringify(ended))
 
     // A Work that runs to success: completed, not an error.
     const run = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'] } }, true)
@@ -245,9 +242,7 @@ test("mcptask-2: through a real Host, tasks/cancel of a running Work's task canc
     const cancelled = await mcp.request('tasks/cancel', { taskId }, true)
     assert.deepEqual(cancelled.result, { resultType: 'complete' }, JSON.stringify(cancelled))
     const ended = await mcp.request('tasks/get', { taskId }, true)
-    assert.equal(ended.result.status, 'completed', JSON.stringify(ended))
-    assert.equal(ended.result.result.isError, true)
-    assert.equal(ended.result.result.structuredContent.state.status, 'cancelled')
+    assert.equal(ended.result.status, 'cancelled', JSON.stringify(ended))
 
     // Cancelling it again leaves it as it is.
     const again = await mcp.request('tasks/cancel', { taskId }, true)
@@ -270,6 +265,36 @@ test("mcptask-2: through a real Host, tasks/cancel of a running Work's task canc
 
     const unknown = await mcp.request('tasks/cancel', { taskId: 'work:nothing' }, true)
     assert.equal(unknown.error.code, -32602)
+  } finally {
+    mcp.close()
+  }
+})
+
+test('mcptask-3: through a real Host, a Work cancelled through work.cancel reads as a cancelled task, and a failed Work still reads completed with isError', async () => {
+  const mcp = rawMcp()
+  try {
+    const submitted = await mcp.request('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } }, true)
+    const taskId = submitted.result.taskId as string
+    await mcp.request('tools/call', { name: 'work.cancel', arguments: { workId: taskId, reason: 'no longer needed' } }, true)
+    const ended = await mcp.request('tasks/get', { taskId }, true)
+    assert.equal(ended.result.status, 'cancelled', JSON.stringify(ended))
+    assert.match(ended.result.statusMessage, /no longer needed/)
+    assert.equal(ended.result.result, undefined)
+
+    // A Work that fails: a Workflow whose one step the fake Worker is scripted to fail (SYSTEM_FAKE_FAIL=boom).
+    const workflow = 'schema: system.workflow/v1\nid: boom\nversion: 1\nsteps:\n  - id: boom\n    capabilities: [repo.write]\n    outputs: [out]\n'
+    const failing = await mcp.request('tools/call', { name: 'work.submit', arguments: { workflow } }, true)
+    const failedId = (failing.result.taskId ?? failing.result.structuredContent?.id) as string
+    assert.ok(failedId, JSON.stringify(failing))
+    let done: any
+    for (let i = 0; i < 600; i += 1) {
+      done = await mcp.request('tasks/get', { taskId: failedId }, true)
+      if (done.result.status !== 'working') break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(done.result.status, 'completed', JSON.stringify(done))
+    assert.equal(done.result.result.isError, true)
+    assert.equal(done.result.result.structuredContent.state.status, 'failed')
   } finally {
     mcp.close()
   }

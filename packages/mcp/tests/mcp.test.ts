@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { connectMcp, type McpClient } from '../../testing/support/mcp.ts'
@@ -366,6 +366,17 @@ test('the instructions say the caller calls an approval tool itself with its rec
   assert.match(text, /`credentials.set` and `workers.login` with cookies stay at a terminal because their values would pass through the model/)
 })
 
+test('apprask-1: the instructions say the prompt shows in every permission mode including auto, the caller does not ask in chat first, and weak evidence goes in reason with the recommended decision', async () => {
+  const { INSTRUCTIONS } = await import('../src/mcp.ts')
+  const text = INSTRUCTIONS.replace(/\s+/g, ' ')
+  assert.match(text, /shows this prompt in every permission mode, auto and bypassPermissions included, and offers no 'always allow'/)
+  assert.match(text, /the caller does not ask in chat first, it calls the tool and the prompt is the question/)
+  assert.match(
+    text,
+    /When the evidence is weak \(a verdict passed at its edge, a source that did not confirm\), it still calls, with the decision it recommends \(`denied`, or a verify step asked again\) and the weakness in `reason`, which the prompt shows/,
+  )
+})
+
 test('the instructions name the three approval tools, when to call them, and the terminal command for each where they are not listed (ADR-0036)', async () => {
   const { INSTRUCTIONS } = await import('../src/mcp.ts')
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
@@ -667,4 +678,15 @@ test('the instructions tell the caller to read the skill item-line before writin
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   assert.match(text, /Read the skill `item-line` before writing or rewriting an Item line/)
   assert.match(text, /`<path>: "<verbatim excerpt>"`/)
+})
+
+test('credmask-1: the descriptions of workers.recheck and workers.loginRemote say the call is sent as a human caller with channel mcp and claim no record', () => {
+  const src = readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8')
+  for (const name of ['workers.recheck', 'workers.loginRemote']) {
+    const at = src.indexOf(`name: ${name === 'workers.recheck' ? 'RECHECK' : 'LOGIN_REMOTE'},`)
+    assert.ok(at > 0, name)
+    const description = src.slice(at, src.indexOf('inputSchema', at))
+    assert.match(description, /sent to the Host as a human caller with channel `mcp`/, name)
+    assert.doesNotMatch(description, /recorded/, name)
+  }
 })
