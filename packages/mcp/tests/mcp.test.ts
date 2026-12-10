@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { connectMcp, type McpClient } from '../../testing/support/mcp.ts'
@@ -667,4 +667,15 @@ test('the instructions tell the caller to read the skill item-line before writin
   const text = INSTRUCTIONS.replace(/\s+/g, ' ')
   assert.match(text, /Read the skill `item-line` before writing or rewriting an Item line/)
   assert.match(text, /`<path>: "<verbatim excerpt>"`/)
+})
+
+test('credmask-1: the descriptions of workers.recheck and workers.loginRemote say the call is sent as a human caller with channel mcp and claim no record', () => {
+  const src = readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8')
+  for (const name of ['workers.recheck', 'workers.loginRemote']) {
+    const at = src.indexOf(`name: ${name === 'workers.recheck' ? 'RECHECK' : 'LOGIN_REMOTE'},`)
+    assert.ok(at > 0, name)
+    const description = src.slice(at, src.indexOf('inputSchema', at))
+    assert.match(description, /sent to the Host as a human caller with channel `mcp`/, name)
+    assert.doesNotMatch(description, /recorded/, name)
+  }
 })

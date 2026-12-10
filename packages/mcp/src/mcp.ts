@@ -309,7 +309,7 @@ const LOGIN_REMOTE = 'workers.loginRemote'
 const recheckTool = {
   name: RECHECK,
   description:
-    "Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+    'Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
   inputSchema: {
     type: 'object' as const,
     properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
@@ -324,7 +324,7 @@ const recheckTool = {
 const loginRemoteTool = {
   name: LOGIN_REMOTE,
   description:
-    "Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is recorded with channel `mcp` and the client's name and version.",
+    'Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
   inputSchema: {
     type: 'object' as const,
     properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },

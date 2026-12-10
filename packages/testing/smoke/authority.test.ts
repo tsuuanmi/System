@@ -82,6 +82,29 @@ test('opsmcp-1: through a real Host, a client named claude-code lists workers.lo
   }
 })
 
+test('credmask-1: through a real Host and system mcp, credentials.status of a configured secret returns only name, configured, source and writable, and no substring of the value of 4 or more characters', {
+  timeout: 120_000,
+}, async () => {
+  const value = 'credmask-test-value-plain-words'
+  const set = cli.run(['credentials', 'set', 'CREDMASK_1_TOKEN'], { input: `${value}\n`, terminal: true })
+  assert.equal(set.status, 0, set.stderr)
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'claude-code' })
+  try {
+    const result = (await client.callTool({ name: 'credentials.status', arguments: { names: ['CREDMASK_1_TOKEN'] } })) as Called
+    assert.notEqual(result.isError, true, result.content[0]?.text)
+    const text = result.content[0]!.text
+    const [row] = JSON.parse(text) as Record<string, unknown>[]
+    assert.equal(row!.configured, true)
+    assert.deepEqual(
+      Object.keys(row!).filter((k) => !['name', 'configured', 'source', 'writable'].includes(k)),
+      [],
+    )
+    for (let i = 0; i + 4 <= value.length; i++) assert.ok(!text.includes(value.slice(i, i + 4)), `no part of the value: ${value.slice(i, i + 4)}`)
+  } finally {
+    await client.close()
+  }
+})
+
 test('through a real Host, an operator operation refuses a non-terminal CLI caller (ADR-0011) and accepts a terminal caller', {
   timeout: 120_000,
 }, async () => {
