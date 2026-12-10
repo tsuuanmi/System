@@ -106,12 +106,13 @@ The bundled Accounts were `claude-code/default` and `codex/default` until the re
 `claude-code/1` and `codex/1`. A profile that names the old refs renames its rows as above, or the old refs become
 Accounts of their own beside the bundled ones.
 
-An Account whose quota read fails with an authentication error (Antigravity
-"authentication failed" or "Authentication required", Claude Code "Please run /login",
-Codex "Not logged in") is `unavailable - signed out`: it takes no step, and a step
+An Account whose quota read fails with an authentication error (Claude Code
+"Please run /login", Codex "Not logged in") is `unavailable - signed out`: it takes no step, and a step
 waits when no other Account is left, until a later read succeeds. A quota that is
 merely unknown (no window, a web Account) does not make an Account unavailable.
 A step that fails with such a text is an Outside failure with cause `signed-out`.
+An Antigravity Account has no quota read (System runs `agy` only for an attempt), so
+a sign-out is found by a failed attempt, which marks the Account until a later attempt succeeds.
 
 The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
 "some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting
@@ -206,12 +207,12 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
 
    Without the session bus, the login is stored as a mode 0600 file
    `.gemini/antigravity-cli/antigravity-oauth-token` in that home, never in the desktop keyring shared by
-   all Accounts. A Google account that `agy -p /usage` calls "not eligible" must be verified in a browser
-   first.
-3. One sign-in is two Accounts ([GLOSSARY](../../GLOSSARY.md)): one with `"quotaGroup": "gemini"` and one
-   with `"quotaGroup": "3p"` (Claude and GPT), both sharing `"agyHome": "antigravity/<name>"`.
+   all Accounts. A Google account that `agy` calls "not eligible" must be verified in a browser
+   first; System never runs `agy` to check, only for an attempt.
+3. One sign-in is two Accounts ([GLOSSARY](../../GLOSSARY.md)): one for the Gemini models and one
+   for Claude and GPT (`quotaGroup` `gemini` and `3p`, optional and read by nothing), both sharing `"agyHome": "antigravity/<name>"`.
    Accounts of one resolved `agyHome` share one slot: one attempt
-   or `/usage` read runs per sign-in at a time (two refreshes of one token logged both sign-ins out). Each lists
+   runs per sign-in at a time (two refreshes of one token logged both sign-ins out). Each lists
    only the models of its group under `models` (`economy`, `standard`, `frontier`), checked with
    `HOME=~/.dsh/system/antigravity/<name> agy models`. Add the two account objects (JSON) to the
    `accounts` array of the `runtime-cli` row's `config` in `~/.system/profile.yml` (`- id: runtime-cli` followed by
@@ -247,7 +248,7 @@ How to add an Antigravity CLI (`agy`) sign-in as Workers (flags and adapter deta
    ```
 
 4. Restart the Host (`systemctl --user restart system`) and check `system workers`: both refs are
-   `available` with a `quota:` line.
+   `available`, the Antigravity ones with `quota: unreadable - no quota reader`.
 5. System writes `<home>/.gemini/antigravity-cli/settings.json` before each attempt (allow `command(*)`,
    deny `command(git push)` and `command(gh)`) and, in each attempt's own home, the same rules plus
    `read_file` and `write_file` under that attempt's directory; do not edit them.

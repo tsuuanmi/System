@@ -6,8 +6,6 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
-import { createQuotaCache } from '../quota.ts'
-import { AGY_GROUPS, readAntigravityQuota, type AgyQuotaGroup } from '../quota/antigravity.ts'
 import { vendorFailure } from '../vendor-text.ts'
 import { baseEnv, type Invocation, type Parsed } from '../runtimes.ts'
 import { applyFinalResult, FINAL_RESULT_SCHEMA } from './final-result.ts'
@@ -27,7 +25,7 @@ const rules = (root?: string) => ({
     deny: ['command(git push)', 'command(git stash)', 'command(gh)'],
   },
 })
-/** The Account's file (read by `agy -p /usage` and kept as the base rules): commands only. The attempt's own file adds files under its root (`work`, `in`, `out`, `home`). */
+/** The Account's file (the base rules): commands only. The attempt's own file adds files under its root (`work`, `in`, `out`, `home`). */
 const SETTINGS = `${JSON.stringify(rules(), null, 2)}\n`
 const attemptSettings = (root: string) => `${JSON.stringify(rules(root), null, 2)}\n`
 
@@ -225,18 +223,12 @@ export const antigravity: CliAdapter = {
   summarize,
   // System never reads the token: `agy` does, from the Account's home.
   accountId: () => undefined,
-  async register({ account, resolved, command, subprocess, home, quota }) {
-    const group = account.quotaGroup
-    if (group !== 'gemini' && group !== '3p') throw new Error(`quotaGroup must be one of ${Object.keys(AGY_GROUPS).join(', ')}`)
+  // No quota reader: System runs `agy` for an attempt only (agyusage-1). The Account's reading is "no quota reader"; a limit or a sign-out is found by an attempt.
+  // `quotaGroup` is still accepted (profiles of the previous release name it) and nothing reads it.
+  async register({ account, resolved, home }) {
     const dir = account.agyHome ?? `antigravity/${account.ref.split('/')[1] ?? 'default'}`
     const agyHome = (resolved.agyHome = isAbsolute(dir) ? dir : home(dir))
-    resolved.quotaGroup = group
     if (!existsSync(join(agyHome, ...CONFIG, TOKEN))) throw new Error(`no login in ${agyHome} (HOME=${agyHome} agy, then sign in)`)
-    return {
-      quota: createQuotaCache({
-        ...quota,
-        read: () => readAntigravityQuota({ subprocess, command, home: agyHome, group: group as AgyQuotaGroup, now: quota.now, timeoutMs: quota.readIdleMs }),
-      }),
-    }
+    return {}
   },
 }
