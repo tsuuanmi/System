@@ -1,0 +1,64 @@
+id: mcpcancel-1
+title: A cancelled MCP request ends its Host read or wait and gets no response
+goal: "On notifications/cancelled, system mcp only drops the request from its
+  exec bookkeeping; the Host call goes on and its response is still sent. The
+  2026-07-28 stdio transport says the server should stop and must not send more
+  for that request. Behaviour: for an open tools/call or resources/read whose
+  operation only reads or waits (a row with read true, and workers.loginWait),
+  the cancel aborts the Host call (an AbortSignal through the Host client;
+  workers.loginWait ends its wait as its own cancel path does) and no response
+  is sent for that id. For a write already sent to the Host, nothing is undone
+  or retried (unknown side effects are not blindly retried): the Host finishes
+  it and records it, and only its response is not sent. A cancel for an unknown
+  or finished id changes nothing. Tasks are still cancelled only by
+  tasks/cancel."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "} else if ('method' in message && message.method ===
+      'notifications/cancelled') {"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "const callTool = async (name: string, given: Record<string, unknown>,
+      meta: unknown) => {"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "void onOperatorSocket('workers.loginWait', { ref, cancel: true
+      }).catch(() => {})"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: track open calls by request id and abort reads and waits on cancel; send no
+      response for a cancelled id
+  - path: packages/host-protocol/src/client.ts
+    why: a call accepts an AbortSignal, if it does not already
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: tests through a real Host
+  - path: packages/mcp/README.md
+    why: "Observable outcomes: what a cancel does"
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpcancel-1: through a real Host, a cancelled workers.loginWait ends its
+      wait and gets no response, and the next request is answered"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpcancel-1: through a real Host, a write cancelled after it was sent is
+      recorded by the Host once and gets no response"
+    redFirst: true
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: A cancelled wait ends on the Host and gets no response
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpcancel-1: through a real Host, a cancelled workers.loginWait ends its
+        wait and gets no response, and the next request is answered"
+  - text: A cancelled write is not undone or repeated
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpcancel-1: through a real Host, a write cancelled after it was sent is
+        recorded by the Host once and gets no response"
+intent: 37218c624cc8
+tier: standard
+invariants:
+  - No write is undone or retried because of a cancel
+  - The execve replacement still waits until no request but listens is open
+  - No total-time limit
+outOfScope:
+  - Progress notifications
+  - tasks/cancel (unchanged)

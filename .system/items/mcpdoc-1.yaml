@@ -1,0 +1,111 @@
+id: mcpdoc-1
+title: system mcp docs match the code; client behaviour lives in one table
+goal: "Docs of system mcp drifted from the code, and facts about which client
+  and session kind offers what are repeated in about eight places. Fix every
+  drift below and give client-behaviour facts one home, a new
+  docs/operations/mcp-clients.md (a table: client, version, session kind, offers
+  Tasks on tools/call, declares elicitation form/url, shows the
+  requiresUserInteraction prompt, date and how measured), built from the
+  measurements already recorded in ADR-0035 (\"Re-measured\"), ADR-0036 and
+  ADR-0037. README, using-system.md and INSTRUCTIONS point to the table instead
+  of restating it; ADRs keep their facts at decision time. Drift to fix: (1)
+  packages/mcp/README.md says three approval tools in its Summary, feature table
+  and Model Experience, the code serves five; (2) its Known Limitations says
+  workers.loginRemote and workers.recheck are not tools, they are (only
+  workers.login and credentials.set stay at a terminal); (3) it names
+  `listenTransport`, the code's transport is `stdioTransport`; (4) it says a
+  notification without a version is dropped, the code passes notifications to
+  the SDK unchanged and checks only requests; (5) Model Experience says every
+  tool has an outputSchema, four of the five approval tools have none (say so;
+  mcpmeta-1 adds them); (6) its Tasks limitation cites ADR-0035 alone, point to
+  the table; (7) docs/operations/using-system.md lists three approval tools; (8)
+  docs/architecture/host.md says system mcp offers only the table's caller
+  operations, it also serves the five approval tools and the Tasks adapter; (9)
+  the comment of packages/testing/smoke/mcp-conformance.test.ts says resources
+  declare `subscribe`, the code declares `resources: {}` plus the Tasks
+  extension; (10) ADR-0035 (Re-measured, Decision 4 still holds) and ADR-0036
+  (System serves no MCP tasks) get one note line each pointing to ADR-0037,
+  without rewriting their history. INSTRUCTIONS name the skill item-line without
+  the path under ~/.claude (a client-specific path; system init and system
+  update still install it)."
+anchors:
+  - path: packages/mcp/README.md
+    excerpt: the Host's caller operations as tools, the three approval tools where a
+      person can confirm them, a submitted Work as an
+  - path: packages/mcp/README.md
+    excerpt: operator operations (`workers.login`, `workers.loginRemote`,
+      `workers.recheck`, `credentials.set`) are not tools.
+  - path: packages/mcp/README.md
+    excerpt: refuses a 2025 `initialize`, and `listenTransport` answers, before the
+      entry sees it, a request (a message with an `id`)
+  - path: packages/mcp/README.md
+    excerpt: (`/mcp` in Claude Code); a notification without a version is dropped.
+  - path: packages/testing/smoke/mcp-conformance.test.ts
+    excerpt: "`subscribe`), or a fixture of the suite's reference server it has not."
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "{ capabilities: { tools: { listChanged: true }, resources: {},
+      extensions: { [TASKS]: {} } }, instructions: INSTRUCTIONS },"
+  - path: docs/operations/using-system.md
+    excerpt: (Claude Code by default) also sees the approval tools
+      `approval.decide`, `work.verifyAgain` and `release.approve`, each
+  - path: docs/architecture/host.md
+    excerpt: "offers only the operations the table marks `authority: 'caller'`, and
+      forwards each call;"
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    excerpt: "that session. Decision 4 still holds until an Intent decides
+      otherwise: a client of System now offers MCP tasks in an"
+  - path: docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md
+    excerpt: it only inside its MCP Tasks flow, and System serves no MCP tasks
+      (ADR-0035).
+  - path: packages/mcp/src/mcp.ts
+    excerpt: (installed as ~/.claude/skills/item-line by system init and system
+files:
+  - path: docs/operations/mcp-clients.md
+    why: the one home of client-behaviour facts, with front matter per
+      docs/governance/documentation.md and a row in the router
+    new: true
+  - path: packages/mcp/README.md
+    why: drifts 1-6; point to the table
+  - path: docs/operations/using-system.md
+    why: drift 7; point to the table
+  - path: docs/architecture/host.md
+    why: drift 8
+  - path: packages/testing/smoke/mcp-conformance.test.ts
+    why: drift 9, comment only
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    why: one note line pointing to ADR-0037
+  - path: docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md
+    why: one note line pointing to ADR-0037
+  - path: packages/mcp/src/mcp.ts
+    why: "INSTRUCTIONS: the skill item-line named without a ~/.claude path"
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: the instructions test gains the no-~/.claude assertion
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpdoc-1: through a real system mcp, the instructions name the skill
+      item-line and no path under ~/.claude"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "mcpappr-1: through a real system mcp, the instructions name the skill
+      item-line and no path under .agents/skills/"
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: Through a real system mcp, INSTRUCTIONS name item-line with no path under
+      ~/.claude
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "mcpdoc-1: through a real system mcp, the instructions name the skill
+        item-line and no path under ~/.claude"
+  - text: Drifts 1-10 are fixed, docs/operations/mcp-clients.md exists and is the
+      only place stating which client and session kind offers Tasks, elicitation
+      or the per-call prompt; python3 scripts/docs.py check and sync --check
+      pass
+intent: 37218c624cc8
+tier: standard
+invariants:
+  - No behaviour of system mcp changes except the INSTRUCTIONS wording
+  - ADR decisions are not rewritten; only note lines are added
+outOfScope:
+  - The probe script (mcpprobe-1)
+  - New tool metadata (mcpmeta-1)
+  - Registering package READMEs in docs.py trace
