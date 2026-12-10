@@ -14,6 +14,8 @@ export interface Finish {
   outcome: 'succeeded' | 'failed' | 'held'
   reason: string
   awaiting?: string
+  /** The accept step that decided a `succeeded` or `failed` outcome. */
+  accept?: string
   satisfied?: { result: 'satisfied'; evidence: Record<string, string> }
   hold?: 'approval' | 'inconclusive'
   failure?: FailureFields
@@ -240,6 +242,7 @@ export function acceptMove(record: Rec, spec: ResolvedSpec, s: Extract<Step, { a
     return {
       move: 'finish',
       outcome: 'failed',
+      accept: s.id,
       reason: `required verification did not pass: ${notPass.map(([id, v]) => `${id}=${v ?? 'missing'}`).join(', ')}`,
     }
   const decided =
@@ -263,6 +266,7 @@ export function acceptMove(record: Rec, spec: ResolvedSpec, s: Extract<Step, { a
     return {
       move: 'finish',
       outcome: 'succeeded',
+      accept: s.id,
       reason: `accepted by ${decided.caller.operatorId} despite inconclusive ${notPass.map(([id]) => id).join(', ')}: ${decided.reason}`,
     }
   }
@@ -271,6 +275,7 @@ export function acceptMove(record: Rec, spec: ResolvedSpec, s: Extract<Step, { a
   return {
     move: 'finish',
     outcome: 'succeeded',
+    accept: s.id,
     reason: decided ? `accepted by ${decided.caller.operatorId}: ${decided.reason}` : `accepted on ${s.accept.requires.join(', ')}`,
   }
 }

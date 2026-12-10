@@ -81,7 +81,7 @@ export function createPublishEnv(prefix: string) {
   const show = (workId: string) =>
     JSON.parse(system(['work', 'show', workId]).stdout) as {
       events: Event[]
-      state: { status: string; reason?: string; steps: Record<string, { outputs: Record<string, string> }> }
+      state: { status: string; reason?: string; steps: Record<string, { state: string; outputs: Record<string, string> }> }
     }
   /** What the Host's start leaves of a Work it was killed in: the effect was intended, and its outcome has been read from the remote, but nothing runs on until `work run`. */
   function assertRecovered(workId: string) {

@@ -343,6 +343,8 @@ export const eventSchema = z.discriminatedUnion('type', [
       result: z.literal('satisfied').optional(),
       /** For `held`: the step whose operator decision `system approve` records. */
       awaiting: z.string().optional(),
+      /** For `succeeded` or `failed` decided by an accept step: that step, whose state then follows the outcome (accstate-1). Absent on a record stored before. */
+      accept: z.string().optional(),
       /** For `held`, why the controller held: `approval` (awaiting the operator's Approval) or `inconclusive` (a verdict needs a decision). */
       hold: z.enum(['approval', 'inconclusive']).optional(),
       /** For a `held` by repeated Outside failures: the cause as a field (failure.ts). */
@@ -591,6 +593,7 @@ export function fold(stepIds: readonly string[], events: readonly WorkEvent[]): 
         state.results = { ...event.results }
         if (event.result) state.result = event.result
         if (event.awaiting) state.awaiting = event.awaiting
+        if (event.accept && steps[event.accept] && (event.outcome === 'succeeded' || event.outcome === 'failed')) steps[event.accept]!.state = event.outcome
         break
     }
     for (const id of event.type === 'reopened' ? [event.stepId, ...(event.reset ?? [])] : 'stepId' in event ? [event.stepId] : []) {

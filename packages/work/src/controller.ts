@@ -354,7 +354,7 @@ export class WorkController implements Core {
     record: WorkRecord,
     outcome: Finish['outcome'],
     reason: string,
-    { awaiting, satisfied, hold, failure }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure'> = {},
+    { awaiting, satisfied, hold, failure, accept }: Pick<Finish, 'awaiting' | 'satisfied' | 'hold' | 'failure' | 'accept'> = {},
   ): Promise<WorkRecord> {
     const results: Record<string, string> = {}
     for (const [stepId, s] of Object.entries(record.state.steps)) {
@@ -369,6 +369,7 @@ export class WorkController implements Core {
       ...(satisfied ? { result: satisfied.result } : {}),
       ...(awaiting ? { awaiting } : {}),
       ...(hold ? { hold } : {}),
+      ...(accept ? { accept } : {}),
       ...(failure ? { failure } : {}),
     })
   }
