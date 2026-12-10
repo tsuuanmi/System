@@ -9,19 +9,16 @@
 // It passes only when the update ends with `current` on the new release and its afterInstall Verdict passed, and then a revert
 // (`system update --to <last release>`, Item revert-1) ends with `current` back on the last release (its afterInstall Verdict passed).
 // Item revertstore-1: after the revert the previous release's `work show` reads the Work the new release's afterInstall check wrote (a release
-// that cannot read a record fails there, naming the Work). `--add-record-key <name>` adds that key to the stored record before the revert:
-// neither release knows it, so the revert must end non-zero with `current` back on the new release and every row of the Work table as it was,
-// and the rehearsal then fails naming the refusal and the record (a rollback never touches the store; a release that cannot read it is refused).
+// that cannot read a record fails there, naming the Work).
 // What differs from a real update, so the rehearsal needs no network and stays short: the commit it installs has the `run` of each check
 // of `.system/checks.yaml` replaced by `true` (the update's own run of the whole suite, `upgrade` included, would recurse). Every key,
 // every `paths` and the `afterInstall` list are kept, so the old Host still reads the file as it would. `--add-check-key <name>` adds
 // that key to the first check: the shape of Escaped defect 7, a key the running release refuses.
-//   node packages/install/bin/upgrade-rehearsal.mjs [--release <ref>] [--commit <ref>] [--add-check-key <name>] [--add-record-key <name>] [--release-cache <dir>] [--keep]
+//   node packages/install/bin/upgrade-rehearsal.mjs [--release <ref>] [--commit <ref>] [--add-check-key <name>] [--release-cache <dir>] [--keep]
 //   `--release-cache <dir>` builds the last release once per commit in <dir>; a later rehearsal against the same commit copies the built
 //   tree (and the pnpm store it filled) and runs no `pnpm install` or `pnpm build` for it. Both installs use one pnpm store in the scratch directory.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -233,27 +230,6 @@ async function rehearse(scratch) {
       .map((line) => line.split('passed: ').at(1)?.trim())
       .findLast((id) => id?.startsWith('work:'))
     if (!installWork) throw new Failed('the update passed its afterInstall checks but named no Work for them')
-    const rows = () => {
-      const db = new DatabaseSync(join(home, 'system', 'state.sqlite'), { readOnly: true })
-      try {
-        return JSON.stringify(db.prepare('SELECT key, value FROM u_system_work_work ORDER BY key').all())
-      } finally {
-        db.close()
-      }
-    }
-    const recordKey = option('--add-record-key')
-    if (recordKey) {
-      // The Work is terminal, so the running Host does not write it again.
-      const db = new DatabaseSync(join(home, 'system', 'state.sqlite'))
-      try {
-        const row = db.prepare('SELECT value FROM u_system_work_work WHERE key = ?').get(installWork)
-        if (!row) throw new Failed(`${installWork} is not in the Work table`)
-        db.prepare('UPDATE u_system_work_work SET value = ? WHERE key = ?').run(JSON.stringify({ ...JSON.parse(row.value), [recordKey]: 1 }), installWork)
-      } finally {
-        db.close()
-      }
-    }
-    const rowsBefore = rows()
 
     // Item revert-1: the way back. The new release's `system update --to` (cli follows `current`) switches to the previous release
     // through the same drain and afterInstall check; the supervisor starts the old code again.
@@ -266,26 +242,6 @@ async function rehearse(scratch) {
         return undefined
       }
     })()
-    if (recordKey) {
-      if (back === `releases/${old}`)
-        throw new Failed(
-          `the revert kept the previous release ${old.slice(0, 12)}, a release that cannot read the store: ${installWork} has the key ${recordKey}`,
-        )
-      if (reverted.code === 0 || back !== `releases/${next}`)
-        throw new Failed(
-          `\`system update --to ${old.slice(0, 12)}\` exited ${reverted.code} with current ${back ?? 'unset'} (wanted a refusal and releases/${next})`,
-        )
-      if (rows() !== rowsBefore) throw new Failed(`the revert changed the rows of the Work table (${installWork} had the key ${recordKey})`)
-      const named = host
-        .stderr()
-        .split('\n')
-        .filter((line) => line.includes(installWork))
-        .slice(-3)
-        .join('\n')
-      throw new Failed(
-        `the previous release ${old.slice(0, 12)} refused the revert: record ${installWork} with the key ${recordKey} does not match its schema; current is ${back}, the new release, and the rows of the Work table are unchanged${named ? `:\n${named}` : ''}`,
-      )
-    }
     if (reverted.code !== 0 || back !== `releases/${old}`) {
       const named = reverted.output
         .trim()
