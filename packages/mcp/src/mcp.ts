@@ -15,13 +15,15 @@
  * Operator socket answers, the profile's switch for that kind (`heldWork`, `verifyAgain`, `releaseApprove`, `accounts`) is on and the client's name (`clientInfo`) is in the profile's list (the Host's `approval.policy`); each carries
  * `_meta["anthropic/requiresUserInteraction"]` so that Claude Code asks the person at every call, and each call goes over the Operator socket as a
  * human caller with channel `mcp`. The Host refuses what the policy does not allow, whatever this server listed.
- * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version, and a 2025 `initialize`, are refused with -32022
- * telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
+ * It serves only MCP 2026-07-28 on SDK v2 (ADR-0034): a request naming no protocol version is refused with -32602 and a 2025 `initialize` with -32022,
+ * both telling the session to reconnect. It serves no resource subscriptions (ADR-0035): a `subscriptions/listen` may name only `toolsListChanged`.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
+import { ProtocolError, ProtocolErrorCode, Server, type JSONRPCMessage, type SubscriptionFilter, type Transport } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { Caller } from '@system/work'
 import { CLOCKS } from '@system/work/contract'
@@ -389,7 +391,18 @@ const resourceOf = (uri: string): Resource => {
   if (item) return { kind: 'item', repository: item[1]!, item: item[2]! }
   const items = ITEMS_URI.exec(uri)?.[1]
   if (items) return { kind: 'items', repository: items }
-  throw new Error(`unknown resource ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`)
+  // server/resources, Error Handling (2026-07-28): a resource that does not exist is -32602 with `data.uri`.
+  throw new ProtocolError(
+    ProtocolErrorCode.InvalidParams,
+    `resource not found: ${uri}: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`,
+    { uri },
+  )
+}
+
+/** The running release's version, as `system --version` reads it: `packages/cli/package.json` of the tree this file is in (a checkout or `releases/<commit>`). */
+const releaseVersion = (): string => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+  return (JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string }).version
 }
 
 /** What `createMcpServer` returns: the SDK server, and the close of its Host connection. */
@@ -424,7 +437,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
   const server = new Server(
-    { name: 'system', version: '0.0.0' },
+    { name: 'system', version: releaseVersion() },
     { capabilities: { tools: { listChanged: true }, resources: {}, extensions: { [TASKS]: {} } }, instructions: INSTRUCTIONS },
   )
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
@@ -754,7 +767,10 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     const query = (await forwarded('items.query', { repository: resource.repository }, cancelled)) as { items: { id: string }[] }
     if (resource.kind === 'items') return { data: query, tool: 'items.query' }
     const item = query.items.find((i) => i.id === resource.item)
-    if (!item) throw new Error(`no Item ${resource.item} in ${resource.repository}`)
+    if (!item)
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `resource not found: no Item ${resource.item} in ${resource.repository}`, {
+        uri: `system://item/${resource.repository}/${resource.item}`,
+      })
     return { data: { repository: resource.repository, item }, tool: 'items.query' }
   }
   server.setRequestHandler('resources/read', async ({ params }, ctx) => {
@@ -809,7 +825,7 @@ const isRequest = (message: JSONRPCMessage): message is JSONRPCMessage & { id: s
 
 const PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion'
 
-/** The answer to a request that names no protocol version, or a 2025 `initialize`: the session predates MCP 2026-07-28 and reconnects. */
+/** The answer to a request that names no protocol version (-32602) or a 2025 `initialize`: the session predates MCP 2026-07-28 and reconnects. */
 const RECONNECT =
   'This session opened before `system mcp` moved to MCP 2026-07-28, or speaks an older MCP: it names no protocol version. Reconnect the server (`/mcp` in Claude Code).'
 
@@ -838,7 +854,7 @@ export interface Follow {
 /**
  * A stdio transport over the process's own stdin and stdout. It reads the lines itself (the SDK's stdio transport keeps its buffer private,
  * and a server may exec only when none is held), answers before the SDK entry sees them what `system mcp` does not serve (a request naming
- * no protocol version: -32022, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
+ * no protocol version: -32602, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
  * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
 function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks: (message: Request) => Promise<Answer | undefined>): Transport {
@@ -906,7 +922,11 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks:
   const deliver = async (message: JSONRPCMessage): Promise<void> => {
     if (isRequest(message)) {
       if (message.params?._meta?.[PROTOCOL_VERSION] === undefined) {
-        await wrapper.send({ jsonrpc: '2.0', id: message.id, error: { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } })
+        // basic/index `_meta`: a request missing a required field MUST get -32602 (an unsupported version is -32022, served by the SDK).
+        // A 2025 `initialize` is a version no server of this era supports: -32022 with what is supported.
+        const error =
+          message.method === 'initialize' ? { code: -32022, message: RECONNECT, data: { supported: ['2026-07-28'] } } : { code: -32602, message: RECONNECT }
+        await wrapper.send({ jsonrpc: '2.0', id: message.id, error })
         return
       }
       if (message.method === 'subscriptions/listen' && (message.params?.notifications as SubscriptionFilter | undefined)?.resourceSubscriptions !== undefined) {

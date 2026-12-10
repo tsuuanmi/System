@@ -53,9 +53,9 @@ What a session gets, by MCP feature:
 [ADR-0034](../../docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md)). `serveStdio` with `legacy: 'reject'`
 refuses a 2025 `initialize`, and `stdioTransport` answers, before the entry sees it, a request (a message with an `id`)
 whose `params._meta` names no `io.modelcontextprotocol/protocolVersion` (a session that opened before the move, or an
-older MCP) with -32022, `data.supported: ["2026-07-28"]` and a message telling the client to reconnect the server
-(`/mcp` in Claude Code); a notification is passed to the SDK unchanged (only requests are checked). `server/discover` returns the capabilities and
-`INSTRUCTIONS`. `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
+older MCP) with -32602 (a request missing a required field, `basic/index` `_meta`) and a message telling the client to reconnect the server
+(`/mcp` in Claude Code); a request naming a version no server supports gets the SDK's -32022 with `data.supported: ["2026-07-28"]`;
+a notification is passed to the SDK unchanged (only requests are checked). `server/discover` returns the capabilities, `INSTRUCTIONS` and `serverInfo` with the running release's version (as `system --version` reads it). `createMcpServer(home, open)` builds the server of one connection (the factory `runMcp` uses, and the one
 an HTTP front serves from); it returns the SDK `Server`, its `close` and its Tasks adapter.
 
 <a id="tools"></a>
@@ -132,6 +132,12 @@ There are no resource subscriptions ([ADR-0035](../../docs/decisions/ADR-0035-sy
 a `subscriptions/listen` may name only `toolsListChanged`, and one naming `resourceSubscriptions` is answered with
 -32602 and is not acknowledged. A session reads the resource, or runs `system work wait <id>` as a background command
 (see the [runbook](../../docs/operations/using-system.md#using-system-from-an-agent)).
+
+A URI that names no resource, and an Item a repository does not have, are answered with -32602 and `data.uri` (`server/resources`, Error
+Handling). `server/discover`, `tools/list`, `resources/list`, `resources/templates/list` and `resources/read` carry `ttlMs: 0` and
+`cacheScope: "private"` (the SDK 2.5.0 default; `utilities/caching` requires the hints): a client keeps no list past the next call, so a
+`tools/list` that varies with the Operator socket and the client is never stale. A task's `ttlMs` is `null`, which the Tasks extension
+schema allows ("null for unlimited"). `tools/list` is in the order of the Host's method table, then the approval tools, the same each time.
 
 <a id="recovery"></a>
 ### Across `system update`

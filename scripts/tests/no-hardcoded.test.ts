@@ -14,7 +14,7 @@ test('mcp-probe holds no protocol version and sends the one the server names in 
   assert.doesNotMatch(text, /@modelcontextprotocol/)
   const key = 'io.modelcontextprotocol/protocolVersion'
   const server = `process.stdin.on('data', (d) => { for (const line of String(d).split('\\n').filter(Boolean)) { const m = JSON.parse(line); const v = m.params._meta['${key}']
-    if (m.method === 'server/discover' && v === undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32022, message: 'unsupported', data: { supported: ['2099-01-01'] } } }))
+    if (m.method === 'server/discover' && !/^\\d{4}-/.test(v)) console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32022, message: 'unsupported', data: { supported: ['2099-01-01'] } } }))
     else if (m.method === 'server/discover') console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }))
     else console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'seen-' + v }] } })) } })`
   const run = spawnSync(process.execPath, ['scripts/mcp-probe.mjs', '--timeout', '10', '--', process.execPath, '-e', server], { encoding: 'utf8' })

@@ -87,8 +87,8 @@ test('mcpexec-1: through a real Host, a request naming no protocol version gets 
     send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
     const reply = await next()
     assert.equal(reply.id, 1)
-    assert.equal(reply.error.code, -32022)
-    assert.deepEqual(reply.error.data.supported, ['2026-07-28'])
+    // Since Item mcpspec-1 the missing field is -32602 (basic/index `_meta`); the reconnect message stays.
+    assert.equal(reply.error.code, -32602)
     assert.match(reply.error.message, /\/mcp/)
   } finally {
     child.kill()
@@ -358,4 +358,70 @@ test('mcpcancel-1: through a real Host, a write cancelled after it was sent is r
   } finally {
     mcp.close()
   }
+})
+
+/** The `_meta` of a 2026-07-28 request; `version` is left out when undefined. */
+const metaOf = (version?: string) => ({
+  ...(version === undefined ? {} : { 'io.modelcontextprotocol/protocolVersion': version }),
+  'io.modelcontextprotocol/clientCapabilities': {},
+  'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '0' },
+})
+
+/** Send raw requests to a `system mcp` and read one answer for each, by id. */
+async function raw(requests: { method: string; params?: object; version?: string | null }[]): Promise<any[]> {
+  const child = spawn(process.execPath, [entryOf(repo), 'mcp'], { env: cli.env as Record<string, string>, stdio: ['pipe', 'pipe', 'ignore'] })
+  try {
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    const answers: any[] = []
+    for (const [index, request] of requests.entries()) {
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: index + 1, method: request.method, params: { ...request.params, _meta: metaOf(request.version === null ? undefined : (request.version ?? '2026-07-28')) } })}\n`,
+      )
+      answers.push(JSON.parse((await lines.next()).value as string))
+    }
+    return answers
+  } finally {
+    child.kill()
+  }
+}
+
+test("mcpspec-1: through a real Host, server/discover names the running release's version in serverInfo", async () => {
+  // As `system --version` reads it (the checkout's own version is 0.0.0 today, so this pins the source of the value, not a number).
+  const { version } = JSON.parse(readFileSync(join(repo, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string }
+  const [discover] = await raw([{ method: 'server/discover' }])
+  const info = discover.result.serverInfo ?? discover.result._meta['io.modelcontextprotocol/serverInfo']
+  assert.equal(info.name, 'system')
+  assert.equal(info.version, version)
+})
+
+test("mcpspec-1: through a real Host, an unknown resource and a request naming no protocol version get the spec's error codes", async () => {
+  const [missing, unsupported, unknown, list1, list2, discover, resources, templates] = await raw([
+    { method: 'tools/list', version: null },
+    { method: 'server/discover', version: '0000-00-00' },
+    { method: 'resources/read', params: { uri: 'system://nothing' } },
+    { method: 'tools/list' },
+    { method: 'tools/list' },
+    { method: 'server/discover' },
+    { method: 'resources/list' },
+    { method: 'resources/templates/list' },
+  ])
+  // basic/index `_meta`: a request missing a required field gets -32602; basic/versioning: an unsupported version gets -32022 with data.supported.
+  assert.equal(missing.error.code, -32602)
+  assert.match(missing.error.message, /\/mcp/)
+  assert.equal(unsupported.error.code, -32022)
+  assert.deepEqual(unsupported.error.data.supported, ['2026-07-28'])
+  // server/resources, Error Handling: a resource that does not exist gets -32602 with data.uri.
+  assert.equal(unknown.error.code, -32602)
+  assert.equal(unknown.error.data.uri, 'system://nothing')
+  // utilities/caching: ttlMs >= 0 and cacheScope on these results; 0 is immediately stale, so a client never keeps a tools/list (it varies with the
+  // Operator socket and the client) past the server's next change.
+  for (const answer of [discover, resources, templates, list1]) {
+    assert.equal(answer.result.ttlMs, 0)
+    assert.equal(answer.result.cacheScope, 'private')
+  }
+  // A deterministic order.
+  assert.deepEqual(
+    list1.result.tools.map((t: { name: string }) => t.name),
+    list2.result.tools.map((t: { name: string }) => t.name),
+  )
 })

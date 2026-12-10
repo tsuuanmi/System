@@ -73,7 +73,7 @@ The one loss seen before that rule came from `process.exit` dropping queued stdo
    - A session that must know when a Work ends runs `system work wait <id>` as a background command.
 4. **No MCP tasks.** A Work is not returned as an MCP task while no client of System follows one.
 5. **A session older than the install is told how to recover.** A request that names no protocol version is still
-   refused with -32022, and its message tells the client to reconnect the server (`/mcp` in Claude Code). That is
+   refused with -32602 (amended by the Note below), and its message tells the client to reconnect the server (`/mcp` in Claude Code). That is
    a better error message, not a compatibility path.
 
 ## Considered
@@ -111,3 +111,5 @@ that session. Decision 4 still holds until an Intent decides otherwise: a client
 interactive session, so serving Works as MCP tasks is a question for a new Intent.
 
 Note: decision 4 was replaced by [ADR-0037](ADR-0037-a-submitted-work-is-an-mcp-task.md) (System serves Works as MCP tasks).
+
+Note: decision 5 was amended on 2026-12-10 (Item mcpspec-1): a request that names no protocol version is refused with -32602, as MCP 2026-07-28 requires of a request missing a required field; -32022 stays for a version no server supports; the reconnect message is kept.

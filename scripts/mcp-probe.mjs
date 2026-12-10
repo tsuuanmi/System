@@ -5,12 +5,14 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
-// The `_meta` key names of the MCP 2026 era, as the spec writes them. The version itself is not here: the probe asks without one, the server
+// The `_meta` key names of the MCP 2026 era, as the spec writes them. The version itself is not here: the probe asks with one no server supports, the server
 // refuses with -32022 and names what it supports in `error.data.supported`, and the probe speaks the first of them.
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion'
 const CAPABILITIES_KEY = 'io.modelcontextprotocol/clientCapabilities'
 const INFO_KEY = 'io.modelcontextprotocol/clientInfo'
 const UNSUPPORTED_VERSION = -32022
+// Not a date, so it names no real revision.
+const NO_SUCH_VERSION = 'unsupported'
 const meta = (version) => ({
   ...(version === undefined ? {} : { [VERSION_KEY]: version }),
   [CAPABILITIES_KEY]: {},
@@ -42,7 +44,7 @@ const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', 
 
 let waiting = 'server/discover'
 let version
-send({ id: 1, method: 'server/discover', params: { _meta: meta() } })
+send({ id: 1, method: 'server/discover', params: { _meta: meta(NO_SUCH_VERSION) } })
 for await (const line of createInterface({ input: child.stdout })) {
   let message
   try {
@@ -58,7 +60,9 @@ for await (const line of createInterface({ input: child.stdout })) {
       supported.length === 0 ||
       !supported.every((v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v))
     ) {
-      fail(`a server/discover without a version was answered with ${JSON.stringify(message.error ?? message.result)}, not -32022 with data.supported`)
+      fail(
+        `a server/discover naming a version no server supports was answered with ${JSON.stringify(message.error ?? message.result)}, not -32022 with data.supported`,
+      )
     }
     version = supported[0]
     send({ id: 2, method: 'server/discover', params: { _meta: meta(version) } })
