@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
@@ -23,7 +23,7 @@ let client: McpClient
 before(async () => {
   assert.equal(cli.run(['init']).status, 0)
   writeFileSync(join(home, 'profiles', 'system', 'cordis.patch.yml'), withFakes({ workers: ['repo.write'] }))
-  await cli.start({ env: { SYSTEM_FAKE_FAIL: 'boom' } })
+  await cli.start({ env: { SYSTEM_FAKE_FAIL: 'boom', SYSTEM_FAKE_SIGNIN_LOG: join(home, 'signin.log') } })
   project = realpathSync(mkdtempSync(join(home, 'repo-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
@@ -163,8 +163,26 @@ function rawMcp() {
     assert.equal(reply.id, id)
     return reply
   }
-  return { request, close: () => child.kill() }
+  /** A request sent and not waited for: its id. */
+  const post = (method: string, params: Record<string, unknown>): number => {
+    const meta = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    }
+    id += 1
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: meta } })}\n`)
+    return id
+  }
+  const cancel = (requestId: number) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } })}\n`)
+  return { request, post, cancel, close: () => child.kill() }
 }
+
+/** Waits until `done` holds, looking every 50 ms while the test runs (the test's own bound ends a wait that never ends). */
+async function until(done: () => boolean | Promise<boolean>): Promise<void> {
+  while (!(await done())) await new Promise((resolve) => setTimeout(resolve, 50))
+}
+const signinLog = () => (existsSync(join(home, 'signin.log')) ? readFileSync(join(home, 'signin.log'), 'utf8') : '')
 
 const TASKS = 'io.modelcontextprotocol/tasks'
 
@@ -300,6 +318,43 @@ test('mcptask-3: through a real Host, a Work cancelled through work.cancel reads
     assert.equal(done.result.status, 'completed', JSON.stringify(done))
     assert.equal(done.result.result.isError, true)
     assert.equal(done.result.result.structuredContent.state.status, 'failed')
+  } finally {
+    mcp.close()
+  }
+})
+
+test('mcpcancel-1: through a real Host, a cancelled workers.loginWait ends its wait and gets no response, and the next request is answered', async () => {
+  const mcp = rawMcp()
+  try {
+    const waiting = mcp.post('tools/call', { name: 'workers.loginWait', arguments: { ref: 'fake-worker' } })
+    await until(() => signinLog().includes('wait fake-worker'))
+    mcp.cancel(waiting)
+    // The wait is ended on the Host as its own cancel path does.
+    await until(() => signinLog().includes('cancel fake-worker'))
+    // The next line is the next request's answer: the cancelled one got none.
+    const next = await mcp.request('tools/call', { name: 'work.list', arguments: {} }, false)
+    assert.ok(Array.isArray(JSON.parse(next.result.content[0].text)))
+  } finally {
+    mcp.close()
+  }
+})
+
+test('mcpcancel-1: through a real Host, a write cancelled after it was sent is recorded by the Host once and gets no response', async () => {
+  const mcp = rawMcp()
+  const count = async () => {
+    const listed = await mcp.request('tools/call', { name: 'work.list', arguments: {} }, false)
+    return (JSON.parse(listed.result.content[0].text) as unknown[]).length
+  }
+  try {
+    const before = await count()
+    const written = mcp.post('tools/call', { name: 'work.submit', arguments: { capabilities: ['repo.write'], run: false } })
+    mcp.cancel(written)
+    // The Host finishes the write and records it once.
+    let seen = before
+    await until(async () => (seen = await count()) > before)
+    assert.equal(seen, before + 1)
+    // Only its response is not sent: the next line is the next request's answer.
+    assert.equal(await count(), before + 1)
   } finally {
     mcp.close()
   }

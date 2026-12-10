@@ -523,8 +523,8 @@ export async function serve(host: Host, options: ServeOptions): Promise<Served> 
 }
 
 export interface Client {
-  /** `timeout` overrides the connection's for this call. */
-  call(method: string, params?: unknown, timeout?: number): Promise<unknown>
+  /** `timeout` overrides the connection's for this call; `signal` ends the wait for the answer (the request stays sent: the Host finishes it) and rejects with the signal's reason. */
+  call(method: string, params?: unknown, timeout?: number, signal?: AbortSignal): Promise<unknown>
   close(): void
 }
 
@@ -669,8 +669,9 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
     })
     socket.once('connect', () =>
       resolve({
-        call(method, params, callTimeout = timeout) {
+        call(method, params, callTimeout = timeout, signal) {
           if (gone) return Promise.reject(gone)
+          if (signal?.aborted) return Promise.reject(signal.reason)
           const id = next++
           return new Promise((res, rej) => {
             const expire = () => {
@@ -688,6 +689,16 @@ function connectOnce(path: string, options: ConnectOptions): Promise<Client> {
               },
             }
             pending.set(id, call)
+            signal?.addEventListener(
+              'abort',
+              () => {
+                if (!pending.delete(id)) return
+                clearTimeout(call.timer)
+                stopPinging()
+                rej(signal.reason)
+              },
+              { once: true },
+            )
             pinger ??= setInterval(() => {
               const ping = next++
               pings.add(ping)
