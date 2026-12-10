@@ -1,0 +1,104 @@
+id: revertstore-2
+title: "The upgrade check runs two rehearsals again: --add-record-key and its
+  rehearsal are removed"
+goal: "revertstore-1 added a third rehearsal to the `upgrade` check:
+  `--add-record-key` puts an unknown key into a stored Work record and expects
+  the revert to be refused. Measured by hand on 2026-12-10, outside the Sandbox,
+  on the same machine: the test file took 122 s before revertstore-1 and 421 s
+  after it; the added rehearsal alone ran 261 s. The operator decided on
+  2026-12-10 that this rehearsal is not needed and is removed. Remove from
+  packages/install/tests/upgrade-rehearsal.test.ts the `refused` rehearsal and
+  the test that awaits it, and put the cache-reuse test back on the two
+  rehearsals `good` and `bad` (one built, one reused). Remove from
+  packages/install/bin/upgrade-rehearsal.mjs the option `--add-record-key` and
+  everything only it uses (the write of the key, the row comparison, the refusal
+  branch, and the `node:sqlite` import if nothing else uses it), from its header
+  comment and its usage line too: with no caller it is code nothing reads. Keep
+  what revertstore-1 added to the one `good` rehearsal: after the revert, the
+  previous release's own `work show` reads the Work the afterInstall check wrote
+  and the rehearsal fails, naming the Work, when it cannot; its test stays.
+  docs/operations/releases.md describes the rehearsal without the option.
+  PLAN.md gains one line under \"RB and later decisions\" saying that the
+  refused-revert rehearsal was removed, when and why (the time of the `upgrade`
+  check). Before the change, the option's name stands in exactly three files
+  (the script, its test, releases.md) besides the Item file of revertstore-1,
+  which is not edited."
+anchors:
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    excerpt: const refused = rehearse('--add-record-key',
+      'keyTheLastReleaseDoesNotKnow')
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    excerpt: const outputs = [(await good).output, (await bad).output, (await
+      refused).output]
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    excerpt: "test('revertstore-1: after the revert the previous release shows the
+      Work the new release wrote', { timeout: 850_000 }, async () => {"
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: const recordKey = option('--add-record-key')
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: import { DatabaseSync } from 'node:sqlite'
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: "log(`ok: the previous release read ${installWork} after the revert,
+      with its terminal event`)"
+  - path: docs/operations/releases.md
+    excerpt: "`--add-record-key <name>` it adds an unknown key to that stored record
+      first and expects the revert to end non-zero with `current`"
+  - path: .system/checks.yaml
+    excerpt: "run: node --test --test-timeout=2350000
+      packages/install/tests/upgrade-rehearsal.test.ts"
+  - path: PLAN.md
+    excerpt: "### RB and later decisions"
+files:
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    why: the third rehearsal and its test go; the cache-reuse test counts two
+      rehearsals
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    why: the option and what only it uses go; the read-back after the revert stays
+  - path: docs/operations/releases.md
+    why: the rehearsal described without the option
+  - path: PLAN.md
+    why: "one line: what was removed, when and why"
+tests:
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: a second rehearsal with the same cache reuses the built last release and
+      runs no build for it
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: "revertstore-1: after the revert the previous release shows the Work the
+      new release wrote"
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: an update from the last release keeps this commit as the release, with its
+      afterInstall Verdict passed
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: "Escaped defect 7: a checks.yaml key that the last release does not know
+      fails the rehearsal, naming the refusal"
+entryNone: the rehearsal is a repository script that only the upgrade check
+  runs; no System entry changes, and a removal has no test that is red first
+doneWhen:
+  - text: The test file starts exactly two rehearsals (`good` and `bad`) and has
+      four tests, all passing; the cache-reuse test finds one build and one
+      reuse
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: a second rehearsal with the same cache reuses the built last release and
+        runs no build for it
+  - text: The `good` rehearsal still reads the afterInstall Work back through the
+      previous release after the revert
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: "revertstore-1: after the revert the previous release shows the Work the
+        new release wrote"
+  - text: "`git grep -n -e add-record-key` finds the text only in
+      .system/items/revertstore-1.yaml and .system/items/revertstore-2.yaml, and
+      the script imports nothing it does not use"
+  - text: releases.md describes the rehearsal without the option and PLAN.md has the
+      one line
+tier: standard
+invariants:
+  - .system/checks.yaml is unchanged
+  - "`--add-check-key` and its test (Escaped defect 7) are unchanged"
+  - "`system update`, `system update --to` and the Host are unchanged"
+  - The read-back after the revert, and its failure naming the Work, are
+    unchanged
+outOfScope:
+  - Making a release back up or migrate the store
+  - Any other change to how long the upgrade check takes
