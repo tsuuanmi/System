@@ -95,7 +95,7 @@ The one loss seen before that rule came from `process.exit` dropping queued stdo
 
 ## Re-measured on 2026-12-10
 
-Measured with [`scripts/mcp-tasks-probe.mjs`](../../scripts/mcp-tasks-probe.mjs) (Item mcpappr-2, Intent `43966055b9d0`),
+Measured with [`scripts/mcp-client-probe.mjs`](../../scripts/mcp-client-probe.mjs) (Item mcpappr-2, Intent `43966055b9d0`),
 on Claude Code 2.1.337, the version measured above:
 
 | Session | `server/discover` offers Tasks | `tools/call` offers Tasks |

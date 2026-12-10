@@ -17,7 +17,7 @@ the header of each file says what it does.
   since `$SYSTEM_CHECK_BASE` and those that depend on them (every package for a root file), prints them and runs
   their tests in one `node --test` as the `test` script does (both read the exclusions from `scripts/test-sets.json` through `scripts/test-sets.ts`, which also gives the `smoke`, `smoke:full` and `test:web` scripts their files). **`scripts/lint-affected.ts`**, the `lint` check, runs
   eslint on the same selection; both select with `scripts/affected.ts`.
-- **`scripts/mcp-tasks-probe.mjs`** is a hand-run probe, not a check: a client under test starts it (`claude mcp add`) to show whether it sends the MCP Tasks extension on `tools/call`.
+- **`scripts/mcp-client-probe.mjs`** is a hand-run probe, not a check: a client under test starts it (`claude mcp add`) and the log it writes shows whether the client sends the MCP Tasks extension, declares elicitation (form, url) and answers a form elicitation inside a plain `tools/call` (`probe_confirm`).
 - **`scripts/*.ts` run by Node's type stripping** (`node scripts/<file>.ts`): no build
   step, so they use erasable TypeScript syntax only (no enums, no parameter
   properties) and import with explicit extensions.

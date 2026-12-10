@@ -16,7 +16,7 @@ Settled by the operator on 2026-12-10 (Intent `7ad9d0f09aa4`). This replaces dec
 
 - ADR-0035 decision 4 returned no MCP task "while no client of System follows one". Its measurement found Claude Code
   2.1.337 removing the Tasks extension from `tools/call`.
-- Re-measured on 2026-12-10 with `scripts/mcp-tasks-probe.mjs` (ADR-0035, "Re-measured"):
+- Re-measured on 2026-12-10 with `scripts/mcp-client-probe.mjs` (ADR-0035, "Re-measured"):
   - the same version offers `io.modelcontextprotocol/tasks` on `tools/call` in an interactive terminal session;
   - it does not in `claude -p`.
 - A session that must know when a Work ends runs `system work wait <id>` as a background command.
