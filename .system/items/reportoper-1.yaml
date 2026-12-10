@@ -1,0 +1,98 @@
+id: reportoper-1
+title: work report lists first the failures only the operator can end
+goal: "Javis OS splits by a fixed rule the failures only a person can end (a
+  sign-in, a missing tool, a locked account) from the ones that pass by
+  themselves, and tells the owner of those first (RES-0047). `system work
+  report` orders its recurring classes by count and shows a class only from its
+  second failure, so one signed-out Account stands under `load` and `conflict`,
+  or is not listed at all. The range report gains `needsOperator`: one entry per
+  Outside cause among `signed-out`, `toolchain` and `locked` that has at least
+  one counted failure in the range, as `{ cause, count, example, last }`, where
+  `example` is the latest Work with it and `last` that Work's ISO admission
+  time; latest first; an empty list when there is none. The set is fixed in code
+  beside the Outside causes and is read from `failure@1` fields only. `system
+  work report --since` prints one line per entry on stderr before its other side
+  lines, in the form of those lines. `recurringClasses` and every other field
+  are unchanged. The `work.report` summary in
+  packages/host-protocol/src/operations.ts names `needsOperator` once."
+anchors:
+  - path: packages/work/src/outside.ts
+    excerpt: "'signed-out': 'signed-out',"
+  - path: packages/work/src/failure.ts
+    excerpt: "* - `toolchain`: the sandbox lacked the toolchain the repository asks
+      for."
+  - path: packages/work/src/measures.ts
+    excerpt: .filter(([, t]) => t.count >= 2)
+  - path: packages/cli/src/cli.ts
+    excerpt: const report = await host.call('work.report', {
+  - path: packages/cli/tests/cli.test.ts
+    excerpt: "speed-1: work report --since prints duration median, p90, parts and
+      reopened share on stderr"
+  - path: packages/testing/smoke/provider-retry.test.ts
+    excerpt: "signretry-1: a signed-out failure runs again on another Account and
+      succeeds"
+files:
+  - path: packages/work/src/measures.ts
+    why: "`needsOperator` in the range report"
+  - path: packages/work/src/outside.ts
+    why: the fixed set of causes only the operator can end
+  - path: packages/cli/src/cli.ts
+    why: the stderr lines
+  - path: packages/host-protocol/src/operations.ts
+    why: the work.report summary names the field
+  - path: packages/work/tests/measures.test.ts
+    why: the list
+  - path: packages/cli/tests/cli.test.ts
+    why: the stderr lines
+  - path: packages/testing/smoke/provider-retry.test.ts
+    why: a signed-out failure through a real Host
+tests:
+  - path: packages/work/tests/measures.test.ts
+    name: "reportoper-1: needsOperator lists signed-out, toolchain and locked
+      failures from their first one, latest first, and no other cause"
+    redFirst: true
+  - path: packages/cli/tests/cli.test.ts
+    name: "reportoper-1: work report --since prints one stderr line per
+      needsOperator entry before its other lines, and none when the list is
+      empty"
+    redFirst: true
+  - path: packages/testing/smoke/provider-retry.test.ts
+    name: "reportoper-1: through a real Host, work report lists a signed-out failure
+      under needsOperator"
+    redFirst: true
+entry: packages/testing/smoke/provider-retry.test.ts
+doneWhen:
+  - text: A range with one `signed-out` attempt failure, two `toolchain` failures,
+      one `locked` failure and three `load` verdicts gives `needsOperator` three
+      entries with counts 1, 2 and 1, latest first, and no `load` entry; a range
+      with none gives an empty list
+    test:
+      path: packages/work/tests/measures.test.ts
+      name: "reportoper-1: needsOperator lists signed-out, toolchain and locked
+        failures from their first one, latest first, and no other cause"
+  - text: The CLI prints the entries on stderr first and its JSON on stdout holds
+      the field
+    test:
+      path: packages/cli/tests/cli.test.ts
+      name: "reportoper-1: work report --since prints one stderr line per
+        needsOperator entry before its other lines, and none when the list is
+        empty"
+  - text: Through a real Host, after a step failed `signed-out` on one Account and
+      succeeded on another, `system work report` has one `needsOperator` entry
+      with cause `signed-out` and count 1
+    test:
+      path: packages/testing/smoke/provider-retry.test.ts
+      name: "reportoper-1: through a real Host, work report lists a signed-out failure
+        under needsOperator"
+after:
+  - reportcause-1
+  - lockkind-1
+intent: c411581e02a8
+tier: standard
+invariants:
+  - "`recurringClasses` and every other field of the report are as today"
+  - No reader parses the English `reason` of a failure
+  - No stored record changes
+outOfScope:
+  - Notifying the operator outside the report
+  - "Quota: a limit ends by itself at its reset"

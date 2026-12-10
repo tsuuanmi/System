@@ -1,0 +1,95 @@
+id: lockkind-1
+title: "Readers accept the failure kind locked: an Account its provider has locked"
+goal: "Javis OS records a Google account that Antigravity locked on 2026-12-09
+  (\"This service has been disabled in this account for violation of Terms of
+  Service\") after its jobs moved to the next account on every refusal, and a
+  Claude plan account locked on 2026-12-06 (RES-0047). System has no failure
+  kind for it: such a sentence matches no vendor pattern, so the failure has no
+  fields and the Account stays in routing, and the nearest kind, `signed-out`,
+  sends the step to the next Account of the same Provider. The operator settled
+  on 2026-12-10 that a lock is its own kind and that the other Accounts of that
+  Provider stop too. This Item is the reader half, as wfail-1 was for `site` and
+  `process` (N-1: the previous release must be able to read every record, so
+  readers accept a kind one release before any producer writes it). `failure@1`
+  gains the kind `locked`: the provider has locked or disabled the Account, by
+  the provider's own error. It is the Outside cause `locked`. For the step it
+  failed, `locked` is treated as `process` is: the step tries again, never on
+  the locked Account and never on another Account of the same Provider, and when
+  no Account of another Provider can take it the Work fails as today; it is not
+  counted by a Pass's two-failed-Works rule. `work report` classes it `locked`.
+  No producer writes `locked` in this Item (the fake Worker's
+  `SYSTEM_FAKE_FAIL_KIND` is the only source), no vendor pattern is added and
+  nothing is kept beyond the step. GLOSSARY's Outside failure entry names the
+  cause once."
+anchors:
+  - path: packages/work/src/failure.ts
+    excerpt: export const FAILURE_KINDS = [
+  - path: packages/work/src/failure.ts
+    excerpt: "* - `signed-out`: the Account's sign-in is missing, expired or refused."
+  - path: packages/work/src/outside.ts
+    excerpt: cause === 'signed-out' || cause === 'toolchain' || cause === 'adapter'
+      || cause === 'site' || cause === 'process'
+  - path: packages/work/src/controller-helpers.ts
+    excerpt: if (ref && outsideCause(event.failure) === 'process') for (const c of
+      candidates) if (providerOfRef(c) === providerOfRef(ref)) excluded.add(c)
+  - path: packages/work/tests/outside.test.ts
+    excerpt: "signretry-1: signed-out is account-retryable and excludes only the
+      failed Account, not its Provider"
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    excerpt: "test('wfail-1: two Works whose Worker fails with kind site are counted
+      under the Outside cause site', () => {"
+files:
+  - path: packages/work/src/failure.ts
+    why: the kind `locked` and its line in the header
+  - path: packages/work/src/outside.ts
+    why: the Outside cause `locked`; it tries again on another Provider
+  - path: packages/work/src/controller-helpers.ts
+    why: a `locked` failure excludes every Account of that Provider for the step, as
+      `process` does
+  - path: packages/work/tests/outside.test.ts
+    why: the cause and the exclusion
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: the kind through a real Host and `work report`
+  - path: GLOSSARY.md
+    why: Outside failure names the cause
+tests:
+  - path: packages/work/tests/outside.test.ts
+    name: "lockkind-1: locked is an Outside cause that excludes the failed Account
+      and every other Account of its Provider for the step, and leaves another
+      Provider's Account"
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "lockkind-1: two Works whose Worker fails with kind locked are counted
+      under the Outside cause locked"
+    redFirst: true
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: A record whose `observed` event carries `failure.kind` `locked` parses;
+      its cause is the Outside cause `locked`; for that step the failed Account
+      and the other Accounts of its Provider are excluded and an Account of
+      another Provider is not
+    test:
+      path: packages/work/tests/outside.test.ts
+      name: "lockkind-1: locked is an Outside cause that excludes the failed Account
+        and every other Account of its Provider for the step, and leaves another
+        Provider's Account"
+  - text: Through a real Host, two Works whose Worker fails with kind `locked` are
+      reported under the class `locked`, with no unknown and no unrecorded
+      failure
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "lockkind-1: two Works whose Worker fails with kind locked are counted
+        under the Outside cause locked"
+intent: c411581e02a8
+tier: standard
+invariants:
+  - Every other kind is read, classed and retried exactly as today
+  - No producer of the real Runtimes writes `locked` and
+    packages/runtime-cli/src/vendor-text.ts is unchanged
+  - A record written by the previous release parses unchanged
+outOfScope:
+  - Reading a provider's lock sentence (the producer half, a later Item in the
+    release after)
+  - "Keeping a lock beyond the step: across Works, across a Host restart, and
+    what the operator does to clear it (not settled)"
+  - Stopping the quota read of a locked Account

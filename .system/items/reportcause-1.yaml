@@ -1,0 +1,87 @@
+id: reportcause-1
+title: work report breaks a recurring class into parts by check and cause, with
+  first and last time
+goal: "RES-0046 and the third Orca study each had to read the Works of the class
+  `load` one by one to learn that most of it was one cause: `recurringClasses`
+  gives a class, a count and one example Work. An Outside class such as `load`,
+  `toolchain` or `site` is named by its cause alone, so the report does not say
+  which check failed, and the `cause` field of `failure@1` (a machine code:
+  `timeout` of a check, `sandbox-layer`, a vendor status) is written and read by
+  nothing. Each entry of `recurringClasses` gains: `first` and `last`, the ISO
+  admission times of the earliest and the latest Work in the range that has the
+  class; and `parts`, the class's counted failures grouped by the pair
+  (`failure.check`, `failure.cause`) as `{ check?, cause?, count, example }`, an
+  absent field staying absent, most frequent first and then the latest, where
+  `example` is the latest Work of the part. The counts of the parts add up to
+  the class's count. `class`, `count`, `example`, the order of the classes and
+  the limit of ten are unchanged. Only fields are read: no reader parses the
+  English `reason`. The `work.report` summary in
+  packages/host-protocol/src/operations.ts (it is the MCP tool's description and
+  `system schema`) names the new fields once."
+anchors:
+  - path: packages/work/src/measures.ts
+    excerpt: "recurringClasses: { class: string; count: number; example: string }[]"
+  - path: packages/work/src/measures.ts
+    excerpt: ".map(([c, t]) => ({ class: c, count: t.count, example: t.example }))"
+  - path: packages/work/src/failures.ts
+    excerpt: if (f.outside) return f.outside
+  - path: packages/work/src/failure.ts
+    excerpt: "* `cause` is the machine code the vendor gave (for example
+      `RESOURCE_EXHAUSTED`, `http-429`), for the audit; nothing reads it."
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "? { cause, failure: { kind: 'load' as const, ...(failedCheck ? {
+      check: failedCheck } : {}) } }"
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    excerpt: "test('wfail-1: two Works whose Worker fails with kind site are counted
+      under the Outside cause site', () => {"
+files:
+  - path: packages/work/src/measures.ts
+    why: first, last and parts of each recurring class
+  - path: packages/work/src/failure.ts
+    why: the comment that says nothing reads `cause`
+  - path: packages/host-protocol/src/operations.ts
+    why: the work.report summary names the fields
+  - path: packages/work/tests/measures.test.ts
+    why: the parts of a class
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: the parts through a real Host
+tests:
+  - path: packages/work/tests/measures.test.ts
+    name: "reportcause-1: a recurring class names its parts by check and cause,
+      their counts add up to the class's, and first and last are the admissions
+      of its earliest and latest Work"
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "reportcause-1: through a real Host, work report gives a recurring class
+      its parts and when it was first and last seen"
+    redFirst: true
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: Three Works with `load` verdicts, two on check `unit` and one on check
+      `docs`, report `load` with count 3 and parts `unit` 2 then `docs` 1; a
+      failure with a `cause` and one without it on the same check are two parts;
+      `first` and `last` are the admissions of the earliest and latest of the
+      three
+    test:
+      path: packages/work/tests/measures.test.ts
+      name: "reportcause-1: a recurring class names its parts by check and cause,
+        their counts add up to the class's, and first and last are the
+        admissions of its earliest and latest Work"
+  - text: Through a real Host, `system work report` prints `parts`, `first` and
+      `last` for a class two Works failed with
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "reportcause-1: through a real Host, work report gives a recurring class
+        its parts and when it was first and last seen"
+after:
+  - failcount-1
+intent: c411581e02a8
+tier: standard
+invariants:
+  - "`class`, `count` and `example` of every entry, the order of the classes and
+    the limit of ten are as today"
+  - No reader parses the English `reason` of a failure
+  - No stored record changes and no producer is changed
+outOfScope:
+  - New cause codes written by a producer
+  - The classes `unknown` and `unrecorded` beyond one part without fields

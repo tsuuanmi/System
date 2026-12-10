@@ -1,0 +1,76 @@
+id: failcount-1
+title: work report counts a held inconclusive verdict as one failure, not two
+goal: "Found on 2026-12-08 (third Orca study, pull request #970) and again on
+  2026-12-10 (RES-0046): the recurring class `load` read 30 and was 15 verdicts,
+  then read 49 and was 24. `failuresOf` adds an `inconclusive` verdict as a
+  failure and then adds the hold that follows it as a second failure with the
+  verdict's own fields, so both take the same class, and `rangeReport` counts
+  every entry: `recurringClasses`, and `failures` and `recurring` of
+  `recurringFailureRate`, count the pair twice. The measures of `rangeReport`
+  count the pair once, as the verdict; the hold on an `inconclusive` verdict is
+  not counted again. Nothing else changes: the hold stays in the record and in
+  the failure list of one Work (`summarize`), a hold that is not on an
+  inconclusive verdict is counted as today, an approval hold stays apart in
+  `approvalHolds`, and nothing that decides a Work's next move reads the
+  measures."
+anchors:
+  - path: packages/work/src/failures.ts
+    excerpt: if (event.hold === 'inconclusive') {
+  - path: packages/work/src/failures.ts
+    excerpt: add(index, 'hold', event.reason, causeOfFailure(held), held?.failure)
+  - path: packages/work/src/measures.ts
+    excerpt: const counted = summary.failures.filter((f) => f.kind !== 'touch')
+  - path: packages/work/src/measures.ts
+    excerpt: "tally.set(c, { count: (t?.count ?? 0) + 1, example: record.id, last:
+      ms(facts.admittedAt) })"
+  - path: packages/work/tests/summary.test.ts
+    excerpt: test('an inconclusive hold inherits the fields and class of its
+      verdict', () => {
+  - path: packages/testing/smoke/verify-environment.test.ts
+    excerpt: "// A check the base fails too is inconclusive: the Work is held for
+      the operator."
+files:
+  - path: packages/work/src/measures.ts
+    why: rangeReport counts an inconclusive verdict and its hold once
+  - path: packages/work/src/failures.ts
+    why: only if the failure entry must say that a hold repeats its verdict; the
+      list of one Work keeps both entries
+  - path: packages/work/tests/measures.test.ts
+    why: the count over a range
+  - path: packages/testing/smoke/verify-environment.test.ts
+    why: a held inconclusive Work through a real Host and `work report`
+tests:
+  - path: packages/work/tests/measures.test.ts
+    name: "failcount-1: two Works, each with one inconclusive verdict of cause load
+      followed by its hold, report load with count 2 and 2 failures"
+    redFirst: true
+  - path: packages/testing/smoke/verify-environment.test.ts
+    name: "failcount-1: through a real Host, a Work held on an inconclusive verdict
+      adds one failure to work report, not two"
+    redFirst: true
+entry: packages/testing/smoke/verify-environment.test.ts
+doneWhen:
+  - text: Over two Works, each with one `inconclusive` verdict of kind `load` and
+      the hold that follows it, `recurringClasses` has `load` with count 2 and
+      `recurringFailureRate.failures` is 2; on the base both are 4
+    test:
+      path: packages/work/tests/measures.test.ts
+      name: "failcount-1: two Works, each with one inconclusive verdict of cause load
+        followed by its hold, report load with count 2 and 2 failures"
+  - text: Through a real Host, `system work report` counts one failure more, not
+      two, after a Work is held because its base fails the same check
+    test:
+      path: packages/testing/smoke/verify-environment.test.ts
+      name: "failcount-1: through a real Host, a Work held on an inconclusive verdict
+        adds one failure to work report, not two"
+intent: c411581e02a8
+tier: standard
+invariants:
+  - "The failure list of one Work (`summarize`) keeps the verdict and its hold:
+    packages/work/tests/summary.test.ts stays green unchanged"
+  - "`approvalHolds`, `unknownFailures`, `unrecordedFailures` and operator
+    touches are counted as today"
+  - No stored record changes
+outOfScope:
+  - Breaking a class into parts (reportcause-1)
+  - What makes a verdict inconclusive

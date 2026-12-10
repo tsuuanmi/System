@@ -1,0 +1,111 @@
+id: revertstore-1
+title: The upgrade rehearsal shows what a revert does to the store
+goal: "The stable gate asks that one update and one rollback are exercised and
+  that a restart loses no Work (docs/requirements/stability.md, S3). The
+  rehearsal updates to the commit under check and reverts, and asserts only the
+  `current` link, the exit codes, the pending Install record and the skill link:
+  nothing reads a Work after the revert, and nothing shows what happens when the
+  previous release cannot read a record. A Work record is strict and has no
+  version, the Work domain is opened without `invalidRecords`, and a rollback
+  never touches the store. Measured by hand on 2026-12-10 (release 6c11d27f, a
+  scratch home, one stored record with an unknown key): `system host` exits with
+  code 1 and names the record (`DomainError: domain 'system_work': stored record
+  '<id>' in table 'work' does not match its schema`), `system doctor --json`
+  says the Host is not answering and that the required row work is not mounted,
+  and the row is still in the store. Two additions to
+  packages/install/bin/upgrade-rehearsal.mjs. (1) Always: after the revert,
+  through the previous release's CLI, `work show` of the Work that the new
+  release's afterInstall check wrote must succeed and show its terminal event; a
+  failure names the Work. (2) With the new option `--add-record-key <name>` (as
+  `--add-check-key` is for a checks.yaml key): after the update and before the
+  revert, the rehearsal adds the key `<name>` to the stored record of that same
+  Work (it is terminal, so the running Host does not write it again); the revert
+  must then end with a non-zero exit and `current` back on the new release (the
+  existing rule of `system update --to`: a Host that never comes up switches
+  back), and every row of the Work table must equal what it was before the
+  revert; the rehearsal then fails, naming the refusal with the record's ID.
+  Neither release knows the key, so the Host of the new release cannot start
+  again either: the rehearsal asserts the link, the exit code, the named
+  refusal and the rows, never a running Host. When the revert instead ends with `current` on
+  the previous release, the rehearsal fails saying that a release that cannot
+  read the store was kept. The header comment and docs/operations/releases.md
+  (Rollback) say it once. This is the update path: it takes effect only at a
+  release the Operator approved and is rehearsed by hand before it merges."
+anchors:
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: // (`system update --to <last release>`, Item revert-1) ends with
+      `current` back on the last release (its afterInstall Verdict passed).
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: const key = option('--add-check-key')
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    excerpt: "test('Escaped defect 7: a checks.yaml key that the last release does
+      not know fails the rehearsal, naming the refusal', { timeout: 850_000 },
+      async () => {"
+  - path: packages/install/tests/update.test.ts
+    excerpt: "test('revert: the release already current is nothing to do; a Host
+      that never comes up switches back', async () => {"
+  - path: packages/work/src/index.ts
+    excerpt: "tables: { work: domainTable(workRecordSchema), claims:
+      domainTable(claimSchema) },"
+  - path: docs/operations/releases.md
+    excerpt: refuses a store whose records it does not know only if a later release
+      changed the record schema (`git diff
+  - path: docs/requirements/stability.md
+    excerpt: "- [ ] One update and one rollback or failed update are exercised."
+files:
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    why: the read after the revert; `--add-record-key`
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    why: the refused revert, beside Escaped defect 7's case and sharing its release
+      cache
+  - path: docs/operations/releases.md
+    why: Rollback says what the rehearsal now shows
+tests:
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: "revertstore-1: after the revert the previous release shows the Work the
+      new release wrote"
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: "revertstore-1: a stored record with a key the last release does not know
+      fails the rehearsal, naming the record; current is back on the new release
+      and the store is unchanged"
+    redFirst: true
+entryNone: "the rehearsal is the real entry: it builds two releases, starts a
+  real Host under a supervisor and runs that install's own `system update` and
+  `system update --to`; its test is the `upgrade` check
+  (packages/install/tests/upgrade-rehearsal.test.ts), which
+  packages/testing/smoke does not hold"
+doneWhen:
+  - text: A rehearsal of this commit passes and its output names the Work the
+      previous release read after the revert
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: "revertstore-1: after the revert the previous release shows the Work the
+        new release wrote"
+  - text: With `--add-record-key keyTheLastReleaseDoesNotKnow` the rehearsal exits
+      non-zero, its output names the record's ID and the refusal, `current` is
+      on the new release and the rows of the Work table are equal before and
+      after the revert
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: "revertstore-1: a stored record with a key the last release does not know
+        fails the rehearsal, naming the record; current is back on the new
+        release and the store is unchanged"
+  - text: The three existing cases of
+      packages/install/tests/upgrade-rehearsal.test.ts pass and the file's run
+      stays within the `upgrade` check's time (the new case shares the release
+      cache and runs beside the others)
+intent: c411581e02a8
+tier: frontier
+invariants:
+  - "`system update` and `system update --to` are unchanged unless the refused
+    revert does not behave as the goal says; then the smallest change that makes
+    it so, said in the result"
+  - The rehearsal needs no network and changes nothing outside its scratch
+    directory
+  - "`.system/checks.yaml` is unchanged (the `upgrade` check's `paths` and time
+    limit included)"
+outOfScope:
+  - A version or a migration for Work records
+  - Backing up the store before an update
+  - Adding packages/work/src/record.ts to the `upgrade` check's paths
+  - Artifacts (packages/artifacts) after a revert
