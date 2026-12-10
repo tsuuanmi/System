@@ -30,8 +30,11 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
   - an interactive terminal session in `auto` mode declares `elicitation: {form, url}` on every request, shows the
     form to the person inside a plain `tools/call`, and sends the person's answer (`accept`, `{confirm: true}`);
     the model saw only the tool's final result;
-  - `claude -p` declares the same, and answers `cancel` with nobody to ask.
-  The desktop app and `--remote-control` sessions were not measured.
+  - `claude -p` declares the same, and answers `cancel` with nobody to ask;
+  - in the terminal form a required string enum reads `not set` until picked, and the operator picked it unaided
+    in three of three answers; a boolean is toggled by Space, which the form names only while the field has the
+    focus, and the operator left it unset or at its default in five tries before finding the key.
+  The desktop app, and a `--remote-control` session answered from claude.ai, were not measured.
 
 ## Decision
 
@@ -41,8 +44,9 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
    - its message says what is decided: the Work and the step it awaits, the verifier's verdict and the caveats its
      reason names (or the commit, or the Account);
    - `approval.decide` has the fields `decision` (approve or deny, prefilled with the caller's recommendation) and
-     `reason` (prefilled, editable); the other tools have `confirm` (a boolean) and, where the operation takes one,
-     `reason`.
+     `reason` (prefilled, editable); the other tools have `confirm` (a required string enum, yes or no, with no
+     default, so the person picks it) and, where the operation takes one, `reason`. No field is a boolean: the
+     measured terminal form hides how to change one (amended by the operator, 2026-12-10).
    The Host operation runs only on the retry whose answer is `accept`, with the values the person left in the form.
    `decline` or `cancel` decides nothing and says so in the tool result.
 2. **`requestState` is signed and bound.** It is signed with a key the Host keeps (so it survives the `execve`
