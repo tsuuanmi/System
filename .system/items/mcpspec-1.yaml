@@ -17,8 +17,16 @@ goal: "Check each point against the MCP 2026-07-28 specification
   allows null. (4) An unknown resource throws a plain Error; the spec's code for
   a resource not found. (5) A request without
   io.modelcontextprotocol/protocolVersion is answered -32022 with
-  data.supported; whether the stdio transport section asks for another code when
-  the field is missing, and keep the reconnect message whatever the code. (6)
+  data.supported; the spec (basic/index, `_meta`, read 2026-12-10) says a request
+  missing a required field MUST get -32602, and an unsupported version gets
+  -32022 with data.supported (basic/versioning). So the missing field gets
+  -32602 with the reconnect message kept, and this amends ADR-0035 decision 5
+  (add one note line there). scripts/mcp-probe.mjs (the mcp afterInstall check)
+  must still hold no protocol version (scripts/tests/no-hardcoded.test.ts, test
+  \"mcp-probe holds no protocol version and sends the one the server names in
+  -32022 data.supported\", keeps passing, renamed if its wording changes): it
+  sends server/discover naming a version no server supports (not a date) and
+  speaks the first of the -32022 data.supported. (6)
   tools/list returns tools in a deterministic order."
 anchors:
   - path: packages/mcp/src/mcp.ts
@@ -38,6 +46,12 @@ files:
     why: tests through a real Host
   - path: packages/mcp/README.md
     why: "Protocol version and Observable outcomes: the codes and hints as served"
+  - path: scripts/mcp-probe.mjs
+    why: asks with a version no server supports instead of none
+  - path: scripts/tests/no-hardcoded.test.ts
+    why: its fake server answers -32022 to the unsupported version
+  - path: docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md
+    why: one note line, decision 5 amended to -32602 per the spec
 tests:
   - path: packages/testing/smoke/mcp-2026.test.ts
     name: "mcpspec-1: through a real Host, server/discover names the running
