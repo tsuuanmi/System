@@ -90,6 +90,6 @@ Settled by the operator on 2026-12-10 (Intent `37218c624cc8`). This amends decis
   `mcp`, and as before otherwise.
 - Items: mcpelicit-1 (decisions 1 to 4), mcpelicit-2 (decision 5). Not opened (operator, 2026-12-10): decision 4's
   condition is not met, because a person following a session from the desktop app is not shown the form, and the
-  approval tools keep the client's prompt, which reached the person in a desktop app session and in a
-  `--remote-control` session. Measure again when Claude Code
+  approval tools keep the client's prompt, which reached the person in a desktop app session and, over Remote
+  Control, in the desktop app and the phone app. Measure again when Claude Code
   shows a form over Remote Control.
