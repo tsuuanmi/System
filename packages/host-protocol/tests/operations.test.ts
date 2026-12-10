@@ -396,10 +396,8 @@ test('an agent connection is refused every operator method, and only those', asy
   assert.ok(
     closed.includes('approval.decide') &&
       closed.includes('credentials.set') &&
-      closed.includes('credentials.status') &&
       closed.includes('workers.login') &&
       closed.includes('workers.loginRemote') &&
-      closed.includes('workers.loginWait') &&
       closed.includes('workers.recheck'),
   )
   for (const [name, method] of Object.entries(tableOf(table))) {

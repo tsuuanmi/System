@@ -62,10 +62,31 @@ test('through a real Host, operator operations are absent from system mcp and re
   }
 })
 
+test('opsmcp-1: through a real Host, a client named claude-code lists workers.loginWait and credentials.status with no per-call prompt, and credentials.status returns no value', {
+  timeout: 120_000,
+}, async () => {
+  const { client } = await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'claude-code' })
+  try {
+    const { tools } = await client.listTools()
+    for (const name of ['workers.loginWait', 'credentials.status']) {
+      const tool = tools.find((t) => t.name === name)
+      assert.ok(tool, `${name} is listed`)
+      assert.equal(tool._meta?.['anthropic/requiresUserInteraction'], undefined, `${name} asks no one`)
+    }
+    for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
+      assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
+    const result = (await client.callTool({ name: 'credentials.status', arguments: { names: ['OPSMCP_1_UNSET_NAME'] } })) as Called
+    assert.notEqual(result.isError, true, result.content[0]?.text)
+    assert.deepEqual(JSON.parse(result.content[0]!.text), [{ name: 'OPSMCP_1_UNSET_NAME', configured: false, writable: true }])
+  } finally {
+    await client.close()
+  }
+})
+
 test('through a real Host, an operator operation refuses a non-terminal CLI caller (ADR-0011) and accepts a terminal caller', {
   timeout: 120_000,
 }, async () => {
-  const piped = cli.run(['credentials', 'status', 'NO_SUCH_KEY'])
+  const piped = cli.run(['workers', 'recheck', 'no-such-account'])
   assert.equal(piped.status, 1)
   assert.match(piped.stderr, /operator authority|not allowed for agents/)
 
@@ -81,9 +102,8 @@ test('through a real Host, an operator operation refuses a non-terminal CLI call
     client.close()
   }
 
-  const tty = cli.run(['credentials', 'status', 'NO_SUCH_KEY'], { terminal: true })
-  assert.equal(tty.status, 1, 'key is not configured, but the Host answered')
-  assert.match(tty.stdout, /NO_SUCH_KEY {2}not configured/)
+  const tty = cli.run(['workers', 'recheck', 'no-such-account'], { terminal: true })
+  assert.equal(tty.status, 1, 'the account does not exist, but the Host answered')
   assert.doesNotMatch(tty.stderr, /operator authority|not allowed for agents/)
 })
 
@@ -193,7 +213,7 @@ test('mcpappr-4: through a real Host, a client named claude-code sees approval.d
       const decide = tools.find((t) => t.name === 'approval.decide')
       assert.ok(decide, 'approval.decide is listed')
       assert.equal(decide._meta?.['anthropic/requiresUserInteraction'], true)
-      for (const op of ['workers.login', 'workers.loginRemote', 'workers.loginWait', 'workers.recheck', 'credentials.status', 'credentials.set'])
+      for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
         assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
       const result = (await client.callTool({
         name: 'approval.decide',
@@ -344,7 +364,7 @@ test('mcpappr-5: through a real Host, a client named claude-code asks a verify s
         assert.ok(tool, `${name} is listed`)
         assert.equal(tool._meta?.['anthropic/requiresUserInteraction'], true)
       }
-      for (const op of ['workers.login', 'workers.loginRemote', 'workers.loginWait', 'workers.recheck', 'credentials.status', 'credentials.set'])
+      for (const op of ['workers.login', 'workers.loginRemote', 'workers.recheck', 'credentials.set'])
         assert.ok(!tools.some((t) => t.name === op), `${op} stays absent`)
       const again = (await client.callTool({ name: 'work.verifyAgain', arguments: verifyArgs(workId) })) as Called
       assert.notEqual(again.isError, true, again.content[0]?.text)

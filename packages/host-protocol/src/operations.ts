@@ -692,7 +692,8 @@ export function operations(services: Services) {
       handler: (_host, p) => services.capabilities.operateOn(p.ref, 'sign-in', (w) => w.signIn?.({ step: 'remote' })),
     }),
     'workers.loginWait': row({
-      authority: 'operator',
+      authority: 'caller',
+      result: z.looseObject({ signedIn: z.boolean(), detail: z.string() }),
       summary:
         'Wait until the remote sign-in of an Account ends (Save, Cancel in the viewer, or its 15 minutes), or with `cancel` end it now. Returns whether the profile is signed in.',
       params: z.object({ ref: z.string().min(1), cancel: z.boolean().optional() }).strict(),
@@ -707,7 +708,8 @@ export function operations(services: Services) {
     }),
     'credentials.status': row({
       read: true,
-      authority: 'operator',
+      authority: 'caller',
+      result: z.array(z.looseObject({ name: z.string(), configured: z.boolean() })),
       summary: 'Whether each name is configured, and from where: `{ name, configured, source? }` per name. Values never leave the Host.',
       params: z.object({ names: z.array(z.string().min(1)).min(1) }).strict(),
       handler: async (_host, p) => Promise.all(p.names.map(async (name: string) => ({ name, ...(await services.credentials!.describe(name)) }))),

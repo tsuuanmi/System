@@ -71,7 +71,7 @@ _Avoid_: persona, agent type
 **Authority**:
 Who may call an operation: the Operator (approve, deny, verify again,
 release), at a terminal or through a client that asks the person at every
-call (ADR-0036), a caller session (submit, claim, store an Intent), or a
+call (ADR-0036), a caller session (submit, claim, store an Intent, wait for a sign-in, ask whether a credential is set), or a
 Worker (no Host operation: it only writes its outputs). Declared once for
 each operation. The Operator may delegate release to a caller session.
 _Avoid_: permission, role (a Role is a Workflow capability), scope

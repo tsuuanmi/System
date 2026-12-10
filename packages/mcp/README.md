@@ -243,7 +243,8 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
   `system work wait <id>` as a background command; the instructions say so.
 - **Approval tools need a person at the client** — a terminal session and a desktop app session ask the person
   (ADR-0036); a client with nobody to answer (`claude -p`, `dontAsk`) denies them; the
-  other operator operations (`workers.*`, `credentials.*`) are not tools.
+  `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
+  operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
   only in an interactive terminal session, not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
