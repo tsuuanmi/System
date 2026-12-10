@@ -154,6 +154,10 @@ A session outlives `system update`:
   `unknown tool <name>`.
 - A lost connection says why (the Host stopped or was restarted), so a session can tell it from a Host that never ran.
 - An unreadable resource URI is `unknown resource <uri>: a resource is system://work/<id>, system://items/<repo> or system://item/<repo>/<id>`.
+- `notifications/cancelled` for an open `tools/call` or `resources/read` that only reads (a row with `read`) aborts its Host call, and
+  for `workers.loginWait` ends the wait as its own `cancel` does; no response is sent for that id. A write already sent is not undone or
+  retried: the Host finishes and records it and only its response is not sent. An unknown or finished id changes nothing; a Task is
+  cancelled only by `tasks/cancel`.
 - A notification the client never got goes to stderr as `system: mcp: <what> not sent: <reason>`.
 - `system mcp` takes no argument; one is refused with `usage: system mcp` and exit code 2.
 - The session ends when the client closes stdin; the exit code is 0.

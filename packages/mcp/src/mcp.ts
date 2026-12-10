@@ -311,6 +311,7 @@ const releaseApproveTool = {
 
 const RECHECK = 'workers.recheck'
 const LOGIN_REMOTE = 'workers.loginRemote'
+const LOGIN_WAIT = 'workers.loginWait'
 
 /** The tool `workers.recheck` (ADR-0038 decision 1): a quarantined or cooling-down browser Account rechecked. */
 const recheckTool = {
@@ -587,9 +588,29 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
    * repeat from its receipt). Any other write may have been done before the connection closed, so it reports the
    * error and the next call reconnects.
    */
-  const forwarded = async (method: string, given: object): Promise<unknown> => {
+  const forwarded = async (method: string, given: object, cancelled?: AbortSignal): Promise<unknown> => {
     // A write that takes a `commandId` gets one here, before the first send, so that the repeat reuses it.
     const row = rows.get(method)
+    // A cancel ends only what reads or waits; a write already sent is not undone or repeated, the Host finishes it (its response is not sent).
+    const signal = row?.read || method === LOGIN_WAIT ? cancelled : undefined
+    if (method === LOGIN_WAIT && signal) {
+      // The wait ends as `system workers login --remote` ends it on Ctrl-C: a call of its own, on its own connection.
+      signal.addEventListener(
+        'abort',
+        () => {
+          void open(who, () => {})
+            .then(async (own) => {
+              try {
+                await own.call(LOGIN_WAIT, { ...(given as { ref: string }), cancel: true })
+              } finally {
+                own.close()
+              }
+            })
+            .catch(() => {})
+        },
+        { once: true },
+      )
+    }
     const params = withCommandId(row, given, 'mcp-')
     const again = repeatable(row, params)
     let client: Client
@@ -599,19 +620,21 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       throw failed(error)
     }
     try {
-      return await client.call(method, params)
+      return await client.call(method, params, undefined, signal)
     } catch (error) {
+      if (signal?.aborted) throw error
       if (!lost(error) || !again) throw failed(error)
       session = undefined
     }
     try {
-      return await (await link()).call(method, params)
+      return await (await link()).call(method, params, undefined, signal)
     } catch (error) {
+      if (signal?.aborted) throw error
       throw failed(error)
     }
   }
   /** The result of a tool call, as `tools/call` answers it: an error is the result's `isError`, never a protocol error. */
-  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown) => {
+  const callTool = async (name: string, given: Record<string, unknown>, meta: unknown, cancelled?: AbortSignal) => {
     try {
       if (name === DECIDE) {
         const result = await decide(given, meta)
@@ -624,7 +647,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       if (!current.some((tool) => tool.name === name)) throw new Error(`unknown tool ${name}`)
       let args = withWorkflowFile(name, given)
       if (name === 'artifact.cat' && args.maxBytes === undefined) args = { ...args, maxBytes: CAT_PART }
-      return shownResult(name, await forwarded(name, args))
+      return shownResult(name, await forwarded(name, args, cancelled))
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] }
     }
@@ -638,7 +661,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
       ...(method?.result ? { structuredContent: structuredOf(method, shown) } : {}),
     }
   }
-  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope))
+  server.setRequestHandler('tools/call', ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.envelope, ctx.mcpReq.signal))
   /**
    * The Tasks adapter (ADR-0037). The SDK's server (@modelcontextprotocol/server 2.5.0) has no runtime for the 2026-07-28 Tasks extension, so
    * `work.submit` offered Tasks and `tasks/*` are answered here, before it. Nothing is kept: a task is the Work, and its ID is the Work ID.
@@ -711,16 +734,16 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     })),
   }))
   /** The data of a resource: a Work's record, the `items.query` of a repository, or one Item of it. */
-  const readResource = async (resource: Resource): Promise<{ data: unknown; tool: string }> => {
-    if (resource.kind === 'work') return { data: boundShow(await forwarded('work.show', { workId: resource.workId })), tool: 'work.show' }
-    const query = (await forwarded('items.query', { repository: resource.repository })) as { items: { id: string }[] }
+  const readResource = async (resource: Resource, cancelled?: AbortSignal): Promise<{ data: unknown; tool: string }> => {
+    if (resource.kind === 'work') return { data: boundShow(await forwarded('work.show', { workId: resource.workId }, cancelled)), tool: 'work.show' }
+    const query = (await forwarded('items.query', { repository: resource.repository }, cancelled)) as { items: { id: string }[] }
     if (resource.kind === 'items') return { data: query, tool: 'items.query' }
     const item = query.items.find((i) => i.id === resource.item)
     if (!item) throw new Error(`no Item ${resource.item} in ${resource.repository}`)
     return { data: { repository: resource.repository, item }, tool: 'items.query' }
   }
-  server.setRequestHandler('resources/read', async ({ params }) => {
-    const { data, tool } = await readResource(resourceOf(params.uri))
+  server.setRequestHandler('resources/read', async ({ params }, ctx) => {
+    const { data, tool } = await readResource(resourceOf(params.uri), ctx.mcpReq.signal)
     return { contents: [{ uri: params.uri, mimeType: 'application/json', text: boundText(JSON.stringify(data), tool) }] }
   })
   server.setRequestHandler('resources/templates/list', () => ({
