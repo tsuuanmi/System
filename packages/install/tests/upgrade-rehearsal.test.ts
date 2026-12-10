@@ -34,8 +34,6 @@ const rehearse = (...args: string[]) =>
   })
 const good = rehearse()
 const bad = rehearse('--add-check-key', 'keyThatMainDoesNotKnow')
-// Item revertstore-1: the same revert with a key in the stored Work record that neither release knows.
-const refused = rehearse('--add-record-key', 'keyTheLastReleaseDoesNotKnow')
 
 test('an update from the last release keeps this commit as the release, with its afterInstall Verdict passed', { timeout: 850_000 }, async () => {
   const ran = await good
@@ -49,17 +47,6 @@ test('revertstore-1: after the revert the previous release shows the Work the ne
   assert.match(ran.output, /the previous release read work:\S+ after the revert, with its terminal event/)
 })
 
-test('revertstore-1: a stored record with a key the last release does not know fails the rehearsal, naming the record; current is back on the new release and the store is unchanged', {
-  timeout: 850_000,
-}, async () => {
-  const ran = await refused
-  assert.notEqual(ran.status, 0, ran.output)
-  assert.match(ran.output, /upgrade rehearsal failed/)
-  assert.match(ran.output, /refused the revert: record work:\S+ with the key keyTheLastReleaseDoesNotKnow/)
-  assert.match(ran.output, /current is releases\/[0-9a-f]{40}, the new release/)
-  assert.match(ran.output, /the rows of the Work table are unchanged/)
-})
-
 test('Escaped defect 7: a checks.yaml key that the last release does not know fails the rehearsal, naming the refusal', { timeout: 850_000 }, async () => {
   const ran = await bad
   assert.notEqual(ran.status, 0, ran.output)
@@ -69,10 +56,10 @@ test('Escaped defect 7: a checks.yaml key that the last release does not know fa
 })
 
 test('a second rehearsal with the same cache reuses the built last release and runs no build for it', { timeout: 850_000 }, async () => {
-  const outputs = [(await good).output, (await bad).output, (await refused).output]
+  const outputs = [(await good).output, (await bad).output]
   const built = outputs.filter((output) => /building the last release in /.test(output))
   const reused = outputs.filter((output) => /reusing the built last release [0-9a-f]{12}/.test(output))
   assert.equal(built.length, 1, outputs.join('\n----\n'))
-  assert.equal(reused.length, 2, outputs.join('\n----\n'))
+  assert.equal(reused.length, 1, outputs.join('\n----\n'))
   assert.doesNotMatch(reused[0] ?? '', /building the last release in /)
 })

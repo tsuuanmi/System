@@ -180,6 +180,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
 
 ### RB and later decisions
 
+- revertstore-2 (2026-12-10): the refused-revert rehearsal (`--add-record-key`, added by revertstore-1) was removed: it took 261 s of the `upgrade` check (test file 122 s before, 421 s after); the read-back after the revert stays.
 - RB: the unattended-scale spike (isolation in section 0) comes after the Items still open in `.system/items/`. The
   Classifier stays off and report-only after two evaluations failed cls-2's gate (63.4%); keep the code, off;
   re-evaluate past 80 labelled failures and delete packages/classifier then if the gate still fails (Charter 9).
