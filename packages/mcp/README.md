@@ -250,7 +250,7 @@ approval tools and their switches in `authority.test.ts`, and the replacement in
   `workers.loginWait` and `credentials.status` are ordinary caller tools with no prompt (ADR-0038); the other
   operator operations (`workers.login`, `workers.loginRemote`, `workers.recheck`, `credentials.set`) are not tools.
 - **Tasks: no `input_required`** — a held Work stays `working` with a status message; Claude Code offers the extension
-  only in an interactive terminal session, not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
+  only in an interactive session (a terminal, also with `--remote-control`), not in a desktop app session or `claude -p` (ADR-0035). The adapter is deleted when the SDK ships a runtime (typescript-sdk #2189).
 
 The official conformance suite (`@modelcontextprotocol/conformance`, pinned in `@system/testing`; ADR-0034 decision 5) has no stdio
 mode, so `mcp-conformance.test.ts` serves `createMcpServer` over the SDK's Streamable HTTP handler on 127.0.0.1 (the HTTP code is
