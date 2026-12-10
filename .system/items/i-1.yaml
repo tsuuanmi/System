@@ -1,0 +1,90 @@
+id: i-1
+title: item.new gives an Item without an id the next i-<n> of its repository
+goal: "ADR-0041 (docs/decisions/ADR-0041-the-host-allocates-item-ids.md, Intent
+  79907bcfe599): the Host allocates a new Item's ID. Today `item.new` takes a
+  whole `item@1` with an `id` the caller picked, and only refuses one that
+  exists. New behaviour, through the Host operation `item.new` (CLI and the MCP
+  tool `item_new`): the `item` may come without `id`; the Host then gives it
+  `i-<n>`, writes `.system/items/i-<n>.yaml` and returns `{ path, yaml, id }`.
+  `n` is one more than the highest `n` of an `i-<n>` the repository has had:
+  among the Item files and STATUS.md lines at the integration tip, the Item
+  files in the checkout, the Items named by Works in the Host's store, and the
+  IDs this Host allocated for the repository before; the first is `i-1`. Cases,
+  each by name: (1) two `item.new` calls without an id at the same time get two
+  different IDs; (2) an allocated ID whose file was deleted before it was
+  committed is not given again; (3) another checkout of the same repository (the
+  identity Claims use for a repository) continues the same count on this Host;
+  (4) an `item` with an `id` is handled exactly as today, also an old-form ID
+  such as `lockkind-5`, and also `i-<n>` picked by hand, which is refused when
+  it exists and otherwise raises the count to at least `n`; (5) `item.update`
+  still requires `id`. The schema `item@1` of a stored file is unchanged (a file
+  always has its `id`); only the parameter of `item.new` accepts its absence.
+  The skill `item-line` loses its rule 4 \"Pick an unused ID\" and says instead
+  to leave `id` out; the summary of `item.new` and the caller instructions of
+  `system mcp` say the same. `.system/item.schema.json` stays equal to the zod
+  schema."
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, p) => services.writeItem(p.repository, p.item, 'new'),"
+  - path: packages/work/src/index.ts
+    excerpt: if (mode === 'new' && (listed || existsSync(target)))
+  - path: packages/work/src/status-parse.ts
+    excerpt: export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
+  - path: .agents/skills/item-line/SKILL.md
+    excerpt: 4. **Pick an unused ID.** It must appear neither in `git log -S '<id>'
+      -- .system/items STATUS.md` nor in
+  - path: packages/testing/smoke/items.test.ts
+    excerpt: "test('itemf-5: item.new writes a valid file, refuses a bad one by
+      field and an existing ID; item.update replaces it', async () => {"
+files:
+  - path: packages/work/src/index.ts
+    why: writeItem allocates the ID when the Item has none
+  - path: packages/host-protocol/src/operations.ts
+    why: item.new accepts an Item without id; its result and summary name the id
+  - path: packages/host/src/index.ts
+    why: passes the allocation through, if its signature changes
+  - path: .agents/skills/item-line/SKILL.md
+    why: rule 4 goes; the caller leaves id out
+  - path: packages/work/README.md
+    why: what item.new allocates
+  - path: packages/testing/smoke/items.test.ts
+    why: the new cases through a real Host
+tests:
+  - path: packages/testing/smoke/items.test.ts
+    name: "i-1: item.new without an id gives i-1, then i-2; a deleted uncommitted
+      file's ID is not given again; two calls at once get different IDs"
+    redFirst: true
+  - path: packages/testing/smoke/items.test.ts
+    name: "i-1: item.new with an id is as before, and a hand-picked i-<n> raises the
+      count"
+    redFirst: true
+entry: packages/testing/smoke/items.test.ts
+doneWhen:
+  - text: Through a real Host, `item.new` with no `id` writes
+      `.system/items/i-1.yaml` and returns its `id`; the next gives `i-2`; after
+      the file of `i-2` is deleted uncommitted the next is `i-3`; two calls at
+      once return two different IDs
+    test:
+      path: packages/testing/smoke/items.test.ts
+      name: "i-1: item.new without an id gives i-1, then i-2; a deleted uncommitted
+        file's ID is not given again; two calls at once get different IDs"
+  - text: "`item.new` with an `id` behaves as before (the test itemf-5 passes
+      unchanged), and after a hand-picked `i-7` the next allocated ID is `i-8`"
+    test:
+      path: packages/testing/smoke/items.test.ts
+      name: "i-1: item.new with an id is as before, and a hand-picked i-<n> raises the
+        count"
+  - text: "`.agents/skills/item-line/SKILL.md` no longer tells the caller to pick an
+      unused ID"
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - A stored Item file always has an `id`, and `item@1` and
+    `.system/item.schema.json` are unchanged
+  - "`item.update`, the Anchor check and the refusal of an existing ID are
+    unchanged"
+  - No existing Item is renamed
+outOfScope:
+  - The warning for Items whose files intersect (i-2)
+  - Showing the title beside the ID in status and commits
+  - Allocation across two Hosts

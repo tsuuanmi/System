@@ -94,6 +94,24 @@ GitHub Actions' composite actions (expanded in place) and reusable workflows
   needs parent and child Work in the core (cascading cancel, budgets, restart
   recovery), a new layer Charter 11 asks to avoid until a need shows.
 
+## Amendment (2026-12-10): a Workflow with an accept step may be used
+
+The operator decided (Intent `79907bcfe599`) that the unit of composition is
+a small Workflow that runs on its own and can also be used as a Sub-workflow.
+A Workflow that runs on its own and is accepted on a verdict has an accept
+step, and until now such a Workflow was refused as a Sub-workflow, so
+`canary.yaml` copies `research.yaml` and `land.yaml` repeats `ship.yaml`.
+Not built yet: Item `i-3` carries it out.
+
+- When a Workflow with an accept step is joined, its accept step is dropped:
+  the using Workflow accepts, and a Work still has at most one accept step.
+- An accept step with `approval: operator` is not dropped: the join is
+  refused naming it, so no Approval disappears by composition.
+- A Worker step's `retry.onFail` still names only steps of its own Workflow.
+  A block whose Worker step must be reopened by a check of the using
+  Workflow is therefore shared as an instructions file (`instructions:
+  { file }`), not as a Sub-workflow.
+
 See [workflow composition](../architecture/workflow-composition.md) for the
 target boundary and illustrative domain-neutral YAML, and
 [Product Charter](../requirements/purpose.md#success-means) for tests.

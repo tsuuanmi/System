@@ -1,0 +1,92 @@
+id: i-4
+title: canary.yaml uses research.yaml and adds only its own accept
+goal: "Intent 79907bcfe599: `canary.yaml` is a copy of `research.yaml` with one
+  more line (`inconclusive: fail` on its accept). After i-3 a Workflow with an
+  accept step can be used, so the copy goes: `canary.yaml` has a step `research`
+  (`uses: research.yaml`) and its own accept step requiring `research.citations`
+  with `inconclusive: fail`. What changes for a Work on it: the step IDs are
+  `research.investigate` and `research.citations` instead of `investigate` and
+  `citations`; the capabilities, the instructions, the retry, the criteria and
+  what the accept decides are those of `research.yaml`.
+  `packages/runtime-web/bin/web-canary` names the Worker step and the verifier
+  step: it reads the new IDs for new runs and still reads the old IDs for the
+  runs already stored (a stored Work record stays readable), so the series, the
+  counts and the gate of its report are the same for the history that exists.
+  `packages/workflows/README.md` says canary is research with its own accept."
+anchors:
+  - path: packages/workflows/canary.yaml
+    excerpt: "      inconclusive: fail"
+  - path: packages/workflows/canary.yaml
+    excerpt: "    retry: { onFail: [investigate, citations], max: 1 }"
+  - path: packages/workflows/research.yaml
+    excerpt: "    retry: { onFail: [investigate, citations], max: 1 }"
+  - path: packages/runtime-web/bin/web-canary
+    excerpt: const WORKER_STEP = 'investigate'
+  - path: packages/runtime-web/bin/web-canary
+    excerpt: const VERIFIER_STEP = 'citations'
+  - path: packages/testing/smoke/verify.test.ts
+    excerpt: const CANARY = join(repo, 'packages', 'workflows', 'canary.yaml')
+  - path: packages/runtime-web/tests/canary-report.unit.test.ts
+    excerpt: const TASK =
+      `sha256:${createHash('sha256').update('canary').digest('hex')}`
+files:
+  - path: packages/workflows/canary.yaml
+    why: "a `uses: research.yaml` step and its own accept"
+  - path: packages/runtime-web/bin/web-canary
+    why: the step IDs of new runs, and the old ones for stored runs
+  - path: packages/runtime-web/tests/canary-report.unit.test.ts
+    why: a report over runs with old and new step IDs
+  - path: packages/testing/smoke/verify.test.ts
+    why: the canary Work through a real Host with the joined step IDs
+  - path: packages/testing/smoke/web-canary.test.ts
+    why: what it asserts of the canary's steps, if anything
+  - path: packages/work/tests/workflow.test.ts
+    why: canary.yaml compiles to research's steps plus its accept
+  - path: packages/workflows/README.md
+    why: the canary entry
+tests:
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-4: canary.yaml resolves to research.yaml's steps under `research` and
+      an accept with inconclusive: fail"
+    redFirst: true
+  - path: packages/runtime-web/tests/canary-report.unit.test.ts
+    name: "i-4: the canary report counts runs with the old step IDs and runs with
+      the joined ones in one series"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "i-4: a canary Work through a real Host runs research.investigate and
+      research.citations, and an inconclusive citation check fails it"
+    redFirst: true
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: "`canary.yaml` holds no Worker or verify step of its own; its resolved
+      spec has `research.investigate`, `research.citations` and one accept step
+      with `inconclusive: fail`"
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-4: canary.yaml resolves to research.yaml's steps under `research` and
+        an accept with inconclusive: fail"
+  - text: A canary report over stored runs with step IDs `investigate`/`citations`
+      and new runs with `research.investigate`/`research.citations` gives the
+      same counts as if all had one form
+    test:
+      path: packages/runtime-web/tests/canary-report.unit.test.ts
+      name: "i-4: the canary report counts runs with the old step IDs and runs with
+        the joined ones in one series"
+  - text: Through a real Host a canary Work whose citation check is inconclusive
+      ends failed, not held
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "i-4: a canary Work through a real Host runs research.investigate and
+        research.citations, and an inconclusive citation check fails it"
+after:
+  - i-3
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - "`research.yaml` is unchanged"
+  - The canary's Task (its question and Artifact ID) is unchanged
+  - A stored canary Work is read as before
+outOfScope:
+  - Any other bundled Workflow
+  - The web Accounts' configuration

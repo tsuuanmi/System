@@ -1,0 +1,82 @@
+id: i-3
+title: A Workflow with an accept step joins as a Sub-workflow; its accept is dropped
+goal: "The amendment of 2026-12-10 to ADR-0002
+  (docs/decisions/ADR-0002-work-primitive-configured-workflows.md, Intent
+  79907bcfe599): a small Workflow that runs on its own can also be used as a
+  Sub-workflow. Today the compiler refuses a `uses` step whose Workflow has an
+  accept step. New behaviour at admission: (1) a used Workflow's accept step
+  with no `approval` is dropped when it is joined (also when it has
+  `inconclusive: fail`); its other steps join as today, and the using Workflow's
+  own accept step may require the joined verify steps by their full ID (`<uses
+  step>.<step>`); (2) a used Workflow whose accept step has `approval: operator`
+  is refused, the problem naming the using step, the file and the accept step,
+  so no Approval disappears by composition; (3) a using Workflow that after the
+  join has no accept step is admitted as today's Workflows without one are
+  (critique.yaml); (4) a Workflow used two levels down loses its accept step the
+  same way; (5) the limit of 32 steps counts the steps that remain. The same
+  file submitted on its own keeps its accept step and behaves as before.
+  docs/architecture/workflow-composition.md says the rule in the list of the
+  compiler's refusals."
+anchors:
+  - path: packages/work/src/workflow.ts
+    excerpt: problems.push(`step ${s.id} uses ${s.uses}, which has an accept step
+      (${accept.id}); the using Workflow accepts`)
+  - path: packages/work/tests/workflow.test.ts
+    excerpt: "test('Sub-workflows: recursion, depth 4, a missing file, an accept
+      step inside and a dotted step ID are refused', () => {"
+  - path: docs/architecture/workflow-composition.md
+    excerpt: full ID. The compiler's refusals (recursion, depth, a Sub-workflow with
+      an accept step, a `.` in a step ID, more than 32
+  - path: packages/testing/smoke/work.test.ts
+    excerpt: test('an invalid Workflow is refused before any Worker runs, and no
+      Work is created', () => {
+files:
+  - path: packages/work/src/workflow.ts
+    why: the join drops an accept step without approval and refuses one with it
+  - path: packages/work/tests/workflow.test.ts
+    why: the refusal test changes; the new cases
+  - path: packages/testing/smoke/work.test.ts
+    why: a Work through a real Host on a Workflow that uses one with an accept step
+  - path: docs/architecture/workflow-composition.md
+    why: the rule of a used Workflow's accept step
+  - path: packages/work/README.md
+    why: the compiler's refusals, if listed there
+tests:
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-3: a used Workflow's accept step is dropped at the join, at any depth,
+      and one with approval: operator is refused naming it"
+    redFirst: true
+  - path: packages/testing/smoke/work.test.ts
+    name: "i-3: a Workflow that uses a Workflow with an accept step is admitted and
+      its Work is accepted on the joined verify step"
+    redFirst: true
+entry: packages/testing/smoke/work.test.ts
+doneWhen:
+  - text: "The resolved spec of a Workflow using a file with an accept step holds
+      the file's other steps under the using step's ID and no accept step of the
+      file; with `approval: operator` on that accept step, admission is refused
+      naming it"
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-3: a used Workflow's accept step is dropped at the join, at any depth,
+        and one with approval: operator is refused naming it"
+  - text: Through a real Host, `system work submit` of a Workflow file whose step
+      uses a file with a verify and an accept step, and whose own accept
+      requires `<step>.<verify step>`, ends succeeded
+    test:
+      path: packages/testing/smoke/work.test.ts
+      name: "i-3: a Workflow that uses a Workflow with an accept step is admitted and
+        its Work is accepted on the joined verify step"
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - A Work has at most one accept step, and it is last
+  - A Workflow submitted on its own resolves to the same spec as before
+  - Recursion, depth, a dotted step ID and a `uses` step under when/unless are
+    refused as before
+  - "The controller and replay are unchanged: the resolved spec has no `uses`
+    left"
+outOfScope:
+  - Changing any bundled Workflow file (canary is i-4)
+  - A `retry.onFail` that names a step of the using Workflow
+  - "`with` values read by an accept step"

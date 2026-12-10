@@ -1,0 +1,91 @@
+id: i-6
+title: "A bundled Workflow investigate: one web search report with its sources,
+  no check"
+goal: "Intent 79907bcfe599: a research of 10 to 20 searches is 10 to 20 Items
+  with `workflow: investigate`, each a small Work that gathers, followed by one
+  synthesis that is checked. Gathering needs no check. New bundled Workflow
+  `packages/workflows/investigate.yaml` (`id: investigate`, version 1) with one
+  Worker step `investigate`: capabilities `web.search` and `tier.standard`,
+  input `question: $work.input`, outputs `report` and `sources`, the
+  instructions file `prompts/investigate.md` that `research.yaml` uses, and one
+  further attempt after its own retryable failure (`retry: { onFail:
+  [investigate], max: 1 }`). It has no verify step and no accept step: a
+  finished Work means the two outputs exist, not that they are right, as
+  `brainstorm.yaml` says of its own. `research.yaml` is unchanged and stays the
+  form whose report is checked. A Host with no web Account refuses an
+  `investigate` Work at admission naming `web.search`, as it does for
+  `research`. The name is bundled: `system work submit --workflow investigate`
+  and an Item's `workflow: investigate` find it. `packages/workflows/README.md`
+  and the caller instructions of `system mcp` list it and say its report is not
+  checked."
+anchors:
+  - path: packages/workflows/research.yaml
+    excerpt: "    instructions: { file: prompts/investigate.md }"
+  - path: packages/workflows/research.yaml
+    excerpt: "    capabilities: [web.search, tier.standard]"
+  - path: packages/workflows/README.md
+    excerpt: "reads both exact proposals and writes a `summary`. No verifier:
+      success means the three outputs exist."
+  - path: packages/schedule/src/workflow-choice.ts
+    excerpt: "  return existsSync(repoFile) ? repoFile :
+      bundledWorkflowPath(match?.[1] ?? 'develop')"
+  - path: packages/mcp/tests/mcp.test.ts
+    excerpt: "  for (const name of ['maintain', 'research', 'research-lanes',
+      'critique', 'plan', 'brainstorm', 'checks'])"
+  - path: packages/testing/smoke/work.test.ts
+    excerpt: test('a direct Task, Software Engineering and Research all succeed
+      through one controller', () => {
+files:
+  - path: packages/workflows/investigate.yaml
+    why: the new Workflow
+    new: true
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list and that investigate.yaml compiles
+  - path: packages/testing/smoke/investigate.test.ts
+    why: an investigate Work through a real Host
+    new: true
+  - path: packages/testing/smoke/README.md
+    why: the new test file
+  - path: packages/mcp/src/mcp.ts
+    why: the caller instructions list investigate
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the list of bundled names
+  - path: packages/workflows/README.md
+    why: the entry and the list of bundled Workflows
+tests:
+  - path: packages/testing/smoke/investigate.test.ts
+    name: "i-6: `--workflow investigate` ends succeeded with a report and its
+      sources by one Worker attempt and no verdict; without web.search it is
+      refused at admission"
+    redFirst: true
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-6: investigate.yaml compiles to one Worker step with no verify and no
+      accept step"
+    redFirst: true
+entry: packages/testing/smoke/investigate.test.ts
+doneWhen:
+  - text: Through a real Host with the test stand-ins, `system work submit
+      --workflow investigate` on a question ends succeeded; the Work has the
+      outputs `report` and `sources`, one Worker attempt and no Verdict; with no
+      Worker offering `web.search` the admission is refused naming `web.search`
+    test:
+      path: packages/testing/smoke/investigate.test.ts
+      name: "i-6: `--workflow investigate` ends succeeded with a report and its
+        sources by one Worker attempt and no verdict; without web.search it is
+        refused at admission"
+  - text: "`investigate.yaml` resolves to one Worker step, with no verify and no
+      accept step"
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-6: investigate.yaml compiles to one Worker step with no verify and no
+        accept step"
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - "`research.yaml`, `canary.yaml`, `research-lanes.yaml` and
+    `prompts/investigate.md` are unchanged"
+  - No new capability, Role or criteria version
+outOfScope:
+  - The Workflows `question` and `synthesise`
+  - Using investigate.yaml as a Sub-workflow of research.yaml
+  - Raising `maxConcurrentAttempts` of web Accounts

@@ -142,6 +142,13 @@ and `items.query`, never ended or deleted by System; the Item is rewritten
 or dropped by its author.
 _Avoid_: idle (that is about Work, not about the code), outdated
 
+**Independent**:
+Two Items whose `files` do not intersect and of which neither comes after
+the other; they can be carried out at the same time. Items that are not
+Independent may still run at once: a conflict reopens the later change on
+the new tip.
+_Avoid_: parallel-safe, unrelated, isolated
+
 **Ready**:
 An Item not yet done whose every Item it comes after is done; the Items a
 session may pick next.
