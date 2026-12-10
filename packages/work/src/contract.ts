@@ -23,6 +23,7 @@ export {
   type RepositoryConfig,
 } from './repository.ts'
 export { CONVERSATION_KIND } from './conversation.ts'
+export { LOCKED_REASON } from './headroom.ts'
 export { TIERS, requestedTier, tierCapability, writesRepository } from './registry.ts'
 export type {
   WorkerPort,

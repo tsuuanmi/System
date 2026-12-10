@@ -1,6 +1,6 @@
 /** signout-1: an Attempt that fails `signed-out` takes its Account out of routing until its credential changes or a later read or Attempt succeeds. */
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -13,15 +13,34 @@ import { apply, type AccountConfig } from '../src/index.ts'
 
 const fake = join(dirname(fileURLToPath(import.meta.url)), 'fake-agent.mjs')
 
-async function mount(dir: string, account: AccountConfig, credential: { value: string }) {
+/** A store that outlives a row: what a new row on the same store reads is what the earlier one wrote (the Host's `system_agents` domain). */
+type Store = Map<string, Map<string, unknown>>
+const storeOf = (store: Store) => ({
+  open: async () => ({
+    table: (name: string) => {
+      const rows = store.get(name) ?? store.set(name, new Map()).get(name)!
+      return { get: (key: string) => rows.get(key), put: async (key: string, value: unknown) => void rows.set(key, value), entries: () => rows.entries() }
+    },
+    close: async () => {},
+  }),
+})
+
+async function mount(
+  dir: string,
+  account: AccountConfig,
+  credential: { value: string },
+  extra: { store?: Store; subprocess?: ReturnType<typeof nodeSubprocess> } = {},
+) {
   const { artifacts } = memoryArtifacts({ ...TASK_KIND, content: taskSchema })
   let worker: WorkerPort | undefined
   const capabilities = observed((w) => (worker = w))
   const services: Record<string, unknown> = {
-    storageDomain: { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
+    storageDomain: extra.store
+      ? storeOf(extra.store)
+      : { open: async () => ({ table: () => ({ get: () => undefined, put: async () => {} }), close: async () => {} }) },
     dshHomePath: (...segments: string[]) => join(dir, ...segments),
     artifacts,
-    subprocess: nodeSubprocess(),
+    subprocess: extra.subprocess ?? nodeSubprocess(),
     credentials: {
       describe: async () => ({ configured: true }),
       resolve: async () => ({ value: credential.value }),
@@ -101,4 +120,42 @@ test('a later successful Attempt brings the Account back', async (t) => {
   const ok = await row.run('hello')
   assert.equal(ok.status, 'succeeded', ok.reason)
   assert.equal((await row.accounts())[0]!.available, true)
+})
+
+test('lockkind-3: an attempt failing locked stores the lock; a new row on the same store shows the Account locked and spawns no quota reader for it', async (t) => {
+  const dir = tempDir('lock-')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, 'agy-home')
+  mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+  writeFileSync(join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  const agy = (): AccountConfig => ({ ref: 'antigravity/1', runtime: 'antigravity', capabilities: ['research'], command: fake, agyHome: home })
+  const store: Store = new Map()
+  const first = await mount(dir, agy(), { value: 'tok' }, { store })
+  assert.equal((await first.accounts())[0]!.available, true)
+  const result = await first.run('FAKE:locked')
+  assert.equal(result.failure?.kind, 'locked')
+  const stored = [...(store.get('lock') ?? [])]
+  assert.deepEqual(
+    stored.map(([ref]) => ref),
+    ['antigravity/1'],
+  )
+  assert.equal(typeof (stored[0]![1] as { at: unknown }).at, 'number')
+  assert.match((stored[0]![1] as { attempt: string }).attempt, /^attempt:/)
+  const locked = { unreadable: 'locked by its provider', locked: true }
+  assert.deepEqual(await first.quota('antigravity/1'), locked)
+  // A new row on the same store: the Host restarted.
+  const stand = nodeSubprocess()
+  const second = await mount(dir, agy(), { value: 'tok' }, { store, subprocess: stand })
+  const [status] = await second.accounts()
+  assert.equal(status!.available, false)
+  assert.equal(status!.reason, 'locked by its provider')
+  // Listing asks the CLI's version; asking for the quota spawns nothing more.
+  const spawned = stand.spawned.length
+  assert.deepEqual(await second.quota('antigravity/1'), locked)
+  assert.deepEqual(await second.quota('antigravity/1', true), locked)
+  assert.equal(stand.spawned.length, spawned)
+  // A successful attempt of the row does not clear it.
+  await second.run('hello')
+  assert.equal((await second.accounts())[0]!.available, false)
+  assert.equal((await (await mount(dir, agy(), { value: 'tok' }, { store })).accounts())[0]!.available, false, 'a third row still reads it')
 })

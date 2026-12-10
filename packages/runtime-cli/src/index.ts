@@ -18,6 +18,7 @@ import { agentWorker, type Account, type AttemptBudget } from './agent.ts'
 import { adapterFor } from './adapters/index.ts'
 import type { QuotaCache, QuotaReport } from './quota.ts'
 import { RUNTIME_ABILITIES, type Runtime } from './runtimes.ts'
+import { LOCKED_REASON } from '@system/work/contract'
 import { REGISTERING, SIGNED_OUT_REASON, type AccountRuntime, type AccountStatus } from './service.ts'
 
 /** What a Runtime can do, declared in code; none for a runtime that is refused. */
@@ -33,6 +34,8 @@ const agentsDomain = defineDomain({
   version: 1,
   tables: {
     quota: domainTable(z.object({ observedAt: z.number(), windows: z.object({ five_hour: windowSchema.optional(), seven_day: windowSchema.optional() }) })),
+    /** lockkind-3: the Accounts the provider locked, by ref: when and by which attempt. Nothing clears a row here. The previous release declares no such table and does not read it. */
+    lock: domainTable(z.object({ at: z.number(), attempt: z.string() })),
   },
 })
 
@@ -144,14 +147,15 @@ function modelsOf(models: AccountConfig['models']): Partial<Record<Tier, string>
   return Object.fromEntries(TIERS.filter((tier) => models?.[tier]).map((tier) => [tier, models![tier]]))
 }
 
-/** signout-1: tells `done` after each Attempt whether it failed `signed-out` (true) or succeeded (false); other outcomes change nothing. */
-function signOutOnAttempt(worker: WorkerPort, done: (failed: boolean) => Promise<void>): WorkerPort {
+/** signout-1, lockkind-3: tells `done` after each Attempt whether it failed `signed-out` or `locked`, or succeeded; other outcomes change nothing. */
+function signOutOnAttempt(worker: WorkerPort, done: (outcome: 'signed-out' | 'locked' | 'succeeded', attemptId: string) => Promise<void>): WorkerPort {
   return {
     ...worker,
     async run(request) {
       const result = await worker.run(request)
-      if (result.failure?.kind === 'signed-out') await done(true)
-      else if (result.status === 'succeeded') await done(false)
+      if (result.failure?.kind === 'signed-out') await done('signed-out', request.attemptId)
+      else if (result.failure?.kind === 'locked') await done('locked', request.attemptId)
+      else if (result.status === 'succeeded') await done('succeeded', request.attemptId)
       return result
     },
   }
@@ -185,13 +189,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   // The Account's view as its Runtime tells it: a refused or registering one included; its version is asked apart (`versions`).
   const statusOf = async (status: AccountStatus): Promise<AccountStatus> => {
+    if (locks.has(status.ref)) return { ...status, available: false, reason: LOCKED_REASON }
     const out = signedOut.get(status.ref)
     if (out?.digest !== undefined && (await digestOf(status.ref)) !== out.digest) signedOut.delete(status.ref)
     return signedOut.has(status.ref) ? { ...status, available: false, reason: SIGNED_OUT_REASON } : { ...status }
   }
   const quotas = new Map<string, QuotaCache>()
+  // lockkind-3: Accounts the provider locked, read from the stored `lock` table once the domain is open; nothing here clears one (lockkind-4 does).
+  const locks = new Map<string, { at: number; attempt: string }>()
   const spawner = subprocessSpawner(subprocess)
   const quota = async (ref: string, options?: { fresh?: boolean }): Promise<QuotaReport> => {
+    if (locks.has(ref)) return { unreadable: LOCKED_REASON, locked: true }
     const cache = quotas.get(ref)
     if (cache) {
       if (options?.fresh) cache.invalidate()
@@ -242,6 +250,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       'system_agents domain',
     )
   const observations = domain?.table('quota')
+  const lockTable = domain?.table('lock')
+  for (const { account } of entries) {
+    const lock = lockTable?.get(account.ref)
+    if (lock) locks.set(account.ref, lock)
+  }
   for (const { account, status } of entries) {
     try {
       const unknown = Object.keys(account.models ?? {}).filter((tier) => !(TIERS as readonly string[]).includes(tier))
@@ -297,8 +310,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         capabilities.registerWorker({
           ...signOutOnAttempt(
             agentWorker(resolved, artifacts, spawner, attempts, { sandbox: () => ctx.get('sandbox') as Confiner | undefined, attemptData: config.attemptData }),
-            async (failed) => {
-              if (failed) signedOut.set(account.ref, { byAttempt: true, digest: await digestOf(account.ref) })
+            async (outcome, attemptId) => {
+              if (outcome === 'locked') {
+                const lock = { at: Date.now(), attempt: attemptId }
+                locks.set(account.ref, lock)
+                await lockTable?.put(account.ref, lock)
+              } else if (outcome === 'signed-out') signedOut.set(account.ref, { byAttempt: true, digest: await digestOf(account.ref) })
               else signedOut.delete(account.ref)
             },
           ),

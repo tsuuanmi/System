@@ -14,7 +14,14 @@ interface QuotaWindowReading {
 /** A reading, or why there is none (structurally `QuotaReport`). */
 export type QuotaReading =
   | { windows: { five_hour?: QuotaWindowReading; seven_day?: QuotaWindowReading } }
-  | { unreadable: string /** An authentication error: the Account is signed out (authgate-1). */; signedOut?: true }
+  | {
+      unreadable: string /** An authentication error: the Account is signed out (authgate-1). */
+      signedOut?: true /** The provider locked the Account (lockkind-3): it, and its Runtime's other Accounts, take no step. */
+      locked?: true
+    }
+
+/** Why a locked Account is unavailable (the Account's status reason too). */
+export const LOCKED_REASON = 'locked by its provider'
 
 export const DEFAULT_QUOTA_CEILING_PERCENT = 80
 
@@ -53,6 +60,12 @@ export function rankByHeadroom(candidates: readonly Candidate[]): Ranking {
       reading && 'windows' in reading
         ? (Object.entries(reading.windows) as [keyof typeof NAMES, QuotaWindowReading | undefined][]).filter((w): w is Window => !!w[1])
         : []
+    // Locked (lockkind-3): never chosen; the step waits when no other Account is left.
+    if (reading && 'unreadable' in reading && reading.locked) {
+      reasons[ref] = `unavailable: ${LOCKED_REASON}`
+      waits.push({})
+      continue
+    }
     // Signed out (authgate-1): takes no step until a later read succeeds; the step waits when no other Account is left.
     if (reading && 'unreadable' in reading && reading.signedOut) {
       reasons[ref] = 'unavailable: signed out'

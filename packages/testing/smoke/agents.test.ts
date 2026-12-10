@@ -442,3 +442,47 @@ test("lockkind-2: through a real Host, an agy attempt that ends with the provide
     await cli.start()
   }
 })
+
+test("lockkind-3: through a real Host, after an attempt fails locked no step goes to that Account or to its Runtime's other Account, also after the Host restarts", async () => {
+  const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
+  const original = readFileSync(patch, 'utf8')
+  for (const n of ['1', '2']) {
+    mkdirSync(join(home, 'system', 'antigravity', n, '.gemini', 'antigravity-cli'), { recursive: true })
+    writeFileSync(join(home, 'system', 'antigravity', n, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{}')
+  }
+  writeFileSync(
+    patch,
+    `- id: runtime-cli
+  config:
+    $patch: replace
+    accounts:
+      - {ref: antigravity/1, runtime: antigravity, capabilities: [repo.write], command: ${agyLogged}, agyHome: antigravity/1}
+      - {ref: antigravity/2, runtime: antigravity, capabilities: [repo.write], command: ${agyLogged}, agyHome: antigravity/2}
+      - {ref: claude-code/other, runtime: claude-code, capabilities: [repo.write], command: ${fakeAgent}, tokenRef: CLAUDE_CODE_OAUTH_TOKEN, claudeHome: claude/1}
+`,
+  )
+  const submit = (instructions: string, ...only: string[]) => {
+    const ran = cli.run(['work', 'submit', '--capability', 'repo.write', ...only, '--input', newTask(instructions)], { timeoutMs: 120_000 })
+    const id = ran.stdout.trim()
+    assert.ok(id, ran.stderr)
+    return show(id)
+  }
+  const ranOn = (record: Record) => record.events.find((e) => e.type === 'observed')?.worker?.ref
+  try {
+    await cli.start()
+    const first = submit('FAKE:locked', '--worker', 'antigravity/1')
+    assert.equal(first.state.status, 'failed')
+    assert.equal(ranOn(first), 'antigravity/1')
+    for (const phase of ['before', 'after a restart']) {
+      if (phase !== 'before') await cli.start()
+      const workers = system(['workers']).stdout
+      assert.match(workers, /antigravity\/1[^\n]*\n?[^\n]*locked by its provider/, `${phase}: ${workers}`)
+      const next = submit('FAKE:edit')
+      assert.equal(next.state.status, 'succeeded', phase)
+      assert.equal(ranOn(next), 'claude-code/other', phase)
+    }
+  } finally {
+    writeFileSync(patch, original)
+    await cli.start()
+  }
+})

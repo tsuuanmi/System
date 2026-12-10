@@ -16,6 +16,6 @@ export function observed(onWorker?: (worker: WorkerPort) => void): Capabilities 
 export function viewOf(capabilities: Capabilities) {
   return {
     accounts: () => capabilities.statuses(),
-    quota: (ref: string) => capabilities.quotaOf(ref),
+    quota: (ref: string, fresh?: boolean) => capabilities.quotaOf(ref, fresh),
   }
 }

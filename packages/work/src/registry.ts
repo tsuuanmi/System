@@ -311,6 +311,9 @@ const add = <P>(list: P[], port: P): (() => void) => {
   }
 }
 
+/** The Runtime an Account's ref names: its first part (`antigravity` of `antigravity/2`). */
+const runtimeOfRef = (ref: string): string => ref.split('/')[0]!
+
 export class Capabilities {
   /** The Host's slots (the Host sets it at start): the merge queue's re-check takes its check slots here. */
   slots: Slots = new Slots(this)
@@ -406,7 +409,14 @@ export class Capabilities {
     otherThan: ReadonlySet<string> = new Set(),
   ): Route<WorkerPort> {
     const rankable = this.rankable(needs, only, free)
-    const passedOver = rankable.filter((w) => limited.has(w.ref))
+    // lockkind-3: a locked Account's Runtime (the first part of its ref) is paused as a whole, whichever Accounts the step could use.
+    const lockedBy = new Map<string, string>()
+    for (const [ref, reading] of readings) if ('unreadable' in reading && reading.locked) lockedBy.set(runtimeOfRef(ref), ref)
+    const paused = (w: WorkerPort) => {
+      const locker = lockedBy.get(runtimeOfRef(w.ref))
+      return locker !== undefined && locker !== w.ref
+    }
+    const passedOver = rankable.filter((w) => limited.has(w.ref) || paused(w))
     const rank = (ws: WorkerPort[]) =>
       rankByHeadroom(
         ws.map((w) => ({
@@ -416,7 +426,7 @@ export class Capabilities {
           ceiling: w.quotaCeilingPercent ?? DEFAULT_QUOTA_CEILING_PERCENT,
         })),
       )
-    const pool = rankable.filter((w) => !limited.has(w.ref) && !excluded.has(w.ref))
+    const pool = rankable.filter((w) => !limited.has(w.ref) && !excluded.has(w.ref) && !paused(w))
     // route-1: an Account of a Runtime that did not fail the step, then one that did not fail it itself, then the rest.
     const tierOf = (w: WorkerPort) => {
       if (!failed) return 0
@@ -451,6 +461,7 @@ export class Capabilities {
         full = true
         return { ref: w.ref, selected: false, reason: 'capable; no free slot' }
       }
+      if (paused(w)) return { ref: w.ref, selected: false, reason: `unavailable: ${lockedBy.get(runtimeOfRef(w.ref))} of the same Runtime is locked` }
       if (excluded.has(w.ref)) return { ref: w.ref, selected: false, reason: 'failed earlier on this step (toolchain/adapter/site)' }
       if (limited.has(w.ref)) return { ref: w.ref, selected: false, reason: 'limited: out of credits or quota (read again later)' }
       const reason = ranking.reasons[w.ref] ?? otherPreferred(w) ?? 'capable'
@@ -480,6 +491,12 @@ export class Capabilities {
   /** The Workers `routeWorker` ranks: capable, allowed, and with a free slot when `free` is given. */
   rankable(needs: readonly string[], only?: string, free?: (worker: WorkerPort) => boolean): WorkerPort[] {
     return this.workers.filter((w) => (only === undefined || w.ref === only) && needs.every((c) => w.capabilities.includes(c)) && (!free || free(w)))
+  }
+
+  /** The Workers of the Runtimes the given Workers belong to (lockkind-3: a lock on any of them pauses the Runtime). */
+  ofRuntimesOf(workers: readonly WorkerPort[]): WorkerPort[] {
+    const runtimes = new Set(workers.map((w) => runtimeOfRef(w.ref)))
+    return this.workers.filter((w) => runtimes.has(runtimeOfRef(w.ref)))
   }
 
   /** The Worker (Account) of a ref. */

@@ -114,6 +114,15 @@ A step that fails with such a text is an Outside failure with cause `signed-out`
 An Antigravity Account has no quota read (System runs `agy` only for an attempt), so
 a sign-out is found by a failed attempt, which marks the Account until a later attempt succeeds.
 
+An attempt that fails with the provider's lock (failure kind `locked`: Antigravity's "disabled in this
+account for violation of Terms of Service") stores the lock under the Account's ref in the `system_agents`
+domain, so a Host restart and an update keep it. The Account is then `unavailable - locked by its provider`,
+nothing spawns its CLI to read its quota (`quota: unreadable - locked by its provider`), and routing selects
+neither it nor another Account of the same Runtime (the first part of the ref: `antigravity/2` when
+`antigravity/1` is locked), naming why (`unavailable: antigravity/1 of the same Runtime is locked`); an
+Account of another Runtime is ranked as before, and a step waits when none is left. Nothing clears the lock
+here: not a later read, a successful attempt, time or a restart.
+
 The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
 "some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting
 of the `work` row's config in the profile) a ready Worker step waits as for a free
