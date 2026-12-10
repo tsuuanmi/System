@@ -68,5 +68,9 @@ tier: standard
 invariants:
   - credentials.status stays a caller operation (ADR-0038 decision 2)
   - credentials.set is unchanged
+  - "No commit of the change holds a value shaped like a credential (no `ghp_`,
+    `sk-`, `AKIA` or long random token): the secrets check runs gitleaks over
+    every commit from the base, and a first attempt failed on `ghp_...`. The
+    test secret is plain words, such as 'credmask-test-value-plain-words'."
 outOfScope:
   - What the CLI prints for credentials status at a terminal beyond these fields
