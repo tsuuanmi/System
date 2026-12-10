@@ -80,3 +80,16 @@ test('lockkind-1: two Works whose Worker fails with kind locked are counted unde
     rmSync(lockedHome, { recursive: true, force: true })
   }
 })
+
+test('reportcause-1: through a real Host, work report gives a recurring class its parts and when it was first and last seen', () => {
+  const report = cli.run(['work', 'report', '--since', '2000-01-01'])
+  assert.equal(report.status, 0, report.stderr)
+  const site = JSON.parse(report.stdout).recurringClasses.find((c: { class: string }) => c.class === 'site')
+  assert.ok(site, report.stdout)
+  assert.ok(Date.parse(site.first) <= Date.parse(site.last), report.stdout)
+  assert.ok(Array.isArray(site.parts) && site.parts.length >= 1, report.stdout)
+  assert.equal(
+    site.parts.reduce((n: number, p: { count: number }) => n + p.count, 0),
+    site.count,
+  )
+})
