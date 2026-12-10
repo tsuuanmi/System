@@ -687,3 +687,25 @@ test('speed-1: rangeReport includes duration over succeeded Works in the range',
     reopenedShare: 0,
   })
 })
+
+test('failcount-1: two Works, each with one inconclusive verdict of cause load followed by its hold, report load with count 2 and 2 failures', () => {
+  const held = (name: string, day: string) =>
+    record(name, 'held', [
+      admitted(T(day)),
+      {
+        type: 'verified',
+        at: T(day, '00:01:00'),
+        stepId: 'checks',
+        verdict: 'inconclusive',
+        reason: 'z',
+        failure: { kind: 'load', check: 'unit' },
+      } as unknown as Unnumbered,
+      { ...terminal(T(day, '00:02:00'), 'held', 'inconclusive verification needs an operator decision'), hold: 'inconclusive' } as unknown as Unnumbered,
+    ])
+  const r = rangeReport([held('l1', '16'), held('l2', '17')], { since: '2026-11-15' })
+  assert.deepEqual(
+    r.recurringClasses.map((c) => [c.class, c.count]),
+    [['load', 2]],
+  )
+  assert.equal(r.recurringFailureRate.failures, 2)
+})

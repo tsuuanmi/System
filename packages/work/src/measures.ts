@@ -46,7 +46,7 @@ export interface RangeReport {
   works: number
   /** Works accepted (`succeeded`) over Works ended (`succeeded`, `failed`, `cancelled`; a running or held Work has not ended). */
   verifiedSuccessRate: { rate: number | Unknown; accepted: number; ended: number }
-  /** Failures (not operator touches) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause (`unknownFailures`) and of `unrecorded` ones (records before `failure@1`: `unrecordedFailures`) are counted apart, in neither. */
+  /** Failures (not operator touches; a hold on an inconclusive verdict is the verdict's, counted once) whose class, by `failureClass` (the Outside cause, else the check and first failing test), occurred in an earlier Work of the range, over all failures; failures of `unknown` cause (`unknownFailures`) and of `unrecorded` ones (records before `failure@1`: `unrecordedFailures`) are counted apart, in neither. */
   recurringFailureRate: { rate: number | Unknown; recurring: number; failures: number }
   unknownFailures: number
   unrecordedFailures: number
@@ -180,7 +180,12 @@ export function rangeReport(
     if (status === 'failed' && record.events.some((e) => e.type === 'reopened' && e.automatic)) failedAfterCap.push(record.id)
     operatorTouches += summary.operatorTouches
     approvalHolds += summary.approvalHolds ?? 0
-    const counted = summary.failures.filter((f) => f.kind !== 'touch')
+    // failcount-1: a hold on an inconclusive verdict repeats that verdict's fields and class; the verdict is the one failure.
+    const repeatsVerdict = (f: (typeof summary.failures)[number], i: number) => {
+      const event = record.events[Number(f.event.slice(f.event.lastIndexOf('#') + 1))]
+      return f.kind === 'hold' && event?.type === 'terminal' && event.hold === 'inconclusive' && summary.failures.slice(0, i).some((v) => v.kind === 'verdict')
+    }
+    const counted = summary.failures.filter((f, i) => f.kind !== 'touch' && !repeatsVerdict(f, i))
     unknownFailures += counted.filter((f) => f.unknown).length
     unrecordedFailures += counted.filter((f) => f.unrecorded).length
     const classes = counted.filter((f) => !f.unknown && !f.unrecorded).map(failureClass)
