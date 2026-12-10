@@ -17,7 +17,7 @@ steps:
     verify:
       capability: research.citation-check
       subject: $steps.investigate.sources
-      criteria: citations-v4
+      criteria: citations-v5
       inputs:
         report: $steps.investigate.report
   - id: accept

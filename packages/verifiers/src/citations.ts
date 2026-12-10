@@ -27,6 +27,11 @@
  * `citations-v4` (verifier version 6): as v3, except that the `sources`
  * Artifact must declare `"answered": "full"` (one of `"full"`, `"partial"`,
  * `"none"`): missing or anything other than `"full"` fails the check.
+ *
+ * `citations-v5` (verifier version 7): as v4, except that a readable source whose quote
+ * has a word share of 0 (none of its words found nearby) fails the check, naming it,
+ * whatever the ratio. An unreadable source still counts neither way; a partial match
+ * below `minWordMatch` stays unconfirmed.
  */
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
@@ -136,7 +141,7 @@ export function normalize(text: string): string {
     .toLowerCase()
 }
 
-const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3', 'citations-v4']
+const KNOWN_CRITERIA: string[] = ['citations-v2', 'citations-v3', 'citations-v4', 'citations-v5']
 const USER_AGENT_V2 = 'System-citation-check/1.0 (+https://github.com/tsuuanmi/System)'
 const MAX_PASSAGE = 300
 
@@ -288,7 +293,7 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
   const producer = { type: 'verifier' as const, ref: 'research.citation-check' }
   return {
     ref: 'research.citation-check',
-    version: '6',
+    version: '7',
     capabilities: ['research.citation-check'],
     accepts: ['file'],
     async criteria({ name }) {
@@ -312,7 +317,8 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
         }
       const problems: string[] = []
       const results: CheckResult[] = []
-      const isV4 = criteria.name === 'citations-v4'
+      const isV5 = criteria.name === 'citations-v5'
+      const isV4 = criteria.name === 'citations-v4' || isV5
       let parsed: z.infer<typeof sourcesSchemaV4> | undefined
       try {
         const raw = JSON.parse(Buffer.from(await artifacts.readBytes(request.subject)).toString('utf8')) as unknown
@@ -392,6 +398,11 @@ export function citationCheck(artifacts: Artifacts, options: CitationOptions = {
         .filter(Boolean)
         .join('; ')
       const tally = `${confirmed} of ${counted.length} readable confirmed (needs ${minConfirmedRatio})`
+      if (isV5) {
+        const empty = counted.filter((r) => (r.wordRatio ?? 0) === 0)
+        if (empty.length)
+          return result('fail', `a readable source holds none of its quote's words: ${empty.map((r) => `${r.id} (HTTP ${r.status}, 0%)`).join(', ')}; ${tally}`)
+      }
       if (confirmedRatio === undefined) return result('inconclusive', `no source could be read: ${unreadable.join(', ')}`)
       if (confirmedRatio < minConfirmedRatio) return result('inconclusive', `${tally}; ${note}`)
       return result('pass', note ? `${tally}; ${note}` : `all ${counted.length} quote(s) found at their URLs`)

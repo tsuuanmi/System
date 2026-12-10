@@ -303,7 +303,7 @@ is its scratch directory.
 
 - **Accepts:** `file` (the Worker's `sources` output).
 - **Criteria:** `citation-criteria@1`: at least 1 source, quotes of at least 8 characters, 20 s fetch timeout, 2 MiB per
-  page, and `minConfirmedRatio` (0 to 1, default 0.5), plus `minWordMatch` (0.8) for `citations-v2`, `citations-v3` and `citations-v4`.
+  page, and `minConfirmedRatio` (0 to 1, default 0.5), plus `minWordMatch` (0.8) for `citations-v2` to `citations-v5`.
   **`citations-v1` (exact match) was removed on 2026-11-16:** asking for it refuses the Work at admission, naming the
   known criteria; criteria already pinned to it (or to any name but v2, v3 and v4, or without `minWordMatch`) give an
   `error` verdict, never a pass, so a Work pinned to v1 cannot be retried. `work replay` reads events only and keeps
@@ -345,9 +345,12 @@ is its scratch directory.
 - **`citations-v3`** (verifier version 5; v2 is unchanged): v2, except that completeness
   ignores text inside inline code and fenced code blocks when it collects the report's `[id]`s (`?.[1]` in backticks is
   not a citation). `[s1]` in prose still counts, and an id not in `sources` still fails. Quote matching is unchanged.
-- **`citations-v4`** (verifier version 6; v2 and v3 are unchanged; the Research Workflows use v4): v3, except that the
+- **`citations-v4`** (verifier version 6; v2 and v3 are unchanged): v3, except that the
   `sources` Artifact must declare `"answered": "full"` (one of `"full"`, `"partial"`, `"none"`). Missing `"answered"` or
   any value other than `"full"` fails the check, naming the cause.
+- **`citations-v5`** (verifier version 7; v4 is unchanged; the Research Workflows use v5): v4, except that a readable
+  source whose quote has a word share of 0 (none of its words found in order nearby) gives `fail`, naming the source,
+  whatever the ratio. An unreadable source counts neither way; a partial match below `minWordMatch` stays unconfirmed.
   - HTTP 4xx/5xx or a fetch error makes a source unreadable: neither confirmed nor wrong. The ratio is over the readable
     sources; with none readable the verdict is `inconclusive`.
   - **Verdicts:** `fail` for a malformed file or an incomplete report; `pass` when the confirmed ratio of the readable

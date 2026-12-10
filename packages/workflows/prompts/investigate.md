@@ -14,4 +14,4 @@ every [id] must be in "sources" and every source must be cited at least
 once. Give each id its own pair of brackets: write [s1][s2], never
 [s1, s2]. Write any other bracketed text (regexes, checkboxes, tags like
 verified or unknown) without square brackets, because the citation check
-(citations-v4) reads every bracket outside code as a source id.
+(citations-v5) reads every bracket outside code as a source id.

@@ -11,6 +11,7 @@
 //   FAKE:sign     with FAKE:outputs, each file names its runtime, repeats the prompt's Context header and quotes every input file listed
 //   FAKE:hang=STEP:FILE  at step STEP, unless FILE exists: create it and wait (until SIGTERM, then exit 143)
 //   FAKE:cite=URL with FAKE:outputs, "sources" cites URL with the quote QUOTE below, and every other output ends with the citation [s1]
+//   FAKE:cite2=URL  with FAKE:cite, a second source s2 cites URL with the same quote, and the report cites [s2] too
 //   FAKE:answered=VALUE  with FAKE:outputs, sets "answered" in "sources" (default "full" when FAKE:cite is set; "omit" leaves the field out)
 //   FAKE:sleep    unless PARTIAL.md exists: wait; on SIGTERM write PARTIAL.md and exit 143
 //   FAKE:stubborn ignore SIGTERM (the grace then ends in SIGKILL)
@@ -218,12 +219,21 @@ function signed(slot) {
 }
 const QUOTE = 'System verifies citations exactly'
 const cited = /FAKE:cite=(\S+)/.exec(prompt)?.[1]
+const cited2 = cited ? /FAKE:cite2=(\S+)/.exec(prompt)?.[1] : undefined
 const answered = /FAKE:answered=(\S+)/.exec(prompt)?.[1]
 const outputFile = /FAKE:output-file=(\S+)/.exec(prompt)?.[1]
 if (has('outputs')) {
   for (const [, slot, path] of prompt.matchAll(/^- ([a-z][a-z0-9-]*) \(the file (\/[^)]+)\)$/gm)) {
     const declared = answered === 'omit' ? {} : answered ? { answered } : cited ? { answered: 'full' } : {}
-    const sources = { ...declared, sources: cited ? [{ id: 's1', url: cited, quote: QUOTE, claims: ['System checks quotes'] }] : [] }
+    const sources = {
+      ...declared,
+      sources: cited
+        ? [
+            { id: 's1', url: cited, quote: QUOTE, claims: ['System checks quotes'] },
+            ...(cited2 ? [{ id: 's2', url: cited2, quote: QUOTE, claims: ['System checks quotes'] }] : []),
+          ]
+        : [],
+    }
     writeFileSync(
       path,
       outputFile
@@ -231,8 +241,8 @@ if (has('outputs')) {
         : slot === 'sources'
           ? `${JSON.stringify(sources)}\n`
           : has('sign')
-            ? `${signed(slot)}${cited ? '\n[s1]\n' : ''}`
-            : `# ${slot} [s1]\n`,
+            ? `${signed(slot)}${cited ? `\n[s1]${cited2 ? ' [s2]' : ''}\n` : ''}`
+            : `# ${slot} [s1]${cited2 ? ' [s2]' : ''}\n`,
     )
   }
 }
