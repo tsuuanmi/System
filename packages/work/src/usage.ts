@@ -75,25 +75,70 @@ function localDate(iso: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+interface Acc {
+  t: UsageTotals
+  split: number
+}
+const freshAcc = (): Acc => ({
+  t: {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    freshInputTokens: 0,
+    outputTokens: 0,
+    cacheReadShare: 'unknown',
+    attempts: { known: 0, partial: 0, unavailable: 0 },
+  },
+  split: 0,
+})
+const addUsage = (acc: Acc, usage: Usage) => {
+  const { t } = acc
+  t.attempts[usageOutcome(usage).outcome] += 1
+  if (usage.state !== 'observed') return
+  t.inputTokens += usage.inputTokens
+  t.outputTokens += usage.outputTokens
+  if (usage.costUsd !== undefined) t.costUsd = (t.costUsd ?? 0) + usage.costUsd
+  if (usage.cacheReadTokens === undefined) return
+  const write = usage.cacheWriteTokens ?? 0
+  t.cacheReadTokens += usage.cacheReadTokens
+  t.cacheWriteTokens += write
+  t.freshInputTokens += usage.inputTokens - usage.cacheReadTokens - write
+  acc.split += usage.inputTokens
+}
+const finish = ({ t, split }: Acc): UsageTotals => ({ ...t, cacheReadShare: cacheReadShare(t.cacheReadTokens, split) })
+
+/** reportspend-1: where the spend went; each part has the shape of `usage.total` and the four add up to it. */
+export type Spend = Record<'failed' | 'redone' | 'unaccepted' | 'accepted', UsageTotals>
+
+/**
+ * reportspend-1: every observed attempt in exactly one part, by the first rule that fits: `failed` (status failed or cancelled);
+ * `redone` (succeeded, and a later `reopened` event resets its step, so its output was replaced); `unaccepted` (succeeded, not redone,
+ * its Work has not ended `succeeded`); `accepted`.
+ */
+export function spendTotals(records: readonly WorkRecord[]): Spend {
+  const parts = { failed: freshAcc(), redone: freshAcc(), unaccepted: freshAcc(), accepted: freshAcc() }
+  for (const record of records) {
+    const events = record.events
+    events.forEach((event, i) => {
+      if (event.type !== 'observed') return
+      const redone = events.some((e, j) => j > i && e.type === 'reopened' && (e.stepId === event.stepId || e.reset?.includes(event.stepId)))
+      const part =
+        event.status === 'failed' || event.status === 'cancelled'
+          ? parts.failed
+          : redone
+            ? parts.redone
+            : record.state.status !== 'succeeded'
+              ? parts.unaccepted
+              : parts.accepted
+      addUsage(part, event.usage)
+    })
+  }
+  return { failed: finish(parts.failed), redone: finish(parts.redone), unaccepted: finish(parts.unaccepted), accepted: finish(parts.accepted) }
+}
+
 /** sum-1: token totals over the Works' observed events, in total and by Runtime, Account (`runtime/account`) and the local date of the Work's admission. Records are only read. */
 export function usageTotals(records: readonly WorkRecord[]): UsageReport {
-  interface Acc {
-    t: UsageTotals
-    split: number
-  }
-  const fresh = (): Acc => ({
-    t: {
-      inputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      freshInputTokens: 0,
-      outputTokens: 0,
-      cacheReadShare: 'unknown',
-      attempts: { known: 0, partial: 0, unavailable: 0 },
-    },
-    split: 0,
-  })
-  const total = fresh()
+  const total = freshAcc()
   const groups = { runtime: new Map<string, Acc>(), account: new Map<string, Acc>(), day: new Map<string, Acc>() }
   const add = (acc: Acc, usage: Usage) => {
     const { t } = acc
@@ -124,13 +169,12 @@ export function usageTotals(records: readonly WorkRecord[]): UsageReport {
         [groups.account, account],
         [groups.day, day],
       ] as const) {
-        if (!map.has(key)) map.set(key, fresh())
-        add(map.get(key)!, event.usage)
+        if (!map.has(key)) map.set(key, freshAcc())
+        addUsage(map.get(key)!, event.usage)
       }
-      add(total, event.usage)
+      addUsage(total, event.usage)
     }
   }
-  const done = ({ t, split }: Acc): UsageTotals => ({ ...t, cacheReadShare: cacheReadShare(t.cacheReadTokens, split) })
-  const out = (map: Map<string, Acc>) => Object.fromEntries([...map].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, done(v)]))
-  return { total: done(total), byRuntime: out(groups.runtime), byAccount: out(groups.account), byDay: out(groups.day) }
+  const out = (map: Map<string, Acc>) => Object.fromEntries([...map].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, finish(v)]))
+  return { total: finish(total), byRuntime: out(groups.runtime), byAccount: out(groups.account), byDay: out(groups.day) }
 }
