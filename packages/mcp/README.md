@@ -62,8 +62,10 @@ an HTTP front serves from); it returns the SDK `Server`, its `close` and its Tas
 ### Tools
 
 One tool per operation of the Host's table marked `authority: 'caller'`, with the row's zod params as JSON Schema, its
-summary as the description, its `result` as `outputSchema`, and `readOnlyHint` and `destructiveHint` annotations from
-the same row (`toolsOf`, `tools`). Each call is forwarded over the socket to the Host as an `agent` caller, and returns
+summary as the description, its `result` as `outputSchema`, a `title` (derived from the name; a row's `title` overrides it)
+and the annotations `readOnlyHint`, `destructiveHint`, `idempotentHint` (true for a read, false for a write unless its row
+says `idempotent`: a `commandId` made by this server is fresh per call, so a repeated write would write twice) and
+`openWorldHint: false`, all from the same row (`annotationsOf`, `toolsOf`, `tools`). Each call is forwarded over the socket to the Host as an `agent` caller, and returns
 `structuredContent` beside the text; a result that is not an object (a list, a text) is the `result` property of one.
 A test fails for a caller row without a `result` schema.
 
@@ -86,6 +88,7 @@ ADR-0038): each does what an operator command does after its terminal confirmati
 | `workers.recheck` | `system workers recheck <ref>`: returns `{ ready, state, detail }` (ADR-0038) | `approval.accounts` |
 | `workers.loginRemote` | `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }` (ADR-0038) | `approval.accounts` |
 
+- **Metadata as the table's.** The five carry a `title` and the same annotations (`annotationsOf`: writes, not idempotent, not open-world) and an `outputSchema`; the four that forward a row take it from that row's `result`.
 - **Listed only where allowed.** A tool is listed when the Operator socket answers, its switch is on (default on), and
   the client's name (`clientInfo`) is in `approval.clients` (default `['claude-code']`); the server reads the policy
   from the Host's `approval.policy`.
