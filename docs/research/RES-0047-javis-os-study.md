@@ -102,8 +102,10 @@ Inside the stable-use freeze, each one Worker attempt:
 1. **A lock is not a sign-out.** A failure kind for an Account the provider locked, from the provider's own error
    only; the Account leaves routing until the operator acts, nothing reads its quota meanwhile, and the other
    Accounts of that Provider pause until the operator has looked (settled). Item lockkind-1 is the reader half: a new
-   kind is accepted by readers one release before a producer writes it. What clears a lock, and where it is kept
-   across a Host restart, is not settled; the producer half waits for it.
+   kind is accepted by readers one release before a producer writes it. The producer half (Intent `6c57dcf0aaba`):
+   lockkind-2 reads Antigravity's sentence, the only one on record; lockkind-3 keeps the lock across a restart and
+   pauses the Accounts of the same Runtime; lockkind-4 lets only the operator clear it, with
+   `system workers recheck`.
 2. **`work report` names causes.** Javis groups by a masked first line of the error. System does not read the English
    `reason` of a failure (GLOSSARY, Outside failure), so the Items use the fields: reportcause-1 breaks a recurring
    class into parts by check and cause code, with the first and last time; reportoper-1 lists first the causes only

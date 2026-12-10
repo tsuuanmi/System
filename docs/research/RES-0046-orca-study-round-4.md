@@ -182,8 +182,9 @@ A step on another Machine (GLOSSARY: **Machine**) has five settled decisions and
 - An `ssh` exit without the remote command's exit code is recorded as unknown and is not run again until a probe
   shows the command is dead.
 
-Open: where an Account's credential lives, how the code and the result travel, attempts or checks only, and whether it
-comes before the stable release.
+A later round settled the rest (a credential stays on its Machine, hashed bundles carry the code and the result,
+checks first, nothing before the stable release):
+[ADR-0040](../decisions/ADR-0040-a-step-may-run-on-another-machine-over-ssh.md), proposed.
 
 ## Round 3, carried from pull request #970
 
