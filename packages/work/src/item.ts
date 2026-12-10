@@ -13,43 +13,48 @@ export const TITLE_MAX = 100
 const itemId = z.string().regex(ITEM_ID)
 const testRef = z.object({ path: text, name: text }).strict()
 
-export const itemSchema = z
-  .object({
-    id: itemId,
-    /** One short line. */
-    title: z
-      .string()
-      .min(1)
-      .max(TITLE_MAX)
-      .regex(/^[^\r\n]*$/, 'a title is one line'),
-    goal: text,
-    /** Where the Item's change starts: a path and an excerpt that must hold at the integration tip. */
-    anchors: z.array(z.object({ path: text, excerpt: text }).strict()),
-    files: z.array(z.object({ path: text, why: text, new: z.boolean().optional() }).strict()),
-    tests: z.array(z.object({ path: text, name: text, redFirst: z.boolean().optional() }).strict()),
-    /** The operation a Host smoke test goes through; `entryNone` says why there is none. Never both. */
-    entry: text.optional(),
-    entryNone: text.optional(),
-    doneWhen: z.array(z.object({ text, test: testRef.optional() }).strict()),
-    after: z.array(itemId).optional(),
-    released: z.array(itemId).optional(),
-    /** The first 12 hex digits of the `intent@1` Artifact this Item serves. */
-    intent: z
-      .string()
-      .regex(/^[0-9a-f]{12}$/)
-      .optional(),
-    workflow: text.optional(),
-    branch: text.optional(),
-    /** A tier, never a model name. */
-    tier: z.enum(['economy', 'standard', 'frontier']).optional(),
-    runtimes: z.array(text).optional(),
-    invariants: z.array(text).optional(),
-    outOfScope: z.array(text).optional(),
-  })
+const itemShape = {
+  id: itemId,
+  /** One short line. */
+  title: z
+    .string()
+    .min(1)
+    .max(TITLE_MAX)
+    .regex(/^[^\r\n]*$/, 'a title is one line'),
+  goal: text,
+  /** Where the Item's change starts: a path and an excerpt that must hold at the integration tip. */
+  anchors: z.array(z.object({ path: text, excerpt: text }).strict()),
+  files: z.array(z.object({ path: text, why: text, new: z.boolean().optional() }).strict()),
+  tests: z.array(z.object({ path: text, name: text, redFirst: z.boolean().optional() }).strict()),
+  /** The operation a Host smoke test goes through; `entryNone` says why there is none. Never both. */
+  entry: text.optional(),
+  entryNone: text.optional(),
+  doneWhen: z.array(z.object({ text, test: testRef.optional() }).strict()),
+  after: z.array(itemId).optional(),
+  released: z.array(itemId).optional(),
+  /** The first 12 hex digits of the `intent@1` Artifact this Item serves. */
+  intent: z
+    .string()
+    .regex(/^[0-9a-f]{12}$/)
+    .optional(),
+  workflow: text.optional(),
+  branch: text.optional(),
+  /** A tier, never a model name. */
+  tier: z.enum(['economy', 'standard', 'frontier']).optional(),
+  runtimes: z.array(text).optional(),
+  invariants: z.array(text).optional(),
+  outOfScope: z.array(text).optional(),
+}
+
+const exactlyOneEntry = { message: 'exactly one of entry and entryNone' }
+const hasOneEntry = (item: { entry?: unknown; entryNone?: unknown }) => (item.entry === undefined) !== (item.entryNone === undefined)
+
+export const itemSchema = z.object(itemShape).strict().refine(hasOneEntry, exactlyOneEntry)
+/** The parameter of `item.new` (ADR-0041): an `item@1` whose `id` may be left out for the Host to allocate. A stored file always has its `id`. */
+export const newItemSchema = z
+  .object({ ...itemShape, id: itemId.optional() })
   .strict()
-  .refine((item) => (item.entry === undefined) !== (item.entryNone === undefined), {
-    message: 'exactly one of entry and entryNone',
-  })
+  .refine(hasOneEntry, exactlyOneEntry)
 export type ItemFile = z.infer<typeof itemSchema>
 
 /** The JSON Schema 2020-12 of `itemSchema`, as `.system/item.schema.json` commits it. */
