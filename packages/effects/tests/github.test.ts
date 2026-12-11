@@ -1023,3 +1023,54 @@ test("the GitHub API backstop is the row's `apiBackstopMs`, and an API that is s
     delayMs = 0
   }
 })
+
+// ADR-0043: a remote that is not on GitHub (and no `repository` set) has no forge: git.publish pushes and merges over git alone.
+/** The fake API's calls about this Work's branch, or that write: a slow answer of an earlier test can still land in `calls`. */
+const ours = () => calls.filter((c) => c.includes('1111-aaaa') || !c.startsWith('GET '))
+test('no forge: apply pushes the exact commit to system/<work> and opens nothing; reconcile reads the branch alone', async () => {
+  fresh()
+  const artifacts = store()
+  const { work, remoteRef } = setup()
+  const publisher = githubPublisher(artifacts, { token: async () => 'ghs_secret' }, config({ repository: undefined }))
+  const i = intent(await subjectOf(artifacts, work))
+  assert.equal((await publisher.reconcile(i)).state, 'absent')
+  const outcome = await publisher.apply(i)
+  const commit = (await snapshot(work)).commit
+  assert.equal(outcome.state, 'applied', outcome.reason)
+  assert.equal(remoteRef('system/1111-aaaa'), commit)
+  assert.equal(outcome.detail.pullRequest, undefined)
+  assert.equal(outcome.detail.forge, 'none')
+  assert.equal(outcome.detail.branch, 'system/1111-aaaa')
+  const found = await publisher.reconcile(i)
+  assert.equal(found.state, 'applied', found.reason)
+  assert.deepEqual([ours(), pulls], [[], []], 'no forge API is called')
+})
+
+test('no forge: merge: true merges into the base over git, deletes the branch and calls no API', async () => {
+  fresh()
+  const artifacts = store()
+  const { work, remoteRef } = setup()
+  const publisher = githubPublisher(
+    artifacts,
+    { token: async () => undefined, check: async () => ({ verdict: 'pass', reason: 'ok', evidence: [] }) },
+    mergeConfig({ repository: undefined }),
+  )
+  const i = intent(await subjectOf(artifacts, work), merging)
+  const outcome = await publisher.apply(i)
+  const commit = (await snapshot(work)).commit
+  assert.equal(outcome.state, 'applied', outcome.reason)
+  assert.equal(remoteRef('main'), commit)
+  assert.deepEqual([outcome.detail.merged, outcome.detail.branchDeleted, outcome.detail.pullRequest], ['true', 'true', undefined])
+  assert.equal((await publisher.reconcile(i)).state, 'applied')
+  assert.deepEqual([ours(), pulls], [[], []], 'no forge API is called')
+})
+
+test('no forge: ready: true has no pull request to mark and still applies', async () => {
+  fresh()
+  const artifacts = store()
+  const { work } = setup()
+  const publisher = githubPublisher(artifacts, { token: async () => undefined }, config({ repository: undefined }))
+  const outcome = await publisher.apply(intent(await subjectOf(artifacts, work), { ready: true }))
+  assert.equal(outcome.state, 'applied', outcome.reason)
+  assert.deepEqual(ours(), [])
+})

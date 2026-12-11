@@ -32,7 +32,7 @@ The importer is `@system/cli` (`lib/client.js` runs `bootstrapMain(args, out)`; 
 - `system bootstrap check [--repo path]` (`bootstrapCheck`, `formatBootstrap`; `--repo` defaults to `.`): one line per
   item, `<item>: ok` or `<item>: fail: <reason>`; exit 1 if any item fails. It writes nothing to the working tree.
   The items, in order:
-  - `origin`: the repository's remote (`origin`, or the `remote` of `.system/repository.yaml`) is on github.com;
+  - `origin`: the repository's remote (`origin`, or the `remote` of `.system/repository.yaml`) exists, on any git host (ADR-0043);
   - `dev`: the integration branch exists, as `origin/dev` or else `dev` (read as `status` reads);
   - `checks`: `.system/checks.yaml` on it passes the checks schema (`parseChecksFile`);
   - `guard`: some check has no `paths`, or one beyond `*.md` and `docs/**`, else a code change would pass with no

@@ -19,7 +19,6 @@ interface BootstrapResult {
   problem?: string
 }
 
-const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?|[^@/\s:]+@)github\.com[:/]/i
 /** A glob that reaches only documentation: `*.md` (any depth) and `docs/**`. */
 const DOCS_ONLY = /^(?:docs\/.*|(?:\*\*\/)?[^/]*\.md)$/
 
@@ -40,8 +39,8 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
   const { integrationBranch, remote } = await repositoryConfig(top)
   await item('origin', async () => {
     const url = (await git(top, ['remote', 'get-url', remote]).catch(() => '')).trim()
-    if (!url) return `the repository has no remote named ${remote}`
-    return GITHUB.test(url) ? undefined : `${remote} is ${url}, which is not on github.com`
+    // ADR-0043: any git host will do; a remote off GitHub is published over git alone.
+    return url ? undefined : `the repository has no remote named ${remote}`
   })
 
   // Read as `status` reads: the remote's integration branch (origin/dev by default), else the local one.
@@ -135,9 +134,7 @@ export async function bootstrapMain(args: string[], out: (text: string) => void)
   const bootstrap = program.command('bootstrap').description('check that a repository is ready for System')
   bootstrap
     .command('check')
-    .description(
-      'read-only: origin on github.com, dev branch, checks file, false-green guard, Item files, docs check; one line per item, non-zero exit if any fails',
-    )
+    .description('read-only: origin remote, dev branch, checks file, false-green guard, Item files, docs check; one line per item, non-zero exit if any fails')
     .option('--repo <path>', 'a git repository', '.')
     .action((options: { repo: string }) => {
       run = async () => {

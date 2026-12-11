@@ -91,7 +91,7 @@ When to use it
 - Quick edits and questions stay in this session.
 
 What a repository needs
-- It is on GitHub, has an integration branch (\`dev\` by default), and a committed \`.system/checks.yaml\`.
+- A git remote (any host; on GitHub System also opens a pull request), an integration branch (\`dev\` by default), and a committed \`.system/checks.yaml\`.
 - System merges a change into the integration branch when its checks pass. The
   operator merges it into the release branch (\`main\` by default). The names
   come from an optional \`.system/repository.yaml\` (\`integrationBranch\`,
