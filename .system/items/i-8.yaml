@@ -33,10 +33,10 @@ anchors:
     excerpt: export function releaseWorkflow(release, name) {
   - path: packages/workflows/src/index.ts
     excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain',
-      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }"
+      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks', critique: 'review' }"
   - path: packages/mcp/tests/mcp.test.ts
     excerpt: "  for (const name of ['maintain', 'research', 'research-lanes',
-      'critique', 'plan', 'brainstorm', 'checks'])"
+      'review', 'plan', 'brainstorm', 'investigate', 'checks'])"
   - path: packages/testing/smoke/work.test.ts
     excerpt: "  copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'),
       join(home, 'checks.yaml'))"

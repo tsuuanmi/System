@@ -40,7 +40,7 @@ anchors:
     excerpt: "    uses: ship.yaml"
   - path: packages/workflows/src/index.ts
     excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain',
-      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks' }"
+      integrate: 'merge', 'plan-items': 'plan', 'code-checks': 'checks', critique: 'review' }"
   - path: packages/testing/smoke/web-worker-off.test.ts
     excerpt: "    .replace('uses: ship.yaml', 'uses: checks.yaml')"
   - path: packages/testing/smoke/publish.test.ts
