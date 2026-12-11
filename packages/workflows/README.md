@@ -72,7 +72,7 @@ capabilities: a step needing one is refused at admission.
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `canary.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `integrate.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `merge.yaml` and the Sub-workflows `integrate.yaml` (also run on its own: Land) and `checks.yaml`.
 
 - [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s, `canary.yaml`'s and `investigate.yaml`'s `investigate`.
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
@@ -95,21 +95,19 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   working directory is the tip of `dev`) runs `git merge --no-commit --no-ff` of the branch (a real merge: `captureTree` records it with `MERGE_HEAD` as second parent, so the branch's commits, their `Docs-Unchanged:` trailers and their Items' release state reach `dev`) and resolves conflicts, `integrate`
   (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into
   `dev` (`merge: true`; `retry` on `integrate.publish`, once), `accept`. A failing `integrate.checks` leaves `dev` unchanged.
-- [land.yaml](land.yaml) — Land (land-1, [GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no
-  Worker. The input is a `git-tree` change Artifact made elsewhere (a Work whose publish was refused or held, a
-  person); `integrate` (`uses: integrate.yaml` on `$work.input`) runs the repository's `pull_request` checks on that exact
-  commit, with the criteria pinned from the change's parent commit (`code.required-checks` pins from a Task's base,
-  or from a change's parent), and merges it into the base only when they pass; `accept`. Use it when a change passed
-  or was repaired outside the Work that made it, so it never reaches a branch by a push by hand;
-  `system work submit --workflow land --input <change>` or the MCP tool `work.submit`. A failing check merges
-  nothing.
 - [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree` (`repo.write`, `tier.economy`, in
   parallel, read-only) → `plan` (picks what is worth doing) → `implement` (`retry` on `integrate.checks` and
   `integrate.publish`, sc-7, and `rerunUnchanged`, sc-9; the same docs checks as develop.yaml) → `integrate` → `accept`: one pull request of cleanup for any repository that has
   `.system/checks.yaml`. It fits a change that keeps behaviour.
 - [integrate.yaml](integrate.yaml) — the shared tail of develop, maintain and merge: `checks` (`code.required-checks` on the
   input change, `event: $with.event`) → `publish` (`git.publish`, `merge: true`); steps `integrate.checks` and
-  `integrate.publish`. The using step passes `with: { event: ... }`.
+  `integrate.publish`. The using step passes `with: { event: ... }`. Run on its own it is Land
+  ([GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no Worker, and `accept` on `checks`. The input is
+  a `git-tree` change Artifact made elsewhere (a Work whose publish was refused or held, a person); the repository's
+  `pull_request` checks (alone, `event` is left out and the verifier's default runs) judge that exact commit, with the criteria
+  pinned from the change's parent commit, and it is merged into the base only when they pass. Use it when a change passed or
+  was repaired outside the Work that made it, never by a push by hand: `system work submit --workflow integrate --input
+  <change>` or the MCP tool `work.submit`. A failing check merges nothing. The old name `land` is refused naming `integrate`.
 - [checks.yaml](checks.yaml) — `checks` (`code.required-checks` on the input change, criteria pinned from its base).
   On its own, on a task with a base, it checks that commit as it is. `system work retry <work> --step integrate.checks`
   verifies the same change again in Work that uses `integrate.yaml`.

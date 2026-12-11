@@ -550,6 +550,11 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
 }
 
 export function resolve(workflow: Workflow, available: AvailableCapabilities, files?: WorkflowFiles): ResolvedSpec {
+  // Run on its own there is no using step to give a verify step's `event`: it is left out and the verifier's default (`pull_request`) runs.
+  const alone = workflow.steps.map((t) =>
+    'verify' in t && t.verify.event?.startsWith('$with.') ? ({ ...t, verify: { ...t.verify, event: undefined } } as FileStep) : t,
+  )
+  workflow = { ...workflow, steps: alone }
   const unread = fill(workflow.steps, {}).unknown
   if (unread.size)
     throw new WorkflowError([...unread].map((name) => `$with.${name}: only a Sub-workflow reads \`with\` values, and this Workflow is not used by a step`))

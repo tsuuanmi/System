@@ -83,9 +83,9 @@ verify steps as `<uses step>.<step>`); one with `approval: operator` is refused.
 a Sub-workflow whose accept step has an Approval, a `.` in a step ID, more than 32
 steps once joined, counted after the drop) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
-`develop.yaml`, `maintain.yaml`, `merge.yaml` and `land.yaml` (no Worker step) share one tail this way:
+`develop.yaml`, `maintain.yaml` and `merge.yaml` share one tail this way:
 [`integrate.yaml`](../../packages/workflows/integrate.yaml) (`checks`, then `publish`), used by a step `integrate`
-(`integrate.checks`, `integrate.publish`) with `with: { event: ... }`; each keeps its own accept.
+(`integrate.checks`, `integrate.publish`) with `with: { event: ... }`; each keeps its own accept. Run on its own (Land, no Worker step) it accepts on its `checks`, and with no using step a verify step's `$with.event` is left out, so the verifier runs its default `pull_request` (any other `$with` value alone is still refused).
 `merge.yaml`'s Worker merges a Batch branch with `git merge --no-commit --no-ff`, and `captureTree` records a real merge commit (second parent `MERGE_HEAD`), so the branch's commits are ancestors of `dev` and of a release: their `Docs-Unchanged:` trailers count in the integration Work, and their Items are released with it.
 The CLI sends the used files it finds beside the using file; the Host reads the rest
 ([runbook](../operations/using-system.md#using-system-from-an-agent)).

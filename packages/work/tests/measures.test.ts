@@ -710,8 +710,14 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
       terminal(T('20', '00:10:00'), 'succeeded'),
     ]),
   )
+  const integrate = merged(
+    record('u11', 'succeeded', [
+      { ...admitted(T('20'), 'u-11'), source: { kind: 'workflow-file', path: 'workflows/integrate.yaml' } } as Unnumbered,
+      terminal(T('20', '00:10:00'), 'succeeded'),
+    ]),
+  )
   const hand = merged(record('u10', 'succeeded', [admitted(T('20'), 'u-10'), terminal(T('20', '00:10:00'), 'succeeded')]))
-  const r = rangeReport([cancelled, forced, pinned, land, hand], {
+  const r = rangeReport([cancelled, forced, pinned, land, integrate, hand], {
     since: '2026-11-20',
     handMerges: [{ item: 'u-10', commit: 'abc', at: T('20', '05:00:00') }],
   })
@@ -723,6 +729,7 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
       ['u-7', ['forced']],
       ['u-8', ['worker claude/a']],
       ['u-9', ['land']],
+      ['u-11', ['land']],
       ['u-10', ['hand-merge']],
     ],
   )

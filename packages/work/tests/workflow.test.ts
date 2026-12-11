@@ -149,7 +149,6 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'develop.yaml',
       'integrate.yaml',
       'investigate.yaml',
-      'land.yaml',
       'maintain.yaml',
       'merge.yaml',
       'plan.yaml',
@@ -779,7 +778,7 @@ test('an unknown $with name, an unused `with` key and a bad event are refused na
 
 test('a top-level Workflow cannot read $with', () => {
   assert.match(
-    problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: c, event: $with.event }\n`).join(';'),
+    problems(`${base}  - id: v\n    verify: { capability: code.required-checks, subject: $work.input, criteria: "c on $with.event" }\n`).join(';'),
     /\$with\.event/,
   )
 })
@@ -848,4 +847,25 @@ test('review.yaml compiles: each finding step names the other three and synthesi
   const synthesis = step('synthesis')
   assert.deepEqual([...(synthesis.dependsOn ?? [])].sort(), finds.slice().sort())
   assert.ok(synthesis.capabilities.includes('tier.frontier'))
+})
+
+test("i-9: develop, maintain and merge resolve to the same steps with integrate.yaml's accept dropped; alone it accepts on its checks", () => {
+  const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
+  for (const file of ['develop.yaml', 'maintain.yaml', 'merge.yaml']) {
+    const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps.map((s) => s.id)
+    assert.deepEqual(
+      steps.filter((id) => id.startsWith('integrate')),
+      ['integrate.checks', 'integrate.publish'],
+      file,
+    )
+    assert.equal(steps.filter((id) => id === 'accept').length, 1, file)
+    assert.ok(!steps.includes('integrate.accept'), file)
+  }
+  const alone = resolve(parseWorkflow(fixture('integrate.yaml')), available, fixture).steps as Record<string, any>[]
+  assert.deepEqual(
+    alone.map((s) => s.id),
+    ['checks', 'publish', 'accept'],
+  )
+  assert.equal(alone[0]!.verify.event, undefined, 'alone, the verifier runs its default event: pull_request')
+  assert.deepEqual(alone[2]!.accept.requires, ['checks'])
 })
