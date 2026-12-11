@@ -8,21 +8,43 @@ import { git, makeRepo } from '../../testing/support/repo.ts'
 import { memoryBlobStore, memoryRecordTable } from '../../testing/support/memory.ts'
 import { readStatus } from '../src/gate.ts'
 import { WorkService } from '../src/index.ts'
+import { ITEM_KIND, itemSchema } from '../src/item.ts'
 import { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } from '../src/kinds.ts'
 
 const caller = { type: 'human', operatorId: 'tan' } as const
-const STATUS_V1 = 'Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:"\n'
-const STATUS_V2 = 'Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:"\n- [ ] a-2 Second `STATUS.md`: "Aim:"\n'
+/** An Item file, `.system/items/<id>.yaml`, as the files of a commit. */
+const itemFile = (id: string, title: string, branch?: string): Record<string, string> => ({
+  [`.system/items/${id}.yaml`]: [
+    `id: ${id}`,
+    `title: ${title}`,
+    `goal: Carry out ${id}`,
+    'anchors:',
+    '  - path: src/a.ts',
+    '    excerpt: export const a = 1',
+    'files: []',
+    'tests: []',
+    'entryNone: unit only',
+    'doneWhen: []',
+    ...(branch ? [`branch: ${branch}`] : []),
+    '',
+  ].join('\n'),
+})
+const ITEMS_V1 = { 'src/a.ts': 'export const a = 1\n', ...itemFile('a-1', 'First') }
+const ITEMS_V2 = { ...ITEMS_V1, ...itemFile('a-2', 'Second') }
 
 /** A bare origin with `dev`, a clone `local` of it, and a second clone `other` that can push to it. */
 function setup() {
-  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': STATUS_V1 } })
+  const seed = makeRepo({ branch: 'dev', remote: true, files: ITEMS_V1 })
   const local = seed.clone('local').dir
   const other = seed.clone('other').dir
   /** A commit lands on the origin (pushed from `other`); returns its ID. */
-  const land = (text = STATUS_V2) => {
-    writeFileSync(join(other, 'STATUS.md'), text)
-    git(other, 'commit', '-qam', 'two')
+  const land = (files: Record<string, string> = ITEMS_V2) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(other, path, '..'), { recursive: true })
+      writeFileSync(join(other, path), text)
+    }
+    git(other, 'add', '.')
+    git(other, 'commit', '-qm', 'two')
     git(other, 'push', '-q', 'origin', 'dev')
     return git(other, 'rev-parse', 'HEAD')
   }
@@ -33,6 +55,7 @@ function service() {
   const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
   artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
   artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+  artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
   return new WorkService(undefined as never, artifacts, undefined as never)
 }
 
@@ -94,7 +117,7 @@ test('status shows a commit that landed on the origin after the fetch, and fetch
     assert.match(first.note, /^read origin\/dev \(.*fetched/)
     assert.doesNotMatch(first.note, /not fetched/)
 
-    const landed = s.land(`${STATUS_V2}- [ ] a-3 Third \`STATUS.md\`: "Aim:"\n`)
+    const landed = s.land({ ...ITEMS_V2, ...itemFile('a-3', 'Third') })
     const recent = await readStatus(s.local)
     assert.deepEqual(
       recent.items.map((i) => i.id),
@@ -129,7 +152,7 @@ test('the DNA incident: dev 22 commits behind origin/dev is refused by task.new,
   try {
     const stale = git(s.local, 'rev-parse', 'dev')
     let tip = ''
-    for (let n = 0; n < 22; n++) tip = s.land(`${STATUS_V2}- [ ] c-${n} Commit ${n}\n`)
+    for (let n = 0; n < 22; n++) tip = s.land({ ...ITEMS_V2, ...itemFile(`c-${n}`, `Commit ${n}`) })
     await assert.rejects(
       service().newTask('x', s.local, 'dev', caller),
       (e: Error) => e.message.includes(stale.slice(0, 12)) && e.message.includes(tip.slice(0, 12)) && /use origin\/dev/.test(e.message),
@@ -138,6 +161,7 @@ test('the DNA incident: dev 22 commits behind origin/dev is refused by task.new,
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     const made = await new WorkService(undefined as never, artifacts, undefined as never).newTask('x', s.local, 'origin/dev', caller)
     const got = artifacts.get(made.base!)
     assert.equal(got.state, 'stored')
@@ -184,6 +208,7 @@ test("task.new with origin/dev reads the origin, not the clone's stale refs/remo
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     const made = await new WorkService(undefined as never, artifacts, undefined as never).newTask('x', s.local, 'origin/dev', caller)
     assert.equal(made.note, undefined)
     const got = artifacts.get(made.base!) as { envelope: { content: { commit: string } } }
@@ -209,10 +234,11 @@ test('task.new with origin/dev goes on with a note when the fetch fails', async 
 test('ckt-7: task.new for an Item with (branch: m/<name>) creates the branch from origin/dev when it is missing, takes the base from it and records it in the Task', async () => {
   const s = setup()
   try {
-    s.land('Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:" (branch: m/demo)\n')
+    s.land(itemFile('a-1', 'First', 'm/demo'))
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     const work = new WorkService(undefined as never, artifacts, undefined as never)
     const dev = git(s.origin, 'rev-parse', 'dev')
     const made = await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1')
@@ -238,7 +264,7 @@ test('ckt-7: task.new for an Item with (branch: m/<name>) creates the branch fro
 test('tmo-2: task.new creates a Batch branch on an origin whose push takes 7 s (every git call has its own bound; none shares one budget of a few seconds)', async () => {
   const s = setup()
   try {
-    s.land('Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:" (branch: m/demo)\n')
+    s.land(itemFile('a-1', 'First', 'm/demo'))
     // git's template may be hidden (the Sandbox hides the home of a git built there), so hooks/ is made here.
     mkdirSync(join(s.origin, 'hooks'), { recursive: true })
     const hook = join(s.origin, 'hooks', 'pre-receive')
@@ -256,10 +282,11 @@ test('tmo-2: task.new creates a Batch branch on an origin whose push takes 7 s (
 test("tmo-2: task.new waits for a slow fetch and takes the origin's new tip", async () => {
   const s = setup()
   try {
-    s.land('Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:" (branch: m/demo)\n')
+    s.land(itemFile('a-1', 'First', 'm/demo'))
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     const work = new WorkService(undefined as never, artifacts, undefined as never)
     await work.newTask('x', s.local, 'origin/dev', caller, [], 'a-1') // creates m/demo; the clone has fetched it just now
     git(s.other, 'fetch', '-q', 'origin')
@@ -284,10 +311,11 @@ test("tmo-2: task.new waits for a slow fetch and takes the origin's new tip", as
 test('ckt-7: task.new refuses an Item whose (branch: ) is not m/<name>, and creates nothing', async () => {
   const s = setup()
   try {
-    s.land('Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:" (branch: main)\n')
+    s.land(itemFile('a-1', 'First', 'main'))
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     await assert.rejects(
       new WorkService(undefined as never, artifacts, undefined as never).newTask('x', s.local, 'origin/dev', caller, [], 'a-1'),
       /branch: main.*other than m\/<name>/,
@@ -305,6 +333,7 @@ test('carrybase-1: task.new with an Item and no ref starts from the remote integ
     const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
     artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
     artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
     const svc = new WorkService(undefined as never, artifacts, undefined as never)
     const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
     // a-2 has a line only on the remote tip: the checkout's HEAD would refuse it.
@@ -322,6 +351,7 @@ function carrySvc() {
   const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
   artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
   artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+  artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
   const svc = new WorkService(undefined as never, artifacts, undefined as never)
   const commitOf = (id: string) => (artifacts.get(id) as { envelope: { content: { commit: string } } }).envelope.content.commit
   return { svc, commitOf }
@@ -334,7 +364,7 @@ test('carrybase-3: task.new with an Item and no ref reads fresh: a remote tip th
     const atRead = s.land()
     const read = await readStatus(s.local)
     assert.equal(read.commit, atRead)
-    const moved = s.land(`${STATUS_V2}- [ ] a-3 Third \`STATUS.md\`: "Aim:"\n`)
+    const moved = s.land({ ...ITEMS_V2, ...itemFile('a-3', 'Third') })
     assert.notEqual(moved, atRead)
     const made = await svc.newTask('x', s.local, undefined, caller, [], 'a-3')
     assert.equal(commitOf(made.base!), moved)
@@ -345,7 +375,7 @@ test('carrybase-3: task.new with an Item and no ref reads fresh: a remote tip th
 })
 
 test('carrybase-2: task.new with an Item in a repository with no remote keeps its integration branch commit as base', async () => {
-  const noRemote = makeRepo({ branch: 'dev', files: { 'STATUS.md': STATUS_V1 } })
+  const noRemote = makeRepo({ branch: 'dev', files: ITEMS_V1 })
   try {
     const { svc, commitOf } = carrySvc()
     const localDev = git(noRemote.dir, 'rev-parse', 'dev')
@@ -361,7 +391,7 @@ test('carrybase-2: task.new with an Item on a Batch branch and no ref keeps the 
   const batch = setup()
   try {
     const { svc, commitOf } = carrySvc()
-    const batchDev = batch.land('Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:" (branch: m/demo)\n')
+    const batchDev = batch.land(itemFile('a-1', 'First', 'm/demo'))
     await svc.newTask('x', batch.local, undefined, caller, [], 'a-1')
     git(batch.other, 'fetch', '-q', 'origin')
     git(batch.other, 'switch', '-q', '-c', 'm/demo', 'origin/m/demo')
