@@ -23,6 +23,9 @@ let count = 0
 const human = { type: 'human', operatorId: 'tan' } as const
 const agent = { type: 'agent', operatorId: 'a1' } as const
 const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'workflows', 'brainstorm.yaml'), 'utf8')
+/** An Item file (`item@1`) as the YAML of `.system/items/<id>.yaml` (JSON is YAML). */
+const itemFile = (id: string, title: string, after: string[] = []): string =>
+  JSON.stringify({ id, title, goal: 'g', anchors: [], files: [], tests: [], entryNone: 'x', doneWhen: [], ...(after.length ? { after } : {}) })
 const b64 = (text: string) => Buffer.from(text).toString('base64')
 
 /** Services over in-memory stand-ins; what they were asked is recorded in `seen`. */
@@ -195,8 +198,24 @@ test('every method of the table round-trips over the socket', async () => {
   const statusRepo = makeRepo({
     tmp: dir,
     branch: 'dev',
-    files: { 'STATUS.md': '# S\n\nAim: x\n\n## Items\n\n- [ ] rm-1 Ready\n- [ ] rm-2 Blocked (after: rm-1)\n- [x] rm-3 Done\n' },
+    files: {
+      '.system/items/rm-1.yaml': itemFile('rm-1', 'Ready'),
+      '.system/items/rm-2.yaml': itemFile('rm-2', 'Blocked', ['rm-1']),
+      '.system/items/rm-3.yaml': itemFile('rm-3', 'Done'),
+    },
   }).dir
+  // An Item is done by a stored Work that succeeded for it, not by a mark in a file.
+  const specStore = f.specStore
+  specStore.withNote = async (id) => id
+  const complete = async (repository: string, item: string) => {
+    specStore.taskOf = (id) => ({ task: { instructions: 'x', base: id, item }, repository }) as never
+    const done = (await call('work.submit', { capabilities: ['repo.write'], input: input(f), run: false })) as { id: string }
+    await call('work.run', { workId: done.id })
+    assert.equal((await terminal(client, done.id)).status, 'succeeded')
+    specStore.taskOf = () => undefined
+    return done.id
+  }
+  await complete(statusRepo, 'rm-3')
   assert.deepEqual(((await call('workers.list', { repository: statusRepo })) as { room: { ready: unknown } }).room.ready, [
     { repository: realpathSync(statusRepo), count: 1 },
   ])
@@ -227,19 +246,26 @@ test('every method of the table round-trips over the socket', async () => {
     { name: 'known', configured: true, source: 'store' },
     { name: 'other', configured: false },
   ])
-  // The status of a project: its Items from STATUS.md on dev; no Work names one here, so each is todo.
+  // The status of a project: its Items from `.system/items/` on dev; a Work finished p-1, so it is done, the others todo; a bad file is a note.
   const project = makeRepo({
     tmp: dir,
     branch: 'dev',
-    files: { 'STATUS.md': 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- broken\n- [ ] p-3 Third (after: p-2)\n' },
+    files: {
+      '.system/items/p-1.yaml': itemFile('p-1', 'First'),
+      '.system/items/p-2.yaml': itemFile('p-2', 'Second'),
+      '.system/items/p-3.yaml': itemFile('p-3', 'Third', ['p-2']),
+      '.system/items/broken.yaml': 'id: [unclosed\n',
+    },
   }).dir
+  const finished = await complete(project, 'p-1')
   const lines = (await call('status', { repository: project })) as string[]
-  assert.deepEqual(lines.slice(0, 3), ['[x] p-1 First - done', '[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
+  assert.match(lines[0]!, new RegExp(`^\\[x\\] p-1 First - done; last ${finished}, sha256:`))
+  assert.deepEqual(lines.slice(1, 3), ['[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
   assert.match(lines[3]!, /^note: read dev \(/)
-  assert.equal(lines[4], 'note: line 4: not an Item line (- [ ] <id> <title>)')
+  assert.match(lines[4]!, /^note: \.system\/items\/broken\.yaml: /)
   assert.deepEqual(
     ((await call('status', { repository: project, state: 'todo', item: 'p-2' })) as string[]).filter((l) => !l.startsWith('note: read ')),
-    ['[ ] p-2 Second - todo: nobody', 'note: line 4: not an Item line (- [ ] <id> <title>)'],
+    ['[ ] p-2 Second - todo: nobody', lines[4]],
   )
   // `status.items` is the same Items as data, so a caller never reads the lines.
   const data = (await call('status.items', { repository: project })) as {
@@ -267,7 +293,7 @@ test('every method of the table round-trips over the socket', async () => {
     ['p-2', 'p-3'],
   )
   assert.equal(queried.totals.items.todo, 2)
-  assert.equal(data.notes[1], 'line 4: not an Item line (- [ ] <id> <title>)')
+  assert.equal(data.notes[1], lines[4]!.slice('note: '.length))
   // A claim before a Work: status shows who and since when; an Item that is not in STATUS.md cannot be claimed.
   const claimed = (await call('item.claim', { repository: project, item: 'p-2', commandId: 'c-claim' })) as { who: string; at: string }
   assert.equal(claimed.who, 'tan')
@@ -337,7 +363,7 @@ test('every method of the table round-trips over the socket', async () => {
   await call('task.new', { instructions: 'x', repository: nogit, item: 'p-2', force: true })
   await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-9' }), /p-9 has no line in STATUS\.md/)
   const status = (await call('host.status')) as { works: number; recordBytes: number }
-  assert.equal(status.works, 4)
+  assert.equal(status.works, 6)
   assert.ok(status.recordBytes > 0)
 
   // ckt-8: the integration Work: the Items of the branch come back with the admitted Work; without the Workflow's contents it is refused.
