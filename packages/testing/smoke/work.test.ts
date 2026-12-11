@@ -5,9 +5,10 @@
  * killed host.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn, makeRepo } from '../support/repo.ts'
@@ -23,6 +24,21 @@ const FAKES_ON = withFakes({
 })
 
 const system = (args: string[]) => cli.run(args)
+
+/** `.system/items/<id>.yaml` anchored on the README `hello world`; `more` overrides fields. */
+const itemFile = (id: string, title: string, more: Record<string, unknown> = {}): Record<string, string> => ({
+  [`.system/items/${id}.yaml`]: stringify({
+    id,
+    title,
+    goal: `Carry out ${id}`,
+    anchors: [{ path: 'README.md', excerpt: 'hello world' }],
+    files: [{ path: 'README.md', why: 'already there' }],
+    tests: [],
+    entryNone: 'smoke fixture',
+    doneWhen: [{ text: 'it runs' }],
+    ...more,
+  }),
+})
 /** The Host of the home, with the fake Workers' hooks in its environment. */
 const host = (env: Record<string, string> = {}) => cli.start({ env: { SYSTEM_FAKE_LOG: log, ...env } })
 
@@ -73,7 +89,9 @@ test('`work list --json` is one array of the same Works the text lists, with eve
   // Its own Works, so that no other test of the file decides what is listed: one without an Item, one with.
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   gitIn(project, ['init', '-q', '-b', 'dev'])
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] l-1 Listed `STATUS.md`: "Aim: a project"\n')
+  mkdirSync(join(project, '.system', 'items'), { recursive: true })
+  writeFileSync(join(project, 'README.md'), 'hello world\n')
+  for (const [path, text] of Object.entries(itemFile('l-1', 'Listed'))) writeFileSync(join(project, path), text)
   gitIn(project, ['add', '.'])
   gitIn(project, ['commit', '-qm', 'status'])
   const plain = system(['work', 'submit', '--capability', 'repo.write', '--input', input])
@@ -106,7 +124,7 @@ test('`work list --json` is one array of the same Works the text lists, with eve
 
 test('`task new --item` with no --ref starts from the remote tip; --ref HEAD starts from the checkout; so does a Task with no Item only with --ref HEAD', () => {
   // carrybase-4: the CLI and the handler leave an absent ref to newTask. The checkout is behind its remote's dev.
-  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried `STATUS.md`: "Aim: a project"\n' } })
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'README.md': 'hello world\n', ...itemFile('c-1', 'Carried') } })
   try {
     const local = seed.clone('local')
     const other = seed.clone('other')
@@ -139,7 +157,9 @@ test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, al
     remote: true,
     files: {
       'README.md': 'hello world\n',
-      'STATUS.md': 'Aim: a project\n- [ ] n-1 No anchor here\n- [ ] w-1 Wrong `README.md`: "goodbye"\n- [ ] ok-1 Fine `README.md`: "hello   world"\n',
+      ...itemFile('n-1', 'No anchor here', { anchors: [] }),
+      ...itemFile('w-1', 'Wrong', { anchors: [{ path: 'README.md', excerpt: 'goodbye' }] }),
+      ...itemFile('ok-1', 'Fine', { anchors: [{ path: 'README.md', excerpt: 'hello   world' }] }),
     },
   })
   try {
@@ -216,7 +236,8 @@ test('anchordir-1: `task new --item` stores a line that backticks a directory, a
     files: {
       'README.md': 'hello world\n',
       'src/a.ts': 'x\n',
-      'STATUS.md': 'Aim: a project\n- [ ] d-1 Fine `README.md`: "hello world", also reads `src/`\n- [ ] d-2 Dir anchor `src/`: "x"\n',
+      ...itemFile('d-1', 'Fine', { files: [{ path: 'src/', why: 'also reads the directory' }] }),
+      ...itemFile('d-2', 'Dir anchor', { anchors: [{ path: 'src/', excerpt: 'x' }] }),
     },
   })
   try {
@@ -238,7 +259,9 @@ test('anchorfix-1: a refused Item with a branch leaves no branch on the remote; 
     remote: true,
     files: {
       'README.md': 'hello world\n',
-      'STATUS.md': 'Aim: a project\n- [ ] b-1 Wrong `README.md`: "goodbye" (branch: m/fix)\n- [ ] e-1 Empty `README.md`: ""\n',
+      ...itemFile('b-1', 'Wrong', { anchors: [{ path: 'README.md', excerpt: 'goodbye' }], branch: 'm/fix' }),
+      // An excerpt of only whitespace: the schema takes it, the Anchor rule refuses it as empty.
+      ...itemFile('e-1', 'Empty', { anchors: [{ path: 'README.md', excerpt: ' ' }] }),
     },
   })
   try {

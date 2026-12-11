@@ -6,11 +6,14 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Socket } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { connectMcp } from '../support/mcp.ts'
 import { entryOf, repo, systemCli, type Running } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { mergedWork } from '../support/records.ts'
 import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-cli-host')
@@ -31,6 +34,31 @@ async function tool(name: string, args: Record<string, unknown>): Promise<Record
   } finally {
     await client.close()
   }
+}
+
+/** `.system/items/<id>.yaml`, anchored on the README `a project`. */
+const itemFile = (id: string, title: string, more: Record<string, unknown> = {}): Record<string, string> => ({
+  [`.system/items/${id}.yaml`]: stringify({
+    id,
+    title,
+    goal: `Carry out ${id}`,
+    anchors: [{ path: 'README.md', excerpt: 'a project' }],
+    files: [{ path: 'README.md', why: 'already there' }],
+    tests: [],
+    entryNone: 'smoke fixture',
+    doneWhen: [{ text: 'it runs' }],
+    ...more,
+  }),
+})
+
+/** Commits `files` into the repository `dir`. */
+function commitFiles(dir: string, files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
+  }
+  gitIn(dir, ['add', '.'])
+  gitIn(dir, ['commit', '-qm', 'items'])
 }
 
 const until = async (what: string, ok: () => boolean | Promise<boolean>, ms = 120_000) => {
@@ -253,18 +281,30 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(
-    join(project, 'STATUS.md'),
-    'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second `STATUS.md`: "Aim:"\n- [ ] p-3 Third `STATUS.md`: "Aim:" (after: p-2)\n',
+  writeFileSync(join(project, 'README.md'), 'a project\n')
+  commitFiles(project, {
+    ...itemFile('p-1', 'First'),
+    ...itemFile('p-2', 'Second'),
+    ...itemFile('p-3', 'Third', { after: ['p-2'] }),
+  })
+  // p-1 is done by a recorded Work that merged: the Host is stopped while the record is written, as the other smoke tests do.
+  await cli.stop()
+  const db = new DatabaseSync(join(home, 'system', 'state.sqlite'))
+  const merged = mergedWork('work:p1', { item: { id: 'p-1', repository: project } })
+  db.prepare('INSERT OR REPLACE INTO u_system_work_work (key, value) VALUES (?, ?)').run(merged.id, JSON.stringify(merged))
+  db.close()
+  // The Host carries every unfinished Work on at start: release the held ones of earlier tests, and let them end before this test's own Work takes a slot.
+  writeFileSync(hold, '')
+  await cli.start({ env: held })
+  await until('the Works of earlier tests to end', () =>
+    system('work', 'list')
+      .stdout.split('\n')
+      .filter(Boolean)
+      .every((line) => ['succeeded', 'failed', 'cancelled'].includes(line.trim().split(/\s+/)[1]!)),
   )
-  git('add', '.')
-  git('commit', '-qm', 'status')
   const first = system('status', '--repo', project).stdout.split('\n')
-  assert.deepEqual(first.slice(0, 3), [
-    '[x] p-1 First - done',
-    '[ ] p-2 Second `STATUS.md`: "Aim:" - todo: nobody',
-    '[ ] p-3 Third `STATUS.md`: "Aim:" - todo (blocked by p-2)',
-  ])
+  assert.match(first[0]!, /^\[x\] p-1 First - done; last work:p1, sha256:/, 'p-1 is done by the merged Work recorded for it')
+  assert.deepEqual(first.slice(1, 3), ['[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
   assert.match(first[3]!, /^note: read dev \(\w{12}\), no origin\/dev here$/)
   assert.match(system('status', '--repo', project, '--state', 'bogus').stderr, /--state is todo, doing or done/)
   const noLine = system('task', 'new', '--text', 'do p-9', '--repo', project, '--ref', 'dev', '--item', 'p-9')
@@ -285,7 +325,7 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   const line = system('status', '--repo', project, '--item', 'p-2')
     .stdout.split('\n')
     .find((l) => !l.startsWith('note:'))!
-  assert.match(line, new RegExp(`^\\[ \\] p-2 Second \`STATUS.md\`: "Aim:" - doing: ${workId} step task on fake-worker since \\S+Z`))
+  assert.match(line, new RegExp(`^\\[ \\] p-2 Second - doing: ${workId} step task on fake-worker since \\S+Z`))
   assert.equal(system('status', '--repo', project, '--state', 'doing').stdout.split('\n')[0], line)
   const data = JSON.parse(system('status', '--repo', project, '--item', 'p-2', '--json').stdout) as {
     items: { id: string; state: string; workId?: string; line: string }[]
@@ -309,9 +349,8 @@ test('item.claim through the client is accepted by the Host and status shows it'
   const project = realpathSync(mkdtempSync(join(home, 'claim-project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] p-2 Second `STATUS.md`: "Aim:"\n')
-  git('add', '.')
-  git('commit', '-qm', 'status')
+  writeFileSync(join(project, 'README.md'), 'a project\n')
+  commitFiles(project, itemFile('p-2', 'Second'))
   const claimed = await tool('item.claim', { repository: project, item: 'p-2' })
   assert.equal(claimed.who, 'tester')
   assert.match(system('status', '--repo', project, '--item', 'p-2').stdout, /doing: claimed by tester since/)
