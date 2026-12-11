@@ -1,6 +1,6 @@
 ---
 name: item-line
-description: Use before writing or rewriting an Item (a file `.system/items/<id>.yaml`, or a line of a not yet migrated STATUS.md) that System carries out (any repository), before a task_new or work_submit, and before a Critique's finding becomes an Item. It is the caller's half of ADR-0029, the judgement no parser can check. It grants no permission to submit, merge or release.
+description: Use before writing or rewriting an Item (a file `.system/items/<id>.yaml`, or a line of a not yet migrated STATUS.md) that System carries out (any repository), before a task_new or work_submit, and before a Review's finding becomes an Item. It is the caller's half of ADR-0029, the judgement no parser can check. It grants no permission to submit, merge or release.
 ---
 
 # Write an Item line a Worker can trust

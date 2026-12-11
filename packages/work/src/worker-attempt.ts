@@ -38,7 +38,7 @@ export async function dispatchWorker(
   }
   // The readings were taken before the lane section (readingsFor) and are recorded with the choice: replay reads the record, never the provider.
   const capable = core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))
-  const readings = new Map([...taken].filter(([ref]) => capable.some((w) => w.ref === ref)))
+  const readings = new Map([...taken].filter(([ref, reading]) => capable.some((w) => w.ref === ref) || ('unreadable' in reading && reading.locked)))
   const failed = await failedOnStep(core, record, s.id, capable)
   const route = core.accounts.route(
     core.capabilities,
@@ -155,7 +155,8 @@ export async function readingsFor(core: Core, record: WorkRecord): Promise<Map<s
     )
     for (const w of core.capabilities.rankable(s.capabilities, only, (w) => !excluded.has(w.ref) && core.slots.hasFree(w))) workers.set(w.ref, w)
   }
-  return readQuotas(core, [...workers.values()])
+  // lockkind-3: a locked Account pauses its Runtime, so its reading is taken whatever it can do (a locked one spawns nothing).
+  return readQuotas(core, core.capabilities.ofRuntimesOf([...workers.values()]))
 }
 
 /** The quota of each of the Workers that has one; a reader that throws is an unreadable Account, never a failed step. */

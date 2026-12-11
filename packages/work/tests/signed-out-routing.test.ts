@@ -67,3 +67,33 @@ test('a signed-out Account is not room', () => {
     { accounts: 2, free: 1, unknown: ['b'] },
   )
 })
+
+test("lockkind-3: routing selects neither a locked Account nor another Account of its Runtime, names why, and ranks another Runtime's Account as before", () => {
+  const locked: QuotaReading = { unreadable: 'locked by its provider', locked: true }
+  const caps = new Capabilities()
+  for (const ref of ['a/1', 'a/2', 'b/1']) caps.registerWorker({ ref, capabilities: ['code'], run: async () => ({ status: 'succeeded', outputs: {} }) })
+  const readings = (b: QuotaReading) =>
+    new Map<string, QuotaReading>([
+      ['a/1', locked],
+      ['a/2', ok],
+      ['b/1', b],
+    ])
+  const route = caps.routeWorker(['code'], undefined, undefined, readings(ok))
+  assert.equal(route.selected?.ref, 'b/1')
+  const reason = (ref: string) => route.candidates.find((c) => c.ref === ref)?.reason
+  assert.equal(reason('a/1'), 'unavailable: locked by its provider')
+  assert.equal(reason('a/2'), 'unavailable: a/1 of the same Runtime is locked')
+  // Another Runtime's Account is ranked as it would be without them: an unreadable one is still chosen.
+  assert.equal(caps.routeWorker(['code'], undefined, undefined, readings(unknown)).selected?.ref, 'b/1')
+  // Only the locked Runtime is capable: the step waits.
+  const only = new Capabilities()
+  for (const ref of ['a/1', 'a/2']) only.registerWorker({ ref, capabilities: ['code'], run: async () => ({ status: 'succeeded', outputs: {} }) })
+  const none = only.routeWorker(['code'], undefined, undefined, readings(ok))
+  assert.equal(none.selected, undefined)
+  assert.deepEqual(none.quotaWait, {})
+  // The locked Account lacks the capability and has no reading in the step's set: its Runtime's capable Account is still passed over.
+  const some = new Capabilities()
+  some.registerWorker({ ref: 'a/1', capabilities: ['other'], run: async () => ({ status: 'succeeded', outputs: {} }) })
+  some.registerWorker({ ref: 'a/2', capabilities: ['code'], run: async () => ({ status: 'succeeded', outputs: {} }) })
+  assert.equal(some.routeWorker(['code'], undefined, undefined, new Map([['a/1', locked]])).selected, undefined)
+})

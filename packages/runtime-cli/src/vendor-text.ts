@@ -6,6 +6,9 @@
  */
 import type { FailureFields } from '@system/work'
 
+/** The sentence Antigravity prints when the provider has locked the Account (RES-0047): "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product." */
+const LOCKED = /disabled in this account for violation of terms of service/i
+
 /** The messages that mean an Account is out of quota or credits, or rate limited. */
 const QUOTA_LIMITED =
   /rate.?limit|too many requests|\b429\b|usage limit|out of credits|quota exceeded|hit your (?:[\w-]+ )?limit|RESOURCE_EXHAUSTED|exhausted your capacity/i
@@ -30,6 +33,8 @@ export const isQuotaLimited = (text?: string): boolean => QUOTA_LIMITED.test(tex
 /** The fields a vendor's failure message states, or undefined when it names none of the kinds (the failure then has no fields and classes `unknown`). */
 export function vendorFailure(text: string | undefined): FailureFields | undefined {
   const message = text ?? ''
+  // Tested first: a text that also names a limit or a sign-in is a lock.
+  if (LOCKED.test(message)) return { kind: 'locked', cause: 'vendor-text' }
   if (QUOTA_LIMITED.test(message)) {
     return { kind: 'quota', cause: 'vendor-text' }
   }

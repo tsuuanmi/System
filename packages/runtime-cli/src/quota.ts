@@ -35,7 +35,9 @@ export type QuotaReport =
     }
   | {
       unreadable: string /** The read failed with an authentication error: the Account is signed out until a later read succeeds (authgate-1). */
-      signedOut?: true /** A `retry-after` the provider gave, in milliseconds: the cache does not read again before it. */
+      signedOut?: true
+      locked?: true /** The provider locked the Account (lockkind-3). */
+      /** A `retry-after` the provider gave, in milliseconds: the cache does not read again before it. */
       retryAfterMs?: number
     }
 

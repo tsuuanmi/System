@@ -1796,7 +1796,7 @@ test('research-lanes: a failing citations reopens synthesis and no other step', 
   assert.equal(reopened.length, 1)
 })
 
-test('critique: the four findings run on three Providers and summary is among the Work outputs', async () => {
+test('review: the four findings run on three Providers and summary is among the Work outputs', async () => {
   const h = lanesHarness(new Set())
   const worker = (ref: string, provider: string, capabilities: string[]): WorkerPort => ({
     ref,
@@ -1819,7 +1819,7 @@ test('critique: the four findings run on three Providers and summary is among th
   h.capabilities.registerWorker(worker('codex/9', 'openai', ['critique.finding', 'repo.read', 'tier.standard']))
   h.capabilities.registerWorker(worker('gemini/9', 'google', ['critique.finding', 'repo.read', 'tier.standard']))
   h.capabilities.registerWorker(worker('claude-code/8', 'anthropic', ['critique.synthesis', 'repo.read', 'tier.frontier']))
-  const done = await runFixture(h, 'critique.yaml')
+  const done = await runFixture(h, 'review.yaml')
   assert.equal(done.state.status, 'succeeded')
   const finds = h.dispatched.filter((d) => d.stepId.startsWith('find-'))
   assert.equal(finds.length, 4)

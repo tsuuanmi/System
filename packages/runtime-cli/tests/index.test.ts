@@ -181,10 +181,10 @@ test('a Claude account reads the last rate_limit_event after the Host restarts',
   const rows = new Map<string, unknown>()
   const storageDomain = {
     open: async () => ({
-      table: () => ({
-        get: (key: string) => structuredClone(rows.get(key)),
+      table: (name: string) => ({
+        get: (key: string) => structuredClone(rows.get(`${name}/${key}`)),
         put: async (key: string, value: unknown) => {
-          rows.set(key, structuredClone(value))
+          rows.set(`${name}/${key}`, structuredClone(value))
         },
       }),
       close: async () => {},
@@ -269,10 +269,10 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
   const rows = new Map<string, unknown>()
   const storageDomain = {
     open: async () => ({
-      table: () => ({
-        get: (key: string) => structuredClone(rows.get(key)),
+      table: (name: string) => ({
+        get: (key: string) => structuredClone(rows.get(`${name}/${key}`)),
         put: async (key: string, value: unknown) => {
-          rows.set(key, structuredClone(value))
+          rows.set(`${name}/${key}`, structuredClone(value))
         },
       }),
       close: async () => {},

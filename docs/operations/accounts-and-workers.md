@@ -114,6 +114,18 @@ A step that fails with such a text is an Outside failure with cause `signed-out`
 An Antigravity Account has no quota read (System runs `agy` only for an attempt), so
 a sign-out is found by a failed attempt, which marks the Account until a later attempt succeeds.
 
+An attempt that fails with the provider's lock (failure kind `locked`: Antigravity's "disabled in this
+account for violation of Terms of Service") stores the lock under the Account's ref in the `system_agents`
+domain, so a Host restart and an update keep it. The Account is then `unavailable - locked by its provider`,
+nothing spawns its CLI to read its quota (`quota: unreadable - locked by its provider`), and routing selects
+neither it nor another Account of the same Runtime (the first part of the ref: `antigravity/2` when
+`antigravity/1` is locked), naming why (`unavailable: antigravity/1 of the same Runtime is locked`); an
+Account of another Runtime is ranked as before, and a step waits when none is left. Not a later read, a
+successful attempt, time or a restart clears the lock; only the operator does: appeal or fix the account with the
+provider, then `system workers recheck <ref>`. It removes the stored lock, sends nothing to the provider and spawns
+no CLI (an Account not locked is left as it is). When the provider still refuses, the next attempt fails `locked`
+and the lock is stored again. A call through `system mcp` keeps the `accounts` gate.
+
 The Host opens no new attempt under CPU pressure: while `/proc/pressure/cpu`
 "some avg60" is above `admission.maxCpuPressure` (percent; default 30; a setting
 of the `work` row's config in the profile) a ready Worker step waits as for a free
@@ -287,7 +299,7 @@ The web Runtime alone declares `web.search`, so the `research` Workflow needs th
 
 The `research-lanes` Workflow needs two Roles: `research.lane` on the web Accounts (at best of two Providers, so the lanes run on two) and `research.synthesis` on **every** Claude Code Account (a Role is not tied to one Account: the one that is available takes the merge step). The bundle gives `research.synthesis` to the bundled Claude Code Account; give `research.lane` in the `capabilities` of each web Account, as `research` is above.
 
-The `critique` Workflow needs two Roles: `critique.finding` (four steps, each preferring another Provider than the others') and `critique.synthesis` on every Claude Code Account. The bundle gives `critique.finding` to every bundled Account and `critique.synthesis` to the bundled Claude Code Account. The share of each Provider among the four findings follows which Accounts hold `critique.finding` and their `maxConcurrentAttempts`.
+The `review` Workflow needs two Roles: `critique.finding` (four steps, each preferring another Provider than the others') and `critique.synthesis` on every Claude Code Account. The bundle gives `critique.finding` to every bundled Account and `critique.synthesis` to the bundled Claude Code Account. The share of each Provider among the four findings follows which Accounts hold `critique.finding` and their `maxConcurrentAttempts`.
 
 The ref is `web/<site>/<name>` with `<site>` equal to the entry's `site`, which picks the shipped UI map and the Site's
 defaults (an unknown site is refused with the list of Sites; the shipped ones are in [ui/README.md](../../packages/runtime-web/ui/README.md)).

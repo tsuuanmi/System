@@ -715,7 +715,7 @@ export function operations(services: Services) {
       authority: 'operator',
       result: z.looseObject({ ready: z.boolean(), state: z.string(), detail: z.string() }),
       summary:
-        "Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`. The CLI sends it as `system workers recheck`, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
+        "Recheck a browser Account that is quarantined or cooling down: its profile opens headed on a private display and the sign-in, Chat mode and temporary chat are checked; nothing is sent. Returns `{ ready, state, detail }`; the Account is `ready` again only when the check passes, and this is the only way out of `needs-sign-in` and `challenged`. For a CLI Account the provider locked (failure kind `locked`) it removes the stored lock, with nothing sent to the provider and no CLI spawned (the detail says when the lock was recorded), and for one not locked it changes nothing: the operator vouches for the account, and if the provider still refuses the next attempt locks it again; it is the only way out of a lock. The CLI sends it as `system workers recheck`, and `system mcp` as a tool (channel `mcp`) when the profile's `approval.accounts` is on and the client is in `approval.clients`.",
       params: z.object({ ref: z.string().min(1) }).strict(),
       handler(_host, p, caller) {
         mcpAllowed('workers.recheck', 'accounts', caller)

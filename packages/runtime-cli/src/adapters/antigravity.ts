@@ -77,7 +77,10 @@ function failureOf(result: { status?: unknown; error?: unknown; response?: unkno
   const status = String(result.status ?? '')
   if (status === 'RESOURCE_EXHAUSTED') return { kind: 'quota', cause: status }
   if (status === 'UNAUTHENTICATED') return { kind: 'signed-out', cause: status }
-  return vendorFailure(String(result.error ?? result.response ?? status))
+  // A lock is the provider's own error: never an answer that may quote the sentence.
+  if (result.error !== undefined && result.error !== null) return vendorFailure(String(result.error))
+  const fields = vendorFailure(String(result.response ?? status))
+  return fields?.kind === 'locked' ? undefined : fields
 }
 
 /** The `result` event decides: SUCCESS is ok; a tool that ended in ERROR (a denied `git push`) is only a step of the run, and so are denied actions when the run still answered (without a response they fail the attempt, since headless mode cannot prompt). Its usage is the run's total. */

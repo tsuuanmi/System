@@ -55,7 +55,7 @@ other.
   Gemini): a defect of it that stops `research` blocks the release.
   Antigravity stays available and is not qualified.
 - **Workflows qualified:** `develop` (with `checks`, `ship` and `merge`)
-  and `research`. `research-lanes`, `critique`, `plan`, `brainstorm` and
+  and `research`. `research-lanes`, `review`, `plan`, `brainstorm` and
   `maintain` stay available and are not qualified.
 - **Unattended execution:** in scope for Software Development, out of
   scope for Scientific Research.

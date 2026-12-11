@@ -131,8 +131,9 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    machine (\`~\` expanded), or the Workflow's contents. The others bundled:
    maintain (a cleanup that keeps
    behaviour), research (questions answered from the web), research-lanes (the same question answered on two Providers and merged, with where they differ),
-   critique (findings on a repository or a change from four angles, one summary),
-   plan (Item lines proposed from an Intent), brainstorm, and checks (the Sub-workflow the others use to
+   review (findings on a repository or a change from four angles, one summary),
+   plan (Item lines proposed from an Intent), brainstorm, investigate (one web search report with its sources, not checked: the
+   gathering step of a larger research), and checks (the Sub-workflow the others use to
    check a change).
    A Batch branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into
    the integration branch by \`milestone_merge\` with the repository and the branch: it stores the Task

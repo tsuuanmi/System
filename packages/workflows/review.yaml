@@ -5,7 +5,7 @@
 # verifier: a finished Work means the five outputs exist, not that they are
 # right. Routing is by Role (critique.finding, critique.synthesis).
 schema: system.workflow/v1
-id: critique
+id: review
 version: 1
 steps:
   - id: find-correctness

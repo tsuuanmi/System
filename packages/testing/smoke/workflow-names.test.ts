@@ -23,10 +23,10 @@ before(async () => {
     accounts:
       - ref: claude-code/1
         runtime: claude-code
-        capabilities: [repo.read, repo.write, develop.implement, tier.standard, tier.economy]
+        capabilities: [repo.read, repo.write, develop.implement, critique.finding, critique.synthesis, tier.standard, tier.economy, tier.frontier]
         command: ${fakeAgent}
         tokenRef: CLAUDE_CODE_OAUTH_TOKEN
-        models: { standard: sonnet, economy: haiku }
+        models: { standard: sonnet, economy: haiku, frontier: opus }
         maxConcurrentAttempts: 4
 `,
   )
@@ -62,4 +62,14 @@ test('`--workflow maintain` admits maintain.yaml; `--workflow hygiene` is refuse
   assert.notEqual(old.status, 0, old.stdout)
   assert.doesNotMatch(old.stdout, /^work:/m)
   assert.match(old.stderr, /workflow "hygiene" is now "maintain"/)
+})
+
+test('i-5: `--workflow review` admits review.yaml; `--workflow critique` is refused naming review', async () => {
+  const fresh = await specOf('review')
+  assert.match(fresh.stdout, /^work:/m, fresh.stderr)
+  assert.doesNotMatch(fresh.stderr, /is now/)
+  const old = await specOf('critique')
+  assert.notEqual(old.status, 0, old.stdout)
+  assert.doesNotMatch(old.stdout, /^work:/m)
+  assert.match(old.stderr, /workflow "critique" is now "review"/)
 })
