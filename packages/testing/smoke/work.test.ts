@@ -330,7 +330,7 @@ test('the pinned spec survives a Workflow file edit and a killed host; done step
   rmSync(log, { force: true })
   const file = join(home, 'se.yaml')
   copyFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), file)
-  copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
+  copyFileSync(join(repo, 'packages', 'workflows', 'verify.yaml'), join(home, 'checks.yaml'))
   copyFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), join(home, 'integrate.yaml'))
   await host({ SYSTEM_FAKE_CRASH_AT: 'implement' })
   const crashed = system(['work', 'submit', '--workflow', file, '--input', input])

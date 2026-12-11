@@ -24,7 +24,8 @@ const RENAMED: Record<string, string> = {
   hygiene: 'maintain',
   ship: 'integrate',
   'plan-items': 'plan',
-  'code-checks': 'checks',
+  'code-checks': 'verify',
+  checks: 'verify',
   critique: 'review',
   land: 'integrate',
 }
@@ -43,8 +44,9 @@ export function bundledWorkflowPath(name: string): string {
       return []
     }
   }
-  if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
+  // An old name is refused even while its file stays one release (checks.yaml, for the update path: a path is not a name).
   const now = Object.hasOwn(RENAMED, name) ? RENAMED[name] : undefined
   if (now) throw new Error(`workflow "${name}" is now "${now}"; name ${now} instead`)
+  if (isWorkflowName(name) && names().includes(name)) return join(dir, file)
   throw new Error(`unknown workflow "${name}": the bundled Workflows are ${names().join(', ')}; or give the path of a Workflow .yaml file`)
 }

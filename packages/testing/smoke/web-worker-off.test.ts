@@ -31,7 +31,7 @@ writeFileSync(
     .replace('    with: { event: pull_request }\n', '')
     .replace('integrate.checks, integrate.publish', 'integrate.checks'),
 )
-writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml')))
+writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'verify.yaml')))
 
 before(async () => {
   assert.equal(system(['init']).status, 0)

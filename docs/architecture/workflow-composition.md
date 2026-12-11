@@ -69,7 +69,7 @@ account offers the tiers it has a model for. Routing never names a model.
 **Sub-workflows** are joined by the compiler before preflight, as GitHub
 Actions' composite actions are expanded in place. A `uses` step is replaced
 by the used Workflow's steps, their IDs, references and requirements under the
-using step's ID (step `checks` of `checks.yaml`, used by step `checks`,
+using step's ID (step `checks` of `verify.yaml`, used by step `checks`,
 becomes `checks.checks`). `inputs.input` is what the Sub-workflow reads as
 `$work.input` (default: the using Workflow's input), and `outputs` names the
 outputs the using Workflow reads as `$steps.<uses step>.<slot>`. `with` passes

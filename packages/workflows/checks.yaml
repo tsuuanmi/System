@@ -1,3 +1,5 @@
+# Kept one release for the update path: `system update` of an install on the previous release reads this file by path from the release it
+# installs. It is the same Workflow as verify.yaml under its old name; the release after this one removes it (Item i-10).
 # The required checks of a code change (PROP-0006): the repository's
 # .system/checks.yaml, pinned from the base commit at admission, run on the
 # exact change. One verify step runs every check on one build. On its

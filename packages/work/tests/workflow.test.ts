@@ -155,6 +155,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'research-lanes.yaml',
       'research.yaml',
       'review.yaml',
+      'verify.yaml',
     ],
   )
   assert.deepEqual(
