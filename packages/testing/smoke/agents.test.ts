@@ -94,11 +94,11 @@ test('both configured accounts are registered, with the CLI version', () => {
   assert.match(out.stdout, /claude-code\/1\s+available\s+0\.0\.0-fake \(Claude Code\)/)
 })
 
-test('sign-in and recheck of an Account whose Runtime has none are refused by name, through the real Host (ADR-0018 decision 2)', () => {
+test('sign-in of an Account whose Runtime has none is refused by name, through the real Host (ADR-0018 decision 2)', () => {
+  // A runtime-cli Account has `recheck` since lockkind-4, so only sign-in is refused here.
   for (const args of [
     ['login', 'claude-code/1'],
     ['login', 'claude-code/1', '--remote'],
-    ['recheck', 'claude-code/1'],
   ]) {
     const ran = cli.run(['workers', ...args], { terminal: true })
     assert.equal(ran.status, 1, args.join(' '))
