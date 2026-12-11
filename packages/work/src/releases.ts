@@ -9,17 +9,27 @@ import { repoRef } from './refs.ts'
 
 /**
  * ms-4: who made a release. A release is a caller's, under the delegation of PLAN ("Release delegated", 2026-11-26),
- * when its merge commit message carries the line `Released-By: caller` (the marker a caller puts in the pull request
- * body), or when its pull request is one of `CALLER_RELEASE_PRS`: the releases made before the marker existed.
+ * when its merge commit carries the git trailer `Released-By: caller` (the marker a caller puts in the pull request
+ * body, read by git's own trailer parser), or when it is one of `CALLER_RELEASE_MERGES`: the releases made before the marker existed.
  * The merge commit's author cannot tell them apart (GitHub records the Operator's account for every merge of the pull request).
  */
-const CALLER_RELEASE_MARKER = /^Released-By:\s*caller\s*$/im
-const CALLER_RELEASE_PRS: ReadonlySet<number> = new Set([466, 469, 471, 478, 490])
+const CALLER_RELEASE_TRAILER = 'Released-By'
 
-/** Whether a release merge commit message (subject and body) is a caller's release. */
-export function isCallerRelease(message: string): boolean {
-  const pr = /^Merge pull request #(\d+) /.exec(message)
-  return CALLER_RELEASE_MARKER.test(message) || (pr !== null && CALLER_RELEASE_PRS.has(Number(pr[1])))
+/** The git log format fragment that prints the values of the caller trailer of a commit, separated by `\x1d`. */
+const TRAILER_FORMAT = `%(trailers:key=${CALLER_RELEASE_TRAILER},valueonly,separator=%x1d)`
+
+/** The merge commits of the releases made before the marker existed, by pull request. */
+export const CALLER_RELEASE_MERGES: readonly string[] = [
+  '79b4f8da441ec4d466f2e9a373c5b09a5281125b', // #466
+  'b85947c5996f6d5eb6db9de87996b11a7c7fb801', // #469
+  '262ec40d60bda34cd0b709b42f17759e0872d856', // #471
+  '5e9c6543438bf9036235ce6617715d96403f7851', // #478
+  '71c24b97946144296042072a1b628090fb751e4e', // #490
+]
+
+/** Whether a release merge commit is a caller's: one of its `Released-By` trailer values is `caller`, or it is a legacy release. */
+export function isCallerRelease(trailers: readonly string[], merge: string): boolean {
+  return trailers.some((v) => v.trim() === 'caller') || CALLER_RELEASE_MERGES.includes(merge)
 }
 
 /** relgate-1: what a caller's release may not touch (PLAN "Release delegated", 2026-11-27): those take effect only at a release. The Workflow files are in `packages/workflows/`, before that `packages/app/workflows/`, and at the root `workflows/` before that. */
@@ -61,14 +71,20 @@ export function releasesByMaker(log: string, devFirstParent: ReadonlySet<string>
   return { operator: releases.filter((r) => !r.caller).map((r) => r.at), caller: releases.filter((r) => r.caller).map((r) => r.at) }
 }
 
-/** The releases of a log (`%cI%x1f%P%x1f%B%x1f%H%x1e`; `%H` may be missing): time, whether a caller's, first parent and merge commit. */
+/** The releases of a log (`%cI%x1f%P%x1f<trailers>%x1f%H%x1e`): time, whether a caller's, first parent and merge commit. */
 function releaseMerges(log: string, devFirstParent: ReadonlySet<string>): { at: string; caller: boolean; first: string; second: string; merge: string }[] {
   const out = []
   for (const entry of log.split('\x1e')) {
-    const [time, parents, message, merge] = entry.trim().split('\x1f')
+    const [time, parents, trailers, merge] = entry.trim().split('\x1f')
     const [first, second] = parents?.split(/\s+/) ?? []
     if (time && first && second && devFirstParent.has(second))
-      out.push({ at: new Date(time).toISOString(), caller: isCallerRelease(message ?? ''), first, second, merge: merge?.trim() ?? '' })
+      out.push({
+        at: new Date(time).toISOString(),
+        caller: isCallerRelease((trailers ?? '').split('\x1d'), merge?.trim() ?? ''),
+        first,
+        second,
+        merge: merge?.trim() ?? '',
+      })
   }
   return out
 }
@@ -101,7 +117,10 @@ export async function releasesBy(repository: string, approved: readonly string[]
         .map((l) => l.trim())
         .filter(Boolean),
     )
-    const releases = releaseMerges(await git(repository, ['log', '--merges', '--first-parent', '--format=%cI%x1f%P%x1f%B%x1f%H%x1e', main]), devCommits)
+    const releases = releaseMerges(
+      await git(repository, ['log', '--merges', '--first-parent', `--format=%cI%x1f%P%x1f${TRAILER_FORMAT}%x1f%H%x1e`, main]),
+      devCommits,
+    )
     const violations: ReleaseViolation[] = []
     for (const r of releases.filter((x) => x.caller && !approved.some((a) => a.length >= 7 && x.second.startsWith(a)))) {
       const paths = releaseViolationPaths(

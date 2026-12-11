@@ -1,9 +1,13 @@
 /** ms-2: MCP `artifact.confirm` stores a `confirmation@1`; `intent.new` with `settledByOperator` marks an Intent; `work report` counts both as operator acts, through a real Host. */
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
+import { mergedWork } from '../support/records.ts'
+import { gitIn } from '../support/repo.ts'
 
 const cli = systemCli('system-confirm', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -70,4 +74,33 @@ test('artifact.confirm stores a confirmation@1 and the report counts it, with a 
   })
   const before = JSON.parse(cli.run(['work', 'report', '--since', '2000-01-01', '--until', '2001-01-01']).stdout).headline
   assert.equal(before.operatorActs, 0, 'acts outside the range are not counted')
+})
+
+test('through a real Host, work report counts a release whose merge commit carries the trailer Released-By: caller as releasesByCaller', async () => {
+  await cli.stop()
+  const project = realpathSync(mkdtempSync(join(home, 'repo-')))
+  const git = (...args: string[]) => gitIn(project, args)
+  git('init', '--quiet', '-b', 'main')
+  writeFileSync(join(project, 'a'), '1')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'base')
+  git('checkout', '--quiet', '-b', 'dev')
+  const release = (name: string, message: string) => {
+    git('checkout', '--quiet', 'dev')
+    writeFileSync(join(project, name), name)
+    git('add', '.')
+    git('commit', '--quiet', '-m', name)
+    git('checkout', '--quiet', 'main')
+    git('merge', '--quiet', '--no-ff', '-m', message, 'dev')
+  }
+  release('one', 'Release one\n\nReleased-By: caller')
+  release('two', 'Release two\n\nThe marker is\nReleased-By: caller\nbut here it is prose, not a trailer.\n\nMore prose.')
+  const db = new DatabaseSync(join(home, 'system', 'state.sqlite'))
+  const work = mergedWork('work:rel', { item: { id: 'rel-1', repository: project } })
+  db.prepare('INSERT OR REPLACE INTO u_system_work_work (key, value) VALUES (?, ?)').run(work.id, JSON.stringify(work))
+  db.close()
+  await cli.start()
+  const report = headline()
+  assert.equal(report.releasesByCaller, 1)
+  assert.equal(report.parts.releases, 1, 'the release that only mentions the marker in prose is the operator’s')
 })
