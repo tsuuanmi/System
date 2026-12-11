@@ -123,10 +123,10 @@ test('sch-5: a Host that does not answer exits 1 and notifies', async () => {
 })
 
 test('sch-5: a repository whose status cannot be read exits 1 and names it', async () => {
-  const r = await check(hostOf(view({ ready: [{ repository: '/w/A', error: 'no STATUS.md' }] })))
+  const r = await check(hostOf(view({ ready: [{ repository: '/w/A', error: 'repository unreadable' }] })))
   assert.equal(r.code, 1)
-  assert.match(r.err, /\/w\/A: status cannot be read: no STATUS\.md/)
-  assert.match(r.notified, /status cannot be read: no STATUS\.md/)
+  assert.match(r.err, /\/w\/A: status cannot be read: repository unreadable/)
+  assert.match(r.notified, /status cannot be read: repository unreadable/)
 })
 
 test('sch-5: Ready Items and no free Account exits 1', async () => {

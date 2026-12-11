@@ -111,9 +111,12 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
     const statusLine = '[ ] a-1 Build feature (intent: abc123def456) - todo: nobody'
     const host = fakeHost(
       {
-        status: (p) => {
+        'status.items': (p) => {
           calls.push({ method: 'status', params: p })
-          return [statusLine, 'note: read dev']
+          return {
+            items: [{ id: 'a-1', listed: true, title: 'Build feature', line: statusLine, state: 'todo' as const }],
+            notes: ['read dev'],
+          }
         },
         'work.list': (p) => {
           calls.push({ method: 'work.list', params: p })
@@ -1341,7 +1344,7 @@ test('sch-3: pass exits 1 and notifies with cause when a repository status canno
     assert.match(listener.received[0]!.body, /cause:.*not a git repository/)
 
     const hostMissing = fakeHost({
-      status: () => [`note: no STATUS.md on dev (abc123456789) in ${repo}`],
+      'status.items': () => ({ items: [], notes: [`no STATUS.md on dev (abc123456789) in ${repo}`], missing: true as const }),
       'artifact.put': () => ({ id: 'sha256:report-err2' }),
     })
     const res2 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], hostMissing, home))
