@@ -1,0 +1,58 @@
+id: i-18
+title: Rewrite work status fixtures as Item YAML and recorded Work state
+goal: 'Implements Intent sha256:b0df948a6b78b856c0bd2e7410080b3206f47fe5ddf247768055fc2ecdd91b3a. Planning baseline
+  is dev tip 596a23b59a13131ccacf1fde124d76f8703089f2 (HEAD equals local origin/dev). Fetch was refused by read-only
+  git metadata; system status had no running Host, so IDs i-18 through i-30 are proposals checked against repository
+  files, not reserved Host allocations. Read-only inventory from git grep -l -E STATUS\.md|status-parse|parseStatus
+  on packages at that tip: matching src files / test-or-helper TypeScript files: work 19/8, schedule 6/0, bootstrap
+  1/1, host-protocol 2/1, cli 2/4, mcp 0/1, verifiers 1/2, testing 0/16, workflows 0/0. Also work/bin has two matching
+  check scripts and runtime-cli has one captured JSONL transcript; the latter is evidence, not an Item fixture,
+  and stays. Matches are an inventory, not all parser imports: schedule parseStatusItems consumes structured status.items,
+  and several source matches are comments. The fixture phase is i-18 through i-26: all nine Items can run concurrently
+  in separate worktrees because their files do not intersect. Each fixture Item runs its whole named test files;
+  migration, missing-directory policy and legacy planning-format tests stay until their behavior-changing Items.
+  Rewrite status.test.ts live repositories as .system/items/*.yaml and in-memory read inputs as typed Item data,
+  without a test helper that parses Markdown. Replace checkbox-derived completion with recorded merged or satisfied
+  Works. Keep assertions for state, claims, blocked and released dependencies, idle, result context and readyCount.
+  Keep parser-only grammar tests and the intentional old missing-directory/read-path cases temporarily, clearly
+  isolated for i-27 and i-30. Use existing item@1 YAML and Work-record builders rather than inventing a fixture
+  format. This group fits one attempt: one status test file. After the fixture phase, i-27 and i-28 may run together
+  (disjoint files). i-29 is independent of their behavior but shares verify.test.ts with i-27 and verifiers.test.ts
+  with fixture i-24: run it after i-27 has merged to avoid concurrent edits, without inventing an after dependency
+  for scheduling taste. i-30 waits for i-27/i-28/i-29 because deleting the parser earlier leaves real imports/callers.
+  The ordered stream is the proposed file order .system/items/i-18.yaml through .system/items/i-30.yaml; each document
+  is one Worker attempt. Execution waves are fixture i-18..i-26 first, then behavior i-27/i-28/i-29 subject to file
+  conflicts, then i-30. The shorter after lists on i-28/i-29 express actual test/consumer prerequisites, not a forced
+  total ordering. i-29 may run alongside i-28; i-27 and i-29 both edit verify.test.ts and must not execute simultaneously.
+  No behavior Item waits for an unrelated fixture merely for priority. Direct STATUS parser/migration API importer
+  audit (src and bin, distinct files): bootstrap 1 (packages/bootstrap/src/bootstrap.ts); schedule 1 (packages/schedule/src/migrate.ts);
+  verifiers 1 (packages/verifiers/src/plan-items.ts); work 13 (packages/work/src/item.ts, packages/work/src/index.ts,
+  packages/work/src/hand-merges.ts, packages/work/src/contract.ts, packages/work/src/release-map.ts, packages/work/src/status.ts,
+  packages/work/src/gate.ts, packages/work/src/project-status.ts, packages/work/src/kinds.ts, packages/work/src/items-migrate.ts,
+  packages/work/src/operator-records.ts, packages/work/bin/check-items.ts, packages/work/bin/check-status.ts).'
+anchors:
+- path: packages/work/tests/status.test.ts
+  excerpt: 'test(''STATUS.md is parsed leniently: the aim, the Items, and a one-line reason per malformed line'',
+    () => {'
+- path: packages/work/src/status.ts
+  excerpt: ' * The status of a project (Item df-3): the Items of a repository''s `STATUS.md`'
+files:
+- path: packages/work/tests/status.test.ts
+  why: Convert live and in-memory fixtures; preserve state and scheduling coverage, isolate parser-only cases.
+tests:
+- path: packages/work/tests/status.test.ts
+  name: 'each state: done from dev, doing from a running Work with its live progress, todo is nobody'
+- path: packages/work/tests/status.test.ts
+  name: readyCount counts todo Items that are not Blocked, not done and not doing
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: All status.test.ts tests pass against current production code; live Item tests use YAML files and completed
+    Works, not checked Markdown lines.
+- text: Every surviving parseStatus use is confined to explicit retiring grammar or fallback tests, identified for
+    the later deletion; no compatibility parser is introduced in test support.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

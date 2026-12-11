@@ -1,0 +1,23 @@
+id: i-22
+title: Rewrite the MCP claim fixture as an Item file
+goal: Convert the Item claim repository in mcp.test.ts to .system/items/p-2.yaml. Preserve commandId handling and
+  the claim visible through status. No MCP tool schema, authority or instructions change.
+anchors:
+- path: packages/mcp/tests/mcp.test.ts
+  excerpt: '  const project = makeRepo({ tmp: home, branch: ''dev'', files: { ''STATUS.md'': ''Aim: a project\n-
+    [ ] p-2 Second\n'' } }).dir'
+files:
+- path: packages/mcp/tests/mcp.test.ts
+  why: Replace the claim test repository fixture only.
+tests:
+- path: packages/mcp/tests/mcp.test.ts
+  name: item_claim accepts commandId through MCP and status reports the claim
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: The named claim test and the full MCP test file pass with an Item YAML repository.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

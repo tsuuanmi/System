@@ -1,0 +1,130 @@
+id: i-30
+title: Delete status-parse and retain only the Item dependency helpers
+goal: After the live readers, command/planning consumers and check command have gone, delete status-parse.ts. Move
+  ITEM_ID unchanged to item.ts, the Item data types to the Item/status home, and the surviving dependencyProblems/cyclic/blockedBy/blockedText
+  logic to an existing Item/status module; keep them inside @system/work. Update all remaining source, check and
+  test imports and exports. Do not keep a shim named status-parse or a parseStatus repository fallback. Keep the
+  neutral Item/ParsedStatus shape where consumers need it; avoid renaming public response fields or stored formats
+  for cosmetics. Delete parser grammar tests and dead line-only Anchor/Done-when helpers only after a caller search
+  proves them unused; retain YAML anchor validation, doneWhenFileTests and stored Task/Work read paths. Keep any
+  text helper with a real non-STATUS caller. The pinned planning output decoder from i-28 is the sole permitted
+  stored-output grammar reader. The captured runtime-cli JSONL and historical ADR/research/Intent/Work text are
+  not executable read paths and must not be rewritten to make grep empty. Update package ownership maps and active
+  source comments, including schedule candidates/check/pass/docs-in-step comments; do not change those structured
+  status consumers. Record the removal and active-core/docs trend in PLAN.md; keep original ADR-0033 decision 7
+  as historical decision and add an implementation note only if needed. Inventory all remaining grep matches and
+  explain each retained stored-data/history occurrence in the Work result, with zero imports of removed files.
+anchors:
+- path: packages/work/src/status-parse.ts
+  excerpt: export const ITEM_ID = /^[a-z][a-z0-9-]*-[0-9]+$/
+- path: packages/work/src/status-parse.ts
+  excerpt: 'export function dependencyProblems(items: Item[], where: (id: string) => string): string[] {'
+- path: packages/work/src/status.ts
+  excerpt: import { blockedBy, blockedText, cyclic, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
+- path: packages/work/src/anchors.ts
+  excerpt: ' * runs it before an install, like `status-parse.ts`. An Anchor is a backticked path followed by `:
+    "<excerpt>"`.'
+- path: packages/work/src/contract.ts
+  excerpt: export { ITEM_ID } from './status-parse.ts'
+files:
+- path: packages/work/src/status-parse.ts
+  why: Delete parser after every executable caller has switched.
+- path: packages/work/src/item.ts
+  why: Own unchanged ITEM_ID and neutral Item types as needed.
+- path: packages/work/src/hand-merges.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/kinds.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/operator-records.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/release-map.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/project-status.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/index.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/gate.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/status.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/src/contract.ts
+  why: Retarget Item ID/type/dependency imports; preserve behavior and existing public data shapes.
+- path: packages/work/bin/check-items.ts
+  why: Retarget dependency/type imports to their surviving home.
+- path: packages/work/src/anchors.ts
+  why: Delete only unused line-specific helpers after caller audit.
+- path: packages/work/src/branch-names.ts
+  why: Remove obsolete parser bootstrap comment.
+- path: packages/work/src/controller.ts
+  why: Remove obsolete active-source STATUS wording without event changes.
+- path: packages/work/src/facts.ts
+  why: Update current Item-source comments; preserve old record projection.
+- path: packages/work/src/host.ts
+  why: Update current Item-source comments without service shape changes.
+- path: packages/work/src/record.ts
+  why: Update current comments only; stored schema and fold stay compatible.
+- path: packages/work/src/repository.ts
+  why: Document the Item source at the configured branch.
+- path: packages/schedule/src/candidates.ts
+  why: Remove obsolete STATUS-source comments; keep structured status consumers and existing documentation fallback.
+- path: packages/schedule/src/check.ts
+  why: Remove obsolete STATUS-source comments; keep structured status consumers and existing documentation fallback.
+- path: packages/schedule/src/pass.ts
+  why: Remove obsolete STATUS-source comments; keep structured status consumers and existing documentation fallback.
+- path: packages/schedule/src/docs-in-step.ts
+  why: Remove obsolete STATUS-source comments; keep structured status consumers and existing documentation fallback.
+- path: packages/work/tests/status.test.ts
+  why: Retarget helpers and delete parser-only grammar tests; preserve state tests.
+- path: packages/work/tests/project-status.test.ts
+  why: Retarget cyclic import.
+- path: packages/work/tests/repository.test.ts
+  why: Replace remaining marker grammar tests with YAML branch configuration validation.
+- path: packages/work/tests/item.test.ts
+  why: Pin ID parity and dependency helper behavior.
+- path: packages/work/tests/check-status.test.ts
+  why: Remove remaining imports/tests of deleted line-only helpers; retain Item-file checks.
+- path: packages/work/README.md
+  why: Authoritative source map and persisted Task compatibility now describe final code.
+- path: packages/work/tests/README.md
+  why: Update ownership notes for surviving suites.
+- path: docs/operations/scheduled-session.md
+  why: Replace live STATUS instructions where present; no changes to historical evidence.
+- path: docs/decisions/ADR-0033-items-are-schema-files.md
+  why: Implementation note of completed reader retirement; retain the original decision.
+- path: PLAN.md
+  why: Record completion and measured active-core/docs trend, with one home per fact.
+tests:
+- path: packages/work/tests/item.test.ts
+  name: ITEM_ID and dependency helpers retain YAML identity, cycles and release blocking after parser deletion
+- path: packages/work/tests/item.test.ts
+  name: 'item@1: the committed JSON Schema equals the generated one'
+- path: packages/work/tests/status.test.ts
+  name: 'a Blocked Item is shown as todo (blocked by ...), derived from what is done; a cycle shows blocked: cycle'
+- path: packages/testing/smoke/work.test.ts
+  name: a stored STATUS-derived Task and Work replay after Host restart and work show preserves their record
+entry: packages/testing/smoke/work.test.ts
+doneWhen:
+- text: No executable repository Item read, importer or export names status-parse.ts, parseStatus, items-migrate.ts
+    or the removed migrate command. Remaining STATUS text is classified in the result; captured transcripts and
+    stored data are unchanged.
+- text: ITEM_ID/schema parity, unknown dependencies, direct/mixed after/released cycles, release blocking and completed
+    Work state still pass their focused tests; the real Host stored-Work restart/show test still passes.
+- text: The live directory refusal/empty-directory matrix, real carry/plan/MCP smoke and executable Item check all
+    pass after clean package build outputs, so stale lib cannot hide imports.
+- text: Run python3 scripts/docs.py check, sync --check and impact against the Work base, corepack pnpm check, and
+    all selected .system/checks.yaml checks including format:check; run format before commit and disclose anything
+    not verified.
+after:
+- i-27
+- i-28
+- i-29
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- Every stored Task, Work and pinned planning criteria/evidence Artifact remains readable for its stored lifetime.
+- No new Item source is introduced, and the existing YAML Item schema/ID pattern does not change.
+- The Gate check rename is already operator approved through i-29 before this dependent deletion merges.
+outOfScope:
+- Deleting DNA STATUS.md, creating DNA Items or editing DNA configuration.
+- Moving modules to other packages beyond the stored-output decoder needed to delete status-parse.
+- Rewriting historical ADRs, stored evidence or the agent-log fixture.

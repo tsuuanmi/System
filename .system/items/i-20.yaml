@@ -1,0 +1,44 @@
+id: i-20
+title: Rewrite CLI status fixtures as structured Item responses
+goal: Update the four CLI test/helper files from the inventory. Use structured status.items fixtures and YAML repository
+  fixtures where a repository is read. Keep the current carry instruction wording until i-28 changes it. Remove
+  the helper assumption that only a note beginning no STATUS.md can mean missing; model missing explicitly in fake
+  responses instead of inferring it from human error text. Keep scheduling, skip/retry, failure counting, room and
+  quota assertions.
+anchors:
+- path: packages/cli/tests/items.test.ts
+  excerpt: '    assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of STATUS.md: ${statusLine}`,
+    repository: repo, item: ''a-1'' })'
+- path: packages/cli/tests/schedule-check.test.ts
+  excerpt: '  const r = await check(hostOf(view({ ready: [{ repository: ''/w/A'', error: ''no STATUS.md'' }] })))'
+- path: packages/cli/tests/status-fixture.ts
+  excerpt: '  const missing = notes.some((n) => n.startsWith(''no STATUS.md''))'
+- path: packages/cli/tests/workers-quota.test.ts
+  excerpt: '      { repository: ''/w/Other'', error: ''no STATUS.md'' },'
+files:
+- path: packages/cli/tests/items.test.ts
+  why: Replace STATUS-specific fixture assumptions; retain CLI scheduling and worker-room coverage.
+- path: packages/cli/tests/schedule-check.test.ts
+  why: Replace STATUS-specific fixture assumptions; retain CLI scheduling and worker-room coverage.
+- path: packages/cli/tests/status-fixture.ts
+  why: Replace STATUS-specific fixture assumptions; retain CLI scheduling and worker-room coverage.
+- path: packages/cli/tests/workers-quota.test.ts
+  why: Replace STATUS-specific fixture assumptions; retain CLI scheduling and worker-room coverage.
+tests:
+- path: packages/cli/tests/items.test.ts
+  name: 'sch-1: Ready Item claims, stores Task with status line, picks develop.yaml from install, submits, waits,
+    prints JSON and exits 0 on merged'
+- path: packages/cli/tests/schedule-check.test.ts
+  name: 'sch-5: no Ready Item is not a problem'
+- path: packages/cli/tests/workers-quota.test.ts
+  name: quotaLine formats both windows, a local reset time and the reading age
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: All three test suites pass before source deletion; missing-repository fake responses carry structured missing/error
+    data and do not require a STATUS.md text heuristic.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

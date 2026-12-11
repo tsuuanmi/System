@@ -1,0 +1,78 @@
+id: i-25
+title: Rewrite core and publish smoke repositories as Item files
+goal: Convert the seven listed smoke files to schema-valid YAML fixtures. Use a real tracked source/README anchor
+  instead of anchoring STATUS.md; record completed Works rather than checking boxes. Preserve task-base freshness,
+  explicit --ref, anchor/force rejection, directory anchors, branch side-effect refusal, item reuse refusal, batch
+  publish, satisfied verification and entry-test-unchanged coverage. For Done when coverage, put the entry-test
+  reference in doneWhen[].test/entry rather than parsing prose. Retain intentional fallback/missing tests until
+  i-27 and any deliberate stored historical Task text. No source changes or new harness.
+anchors:
+- path: packages/testing/smoke/cli-host.test.ts
+  excerpt: '    join(project, ''STATUS.md''),'
+- path: packages/testing/smoke/failure-kinds.test.ts
+  excerpt: '  writeFileSync(join(repo, ''STATUS.md''), ''# P\n\nAim: smoke test\n\n## Items\n\n- [ ] f-1 Fails on
+    the Site `STATUS.md`: "Aim:"\n'')'
+- path: packages/testing/smoke/provider-retry.test.ts
+  excerpt: '  writeFileSync(join(repo, ''STATUS.md''), ''# P\n\nAim: smoke test\n\n## Items\n\n- [ ] f-1 Fails in
+    the Process `STATUS.md`: "Aim:"\n'')'
+- path: packages/testing/smoke/publish-itemid.test.ts
+  excerpt: '      ''STATUS.md'': ''Aim: smoke\n\n- [ ] a-1 Once `STATUS.md`: "Aim:"\n'','
+- path: packages/testing/smoke/publish-milestone.test.ts
+  excerpt: /** A repository on `dev` with checks and a STATUS.md whose Item a-1 carries `line`, and its bare origin.
+    */
+- path: packages/testing/smoke/verify.test.ts
+  excerpt: '      ''STATUS.md'': ''Aim: a project\n- [ ] p-1 Already true `STATUS.md`: "Aim:"\n'','
+- path: packages/testing/smoke/work.test.ts
+  excerpt: '  writeFileSync(join(project, ''STATUS.md''), ''Aim: a project\n- [ ] l-1 Listed `STATUS.md`: "Aim:
+    a project"\n'')'
+files:
+- path: packages/testing/smoke/cli-host.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/failure-kinds.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/provider-retry.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/publish-itemid.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/publish-milestone.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/verify.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+- path: packages/testing/smoke/work.test.ts
+  why: Rewrite repository setup and corresponding YAML instruction/title expectations, keeping existing Host smoke
+    behavior.
+tests:
+- path: packages/testing/smoke/cli-host.test.ts
+  name: a submit killed as soon as it printed the Work ID leaves the Work running in the Host, not admitted and
+    never started (Item submitrun-1)
+- path: packages/testing/smoke/failure-kinds.test.ts
+  name: 'wfail-1: two Works whose Worker fails with kind site are counted under the Outside cause site'
+- path: packages/testing/smoke/provider-retry.test.ts
+  name: 'signretry-1: a signed-out failure runs again on another Account and succeeds'
+- path: packages/testing/smoke/publish-itemid.test.ts
+  name: an Item whose earlier Work merged is refused by task new, and accepted with --force
+- path: packages/testing/smoke/publish-milestone.test.ts
+  name: 'a Work of an Item with (branch: m/demo) merges into m/demo, created from dev, and leaves dev unchanged'
+- path: packages/testing/smoke/verify.test.ts
+  name: 'Software Engineering: a Worker that writes `satisfied` on a base that already holds ends the Work Satisfied;
+    the named tests ran on the base, and `system status` counts the Item done'
+- path: packages/testing/smoke/work.test.ts
+  name: '`task new --item` with no --ref starts from the remote tip; --ref HEAD starts from the checkout; so does
+    a Task with no Item only with --ref HEAD'
+entry: packages/testing/smoke/work.test.ts
+doneWhen:
+- text: All seven complete smoke files pass against current code through their real Host processes.
+- text: All ordinary Item repositories use YAML; the entry-test-unchanged and satisfied-on-base tests still exercise
+    the real named tests, and publish still checks the configured branch effects.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

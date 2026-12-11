@@ -1,0 +1,32 @@
+id: i-23
+title: Rewrite bootstrap fixtures to use the existing YAML path
+goal: Replace default STATUS.md fixtures and the docs-script existence assertion with Item YAML or a tracked .system/items/.gitkeep.
+  Preserve remote preference, branch, checks, false-green guard, docs temporary-worktree and read-only assertions.
+  Keep one explicit STATUS-only compatibility test until i-27 changes it red first to refusal; retain invalid YAML,
+  wrong filename and empty tracked directory coverage. Do not widen bootstrap dependency validation beyond existing
+  behavior.
+anchors:
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  excerpt: '  const files: Record<string, string | null> = { ''.system/checks.yaml'': CHECKS, ''STATUS.md'': STATUS,
+    ...fixture.files }'
+- path: packages/bootstrap/src/bootstrap.ts
+  excerpt: '    // `.system/items/` is there when it holds any file: once every Item is done and pruned it keeps
+    only `.gitkeep`, an empty Item list.'
+files:
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  why: Convert ordinary fixtures while isolating the fallback test for its behavior change.
+tests:
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  name: a passing repository passes every item, one line each
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  name: 'item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes without STATUS.md'
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: The complete bootstrap unit suite passes on the existing source, with all ordinary passing fixtures taking
+    its YAML branch.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

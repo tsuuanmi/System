@@ -1,0 +1,69 @@
+id: i-26
+title: Rewrite carry and MCP smoke repositories as Item files
+goal: 'Convert the other seven ordinary smoke fixture files in the inventory, preserving real Host startup and CLI/MCP
+  calls. Keep carry dependency, pass concurrency, skips, completion-without-merge, schedule notifications, MCP output
+  schemas/resources and first call after Host/release restart coverage. Do not rewrite items-migrate.test.ts or
+  the explicit old-format plan smoke: their behavior is retired in i-28. bootstrap-check remains a CLI check against
+  the same fixture policy and must not be replaced by a direct function test.'
+anchors:
+- path: packages/testing/smoke/bootstrap-check.test.ts
+  excerpt: '  writeFileSync(join(dir, ''STATUS.md''), ''# System status\nAim: A thing.\n- [ ] bs-1 First\n'')'
+- path: packages/testing/smoke/items-carry.test.ts
+  excerpt: '    join(project, ''STATUS.md''),'
+- path: packages/testing/smoke/schedule-carry.test.ts
+  excerpt: '  writeFileSync(join(dir, ''STATUS.md''), status)'
+- path: packages/testing/smoke/mcp-2026.test.ts
+  excerpt: '  writeFileSync(join(project, ''STATUS.md''), ''# P\n\nAim: smoke test\n\n## Items\n\n- [ ] o-1 Output
+    `STATUS.md`: "Aim:"\n'')'
+- path: packages/testing/smoke/mcp-exec.test.ts
+  excerpt: '    writeFileSync(join(project, ''STATUS.md''), ''Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`:
+    "Aim:"\n'')'
+- path: packages/testing/smoke/mcp-output.test.ts
+  excerpt: '  writeFileSync(join(project, ''STATUS.md''), ''# P\n\nAim: smoke test\n\n## Items\n\n- [ ] o-1 Output
+    `STATUS.md`: "Aim:"\n'')'
+- path: packages/testing/smoke/mcp-restart.test.ts
+  excerpt: '  writeFileSync(join(project, ''STATUS.md''), ''Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`:
+    "Aim:"\n'')'
+files:
+- path: packages/testing/smoke/bootstrap-check.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/items-carry.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/schedule-carry.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/mcp-2026.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/mcp-exec.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/mcp-output.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+- path: packages/testing/smoke/mcp-restart.test.ts
+  why: Rewrite ordinary Item repository fixtures and matching title/instruction expectations.
+tests:
+- path: packages/testing/smoke/bootstrap-check.test.ts
+  name: bootstrap check prints one line per item, exits 0 when all pass and non-zero when one fails
+- path: packages/testing/smoke/items-carry.test.ts
+  name: 'sch-1: system items carry carries a Ready Item through a real Host and skips a Blocked Item'
+- path: packages/testing/smoke/schedule-carry.test.ts
+  name: 'smoke-1: a Pass from a Schedule file runs the Item with the stub Worker and sends one line'
+- path: packages/testing/smoke/mcp-2026.test.ts
+  name: 'mcpv2-2: a client pinned to 2026-07-28 discovers system mcp and calls status; a 2025 initialize is refused
+    with -32022'
+- path: packages/testing/smoke/mcp-exec.test.ts
+  name: after the install moves to a second release and the Host restarts, status and work.submit succeed at the
+    first call, served by the new release
+- path: packages/testing/smoke/mcp-output.test.ts
+  name: 'itemf-7: tools/list shows an outputSchema for every tool, and status_items returns structuredContent that
+    matches it'
+- path: packages/testing/smoke/mcp-restart.test.ts
+  name: status and work.submit succeed at the first call after a Host restart, and the submit makes one Work
+entry: packages/testing/smoke/items-carry.test.ts
+doneWhen:
+- text: All seven complete smoke files pass using Item YAML repositories; the same CLI/MCP calls, restart and scheduling
+    assertions still run.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

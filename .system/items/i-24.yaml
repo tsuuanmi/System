@@ -1,0 +1,38 @@
+id: i-24
+title: Separate verifier live fixtures from persisted line-format coverage
+goal: Convert ordinary verifier repository fixtures to Item YAML. Split the mixed plan format test so the normal
+  YAML case and already-pinned status-lines criteria case are independently named; construct stored legacy criteria
+  and subject Artifacts directly instead of requiring a live STATUS-only repository. Keep the existing live fallback
+  admission case isolated for i-28. In verifiers.test.ts use .system/items/a-1.yaml for the arbitrary-path secrets
+  case; leave assertions about the statusmd check selection until i-29 changes that configuration. Do not delete
+  stored format enum values or evidence readers.
+anchors:
+- path: packages/verifiers/tests/plan-items.test.ts
+  excerpt: '    writeFileSync(join(repository, ''STATUS.md''), ''# Repo\n\nAim: test\n\n- [ ] a-1 Existing\n'')'
+- path: packages/verifiers/tests/verifiers.test.ts
+  excerpt: '  for (const touched of [[''docs/architecture/host.md''], [''packages/work/src/controller.ts''], [''STATUS.md'']])'
+files:
+- path: packages/verifiers/tests/plan-items.test.ts
+  why: Rewrite normal repository fixtures; isolate behavior contracts changed later.
+- path: packages/verifiers/tests/verifiers.test.ts
+  why: Rewrite normal repository fixtures; isolate behavior contracts changed later.
+tests:
+- path: packages/verifiers/tests/plan-items.test.ts
+  name: checkItemStream accepts a valid YAML stream and refuses bad YAML, schema errors, duplicates, cycles and
+    wrong intent
+- path: packages/verifiers/tests/plan-items.test.ts
+  name: persisted status-lines criteria still verify their stored subject
+- path: packages/verifiers/tests/verifiers.test.ts
+  name: a quote that differs from the page only in Markdown formatting is found
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: Both verifier suites pass on current code; a stored status-lines criteria/subject case is independent of
+    any live repository Item read.
+- text: Check-selection assertions remain present for the later gated rename, and normal Item fixture setup no longer
+    writes STATUS.md.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.
