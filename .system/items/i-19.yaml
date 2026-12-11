@@ -1,0 +1,61 @@
+id: i-19
+title: Rewrite remaining work fixtures without the STATUS reader
+goal: Convert the other six work test files in the inventory to Item YAML or typed read results. Keep fetch freshness,
+  remote/local/custom integration branch, batch prefix, anchor rejection, busy/force, claim, release-map memoization,
+  Intent propagation and i-13 after-result coverage. Seed done Items with Work records; adjust expectations for
+  YAML-carried instructions instead of a line. A fake read includes itemFiles when needed. Keep any test dedicated
+  to the retiring parser or missing-directory behavior isolated until i-27/i-30. No shared fixture helper outside
+  this package.
+anchors:
+- path: packages/work/tests/gate.test.ts
+  excerpt: import { parseStatus } from '../src/status-parse.ts'
+- path: packages/work/tests/project-status.test.ts
+  excerpt: '/** ProjectStatus: one STATUS.md reader; cyclic once per read, release holds only for `released:` dependencies
+    of this repository. */'
+- path: packages/work/tests/fresh-dev.test.ts
+  excerpt: 'const STATUS_V1 = ''Aim: x\n- [ ] a-1 First `STATUS.md`: "Aim:"\n'''
+- path: packages/work/tests/host.test.ts
+  excerpt: test('a Work submit does not hold the commit lane while STATUS.md is being read', async () => {
+- path: packages/work/tests/intent.test.ts
+  excerpt: '      ''STATUS.md'': `Aim: x\n- [ ] a-1 Plain \`STATUS.md\`: "Aim:"\n- [ ] a-2 Wanted \`STATUS.md\`:
+    "Aim:" (intent: ${prefix})\n- [ ] a-3 Lost \`STATUS.md\`: "Aim:" (intent: 000000000000)\n`,'
+- path: packages/work/tests/repository.test.ts
+  excerpt: import { parseStatus } from '../src/status-parse.ts'
+files:
+- path: packages/work/tests/gate.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+- path: packages/work/tests/project-status.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+- path: packages/work/tests/fresh-dev.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+- path: packages/work/tests/host.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+- path: packages/work/tests/intent.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+- path: packages/work/tests/repository.test.ts
+  why: Rewrite Item fixtures and their instruction/state expectations, preserving the behavior under test.
+tests:
+- path: packages/work/tests/gate.test.ts
+  name: 'gate: a Ready Item is decided with its note; the note opens with its line'
+- path: packages/work/tests/project-status.test.ts
+  name: a read with many blocked Items computes cyclic once
+- path: packages/work/tests/fresh-dev.test.ts
+  name: status shows a commit that landed on the origin after the fetch, and fetches again only when the last fetch
+    is old
+- path: packages/work/tests/host.test.ts
+  name: a stuck lane section is named by host status, and logged once after laneQuietMs, and again when it ends
+- path: packages/work/tests/intent.test.ts
+  name: an intent has a title and a body; supersedes is optional
+- path: packages/work/tests/repository.test.ts
+  name: 'integrationBranch: develop reads STATUS.md from origin/develop'
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: All six complete test files pass on current code with their live repositories using .system/items/*.yaml.
+- text: No test in this group relies on parseStatus to manufacture an ordinary status read; current non-default
+    branch, release and after-result behaviors remain covered.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

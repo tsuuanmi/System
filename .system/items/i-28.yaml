@@ -1,0 +1,106 @@
+id: i-28
+title: Delete migration and make new plan Works propose YAML only
+goal: Delete system items migrate registration and its two implementations, and remove their public exports. Replace
+  its smoke with command-absence/help/no-write assertions through a started Host CLI. New plan criteria require
+  a Task base with a tracked .system/items/ tree, pin item-files even when it holds only .gitkeep, and refuse a
+  missing directory with one clear directory-naming message. A missing Task/base also refuses clearly rather than
+  defaulting to status-lines. Update plan.yaml, its comments and instructions, and docs to propose YAML only. Do
+  not alter a previously admitted Workflow spec or its pinned criteria Artifacts. Move only the minimal proposed-line
+  decoder needed by already-pinned status-lines criteria into the verifier, with its dependency-cycle/intent/duplicate
+  semantics tested on immutable subjects. It never reads a repository STATUS.md, never handles new criteria and
+  stays readable for the life of the stored record, without an N-1 expiry. Keep plan-items-criteria@1 and plan-items-check@1
+  enum values so stored Artifacts still decode; bump verifier version for new behavior while honoring pinned criteria.
+  Update carry task wording and CLI/Host operation descriptions that still direct users to STATUS.md; preserve structured
+  status.items consumers. This is bounded command/planning cleanup, not a general module move.
+anchors:
+- path: packages/cli/src/items-command.ts
+  excerpt: '    .command(''migrate'')'
+- path: packages/schedule/src/migrate.ts
+  excerpt: '/** `system items migrate`: the Item files of a repository''s STATUS.md, written to its checkout. Commits
+    nothing and deletes nothing. */'
+- path: packages/work/src/items-migrate.ts
+  excerpt: ' * `system items migrate` (ADR-0033 decision 7, Item itemf-9): a STATUS.md read into `item@1` files,
+    one per open line and one per done line an open Item'
+- path: packages/verifiers/src/plan-items.ts
+  excerpt: '    format: z.enum([''item-files'', ''status-lines'']),'
+- path: packages/workflows/plan.yaml
+  excerpt: '# a YAML stream of `item@1` documents when the repository has `.system/items/`, or STATUS.md Item lines
+    otherwise. Nothing'
+- path: packages/schedule/src/carry.ts
+  excerpt: '  const instructions = [`Carry out Item ${id} of STATUS.md: ${itemLine}`, ...(await docsToKeepInStep(repository,
+    itemLine))].join(''\n'')'
+files:
+- path: packages/cli/src/items-command.ts
+  why: Remove migrate registration/import and update Item carry help.
+- path: packages/schedule/src/index.ts
+  why: Remove migrateItems export.
+- path: packages/schedule/src/migrate.ts
+  why: Delete obsolete command implementation.
+- path: packages/work/src/items-migrate.ts
+  why: Delete migration conversion implementation.
+- path: packages/work/src/contract.ts
+  why: Remove migration exports only; parser API exports remain until i-30 so independent bootstrap work still builds.
+- path: packages/verifiers/src/plan-items.ts
+  why: New YAML-only admission; retain decoding/verification of immutable old criteria.
+- path: packages/verifiers/src/pinned-item-lines.ts
+  why: Only the stored planning-output decoder needed when status-parse.ts is deleted.
+  new: true
+- path: packages/verifiers/tests/plan-items.test.ts
+  why: Red-first new admission cases and existing pinned-format verification cases.
+- path: packages/workflows/plan.yaml
+  why: YAML-only proposal instructions and useful missing-directory refusal, version the changed Workflow.
+- path: packages/testing/smoke/items-migrate.test.ts
+  why: Replace retired migration success smoke with command removal/no writes.
+- path: packages/testing/smoke/plan-items.test.ts
+  why: Real Host YAML-only plan and missing/empty cases.
+- path: packages/cli/tests/items.test.ts
+  why: Adjust exact carry instructions after changing production wording.
+- path: packages/schedule/src/carry.ts
+  why: Task instruction names Item files.
+- path: packages/cli/src/cli.ts
+  why: Remove current STATUS-directed help text.
+- path: packages/host-protocol/src/operations.ts
+  why: Update current Item source descriptions without changing operation shapes.
+- path: packages/host-protocol/src/workers-view.ts
+  why: Update Item-source comments; keep structured data contract.
+- path: packages/cli/README.md
+  why: Remove migration command and STATUS-based carry guidance.
+- path: packages/schedule/README.md
+  why: Remove migration export/map and update Item source.
+- path: packages/verifiers/README.md
+  why: New criteria policy and retained stored output decoder, version and format semantics.
+- path: packages/workflows/README.md
+  why: YAML-only plan output.
+- path: docs/architecture/workflow-composition.md
+  why: Update the authoritative plan output description.
+tests:
+- path: packages/testing/smoke/items-migrate.test.ts
+  name: items migrate is absent from help and refuses without writing files through a real Host CLI
+  redFirst: true
+- path: packages/testing/smoke/plan-items.test.ts
+  name: new plan Works emit YAML only; absent Item directories refuse and tracked empty directories plan normally
+  redFirst: true
+- path: packages/verifiers/tests/plan-items.test.ts
+  name: new criteria are item-files only; stored status-lines criteria still verify unchanged subjects
+  redFirst: true
+entry: packages/testing/smoke/plan-items.test.ts
+doneWhen:
+- text: The real Host CLI does not advertise migrate; invoking it exits nonzero and writes no Item, including a
+    checked-only DNA-shaped STATUS fixture.
+- text: Real plan Works on YAML or tracked .gitkeep repositories propose verified Item YAML; new planning on a missing
+    directory refuses, never offers a Markdown fallback.
+- text: Stored status-lines criteria and evidence still parse, and their valid/invalid stored subjects keep equivalent
+    verdicts for duplicates, markers, cycles, wrong Intent and malformed lines.
+- text: Carry, MCP descriptions and Workflow documentation agree on Item YAML; run affected unit and real Host smoke
+    suites and docs checks.
+after:
+- i-24
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- Do not rewrite stored criteria, evidence, Workflow specs, Tasks or Works.
+- The retained decoder reads a stored planning output only; it is not a repository Item source.
+- No DNA files are changed and no migrate bug fix is introduced before deleting that command.
+outOfScope:
+- Live gate/bootstrap fallback removal belongs to i-27; check configuration belongs to i-29.
+- Moving modules out of @system/work except the minimal decoder needed for parser deletion.
