@@ -1,0 +1,49 @@
+title: Move the helpers with a single consumer from @system/work into that consumer
+goal: "Architecture review of 2026-12-11, issue 1 (the `@system/work` hub). Three modules are used by nothing inside
+  `@system/work` except the re-export in `contract.ts`, and by exactly one other package: `gates.ts` by
+  `packages/effects/src/github.ts`, `hold.ts` by `packages/cli/src/cli.ts`, `profile-migration.ts` by
+  `packages/doctor/src/index.ts`. Move each module and its test into its consumer, and drop their lines from
+  `packages/work/src/contract.ts`. `checks-file.ts` stays in work (gates.ts imports `parseChecksFile` through the contract). `hold.ts`
+  reads `OUTSIDE_HOLD` of `outside.ts`, which the contract does not export yet: the contract gains that one export.
+  Behaviour-keeping."
+anchors:
+  - path: packages/work/src/contract.ts
+    excerpt: "export { gatedFiles, gatesOf } from './gates.ts'"
+  - path: packages/work/src/contract.ts
+    excerpt: "export { holdDecision } from './hold.ts'"
+  - path: packages/work/src/contract.ts
+    excerpt: "export { profileMigration, profileMigrationOfFiles } from './profile-migration.ts'"
+  - path: packages/doctor/src/index.ts
+    excerpt: "import { profileMigrationOfFiles } from '@system/work/contract'"
+files:
+  - path: packages/work/src/gates.ts
+    why: moves to packages/effects/src/gates.ts
+  - path: packages/work/src/hold.ts
+    why: moves to packages/cli/src/hold.ts
+  - path: packages/work/src/profile-migration.ts
+    why: moves to packages/doctor/src/profile-migration.ts
+  - path: packages/work/src/contract.ts
+    why: drops the three re-exports and exports OUTSIDE_HOLD
+  - path: packages/effects/src/github.ts
+    why: imports gatesOf and gatedFiles locally
+  - path: packages/cli/src/cli.ts
+    why: imports holdDecision locally
+  - path: packages/doctor/src/index.ts
+    why: imports profileMigrationOfFiles locally
+  - path: packages/work/tests/gates.test.ts
+    why: moves with its module
+  - path: packages/work/tests/hold.test.ts
+    why: moves with its module
+  - path: packages/work/tests/profile-migration.test.ts
+    why: moves with its module
+tests: []
+entryNone: "behaviour-keeping move; the moved unit tests and the existing smoke tests of the gate hold, publish and doctor are the guard"
+doneWhen:
+  - text: "gates.ts, hold.ts and profile-migration.ts live in their one consumer; @system/work's contract no longer exports them; build, typecheck, lint, layers, unit and smoke pass with no test assertion changed"
+tier: economy
+invariants:
+  - A change to a Gate path is still held for the operator's approve
+  - "`system doctor` reports the same profile migration"
+outOfScope:
+  - checks-file.ts, which several packages read
+  - Any new package
