@@ -27,11 +27,11 @@ const SE = join(home, 'software-engineering-checks.yaml')
 writeFileSync(
   SE,
   readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-    .replace('uses: ship.yaml', 'uses: checks.yaml')
+    .replace('uses: integrate.yaml', 'uses: checks.yaml')
     .replace('    with: { event: pull_request }\n', '')
-    .replace('ship.checks, ship.publish', 'ship.checks'),
+    .replace('integrate.checks, integrate.publish', 'integrate.checks'),
 )
-writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'checks.yaml')))
+writeFileSync(join(home, 'checks.yaml'), readFileSync(join(repo, 'packages', 'workflows', 'verify.yaml')))
 
 before(async () => {
   assert.equal(system(['init']).status, 0)

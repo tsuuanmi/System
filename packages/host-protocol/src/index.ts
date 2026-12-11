@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url'
 import type { Caller, Host, WorkChange } from '@system/work'
 import { CLOCKS, AnchorError, ItemFinishedError, callerSchema, describeIssues, z } from '@system/work/contract'
 
+export type { WorkTrace } from './trace.ts'
+
 /** The package version, shown by `host.hello`; it does not tell two builds apart. */
 export const PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 

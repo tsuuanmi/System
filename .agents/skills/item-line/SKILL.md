@@ -18,11 +18,10 @@ names the defect that taught it.
    what you change (carrybase-1 changed `newTask`, and the handler never reached that branch).
 3. **Read why code exists before removing it.** Run `git log -S '<text>'` and read the commit and the run it cites.
    "Only the stand-ins throw it" was wrong: real Chrome throws it too (webtext-1).
-4. **Pick an unused ID.** It must appear neither in `git log -S '<id>' -- .system/items STATUS.md` nor in
-   `system work list --json`. An old Work keeps the ID (flaky-3).
 
 ## The line
 
+- **Leave `id` out of `item.new`.** The Host gives the Item the next `i-<n>` of its repository and returns it (ADR-0041).
 - **Anchor every claim about the code.** Write it as `` `path`: "verbatim excerpt" ``, copied from the file at the
   integration branch's tip. A claim you cannot anchor is a guess, so check it or drop it. Write a file the Item
   creates as `new path`.

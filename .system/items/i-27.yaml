@@ -1,0 +1,118 @@
+id: i-27
+title: Remove live STATUS reads while keeping stored Works readable
+goal: 'After all fixture rewrites, remove STATUS repository reads from readStatus, newTask, live anchors and unchangedEntryTests,
+  and bootstrap. Policy at the pinned git tip: absent .system/items/ is missing, items empty, exactly one problem
+  naming .system/items/ and the read ref; never inspect STATUS.md to decide it. A tracked .system/items/.gitkeep
+  with no YAML is a valid empty list, missing false, no problem, readyCount 0; a merely untracked empty working-tree
+  directory is absent at the tip and refuses. Valid, malformed and checked STATUS.md must all be ignored when Item
+  YAML exists. Gate claim/task/work admission and carry surface the same root problem rather than a second misleading
+  no-line error; force remains the documented gate override and never lifts anchor validity. Through status.items/workers.list
+  and CLI status expose existing structured missing/problem fields, without a parallel human-text heuristic. DNA
+  after PR #605 is absent until its operator commits .system/items/.gitkeep or item.new writes its first real Item:
+  absence refuses clearly even when no open Item exists; do not synthesize placeholder Items or special-case DNA.
+  Keep item.new able to create the first real file in a repository with an absent directory. A stored Task with
+  an old Item ID, instructions containing a STATUS line, base commit and no item@1 context remains valid; fold/restart/show
+  uses its immutable Task/events, never requires today''s Item file and never reparses STATUS.md. For old bases
+  unchangedEntryTests uses the YAML when present and returns no named Item tests otherwise; it does not re-read
+  old STATUS.md. Pin this limit in a regression. Read the DSH skill before any plugin shape change; this Item needs
+  none.'
+anchors:
+- path: packages/work/src/gate.ts
+  excerpt: '  const text = await readAt(repository, commit, ''STATUS.md'')'
+- path: packages/work/src/index.ts
+  excerpt: '        const text = await readAt(repository, base, ''STATUS.md'')'
+- path: packages/work/src/project-status.ts
+  excerpt: '  return status.itemFiles?.get(item.id)?.anchors ?? titleAnchors(item.title)'
+- path: packages/bootstrap/src/bootstrap.ts
+  excerpt: '    const text = await show(''STATUS.md'')'
+- path: packages/work/src/kinds.ts
+  excerpt: '    item: z.string().regex(ITEM_ID).optional(),'
+files:
+- path: packages/work/src/gate.ts
+  why: Remove fallback read; report one missing-directory problem and YAML-based gate refusals.
+- path: packages/work/src/index.ts
+  why: Require ItemFile for new Tasks and anchors; remove historical-base STATUS lookup from unchangedEntryTests
+    without changing stored Task/Work decoding.
+- path: packages/work/src/project-status.ts
+  why: Read live anchors only from Item files; keep public response shape.
+- path: packages/bootstrap/src/bootstrap.ts
+  why: Remove strict STATUS fallback and update CLI help.
+- path: packages/work/tests/gate.test.ts
+  why: Add red-first absence/empty/ignore cases and update gate wording assertions.
+- path: packages/work/tests/status.test.ts
+  why: Replace intentional live STATUS-read tests with equivalent YAML commit/ref tests.
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  why: Make STATUS-only fallback refusal red first.
+- path: packages/host-protocol/tests/operations.test.ts
+  why: Update obsolete gate refusal wording; exercise absent-directory data.
+- path: packages/testing/smoke/work.test.ts
+  why: Real Host refusal and persisted old Task/Work restart/show regression.
+- path: packages/testing/smoke/bootstrap-check.test.ts
+  why: Exercise the changed bootstrap CLI with Host running and absent/empty tracked Item trees.
+- path: packages/bootstrap/README.md
+  why: Document YAML-only readiness and tracked .gitkeep.
+- path: docs/operations/using-system.md
+  why: Replace the live STATUS instructions with Item YAML, clear refusal and empty-directory policy.
+- path: docs/architecture/host.md
+  why: Update the authoritative live Item source and preserve historical Work readability.
+- path: packages/testing/smoke/verify.test.ts
+  why: Pin YAML and old-base entry-test discovery behavior.
+- path: packages/testing/smoke/items.test.ts
+  why: Retain first Item creation in an absent directory.
+tests:
+- path: packages/work/tests/gate.test.ts
+  name: YAML-only reads refuse an absent .system/items/ once and ignore STATUS.md
+  redFirst: true
+- path: packages/bootstrap/tests/bootstrap.test.ts
+  name: bootstrap refuses absent .system/items/ and accepts tracked .gitkeep regardless of STATUS.md
+  redFirst: true
+- path: packages/testing/smoke/work.test.ts
+  name: YAML-only entries refuse STATUS-only repositories and accept an empty tracked Item directory
+  redFirst: true
+- path: packages/testing/smoke/work.test.ts
+  name: a stored STATUS-derived Task and Work replay after Host restart and work show preserves their record
+  redFirst: true
+- path: packages/testing/smoke/bootstrap-check.test.ts
+  name: bootstrap CLI refuses an absent Item directory once and accepts tracked .gitkeep with the real Host running
+  redFirst: true
+- path: packages/testing/smoke/items.test.ts
+  name: item.new can write the first real Item when .system/items/ is absent
+- path: packages/testing/smoke/verify.test.ts
+  name: unchangedEntryTests reads YAML bases and does not read STATUS for stored legacy bases
+  redFirst: true
+entry: packages/testing/smoke/work.test.ts
+doneWhen:
+- text: Absent directory, STATUS-only and neither-file repositories have one directory-naming refusal through the
+    real Host entries; a tracked empty directory is valid empty state and STATUS.md content cannot affect it.
+  test:
+    path: packages/testing/smoke/work.test.ts
+    name: YAML-only entries refuse STATUS-only repositories and accept an empty tracked Item directory
+- text: A record seeded with an immutable old-format Task survives a real Host restart; system work show returns
+    the same Task ID, Item identity and event-derived state without any current Item file or STATUS.md read.
+  test:
+    path: packages/testing/smoke/work.test.ts
+    name: a stored STATUS-derived Task and Work replay after Host restart and work show preserves their record
+- text: task.new still carries item@1 and Intent, exact base, after results and branch; anchor rejection and force
+    behavior remain covered.
+- text: Run affected unit/Host smoke suites, docs check, sync --check, impact against the Work base, and required
+    checks; documentation changes ship with this behavior.
+after:
+- i-18
+- i-19
+- i-20
+- i-21
+- i-22
+- i-23
+- i-25
+- i-26
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- Stored Task/Work schemas and event fold retain every existing accepted record; do not migrate or discard records.
+- No repository Item is read from STATUS.md, including from the Task base for entry-test discovery.
+- Current Item IDs and Host allocation remain unchanged, and first item.new can create the directory.
+- No global policy change to force, verification or scheduling.
+outOfScope:
+- Deleting DNA STATUS.md or editing DNA; committing its .gitkeep is an operator action.
+- Parser, migration command and Gate-check deletion follow in separate Items; no package extraction beyond removal
+  needs.

@@ -11,7 +11,7 @@ import { promisify } from 'node:util'
 import { Command } from 'commander'
 import { parse as parseYaml } from 'yaml'
 import { addWorktree, git, listTree, readAt, removeWorktree, resolve, toplevel } from '@system/git'
-import { branchRef, CHECKS_FILE, CLOCKS, itemSchema, parseChecksFile, parseStatus, repositoryConfig } from '@system/work/contract'
+import { branchRef, CHECKS_FILE, CLOCKS, itemSchema, parseChecksFile, repositoryConfig } from '@system/work/contract'
 
 interface BootstrapResult {
   name: string
@@ -19,7 +19,6 @@ interface BootstrapResult {
   problem?: string
 }
 
-const GITHUB = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?|[^@/\s:]+@)github\.com[:/]/i
 /** A glob that reaches only documentation: `*.md` (any depth) and `docs/**`. */
 const DOCS_ONLY = /^(?:docs\/.*|(?:\*\*\/)?[^/]*\.md)$/
 
@@ -37,11 +36,11 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
     return problem
   }
 
-  const { integrationBranch, remote, batchPrefix } = await repositoryConfig(top)
+  const { integrationBranch, remote } = await repositoryConfig(top)
   await item('origin', async () => {
     const url = (await git(top, ['remote', 'get-url', remote]).catch(() => '')).trim()
-    if (!url) return `the repository has no remote named ${remote}`
-    return GITHUB.test(url) ? undefined : `${remote} is ${url}, which is not on github.com`
+    // ADR-0043: any git host will do; a remote off GitHub is published over git alone.
+    return url ? undefined : `the repository has no remote named ${remote}`
   })
 
   // Read as `status` reads: the remote's integration branch (origin/dev by default), else the local one.
@@ -80,15 +79,7 @@ export async function bootstrapCheck(path: string, options: { docsBackstopMs?: n
       }
       return undefined
     }
-    // N-1: a repository still on STATUS.md passes; the release after the one that ships itemf-10 removes this path.
-    const text = await show('STATUS.md')
-    if (text === undefined) return missing(`${ITEMS_DIR} or STATUS.md`)
-    try {
-      parseStatus(text, { strict: true, batchPrefix })
-      return undefined
-    } catch (error) {
-      return message(error)
-    }
+    return missing(ITEMS_DIR)
   })
 
   // N-1: DNA still keeps its docs checker at tools/docs.py (the layout before a4b63077 moved System's own to scripts/). Remove this fallback in the first System release made after DNA's tools/ has moved to scripts/ (DNA has no Item for that move yet; look for it in DNA's STATUS.md before each release).
@@ -143,9 +134,7 @@ export async function bootstrapMain(args: string[], out: (text: string) => void)
   const bootstrap = program.command('bootstrap').description('check that a repository is ready for System')
   bootstrap
     .command('check')
-    .description(
-      'read-only: origin on github.com, dev branch, checks file, false-green guard, Item files (STATUS.md before itemf-10), docs check; one line per item, non-zero exit if any fails',
-    )
+    .description('read-only: origin remote, dev branch, checks file, false-green guard, Item files, docs check; one line per item, non-zero exit if any fails')
     .option('--repo <path>', 'a git repository', '.')
     .action((options: { repo: string }) => {
       run = async () => {

@@ -1,27 +1,15 @@
 # Canary: the research Workflow, whose accept fails an inconclusive citation check instead of holding the Work (the web canary measures, no operator decides).
-# The investigate instructions are the research Workflow's, one prompt file.
+# The steps, the instructions, the retry and the criteria are research.yaml's; only the accept is the canary's own.
 schema: system.workflow/v1
 id: canary
-version: 2
+version: 3
 steps:
-  - id: investigate
-    capabilities: [web.search, tier.standard]
-    # One further attempt after its own retryable failure, and one after a failing citation check, which is handed to it as the input `failure`.
-    retry: { onFail: [investigate, citations], max: 1 }
+  - id: research
+    uses: research.yaml
     inputs:
-      question: $work.input
-    outputs: [report, sources]
-    instructions: { file: prompts/investigate.md }
-  - id: citations
-    dependsOn: [investigate]
-    verify:
-      capability: research.citation-check
-      subject: $steps.investigate.sources
-      criteria: citations-v5
-      inputs:
-        report: $steps.investigate.report
+      input: $work.input
   - id: accept
-    dependsOn: [citations]
+    dependsOn: [research]
     accept:
-      requires: [citations]
+      requires: [research.citations]
       inconclusive: fail

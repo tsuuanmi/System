@@ -18,7 +18,7 @@ is the basic durable unit. A Workflow is a versioned **config file** interpreted
 by a single generic Work Controller; it is not a code module per use case.
 The decision is [ADR-0002](../decisions/ADR-0002-work-primitive-configured-workflows.md).
 The Scheduled session ([ADR-0020](../decisions/ADR-0020-the-scheduled-session-is-a-deterministic-caller.md))
-never runs `packages/workflows/plan.yaml`; only the Operator's caller session does (`plan.yaml` proposes a YAML stream of `item@1` files when `.system/items/` exists, else STATUS.md lines, verified by `plan.items-check`, ADR-0033 decision 6).
+never runs `packages/workflows/plan.yaml`; only the Operator's caller session does (`plan.yaml` proposes a YAML stream of `item@1` files (a base without a tracked `.system/items/` is refused), verified by `plan.items-check`, ADR-0033 decision 6).
 
 ## Ownership and lifecycle
 
@@ -56,7 +56,7 @@ one form:
 | Form | Fields | Meaning |
 |---|---|---|
 | Worker step | `capabilities`, `outputs`, optional `inputs` (`name: $work.input` or `$steps.<step>.<slot>`), optional `instructions` (a string, or `{ file: <path> }`: the file beside the Workflow file, read and pinned as text at admission like a Sub-workflow, ADR-0027; a missing file refuses the admission naming it), optional `retry` (with `rerunUnchanged`, sc-9), optional `mayBeEmpty`, optional `optionalOutputs` (written only when they apply; read only by a step with `when` naming one; on a step whose first output is judged, one counts only from an attempt that started from the Task's base and changed nothing: from a reopened attempt with a `previous` change or from one that changed files it is dropped, and the observed reason says so), optional `preferOtherProvider` (Worker steps of the Workflow: the Accounts of a Provider none of them was dispatched to are chosen from alone, if any can take the step now; else the chosen Account's reason says none could) | one Worker attempt; each output slot must name a stored Artifact; `instructions` (up to 8 KiB) tell the Worker what this step needs, such as an output format |
-| verify step | `verify: {capability, subject, criteria, inputs?, event?, merge?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `merge` sets to `merge_group` (ckt-8); `merge: true` (ADR-0027, `ship.yaml`) makes the verifier judge the merge of the subject with the base's current tip, on the step's event and `merge_group`, and a conflict fails the step and reopens the Worker step on the tip ([verifiers README](../../packages/verifiers/README.md), "Merge") |
+| verify step | `verify: {capability, subject, criteria, inputs?, event?, merge?}` | one verifier call on the exact Artifact the `subject` reference resolves to; `inputs` (as a Worker step's) hands it further exact Artifacts, such as the report beside the sources; `event` (`pull_request`, `merge_group` or `release`) is the `on:` event whose checks the verifier runs, which the Workflow `merge` sets to `merge_group` (ckt-8); `merge: true` (ADR-0027, `integrate.yaml`) makes the verifier judge the merge of the subject with the base's current tip, on the step's event and `merge_group`, and a conflict fails the step and reopens the Worker step on the tip ([verifiers README](../../packages/verifiers/README.md), "Merge") |
 | effect step | `effect: {capability, subject, requires: [verify steps], params?}` | one external effect of the exact subject, only after every required verdict on that subject is `pass`; recorded as intent, then outcome |
 | accept step | `accept: {requires: [verify steps], approval?: operator, inconclusive?: fail}` | the terminal decision (`inconclusive: fail` ends the Work failed on an inconclusive verdict instead of holding it); at most one, and last |
 | any step but a Worker step | optional `when: $steps.<step>.<slot>` / `unless:` (an optional output), on a verify step also `result: satisfied` | the step runs only when that output was written (`when`) or not (`unless`), else it is `skipped` and counts as done; a `uses` step's condition applies to all its steps; a passing `result` step ends the Work succeeded with that result (ro-15, GLOSSARY: Satisfied) |
@@ -69,7 +69,7 @@ account offers the tiers it has a model for. Routing never names a model.
 **Sub-workflows** are joined by the compiler before preflight, as GitHub
 Actions' composite actions are expanded in place. A `uses` step is replaced
 by the used Workflow's steps, their IDs, references and requirements under the
-using step's ID (step `checks` of `checks.yaml`, used by step `checks`,
+using step's ID (step `checks` of `verify.yaml`, used by step `checks`,
 becomes `checks.checks`). `inputs.input` is what the Sub-workflow reads as
 `$work.input` (default: the using Workflow's input), and `outputs` names the
 outputs the using Workflow reads as `$steps.<uses step>.<slot>`. `with` passes
@@ -78,12 +78,14 @@ parameters: the Sub-workflow reads `$with.<name>` in a verify step's `event` and
 values. A `$with` name the step does not give, and a `with` key the Sub-workflow
 does not read, are refused at admission naming both. A `dependsOn`
 on the using step means all its steps; `requires` names joined steps by their
-full ID. The compiler's refusals (recursion, depth, a Sub-workflow with an accept step, a `.` in a step ID, more than 32
-steps once joined) are in `workflow.ts`. The resolved spec has no `uses` left, so the
+full ID. A Sub-workflow's own accept step is dropped when it is joined (the using Workflow may accept on the joined
+verify steps as `<uses step>.<step>`); one with `approval: operator` is refused. The compiler's refusals (recursion, depth,
+a Sub-workflow whose accept step has an Approval, a `.` in a step ID, more than 32
+steps once joined, counted after the drop) are in `workflow.ts`. The resolved spec has no `uses` left, so the
 controller, replay, per-step retry, slots and budgets apply as written. 
-`develop.yaml`, `maintain.yaml`, `merge.yaml` and `land.yaml` (no Worker step) share one tail this way:
-[`ship.yaml`](../../packages/workflows/ship.yaml) (`checks`, then `publish`), used by a step `ship`
-(`ship.checks`, `ship.publish`) with `with: { event: ... }`; each keeps its own accept.
+`develop.yaml`, `maintain.yaml` and `merge.yaml` share one tail this way:
+[`integrate.yaml`](../../packages/workflows/integrate.yaml) (`checks`, then `publish`), used by a step `integrate`
+(`integrate.checks`, `integrate.publish`) with `with: { event: ... }`; each keeps its own accept. Run on its own (Land, no Worker step) it accepts on its `checks`, and with no using step a verify step's `$with.event` is left out, so the verifier runs its default `pull_request` (any other `$with` value alone is still refused).
 `merge.yaml`'s Worker merges a Batch branch with `git merge --no-commit --no-ff`, and `captureTree` records a real merge commit (second parent `MERGE_HEAD`), so the branch's commits are ancestors of `dev` and of a release: their `Docs-Unchanged:` trailers count in the integration Work, and their Items are released with it.
 The CLI sends the used files it finds beside the using file; the Host reads the rest
 ([runbook](../operations/using-system.md#using-system-from-an-agent)).
@@ -103,7 +105,7 @@ to a repository), [`workflows/maintain.yaml`](../../packages/workflows/maintain.
 only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and gives both of its independent proposals one Role (`brainstorm.idea`,
 held by any number of Accounts); each proposal's `preferOtherProvider` names the
-other, so the two run on Accounts of two Providers while the Host has them free. [`workflows/research-lanes.yaml`](../../packages/workflows/research-lanes.yaml) runs the same question in two lanes (`research.lane`, each preferring another Provider than the other's), checks each answer, and merges them in a `research.synthesis` step that says where they differ. [`workflows/review.yaml`](../../packages/workflows/review.yaml) has four Workers (`critique.finding`) read one repository or change, each from one angle and each preferring the other three's Providers, then a frontier `critique.synthesis` step checks their findings and writes the one summary; it has no Verifier. Research's `investigate` needs `web.search`, an
+other, so the two run on Accounts of two Providers while the Host has them free. [`workflows/research-lanes.yaml`](../../packages/workflows/research-lanes.yaml) runs the same question in two lanes (`research.lane`, each preferring another Provider than the other's), checks each answer, and merges them in a `research.synthesis` step that says where they differ. [`workflows/review.yaml`](../../packages/workflows/review.yaml) has four Workers (`critique.finding`) read one repository or change, each from one angle and each preferring the other three's Providers, then a frontier `critique.synthesis` step checks their findings and writes the one summary; it has no Verifier. [`workflows/synthesise.yaml`](../../packages/workflows/synthesise.yaml) is one frontier `research.synthesis` step (no `web.search`) that merges the reports in the Task's context into one report, then a `citations` check. Research's `investigate` needs `web.search`, an
 [Ability](../../GLOSSARY.md) of the web Runtime alone, not a [Role](../../GLOSSARY.md) (see
 [workflows/README.md](../../packages/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take

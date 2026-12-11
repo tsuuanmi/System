@@ -381,6 +381,9 @@ importers:
       '@system/work':
         specifier: workspace:*
         version: link:../work
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -446,6 +449,9 @@ importers:
 
   packages/host-protocol:
     dependencies:
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
       '@system/work':
         specifier: workspace:*
         version: link:../work

@@ -16,7 +16,7 @@ steps:
     outputs: [change]
     optionalOutputs: [satisfied]
     # One automatic further attempt on the same change when the checks fail, and one on the base's new tip when the publish is refused for a conflict or a failing check on the merge (sc-7).
-    retry: { onFail: [ship.checks, ship.publish], max: 1, rerunUnchanged: true }
+    retry: { onFail: [integrate.checks, integrate.publish], max: 1, rerunUnchanged: true }
     instructions: { file: prompts/implement.md }
 
   - id: satisfied-check
@@ -28,15 +28,15 @@ steps:
       subject: $work.input
       criteria: satisfied-tests-v1
       inputs: { tests: $steps.implement.satisfied }
-  - id: ship
+  - id: integrate
     dependsOn: [implement]
     unless: $steps.implement.satisfied
-    uses: ship.yaml
+    uses: integrate.yaml
     inputs:
       input: $steps.implement.change
     with: { event: pull_request }
   - id: accept
-    dependsOn: [ship]
+    dependsOn: [integrate]
     unless: $steps.implement.satisfied
     accept:
-      requires: [ship.checks]
+      requires: [integrate.checks]

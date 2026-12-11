@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { launcherText } from '../bin/service.mjs'
@@ -173,7 +173,7 @@ test('a new commit of main is built, checked by a System Work on that commit, th
     'git -C /i/source show',
   ])
   assert.ok(m.ran.some((line) => line.includes(`--repo /i/source --ref ${SHA}`)))
-  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/checks.yaml --input sha256:task`)))
+  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/verify.yaml --input sha256:task`)))
   assert.equal(m.links.get('/i/current'), `releases/${SHA}`)
   assert.ok(m.probes() >= 1)
   assert.ok(m.log.some((line) => line.includes('work:checked')))
@@ -657,7 +657,7 @@ test('finishPending: runs the check for a record of its own commit once the upda
   }
 })
 
-test('a running release that knows the release criteria is checked on the release event; an older one with the file checks.yaml (ct-1)', async () => {
+test('a running release that knows the release criteria is checked on the release event; an older one with the file verify.yaml (ct-1)', async () => {
   const known = machine({ current: OLD })
   known.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_RELEASE = 'repo-checks-release-v1'\n")
   assert.equal(await update(known.deps), 0)
@@ -674,7 +674,7 @@ test('a running release that knows the release criteria is checked on the releas
   const older = machine({ current: OLD })
   older.written.set(`/i/releases/${OLD}/packages/verifiers/src/checks.ts`, "export const REPO_CHECKS_V2 = 'repo-checks-v2'\n")
   assert.equal(await update(older.deps), 0)
-  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/checks.yaml`)))
+  assert.ok(older.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/verify.yaml`)))
   assert.ok(!older.written.has('/i/release-check.yaml'))
 })
 
@@ -926,7 +926,7 @@ test('ADR-0024: the updater runs the new release through the bin field of its pa
 test('a release Workflow is read from packages/workflows (lay-3)', async () => {
   const m = machine({ current: OLD })
   assert.equal(await update(m.deps), 0)
-  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/checks.yaml`)))
+  assert.ok(m.ran.some((line) => line.includes(`/i/releases/${SHA}/packages/workflows/verify.yaml`)))
   assert.ok(!m.ran.some((line) => line.includes(`/i/releases/${SHA}/workflows/`) || line.includes('packages/app')))
 })
 
@@ -1018,7 +1018,7 @@ test('inst-3: an update killed after its release check passed, run again, builds
   const before = m.ran.length
   assert.equal(await update(m.deps), 0)
   const again = m.ran.slice(before)
-  assert.ok(!again.some((line) => line.includes('work submit --workflow') && line.includes('checks.yaml')), again.join('\n'))
+  assert.ok(!again.some((line) => line.includes('work submit --workflow') && line.includes('verify.yaml')), again.join('\n'))
   assert.ok(!again.some((line) => line.includes('pnpm build') || line.includes('task new')), again.join('\n'))
   assert.ok(
     again.some((line) => line.includes('install-check.yaml --input sha256:task')),
@@ -1233,4 +1233,15 @@ test('a Host that never answers upgrading is not said to be draining', async () 
   const probe = async () => ++looks >= 3
   assert.equal(await update({ ...m.deps, probe }), 0)
   assert.equal(m.log.filter((line) => /finishing its attempts/.test(line)).length, 0)
+})
+
+test("i-8: the update path reads verify.yaml of the release it installs, and a release still holds checks.yaml for the previous release's update", async () => {
+  const m = machine({ current: OLD })
+  assert.equal(await update(m.deps), 0)
+  assert.ok(m.ran.some((line) => line.includes(`--workflow /i/releases/${SHA}/packages/workflows/verify.yaml --input`)))
+  assert.ok(!m.ran.some((line) => line.includes('workflows/checks.yaml')))
+  // The previous release's update.mjs reads checks.yaml of the release it installs (REMOVE with Item i-10).
+  const kept = readFileSync(new URL('../../workflows/checks.yaml', import.meta.url), 'utf8')
+  assert.match(kept, /Item i-10/)
+  assert.match(kept, /^id: checks$/m)
 })

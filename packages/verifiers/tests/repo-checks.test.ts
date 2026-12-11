@@ -4,10 +4,18 @@
  * and the build belong in one check each, and no later check repeats them.
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { captureTree } from '@system/git'
 import { checkSelected, checksFileSchema } from '@system/work/contract'
+import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, snapshot, taskSchema, verdictSchema } from '@system/work'
+import { memoryArtifacts } from '../../testing/support/memory.ts'
+import { processSpawner } from '../../testing/support/process.ts'
+import { git, makeRepo } from '../../testing/support/repo.ts'
+import { CHECKS_KIND, CHECK_RUN_KIND, checkRunSchema, checksSchema, requiredChecks, type CheckRun } from '../src/checks.ts'
 
 const { checks } = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
 const running = (word: string) => checks.filter((check) => new RegExp(`pnpm (${word})\\b`).test(check.run)).map((check) => check.name)
@@ -66,7 +74,7 @@ test('speed-3: upgrade and install-guide select the install, Host and update-pat
   for (const name of ['upgrade', 'install-guide']) {
     for (const file of ['packages/install/src/index.ts', 'packages/host/src/index.ts', 'packages/cli/src/bin.ts'])
       assert.ok(selects(name, file), `${name} ${file}`)
-    for (const file of ['packages/mcp/src/index.ts', 'packages/cli/src/program.ts', 'packages/workflows/ship.yaml', 'packages/effects/src/github.ts'])
+    for (const file of ['packages/mcp/src/index.ts', 'packages/cli/src/program.ts', 'packages/workflows/integrate.yaml', 'packages/effects/src/github.ts'])
       assert.ok(!selects(name, file), `${name} ${file}`)
   }
   assert.ok(selects('install-guide', 'packages/bundle/cordis.patch.yml') && !selects('upgrade', 'packages/bundle/cordis.patch.yml'))
@@ -78,4 +86,61 @@ test('release runs every check', () => {
     runsOn('release'),
     checks.map((check) => check.name),
   )
+})
+
+// i-11: a change to be merged is checked on the merge_group tier whether or not the base's tip moved.
+test('i-11: with merge: true a change that contains the tip runs the merge_group checks that select its files; without merge: true it does not', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'system-i11-'))
+  try {
+    const text = [
+      'checks:',
+      '  - name: pr-only',
+      '    run: "true"',
+      '    on: [pull_request]',
+      '  - name: merge-only',
+      '    run: "true"',
+      '    on: [merge_group]',
+      '',
+    ].join('\n')
+    const { artifacts } = memoryArtifacts(
+      { ...TASK_KIND, content: taskSchema },
+      { ...GIT_TREE_KIND, content: gitTreeSchema },
+      { ...CHECKS_KIND, content: checksSchema },
+      { ...CHECK_RUN_KIND, content: checkRunSchema },
+      { ...VERDICT_KIND, content: verdictSchema },
+    )
+    const producer = { type: 'operator' as const, ref: 'tester' }
+    const origin = makeRepo({ tmp: root, branch: 'dev', remote: true, files: { 'a.txt': 'a\n', '.system/checks.yaml': text } })
+    const tree = await snapshot(origin.dir)
+    const treeId = (await artifacts.put({ ...GIT_TREE_KIND, content: tree, classification: 'local-private', producer })).id
+    const task = (
+      await artifacts.put({ ...TASK_KIND, content: { instructions: 'x', base: treeId }, inputs: [treeId], classification: 'local-private', producer })
+    ).id
+    const verifier = requiredChecks({ artifacts, spawner: processSpawner })
+    const criteria = await verifier.criteria({ capability: 'code.required-checks', name: 'repo-checks-v2', input: task, operatorId: 't' })
+    const work = join(root, 'wt')
+    git(origin.dir, 'worktree', 'add', '--detach', '--quiet', work, tree.commit)
+    writeFileSync(join(work, 'mine.txt'), 'mine\n')
+    const captured = await captureTree(origin.dir, work, tree.commit, 'change')
+    const subject = (await artifacts.put({ ...GIT_TREE_KIND, content: captured, classification: 'local-private', producer })).id
+    let n = 0
+    const ran = async (merge: boolean) => {
+      const result = await verifier.verify({
+        workId: 'w',
+        attemptId: `i11-${process.pid}-${n++}`,
+        stepId: 'checks',
+        capability: 'code.required-checks',
+        subject,
+        criteria,
+        event: 'pull_request',
+        ...(merge ? { merge: true } : {}),
+      })
+      assert.equal(result.verdict, 'pass', result.reason)
+      return result.evidence.flatMap((id) => artifacts.content<CheckRun>(id, CHECK_RUN_KIND.kind)?.name ?? []).sort()
+    }
+    assert.deepEqual(await ran(true), ['merge-only', 'pr-only'])
+    assert.deepEqual(await ran(false), ['pr-only'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

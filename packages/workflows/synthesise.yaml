@@ -1,0 +1,29 @@
+# Synthesise. One Worker merges the reports in the Task's context into one
+# report and one sources file, with the instructions of research-lanes.yaml's
+# `synthesis` written for any number of reports; the merged sources are checked
+# (citations-v5). It is the last Item of a research of many searches, each an
+# Item with `workflow: investigate`. Routing is by Role (research.synthesis).
+# The Worker does not browse: no web.search.
+schema: system.workflow/v1
+id: synthesise
+version: 1
+steps:
+  - id: synthesise
+    capabilities: [research.synthesis, tier.frontier]
+    retry: { onFail: [synthesise, citations], max: 1 }
+    inputs:
+      question: $work.input
+    outputs: [report, sources]
+    instructions: { file: prompts/synthesise.md }
+  - id: citations
+    dependsOn: [synthesise]
+    verify:
+      capability: research.citation-check
+      subject: $steps.synthesise.sources
+      criteria: citations-v5
+      inputs:
+        report: $steps.synthesise.report
+  - id: accept
+    dependsOn: [citations]
+    accept:
+      requires: [citations]

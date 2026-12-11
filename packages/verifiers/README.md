@@ -162,14 +162,14 @@ check chosen needs them. A run where no check is chosen is `inconclusive`. Which
 
 ### Merge
 
-(ADR-0027 decisions 1 and 3, Item speed-3) A verify step with `merge: true` (`ship.yaml`'s `checks`, the step before an effect that merges) judges the
+(ADR-0027 decisions 1 and 3, Item speed-3) A verify step with `merge: true` (`integrate.yaml`'s `checks`, the step before an effect that merges) judges the
 change merged with the base's current tip, not the change alone. The verifier fetches the base (the Batch branch the Task names, else the integration
 branch of `.system/repository.yaml`), builds the same merge the publish step builds (`mergeTree` of `@system/git`: a commit whose parents are the tip, then
 the change), stores it as a `git-tree` Artifact whose parent is the tip and puts that Artifact first in the verdict's evidence; every check runs on that
 commit, so a check-run's `commit` is the merge commit. The verdict's subject stays the change, which is what the effect step requires a `pass` on.
 The checks are those of the step's event **and** of `merge_group`, so a Work's checks step also runs `smoke-full`, `upgrade` and `install-guide` where
 their `paths` select the files the merge changes against the tip (`.system/checks.yaml` keeps `upgrade` and `install-guide` to the install, Host and update-path files for that reason).
-A base that has not moved after the change (its tip is an ancestor of the change) or a repository with no remote is checked as it is. A conflict is a
+A base that has not moved after the change (its tip is an ancestor of the change) or a repository with no remote is checked as it is, but still on both tiers: a change to be merged never skips the `merge_group` checks that select its files (i-11); a step without `merge` runs the step's event alone. A conflict is a
 `fail` with `failure.kind: conflict`, naming the files; the result's `base` is the Artifact of the tip, recorded on the `verified` event, and the Worker
 step the Workflow's `retry.onFail` names is reopened on that tip with its previous change, as a refused publish does.
 
@@ -360,14 +360,16 @@ is its scratch directory.
   - **Verdicts:** `fail` for a malformed file or an incomplete report; `pass` when the confirmed ratio of the readable
     sources is at least `minConfirmedRatio`; else `inconclusive`.
 
-### `plan.items-check` (version 1)
+### `plan.items-check` (version 2)
 
 - **Accepts:** `file` (the Worker's `items` output of `plan.yaml`).
-- **Criteria:** `plan-items-v1`, pinned as `plan-items-criteria@1` at admission from the Task's base commit (whether
-  `.system/items/` exists: `item-files` or `status-lines`) and the first 12 hex digits of any `intent@1` Artifact in the
-  Task's context.
-- **Verify:** parses the `items` file as a YAML stream of `itemSchema` documents (`item-files`) or STATUS.md Item lines
-  (`status-lines`), refusing syntax errors, schema errors, duplicate IDs, dependency cycles, empty output, or a missing
+- **Criteria:** `plan-items-v1`, pinned as `plan-items-criteria@1` at admission as `item-files` from the Task's base commit,
+  and the first 12 hex digits of any `intent@1` Artifact in the Task's context. Admission refuses, in one message that
+  names `.system/items/`, a missing Task, a Task with no base, or a base that does not track that directory (a tracked
+  `.gitkeep` is enough). Version 1 also pinned `status-lines`; those stored criteria and evidence keep their enum value.
+- **Verify:** parses the `items` file as a YAML stream of `itemSchema` documents (`item-files`), or, for a stored
+  `status-lines` criteria only, as proposed Item lines decoded by [`src/pinned-item-lines.ts`](src/pinned-item-lines.ts)
+  (a stored planning output, never a repository `STATUS.md`; readable for as long as the record is stored), refusing syntax errors, schema errors, duplicate IDs, dependency cycles, empty output, or a missing
   or mismatched `intent` when one was pinned. Evidence is `plan-items-check@1`.
 
 ### Observable outcomes and failures
@@ -400,7 +402,8 @@ start). So a check failure has no `test`, and its class is `change:<check>:`.
 | [`src/satisfied-tests.ts`](src/satisfied-tests.ts) | `satisfied-tests-v1`. |
 | [`src/install-check.ts`](src/install-check.ts) | `release.install-check`. |
 | [`src/citations.ts`](src/citations.ts) | `research.citation-check`: fetch, loose match, completeness, the internal-address refusal. |
-| [`src/plan-items.ts`](src/plan-items.ts) | `plan.items-check`: parse and validate `plan.yaml`'s `items` output (`item@1` YAML stream or STATUS.md lines). |
+| [`src/plan-items.ts`](src/plan-items.ts) | `plan.items-check`: parse and validate `plan.yaml`'s `items` output (`item@1` YAML stream; stored `status-lines` criteria still verify). |
+| [`src/pinned-item-lines.ts`](src/pinned-item-lines.ts) | The decoder of a stored `status-lines` planning output for criteria pinned before i-28. |
 | [`src/confine.ts`](src/confine.ts) | A check in DSH's Sandbox (`confine`, `SandboxRefused`). |
 | [`src/checkout.ts`](src/checkout.ts) | The scratch directory and worktree of one verification, shared by the two code verifiers. |
 | [`src/reasons.ts`](src/reasons.ts) | The one line saying why a check failed; re-exports `nodeBin` and `satisfies` of `@system/attempt`. |

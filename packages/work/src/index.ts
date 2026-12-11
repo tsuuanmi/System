@@ -3,9 +3,10 @@
  * registry) and `ctx.work` (what the Host core is built over) over the DSH
  * storage domain `system_work`, one key per Work (ADR-0004 decision 9).
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve as resolvePath } from 'node:path'
+import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import Schema from '@deepseek-ai/schemastery'
@@ -18,31 +19,29 @@ import { changedTests } from './changed-tests.ts'
 import { exists, remoteRef } from './refs.ts'
 import { git, readAt, resolve } from '@system/git'
 import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { parseStatus } from './status-parse.ts'
 import { batchPattern, parseRepositoryConfig } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, doneWhenFileTests, doneWhenTests, itemFileAnchorProblems, pathsOf } from './anchors.ts'
+import { doneWhenFileTests, itemFileAnchorProblems } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { ITEM_KIND, itemSchema, type ItemFile } from './item.ts'
 import type { Item } from './status-parse.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
-import type { Caller } from './record.ts'
+import type { Caller, WorkRecord } from './record.ts'
+import { factsOf } from './facts.ts'
+import { worksIndex } from './status.ts'
 import { claimSchema, workRecordSchema } from './record.ts'
 import { Capabilities } from './registry.ts'
 import type { ResolvedSpec } from './workflow.ts'
 
-/** The Anchor rule over an Item (a STATUS.md line or an `item@1` file) at `commit` of the repository at `top`. */
-async function anchorProblemsAt(top: string, commit: string, item: ItemFile | Item): Promise<string[]> {
+/** The Anchor rule over an `item@1` file at `commit` of the repository at `top`. */
+async function anchorProblemsAt(top: string, commit: string, file: ItemFile): Promise<string[]> {
   const files = new Map<string, string | undefined>()
-  const file = 'anchors' in item ? item : undefined
-  const paths = file
-    ? [...new Set([...file.anchors.map((a) => a.path), ...file.files.filter((f) => !f.new).map((f) => f.path)])]
-    : pathsOf((item as Item).title)
+  const paths = [...new Set([...file.anchors.map((a) => a.path), ...file.files.filter((f) => !f.new).map((f) => f.path)])]
   for (const path of paths) files.set(path, await readAt(top, commit, path))
   const entryText = await readAt(top, commit, '.system/repository.yaml')
   let entryTests: string[] = []
@@ -51,7 +50,7 @@ async function anchorProblemsAt(top: string, commit: string, item: ItemFile | It
   } catch {
     // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
   }
-  return file ? itemFileAnchorProblems(file, (path) => files.get(path), entryTests) : anchorProblems(item as Item, (path) => files.get(path), entryTests)
+  return itemFileAnchorProblems(file, (path) => files.get(path), entryTests)
 }
 
 /** What other packages import from `@system/work` (everything else is reached through `@system/work/contract` or stays inside the row). */
@@ -99,11 +98,30 @@ export { type ResolvedSpec, directTask, parseWorkflow, resolve } from './workflo
 export const name = 'system-work'
 export const inject = ['storageDomain', 'artifacts']
 
+/** The highest `i-<n>` the Host allocated for a repository (ADR-0041), by repository identity (`repositoryIdentity`). */
+const itemIdsSchema = z.object({ n: z.number().int().nonnegative() }).strict()
+interface ItemIdsTable {
+  get(key: string): { n: number } | undefined
+  put(key: string, value: { n: number }): Promise<void>
+}
 const workDomain = defineDomain({
   name: 'system_work',
   version: 1,
-  tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema) },
+  tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },
 })
+
+const AUTO_ID = /^i-([0-9]+)$/
+
+/** The identity a repository's count is kept under, shared by its checkouts: the URL of its remote, else its git common directory. */
+async function repositoryIdentity(top: string, remote: string): Promise<string> {
+  try {
+    const url = (await git(top, ['config', '--get', `remote.${remote}.url`])).trim()
+    if (url) return url
+  } catch {
+    // no such remote: the common directory identifies the repository
+  }
+  return realpathSync(resolvePath(top, (await git(top, ['rev-parse', '--git-common-dir'])).trim()))
+}
 
 /** The row's configuration. */
 export interface Config {
@@ -162,6 +180,7 @@ export const Config: Schema<Config> = Schema.object({
 interface HostStorage {
   table: WorkTable
   claims: ClaimTable
+  itemIds: ItemIdsTable
   specs: SpecStore
 }
 
@@ -234,17 +253,130 @@ export class WorkService {
     return { task: made.task, base: made.base, items }
   }
 
+  /** Writes of new Items go one at a time: two `item.new` calls never read the same count. */
+  private writing: Promise<unknown> = Promise.resolve()
+
   /**
    * `item.new` and `item.update` (ADR-0033 decision 5): check `file` against `itemSchema` (the caller did) and its Anchors at the tip of the
    * integration branch, then write `.system/items/<id>.yaml` into the repository's checkout. It commits and pushes nothing.
+   * ADR-0041: `item.new` given an Item without `id` gives it `i-<n>`, one more than the highest the repository has had (see `highestItemNumber`).
    */
-  async writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }> {
+  async writeItem(
+    repository: string,
+    file: Omit<ItemFile, 'id'> & { id?: string },
+    mode: 'new' | 'update',
+  ): Promise<{ path: string; yaml: string; id: string; warnings: string[] }> {
+    if (mode === 'update') {
+      if (file.id === undefined) throw new WorkError('item.update needs the id of the Item to replace')
+      return this.write(repository, file as ItemFile, mode)
+    }
+    const run = this.writing.then(() => this.write(repository, file, mode))
+    this.writing = run.catch(() => undefined)
+    return run
+  }
+
+  private async write(
+    repository: string,
+    given: Omit<ItemFile, 'id'> & { id?: string },
+    mode: 'new' | 'update',
+  ): Promise<{ path: string; yaml: string; id: string; warnings: string[] }> {
     const status = await readStatus(repository, { fetchAfterMs: 0 })
+    const key = await repositoryIdentity(status.repository, (await repoRef(status.repository)).config.remote)
+    const id = given.id ?? `i-${(await this.highestItemNumber(status, key)) + 1}`
+    const file = { ...given, id } as ItemFile
+    const path = `.system/items/${id}.yaml`
+    const target = join(status.repository, path)
+    const listed = status.items.some((i) => i.id === id)
+    if (mode === 'new' && (listed || existsSync(target))) throw new WorkError(`Item ${id} exists already (${path} on ${status.ref}); item.update replaces it`)
+    if (mode === 'update' && !status.itemFiles?.has(id) && !existsSync(target)) throw new WorkError(`Item ${id} has no file ${path}; item.new makes one`)
+    const problems = await anchorProblemsAt(status.repository, status.commit, file)
+    if (problems.length) throw new AnchorError(id, problems)
+    const yaml = stringifyYaml(file)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, yaml)
+    const n = Number(AUTO_ID.exec(id)?.[1] ?? 0)
+    if (mode === 'new' && n > (this.storage.itemIds.get(key)?.n ?? 0)) await this.storage.itemIds.put(key, { n })
+    return { path, yaml, id, warnings: await this.overlapWarnings(status, file) }
+  }
+
+  /**
+   * i-2: one warning for each other not-done Item whose `files` share a path with `file` (after normalising `./`) and that neither comes
+   * before nor after it through `after`. Items are the tip's Item files, replaced by the checkout's file of the same ID, and a file only in the checkout.
+   */
+  private overlapWarnings(status: Awaited<ReturnType<typeof readStatus>>, file: ItemFile): string[] {
+    const known = new Map<string, ItemFile>(status.itemFiles ?? [])
+    for (const done of status.items) if (done.done) known.delete(done.id)
+    const dir = join(status.repository, '.system', 'items')
+    const doneIds = new Set(status.items.filter((i) => i.done).map((i) => i.id))
+    if (existsSync(dir))
+      for (const name of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
+        const id = name.slice(0, -'.yaml'.length)
+        if (doneIds.has(id)) continue
+        try {
+          const parsed = itemSchema.safeParse(parseYaml(readFileSync(join(dir, name), 'utf8')))
+          if (parsed.success && parsed.data.id === id) known.set(id, parsed.data)
+        } catch {
+          // an unreadable file names no files
+        }
+      }
+    known.set(file.id, file)
+    const afters = (id: string) => known.get(id)?.after ?? status.items.find((i) => i.id === id)?.after ?? []
+    const reaches = (from: string, to: string): boolean => {
+      const seen = new Set<string>()
+      const stack = [from]
+      while (stack.length) {
+        const at = stack.pop()!
+        if (at === to) return true
+        if (seen.has(at)) continue
+        seen.add(at)
+        stack.push(...afters(at))
+      }
+      return false
+    }
+    const norm = (path: string) => (path.startsWith('./') ? path.slice(2) : path)
+    const mine = new Set((file.files ?? []).map((f) => norm(f.path)))
+    const warnings: string[] = []
+    for (const [id, other] of [...known].sort(([a], [b]) => a.localeCompare(b))) {
+      if (id === file.id) continue
+      const shared = [...new Set((other.files ?? []).map((f) => norm(f.path)).filter((p) => mine.has(p)))]
+      if (!shared.length || reaches(file.id, id) || reaches(id, file.id)) continue
+      warnings.push(
+        `Item ${id} is not done and names the same ${shared.length === 1 ? 'file' : 'files'}: ${shared.join(', ')}; the two are not Independent (add \`after\` if one must come first)`,
+      )
+    }
+    return warnings
+  }
+
+  /** The highest `n` of an `i-<n>` among the tip's Item files, the checkout's files, this repository's Works and earlier allocations. */
+  private async highestItemNumber(status: Awaited<ReturnType<typeof readStatus>>, key: string): Promise<number> {
+    const ids: string[] = [...status.items.map((i) => i.id), ...(status.itemFiles?.keys() ?? [])]
+    const dir = join(status.repository, '.system', 'items')
+    if (existsSync(dir))
+      ids.push(
+        ...readdirSync(dir)
+          .filter((f) => f.endsWith('.yaml'))
+          .map((f) => f.slice(0, -'.yaml'.length)),
+      )
+    for (const workId of this.storage.table.keys()) {
+      const named = this.storage.table.get(workId)?.events[0]
+      const item = named?.type === 'admitted' ? named.item : undefined
+      if (item && (item.repository === undefined || item.repository === status.repository)) ids.push(item.id)
+    }
+    return Math.max(this.storage.itemIds.get(key)?.n ?? 0, ...ids.map((id) => Number(AUTO_ID.exec(id)?.[1] ?? 0)))
+  }
+
+  private async place(
+    status: Awaited<ReturnType<typeof readStatus>>,
+    key: string,
+    file: ItemFile,
+    mode: 'new' | 'update',
+    allocated: boolean,
+  ): Promise<{ path: string; yaml: string; id: string }> {
     const path = `.system/items/${file.id}.yaml`
     const target = join(status.repository, path)
     const listed = status.items.some((i) => i.id === file.id)
     if (mode === 'new' && (listed || existsSync(target)))
-      throw new WorkError(`Item ${file.id} exists already (${path} or STATUS.md on ${status.ref}); item.update replaces it`)
+      throw new WorkError(`Item ${file.id} exists already (${path} on ${status.ref}); item.update replaces it`)
     if (mode === 'update' && !status.itemFiles?.has(file.id) && !existsSync(target))
       throw new WorkError(`Item ${file.id} has no file ${path}; item.new makes one`)
     const problems = await anchorProblemsAt(status.repository, status.commit, file)
@@ -252,7 +384,28 @@ export class WorkService {
     const yaml = stringifyYaml(file)
     await mkdir(dirname(target), { recursive: true })
     await writeFile(target, yaml)
-    return { path, yaml }
+    const n = Number(AUTO_ID.exec(file.id)?.[1] ?? 0)
+    if (mode === 'new' && n > (this.storage.itemIds.get(key)?.n ?? 0)) await this.storage.itemIds.put(key, { n })
+    void allocated
+    return { path, yaml, id: file.id }
+  }
+
+  /** i-13: for each Item named in `after`, in order, done by a succeeded Work with no effect step (the last one), that Work's results in the order its record gives. */
+  private afterResults(items: Item[], after: string[], repository: string): { id: string; title: string; results: [string, string][] }[] {
+    const records: WorkRecord[] = []
+    for (const key of this.storage.table.keys()) {
+      const record = this.storage.table.get(key)
+      if (record) records.push(record)
+    }
+    const works = worksIndex(records)
+    const found: { id: string; title: string; results: [string, string][] }[] = []
+    for (const id of after) {
+      const line = items.find((i) => i.id === id)
+      const work = works({ id, repository }).findLast((r) => factsOf(r).finishedItem)
+      const results = work ? Object.entries(work.state.results) : []
+      if (line && results.length) found.push({ id, title: line.title, results })
+    }
+    return found
   }
 
   /**
@@ -275,15 +428,20 @@ export class WorkService {
     let branch: string | undefined
     let note: string | undefined
     let fromStatus = false
+    // i-13: the results of the Items this Item comes after that were done by a Work that merges nothing.
+    let carried: { id: string; title: string; results: [string, string][] }[] = []
     // The repository is resolved once for this request: its root and `.system/repository.yaml`.
     const repo = repository ? await repoRef(repository) : undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
-      if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
+      if (!repository) throw new WorkError(`Item ${item} needs a repository: its file is read from .system/items/ of its integration branch`)
       // carrybase-3: a fresh read (the Gate's reuse of a fetch would start the Item without another Item's merge); line and base stay one commit.
       const status = await readStatus(repository, { fetchAfterMs: 0 })
+      if (status.missing) throw new WorkError(`${status.problems[0]}`)
       const line = status.items.find((i) => i.id === item)
-      if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
+      const itemFile = status.itemFiles?.get(item)
+      if (!line || !itemFile)
+        throw new WorkError(`Item ${item} has no file .system/items/${item}.yaml on ${status.ref} of ${status.repository}; add the file first`)
       if (line.branch !== undefined) {
         const { batchPrefix } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
@@ -293,12 +451,11 @@ export class WorkService {
       }
       // anchor-2: the line must rest on Anchors that hold at the commit it was read at; `force` does not lift it. anchorfix-1: checked before ensureOriginBranch,
       // so a refused Item leaves no Batch branch on the remote; a line with a branch the remote does not hold yet is checked at the commit the line was read at.
-      const itemFile = status.itemFiles?.get(item)
       {
         const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
         const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
-        const problems = await anchorProblemsAt(repo!.top, commit, itemFile ?? line)
+        const problems = await anchorProblemsAt(repo!.top, commit, itemFile)
         if (problems.length) throw new AnchorError(item, problems)
       }
       if (branch !== undefined) {
@@ -318,7 +475,8 @@ export class WorkService {
           throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
         intent = found[0]
       }
-      if (itemFile) {
+      if (line.after?.length) carried = this.afterResults(status.items, line.after, status.repository)
+      {
         // ADR-0033 decision 6: the Task of a file Item carries its `item@1` Artifact (at the commit it was read at) and its YAML in instructions.
         itemArtifact = (
           await this.artifacts.put({
@@ -330,6 +488,11 @@ export class WorkService {
           })
         ).id
         instructions = `Carry out Item ${item} (.system/items/${item}.yaml):\n\n${stringifyYaml(itemFile).trimEnd()}`
+      }
+      if (carried.length) {
+        // i-13: one line for each such Item, so the Worker knows which report belongs to which Item; the Artifacts join `context` below.
+        const lines = carried.map((c) => `Item ${c.id} (${c.title}) results: ${c.results.map(([name, id]) => `${name}: ${id}`).join(', ')}`)
+        instructions = `${instructions}\n\nResults of the Items this one comes after:\n${lines.join('\n')}`
       }
     }
     if (repository) {
@@ -363,6 +526,7 @@ export class WorkService {
       ).id
     }
     if (itemArtifact && !context.includes(itemArtifact)) context = [...context, itemArtifact]
+    for (const c of carried) for (const [, id] of c.results) if (!context.includes(id)) context = [...context, id]
     if (intent && !context.includes(intent)) context = [...context, intent]
     const task = await this.artifacts.put({
       ...TASK_KIND,
@@ -425,17 +589,10 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
       }
       const entryTests = config?.entryTests ?? []
       if (!entryTests.length) return []
-      // The Item as the Task's base holds it: its file, else (N-1, ADR-0033 decision 7) its STATUS.md line.
+      // The Item as the Task's base holds it: its file. A base without one (an old STATUS.md base) names no tests; STATUS.md is never read.
       const file = await readAt(repository, base, `.system/items/${task.item}.yaml`)
-      let named: string[]
-      if (file !== undefined) {
-        const parsed = itemSchema.safeParse(parseYaml(file))
-        named = parsed.success ? doneWhenFileTests(parsed.data, entryTests) : []
-      } else {
-        const text = await readAt(repository, base, 'STATUS.md')
-        const line = text === undefined ? undefined : parseStatus(text, { batchPrefix: config!.batchPrefix }).items.find((i) => i.id === task.item)
-        named = line ? doneWhenTests(line.title, entryTests) : []
-      }
+      const parsed = file === undefined ? undefined : itemSchema.safeParse(parseYaml(file))
+      const named = parsed?.success ? doneWhenFileTests(parsed.data, entryTests) : []
       if (!named.length) return []
       const touched = new Set((await git(repository, ['diff', '--name-only', '--no-renames', '-z', base, tree.commit])).split('\0'))
       return named.filter((path) => !touched.has(path))
@@ -494,6 +651,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const capabilities = new Capabilities()
   const table = domain.table('work') as unknown as WorkTable
   const claims = domain.table('claims') as unknown as ClaimTable
+  const itemIds = domain.table('item_ids') as unknown as ItemIdsTable
   const specs = specStore(artifacts, dispose)
   ctx.effect(
     () => () => {
@@ -502,5 +660,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     'work kinds',
   )
   ctx.provide('capabilities', capabilities)
-  ctx.provide('work', new WorkService(capabilities, artifacts, { table, claims, specs }, config))
+  ctx.provide('work', new WorkService(capabilities, artifacts, { table, claims, itemIds, specs }, config))
 }

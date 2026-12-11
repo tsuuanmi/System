@@ -91,7 +91,7 @@ When to use it
 - Quick edits and questions stay in this session.
 
 What a repository needs
-- It is on GitHub, has an integration branch (\`dev\` by default), and a committed \`.system/checks.yaml\`.
+- A git remote (any host; on GitHub System also opens a pull request), an integration branch (\`dev\` by default), and a committed \`.system/checks.yaml\`.
 - System merges a change into the integration branch when its checks pass. The
   operator merges it into the release branch (\`main\` by default). The names
   come from an optional \`.system/repository.yaml\` (\`integrationBranch\`,
@@ -116,6 +116,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    instead of exploring: Goal (what and why); Files to change and why (the
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
+   \`item_new\` gives an Item without \`id\` the next \`i-<n>\`: leave \`id\` out.
    Read the skill \`item-line\` before writing or rewriting an Item line
    (system init and system update
    install it): a claim about the code rests on an
@@ -133,8 +134,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    behaviour), research (questions answered from the web), research-lanes (the same question answered on two Providers and merged, with where they differ),
    review (findings on a repository or a change from four angles, one summary),
    plan (Item lines proposed from an Intent), brainstorm, investigate (one web search report with its sources, not checked: the
-   gathering step of a larger research), and checks (the Sub-workflow the others use to
-   check a change).
+   gathering step of a larger research), synthesise (one checked report merged from the reports in the Task's context), and verify (the required checks run on a commit as it is).
    A Batch branch \`m/<name>\` (Items ending \`(branch: m/<name>)\`) is merged into
    the integration branch by \`milestone_merge\` with the repository and the branch: it stores the Task
    and runs the \`merge\` Workflow, and its result lists the Items of the branch

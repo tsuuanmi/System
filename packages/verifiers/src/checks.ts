@@ -204,10 +204,8 @@ export function requiredChecks({
     const subjectTree = artifacts.requireContent<GitTreeContent>(treeId, GIT_TREE_KIND.kind)
     const checks = resolveSetup(artifacts.requireContent<Checks>(request.criteria, CHECKS_KIND.kind))
     // ADR-0027 decision 1: a `merge` step checks the change merged with the base's current tip; the tree below is then the merge commit (parent: the tip).
-    const merged: Merged =
-      request.merge && checks.name !== SATISFIED_TESTS && treeId === request.subject
-        ? await mergeWithBase(artifacts, subjectTree, request.base)
-        : { kind: 'alone' }
+    const toMerge = request.merge === true && checks.name !== SATISFIED_TESTS && treeId === request.subject
+    const merged: Merged = toMerge ? await mergeWithBase(artifacts, subjectTree, request.base) : { kind: 'alone' }
     if (merged.kind === 'conflict') {
       const reason = `the change conflicts with ${merged.branch} at ${merged.tip.slice(0, 12)}: ${merged.files.join(', ')}`
       return { ...verdict('fail', reason, []), failure: { kind: 'conflict' }, base: merged.base }
@@ -357,8 +355,8 @@ export function requiredChecks({
       }
       // The event comes from the request (the merge queue names `merge_group`), else from the criteria (`repo-checks-release-v1`), else `pull_request`.
       const event = request.event ?? eventOfCriteria(checks.name)
-      // A merge is checked on the `merge_group` tier as well as the step's own (ADR-0027 decision 1; `lint`, `format` and `smoke` stay selected by the step's event).
-      const selection = { checks: checks.checks, event, ...(merged.kind === 'merged' ? { alsoOn: 'merge_group' as const } : {}), touched, asItIs, failedBefore }
+      // A change to be merged (merged with the tip, or already containing it) is checked on the `merge_group` tier as well as the step's own (ADR-0027 decision 1, i-11; `lint`, `format` and `smoke` stay selected by the step's event).
+      const selection = { checks: checks.checks, event, ...(toMerge ? { alsoOn: 'merge_group' as const } : {}), touched, asItIs, failedBefore }
       // Item chk-reuse-1: a check whose inputs are byte-identical to an earlier pass is not run again, on every event (Item inst-1).
       const reused = new Map<string, { run: string; verdict: string }>()
       for (const check of wantedChecks(selection)) {

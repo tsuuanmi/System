@@ -20,6 +20,7 @@
     "node": ">=24.9.0"
   },
   "dependencies": {
+    "@system/git": "workspace:*",
     "@system/work": "workspace:*"
   }
 }

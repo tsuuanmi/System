@@ -5,25 +5,34 @@ import { test } from 'node:test'
 import { itemFileAnchorProblems } from '../src/anchors.ts'
 import { ItemFinishedError, WorkError } from '../src/errors.ts'
 import { ItemGate, readStatus, type ClaimTable } from '../src/gate.ts'
-import { parseStatus } from '../src/status-parse.ts'
+import type { ItemFile } from '../src/item.ts'
+import type { Item } from '../src/status-parse.ts'
 import type { Claim, WorkRecord } from '../src/record.ts'
 import { addWorktree, captureTree, isAncestor } from '@system/git'
 import { git as sh, makeRepo } from '../../testing/support/repo.ts'
 import { mergedWork, workRecord } from '../../testing/support/records.ts'
 
-/** The gate over a fake STATUS.md reader and a fake record list: no git repository anywhere. */
+/** The gate over a fake reader of `.system/items/` and a fake record list: no git repository anywhere. */
 const REPO = '/repo'
 const caller = (operatorId: string) => ({ type: 'agent', operatorId }) as const
-const LINES = [
-  '# Status',
-  '',
-  '- [x] a-1 Done',
-  '- [ ] a-2 Ready (after: a-1)',
-  '- [ ] a-3 Blocked (after: a-2)',
-  '- [ ] a-4 Loop (after: a-5)',
-  '- [ ] a-5 Loop (after: a-4)',
-  '',
-].join('\n')
+type Spec = Pick<Item, 'id' | 'title'> & Partial<Pick<Item, 'after' | 'released'>>
+/** A read of the tip: what `readStatus` gives for a repository with `.system/items/`, built from typed Items. */
+const reading = (specs: Spec[]) => {
+  const itemFiles = new Map<string, ItemFile>()
+  const items: Item[] = specs.map((s) => {
+    itemFiles.set(s.id, { ...s, goal: `Do ${s.id}`, anchors: [], files: [], tests: [], entryNone: 'unit only', doneWhen: [] })
+    return { ...s, done: false }
+  })
+  return { repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', aim: [], items, problems: [], itemFiles }
+}
+const SPECS: Spec[] = [
+  { id: 'a-1', title: 'Done' },
+  { id: 'a-2', title: 'Ready', after: ['a-1'] },
+  { id: 'a-3', title: 'Blocked', after: ['a-2'] },
+  { id: 'a-4', title: 'Loop', after: ['a-5'] },
+  { id: 'a-5', title: 'Loop', after: ['a-4'] },
+]
+const MERGED_AT = '2026-11-30T00:00:00.000Z'
 
 function memoryClaims(): ClaimTable {
   const rows = new Map<string, Claim>()
@@ -37,16 +46,16 @@ function memoryClaims(): ClaimTable {
   }
 }
 
-function setup(text: string | Error = LINES) {
-  const records: WorkRecord[] = []
+function setup(specs: Spec[] | Error = SPECS, done: string[] = ['a-1']) {
+  const records: WorkRecord[] = done.map((id) => mergedWork(`work:done-${id}`, { item: { id, repository: REPO }, at: MERGED_AT }))
   const reads: string[] = []
   const gate = new ItemGate({
     records: () => records,
     claims: memoryClaims(),
     readStatus: async (path) => {
       reads.push(path)
-      if (text instanceof Error) throw text
-      return { repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(text) }
+      if (specs instanceof Error) throw specs
+      return reading(specs)
     },
   })
   /** A running Work for an Item, as its record is after one dispatch. */
@@ -101,20 +110,20 @@ test('gate: an Item with a running or held Work is busy: refused naming the Work
   assert.ok(await decide('a-1'), 'another Item is not affected')
 })
 
-test('gate: an unreadable STATUS.md refuses an Item, naming the repository; force goes on, without a line in the note', async () => {
+test('gate: unreadable Items refuse an Item, naming the repository; force goes on, without a line in the note', async () => {
   const { decide } = setup(new Error('not a git repository'))
   await assert.rejects(
     decide('a-2'),
-    (error: Error) => error.message === `STATUS.md of ${REPO} could not be read: not a git repository; to go on without it, give force`,
+    (error: Error) => error.message === `Items of ${REPO} could not be read: not a git repository; to go on without it, give force`,
   )
   assert.match((await decide('a-2', true))!.note, /not in STATUS\.md/)
 })
 
-test('gate: an Item with no line is refused, unless force', async () => {
+test('gate: an Item with no file is refused, unless force', async () => {
   const { decide } = setup()
   await assert.rejects(
     decide('a-9'),
-    (error: Error) => error.message === `Item a-9 has no line in STATUS.md on dev of ${REPO}; to go on without it, give force`,
+    (error: Error) => error.message === `Item a-9 has no file .system/items/a-9.yaml on dev of ${REPO}; to go on without it, give force`,
   )
   assert.ok(await decide('a-9', true))
 })
@@ -163,13 +172,13 @@ test("gate: a claim may carry who scheduled/<name>; any other who is refused; a 
   await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a')), /claimed by scheduled\/daily/)
 })
 
-test('gate: item.claim needs a readable STATUS.md with a line for the Item; force goes on and names the repository as it is', async () => {
+test('gate: item.claim needs readable Items with a file for the Item; force goes on and names the repository as it is', async () => {
   const { gate } = setup()
   assert.equal(await gate.claimTarget(REPO, 'a-2'), REPO)
-  await assert.rejects(gate.claimTarget(REPO, 'a-9'), /Item a-9 has no line in STATUS\.md on dev/)
+  await assert.rejects(gate.claimTarget(REPO, 'a-9'), /Item a-9 has no file \.system\/items\/a-9\.yaml on dev/)
   assert.equal(await gate.claimTarget('/elsewhere', 'a-9', true), REPO, 'force: the top level of a readable repository')
   const gone = setup(new Error('boom'))
-  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), /STATUS\.md of \/x could not be read: boom; to go on without it, give force/)
+  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), /Items of \/x could not be read: boom; to go on without it, give force/)
   assert.equal(await gone.gate.claimTarget('/x', 'a-2', true), '/x')
 })
 
@@ -196,14 +205,17 @@ test('gate: task.new refuses a Blocked Item with its own wording, and does not m
 
 test('relmark-1: gate refuses task.new and work.submit for an Item waiting on an unreleased Item, unless force, and allows it once released', async () => {
   const mergeCommit = 'b'.repeat(40)
-  const statusText = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', ''].join('\n')
+  const specs: Spec[] = [
+    { id: 'a-1', title: 'First' },
+    { id: 'a-2', title: 'Second', released: ['a-1'] },
+  ]
   const records: WorkRecord[] = [mergedWork('work:a1', { item: { id: 'a-1', repository: REPO }, at: '2026-11-30T00:00:00.000Z', mergeCommit })]
   // A Host runs one release for its whole life (a release restarts it), so each answer of releaseHolds is fixed per Host.
   const hostOn = (isReleased: boolean) =>
     new ItemGate({
       records: () => records,
       claims: memoryClaims(),
-      readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
+      readStatus: async () => reading(specs),
       releaseHolds: async (_repo, commit) => commit === mergeCommit && isReleased,
     })
   let gate = hostOn(false)
@@ -239,12 +251,15 @@ test('batch-1: an Item whose Work merged into a Batch branch is released once a 
     await addWorktree(r.dir, wt, dev)
     sh(wt, 'merge', '--no-commit', '--no-ff', 'm/x')
     const integration = (await captureTree(r.dir, wt, dev, 'integrate m/x')).commit
-    const statusText = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', ''].join('\n')
+    const specs: Spec[] = [
+      { id: 'a-1', title: 'First' },
+      { id: 'a-2', title: 'Second', released: ['a-1'] },
+    ]
     const records: WorkRecord[] = [mergedWork('work:a1', { item: { id: 'a-1', repository: REPO }, at: '2026-11-30T00:00:00.000Z', mergeCommit })]
     const gate = new ItemGate({
       records: () => records,
       claims: memoryClaims(),
-      readStatus: async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(statusText) }),
+      readStatus: async () => reading(specs),
       releaseHolds: (_repo, commit) => isAncestor(r.dir, commit, integration),
     })
     await gate.checkTask('a-2', REPO)
@@ -256,7 +271,7 @@ test('batch-1: an Item whose Work merged into a Batch branch is released once a 
 test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the Work; force, another repository Work and an unmerged Work are not refused', async () => {
   const { gate, records } = setup()
   records.push(mergedWork('work:m1', { item: { id: 'a-2', repository: REPO }, at: '2026-11-30T00:00:00.000Z' }))
-  records.push(mergedWork('work:o1', { item: { id: 'a-1', repository: '/other' }, at: '2026-11-30T00:00:00.000Z' }))
+  records.push(mergedWork('work:o1', { item: { id: 'a-3', repository: '/other' }, at: '2026-11-30T00:00:00.000Z' }))
   await assert.rejects(
     gate.checkTask('a-2', REPO),
     (error: Error) =>
@@ -266,7 +281,7 @@ test('itemid-1: task.new refuses an Item whose earlier Work merged, naming the W
       /Item a-2 already finished in Work work:m1 \(merged\); to follow it up on purpose, give force/.test(error.message),
   )
   await gate.checkTask('a-2', REPO, true)
-  await gate.checkTask('a-1', REPO)
+  await gate.checkTask('a-3', REPO)
 })
 
 test('itemf-2: readStatus reads .system/items/ when present, names bad files by path, keeps markers, and checks itemFileAnchorProblems', async () => {
@@ -351,4 +366,35 @@ test('itemf-2: readStatus reads .system/items/ when present, names bad files by 
   } finally {
     rmSync(r.root, { recursive: true, force: true })
   }
+})
+
+test('YAML-only reads refuse an absent .system/items/ once and ignore STATUS.md', async () => {
+  const absent = (statusMd?: string) => makeRepo({ branch: 'dev', files: statusMd === undefined ? { 'README.md': 'x\n' } : { 'STATUS.md': statusMd } }).dir
+  for (const statusMd of [undefined, '# S\nAim: A.\n- [ ] s-1 Valid line\n', '- [ ] not a valid line ((\n']) {
+    const read = await readStatus(absent(statusMd))
+    assert.equal(read.missing, true)
+    assert.deepEqual(read.items, [])
+    assert.equal(read.problems.length, 1)
+    assert.match(read.problems[0]!, /no \.system\/items\/ on dev/)
+    assert.doesNotMatch(read.problems[0]!, /STATUS/)
+  }
+  // Admission, claim and task all surface that one root problem, not a second no-file refusal; force goes on.
+  const dir = absent('# S\n- [ ] s-1 Valid line\n')
+  const gate = new ItemGate({ records: () => [] })
+  const root = /no \.system\/items\/ on dev .*; to go on without it, give force$/
+  await assert.rejects(gate.claimTarget(dir, 's-1'), root)
+  await assert.rejects(gate.checkTask('s-1', dir), root)
+  const decide = await gate.deciding({ id: 's-1', repository: dir })
+  assert.throws(() => decide!({ id: 's-1', repository: dir }), root)
+  assert.equal(await gate.claimTarget(dir, 's-1', true), dir)
+  // A tracked .gitkeep is a valid empty list; STATUS.md beside Item YAML is ignored.
+  const kept = makeRepo({ branch: 'dev', files: { '.system/items/.gitkeep': '', 'STATUS.md': '- [ ] bad ((\n' } }).dir
+  const empty = await readStatus(kept)
+  assert.equal(empty.missing, undefined)
+  assert.deepEqual([empty.items, empty.problems], [[], []])
+  const withYaml = makeRepo({ branch: 'dev', files: { '.system/items/i-1.yaml': 'not: an item\n', 'STATUS.md': '- [ ] s-1 Valid line\n' } }).dir
+  const parsed = await readStatus(withYaml)
+  assert.deepEqual(parsed.items, [])
+  assert.equal(parsed.problems.length, 1)
+  assert.match(parsed.problems[0]!, /^\.system\/items\/i-1\.yaml:/)
 })

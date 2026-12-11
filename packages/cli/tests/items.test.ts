@@ -111,9 +111,12 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
     const statusLine = '[ ] a-1 Build feature (intent: abc123def456) - todo: nobody'
     const host = fakeHost(
       {
-        status: (p) => {
+        'status.items': (p) => {
           calls.push({ method: 'status', params: p })
-          return [statusLine, 'note: read dev']
+          return {
+            items: [{ id: 'a-1', listed: true, title: 'Build feature', line: statusLine, state: 'todo' as const }],
+            notes: ['read dev'],
+          }
         },
         'work.list': (p) => {
           calls.push({ method: 'work.list', params: p })
@@ -144,7 +147,7 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
       ['status', 'work.list', 'item.claim', 'task.new', 'work.submit'],
     )
     assert.deepEqual(calls[2]!.params, { repository: repo, item: 'a-1' })
-    assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of STATUS.md: ${statusLine}`, repository: repo, item: 'a-1' })
+    assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of .system/items/: ${statusLine}`, repository: repo, item: 'a-1' })
     const submitted = calls[4]!.params as { workflow: string; input: string; run: boolean }
     assert.match(submitted.workflow, /id:\s*develop/)
     assert.equal(submitted.input, 'sha256:task1')
@@ -1341,15 +1344,15 @@ test('sch-3: pass exits 1 and notifies with cause when a repository status canno
     assert.match(listener.received[0]!.body, /cause:.*not a git repository/)
 
     const hostMissing = fakeHost({
-      status: () => [`note: no STATUS.md on dev (abc123456789) in ${repo}`],
+      'status.items': () => ({ items: [], notes: [`no .system/items/ on dev (abc123456789) in ${repo}`], missing: true as const }),
       'artifact.put': () => ({ id: 'sha256:report-err2' }),
     })
     const res2 = await withNotifyEnv({ url: listener.url }, () => system(['items', 'carry', '--repo', repo], hostMissing, home))
     assert.equal(res2.code, 1)
     assert.equal(res2.out.trim(), 'sha256:report-err2')
-    assert.match(res2.err, /no STATUS\.md/)
+    assert.match(res2.err, /no \.system\/items\//)
     assert.equal(listener.received.length, 2)
-    assert.match(listener.received[1]!.body, /cause:.*no STATUS\.md/)
+    assert.match(listener.received[1]!.body, /cause:.*no \.system\/items\//)
   } finally {
     await listener.close()
     rmSync(repo, { recursive: true, force: true })
@@ -1791,12 +1794,12 @@ test('brief-1: an Item naming a tracked path gets the docs covering it in its Ta
   try {
     const line = '[ ] b-1 Change `packages/app/src/cli.ts`, not packages/app/src/missing.ts (intent: abc) - todo: nobody'
     const instructions = await taskInstructions(repo, line)
-    assert.ok(instructions.startsWith(`Carry out Item b-1 of STATUS.md: ${line}`))
+    assert.ok(instructions.startsWith(`Carry out Item b-1 of .system/items/: ${line}`))
     assert.match(instructions, /docs\/operations\/recovery\.md/)
     assert.match(instructions, /docs\/a\.md/)
     assert.equal(instructions.split('\n').filter((l) => l.includes('recovery.md')).length, 1)
     const plain = await taskInstructions(repo, '[ ] b-1 Change packages/app/src/other.ts - todo: nobody')
-    assert.equal(plain, 'Carry out Item b-1 of STATUS.md: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+    assert.equal(plain, 'Carry out Item b-1 of .system/items/: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }
@@ -1816,8 +1819,8 @@ test('brief-1: a repository without scripts/docs.py, or a failing tool, adds not
   const failing = gitRepoWith({ 'scripts/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
   try {
     const line = '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'
-    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of STATUS.md: ${line}`)
-    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of .system/items/: ${line}`)
+    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of .system/items/: ${line}`)
   } finally {
     rmSync(noTool, { recursive: true, force: true })
     rmSync(failing, { recursive: true, force: true })

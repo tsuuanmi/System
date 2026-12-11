@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { makeRepo } from '../../testing/support/repo.ts'
-import { releasesBy, releasesOf, releaseViolationPaths } from '../src/releases.ts'
+import { CALLER_RELEASE_MERGES, isCallerRelease, releasesBy, releasesOf, releaseViolationPaths } from '../src/releases.ts'
 
 test('releasesOf counts the merge commits on the first parent of main, not the commits merged in', async () => {
   const r = makeRepo()
@@ -196,6 +196,38 @@ test("rel-2: a caller's release of an approved commit is not a violation; one of
       [other.merge],
     )
     assert.equal(by.caller.length, 2)
+  } finally {
+    r.done()
+  }
+})
+
+test("a release is a caller's by its Released-By trailer or by one of the five legacy merge commits; a merge message that only mentions Released-By in its body text is not", async () => {
+  const [legacy] = CALLER_RELEASE_MERGES
+  assert.equal(CALLER_RELEASE_MERGES.length, 5)
+  assert.equal(isCallerRelease(['caller'], 'f'.repeat(40)), true, 'the trailer')
+  assert.equal(isCallerRelease(['operator', 'caller'], 'f'.repeat(40)), true, 'one of several values')
+  assert.equal(isCallerRelease([], legacy!), true, 'a legacy merge commit')
+  assert.equal(isCallerRelease([], 'f'.repeat(40)), false)
+  assert.equal(isCallerRelease(['operator'], 'f'.repeat(40)), false)
+
+  const r = repo()
+  try {
+    r.commit('base', '2026-11-01T00:00:00Z')
+    const release = (at: string, message: string) => {
+      r.g('checkout', '-q', ...(r.g('branch', '--list', 'dev') ? ['dev'] : ['-b', 'dev']))
+      r.commit(`f${at}`, at)
+      r.g('checkout', '-q', 'main')
+      r.gitAt(at, 'merge', '--no-ff', '-q', '-m', message, 'dev')
+    }
+    release('2026-11-27T01:00:00Z', 'Release one\n\nReleased-By: caller')
+    release(
+      '2026-11-27T02:00:00Z',
+      'Release two\n\nThe line Released-By: caller is how a caller marks it,\nand\nReleased-By: caller\nis not at the end.\n\nMore prose.',
+    )
+    release('2026-11-27T03:00:00Z', 'Release three')
+    const by = await releasesBy(r.dir)
+    assert.deepEqual(by.caller, ['2026-11-27T01:00:00.000Z'])
+    assert.deepEqual(by.operator.sort(), ['2026-11-27T02:00:00.000Z', '2026-11-27T03:00:00.000Z'])
   } finally {
     r.done()
   }

@@ -23,6 +23,9 @@ let count = 0
 const human = { type: 'human', operatorId: 'tan' } as const
 const agent = { type: 'agent', operatorId: 'a1' } as const
 const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'workflows', 'brainstorm.yaml'), 'utf8')
+/** An Item file (`item@1`) as the YAML of `.system/items/<id>.yaml` (JSON is YAML). */
+const itemFile = (id: string, title: string, after: string[] = []): string =>
+  JSON.stringify({ id, title, goal: 'g', anchors: [], files: [], tests: [], entryNone: 'x', doneWhen: [], ...(after.length ? { after } : {}) })
 const b64 = (text: string) => Buffer.from(text).toString('base64')
 
 /** Services over in-memory stand-ins; what they were asked is recorded in `seen`. */
@@ -54,7 +57,7 @@ function services(f: Fixture, artifacts: Artifacts): Services & { seen: Record<s
       return { task: `task:${instructions}:${repository ?? ''}:${ref ?? ''}:${context.join(',')}` }
     },
     async writeItem(repository, file, mode) {
-      return { path: `.system/items/${file.id}.yaml`, yaml: `${mode}:${repository}:${file.id}\n` }
+      return { path: `.system/items/${file.id}.yaml`, yaml: `${mode}:${repository}:${file.id}\n`, id: file.id ?? 'i-1', warnings: [] }
     },
     async milestoneTask(repository, branch) {
       return { task: input(f), items: [`item-of:${repository}:${branch}`] }
@@ -195,8 +198,24 @@ test('every method of the table round-trips over the socket', async () => {
   const statusRepo = makeRepo({
     tmp: dir,
     branch: 'dev',
-    files: { 'STATUS.md': '# S\n\nAim: x\n\n## Items\n\n- [ ] rm-1 Ready\n- [ ] rm-2 Blocked (after: rm-1)\n- [x] rm-3 Done\n' },
+    files: {
+      '.system/items/rm-1.yaml': itemFile('rm-1', 'Ready'),
+      '.system/items/rm-2.yaml': itemFile('rm-2', 'Blocked', ['rm-1']),
+      '.system/items/rm-3.yaml': itemFile('rm-3', 'Done'),
+    },
   }).dir
+  // An Item is done by a stored Work that succeeded for it, not by a mark in a file.
+  const specStore = f.specStore
+  specStore.withNote = async (id) => id
+  const complete = async (repository: string, item: string) => {
+    specStore.taskOf = (id) => ({ task: { instructions: 'x', base: id, item }, repository }) as never
+    const done = (await call('work.submit', { capabilities: ['repo.write'], input: input(f), run: false })) as { id: string }
+    await call('work.run', { workId: done.id })
+    assert.equal((await terminal(client, done.id)).status, 'succeeded')
+    specStore.taskOf = () => undefined
+    return done.id
+  }
+  await complete(statusRepo, 'rm-3')
   assert.deepEqual(((await call('workers.list', { repository: statusRepo })) as { room: { ready: unknown } }).room.ready, [
     { repository: realpathSync(statusRepo), count: 1 },
   ])
@@ -205,7 +224,7 @@ test('every method of the table round-trips over the socket', async () => {
   assert.equal(both[0]!.count, 1)
   assert.equal(both[1]!.count, undefined)
   assert.ok(both[1]!.error)
-  // A claimed Item is `doing` (as `item.list` shows it), so it is not Ready; a dev without STATUS.md is an error, not 0.
+  // A claimed Item is `doing` (as `item.list` shows it), so it is not Ready; a dev without .system/items/ is an error, not 0.
   await call('item.claim', { repository: statusRepo, item: 'rm-1', commandId: 'c-ready' })
   assert.deepEqual(((await call('workers.list', { repository: statusRepo })) as { room: { ready: unknown } }).room.ready, [
     { repository: realpathSync(statusRepo), count: 0 },
@@ -215,7 +234,7 @@ test('every method of the table round-trips over the socket', async () => {
   const bare = emptyDev.dir
   const none = ((await call('workers.list', { repository: bare })) as { room: { ready: { count?: number; error?: string }[] } }).room.ready
   assert.equal(none[0]!.count, undefined)
-  assert.match(none[0]!.error!, /no STATUS\.md/)
+  assert.match(none[0]!.error!, /no \.system\/items\//)
   // A Runtime without sign-in or recheck is refused by name (ADR-0018 decision 2); the working path is in the test below.
   for (const method of ['workers.login', 'workers.loginRemote', 'workers.loginWait', 'workers.recheck']) {
     await assert.rejects(call(method, { ref: 'fake/claude' }), /not supported by runtime/, method)
@@ -227,19 +246,26 @@ test('every method of the table round-trips over the socket', async () => {
     { name: 'known', configured: true, source: 'store' },
     { name: 'other', configured: false },
   ])
-  // The status of a project: its Items from STATUS.md on dev; no Work names one here, so each is todo.
+  // The status of a project: its Items from `.system/items/` on dev; a Work finished p-1, so it is done, the others todo; a bad file is a note.
   const project = makeRepo({
     tmp: dir,
     branch: 'dev',
-    files: { 'STATUS.md': 'Aim: a project\n- [x] p-1 First\n- [ ] p-2 Second\n- broken\n- [ ] p-3 Third (after: p-2)\n' },
+    files: {
+      '.system/items/p-1.yaml': itemFile('p-1', 'First'),
+      '.system/items/p-2.yaml': itemFile('p-2', 'Second'),
+      '.system/items/p-3.yaml': itemFile('p-3', 'Third', ['p-2']),
+      '.system/items/broken.yaml': 'id: [unclosed\n',
+    },
   }).dir
+  const finished = await complete(project, 'p-1')
   const lines = (await call('status', { repository: project })) as string[]
-  assert.deepEqual(lines.slice(0, 3), ['[x] p-1 First - done', '[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
+  assert.match(lines[0]!, new RegExp(`^\\[x\\] p-1 First - done; last ${finished}, sha256:`))
+  assert.deepEqual(lines.slice(1, 3), ['[ ] p-2 Second - todo: nobody', '[ ] p-3 Third - todo (blocked by p-2)'])
   assert.match(lines[3]!, /^note: read dev \(/)
-  assert.equal(lines[4], 'note: line 4: not an Item line (- [ ] <id> <title>)')
+  assert.match(lines[4]!, /^note: \.system\/items\/broken\.yaml: /)
   assert.deepEqual(
     ((await call('status', { repository: project, state: 'todo', item: 'p-2' })) as string[]).filter((l) => !l.startsWith('note: read ')),
-    ['[ ] p-2 Second - todo: nobody', 'note: line 4: not an Item line (- [ ] <id> <title>)'],
+    ['[ ] p-2 Second - todo: nobody', lines[4]],
   )
   // `status.items` is the same Items as data, so a caller never reads the lines.
   const data = (await call('status.items', { repository: project })) as {
@@ -267,8 +293,8 @@ test('every method of the table round-trips over the socket', async () => {
     ['p-2', 'p-3'],
   )
   assert.equal(queried.totals.items.todo, 2)
-  assert.equal(data.notes[1], 'line 4: not an Item line (- [ ] <id> <title>)')
-  // A claim before a Work: status shows who and since when; an Item that is not in STATUS.md cannot be claimed.
+  assert.equal(data.notes[1], lines[4]!.slice('note: '.length))
+  // A claim before a Work: status shows who and since when; an Item without a file cannot be claimed.
   const claimed = (await call('item.claim', { repository: project, item: 'p-2', commandId: 'c-claim' })) as { who: string; at: string }
   assert.equal(claimed.who, 'tan')
   assert.equal(
@@ -283,15 +309,25 @@ test('every method of the table round-trips over the socket', async () => {
   await new Promise((resolve) => setTimeout(resolve, 25))
   assert.deepEqual(await call('item.claim', { repository: project, item: 'p-3', commandId: 'c-twice' }), first)
   await assert.rejects(call('item.claim', { repository: project, item: 'p-2', commandId: 'c-twice' }), /different arguments/)
-  await assert.rejects(call('item.claim', { repository: project, item: 'p-9' }), /p-9 has no line in STATUS\.md/)
+  await assert.rejects(call('item.claim', { repository: project, item: 'p-9' }), /p-9 has no file \.system\/items\/p-9\.yaml/)
   // item.release ends the claim; with none left it is refused (the smoke test items.test.ts drives it through MCP).
   await assert.rejects(call('item.release', { repository: project, item: 'p-2', who: 'scheduled/other' }), /claimed by scheduled\/daily/)
   assert.equal(((await call('item.release', { repository: project, item: 'p-2', force: true })) as { who: string }).who, 'scheduled/daily')
   await assert.rejects(call('item.release', { repository: project, item: 'p-2' }), /no Claim/)
   // item.new and item.update take the Item as a `item@1` object, checked by the row; the Services write it.
   const file = { id: 'p-7', title: 't', goal: 'g', anchors: [], files: [], tests: [], entryNone: 'x', doneWhen: [] }
-  assert.deepEqual(await call('item.new', { repository: project, item: file }), { path: '.system/items/p-7.yaml', yaml: `new:${project}:p-7\n` })
-  assert.deepEqual(await call('item.update', { repository: project, item: file }), { path: '.system/items/p-7.yaml', yaml: `update:${project}:p-7\n` })
+  assert.deepEqual(await call('item.new', { repository: project, item: file }), {
+    path: '.system/items/p-7.yaml',
+    yaml: `new:${project}:p-7\n`,
+    id: 'p-7',
+    warnings: [],
+  })
+  assert.deepEqual(await call('item.update', { repository: project, item: file }), {
+    path: '.system/items/p-7.yaml',
+    yaml: `update:${project}:p-7\n`,
+    id: 'p-7',
+    warnings: [],
+  })
   await assert.rejects(call('item.new', { repository: project, item: { ...file, goal: '' } }), /-32602|goal/)
   await assert.rejects(call('status', { repository: project, item: 'Bad' }), /-32602|invalid|item/i)
   await assert.rejects(call('task.new', { instructions: 'x', item: 'Bad' }), /-32602|invalid|item/i)
@@ -319,15 +355,15 @@ test('every method of the table round-trips over the socket', async () => {
   // A Blocked Item's Task is refused, naming what blocks it, unless `force`; the refusal for work.submit is the controller's.
   await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-3' }), /Item p-3 is blocked by p-2/)
   await call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-3', force: true })
-  // An unreadable STATUS.md refuses both calls alike, unless `force`.
+  // Unreadable Items refuse both calls alike, unless `force`.
   const nogit = realpathSync(mkdtempSync(join(dir, 'nogit-')))
-  const unreadable = new RegExp(`STATUS\\.md of ${nogit} could not be read.*force`)
+  const unreadable = new RegExp(`Items of ${nogit} could not be read.*force`)
   await assert.rejects(call('task.new', { instructions: 'x', repository: nogit, item: 'p-2' }), unreadable)
   await assert.rejects(call('item.claim', { repository: nogit, item: 'p-2' }), unreadable)
   await call('task.new', { instructions: 'x', repository: nogit, item: 'p-2', force: true })
-  await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-9' }), /p-9 has no line in STATUS\.md/)
+  await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-9' }), /p-9 has no file \.system\/items\/p-9\.yaml/)
   const status = (await call('host.status')) as { works: number; recordBytes: number }
-  assert.equal(status.works, 4)
+  assert.equal(status.works, 6)
   assert.ok(status.recordBytes > 0)
 
   // ckt-8: the integration Work: the Items of the branch come back with the admitted Work; without the Workflow's contents it is refused.
@@ -802,20 +838,20 @@ test('work.submit joins the Sub-workflows sent in uses: namespaced steps run and
   await assert.rejects(client.call('work.submit', { workflow: outer, input: input(f) }), /inline-checks\.yaml/)
 })
 
-test('develop.yaml ships through ship.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', {
+test('develop.yaml ships through integrate.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', {
   timeout: 120_000,
 }, async () => {
   const { f, open } = await started()
   const client = await open()
   const se = f.files('develop.yaml')
-  assert.match(se, /uses: ship\.yaml/)
+  assert.match(se, /uses: integrate\.yaml/)
   // The Workflow's one automatic further attempt is checked too, and fails again.
   f.verdicts.push('fail', 'fail')
-  const work = (await client.call('work.submit', { workflow: se, uses: { 'ship.yaml': f.files('ship.yaml') }, input: input(f), run: false })) as {
+  const work = (await client.call('work.submit', { workflow: se, uses: { 'integrate.yaml': f.files('integrate.yaml') }, input: input(f), run: false })) as {
     id: string
     state: { steps: Record<string, unknown> }
   }
-  assert.deepEqual(Object.keys(work.state.steps), ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'])
+  assert.deepEqual(Object.keys(work.state.steps), ['implement', 'satisfied-check', 'integrate.checks', 'integrate.publish', 'accept'])
   await client.call('work.run', { workId: work.id })
   assert.equal((await terminal(client, work.id)).status, 'failed')
   type Shown = {
@@ -823,40 +859,43 @@ test('develop.yaml ships through ship.yaml: a failed check, retried on its own, 
     state: { status: string; reason?: string; steps: Record<string, { verdict?: string; state: string; attempts: string[] }> }
   }
   const failed = (await client.call('work.show', { workId: work.id })) as Shown
-  assert.match(failed.state.reason!, /ship\.checks=fail/)
+  assert.match(failed.state.reason!, /integrate\.checks=fail/)
   const implemented = failed.state.steps.implement!.attempts
 
   // Choosing among runs of a check is the operator's: an agent is refused, and tells the operator.
-  await assert.rejects((await open(agent)).call('work.retry', { workId: work.id, step: 'ship.checks' }), /only the Operator verifies again/)
+  await assert.rejects((await open(agent)).call('work.retry', { workId: work.id, step: 'integrate.checks' }), /only the Operator verifies again/)
   // The environment is fixed; the same change is verified again, with the same pinned criteria.
   // Whatever the caller says it is, host.sock does not verify again: the refusal names the operator command.
-  await assert.rejects(client.call('work.retry', { workId: work.id, step: 'ship.checks' }), /terminal with `system work retry .* --step ship\.checks`/)
+  await assert.rejects(
+    client.call('work.retry', { workId: work.id, step: 'integrate.checks' }),
+    /terminal with `system work retry .* --step integrate\.checks`/,
+  )
   const operator = await open(human, 'operator')
-  await assert.rejects((await open(agent, 'operator')).call('work.verifyAgain', { workId: work.id, step: 'ship.checks' }), /not allowed for agents/)
-  await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'ship.checks', worker: 'fake/claude' }), /unrecognized|worker/i)
+  await assert.rejects((await open(agent, 'operator')).call('work.verifyAgain', { workId: work.id, step: 'integrate.checks' }), /not allowed for agents/)
+  await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks', worker: 'fake/claude' }), /unrecognized|worker/i)
   await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'implement' }), /not a verify step/)
   await assert.rejects(
-    client.call('work.verifyAgain', { workId: work.id, step: 'ship.checks' }),
+    client.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks' }),
     (error: { code: number; message: string }) => error.code === NOT_ALLOWED && /operator socket/.test(error.message),
   )
-  await operator.call('work.verifyAgain', { workId: work.id, step: 'ship.checks', reason: 'the Host had Node 22 on its PATH' })
+  await operator.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks', reason: 'the Host had Node 22 on its PATH' })
   assert.equal((await terminal(client, work.id)).status, 'succeeded')
   const done = (await client.call('work.show', { workId: work.id })) as Shown
   const verdicts = done.events.filter((e) => e.type === 'verified')
   assert.deepEqual(
     verdicts.map((e) => [e.stepId, e.verdict]),
     [
-      ['ship.checks', 'fail'],
-      ['ship.checks', 'fail'],
-      ['ship.checks', 'pass'],
+      ['integrate.checks', 'fail'],
+      ['integrate.checks', 'fail'],
+      ['integrate.checks', 'pass'],
     ],
   )
   assert.equal(verdicts[1]!.subject, verdicts[2]!.subject, 'the same subject')
   assert.notEqual(verdicts[0]!.subject, verdicts[1]!.subject, 'the automatic attempt made a new change')
   assert.equal(implemented.length, 2, 'the automatic further attempt, once')
   assert.deepEqual(done.state.steps.implement!.attempts, implemented, 'no new implement attempt')
-  assert.deepEqual(done.events.findLast((e) => e.type === 'reopened')!.reset, ['ship.checks', 'ship.publish', 'accept'])
-  assert.equal(done.state.steps['ship.checks']!.verdict, 'pass')
+  assert.deepEqual(done.events.findLast((e) => e.type === 'reopened')!.reset, ['integrate.checks', 'integrate.publish', 'accept'])
+  assert.equal(done.state.steps['integrate.checks']!.verdict, 'pass')
   assert.equal(((await client.call('work.replay', { workId: work.id })) as { matches: boolean }).matches, true)
 })
 
@@ -868,8 +907,8 @@ test('work.submit without the content of the Sub-workflows: the Host reads them 
   assert.deepEqual(Object.keys((work as { state: { steps: Record<string, unknown> } }).state.steps), [
     'implement',
     'satisfied-check',
-    'ship.checks',
-    'ship.publish',
+    'integrate.checks',
+    'integrate.publish',
     'accept',
   ])
 })
@@ -937,12 +976,12 @@ test('workers.list reports busy Accounts across repositories, skips verifier che
   await host.slots.settle()
 
   // A verifier's check run is not an Account and is not listed in busy.
-  f.hold('ship.checks')
+  f.hold('integrate.checks')
   const se = f.files('develop.yaml')
-  const w3 = (await client.call('work.submit', { workflow: se, uses: { 'ship.yaml': f.files('ship.yaml') }, input: input(f) })) as { id: string }
-  await f.arrived('ship.checks', 1)
+  const w3 = (await client.call('work.submit', { workflow: se, uses: { 'integrate.yaml': f.files('integrate.yaml') }, input: input(f) })) as { id: string }
+  await f.arrived('integrate.checks', 1)
   assert.deepEqual(((await client.call('workers.list')) as { busy: unknown }).busy, [])
-  f.release('ship.checks')
+  f.release('integrate.checks')
   assert.equal((await terminal(client, w3.id)).status, 'succeeded')
 })
 

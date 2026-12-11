@@ -1,4 +1,7 @@
-import { activeCoreLines, citationSupport, factsOf, handMerges, lateChecks, rangeReport, releasesBy, summarize, type TraceStore } from '@system/work/contract'
+import { activeCoreLines, factsOf, rangeReport, releasesBy, summarize } from '@system/work/contract'
+import { handMerges } from './hand-merges.ts'
+import { lateChecks } from './late-checks.ts'
+import { citationSupport, type TraceStore } from './trace.ts'
 import type { Host } from '@system/work'
 import { known } from './lookup.ts'
 import type { Services } from './operations.ts'

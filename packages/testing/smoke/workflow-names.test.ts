@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { after, before, test } from 'node:test'
 import { fakeAgent, systemCli } from '../support/cli.ts'
 import { gitIn } from '../support/repo.ts'
@@ -72,4 +73,30 @@ test('i-5: `--workflow review` admits review.yaml; `--workflow critique` is refu
   assert.notEqual(old.status, 0, old.stdout)
   assert.doesNotMatch(old.stdout, /^work:/m)
   assert.match(old.stderr, /workflow "critique" is now "review"/)
+})
+
+test("i-7: `--workflow ship` is refused naming integrate, and a develop Work's steps are integrate.checks and integrate.publish", async () => {
+  const old = await specOf('ship')
+  assert.notEqual(old.status, 0, old.stdout)
+  assert.doesNotMatch(old.stdout, /^work:/m)
+  assert.match(old.stderr, /workflow "ship" is now "integrate"/)
+  const fresh = await specOf('develop')
+  assert.match(fresh.stdout, /^work:/m, fresh.stderr)
+  const id = /^(work:\S+)/m.exec(fresh.stdout)![1]!
+  const shown = (await system(['work', 'show', id])).stdout
+  assert.match(shown, /integrate\.checks/)
+  assert.match(shown, /integrate\.publish/)
+  assert.doesNotMatch(shown, /ship\./)
+})
+
+test('i-8: `--workflow verify` admits verify.yaml; `--workflow checks` is refused naming verify; the file checks.yaml given by path is still admitted', async () => {
+  const fresh = await specOf('verify')
+  assert.match(fresh.stdout, /^work:/m, fresh.stderr)
+  assert.doesNotMatch(fresh.stderr, /is now/)
+  const old = await specOf('checks')
+  assert.notEqual(old.status, 0, old.stdout)
+  assert.doesNotMatch(old.stdout, /^work:/m)
+  assert.match(old.stderr, /workflow "checks" is now "verify"/)
+  const byPath = await specOf(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'workflows', 'checks.yaml'))
+  assert.match(byPath.stdout, /^work:/m, byPath.stderr)
 })

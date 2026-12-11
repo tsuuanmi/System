@@ -1,5 +1,5 @@
 /**
- * itemf-8: `plan` proposes YAML Item files when the repository has `.system/items/` (and STATUS.md lines otherwise),
+ * itemf-8, i-28: `plan` proposes YAML Item files and refuses a repository without a tracked `.system/items/`,
  * verified by `plan.items-check` through a real Host with the fake Worker.
  */
 import assert from 'node:assert/strict'
@@ -136,29 +136,34 @@ test('itemf-8: a plan Work on a repository with .system/items/ yields Items that
   assert.equal(badVerified?.verdict, 'fail')
 })
 
-test('itemf-8: a plan Work on a repository without .system/items/ verifies STATUS.md lines as before', async () => {
-  const repository = gitRepo({
-    'STATUS.md': '# Project\n\nAim: test\n\n- [ ] s-1 Existing item\n',
-    'proposed-lines.txt': `- [ ] s-2 New item \`README.md\`: "base" Done when: tested (intent: ${intentHex})\n`,
-    'proposed-bad-lines.txt': 'not a status line at all\n',
-  })
-
-  const okRun = await system(['work', 'submit', '--workflow', 'plan', '--input', await taskFor('FAKE:outputs FAKE:output-file=proposed-lines.txt', repository)])
+test('new plan Works emit YAML only; absent Item directories refuse and tracked empty directories plan normally', async () => {
+  const proposal = VALID_ITEM_YAML('s-2', intentHex)
+  const keep = gitRepo({ '.system/items/.gitkeep': '', 'proposed.yaml': proposal })
+  const okRun = await system(['work', 'submit', '--workflow', 'plan', '--input', await taskFor('FAKE:outputs FAKE:output-file=proposed.yaml', keep)])
   assert.equal(okRun.status, 0, okRun.stderr)
   const okWork = await show(okRun.stdout.trim())
   assert.equal(okWork.state.status, 'succeeded', okWork.state.reason)
   assert.equal(okWork.events.find((e) => e.type === 'verified')?.verdict, 'pass')
 
-  const badRun = await system([
+  // No Markdown fallback: a repository with only STATUS.md refuses, naming the directory, and starts no Work.
+  const statusOnly = gitRepo({
+    'STATUS.md': '# Project\n\nAim: test\n\n- [ ] s-1 Existing item\n',
+    'proposed-lines.txt': `- [ ] s-2 New item \`README.md\`: "base" Done when: tested (intent: ${intentHex})\n`,
+  })
+  const refused = await system([
     'work',
     'submit',
     '--workflow',
     'plan',
     '--input',
-    await taskFor('FAKE:outputs FAKE:output-file=proposed-bad-lines.txt', repository),
+    await taskFor('FAKE:outputs FAKE:output-file=proposed-lines.txt', statusOnly),
   ])
-  assert.equal(badRun.status, 1, 'unparseable STATUS.md lines must fail the plan Work')
-  const badWork = await show(badRun.stdout.trim())
-  assert.equal(badWork.state.status, 'failed')
-  assert.equal(badWork.events.find((e) => e.type === 'verified')?.verdict, 'fail')
+  assert.notEqual(refused.status, 0)
+  assert.match(`${refused.stdout}${refused.stderr}`, /\.system\/items\//)
+
+  // A Task with no base refuses clearly rather than defaulting to status-lines.
+  const noBase = (await system(['task', 'new', '--text', 'FAKE:outputs', '--context', intentId])).stdout.trim().split('\n').at(-1)!
+  const noBaseRun = await system(['work', 'submit', '--workflow', 'plan', '--input', noBase])
+  assert.notEqual(noBaseRun.status, 0)
+  assert.match(`${noBaseRun.stdout}${noBaseRun.stderr}`, /base/)
 })

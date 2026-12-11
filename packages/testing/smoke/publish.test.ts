@@ -64,6 +64,25 @@ test('a Work with merge: true moves main to exactly the checked commit through t
   assert.equal(mainOf(p.bare), commit)
 })
 
+test('i-11: a change that sits on the tip and fails a check selected only on merge_group is not merged; one that passes it is', async () => {
+  const gh = await github('--bare', project().bare)
+  profile(gh.url, '[main]')
+  await restart()
+  const only = (run: string) => `checks:\n  - name: note-exists\n    run: test -f NOTE.md\n  - name: merge-only\n    run: ${run}\n    on: [merge_group]\n`
+  const failing = project(only('"false"'))
+  const before = mainOf(failing.bare)
+  const refused = system(['work', 'submit', '--workflow', SE_MERGE, '--input', failing.task])
+  const failed = show(refused.stdout.trim().split('\n').at(-1)!)
+  assert.notEqual(failed.state.status, 'succeeded', refused.stderr)
+  assert.ok(!failed.events.some((e) => e.type === 'effect-observed' && e.state === 'applied'), 'nothing was merged')
+  assert.equal(mainOf(failing.bare), before, 'main did not move')
+  const passing = project(only('"true"'))
+  const ran = system(['work', 'submit', '--workflow', SE_MERGE, '--input', passing.task])
+  assert.equal(ran.status, 0, ran.stderr)
+  const record = show(ran.stdout.trim())
+  assert.equal(mainOf(passing.bare), commitOf(record.events.find((e) => e.type === 'verified')!.subject!))
+})
+
 test('a profile whose base is not in mergeInto refuses a Workflow that merges, at admission', async () => {
   const gh = await github()
   profile(gh.url)

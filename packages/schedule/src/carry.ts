@@ -1,5 +1,5 @@
 /**
- * Carrying one Item of `STATUS.md` as a deterministic caller (ADR-0020 decisions 1-3): no model call; fixed rules for
+ * Carrying one Item of `.system/items/` as a deterministic caller (ADR-0020 decisions 1-3): no model call; fixed rules for
  * skipping, claiming, storing the Task, picking the Workflow, submitting, waiting, and retrying once with the failed
  * Work's verdict.
  */
@@ -53,7 +53,7 @@ export async function prepareWork(
   priorVerdict: string | undefined,
 ): Promise<() => Promise<string>> {
   const workflow = readWorkflowFile(workflowPathFor(repository, itemLine))
-  const instructions = [`Carry out Item ${id} of STATUS.md: ${itemLine}`, ...(await docsToKeepInStep(repository, itemLine))].join('\n')
+  const instructions = [`Carry out Item ${id} of .system/items/: ${itemLine}`, ...(await docsToKeepInStep(repository, itemLine))].join('\n')
   const created = await host.call('task.new', {
     instructions,
     repository,
@@ -122,7 +122,7 @@ export async function runAndMaybeRetry(
 }
 
 /**
- * Carry one Item of `STATUS.md` as a deterministic caller.
+ * Carry one Item of `.system/items/` as a deterministic caller.
  * Prints one JSON record (`item`, `works`, `outcome`, `account`, `tokens`, `cost`) on stdout and
  * returns 0 only when the Item ended merged or held.
  */

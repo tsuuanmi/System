@@ -699,7 +699,7 @@ test('a settled Worker attempt with an effect found absent at start is not dispa
   const home = newHome()
   const first = await f.startHost(home)
   const admission = f.admission('develop.yaml')
-  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['ship.checks'] })
+  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['integrate.checks'] })
   const { id } = await first.submit(admission)
   f.hold('idea-b')
   const running = first.run(id)
@@ -897,4 +897,133 @@ test('a verifier that gives no check environment records none, so no key unknown
   assert.ok(verdict)
   assert.equal('environment' in verdict, false)
   await host.close()
+})
+
+test('i-13: an after-Item done by a merge adds nothing, a given Artifact is not added twice, and only direct after-Items count', async () => {
+  const { Artifacts } = await import('@system/artifacts')
+  const { memoryBlobStore, memoryRecordTable } = await import('../../testing/support/memory.ts')
+  const { makeRepo } = await import('../../testing/support/repo.ts')
+  const { WorkService } = await import('../src/index.ts')
+  const { readStatus } = await import('../src/gate.ts')
+  const { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } = await import('../src/kinds.ts')
+  const { ITEM_KIND, itemSchema } = await import('../src/item.ts')
+  const { mergedWork, workRecord } = await import('../../testing/support/records.ts')
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'README.md': 'hello\n',
+      ...Object.fromEntries(
+        (
+          [
+            ['r-1', 'First report'],
+            ['r-2', 'Second report'],
+            ['m-1', 'Merged'],
+            ['n-1', 'Not done'],
+            ['m-2', 'Middle', ['r-1']],
+            ['t-1', 'Top', ['r-2', 'm-1']],
+            ['f-1', 'Far', ['m-2']],
+            ['l-1', 'Blocked', ['r-1', 'n-1']],
+            ['o-1', 'Alone'],
+          ] as Array<[string, string, string[]?]>
+        ).map(([id, title, after]) => [
+          `.system/items/${id}.yaml`,
+          [
+            `id: ${id}`,
+            `title: ${title}`,
+            `goal: Carry out ${id}`,
+            'anchors:',
+            '  - path: README.md',
+            '    excerpt: hello',
+            'files: []',
+            'tests: []',
+            'entryNone: unit only',
+            'doneWhen: []',
+            ...(after ? [`after: [${after.join(', ')}]`] : []),
+            '',
+          ].join('\n'),
+        ]),
+      ),
+    },
+  })
+  try {
+    const local = seed.clone('local').dir
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    artifacts.registerKind({ ...ITEM_KIND, content: itemSchema })
+    const file = async (text: string) =>
+      (
+        await artifacts.putBytes({
+          kind: 'file',
+          schemaVersion: 1,
+          data: Buffer.from(text),
+          mediaType: 'text/plain',
+          classification: 'local-private',
+          producer: { type: 'operator', ref: 'tan' },
+        })
+      ).id
+    const [a, b, c, d] = [await file('a'), await file('b'), await file('c'), await file('d')]
+    const repository = (await readStatus(local)).repository
+    const records = new Map<string, WorkRecord>()
+    const effectless = (id: string, item: string, results: Record<string, string>) =>
+      records.set(
+        id,
+        workRecord(id, { item: { id: item, repository } })
+          .dispatch('investigate')
+          .observe('investigate')
+          .finish('succeeded', { results })
+          .build(),
+      )
+    effectless('work:r1-old', 'r-1', { 'investigate.report': d })
+    effectless('work:r1', 'r-1', { 'investigate.report': a, 'investigate.sources': b })
+    effectless('work:r2', 'r-2', { 'investigate.report': c })
+    records.set('work:m1', mergedWork('work:m1', { item: { id: 'm-1', repository } }))
+    const table = { keys: () => records.keys(), get: (k: string) => records.get(k) }
+    const work = new WorkService(undefined as never, artifacts, { table } as never)
+    const content = (id: string) => (artifacts.get(id) as { envelope: { content: { instructions: string; context?: string[] } } }).envelope.content
+    const who = { type: 'human', operatorId: 'tan' } as const
+    // The Item's own item@1 Artifact is in every Task's context (itemf-3); these assertions are about the results added.
+    const withoutItem = (c: string[] | undefined) => c?.filter((id) => (artifacts.get(id) as { envelope: { kind: string } }).envelope.kind !== 'item')
+
+    // (1), (3): m-1 (a merge) adds nothing and has no line; the Artifact c the caller gave is not added twice.
+    const top = content((await work.newTask('x', local, 'origin/dev', who, [c], 't-1')).task)
+    assert.deepEqual(withoutItem(top.context), [c])
+    assert.match(top.instructions, /^Carry out Item t-1 \(\.system\/items\/t-1\.yaml\):\n/)
+    assert.ok(
+      top.instructions.endsWith(`\n\nResults of the Items this one comes after:\nItem r-2 (Second report) results: investigate.report: ${c}`),
+      top.instructions,
+    )
+
+    // The last Work of an Item counts; its results come in the order the record gives.
+    const mid = content((await work.newTask('x', local, 'origin/dev', who, [], 'm-2')).task)
+    assert.deepEqual(withoutItem(mid.context), [a, b])
+    assert.ok(
+      mid.instructions.endsWith(
+        `\n\nResults of the Items this one comes after:\nItem r-1 (First report) results: investigate.report: ${a}, investigate.sources: ${b}`,
+      ),
+      mid.instructions,
+    )
+
+    // (5): far comes after mid only; r-1 is reached only through mid, so nothing is added.
+    {
+      const t = content((await work.newTask('x', local, 'origin/dev', who, [], 'f-1')).task)
+      assert.doesNotMatch(t.instructions, /Results of the Items/)
+      assert.deepEqual(withoutItem(t.context), [])
+    }
+
+    // (4): an Item with no after gets the Task it got before.
+    {
+      const t = content((await work.newTask('x', local, 'origin/dev', who, [], 'o-1')).task)
+      assert.doesNotMatch(t.instructions, /Results of the Items/)
+      assert.deepEqual(withoutItem(t.context), [])
+    }
+
+    // (2): with the gate skipped (`force`), a not-done after-Item adds nothing; the done one still does.
+    const forced = content((await work.newTask('x', local, 'origin/dev', who, [], 'l-1')).task)
+    assert.deepEqual(withoutItem(forced.context), [a, b])
+    assert.doesNotMatch(forced.instructions, /Item n-1 \(/)
+  } finally {
+    seed.cleanup()
+  }
 })

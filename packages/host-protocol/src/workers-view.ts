@@ -5,7 +5,7 @@ import type { Services } from './operations.ts'
 /**
  * `workers.list`: the registered Workers and Accounts (`services.workers()`), `busy` (each Worker attempt running now or holding a
  * slot, a lost one marked `uncertain`) and `room` (how many Accounts could take one more parallel Work, with, per `repository`, the
- * Ready Items of its STATUS.md). `releaseHolds` is the one function of the Host's life that `projectStatus` keys its answers to.
+ * Ready Items of its `.system/items/` files). `releaseHolds` is the one function of the Host's life that `projectStatus` keys its answers to.
  */
 export async function workersView(
   host: Host,

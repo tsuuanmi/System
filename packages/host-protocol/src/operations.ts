@@ -13,11 +13,11 @@ import {
   projectStatus,
   parseWorkflow,
   resolve,
-  traceWork,
   workStatus,
   CLASSIFICATIONS,
   ITEM_ID,
   itemSchema,
+  newItemSchema,
   type ItemFile,
   WorkError,
   WorkflowError,
@@ -25,10 +25,10 @@ import {
   z,
   type Capabilities,
   type OperatorRecords,
-  type TraceStore,
 } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { known } from './lookup.ts'
+import { traceWork, type TraceStore } from './trace.ts'
 import { workReport } from './work-report.ts'
 import { workersView } from './workers-view.ts'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, row, type Method, type Methods } from './index.ts'
@@ -53,7 +53,11 @@ export interface Services {
   /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
   milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
   /** `item.new` / `item.update`: write `.system/items/<id>.yaml` into the repository's checkout (nothing committed). */
-  writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }>
+  writeItem(
+    repository: string,
+    file: Omit<ItemFile, 'id'> & { id?: string },
+    mode: 'new' | 'update',
+  ): Promise<{ path: string; yaml: string; id: string; warnings: string[] }>
   /** The operator's records: Intents, confirmations, Escaped defects and their withdrawals, release approvals. */
   operatorRecords: OperatorRecords
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
@@ -144,7 +148,7 @@ export function operations(services: Services) {
   }
   /** One function for the life of the Host, so the answers `projectStatus` remembers per process stay keyed to it. */
   const releaseHolds = services.releaseHolds?.bind(services)
-  /** What `status` and `status.items` both print: the Items of the repository's STATUS.md as data, and the notes on reading it. */
+  /** What `status` and `status.items` both print: the Items of the repository's `.system/items/` files as data, and the notes on reading it. */
   const statusData = async (host: Host, p: { repository: string; state?: 'todo' | 'doing' | 'done'; item?: string }) => {
     const status = await projectStatus(p.repository, {
       records: host.view.list(),
@@ -394,7 +398,7 @@ export function operations(services: Services) {
       summary:
         'Store a `task@1` Artifact (and, with `repository`, the exact base commit): `{ task, base? }`. ' +
         BRANCH_DEFAULTS +
-        ' With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository (`.system/items/<id>.yaml` or `STATUS.md`, see `status`); for a file Item it stores the file as an `item@1` Artifact (at the commit it was read at), adds it to `context` beside any Intent, and writes instructions that name the Item and give its YAML; it is refused when the repository has neither, when its `dev` has no Item of that ID, and when a succeeded Work of the same Item and repository merged (the refusal names it; a follow-up needs `force`), and when the Item breaks the Anchor rule (ADR-0029: an Anchor is a backticked path followed by `: "excerpt"` or an entry of `anchors[]` that holds at the commit it was read at; every other non-`new` path exists; the refusal names each problem, `force` does not lift it, and a Pass skips the Item as "needs Anchors"), and when the Item is Blocked (it comes after Items not done: `(after: id, id)`, or waits for a release: `(released: id, id)`; the refusal says "blocked by ..." or "blocked until released: ...") unless `force` is true. When the Item has `(branch: m/<name>)`, the Task records that milestone branch and its base is the tip of `origin/<branch>`, created from `origin/dev` when the origin has none (a branch name other than `m/<name>` is refused); its Work merges into that branch. When the Item has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task\'s `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result\'s `note` says so. An explicit `origin/...` ref or a commit is not checked. With `item`, no `ref` and no Batch branch, the base is the tip of the integration branch the Item was read from (`origin/dev`, fetched anew for this Task, never reused from an earlier read; the result\'s `note` says how, and how old the ref is when the fetch failed), not the checkout\'s `HEAD`; a Task without an Item and without `ref` starts the same way from the tip of the repository\'s remote integration branch, fetched anew (the checkout\'s `HEAD` when the repository has no such ref). An absent `ref` is left to that rule; `HEAD` given explicitly is the checkout\'s `HEAD`.',
+        ' With `against`, the base is a change from that commit of `repository`, so a verifier selects checks by the files that differ between the two. With `item`, the Task names that Item of the repository (`.system/items/<id>.yaml`, see `status`); for a file Item it stores the file as an `item@1` Artifact (at the commit it was read at), adds it to `context` beside any Intent, and writes instructions that name the Item and give its YAML; it is refused when the repository has neither, when its `dev` has no Item of that ID, and when a succeeded Work of the same Item and repository merged (the refusal names it; a follow-up needs `force`), and when the Item breaks the Anchor rule (ADR-0029: an Anchor is a backticked path followed by `: "excerpt"` or an entry of `anchors[]` that holds at the commit it was read at; every other non-`new` path exists; the refusal names each problem, `force` does not lift it, and a Pass skips the Item as "needs Anchors"), and when the Item is Blocked (it comes after Items not done: `(after: id, id)`, or waits for a release: `(released: id, id)`; the refusal says "blocked by ..." or "blocked until released: ...") unless `force` is true. When the Item has `(branch: m/<name>)`, the Task records that milestone branch and its base is the tip of `origin/<branch>`, created from `origin/dev` when the origin has none (a branch name other than `m/<name>` is refused); its Work merges into that branch. For each Item it comes after directly (`after`, in that order) that a succeeded Work on a Workflow with no effect step finished, the Artifacts of that Work\'s result (the last such Work) are added to `context`, and the instructions get one line for it: its ID, its title and each result as `<step>.<output>: <Artifact ID>` (an Item done by a merge, by Satisfied or by hand adds nothing). When the Item has `(intent: <12 hex>)`, that `intent@1` Artifact is added to the Task\'s `context` (refused unless the prefix is exactly one stored `intent@1`). A `ref` that names a local branch with an `origin/<branch>` counterpart is fetched first (`origin <branch>`, bounded); it is refused, naming both commits, when the origin has commits the branch lacks (use `origin/<branch>`), and when the fetch fails the Task is stored and the result\'s `note` says so. An explicit `origin/...` ref or a commit is not checked. With `item`, no `ref` and no Batch branch, the base is the tip of the integration branch the Item was read from (`origin/dev`, fetched anew for this Task, never reused from an earlier read; the result\'s `note` says how, and how old the ref is when the fetch failed), not the checkout\'s `HEAD`; a Task without an Item and without `ref` starts the same way from the tip of the repository\'s remote integration branch, fetched anew (the checkout\'s `HEAD` when the repository has no such ref). An absent `ref` is left to that rule; `HEAD` given explicitly is the checkout\'s `HEAD`.',
       params: z
         .object({
           instructions: z.string().min(1),
@@ -526,7 +530,7 @@ export function operations(services: Services) {
       summary:
         'The status of a project ' +
         BRANCH_DEFAULTS +
-        ": one line per Item of the repository's `STATUS.md` on its `origin/dev` tip (else `dev`), as `[x] <id> <title> - <state>`. `done`: a Work for the Item was merged into `dev` (read from the Host's store), or `[x]` in `STATUS.md` for work done outside System (with the last merged Work and its final Artifact, the merged change or the report, when known; `work show` lists every Artifact); `doing`: a Work whose Task names the Item is running or held (its ID, step, Account, since when, and its live progress, or why it is held); `todo`: nobody, or `todo (blocked by <ids>)` / `todo (blocked until released: <ids>)` / `todo (blocked: cycle)` for a Blocked Item (it comes after Items not done, by `(after: id, id)`, or waits for Items not yet in the running release, by `(released: id, id)`, at the end of its line; derived, never stored). An Item with `(intent: <12 hex>)` shows it after its title. A `done` Item whose merge commit is not in the running release says `done, not yet released`. `state` and `item` narrow it; STATUS.md lines that could not be read follow as `note:` lines, after one that names the ref read, whether `origin dev` was fetched for it (it is fetched when the last fetch is more than 3 minutes old; a failed fetch is named) and how old the ref is. Read the Work by ID for details.",
+        ": one line per Item file of the repository's `.system/items/` on its `origin/dev` tip (else `dev`), as `[x] <id> <title> - <state>`. `done`: a Work for the Item was merged into `dev` (read from the Host's store), or marked done by hand for work done outside System (with the last merged Work and its final Artifact, the merged change or the report, when known; `work show` lists every Artifact); `doing`: a Work whose Task names the Item is running or held (its ID, step, Account, since when, and its live progress, or why it is held); `todo`: nobody, or `todo (blocked by <ids>)` / `todo (blocked until released: <ids>)` / `todo (blocked: cycle)` for a Blocked Item (it comes after Items not done, by `(after: id, id)`, or waits for Items not yet in the running release, by `(released: id, id)`, at the end of its line; derived, never stored). An Item with `(intent: <12 hex>)` shows it after its title. A `done` Item whose merge commit is not in the running release says `done, not yet released`. `state` and `item` narrow it; Item files that could not be read follow as `note:` lines, after one that names the ref read, whether `origin dev` was fetched for it (it is fetched when the last fetch is more than 3 minutes old; a failed fetch is named) and how old the ref is. Read the Work by ID for details.",
       params: z
         .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
         .strict(),
@@ -540,7 +544,7 @@ export function operations(services: Services) {
       authority: 'caller',
       result: z.looseObject({ items: z.array(itemRef.extend({ line: z.string() })), notes, missing: z.boolean().optional() }),
       summary:
-        "The data behind `status`: `{ items, notes, missing? }`. `missing` is true when the repository's `dev` has no STATUS.md. `items` is one `{ id, listed, title, state, line, blocked?, claimedBy?, workId?, since?, idleSince? }` per line `status` prints (same params, same order), where `state` is `todo`, `doing` or `done`, `line` is that human line, `blocked` is the reason of a Blocked `todo` Item (absent when it is Ready), `claimedBy` and `since` name a session that claimed an Item with no active Work, and `workId` and `since` the first running or held Work of a `doing` Item. `notes` are the `note:` lines without the prefix. Callers decide from these fields, not from `line`.",
+        "The data behind `status`: `{ items, notes, missing? }`. `missing` is true when the repository's `dev` has no Item files. `items` is one `{ id, listed, title, state, line, blocked?, claimedBy?, workId?, since?, idleSince? }` per line `status` prints (same params, same order), where `state` is `todo`, `doing` or `done`, `line` is that human line, `blocked` is the reason of a Blocked `todo` Item (absent when it is Ready), `claimedBy` and `since` name a session that claimed an Item with no active Work, and `workId` and `since` the first running or held Work of a `doing` Item. `notes` are the `note:` lines without the prefix. Callers decide from these fields, not from `line`.",
       params: z
         .object({ repository: z.string().min(1), state: z.enum(['todo', 'doing', 'done']).optional(), item: z.string().regex(ITEM_ID).optional() })
         .strict(),
@@ -584,7 +588,7 @@ export function operations(services: Services) {
       authority: 'caller',
       result: claimResult,
       summary:
-        "Claim an Item of the repository's STATUS.md before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller's operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when STATUS.md cannot be read, the Item has no line in it, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.",
+        "Claim an Item of the repository's `.system/items/` before submitting a Work for it: `{ repository, item, who, at }`, with `who` the caller's operator ID, or the optional `who` of the form `scheduled/<name>` (a Pass claims as its Schedule; any other value is refused). `status` then shows the Item as `doing`, claimed by `who` since `at`; a Work submitted for the Item takes the claim over. Refused when the Items cannot be read, the Item is not among them, the Item has a running or held Work, or is claimed by another caller, unless `force` is true.",
       params: z
         .object({
           repository: z.string().min(1),
@@ -624,17 +628,17 @@ export function operations(services: Services) {
     }),
     'item.new': row({
       authority: 'caller',
-      result: z.looseObject({ path: z.string(), yaml: z.string() }),
+      result: z.looseObject({ path: z.string(), yaml: z.string(), id: z.string(), warnings: z.array(z.string()) }),
       summary:
-        "Write a new Item file `.system/items/<id>.yaml` (ADR-0033) into the repository's checkout: `item` is checked against `item@1` (a refusal names each field) and its Anchors at the tip of the integration branch (fetched now). Returns `{ path, yaml }`. Refused when the ID exists (as a file or a STATUS.md line). It commits and pushes nothing: the caller commits it, and the repository check checks it.",
-      params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
+        "Write a new Item file `.system/items/<id>.yaml` (ADR-0033, ADR-0041) into the repository's checkout: `item` is checked against `item@1` (a refusal names each field) and its Anchors at the tip of the integration branch (fetched now). Leave `id` out: the Host gives the Item `i-<n>`, one more than the highest the repository has had, and never gives one twice. Returns `{ path, yaml, id, warnings }`. `warnings` is an array of strings, empty when there is nothing to say: one for each other Item that is not done, names a path that `item.files` also names, and is not before or after this one through `after`; it names that Item's ID and the shared paths. It never refuses and adds no `after`. An `id` you give is kept; it is refused when it exists (as a file), and a hand-picked `i-<n>` raises the count to at least `n`. It commits and pushes nothing: the caller commits it, and the repository check checks it.",
+      params: z.object({ repository: z.string().min(1), item: newItemSchema, commandId }).strict(),
       handler: (_host, p) => services.writeItem(p.repository, p.item, 'new'),
     }),
     'item.update': row({
       authority: 'caller',
-      result: z.looseObject({ path: z.string(), yaml: z.string() }),
+      result: z.looseObject({ path: z.string(), yaml: z.string(), id: z.string(), warnings: z.array(z.string()) }),
       summary:
-        'Replace the file `.system/items/<id>.yaml` of an existing Item with `item`, checked as `item.new` checks it. Returns `{ path, yaml }`. Refused when the Item has no file. It commits and pushes nothing.',
+        "Replace the file `.system/items/<id>.yaml` of an existing Item with `item`, checked as `item.new` checks it. Returns `{ path, yaml, id, warnings }`. `warnings` is an array of strings, empty when there is nothing to say: one for each other Item that is not done, names a path that `item.files` also names, and is not before or after this one through `after`; it names that Item's ID and the shared paths. It never refuses and adds no `after`. `item` needs its `id`. Refused when the Item has no file. It commits and pushes nothing.",
       params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
       handler: (_host, p) => services.writeItem(p.repository, p.item, 'update'),
     }),
@@ -681,7 +685,7 @@ export function operations(services: Services) {
       authority: 'caller',
       result: anObject,
       summary:
-        'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its STATUS.md (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
+        'The registered Workers, and each configured agent account with why it is or is not available, its label, provider account ID (never a token), a note when the profile still sets `priority` (ignored), and its last quota reading (5-hour and weekly share used, reset time, when read) or why it is unreadable. `busy` lists each Worker attempt running now or holding a slot across every repository, as `{ account, work, repository?, item?, step, since }` (plus `uncertain: true` for an attempt lost at start whose slot is still held; verifier check runs are not listed). `room` says how many Accounts could take one more parallel Work now: `accounts` registered, `free` of them with a free slot (running attempts under `maxConcurrentAttempts`) and Headroom under their Ceiling (as routing reads them), `unknown` the refs among those whose quota is unreadable (counted free when they have a slot), and with `repository` (a path, or several) `ready`: per repository, the number of Ready Items of its `.system/items/` (todo, nobody on them, not Blocked), or an `error`. Information for the caller only: the Host never picks an Item.',
       params: z.object({ repository: z.union([z.string().min(1), z.array(z.string().min(1))]).optional() }).strict(),
       handler: (host, p) => workersView(host, services, releaseHolds, p),
     }),

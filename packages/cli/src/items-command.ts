@@ -1,14 +1,14 @@
 /** `system items carry`: the command line over the functions of `@system/schedule`, which the thin client's program takes as an `Extension`. */
-import { carryItem, carryPass, carrySchedule, migrateItems } from '@system/schedule'
+import { carryItem, carryPass, carrySchedule } from '@system/schedule'
 import type { Extension } from './cli.ts'
 import { collect } from './io.ts'
 
 export const itemsCommand: Extension = ({ program, host, io, select, home }) => {
-  const items = program.command('items').description("carry out Items of a project's STATUS.md")
+  const items = program.command('items').description("carry out Items of a project's .system/items/ files")
   items
     .command('carry [id]')
     .description(
-      'carry one Item of STATUS.md, or without an Item ID run one pass over the given repositories in order (up to free Accounts and --max-parallel)',
+      'carry one Item of .system/items/, or without an Item ID run one pass over the given repositories in order (up to free Accounts and --max-parallel)',
     )
     .option('--repo <path>', 'a git repository of the project (repeatable for a pass)', collect, [])
     .option('--max-parallel <n>', 'maximum Works to run in parallel during a pass')
@@ -33,12 +33,5 @@ export const itemsCommand: Extension = ({ program, host, io, select, home }) => 
         }
         return carryPass(host, options.repo, { maxParallel, home }, io)
       })
-    })
-  items
-    .command('migrate')
-    .description('write .system/items/<id>.yaml for each open Item of STATUS.md (and the done ones they name); commits and deletes nothing')
-    .option('--repo <path>', 'the git repository of the project', '.')
-    .action((options: { repo: string }) => {
-      select(async () => migrateItems(options.repo, io))
     })
 }

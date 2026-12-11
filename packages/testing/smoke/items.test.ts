@@ -103,3 +103,74 @@ test('itemf-5: a claim then item.release leaves the Item todo and a second relea
   const none = await itemRelease({ repository: project, item: 'w-1' })
   assert.equal(none.isError, true)
 })
+
+const noId = () => {
+  const { id: _id, ...rest } = item()
+  return rest
+}
+const itemsDir = () => join(project, '.system', 'items')
+
+test("i-1: item.new without an id gives i-1, then i-2; a deleted uncommitted file's ID is not given again; two calls at once get different IDs", async () => {
+  const first = done(await itemNew({ repository: project, item: noId() }))
+  assert.equal(first.id, 'i-1')
+  assert.equal(first.path, '.system/items/i-1.yaml')
+  assert.equal((parse(readFileSync(join(itemsDir(), 'i-1.yaml'), 'utf8')) as { id: string }).id, 'i-1')
+  const second = done(await itemNew({ repository: project, item: noId() }))
+  assert.equal(second.id, 'i-2')
+  rmSync(join(itemsDir(), 'i-2.yaml'))
+  assert.equal(done(await itemNew({ repository: project, item: noId() })).id, 'i-3')
+  const both = await Promise.all([itemNew({ repository: project, item: noId() }), itemNew({ repository: project, item: noId() })])
+  const ids = both.map((r) => done(r).id)
+  assert.equal(new Set(ids).size, 2)
+  for (const id of ids) assert.match(id as string, /^i-[0-9]+$/)
+  assert.equal((await itemUpdate({ repository: project, item: noId() })).isError, true)
+})
+
+test('i-1: item.new with an id is as before, and a hand-picked i-<n> raises the count', async () => {
+  assert.equal(done(await itemNew({ repository: project, item: item({ id: 'lockkind-5' }) })).id, 'lockkind-5')
+  assert.equal(done(await itemNew({ repository: project, item: item({ id: 'i-20' }) })).id, 'i-20')
+  const again = await itemNew({ repository: project, item: item({ id: 'i-20' }) })
+  assert.equal(again.isError, true)
+  assert.match(again.text, /i-20.*exists/i)
+  assert.equal(done(await itemNew({ repository: project, item: noId() })).id, 'i-21')
+})
+
+test('i-2: item.new warns naming a todo Item that shares a file, not a done one nor one it comes after, and still writes the file', async () => {
+  const files = (...paths: string[]) => paths.map((path) => ({ path, why: 'edited', new: true }))
+  const base = noId()
+  const other = done(await itemNew({ repository: project, item: { ...base, files: files('src/a.ts', 'src/z.ts') } }))
+  const otherId = other.id as string
+  assert.deepEqual(other.warnings, [])
+
+  const made = done(await itemNew({ repository: project, item: { ...base, files: files('./src/a.ts') } }))
+  const warnings = made.warnings as string[]
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0]!.includes(otherId) && warnings[0]!.includes('src/a.ts'), warnings[0])
+  assert.equal(existsSync(join(itemsDir(), `${made.id}.yaml`)), true)
+
+  const after = done(await itemNew({ repository: project, item: { ...base, files: files('src/z.ts'), after: [otherId] } }))
+  assert.deepEqual(after.warnings, [])
+  assert.deepEqual((parse(after.yaml as string) as { after: string[] }).after, [otherId])
+
+  const none = done(await itemNew({ repository: project, item: { ...base, files: files('src/other.ts') } }))
+  assert.deepEqual(none.warnings, [])
+
+  const updated = done(await itemUpdate({ repository: project, item: { ...base, id: made.id, files: files('src/a.ts') } }))
+  assert.equal((updated.warnings as string[]).length, 1)
+  assert.ok((updated.warnings as string[])[0]!.includes(otherId))
+})
+
+test('item.new can write the first real Item when .system/items/ is absent', async () => {
+  const fresh = realpathSync(mkdtempSync(join(home, 'fresh-')))
+  const git = (...args: string[]) => gitIn(fresh, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(fresh, 'README.md'), 'hello world\n')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  assert.equal(existsSync(join(fresh, '.system')), false)
+  const made = done(await itemNew({ repository: fresh, item: item() }))
+  assert.equal(made.id, 'w-1')
+  assert.equal(existsSync(join(fresh, '.system', 'items', 'w-1.yaml')), true)
+  const auto = done(await itemNew({ repository: fresh, item: (({ id: _id, ...rest }) => rest)(item()) }))
+  assert.equal(auto.id, 'i-1')
+})

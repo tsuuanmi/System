@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { citationSupport, fold, traceWork, type TraceStore, type WorkEvent } from '@system/work/contract'
+import { fold, type WorkEvent } from '@system/work/contract'
+import { citationSupport, traceWork, type TraceStore } from '../src/trace.ts'
 
 const HASH_A = `sha256:${'a'.repeat(64)}`
 const HASH_B = `sha256:${'b'.repeat(64)}`

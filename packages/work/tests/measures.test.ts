@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { failureClass } from '../src/failures.ts'
 import { rangeReport } from '../src/measures.ts'
-import { isCallerRelease, releasesByMaker } from '../src/releases.ts'
+import { CALLER_RELEASE_MERGES as LEGACY_MERGES, releasesByMaker } from '../src/releases.ts'
 import type { EscapedDefect } from '../src/operator-records.ts'
 import type { WorkEvent, WorkRecord } from '../src/record.ts'
 
@@ -434,22 +434,18 @@ test('ms-4: a release by a caller is reported apart as releasesByCaller and not 
 })
 
 test("ms-4: the releases of 2026-11-26 (#466, #469, #471, #478, #490) are a caller's, a pull request before the delegation or an unmarked one is the operator's", () => {
-  const merge = (n: number, extra = '') => `Merge pull request #${n} from tsuuanmi/dev\n\nRelease: x${extra}`
-  for (const n of [466, 469, 471, 478, 490]) assert.equal(isCallerRelease(merge(n)), true, `#${n}`)
-  for (const n of [456, 458, 449]) assert.equal(isCallerRelease(merge(n)), false, `#${n}`)
-  assert.equal(isCallerRelease(merge(500, '\n\nReleased-By: caller')), true, 'the marker line in the pull request body')
-  assert.equal(isCallerRelease(merge(500, ' Released-By: caller')), false, 'the marker is a line of its own')
   const log = [
-    ['2026-11-26T10:46:23Z', 'm1 d1', merge(466)],
-    ['2026-11-26T09:19:52Z', 'm2 d2', merge(456)],
-    ['2026-11-26T15:43:46Z', 'm3 d3', merge(490)],
-    ['2026-11-26T14:00:00Z', 'm4 f1', merge(491)],
+    ['2026-11-26T10:46:23Z', 'm1 d1', '', LEGACY_MERGES[0]!],
+    ['2026-11-26T09:19:52Z', 'm2 d2', '', 'b'.repeat(40)],
+    ['2026-11-26T15:43:46Z', 'm3 d3', '', LEGACY_MERGES[4]!],
+    ['2026-11-26T14:00:00Z', 'm4 f1', '', 'c'.repeat(40)],
+    ['2026-11-26T16:00:00Z', 'm5 d4', 'caller', 'd'.repeat(40)],
   ]
-    .map(([t, p, m]) => `${t}\x1f${p}\x1f${m}\n\x1e`)
+    .map(([t, p, trailers, h]) => `${t}\x1f${p}\x1f${trailers}\x1f${h}\x1e`)
     .join('')
-  assert.deepEqual(releasesByMaker(log, new Set(['d1', 'd2', 'd3'])), {
+  assert.deepEqual(releasesByMaker(log, new Set(['d1', 'd2', 'd3', 'd4'])), {
     operator: ['2026-11-26T09:19:52.000Z'],
-    caller: ['2026-11-26T10:46:23.000Z', '2026-11-26T15:43:46.000Z'],
+    caller: ['2026-11-26T10:46:23.000Z', '2026-11-26T15:43:46.000Z', '2026-11-26T16:00:00.000Z'],
   })
 })
 
@@ -710,8 +706,14 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
       terminal(T('20', '00:10:00'), 'succeeded'),
     ]),
   )
+  const integrate = merged(
+    record('u11', 'succeeded', [
+      { ...admitted(T('20'), 'u-11'), source: { kind: 'workflow-file', path: 'workflows/integrate.yaml' } } as Unnumbered,
+      terminal(T('20', '00:10:00'), 'succeeded'),
+    ]),
+  )
   const hand = merged(record('u10', 'succeeded', [admitted(T('20'), 'u-10'), terminal(T('20', '00:10:00'), 'succeeded')]))
-  const r = rangeReport([cancelled, forced, pinned, land, hand], {
+  const r = rangeReport([cancelled, forced, pinned, land, integrate, hand], {
     since: '2026-11-20',
     handMerges: [{ item: 'u-10', commit: 'abc', at: T('20', '05:00:00') }],
   })
@@ -723,6 +725,7 @@ test('unassistedRate: cancel, forced admission, a pinned Worker, a Land Work and
       ['u-7', ['forced']],
       ['u-8', ['worker claude/a']],
       ['u-9', ['land']],
+      ['u-11', ['land']],
       ['u-10', ['hand-merge']],
     ],
   )

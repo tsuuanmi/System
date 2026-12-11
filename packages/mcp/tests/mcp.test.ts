@@ -222,7 +222,26 @@ test('toolsOf derives from the operation table so a new operator or worker opera
 })
 
 test('item_claim accepts commandId through MCP and status reports the claim', { timeout: 120_000 }, async () => {
-  const project = makeRepo({ tmp: home, branch: 'dev', files: { 'STATUS.md': 'Aim: a project\n- [ ] p-2 Second\n' } }).dir
+  const itemYaml = [
+    'id: p-2',
+    'title: Second',
+    'goal: Carry out p-2',
+    'anchors:',
+    '  - path: README.md',
+    '    excerpt: hello',
+    'files:',
+    '  - path: README.md',
+    '    why: already there',
+    'tests:',
+    '  - path: tests/p-2.test.ts',
+    '    name: p-2',
+    'entryNone: unit test',
+    'doneWhen:',
+    '  - text: it passes',
+    `intent: ${'a'.repeat(12)}`,
+    '',
+  ].join('\n')
+  const project = makeRepo({ tmp: home, branch: 'dev', files: { 'README.md': 'hello\n', '.system/items/p-2.yaml': itemYaml } }).dir
   const client = await mcp()
   const claimed = await call(client, 'item.claim', { repository: project, item: 'p-2', commandId: 'c-mcp' })
   assert.equal(claimed.error, undefined, claimed.error)
@@ -320,7 +339,7 @@ test('the server/discover result carries instructions: the steps, the checks fil
 test('the instructions name develop.yaml as the Workflow for any change and only the canonical others', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   assert.ok(text.includes('Workflow name `develop`'))
-  for (const name of ['maintain', 'research', 'research-lanes', 'review', 'plan', 'brainstorm', 'investigate', 'checks'])
+  for (const name of ['maintain', 'research', 'research-lanes', 'review', 'plan', 'brainstorm', 'investigate', 'synthesise', 'verify'])
     assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
   assert.ok(!text.includes('develop.yaml'), 'names, not files')
   assert.ok(!text.includes('current/workflows'))

@@ -75,7 +75,7 @@ steps:
       plan: $steps.plan.plan
     outputs: [change]
     # One further attempt on the same change when the checks fail, and one on the base's new tip when the publish is refused for a conflict or a failing check on the merge (sc-7).
-    retry: { onFail: [ship.checks, ship.publish], max: 1, rerunUnchanged: true }
+    retry: { onFail: [integrate.checks, integrate.publish], max: 1, rerunUnchanged: true }
     instructions: |
       Make the changes in the plan, and nothing else. Behaviour must stay the
       same: where you remove code, the tests that remain must still pass.
@@ -97,13 +97,13 @@ steps:
       conflict or failing checks on the merge): re-apply your previous change on it (git
       cherry-pick or git diff, then apply), resolve the conflicts, read the
       failure for what failed, and never give up the intent of the change.
-  - id: ship
+  - id: integrate
     dependsOn: [implement]
-    uses: ship.yaml
+    uses: integrate.yaml
     inputs:
       input: $steps.implement.change
     with: { event: pull_request }
   - id: accept
-    dependsOn: [ship]
+    dependsOn: [integrate]
     accept:
-      requires: [ship.checks]
+      requires: [integrate.checks]

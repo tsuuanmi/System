@@ -12,6 +12,7 @@ after(() => {
 })
 
 const CHECKS = 'checks:\n  - name: unit\n    run: "true"\n'
+const ITEM_FILE = (id: string): string => `id: ${id}\ntitle: First\ngoal: First\nanchors: []\nfiles: []\ntests: []\nentryNone: a test fixture\ndoneWhen: []\n`
 const STATUS = '# System status\nAim: A thing.\n- [ ] bs-1 First\n- [x] bs-0 Zero\n'
 
 interface Fixture {
@@ -23,7 +24,7 @@ interface Fixture {
 
 /** A repository that passes every item, with the parts `fixture` changes. */
 function repository(fixture: Fixture = {}): string {
-  const files: Record<string, string | null> = { '.system/checks.yaml': CHECKS, 'STATUS.md': STATUS, ...fixture.files }
+  const files: Record<string, string | null> = { '.system/checks.yaml': CHECKS, '.system/items/bs-1.yaml': ITEM_FILE('bs-1'), ...fixture.files }
   const made = makeRepo({
     branch: fixture.dev === 'origin' ? 'main' : 'dev',
     files: Object.fromEntries(Object.entries(files).filter((e): e is [string, string] => e[1] !== null)),
@@ -65,13 +66,18 @@ test('origin/dev alone is enough, and is read in preference to dev', async () =>
   assert.deepEqual(await failures(repository({ dev: 'origin' })), [])
 })
 
-test('item 1: no origin, or one outside github.com, fails', async () => {
-  for (const origin of [null, 'https://gitlab.com/o/r.git', 'https://example.com/github.com/r.git']) {
-    const failed = await failures(repository({ origin }))
-    assert.equal(failed.length, 1, String(origin))
-    assert.equal(failed[0]!.name, 'origin')
-  }
-  for (const origin of ['git@github.com:o/r.git', 'ssh://git@github.com/o/r.git', 'https://github.com/o/r'])
+test('item 1: no origin fails; an origin on any git host passes (ADR-0043)', async () => {
+  const failed = await failures(repository({ origin: null }))
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]!.name, 'origin')
+  for (const origin of [
+    'git@github.com:o/r.git',
+    'ssh://git@github.com/o/r.git',
+    'https://github.com/o/r',
+    'https://gitlab.com/o/r.git',
+    'git@bitbucket.org:o/r.git',
+    'file:///srv/git/r.git',
+  ])
     assert.deepEqual(await failures(repository({ origin })), [], origin)
 })
 
@@ -114,21 +120,24 @@ test('item 4: a check without paths, or with a path that reaches code, passes th
   assert.deepEqual(await failures(repository({ files: { '.system/checks.yaml': noPaths } })), [])
 })
 
-test('item 5: a STATUS.md with a problem, or none, fails', async () => {
-  for (const text of [null, '# S\nAim: x.\n- [ ] bs-1 A\n- [ ] bs-1 B\n', '# S\nAim: x.\n- [ ] bs-1 A (after: bs-9)\n', 'junk line\n']) {
-    const failed = await failures(repository({ files: { 'STATUS.md': text } }))
+const NO_ITEMS = { '.system/items/bs-1.yaml': null }
+
+test('bootstrap refuses absent .system/items/ and accepts tracked .gitkeep regardless of STATUS.md', async () => {
+  for (const text of [null, STATUS, 'junk line\n']) {
+    const failed = await failures(repository({ files: { ...NO_ITEMS, 'STATUS.md': text } }))
     assert.deepEqual(
       failed.map((r) => r.name),
       ['status'],
       String(text),
     )
+    assert.match(failed[0]!.problem!, /^no \.system\/items\/ on /)
+    assert.doesNotMatch(failed[0]!.problem!, /STATUS/)
+    assert.deepEqual(await failures(repository({ files: { ...NO_ITEMS, '.system/items/.gitkeep': '', 'STATUS.md': text } })), [], String(text))
   }
 })
 
-const ITEM_FILE = (id: string): string => `id: ${id}\ntitle: First\ngoal: First\nanchors: []\nfiles: []\ntests: []\nentryNone: a test fixture\ndoneWhen: []\n`
-
 test('item 5: Item files under .system/items/ stand in for STATUS.md; a bad one fails', async () => {
-  const files = { 'STATUS.md': null, '.system/items/bs-1.yaml': ITEM_FILE('bs-1') }
+  const files = { '.system/items/bs-1.yaml': ITEM_FILE('bs-1') }
   assert.deepEqual(await failures(repository({ files })), [])
   const wrongName = await failures(repository({ files: { ...files, '.system/items/bs-2.yaml': ITEM_FILE('bs-3') } }))
   assert.deepEqual(
@@ -142,8 +151,8 @@ test('item 5: Item files under .system/items/ stand in for STATUS.md; a bad one 
   )
 })
 
-test('item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes without STATUS.md', async () => {
-  const files = { 'STATUS.md': null, '.system/items/.gitkeep': '' }
+test('item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes', async () => {
+  const files = { '.system/items/bs-1.yaml': null, '.system/items/.gitkeep': '' }
   assert.deepEqual(await failures(repository({ files })), [])
 })
 
@@ -169,7 +178,7 @@ test('item 6: a repository that still has tools/docs.py (N-1) is checked with it
 
 test('item 6 runs `docs.py check` on dev in a temporary worktree and leaves the repository as it was', async () => {
   const script =
-    'import os, sys\nopen(os.path.join(os.getcwd(), "ran-" + " ".join(sys.argv[1:])), "w").close()\nsys.exit(0 if os.path.exists("STATUS.md") else 1)\n'
+    'import os, sys\nopen(os.path.join(os.getcwd(), "ran-" + " ".join(sys.argv[1:])), "w").close()\nsys.exit(0 if os.path.isdir(".system/items") else 1)\n'
   const dir = repository({ files: { 'scripts/docs.py': script } })
   writeFileSync(join(dir, 'untracked.txt'), 'mine')
   const before = git(dir, 'status', '--porcelain') + git(dir, 'worktree', 'list') + git(dir, 'for-each-ref')

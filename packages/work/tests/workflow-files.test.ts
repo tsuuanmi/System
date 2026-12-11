@@ -79,9 +79,9 @@ test('a Workflow file is sent with every Workflow file it uses, read from beside
 test('a bare old Workflow name is refused naming the new one (wf-4); the new name resolves', () => {
   for (const [old, now] of [
     ['hygiene', 'maintain'],
-    ['integrate', 'merge'],
+    ['ship', 'integrate'],
     ['plan-items', 'plan'],
-    ['code-checks', 'checks'],
+    ['code-checks', 'verify'],
   ] as const) {
     assert.throws(() => readWorkflowFile(old), new RegExp(`workflow "${old}" is now "${now}"`))
     assert.match(readWorkflowFile(now).workflow, new RegExp(`^id: ${now}$`, 'm'))

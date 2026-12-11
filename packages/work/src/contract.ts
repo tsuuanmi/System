@@ -37,26 +37,15 @@ export type {
   VerifierPort,
   EffectPort,
 } from './registry.ts'
-export { profileMigration, profileMigrationOfFiles } from './profile-migration.ts'
 export { callerSchema, fold, TERMINAL, type WorkEvent } from './record.ts'
-export {
-  traceWork,
-  citationSupport,
-  type CitationSupport,
-  type AttemptLogTrace,
-  type FailedCheckTrace,
-  type TraceEntry,
-  type TraceStore,
-  type WorkTrace,
-} from './trace.ts'
 export { ITEM_ID } from './status-parse.ts'
-export { itemSchema, type ItemFile } from './item.ts'
+export { itemSchema, newItemSchema, type ItemFile } from './item.ts'
 export { WorkError, AnchorError, ItemFinishedError } from './errors.ts'
 export { WorkflowError } from './workflow.ts'
 export { pin, fetchOrigin } from './git.ts'
 export { dshHome, dshHomeFromEnv, installDir, systemPath } from './home.ts'
 export { describeCpuPressure } from './pressure.ts'
-export { isAccountRetryableOutside } from './outside.ts'
+export { isAccountRetryableOutside, OUTSIDE_HOLD } from './outside.ts'
 export { failureSchema, flakySchema, type FlakyFields, FAILURE_KINDS, FAILURE_VERSION, type FailureFields, type FailureKind } from './failure.ts'
 export { CLOCKS, CLOCK_TABLE } from './clocks.ts'
 export { DEFAULT_QUOTA_CEILING_PERCENT } from './headroom.ts'
@@ -64,11 +53,9 @@ export { duration, summarize, type DurationReport } from './summary.ts'
 export { laterPasses } from './later-pass.ts'
 export { projectStatus, type ProjectStatus } from './project-status.ts'
 export { itemsQuery, type ItemsQuery } from './items-query.ts'
-export { migrateStatus, MIGRATED, type MigratedItem } from './items-migrate.ts'
 export { classify, isChangeFailure, flaky, failureClass, type ClassifiedFailure, type FailureCause } from './failures.ts'
 export { parseItemLines, parseStatus } from './status-parse.ts'
 export { parseWorkflow, directTask, resolve } from './workflow.ts'
-export { holdDecision } from './hold.ts'
 export {
   askVerifier,
   settleVerdict,
@@ -81,7 +68,6 @@ export {
   type CheckEvent,
 } from './verification.ts'
 export { addConversation } from './conversation.ts'
-export { gatedFiles, gatesOf } from './gates.ts'
 export {
   CHECKS_FILE,
   CHECKS_FILE_KEYS,
@@ -101,9 +87,7 @@ export { factsOf, type WorkFacts, type WorkUsage, type ItemRef } from './facts.t
 export { itemLines, itemStates, type ItemState, readyCount, countedFailedWorks, workStatus, whoHas } from './status.ts'
 export { rangeReport } from './measures.ts'
 export { releasesBy, releaseViolationPaths } from './releases.ts'
-export { lateChecks } from './late-checks.ts'
 export type { ConfirmationInput, DefectInput, DefectWithdrawal, EscapedDefect, Intent, OperatorRecords, RecordKind, StoredDefect } from './operator-records.ts'
-export { handMerges } from './hand-merges.ts'
 export { activeCoreLines } from './core-lines.ts'
 export { roomOf } from './headroom.ts'
 export { z } from 'zod'

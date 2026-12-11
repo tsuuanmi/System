@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { hostClient, openCurrent, type HostClient } from '@system/host-protocol/client'
 import { carryPass } from '@system/schedule'
 import { systemCli } from '../support/cli.ts'
@@ -19,7 +20,7 @@ const home = cli.home
 const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
 const log = join(home, 'fake-calls.log')
 const FAKES_ON = withFakes({
-  workers: ['repo.write', 'develop.implement', 'tier.standard'],
+  workers: ['repo.write', 'develop.implement', 'web.search', 'tier.standard'],
   verifiers: ['code.required-checks'],
   effects: ['git.publish'],
 })
@@ -29,6 +30,25 @@ const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\
 
 let project = ''
 
+function writeItem(dir: string, id: string, title: string, opts: { anchor?: string; after?: string[]; workflow?: string } = {}): void {
+  mkdirSync(join(dir, '.system', 'items'), { recursive: true })
+  writeFileSync(
+    join(dir, '.system', 'items', `${id}.yaml`),
+    stringify({
+      id,
+      title,
+      goal: `Carry out ${id}`,
+      anchors: opts.anchor === undefined ? [] : [{ path: 'README.md', excerpt: opts.anchor }],
+      files: [{ path: 'README.md', why: 'smoke test' }],
+      tests: [{ path: `tests/${id}.test.ts`, name: id }],
+      entryNone: 'smoke test',
+      doneWhen: [{ text: 'it passes' }],
+      ...(opts.after ? { after: opts.after } : {}),
+      ...(opts.workflow ? { workflow: opts.workflow } : {}),
+    }),
+  )
+}
+
 before(async () => {
   assert.equal(system(['init']).status, 0)
   writeFileSync(patch, FAKES_ON)
@@ -36,10 +56,9 @@ before(async () => {
   project = mkdtempSync(join(home, 'repo-'))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(
-    join(project, 'STATUS.md'),
-    '# Project\n\nAim: smoke test\n\n## Items\n\n- [ ] a-1 Ready item `STATUS.md`: "smoke test"\n- [ ] a-2 Blocked item (after: a-1)\n',
-  )
+  writeFileSync(join(project, 'README.md'), 'smoke test\n')
+  writeItem(project, 'a-1', 'Ready item', { anchor: 'smoke test' })
+  writeItem(project, 'a-2', 'Blocked item', { anchor: 'smoke test', after: ['a-1'] })
   mkdirSync(join(project, 'workflows'), { recursive: true })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
@@ -143,10 +162,11 @@ test('sch-2: system items carry --repo <path> without an Item ID runs a pass ove
   const passRepo = mkdtempSync(join(home, 'pass-repo-'))
   const git = (...args: string[]) => gitIn(passRepo, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(
-    join(passRepo, 'STATUS.md'),
-    '# Pass\n\nAim: smoke test\n\n## Items\n\n- [ ] p-1 First ready `STATUS.md`: "smoke test"\n- [ ] p-2 Second ready `STATUS.md`: "smoke test"\n- [ ] p-3 Blocked (after: p-1)\n- [ ] p-4 Unanchored\n',
-  )
+  writeFileSync(join(passRepo, 'README.md'), 'smoke test\n')
+  writeItem(passRepo, 'p-1', 'First ready', { anchor: 'smoke test' })
+  writeItem(passRepo, 'p-2', 'Second ready', { anchor: 'smoke test' })
+  writeItem(passRepo, 'p-3', 'Blocked', { anchor: 'smoke test', after: ['p-1'] })
+  writeItem(passRepo, 'p-4', 'Unanchored')
   mkdirSync(join(passRepo, 'workflows'), { recursive: true })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
@@ -171,7 +191,8 @@ test('anchorfix-2: an Item whose earlier Work merged is reported skipped with ex
   const spentRepo = mkdtempSync(join(home, 'spent-repo-'))
   const git = (...args: string[]) => gitIn(spentRepo, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(spentRepo, 'STATUS.md'), '# Spent\n\nAim: smoke test\n\n## Items\n\n- [ ] s-1 Already finished `STATUS.md`: "smoke test"\n')
+  writeFileSync(join(spentRepo, 'README.md'), 'smoke test\n')
+  writeItem(spentRepo, 's-1', 'Already finished', { anchor: 'smoke test' })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
 
@@ -199,9 +220,9 @@ test('anchorfix-2: an Item whose earlier Work merged is reported skipped with ex
               {
                 id: 's-1',
                 listed: true,
-                title: 'Already finished `STATUS.md`: "smoke test"',
+                title: 'Already finished',
                 state: 'todo',
-                line: '[ ] s-1 Already finished `STATUS.md`: "smoke test" - todo: nobody',
+                line: '[ ] s-1 Already finished - todo: nobody',
               },
             ],
             notes: [],
@@ -222,6 +243,43 @@ test('anchorfix-2: an Item whose earlier Work merged is reported skipped with ex
   assert.match(cat.stdout, /- s-1 \([^)]*\): Item s-1 already finished in Work work:merged-s1/)
   assert.doesNotMatch(cat.stdout, /\| s-1 \|/)
   assert.deepEqual(calls(), [])
+})
+
+test('i-12: an Item with workflow: investigate is done after its Work succeeded, the Item after it is Ready, and a second Pass does not carry it out again', () => {
+  const dir = mkdtempSync(join(home, 'investigate-repo-'))
+  const git = (...args: string[]) => gitIn(dir, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(dir, 'README.md'), 'smoke test\n')
+  writeItem(dir, 'v-1', 'Look into it', { anchor: 'smoke test', workflow: 'investigate' })
+  writeItem(dir, 'v-2', 'Act on it', { anchor: 'smoke test', after: ['v-1'] })
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const states = () => {
+    const read = system(['status', '--repo', dir])
+    assert.equal(read.status, 0, read.stderr)
+    return read.stdout
+  }
+  assert.match(states(), /\[ \] v-2 .*blocked by v-1/)
+
+  rmSync(log, { force: true })
+  const carried = system(['items', 'carry', 'v-1', '--repo', dir])
+  assert.equal(JSON.parse(carried.stdout).outcome, 'succeeded', carried.stdout + carried.stderr)
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['investigate'],
+  )
+  const after = states()
+  assert.match(after, /\[x\] v-1 .*- done; last work:\S+, sha256:[0-9a-f]{64}/)
+  assert.doesNotMatch(after, /\[ \] v-2 .*blocked/)
+  assert.match(after, /\[ \] v-2 .*todo: nobody/)
+
+  rmSync(log, { force: true })
+  system(['items', 'carry', '--repo', dir])
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['implement'],
+    'only v-2 is carried out',
+  )
 })
 
 test('sch-5: system items carry --schedule <file> --check starts nothing and names a repository whose status cannot be read', () => {
@@ -287,4 +345,68 @@ test('pass-1: bad `at` in Schedule and a Host that never answers each notify a l
     })
     rmSync(emptyHome, { recursive: true, force: true })
   }
+})
+
+test('i-13: the Task of an Item after two investigate Items holds their report and sources Artifacts in after order and names them by Item; an Item with no after gets the same Task as before', async () => {
+  const dir = mkdtempSync(join(home, 'results-repo-'))
+  const git = (...args: string[]) => gitIn(dir, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(dir, 'README.md'), 'smoke test\n')
+  writeItem(dir, 'w-1', 'First question', { anchor: 'smoke test', workflow: 'investigate' })
+  writeItem(dir, 'w-2', 'Second question', { anchor: 'smoke test', workflow: 'investigate' })
+  writeItem(dir, 'w-3', 'Merge them', { anchor: 'smoke test', after: ['w-2', 'w-1'] })
+  writeItem(dir, 'w-4', 'Alone', { anchor: 'smoke test' })
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const realHost = hostClient({ open: (who, opts) => openCurrent(home, who, opts), err: () => undefined })
+  const resultsOf = async (item: string) => {
+    const works = (await realHost.call('work.list', {})).filter((w) => w.item === item)
+    assert.equal(works.length, 1)
+    const work = await realHost.call('work.show', { workId: works[0]!.id })
+    const terminal = work.events.findLast((e) => e.type === 'terminal') as { results: Record<string, string> }
+    return Object.entries(terminal.results)
+  }
+  const taskOf = async (stdout: string) => {
+    const shown = (await realHost.call('artifact.show', { id: stdout.trim() })) as {
+      envelope: { content: { instructions: string; context?: string[] } }
+    }
+    return shown.envelope.content
+  }
+  assert.equal(JSON.parse(system(['items', 'carry', 'w-1', '--repo', dir]).stdout).outcome, 'succeeded')
+  assert.equal(JSON.parse(system(['items', 'carry', 'w-2', '--repo', dir]).stdout).outcome, 'succeeded')
+  const first = await resultsOf('w-1')
+  const second = await resultsOf('w-2')
+  assert.deepEqual(
+    first.map(([name]) => name),
+    ['investigate.report', 'investigate.sources'],
+  )
+
+  const made = system(['task', 'new', '--text', 'merge', '--repo', dir, '--item', 'w-3'])
+  assert.equal(made.status, 0, made.stderr)
+  const task = await taskOf(made.stdout)
+  // `after` order: w-2 first, then w-1 (after the Item's own item@1 Artifact); each result by Item, step and output.
+  assert.equal(task.context?.length, 5)
+  assert.deepEqual(
+    task.context!.slice(1),
+    [...second, ...first].map(([, id]) => id),
+  )
+  const lines = task.instructions.split('\n').filter((l) => l.startsWith('Item w-'))
+  assert.deepEqual(
+    lines.map((l) => l.slice(0, 11)),
+    ['Item w-2 (S', 'Item w-1 (F'],
+  )
+  for (const [item, results] of [
+    ['w-2', second],
+    ['w-1', first],
+  ] as const)
+    for (const [name, id] of results)
+      assert.ok(
+        task.instructions.split('\n').some((l) => l.startsWith(`Item ${item} `) && l.includes(`${name}: ${id}`)),
+        `${item} ${name}`,
+      )
+
+  // An Item with no after: its Task has no result lines and only its own item@1 Artifact in context.
+  const alone = await taskOf(system(['task', 'new', '--text', 'alone', '--repo', dir, '--item', 'w-4']).stdout)
+  assert.doesNotMatch(alone.instructions, /Results of the Items this one comes after:/)
+  assert.equal(alone.context?.length, 1)
 })

@@ -153,7 +153,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
               continue
             }
             if (statusData.missing) {
-              const msg = `${repository}: status cannot be read: ${statusData.notes.find((note) => note.startsWith('no STATUS.md')) ?? 'no STATUS.md'}`
+              const msg = `${repository}: status cannot be read: ${statusData.notes.at(-1) ?? 'no .system/items/'}`
               errors.push(msg)
               io.err(`${msg}\n`)
               unreadableRepos.add(repository)

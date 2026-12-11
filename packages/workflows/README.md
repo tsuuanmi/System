@@ -72,47 +72,47 @@ capabilities: a step needing one is refused at admission.
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `canary.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `merge.yaml`, `land.yaml` and the Sub-workflows `ship.yaml` and `checks.yaml`.
+`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `synthesise.yaml`, `merge.yaml` and the Sub-workflows `integrate.yaml` (also run on its own: Land), `verify.yaml`, and `checks.yaml` (see below).
 
 - [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s, `canary.yaml`'s and `investigate.yaml`'s `investigate`.
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
 - [develop.yaml](develop.yaml) — the default for any change to a repository: `implement` (`repo.write`,
   `develop.implement`, `tier.standard`; works test-first: the tests for the new behaviour fail for the right reason,
   then the code, the existing tests that pin changed behaviour updated, the repository's checks run before it
-  finishes) → `ship` (uses `ship.yaml`: steps `ship.checks` and `ship.publish`, the checked commit to
-  `system/<work>`, one draft pull request) → `accept`. `implement`'s `retry` names `ship.checks` and `ship.publish` (sc-7: a conflict or a failing check on the merge
+  finishes) → `integrate` (uses `integrate.yaml`: steps `integrate.checks` and `integrate.publish`, the checked commit to
+  `system/<work>`, one draft pull request) → `accept`. `implement`'s `retry` names `integrate.checks` and `integrate.publish` (sc-7: a conflict or a failing check on the merge
   reopens it on the base's new tip) and sets `rerunUnchanged` (sc-9: a flaky check is re-run on the same change, not
   failed as "no change"). `implement` also runs the docs checks (`scripts/docs.py check`, `sync --check`,
   `impact <base>`) when the repository has `scripts/docs.py`, so a stale doc is fixed inside the attempt.
   - Satisfied (ro-15): `implement` may also write the optional output `satisfied`, naming existing tests
     (`<test file> "<test name>"` per line) that show the Item already holds at the base; then `satisfied-check` runs
-    exactly those tests on the Task's base, `ship` and `accept` are skipped, and a pass ends the Work succeeded with
+    exactly those tests on the Task's base, `integrate` and `accept` are skipped, and a pass ends the Work succeeded with
     the result "satisfied", publishing nothing. It counts only from an attempt that started from the Task's base and
     changed nothing; the controller drops it from a reopened attempt and from one that changed files.
 - [merge.yaml](merge.yaml) — the Work that merges a Batch branch `m/<name>` into `dev` (ckt-8,
   [using System](../../docs/operations/using-system.md)); not for an Item's line: `system milestone merge m/<name>`
   and the MCP tool `milestone.merge` submit it. `implement` (`repo.write`, `develop.implement`, `tier.standard`; its
-  working directory is the tip of `dev`) runs `git merge --no-commit --no-ff` of the branch (a real merge: `captureTree` records it with `MERGE_HEAD` as second parent, so the branch's commits, their `Docs-Unchanged:` trailers and their Items' release state reach `dev`) and resolves conflicts, `ship`
+  working directory is the tip of `dev`) runs `git merge --no-commit --no-ff` of the branch (a real merge: `captureTree` records it with `MERGE_HEAD` as second parent, so the branch's commits, their `Docs-Unchanged:` trailers and their Items' release state reach `dev`) and resolves conflicts, `integrate`
   (`with: { event: merge_group }`: the `on:` event whose checks run) verifies the exact result and merges it into
-  `dev` (`merge: true`; `retry` on `ship.publish`, once), `accept`. A failing `ship.checks` leaves `dev` unchanged.
-- [land.yaml](land.yaml) — Land (land-1, [GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no
-  Worker. The input is a `git-tree` change Artifact made elsewhere (a Work whose publish was refused or held, a
-  person); `ship` (`uses: ship.yaml` on `$work.input`) runs the repository's `pull_request` checks on that exact
-  commit, with the criteria pinned from the change's parent commit (`code.required-checks` pins from a Task's base,
-  or from a change's parent), and merges it into the base only when they pass; `accept`. Use it when a change passed
-  or was repaired outside the Work that made it, so it never reaches a branch by a push by hand;
-  `system work submit --workflow land --input <change>` or the MCP tool `work.submit`. A failing check merges
-  nothing.
+  `dev` (`merge: true`; `retry` on `integrate.publish`, once), `accept`. A failing `integrate.checks` leaves `dev` unchanged.
 - [maintain.yaml](maintain.yaml) — `scout-docs`, `scout-code` and `scout-tree` (`repo.write`, `tier.economy`, in
-  parallel, read-only) → `plan` (picks what is worth doing) → `implement` (`retry` on `ship.checks` and
-  `ship.publish`, sc-7, and `rerunUnchanged`, sc-9; the same docs checks as develop.yaml) → `ship` → `accept`: one pull request of cleanup for any repository that has
+  parallel, read-only) → `plan` (picks what is worth doing) → `implement` (`retry` on `integrate.checks` and
+  `integrate.publish`, sc-7, and `rerunUnchanged`, sc-9; the same docs checks as develop.yaml) → `integrate` → `accept`: one pull request of cleanup for any repository that has
   `.system/checks.yaml`. It fits a change that keeps behaviour.
-- [ship.yaml](ship.yaml) — the shared tail of develop, maintain and merge: `checks` (`code.required-checks` on the
-  input change, `event: $with.event`) → `publish` (`git.publish`, `merge: true`); steps `ship.checks` and
-  `ship.publish`. The using step passes `with: { event: ... }`.
-- [checks.yaml](checks.yaml) — `checks` (`code.required-checks` on the input change, criteria pinned from its base).
-  On its own, on a task with a base, it checks that commit as it is. `system work retry <work> --step ship.checks`
-  verifies the same change again in Work that uses `ship.yaml`.
+- [integrate.yaml](integrate.yaml) — the shared tail of develop, maintain and merge: `checks` (`code.required-checks` on the
+  input change, `event: $with.event`) → `publish` (`git.publish`, `merge: true`); steps `integrate.checks` and
+  `integrate.publish`. The using step passes `with: { event: ... }`. Run on its own it is Land
+  ([GLOSSARY](../../GLOSSARY.md)): merge a change that already exists, with no Worker, and `accept` on `checks`. The input is
+  a `git-tree` change Artifact made elsewhere (a Work whose publish was refused or held, a person); the repository's
+  `pull_request` checks (alone, `event` is left out and the verifier's default runs) judge that exact commit, with the criteria
+  pinned from the change's parent commit, and it is merged into the base only when they pass. Use it when a change passed or
+  was repaired outside the Work that made it, never by a push by hand: `system work submit --workflow integrate --input
+  <change>` or the MCP tool `work.submit`. A failing check merges nothing. The old name `land` is refused naming `integrate`.
+- [verify.yaml](verify.yaml) — `checks` (`code.required-checks` on the input change, criteria pinned from its base).
+  On its own, on a task with a base, it checks that commit as it is. `system work retry <work> --step integrate.checks`
+  verifies the same change again in Work that uses `integrate.yaml`.
+- [checks.yaml](checks.yaml) — `verify.yaml` under its old name, kept one release: `system update` of an install on the previous release
+  reads it by path from the release it installs. The release after this one removes it (Item i-10); the bare name `checks` is refused.
   - **Q0 rule:** a new criteria version is pinned in a Workflow only in a release after the one that added it,
     because `system update` checks a release with the running Host's verifiers.
   - A check that fails on the change and on its base, and again on both after one re-run (sc-13), is `inconclusive`
@@ -122,7 +122,7 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
   criteria `citations-v5`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search`.
-- [canary.yaml](canary.yaml) — `research.yaml` with `inconclusive: fail` on its `accept`: the web canary's Workflow, whose
+- [canary.yaml](canary.yaml) — `research.yaml` (a step `research` that `uses` it, so `research.investigate` and `research.citations`) with its own `accept` that has `inconclusive: fail`: the web canary's Workflow, whose
   inconclusive citation check fails the Work instead of holding it (an accept without the field holds).
 - [research-lanes.yaml](research-lanes.yaml) — research in two lanes (Scientific Research): `lane-a` and `lane-b`
   (`research.lane`, `web.search`, `tier.standard`; each prefers another Provider than the other's; the instructions of
@@ -147,18 +147,22 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   `investigate`; `retry` once after its own failure) writes a `report` and its `sources` from the question. No verify and no accept:
   success means the two outputs exist, and the report is not checked. It is the gathering of a research of many searches, each
   an Item with `workflow: investigate`, followed by one checked synthesis; `research.yaml` stays the form whose report is checked.
+- [synthesise.yaml](synthesise.yaml) — `synthesise` (`research.synthesis`, `tier.frontier`, no `web.search`; the instructions of
+  [prompts/synthesise.md](prompts/synthesise.md), those of `research-lanes.yaml`'s `synthesis` for any number of reports; `retry` once
+  after its own failure and once after its failing check) merges the `report` and `sources` Artifacts of the Task's context into one
+  `report` and its `sources`, then `citations` (`research.citation-check`, criteria `citations-v5`) → `accept`. The last Item of a
+  research of many `investigate` Items; a Task with no report in its context is answered `"answered": "none"`, which fails the check.
 - [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the
-  Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml` when `.system/items/` exists, else
-  the N-1 `STATUS.md`), and writes the output `items`: a YAML stream of `item@1` documents accepted by `itemSchema` (each with
-  the Intent's 12 hex as `intent`) when `.system/items/` exists, or, for a repository still on the N-1 STATUS.md, Item lines (`- [ ] <id> <text> (intent:
-  <12 hex>) (after: ...)`) → `check` (`plan.items-check`, `plan-items-v1`, refusing output that does not
-  parse or omits the Intent's 12 hex) → `accept`. It writes nothing to the repository: the caller shows `items` to the
+  Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml`), and writes the output `items`: a YAML
+  stream of `item@1` documents accepted by `itemSchema` (each with the Intent's 12 hex as `intent`). Only YAML is
+  proposed: the Task's base must track `.system/items/` (a `.gitkeep` is enough) or admission of `check` refuses → `check`
+  (`plan.items-check`, `plan-items-v1`, refusing output that does not parse or omits the Intent's 12 hex) → `accept`. It writes nothing to the repository: the caller shows `items` to the
   operator and only after the operator agrees writes them. The scheduled session never runs it.
 
 ### Observable outcomes and failures
 
 - An unknown bare name is refused, naming the bundled names and the path alternative.
-- A bare old name (`hygiene`, `integrate`, `plan-items`, `code-checks`) is refused, naming its new name (wf-4).
+- A bare old name (`hygiene`, `integrate`, `plan-items`, `code-checks`, `checks`) is refused, naming its new name (wf-4).
 
 -----
 

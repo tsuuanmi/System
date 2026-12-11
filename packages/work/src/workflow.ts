@@ -500,12 +500,16 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
         problems.push(`step ${s.id} uses ${s.uses}: step ${t.id} verify.event is ${event}; one of ${EVENTS.join(', ')}`)
     }
     if (problems.length) continue
-    const steps = join({ ...inner, steps: filled.steps }, files, [...chain, inner.id])
-    const accept = steps.find(isAcceptStep)
-    if (accept) {
-      problems.push(`step ${s.id} uses ${s.uses}, which has an accept step (${accept.id}); the using Workflow accepts`)
+    const joinedInner = join({ ...inner, steps: filled.steps }, files, [...chain, inner.id])
+    // The using Workflow accepts: the used file's accept step is dropped, unless it holds an Approval.
+    const accept = joinedInner.find(isAcceptStep)
+    if (accept?.accept.approval) {
+      problems.push(
+        `step ${s.id} uses ${s.uses}, whose accept step ${accept.id} requires approval: ${accept.accept.approval}; an Approval is not dropped by composition`,
+      )
       continue
     }
+    const steps = joinedInner.filter((t) => !isAcceptStep(t))
     const ids = new Set(steps.map((t) => t.id))
     const under = (stepId: string) => (ids.has(stepId) ? `${s.id}.${stepId}` : stepId)
     const ref = (value: string): string => {
@@ -546,6 +550,11 @@ function join(workflow: Workflow, files: WorkflowFiles | undefined, chain: strin
 }
 
 export function resolve(workflow: Workflow, available: AvailableCapabilities, files?: WorkflowFiles): ResolvedSpec {
+  // Run on its own there is no using step to give a verify step's `event`: it is left out and the verifier's default (`pull_request`) runs.
+  const alone = workflow.steps.map((t) =>
+    'verify' in t && t.verify.event?.startsWith('$with.') ? ({ ...t, verify: { ...t.verify, event: undefined } } as FileStep) : t,
+  )
+  workflow = { ...workflow, steps: alone }
   const unread = fill(workflow.steps, {}).unknown
   if (unread.size)
     throw new WorkflowError([...unread].map((name) => `$with.${name}: only a Sub-workflow reads \`with\` values, and this Workflow is not used by a step`))

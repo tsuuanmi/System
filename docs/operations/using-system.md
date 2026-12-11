@@ -2,7 +2,7 @@
 type: operations
 status: active
 reviewed: 2026-11-27
-summary: Following a Work, the STATUS.md of a project, and using System from an agent.
+summary: Following a Work, the Item files of a project, and using System from an agent.
 covers: [packages/cli/src/row.ts, packages/cli/src/client.ts]
 ---
 
@@ -35,22 +35,29 @@ The client loads `system items` and the Schedule commands as an extension from t
 
 ## The status of a project
 
-A repository lists its planned work in a `STATUS.md` at its root: one line per
-Item, `- [ ] <id> <title>` (`- [x]` when done), with an id such as `df-3`
-(Item and Blocked: [GLOSSARY](../../GLOSSARY.md)). A line that does not parse is skipped and
-reported by `system status` as a `note:`. `(after: id, id)` at the end of a
-line (with the colon) makes the Item Blocked until each named Item is done;
+A repository lists its planned work as one `.system/items/<id>.yaml` file per Item, with an id such
+as `df-3` (Item and Blocked: [GLOSSARY](../../GLOSSARY.md)); `STATUS.md` is never read to decide
+a live Item, whatever it holds. Live reads (`status`, `status.items`, `workers.list`, `task new`, `item.claim`, work
+admission, Pass and `bootstrap check`) take the Items from the tip of the integration branch. A
+directory absent at that tip is a missing list with one problem naming `.system/items/` and the ref
+read, and every entry refuses with that one problem (`force` goes past a gate refusal, never past
+a broken Anchor). A tracked `.system/items/.gitkeep` with no YAML is a valid empty list; a merely untracked
+empty directory is absent at the tip. `item.new` creates the first real file in a repository
+with no directory. A stored Task or Work keeps working from its own record and Artifacts, never from
+today's Item file or `STATUS.md`. The text below describes the markers of the Item
+list; a file Item holds them as `after`, `released`, `intent`, `workflow` and `branch` fields. A file that
+does not parse is skipped and reported by `system status` as a `note:`. `after` makes the Item Blocked until each named Item is done;
 `status` then reads `todo (blocked by <ids>)`, and a cycle or an ID with no line
 is a problem (`cycle: a -> b -> a`, `unknown id`). `(released: id, id)` beside
 it makes the Item Blocked (`todo (blocked until released: <ids>)`, refused by
 `task.new` and `work.submit` without `force`, skipped by a Pass) until each
 named Item is done and its merge commit is in the running release (an Item ticked
 by hand with no merged Work has no merge commit, so it never counts as released;
-one Satisfied with no change does), with the same unknown-ID and cycle checks. `(intent: <12 hex>)` beside it
+one Satisfied with no change does, and so does one finished by a succeeded Work on a Workflow with no effect step, such as `investigate`, which `status` shows done with that Work and its result Artifacts), with the same unknown-ID and cycle checks. `(intent: <12 hex>)` beside it
 (either order, each once) names the `intent@1` Artifact the Item carries out, by
 the first 12 hex characters of its ID: `status` shows it, and `task new --item`
 adds that Intent to the Task's `context` (refused when the prefix is not exactly
-one stored `intent@1`). `(branch: m/<name>)` beside them (ADR-0021 decision 4) makes
+one stored `intent@1`). For an Item that comes after Items done by a Work that merges nothing (an `investigate` Item), `task new --item` also adds the Artifacts of those Works' results to `context` and names them in the instructions (`Item <id> (<title>) results: <step>.<output>: <Artifact ID>`), in `after` order, so one Item can merge their reports. `(branch: m/<name>)` beside them (ADR-0021 decision 4) makes
 the Item's Work take its base from and merge into that Batch branch instead of `dev`:
 `task new --item` creates the branch from `origin/dev` when the origin has none, and
 records it in the Task; `status` shows it; any other branch name is refused. The check
@@ -70,8 +77,8 @@ succeed, `dev` is unchanged and the command prints the Items merged into `m/<nam
 among them. The merge lands on `dev` as one commit of the merged tree; `m/<name>` is not deleted by it.
 
 **Landing a change** that already exists (a change Artifact whose Work ended without merging it: its publish was
-refused, or it was repaired by hand): `system work submit --workflow land --input <change Artifact>` (or `work.submit`
-with `workflow: land`). The bundled `land` Workflow runs no Worker: the checks run on that exact commit, with the
+refused, or it was repaired by hand): `system work submit --workflow integrate --input <change Artifact>` (or `work.submit`
+with `workflow: integrate`). The bundled `integrate` Workflow, run on its own, runs no Worker: the checks run on that exact commit, with the
 criteria read from its parent commit, and System merges it into the base only when they pass and the Gate allows it.
 Do not push such a change by hand.
 
@@ -94,9 +101,9 @@ refused, naming both commits, when the branch lacks commits of the origin (use
 `--ref origin/<branch>`); a failed fetch is reported on stderr as a `note:`. An
 `origin/...` ref or a commit is not checked. `work report --since` with a date
 that has no zone reads it as UTC and prints that instant (`sinceUtc`, and on
-stderr). `task new --item` is refused when the Item has no line in
-`STATUS.md` on `dev`; it and `work submit` are refused for a Blocked Item unless
-`--force`. Works do not edit `STATUS.md`: done is derived.
+stderr). `task new --item` is refused when the Item has no file in
+`.system/items/` on `dev`; it and `work submit` are refused for a Blocked Item unless
+`--force`. Works do not edit Item files: done is derived.
 
 ## Preflight
 
@@ -114,7 +121,7 @@ optional and an absent file means the defaults, which are what System used befor
 the file existed:
 
 ```yaml
-integrationBranch: dev   # Works merge here; STATUS.md is read from <remote>/<integrationBranch>
+integrationBranch: dev   # Works merge here; Item files are read from <remote>/<integrationBranch>
 releaseBranch: main      # the operator releases here
 batchPrefix: m/          # a Batch branch is <batchPrefix><name>; ends in "/"
 remote: origin
@@ -143,8 +150,8 @@ and the steps. A change uses the Workflow `develop`; a cleanup that keeps behavi
 `maintain`. `work.submit` and `system work submit --workflow` take a bundled Workflow by
 its bare name (`develop`, the file `develop.yaml` of `packages/workflows` in the
 installed release), a path or the contents; callers never name the install's layout. A name the bundled
-Workflows had before wf-1 (`hygiene`, `integrate`, `plan-items`, `code-checks`) is refused, naming the new one
-(`maintain`, `merge`, `plan`, `checks`), wherever a Workflow is named: `--workflow`, `work.submit` and an Item's
+Workflows had before wf-1 (`hygiene`, `integrate`, `plan-items`, `code-checks`, `checks`) is refused, naming the new one
+(`maintain`, `merge`, `plan`, `verify`), wherever a Workflow is named: `--workflow`, `work.submit` and an Item's
 `(workflow: <name>)` when the repository's `workflows/` has no file of that name.
 
 A Workflow submitted through `work.submit` may use Sub-workflows without
@@ -165,8 +172,8 @@ used after the client's own per-call prompt and each with its switch in the `wor
 Otherwise it cannot approve or deny, ask a verify step again, or approve a release commit (only the operator socket
 serves them, and the session does not reach it:
 [ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)): a human runs `system approve`,
-`system deny`, `system work retry <work> --step ship.checks` for a check that failed outside the change
-(`system work retry --held --repo <path> --step ship.checks` does it for every Work of that repository held on that
+`system deny`, `system work retry <work> --step integrate.checks` for a check that failed outside the change
+(`system work retry --held --repo <path> --step integrate.checks` does it for every Work of that repository held on that
 step, after one typed confirmation of how many there are) or `system release approve <commit>`. In no case can it set
 credentials, sign an account in, or merge into `main`. `system workers` shows an account whose quota read failed with an authentication error as
 `unavailable` with the reason `signed out`; it takes no step until a later read succeeds (log in again, see

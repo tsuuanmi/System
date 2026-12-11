@@ -1,0 +1,80 @@
+id: i-29
+title: Replace the gated statusmd check with executable check-items
+goal: 'Make check-items.ts an executable repository check as well as an importable function: explicit/current repository
+  root, nonzero on invalid YAML, one concise missing-directory refusal, count summary on success, tracked/working
+  check directory with .gitkeep accepted, STATUS.md ignored. Guard execution so importing checkItems never runs
+  the CLI. Keep schema parity, file-name/id mismatch, malformed YAML, duplicates, dependency validation, cycles,
+  changed-file Anchor validation at the writer commit and SYSTEM_CHECK_BASE semantics. Delete check-status.ts and
+  its advisory Markdown lint/intents-file interface. In .system/checks.yaml rename statusmd to items, run check-items.ts
+  alone, remove STATUS/parser path selectors, preserve YAML/schema/anchor/item/checks selectors, preflight, reads:
+  [base], install ordering and backstop. Switch the pre-push hook and its stub assertions to the new executable
+  without broad hook refactoring. In check-status.test.ts retain tests of YAML and Anchor rules and remove only
+  tests of the deleted Markdown command; rename the suite file only if useful, without losing coverage. The .system/checks.yaml
+  change is a Gate-path change: checks passing produce a held Work; only the operator can approve the exact change.
+  Neither this Item nor any dependent Item authorizes agent approval or bypass. Do not apply the check rename until
+  the complete patch/tests are reviewable and the normal Work Gate holds it.'
+anchors:
+- path: .system/checks.yaml
+  excerpt: '  - .system/checks.yaml'
+- path: .system/checks.yaml
+  excerpt: '  - name: statusmd'
+- path: .system/checks.yaml
+  excerpt: '    run: node packages/work/bin/check-status.ts STATUS.md'
+- path: packages/work/bin/check-items.ts
+  excerpt: 'export function checkItems(top: string): { problems: string[]; count: number } {'
+- path: scripts/hooks/pre-push
+  excerpt: '  check ''node packages/work/bin/check-status.ts'' env SYSTEM_CHECK_BASE=origin/dev "$bin/node" packages/work/bin/check-status.ts'
+files:
+- path: .system/checks.yaml
+  why: Gated check rename/command/path selectors; preserve Gate protection.
+- path: packages/work/bin/check-items.ts
+  why: Add guarded executable entry and concise missing-directory handling.
+- path: packages/work/bin/check-status.ts
+  why: Delete the retired STATUS check command.
+- path: packages/work/tests/check-status.test.ts
+  why: Retain YAML/Anchor coverage and add executable/missing/empty/ignored STATUS cases.
+- path: packages/verifiers/tests/verifiers.test.ts
+  why: Update exact check-selection expectations, red first for rename.
+- path: scripts/hooks/pre-push
+  why: Invoke check-items, preserving SYSTEM_CHECK_BASE.
+- path: scripts/tests/pre-push-hook.test.ts
+  why: New command stubs and failure propagation assertions.
+- path: scripts/tests/docs-workflow.test.ts
+  why: Update obsolete check-status guard to the new Item check entry where needed.
+- path: packages/testing/smoke/verify.test.ts
+  why: Real Host Gate hold test for changed checks configuration.
+- path: packages/work/bin/README.md
+  why: Document check-items as the only Item check command.
+tests:
+- path: packages/work/tests/check-status.test.ts
+  name: check-items executable validates YAML, refuses absent directory once, accepts .gitkeep and ignores STATUS.md
+  redFirst: true
+- path: packages/verifiers/tests/verifiers.test.ts
+  name: items check is selected by YAML/schema/tool changes and not by STATUS.md
+  redFirst: true
+- path: scripts/tests/pre-push-hook.test.ts
+  name: pre-push runs check-items with SYSTEM_CHECK_BASE and refuses an invalid Item
+  redFirst: true
+- path: packages/testing/smoke/verify.test.ts
+  name: a checks-file rename remains held at the Gate until the operator approves through a real Host
+  redFirst: true
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+- text: Running check-items directly exercises its validation; importing it has no CLI side effect. Invalid YAML/anchors/dependencies
+    fail by Item path; missing directory has exactly one .system/items/ diagnostic; .gitkeep alone passes.
+- text: The configured items check and the hand-push hook both execute check-items with the right base; STATUS.md
+    alone no longer selects an Item check.
+- text: Through a real Host the checks-file change is held for operator approval after verification; .system/checks.yaml
+    remains in gates. Report this approval boundary without acting as the operator.
+- text: Run docs check, sync --check, covered-doc impact, pnpm check and all .system/checks.yaml checks including
+    format:check; report unavailable checks. Run pnpm format before committing.
+after:
+- i-24
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- The Gate list and exact-artifact human approval cannot be bypassed.
+- Changed Item Anchor checks retain writer-commit behavior and schema parity.
+- No total-time-limit, retry, skip or sleep workaround is added.
+outOfScope:
+- Parser deletion follows in i-30; no unrelated pre-push remote/branch policy change.

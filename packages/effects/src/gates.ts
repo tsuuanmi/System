@@ -4,7 +4,7 @@
  * (like the checks), so a list the Work itself changes does not apply to it.
  */
 import { matchesGlob } from 'node:path'
-import { parseChecksFile } from './checks-file.ts'
+import { parseChecksFile } from '@system/work/contract'
 
 /**
  * The `gates:` globs of a `.system/checks.yaml` text (`!` excludes, the last pattern matching a file decides, as `paths` of a check):

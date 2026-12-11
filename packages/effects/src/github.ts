@@ -34,6 +34,10 @@
  *   `node_modules/`, a `*.pyc` or `.DS_Store`, or one the base's own .gitignore ignores,
  *   fails the change as `rejected: 'build-output'` naming the files, with no `detail.base`.
  *   The Worker's step that lists the publish step in `retry.onFail` is reopened with the reason.
+ * - ADR-0043: GitHub is the forge only when `repository` is set or the remote is on github.com. Any other remote
+ *   (GitLab, Bitbucket, a file:// remote) has no forge: the branch is pushed and the merge queue merges as above, but no
+ *   pull request is opened or read, `ready` marks nothing, reconcile reads the branch (or the base) alone, the outcome's
+ *   detail carries `forge: 'none'` in place of `pullRequest`, and the GitHub token is never sent.
  * - The token reaches git through `GIT_CONFIG_*` environment variables, never
  *   its arguments, and the API through the Authorization header.
  */
@@ -48,8 +52,6 @@ import {
   CHECKS_FILE,
   CLOCKS,
   disjointChecks,
-  gatedFiles,
-  gatesOf,
   GIT_TREE_KIND,
   localRef,
   pin,
@@ -58,6 +60,7 @@ import {
   type EffectPort,
 } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
+import { gatedFiles, gatesOf } from './gates.ts'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
 export interface MergeCheck {
@@ -159,6 +162,21 @@ function changedTestsSection(intent: EffectIntent): string[] {
 
 const READY = 'marking the pull request ready for review'
 
+/** ADR-0043: where the pull request is recorded; `none` publishes over git alone. */
+type Forge = 'github' | 'none'
+
+/** A remote URL without its user and password, to name it in a record; an scp-like `user@host:path` is kept as it is. */
+function withoutUserinfo(url: string): string {
+  try {
+    const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}
+
 export const branchOf = (workId: string) => `system/${workId.replace(/^work:/, '')}`
 
 export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config: PublishConfig): EffectPort {
@@ -181,9 +199,12 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       if (!batchPattern(batchPrefix).test(intent.params.base)) throw new Error(`base must be ${batchPrefix}<name>, a Batch branch (ckt-7)`)
     }
     const url = (await git(tree.repository, ['remote', 'get-url', config.remote])).trim()
-    const slug = config.repository ?? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1]
-    if (!slug) throw new Error(`cannot tell the GitHub repository of remote ${config.remote} (${url}); set repository`)
-    const token = await deps.token()
+    // ADR-0043: GitHub is the forge when `repository` is set or the remote is on github.com; any other remote has none.
+    const github = config.repository ?? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url)?.[1]
+    const forge: Forge = github ? 'github' : 'none'
+    const slug = github ?? withoutUserinfo(url)
+    // The token is GitHub's: it never goes to another host.
+    const token = forge === 'github' ? await deps.token() : undefined
     const env: Record<string, string> =
       token && url.startsWith('https://')
         ? {
@@ -192,7 +213,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
             GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
           }
         : {}
-    return { tree, url, slug, token, env, branch: branchOf(intent.workId), base: baseOf(intent.params) }
+    return { tree, url, slug, forge, token, env, branch: branchOf(intent.workId), base: baseOf(intent.params) }
   }
 
   /** fl-8: the build or cache files the change adds to its base (its parent, else the merge base with the remote-tracking base branch). */
@@ -238,7 +259,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
 
   /** The branch's open pull requests. */
   const pullsOf = async (t: Awaited<ReturnType<typeof target>>): Promise<Pull[]> =>
-    api<Pull[]>(t, 'GET', `/repos/${t.slug}/pulls?head=${encodeURIComponent(`${t.slug.split('/')[0]}:${t.branch}`)}&state=open`)
+    t.forge === 'none' ? [] : api<Pull[]>(t, 'GET', `/repos/${t.slug}/pulls?head=${encodeURIComponent(`${t.slug.split('/')[0]}:${t.branch}`)}&state=open`)
 
   /** The open pull request for the branch that targets the configured base. */
   const openPull = async (t: Awaited<ReturnType<typeof target>>): Promise<Pull | undefined> => (await pullsOf(t)).find((p) => p.base?.ref === t.base)
@@ -288,7 +309,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     commit: string,
     pull: Pull | undefined,
     ready: boolean,
-  ): Promise<{ pull: Pull; draft: boolean }> {
+  ): Promise<{ pull: Pull | undefined; draft: boolean }> {
     const current = await remoteCommit(t)
     if (current !== commit) {
       if (current) {
@@ -297,6 +318,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       }
       await git(t.tree.repository, ['push', '--quiet', t.url, `${commit}:${localRef(t.branch)}`, `--force-with-lease=${localRef(t.branch)}:${current}`], t.env)
     }
+    if (t.forge === 'none') return { pull: undefined, draft: false }
     const merge = intent.params.merge === true
     pull ??= await api<Pull>(t, 'POST', `/repos/${t.slug}/pulls`, {
       title: `System ${t.branch.slice('system/'.length, 'system/'.length + 8)}: ${t.tree.commit.slice(0, 12)}`,
@@ -501,13 +523,11 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
     return failed(`${t.base} kept moving during ${MERGE_ROUNDS} merges; run the step again`)
   }
 
-  const detail = (t: Awaited<ReturnType<typeof target>>, pull: Pull, draft: boolean, merge?: string): Record<string, string> => ({
+  const detail = (t: Awaited<ReturnType<typeof target>>, pull: Pull | undefined, draft: boolean, merge?: string): Record<string, string> => ({
     repository: t.slug,
     branch: t.branch,
     commit: t.tree.commit,
-    pullRequest: String(pull.number),
-    url: pull.html_url,
-    draft: String(draft),
+    ...(pull ? { pullRequest: String(pull.number), url: pull.html_url, draft: String(draft) } : { forge: 'none' }),
     ...(merge ? { merged: 'true', mergeCommit: merge } : {}),
   })
 
@@ -559,7 +579,9 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
       pull = published.pull
       return {
         state: 'applied',
-        reason: `pushed ${t.tree.commit} to ${t.branch} and ${draft ? 'opened a draft' : 'marked ready'} pull request #${pull.number}`,
+        reason: pull
+          ? `pushed ${t.tree.commit} to ${t.branch} and ${draft ? 'opened a draft' : 'marked ready'} pull request #${pull.number}`
+          : `pushed ${t.tree.commit} to ${t.branch}; the remote has no forge, so no pull request`,
         detail: detail(t, pull, draft),
       }
     },
@@ -584,6 +606,7 @@ export function githubPublisher(artifacts: Artifacts, deps: PublishDeps, config:
         return { state: 'unknown', reason: `cannot read the remote: ${(error as Error).message}` }
       }
       if (current !== t.tree.commit) return { state: 'absent', reason: `branch ${t.branch} does not hold ${t.tree.commit}` }
+      if (t.forge === 'none') return { state: 'applied', reason: `branch ${t.branch} holds the commit`, detail: detail(t, undefined, false) }
       let pull: Pull | undefined
       try {
         pull = await openPull(t)

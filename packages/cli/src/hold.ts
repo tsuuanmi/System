@@ -3,8 +3,8 @@
  * the options and the exact command for each. A pure function of the record; it only prints, no agent can answer it
  * (`approve` and `deny` stay a human's at a terminal).
  */
-import { OUTSIDE_HOLD } from './outside.ts'
-import type { WorkRecord } from './record.ts'
+import { OUTSIDE_HOLD } from '@system/work/contract'
+import type { WorkRecord } from '@system/work'
 
 /** The decision text of a held Work, or undefined when the Work is not held. */
 export function holdDecision(record: Pick<WorkRecord, 'id' | 'state'>): string | undefined {

@@ -17,7 +17,7 @@ export function createPublishEnv(prefix: string) {
   /** The process ID of the running Host, for a fake remote or a hook to kill. */
   const hostPid = join(home, 'host.pid')
   const SE_MERGE = join(repo, 'packages', 'workflows', 'develop.yaml')
-  /** The Software Engineering Workflow publishing a draft pull request: it uses a ship.yaml without `merge: true`. */
+  /** The Software Engineering Workflow publishing a draft pull request: it uses an integrate.yaml without `merge: true`. */
   const SE = join(home, 'software-engineering-draft.yaml')
   const servers: ChildProcess[] = []
 
@@ -96,11 +96,11 @@ export function createPublishEnv(prefix: string) {
   async function init() {
     assert.equal((await systemAsync(['init'])).status, 0)
     await restart()
-    // The `merge: true` is in ship.yaml: the draft variant uses a copy of it without.
-    const ship = readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8')
+    // The `merge: true` is in integrate.yaml: the draft variant uses a copy of it without.
+    const ship = readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8')
     assert.ok(ship.includes('      params: { merge: true }\n'))
     writeFileSync(join(home, 'ship-draft.yaml'), ship.replace('      params: { merge: true }\n', ''))
-    writeFileSync(SE, readFileSync(SE_MERGE, 'utf8').replace('uses: ship.yaml', 'uses: ship-draft.yaml'))
+    writeFileSync(SE, readFileSync(SE_MERGE, 'utf8').replace('uses: integrate.yaml', 'uses: ship-draft.yaml'))
     copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
     for (const [name, value] of [
       ['CLAUDE_CODE_OAUTH_TOKEN', 'fake'],

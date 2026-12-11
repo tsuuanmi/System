@@ -1,5 +1,5 @@
 /**
- * land-1 through a real Host with a fake Worker: the bundled `land` Workflow merges a change that already exists (made by another
+ * land-1 through a real Host with a fake Worker: the bundled `integrate` Workflow, run on its own, merges a change that already exists (made by another
  * Work, here one that published a draft pull request) into its base with no Worker attempt, and merges nothing when a check fails.
  * Remote: a real bare git repository (file://) and the fake GitHub API.
  */
@@ -12,7 +12,7 @@ const { SE, system, restart, github, profile, project, show } = publishHarness('
 
 const changeOf = (workId: string) => show(workId).state.steps.implement!.outputs.change!
 
-test('landing a change that passed elsewhere merges it into its base with no Worker attempt; one that fails a check merges nothing', async () => {
+test('i-9: `--workflow integrate` on a change merges it with no Worker attempt, a failing check merges nothing, and `--workflow land` is refused naming integrate', async () => {
   const gh = await github()
   profile(gh.url, '[main]')
   await restart()
@@ -23,7 +23,7 @@ test('landing a change that passed elsewhere merges it into its base with no Wor
   const change = changeOf(made.stdout.trim())
   const main = mainOf(p.bare)
 
-  const landed = system(['work', 'submit', '--workflow', 'land', '--input', change])
+  const landed = system(['work', 'submit', '--workflow', 'integrate', '--input', change])
   assert.equal(landed.status, 0, landed.stdout + landed.stderr)
   const record = show(landed.stdout.trim())
   assert.equal(record.state.status, 'succeeded')
@@ -40,11 +40,15 @@ test('landing a change that passed elsewhere merges it into its base with no Wor
   assert.notEqual(failed.status, 0)
   const lacking = changeOf(failed.stdout.trim().split('\n')[0]!)
   const before = mainOf(q.bare)
-  const refused = system(['work', 'submit', '--workflow', 'land', '--input', lacking])
+  const refused = system(['work', 'submit', '--workflow', 'integrate', '--input', lacking])
   assert.equal(refused.status, 1, refused.stdout + refused.stderr)
   const none = show(refused.stdout.trim().split('\n')[0]!)
   assert.equal(none.state.status, 'failed')
   assert.match(String(none.events.find((e) => e.type === 'verified')!.reason), /no-note/)
   assert.equal(none.events.filter((e) => e.type === 'attempt-started').length, 0)
   assert.equal(mainOf(q.bare), before)
+
+  const old = system(['work', 'submit', '--workflow', 'land', '--input', lacking])
+  assert.notEqual(old.status, 0)
+  assert.match(old.stdout + old.stderr, /workflow "land" is now "integrate"/)
 })

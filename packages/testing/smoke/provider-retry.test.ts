@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
+import { stringify } from 'yaml'
 import { gitIn } from '../support/repo.ts'
 
 const caps = ['repo.write', 'develop.implement', 'tier.standard']
@@ -20,8 +21,21 @@ function repoIn(home: string): string {
   const repo = mkdtempSync(join(home, 'repo-'))
   const git = (...args: string[]) => gitIn(repo, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(repo, 'STATUS.md'), '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] f-1 Fails in the Process `STATUS.md`: "Aim:"\n')
-  mkdirSync(join(repo, 'workflows'), { recursive: true })
+  writeFileSync(join(repo, 'README.md'), 'smoke test\n')
+  mkdirSync(join(repo, '.system', 'items'), { recursive: true })
+  writeFileSync(
+    join(repo, '.system', 'items', 'f-1.yaml'),
+    stringify({
+      id: 'f-1',
+      title: 'Fails in the Process',
+      goal: 'Smoke fixture',
+      anchors: [{ path: 'README.md', excerpt: 'smoke test' }],
+      files: [{ path: 'README.md', why: 'already there' }],
+      tests: [],
+      entryNone: 'smoke fixture',
+      doneWhen: [{ text: 'it runs' }],
+    }),
+  )
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
   return repo

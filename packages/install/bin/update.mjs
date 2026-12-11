@@ -7,7 +7,7 @@
 //   1. fetch `main`; the commit already current is nothing to do; else ask the Host to start no new Worker attempt until the update
 //      ends (`records.mjs`, Item inst-2), so the drain of step 5 overlaps the build and the check;
 //   2. add its release and build it (`pnpm install --frozen-lockfile`, `pnpm build`);
-//   3. check it by a System Work: `packages/workflows/checks.yaml` on a task whose base is that commit, so
+//   3. check it by a System Work: `packages/workflows/verify.yaml` on a task whose base is that commit, so
 //      the evidence is a Work bound to the exact commit (the Host's `code.required-checks`). With a
 //      `current`, the commit is a change from it (`task new --against`, the base's `parent`): the
 //      verifier runs the checks `paths` selects for the files that differ between the two releases, from
@@ -58,7 +58,7 @@ steps:
 /**
  * The Work of the release check when the running Host knows the criteria `repo-checks-release-v1` (Item ct-1): the checks that name
  * `on: [release]` run, and those that name only other events do not. Written here, not a file of the repository, so no Workflow pins
- * the new criteria before the running release knows it (the Q0 rule); an older running Host gets `checks.yaml`, as before.
+ * the new criteria before the running release knows it (the Q0 rule); an older running Host gets `verify.yaml`, as before.
  */
 const RELEASE_CHECK_WORKFLOW = `# Written by \`system update\` (Item ct-1); not a file of the repository, so no Workflow pins the criteria (Q0).
 schema: system.workflow/v1
@@ -525,7 +525,7 @@ async function upgrade({
         'work',
         'submit',
         '--workflow',
-        knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'checks.yaml'),
+        knowsRelease ? join(install, 'release-check.yaml') : releaseWorkflow(release, 'verify.yaml'),
         '--input',
         task,
       ])

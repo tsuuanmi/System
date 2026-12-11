@@ -5,12 +5,15 @@
  * killed host.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn, makeRepo } from '../support/repo.ts'
+import { seedTask } from '../support/seed-task.ts'
+import { mergedWork } from '../support/records.ts'
 
 const cli = systemCli('system-work', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -23,6 +26,21 @@ const FAKES_ON = withFakes({
 })
 
 const system = (args: string[]) => cli.run(args)
+
+/** `.system/items/<id>.yaml` anchored on the README `hello world`; `more` overrides fields. */
+const itemFile = (id: string, title: string, more: Record<string, unknown> = {}): Record<string, string> => ({
+  [`.system/items/${id}.yaml`]: stringify({
+    id,
+    title,
+    goal: `Carry out ${id}`,
+    anchors: [{ path: 'README.md', excerpt: 'hello world' }],
+    files: [{ path: 'README.md', why: 'already there' }],
+    tests: [],
+    entryNone: 'smoke fixture',
+    doneWhen: [{ text: 'it runs' }],
+    ...more,
+  }),
+})
 /** The Host of the home, with the fake Workers' hooks in its environment. */
 const host = (env: Record<string, string> = {}) => cli.start({ env: { SYSTEM_FAKE_LOG: log, ...env } })
 
@@ -73,7 +91,9 @@ test('`work list --json` is one array of the same Works the text lists, with eve
   // Its own Works, so that no other test of the file decides what is listed: one without an Item, one with.
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   gitIn(project, ['init', '-q', '-b', 'dev'])
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] l-1 Listed `STATUS.md`: "Aim: a project"\n')
+  mkdirSync(join(project, '.system', 'items'), { recursive: true })
+  writeFileSync(join(project, 'README.md'), 'hello world\n')
+  for (const [path, text] of Object.entries(itemFile('l-1', 'Listed'))) writeFileSync(join(project, path), text)
   gitIn(project, ['add', '.'])
   gitIn(project, ['commit', '-qm', 'status'])
   const plain = system(['work', 'submit', '--capability', 'repo.write', '--input', input])
@@ -106,7 +126,7 @@ test('`work list --json` is one array of the same Works the text lists, with eve
 
 test('`task new --item` with no --ref starts from the remote tip; --ref HEAD starts from the checkout; so does a Task with no Item only with --ref HEAD', () => {
   // carrybase-4: the CLI and the handler leave an absent ref to newTask. The checkout is behind its remote's dev.
-  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried `STATUS.md`: "Aim: a project"\n' } })
+  const seed = makeRepo({ branch: 'dev', remote: true, files: { 'README.md': 'hello world\n', ...itemFile('c-1', 'Carried') } })
   try {
     const local = seed.clone('local')
     const other = seed.clone('other')
@@ -139,7 +159,9 @@ test('anchor-2: `task new --item` refuses a line that breaks the Anchor rule, al
     remote: true,
     files: {
       'README.md': 'hello world\n',
-      'STATUS.md': 'Aim: a project\n- [ ] n-1 No anchor here\n- [ ] w-1 Wrong `README.md`: "goodbye"\n- [ ] ok-1 Fine `README.md`: "hello   world"\n',
+      ...itemFile('n-1', 'No anchor here', { anchors: [] }),
+      ...itemFile('w-1', 'Wrong', { anchors: [{ path: 'README.md', excerpt: 'goodbye' }] }),
+      ...itemFile('ok-1', 'Fine', { anchors: [{ path: 'README.md', excerpt: 'hello   world' }] }),
     },
   })
   try {
@@ -216,7 +238,8 @@ test('anchordir-1: `task new --item` stores a line that backticks a directory, a
     files: {
       'README.md': 'hello world\n',
       'src/a.ts': 'x\n',
-      'STATUS.md': 'Aim: a project\n- [ ] d-1 Fine `README.md`: "hello world", also reads `src/`\n- [ ] d-2 Dir anchor `src/`: "x"\n',
+      ...itemFile('d-1', 'Fine', { files: [{ path: 'src/', why: 'also reads the directory' }] }),
+      ...itemFile('d-2', 'Dir anchor', { anchors: [{ path: 'src/', excerpt: 'x' }] }),
     },
   })
   try {
@@ -238,7 +261,9 @@ test('anchorfix-1: a refused Item with a branch leaves no branch on the remote; 
     remote: true,
     files: {
       'README.md': 'hello world\n',
-      'STATUS.md': 'Aim: a project\n- [ ] b-1 Wrong `README.md`: "goodbye" (branch: m/fix)\n- [ ] e-1 Empty `README.md`: ""\n',
+      ...itemFile('b-1', 'Wrong', { anchors: [{ path: 'README.md', excerpt: 'goodbye' }], branch: 'm/fix' }),
+      // An excerpt of only whitespace: the schema takes it, the Anchor rule refuses it as empty.
+      ...itemFile('e-1', 'Empty', { anchors: [{ path: 'README.md', excerpt: ' ' }] }),
     },
   })
   try {
@@ -269,6 +294,48 @@ test('a bare Workflow name submits the bundled Workflow, as its file does', () =
   assert.match(unknown.stderr, /unknown workflow "no-such-workflow".*research/)
 })
 
+test('i-3: a Workflow that uses a Workflow with an accept step is admitted and its Work is accepted on the joined verify step', () => {
+  const dir = mkdtempSync(join(home, 'i3-'))
+  writeFileSync(
+    join(dir, 'inner.yaml'),
+    `schema: system.workflow/v1
+id: inner
+version: 1
+steps:
+  - id: write
+    capabilities: [repo.write]
+    inputs: { task: $work.input }
+    outputs: [change]
+  - id: check
+    dependsOn: [write]
+    verify: { capability: code.required-checks, subject: $steps.write.change, criteria: c }
+  - id: accept
+    dependsOn: [check]
+    accept: { requires: [check] }
+`,
+  )
+  const outer = join(dir, 'outer.yaml')
+  writeFileSync(
+    outer,
+    `schema: system.workflow/v1
+id: outer
+version: 1
+steps:
+  - id: sub
+    uses: inner.yaml
+    inputs: { input: $work.input }
+  - id: accept
+    dependsOn: [sub]
+    accept: { requires: [sub.check] }
+`,
+  )
+  const ran = system(['work', 'submit', '--workflow', outer, '--input', input])
+  assert.equal(ran.status, 0, ran.stderr)
+  const state = show(ran.stdout.trim().split('\n')[0]!).state
+  assert.equal(state.status, 'succeeded')
+  assert.deepEqual(Object.keys(state.steps).sort(), ['accept', 'sub.check', 'sub.write'])
+})
+
 test('an invalid Workflow is refused before any Worker runs, and no Work is created', () => {
   rmSync(log, { force: true })
   const broken = join(home, 'broken.yaml')
@@ -288,8 +355,8 @@ test('the pinned spec survives a Workflow file edit and a killed host; done step
   rmSync(log, { force: true })
   const file = join(home, 'se.yaml')
   copyFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), file)
-  copyFileSync(join(repo, 'packages', 'workflows', 'checks.yaml'), join(home, 'checks.yaml'))
-  copyFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), join(home, 'ship.yaml'))
+  copyFileSync(join(repo, 'packages', 'workflows', 'verify.yaml'), join(home, 'checks.yaml'))
+  copyFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), join(home, 'integrate.yaml'))
   await host({ SYSTEM_FAKE_CRASH_AT: 'implement' })
   const crashed = system(['work', 'submit', '--workflow', file, '--input', input])
   assert.equal(crashed.signal, null, 'the CLI survives; the Host was killed')
@@ -374,4 +441,80 @@ test('a three-step Work record stays small', () => {
   const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'develop.yaml'), '--input', input])
   const bytes = Buffer.byteLength(system(['work', 'show', ran.stdout.trim()]).stdout)
   assert.ok(bytes < 16 * 1024, `record is ${bytes} bytes`)
+})
+
+test('YAML-only entries refuse STATUS-only repositories and accept an empty tracked Item directory', () => {
+  const STATUS_LINE = '# Project\n\nAim: x.\n\n- [ ] s-1 A line only STATUS.md has\n'
+  const cases: Record<string, Record<string, string>> = {
+    'STATUS-only': { 'README.md': 'hello world\n', 'STATUS.md': STATUS_LINE },
+    'neither file': { 'README.md': 'hello world\n' },
+  }
+  for (const [name, files] of Object.entries(cases)) {
+    const seed = makeRepo({ branch: 'dev', remote: true, files })
+    try {
+      const local = seed.clone('local')
+      const status = system(['status', '--repo', local.dir])
+      assert.equal(
+        status.stdout.match(/no \.system\/items\/ on origin\/dev/g)?.length,
+        1,
+        `${name}: one directory-naming problem\n${status.stdout}${status.stderr}`,
+      )
+      assert.doesNotMatch(status.stdout, /s-1/, name)
+      for (const extra of [[], ['--force']]) {
+        const made = system(['task', 'new', '--text', 'do s-1', '--repo', local.dir, '--ref', 'dev', '--item', 's-1', ...extra])
+        assert.equal(made.status, 1, `${name} ${extra}: ${made.stdout}`)
+        assert.match(made.stderr, /no \.system\/items\/ on origin\/dev/)
+        assert.doesNotMatch(made.stderr, /no (line|file)/)
+      }
+    } finally {
+      seed.cleanup()
+    }
+  }
+  // A tracked .gitkeep is a valid empty list, whatever STATUS.md says.
+  const kept = makeRepo({ branch: 'dev', remote: true, files: { 'README.md': 'hello world\n', '.system/items/.gitkeep': '', 'STATUS.md': 'junk ((\n' } })
+  try {
+    const local = kept.clone('local')
+    const status = system(['status', '--repo', local.dir])
+    assert.equal(status.status, 0, status.stderr)
+    assert.doesNotMatch(status.stdout, /no \.system\/items\/|STATUS/)
+    const made = system(['task', 'new', '--text', 'do s-1', '--repo', local.dir, '--ref', 'dev', '--item', 's-1'])
+    assert.equal(made.status, 1)
+    assert.match(made.stderr, /Item s-1 has no file \.system\/items\/s-1\.yaml/)
+  } finally {
+    kept.cleanup()
+  }
+})
+
+test('a stored STATUS-derived Task and Work replay after Host restart and work show preserves their record', async () => {
+  const repoDir = makeRepo({ branch: 'dev', files: { 'README.md': 'hello world\n', 'STATUS.md': '- [ ] old-1 An old line\n' } })
+  try {
+    const commit = repoDir.git('rev-parse', 'HEAD')
+    const tree = repoDir.git('rev-parse', 'HEAD^{tree}')
+    await cli.stop()
+    const stored = mergedWork('work:old1', { item: { id: 'old-1', repository: realpathSync(repoDir.dir) } })
+    const oldTask = await seedTask(home, {
+      repository: realpathSync(repoDir.dir),
+      commit,
+      tree,
+      instructions: 'Carry out Item old-1 of STATUS.md: - [ ] old-1 An old line',
+      item: 'old-1',
+      work: stored,
+    })
+
+    await host()
+    const shown = system(['work', 'show', 'work:old1'])
+    assert.equal(shown.status, 0, shown.stderr)
+    const first = JSON.parse(shown.stdout) as { events: { type: string; input?: string; item?: { id: string } }[]; state: { status: string; input?: string } }
+    assert.equal(first.events[0]!.input, oldTask)
+    assert.equal(first.events[0]!.item?.id, 'old-1')
+    assert.equal(first.state.status, 'succeeded')
+    // The Task is immutable and still readable; no Item file or STATUS.md on any tip is needed.
+    const task = JSON.parse(system(['artifact', 'show', oldTask]).stdout) as { envelope: { content: { item: string; base: string } } }
+    assert.equal(task.envelope.content.item, 'old-1')
+    await cli.stop()
+    await host()
+    assert.equal(system(['work', 'show', 'work:old1']).stdout, shown.stdout, 'the record is the same after another restart')
+  } finally {
+    repoDir.cleanup()
+  }
 })

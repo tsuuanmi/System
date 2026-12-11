@@ -110,6 +110,15 @@ function record(
   return { events, state: { status: outcome, steps, reason: outcome === 'running' ? undefined : why } }
 }
 
+/** The same record with the step IDs of a Work on the canary that `uses: research.yaml` (i-4): `research.` in front of the research steps. */
+function joined(r: ReturnType<typeof record>) {
+  const name = (id: string) => (id === 'investigate' || id === 'citations' ? `research.${id}` : id)
+  return {
+    events: r.events.map((e) => (typeof e.stepId === 'string' ? { ...e, stepId: name(e.stepId) } : e)),
+    state: { ...r.state, steps: Object.fromEntries(Object.entries(r.state.steps).map(([id, s]) => [name(id), s])) },
+  }
+}
+
 function setup(
   works: Record<string, unknown>,
   script: Record<string, { id: string; record: unknown }[]> = {},
@@ -127,6 +136,36 @@ function setup(
 }
 
 describe('web-canary report', { concurrency: true }, () => {
+  test('i-4: the canary report counts runs with the old step IDs and runs with the joined ones in one series', { timeout: 60_000 }, async () => {
+    const t = (n: number) => `2026-11-0${n}T00:00:00.000Z`
+    const mixed = setup({
+      'work:1': record('web/chatgpt/a', t(1), 5, 'succeeded'),
+      'work:2': joined(record('web/chatgpt/a', t(2), 5, 'succeeded')),
+      'work:3': record('web/chatgpt/a', t(3), 5, 'failed', 'investigate', 'timed out'),
+      'work:4': joined(record('web/chatgpt/a', t(4), 5, 'failed', 'investigate', 'timed out')),
+      'work:5': record('web/chatgpt/a', t(5), 5, 'failed', 'citations', 'no quote'),
+      'work:6': joined(record('web/chatgpt/a', t(6), 5, 'failed', 'citations', 'no quote')),
+    })
+    const old = setup({
+      'work:1': record('web/chatgpt/a', t(1), 5, 'succeeded'),
+      'work:2': record('web/chatgpt/a', t(2), 5, 'succeeded'),
+      'work:3': record('web/chatgpt/a', t(3), 5, 'failed', 'investigate', 'timed out'),
+      'work:4': record('web/chatgpt/a', t(4), 5, 'failed', 'investigate', 'timed out'),
+      'work:5': record('web/chatgpt/a', t(5), 5, 'failed', 'citations', 'no quote'),
+      'work:6': record('web/chatgpt/a', t(6), 5, 'failed', 'citations', 'no quote'),
+    })
+    try {
+      const a = await run(['--report'], mixed.env)
+      const b = await run(['--report'], old.env)
+      assert.equal(a.status, b.status, a.stderr)
+      assert.equal(a.stdout, b.stdout)
+      assert.match(a.stdout, /worker-failed: investigate: timed out/)
+    } finally {
+      rmSync(mixed.dir, { recursive: true, force: true })
+      rmSync(old.dir, { recursive: true, force: true })
+    }
+  })
+
   test('a run submits the canary once to each chatgpt-web Account, one after the other, and prints a line per Work', { timeout: 60_000 }, async () => {
     const t = '2026-11-08T00:00:00.000Z'
     const s = setup(

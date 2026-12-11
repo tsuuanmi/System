@@ -1,11 +1,14 @@
 # The shared tail of a code change (wf-3): the repository's required checks (PROP-0006) on the exact change, then System
 # merges that exact checked commit into the base (git.publish with merge: true, ADR-0008). Used by develop.yaml, maintain.yaml
-# and merge.yaml as a Sub-workflow (steps ship.checks and ship.publish); each keeps its own accept. The using step passes the
-# `event` whose checks run: `pull_request`, or `merge_group` for the integration Work (ckt-8).
+# and merge.yaml as a Sub-workflow (steps integrate.checks and integrate.publish); each keeps its own accept (this file's is dropped at the join).
+# The using step passes the `event` whose checks run: `pull_request`, or `merge_group` for the integration Work (ckt-8).
+# Run on its own it is Land (GLOSSARY): the input is a `git-tree` change made elsewhere, no Worker runs, and with no using step to give
+# `event` the checks run their default, `pull_request`. Submit it with `system work submit --workflow integrate --input <change>`
+# or the MCP tool `work.submit`; a failing check merges nothing.
 # The checks step is of the merge of the change with the base's tip (`merge: true`, packages/verifiers/README.md "Merge"); a conflict fails it and reopens the Worker step on the tip.
-# `system work retry --step ship.checks` verifies the same change again, as after fixing the Host's environment.
+# `system work retry --step integrate.checks` verifies the same change again, as after fixing the Host's environment.
 schema: system.workflow/v1
-id: ship
+id: integrate
 version: 1
 steps:
   - id: checks
@@ -22,3 +25,7 @@ steps:
       subject: $work.input
       requires: [checks]
       params: { merge: true }
+  - id: accept
+    dependsOn: [publish]
+    accept:
+      requires: [checks]

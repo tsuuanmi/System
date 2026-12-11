@@ -120,6 +120,8 @@ Checks run in parallel (Item chk-par-1, 2026-11-27): measured, not adopted. Type
 
 Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operator): the top-level `parallel: <n>` of `.system/checks.yaml` runs up to n checks at once, the setup checks keeping their order; each check is named in its environment, so the leak sweep blames the right one (the first blocker of chk-par-1), and the width is the file's, the load staying bounded by `maxConcurrentChecks` and psi-1 (the second). This repository's real pull_request checks on the change that added it (docs, ratchets, secrets, install, build, typecheck, lint, unit, smoke) took 193 s one after another and 119 s with `parallel: 4`, the same nine passing with about the same time each (load about 8). This repository's file sets the key only in a release after the one that knows it (Escaped defect 7).
 
+Checks of a develop Work (Item i-11, 2026-12-11): a change that already contains the base's tip is now checked on the `merge_group` tier too (lockkind-4 merged with `smoke-full` skipped), so the time a develop Work takes grows by the `merge_group` checks its files select (`smoke-full`, `upgrade`, `install-guide`); a check passed on byte-identical inputs is still reused at publish. Not yet measured.
+
 The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` baseline in `.system/ratchets` and
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.
@@ -131,6 +133,8 @@ The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `i
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 
 The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the last on 2026-11-30): it needed `web.search` and `repo.read` together, which no Account has once `web.search` belongs to the web Runtime alone; questions about a repository's source go to `critique` (critique-1) and web questions to `research`.
+
+The `system items migrate` command, `migrateItems` and `migrateStatus` are retired (operator, Item i-28): the migration to Item files is done, nothing else called them, and `plan.yaml` now proposes Item YAML only (a base without a tracked `.system/items/` is refused); the stored `status-lines` criteria of earlier plan Works are still decoded by `packages/verifiers/src/pinned-item-lines.ts`.
 
 `ProviderErrorKind` values `conversation_lost`, `input_dropped`, `reconciliation_failed`, `internal`, `egress_denied` and `worker_changed` are deleted (`wfail-4`): ported from System 1, nothing raises them.
 

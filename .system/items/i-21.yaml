@@ -1,0 +1,26 @@
+id: i-21
+title: Rewrite Host protocol Item fixtures without checkboxes
+goal: Rewrite the operations round-trip repository fixtures as YAML. Replace manually checked completion with a
+  stored completed Work; replace the malformed Markdown diagnostic case with a malformed Item YAML diagnostic naming
+  its path. Keep ready counts, claimed exclusion, queries, stale flags, blocked task admission, force and socket
+  authority assertions. Keep old gate message assertions until i-27 updates production wording.
+anchors:
+- path: packages/host-protocol/tests/operations.test.ts
+  excerpt: '    files: { ''STATUS.md'': ''# S\n\nAim: x\n\n## Items\n\n- [ ] rm-1 Ready\n- [ ] rm-2 Blocked (after:
+    rm-1)\n- [x] rm-3 Done\n'' },'
+files:
+- path: packages/host-protocol/tests/operations.test.ts
+  why: Use YAML repositories and recorded completion through the existing socket test harness.
+tests:
+- path: packages/host-protocol/tests/operations.test.ts
+  name: every method of the table round-trips over the socket
+entryNone: Test-fixture rewrite only; no CLI command, Host operation or MCP tool changes. Run every named test file.
+doneWhen:
+- text: The complete operations suite passes with no ordinary repository fixture reading STATUS.md; a bad YAML file
+    still produces a structured problem and claimed/done Items stay out of Ready.
+intent: "b0df948a6b78"
+tier: standard
+invariants:
+- One Worker attempt; change only the listed fixture group and preserve its assertions of product behavior.
+outOfScope:
+- Production behavior, parser deletion and migration-command deletion; these follow after the fixture rewrites.

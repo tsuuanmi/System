@@ -127,7 +127,7 @@ describe('publish crash recovery', { concurrency: true }, () => {
       const p = h.project()
       writeFileSync(
         join(h.home, 'ship-ready.yaml'),
-        readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+        readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
       )
       const ready = join(h.home, 'ready.yaml')
       writeFileSync(ready, readFileSync(h.SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))

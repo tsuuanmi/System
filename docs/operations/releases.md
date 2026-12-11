@@ -50,7 +50,7 @@ a *stable release* is a product question, answered by the
   composition with the overlays read from the unit `system init` wrote (`node <entry> --patch <overlay> --dump-config`,
   where `<entry>` is the `bin` field of the release's `packages/cli/package.json`); when that exits non-zero, it prints
   its output, leaves `current` where it was and exits 1;
-- it checks that commit by a Work, `packages/workflows/checks.yaml` on a task whose
+- it checks that commit by a Work, `packages/workflows/verify.yaml` on a task whose
   base is the commit, and prints the Work ID: the evidence, bound to the exact
   commit. Both the release check and the `afterInstall` check below are judged
   by the Work's recorded terminal state (`succeeded` passes; `failed`,
@@ -62,7 +62,7 @@ a *stable release* is a product question, answered by the
   so `paths` selects the checks by the files that differ between the two
   releases; the first install checks the whole commit. When the release that runs now knows the
   criteria `repo-checks-release-v1`, the check is of the event `release` (a check's `on:`), by a
-  workflow `update` writes; otherwise `checks.yaml` (event `pull_request`).
+  workflow `update` writes; otherwise `verify.yaml` (event `pull_request`).
   This repository's release check runs `upgrade` and `install-guide`, which a Work's
   checks step does not run; the merge into `dev` (`merge_group`) runs them too, so the
   release check reuses those passes for the same tree (inst-4,

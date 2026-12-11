@@ -8,19 +8,32 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fakeAgent } from '../support/cli.ts'
 import { publishHarness } from '../support/publish.ts'
+import { stringify } from 'yaml'
 import { git, makeRepo } from '../support/repo.ts'
 
 const { SE_MERGE, system, restart, github, home, show, commitOf } = publishHarness('system-publish-milestone')
 
-/** A repository on `dev` with checks and a STATUS.md whose Item a-1 carries `line`, and its bare origin. */
-function project(line: string) {
+/** A repository on `dev` with checks and an Item file a-1 with the fields `extra`, and its bare origin. */
+function project(extra: { branch: string; title: string }) {
   const bare = makeRepo({ tmp: home, bare: true, branch: 'dev' }).dir
   const made = makeRepo({
     tmp: home,
     branch: 'dev',
     files: {
       '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
-      'STATUS.md': `Aim: smoke\n\n- [ ] a-1 \`STATUS.md\`: "Aim:" ${line}\n`,
+      'README.md': 'smoke\n',
+      '.system/items/a-1.yaml': stringify({
+        id: 'a-1',
+        title: extra.title,
+        // A file Item's Task carries its YAML as the Worker's instructions, so the fake agent's marker is in the goal.
+        goal: 'FAKE:edit',
+        anchors: [{ path: 'README.md', excerpt: 'smoke' }],
+        files: [{ path: 'README.md', why: 'already there' }],
+        tests: [],
+        entryNone: 'smoke fixture',
+        doneWhen: [{ text: 'it merges' }],
+        branch: extra.branch,
+      }),
     },
   })
   const work = made.dir
@@ -31,7 +44,7 @@ function project(line: string) {
 }
 
 test('a Work of an Item with (branch: m/demo) merges into m/demo, created from dev, and leaves dev unchanged', async () => {
-  const p = project('Milestone item (branch: m/demo)')
+  const p = project({ title: 'Milestone item', branch: 'm/demo' })
   const gh = await github('--bare', p.bare)
   writeFileSync(
     join(home, 'profiles', 'system', 'cordis.patch.yml'),
@@ -74,7 +87,7 @@ test('a Work of an Item with (branch: m/demo) merges into m/demo, created from d
     [`system/${ran.stdout.trim().replace('work:', '')}`],
   )
   // Another branch name is refused when the Task is made, and creates nothing.
-  const other = project('Wrong branch (branch: main)')
+  const other = project({ title: 'Wrong branch', branch: 'main' })
   const refused = system(['task', 'new', '--text', 'FAKE:edit', '--repo', other.work, '--item', 'a-1'])
   assert.notEqual(refused.status, 0)
   assert.match(refused.stdout + refused.stderr, /other than m\/<name>/)

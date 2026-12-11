@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fakeAgent } from '../support/cli.ts'
 import { publishHarness } from '../support/publish.ts'
+import { stringify } from 'yaml'
 import { makeRepo } from '../support/repo.ts'
 
 const { SE_MERGE, system, restart, github, home, show } = publishHarness('system-publish-itemid')
@@ -19,7 +20,18 @@ test('an Item whose earlier Work merged is refused by task new, and accepted wit
     branch: 'dev',
     files: {
       '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
-      'STATUS.md': 'Aim: smoke\n\n- [ ] a-1 Once `STATUS.md`: "Aim:"\n',
+      'README.md': 'smoke\n',
+      '.system/items/a-1.yaml': stringify({
+        id: 'a-1',
+        title: 'Once',
+        // A file Item's Task carries its YAML as the Worker's instructions, so the fake agent's marker is in the goal.
+        goal: 'FAKE:edit',
+        anchors: [{ path: 'README.md', excerpt: 'smoke' }],
+        files: [{ path: 'README.md', why: 'already there' }],
+        tests: [],
+        entryNone: 'smoke fixture',
+        doneWhen: [{ text: 'it merges' }],
+      }),
     },
   })
   made.git('remote', 'add', 'origin', `file://${bare}`)

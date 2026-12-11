@@ -1,13 +1,14 @@
 # Plan items (in-3, itemf-8, ADR-0033 decision 6). From an Intent, one read-only Worker proposes Items for the repository:
-# a YAML stream of `item@1` documents when the repository has `.system/items/`, or STATUS.md Item lines otherwise. Nothing
+# a YAML stream of `item@1` documents. The repository must track `.system/items/` at the Task's base (a `.gitkeep` is
+# enough); admission of the `check` criteria refuses a Task without a base or without that directory. Nothing
 # is written to the repository: the caller session shows the verified `items` to the operator and only after the operator
 # agrees writes them. The scheduled session never runs it.
 # The Task is taken as `$work.input`, like develop.yaml; its context holds the `intent@1` Artifact. The `check` step
-# (`plan.items-check`, `plan-items-v1`) verifies that `items` parses in the repository's format and carries the Intent's
+# (`plan.items-check`, `plan-items-v1`) verifies that `items` parses as `item@1` documents and carries the Intent's
 # 12 hex digits.
 schema: system.workflow/v1
 id: plan
-version: 2
+version: 3
 steps:
   - id: propose
     capabilities: [repo.read, tier.standard]
@@ -17,15 +18,13 @@ steps:
     instructions: |
       The Task's context holds an Intent (an intent@1 Artifact: Outcome, Why,
       Constraints and more). Read it, then read PLAN.md and the repository's
-      Items (`.system/items/*.yaml` when `.system/items/` exists, else
-      STATUS.md). Do not change any file.
+      Items (`.system/items/*.yaml`). Do not change any file.
 
       Read the skill item-line (.agents/skills/item-line/SKILL.md) in the
       repository first. Items are small enough for one Work each, in the order
       to do them. `<12 hex>` is the first 12 hex characters of the Intent
       Artifact's ID (without the sha256: prefix).
 
-      When the repository has `.system/items/`:
       Write the output "items" as a YAML stream (documents separated by `---`),
       one document per Item, each accepted by `itemSchema`
       (`.system/item.schema.json`):
@@ -42,32 +41,6 @@ steps:
         `frontier`, never a model name), `runtimes`, `invariants`, `outOfScope`.
       - No `repo` field and no state field.
       Write only the YAML stream, no heading and no commentary.
-
-      Otherwise (when the repository has no `.system/items/`):
-      Write the output "items" as plain text: the Item lines that carry out
-      the Intent, one per line, in STATUS.md's exact grammar:
-      - [ ] <id> <text> (intent: <12 hex>) (after: <id>, <id>)
-      Rules:
-      - <id> is a prefix of the repository's Item ids, a dash and a number
-        (such as df-12), and is not already used by any line in STATUS.md or
-        by another proposed line; continue the numbering.
-      - Every line carries (intent: <12 hex>).
-      - Add (after: ...) only for a real dependency: an Item that cannot start
-        before another one (existing or proposed) is done. No cycles, no
-        ordering for taste. Leave it out otherwise.
-      - Each line is one line, and its text ends with a Done-when clause that
-        says what shows the Item finished (a test, a check, an observable
-        behaviour), such as "Done when: <what>".
-      - Each claim a line makes about the code rests on an Anchor: a backticked
-        repository path, a colon and a verbatim excerpt of that file in double
-        quotes, as `<path>: "<verbatim excerpt>"`, copied from the file as you
-        read it. Every line has at least one Anchor.
-      - A file the Item creates is written `new <path>`; every other backticked
-        path must exist.
-      - The Done when of an Item that changes a source file names a test under
-        the repository's entry tests (the entryTests of
-        .system/repository.yaml), or says (entry: none — <reason>).
-      Write only the lines, no heading and no commentary.
   - id: check
     dependsOn: [propose]
     verify:

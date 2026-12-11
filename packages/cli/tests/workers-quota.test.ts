@@ -126,7 +126,7 @@ test('workers ends with the room line, after every account line, and passes --re
     unknown: ['web/chatgpt/x'],
     ready: [
       { repository: '/w/System', count: 5 },
-      { repository: '/w/Other', error: 'no STATUS.md' },
+      { repository: '/w/Other', error: 'repository unreadable' },
     ],
   }
   let output = ''

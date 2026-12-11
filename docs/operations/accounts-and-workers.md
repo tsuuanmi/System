@@ -160,7 +160,7 @@ see the Charter) or a human touch (retry, cancel, decision). The report shows th
 parts and the ratio. It also prints `unassistedRate`: the share of Items that
 ended in the range whose Works had no assisting act (GLOSSARY: Unassisted Item),
 and for each other Item its Works and acts: a caller's retry (`reopened`), a
-caller's cancel, `forced` admission, a pinned `worker`, a Work of `land.yaml`
+caller's cancel, `forced` admission, a pinned `worker`, a Work of `integrate.yaml` (or a stored one of `land.yaml`)
 and a merge no Work made (`hand-merge`: a first-parent merge of `dev` or an `m/*`
 branch in the range whose commit no Work recorded, for the Item its commits name
 with `<item>:` at the start of a subject). Approving a Gate path or a

@@ -5,14 +5,15 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { Command } from 'commander'
 import { CLASSIFICATIONS, CONTENT_ID_RE, type Envelope, type ReadResult } from '@system/artifacts/contract'
-import { holdDecision, TERMINAL, type WorkTrace } from '@system/work/contract'
+import { TERMINAL } from '@system/work/contract'
 import type { WorkRecord } from '@system/work'
 import { readWorkflowFile } from '@system/work/workflow-files'
 import type { QuotaReport } from '@system/runtime-cli/contract'
-import { MAX_FRAME, fitsFrame, schemaOf, tableOf } from '@system/host-protocol'
+import { MAX_FRAME, fitsFrame, schemaOf, tableOf, type WorkTrace } from '@system/host-protocol'
 import type { Followed, HostClient } from '@system/host-protocol/client'
 import { operations, type Services } from '@system/host-protocol/operations'
 import { prepareRelease } from '@system/install'
+import { holdDecision } from './hold.ts'
 import { newProgram } from './program.ts'
 import { collect } from './io.ts'
 
@@ -363,10 +364,10 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
     .option('--repo <path>', 'a git repository the task starts from')
     .option(
       '--ref <ref>',
-      "the commit or branch in --repo (default: with --item, the commit the Item's line was read at, or the Batch branch's tip; without, the fetched tip of the remote's integration branch; HEAD means the checkout)",
+      "the commit or branch in --repo (default: with --item, the commit the Item's file was read at, or the Batch branch's tip; without, the fetched tip of the remote's integration branch; HEAD means the checkout)",
     )
     .option('--context <id>', 'an Artifact the Worker reads as data, such as a conversation (repeatable)', collect, [])
-    .option('--item <id>', "the Item of the repository's STATUS.md this task is for (see system status)")
+    .option('--item <id>', "the Item of the repository's .system/items/ this task is for (see system status)")
     .option('--against <ref>', 'with --repo: the commit --ref is a change from; checks are then selected by the files that differ between the two')
     .option('--force', 'store the Task although its Item is Blocked (comes after Items not done)')
     .action((options: { text?: string; file?: string; repo?: string; ref?: string; context: string[]; item?: string; against?: string; force?: boolean }) => {
@@ -436,7 +437,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
   program
     .command('status')
     .description(
-      'the status of a project: one line per Item of its STATUS.md on dev, done, doing (which Work, step, account, since when, progress) or todo (nobody)',
+      'the status of a project: one line per Item file of its .system/items/ on dev, done, doing (which Work, step, account, since when, progress) or todo (nobody)',
     )
     .option('--repo <path>', 'a git repository of the project', '.')
     .option('--state <state>', 'only Items that are todo, doing or done')

@@ -13,11 +13,13 @@ import { batchPattern } from './branch-names.ts'
 import { fetchOrigin, snapshot } from './git.ts'
 import { itemSchema, type ItemFile } from './item.ts'
 import { repositoryConfig } from './repository.ts'
-import { dependencyProblems, parseStatus, type Item, type ParsedStatus } from './status-parse.ts'
+import { dependencyProblems, type Item, type ParsedStatus } from './status-parse.ts'
 import type { Caller, Claim, WorkRecord } from './record.ts'
 import { releaseMap } from './release-map.ts'
 import { factsOf, type ItemRef } from './facts.ts'
 import { activeWork, blockedText, itemBlockedBy, itemNote } from './status.ts'
+
+const ITEMS_DIR = '.system/items/'
 
 /** The claims on Items: one key per Item of a repository (see `claimKey`). */
 export interface ClaimTable {
@@ -28,7 +30,7 @@ export interface ClaimTable {
 }
 
 export interface StatusFile extends ParsedStatus {
-  /** True when the tip has no STATUS.md at all (then `items` is empty and `problems` says so). */
+  /** True when the tip has no `.system/items/` (then `items` is empty and `problems` holds the one root problem). */
   missing?: true
   /** Parsed `item@1` files by ID when the tip has `.system/items/`. */
   itemFiles?: ReadonlyMap<string, ItemFile>
@@ -125,7 +127,7 @@ async function readItemFiles(repository: string, commit: string, batchPrefix: st
 }
 
 /**
- * `.system/items/` (or `STATUS.md` when absent) at the tip of the remote's integration branch (`origin/dev` by default, `.system/repository.yaml`) when the repository that contains
+ * `.system/items/` at the tip of the remote's integration branch (`origin/dev` by default, `.system/repository.yaml`) when the repository that contains
  * `path` has that remote-tracking ref, else of the local branch; read from git
  * and never from the working tree. Before reading it fetches `origin dev`
  * unless that was done within `fetchAfterMs`; a failed fetch is no refusal: the
@@ -160,14 +162,17 @@ export async function readStatus(path: string, options: ReadStatusOptions = {}):
     const parsed = await readItemFiles(repository, commit, batchPrefix)
     return { repository, commit, ref, note, ...parsed }
   }
-  // N-1 compatibility (ADR-0033 decision 7): STATUS.md is still read when `.system/items/` is absent;
-  // the release after the one that ships itemf-10 removes this path.
-  const text = await readAt(repository, commit, 'STATUS.md')
-  const parsed =
-    text === undefined
-      ? { aim: [], items: [], problems: [`no STATUS.md on ${ref} (${commit.slice(0, 12)}) in ${repository}`] }
-      : parseStatus(text, { batchPrefix })
-  return { repository, commit, ref, note, ...(text === undefined ? { missing: true as const } : {}), ...parsed }
+  // STATUS.md is never read: an absent `.system/items/` at the tip is one problem naming the directory and the ref read.
+  return {
+    repository,
+    commit,
+    ref,
+    note,
+    missing: true as const,
+    aim: [],
+    items: [],
+    problems: [`no ${ITEMS_DIR} on ${ref} (${commit.slice(0, 12)}) in ${repository}; commit ${ITEMS_DIR}.gitkeep or create the first Item with item.new`],
+  }
 }
 
 /** The `who` a Pass claims as: `scheduled/<schedule name>`. */
@@ -219,9 +224,11 @@ export interface GateOptions {
 }
 
 const unreadable = (repository: string, error: unknown): string =>
-  `STATUS.md of ${repository} could not be read: ${(error as Error).message.replace(/\s+/g, ' ').trim()}; to go on without it, give force`
+  `Items of ${repository} could not be read: ${(error as Error).message.replace(/\s+/g, ' ').trim()}; to go on without it, give force`
 const noLine = (item: string, status: Pick<StatusFile, 'ref' | 'repository'>): string =>
-  `Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; to go on without it, give force`
+  `Item ${item} has no file ${ITEMS_DIR}${item}.yaml on ${status.ref} of ${status.repository}; to go on without it, give force`
+/** An absent Item directory is one root problem, not a second no-file refusal per Item. */
+const rootProblem = (status: StatusFile): string => `${status.problems[0]}; to go on without it, give force`
 
 export class ItemGate {
   private readonly claimed: ClaimTable
@@ -248,6 +255,7 @@ export class ItemGate {
   private refuse(item: string, reading: Reading, blockedEnd: string): void {
     if (!reading.status) throw new WorkError(unreadable(reading.repository!, reading.error))
     const { status } = reading
+    if (status.missing) throw new WorkError(rootProblem(status))
     if (!status.items.some((i) => i.id === item)) throw new WorkError(noLine(item, status))
     const why = itemBlockedBy(status, status.repository, this.options.records(), item, reading.released)
     if (why) throw new WorkError(`Item ${item} is ${blockedText(why)}; ${blockedEnd}`)
@@ -291,7 +299,7 @@ export class ItemGate {
     const named = reading.status!.repository
     const finished = this.options.records().find((r) => {
       const facts = factsOf(r)
-      return r.state.status === 'succeeded' && facts.merged && facts.item?.id === item && facts.item.repository === named
+      return r.state.status === 'succeeded' && (facts.merged || facts.finishedItem) && facts.item?.id === item && facts.item.repository === named
     })
     if (finished) throw new ItemFinishedError(item, finished.id)
   }
@@ -301,6 +309,7 @@ export class ItemGate {
     const reading = await this.reading(repository)
     if (force) return reading.status?.repository ?? repository
     if (!reading.status) throw new WorkError(unreadable(repository, reading.error))
+    if (reading.status.missing) throw new WorkError(rootProblem(reading.status))
     if (!reading.status.items.some((i) => i.id === item)) throw new WorkError(noLine(item, reading.status))
     return reading.status.repository
   }
