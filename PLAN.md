@@ -134,6 +134,8 @@ The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `i
 
 The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the last on 2026-11-30): it needed `web.search` and `repo.read` together, which no Account has once `web.search` belongs to the web Runtime alone; questions about a repository's source go to `critique` (critique-1) and web questions to `research`.
 
+The `system items migrate` command, `migrateItems` and `migrateStatus` are retired (operator, Item i-28): the migration to Item files is done, nothing else called them, and `plan.yaml` now proposes Item YAML only (a base without a tracked `.system/items/` is refused); the stored `status-lines` criteria of earlier plan Works are still decoded by `packages/verifiers/src/pinned-item-lines.ts`.
+
 `ProviderErrorKind` values `conversation_lost`, `input_dropped`, `reconciliation_failed`, `internal`, `egress_denied` and `worker_changed` are deleted (`wfail-4`): ported from System 1, nothing raises them.
 
 ## 3. Open work

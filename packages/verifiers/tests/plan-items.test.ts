@@ -198,55 +198,86 @@ test('persisted status-lines criteria still verify their stored subject', async 
   }
 })
 
-test('planItemsCheck falls back to status-lines when the base has no .system/items/', async () => {
+test('new criteria are item-files only: a missing .system/items/, a missing Task and a missing base refuse clearly; a tracked .gitkeep directory pins item-files', async () => {
   const { dir, artifacts } = makeArtifacts()
   try {
     const verifier = planItemsCheck(artifacts)
-    const intent = await artifacts.put({
-      kind: 'intent',
-      schemaVersion: 1,
-      content: { title: 'Test', body: 'Body' },
-      classification: 'public',
-      producer: { type: 'operator', ref: 't' },
-    })
-    const statusRepo = makeRepo(join(dir, 'status-only'), false)
-    const statusBase = await artifacts.put({
-      ...GIT_TREE_KIND,
-      content: statusRepo,
-      classification: 'public',
-      producer: { type: 'system', ref: 't' },
-    })
-    const statusTask = await artifacts.put({
-      ...TASK_KIND,
-      content: { instructions: 'plan', base: statusBase.id, context: [intent.id] },
-      classification: 'public',
-      producer: { type: 'operator', ref: 't' },
-    })
-    const statusCriteria = await verifier.criteria({ capability: 'plan.items-check', name: PLAN_ITEMS_CRITERIA, input: statusTask.id, operatorId: 't' })
-    const passLine = await putTextIn(artifacts, `- [ ] a-2 Carry out a-2 (intent: ${intent.id.slice('sha256:'.length, 'sha256:'.length + 12)}) (after: a-1)\n`)
-    const lineOk = await verifier.verify({
-      workId: 'w2',
-      attemptId: 'a3',
-      stepId: 'check',
-      capability: 'plan.items-check',
-      subject: passLine,
-      criteria: statusCriteria,
-    })
-    assert.equal(lineOk.verdict, 'pass', lineOk.reason)
+    const criteria = (input?: string) => verifier.criteria({ capability: 'plan.items-check', name: PLAN_ITEMS_CRITERIA, input, operatorId: 't' })
+    const taskOn = async (repo: { repository: string; commit: string; tree: string } | undefined) => {
+      const base = repo
+        ? (await artifacts.put({ ...GIT_TREE_KIND, content: repo, classification: 'public', producer: { type: 'system', ref: 't' } })).id
+        : undefined
+      return (
+        await artifacts.put({
+          ...TASK_KIND,
+          content: { instructions: 'plan', ...(base ? { base } : {}) },
+          classification: 'public',
+          producer: { type: 'operator', ref: 't' },
+        })
+      ).id
+    }
+    await assert.rejects(
+      async () => criteria(await taskOn(makeRepo(join(dir, 'status-only'), false))),
+      /\.system\/items\/.*(no|missing)|(no|missing).*\.system\/items\//i,
+    )
+    await assert.rejects(async () => criteria(await taskOn(undefined)), /Task.*base|base/i)
+    await assert.rejects(() => criteria(), /Task/)
+    await assert.rejects(() => criteria('sha256:' + '0'.repeat(64)), /Task/)
 
-    const badLine = await putTextIn(artifacts, 'not a line\n')
-    const lineBad = await verifier.verify({
-      workId: 'w2',
-      attemptId: 'a4',
-      stepId: 'check',
-      capability: 'plan.items-check',
-      subject: badLine,
-      criteria: statusCriteria,
-    })
-    assert.equal(lineBad.verdict, 'fail')
-    const pinned = artifacts.get(statusCriteria)
-    assert.equal(pinned.state, 'stored')
-    assert.equal((pinned.envelope.content as { format: string }).format, 'status-lines')
+    const keep = join(dir, 'keep-repo')
+    mkdirSync(join(keep, '.system', 'items'), { recursive: true })
+    git(keep, 'init', '--quiet', '-b', 'dev')
+    writeFileSync(join(keep, '.system', 'items', '.gitkeep'), '')
+    git(keep, 'add', '.')
+    git(keep, 'commit', '--quiet', '-m', 'base')
+    const pinned = await criteria(
+      await taskOn({ repository: keep, commit: git(keep, 'rev-parse', 'HEAD').trim(), tree: git(keep, 'rev-parse', 'HEAD^{tree}').trim() }),
+    )
+    assert.equal((artifacts.get(pinned) as { envelope: { content: { format: string } } }).envelope.content.format, 'item-files')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('stored status-lines criteria verify immutable subjects: duplicates, markers, cycles, wrong intent and malformed lines', async () => {
+  const { dir, artifacts } = makeArtifacts()
+  try {
+    const verifier = planItemsCheck(artifacts)
+    const criteria = (
+      await artifacts.put({
+        ...PLAN_ITEMS_CRITERIA_KIND,
+        content: { name: PLAN_ITEMS_CRITERIA, format: 'status-lines', intent: INTENT_HEX },
+        classification: 'public',
+        producer: { type: 'system', ref: 't' },
+      })
+    ).id
+    let n = 0
+    const verify = async (text: string) =>
+      verifier.verify({
+        workId: 'w',
+        attemptId: `a${++n}`,
+        stepId: 'check',
+        capability: 'plan.items-check',
+        subject: await putTextIn(artifacts, text),
+        criteria,
+      })
+    const i = `(intent: ${INTENT_HEX})`
+    const ok = await verify(`- [ ] a-2 One ${i} (after: a-1)\n- [ ] a-3 Two (released: a-2) (workflow: develop) (branch: m/x) ${i}\n`)
+    assert.equal(ok.verdict, 'pass', ok.reason)
+    const fails = async (text: string, re: RegExp) => {
+      const r = await verify(text)
+      assert.equal(r.verdict, 'fail')
+      assert.match(r.reason, re)
+    }
+    await fails(`- [ ] a-2 One ${i}\n- [ ] a-2 Again ${i}\n`, /Item a-2 is listed already/)
+    await fails(`- [ ] a-2 One ${i} (after: a-3)\n- [ ] a-3 Two ${i} (after: a-2)\n`, /cycle: a-2 -> a-3 -> a-2/)
+    await fails('- [ ] a-2 One (intent: abcdef012345)\n', /intent must be 5bd55ddadb12/)
+    await fails(`- [ ] a-2 One ${i} (after: )\n`, /empty \(after: \) list/)
+    await fails(`- [ ] a-2 One ${i} (after: a-1) (after: a-0)\n`, /more than one \(after: \) marker/)
+    await fails(`- [ ] a-2 One (intent: nothex)\n`, /expected the first 12/)
+    await fails(`- [ ] A2 One ${i}\n`, /not an Item ID/)
+    await fails('not a line\n', /not an Item line/)
+    await fails('\n', /no Items proposed/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

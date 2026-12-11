@@ -28,7 +28,7 @@ A pass applies fixed rules:
    `status`) and take Ready Items in `STATUS.md` order.
 2. Pick the Workflow (`develop.yaml`, or `<name>.yaml` when the line carries `(workflow: <name>)`; from
    `<repo>/workflows/` when present, else the bundled Workflow of that name, `packages/workflows/`), store the Task
-   `Carry out Item <id> of STATUS.md: <line>` (plus a line `Keep <doc> in step` for each doc that
+   `Carry out Item <id> of .system/items/: <line>` (plus a line `Keep <doc> in step` for each doc that
    `scripts/docs.py trace` says covers a tracked path the line names, when the repository has that tool; a path the
    tool does not know, its exit code 3, adds nothing for that path), then claim the Item.
    A failure in any of these is that Item's result (`failed` with the cause, in the report and the notifier line); the

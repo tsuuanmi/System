@@ -126,10 +126,9 @@ test('plan.yaml compiles to a read-only Worker step writing items, verified by p
   assert.deepEqual(step.outputs, ['items'])
   assert.match(step.instructions ?? '', /\.system\/items\//)
   assert.match(step.instructions ?? '', /itemSchema/)
-  assert.match(step.instructions ?? '', /- \[ \] <id> <text> \(intent: <12 hex>\) \(after: /)
-  assert.match(step.instructions ?? '', /STATUS\.md/)
+  assert.doesNotMatch(step.instructions ?? '', /- \[ \] <id>|STATUS\.md/)
   assert.match(step.instructions ?? '', /PLAN\.md/)
-  assert.match(step.instructions ?? '', /Done when/)
+  assert.match(step.instructions ?? '', /doneWhen/)
   const check = spec.steps[1] as { verify: { capability: string; subject: string; criteria: string } }
   assert.deepEqual(check.verify, { capability: 'plan.items-check', subject: '$steps.propose.items', criteria: 'plan-items-v1' })
 })

@@ -10,7 +10,7 @@ kind: "package-reference"
 Carrying Items (`system items carry`) and Schedule files
 ([ADR-0020](../../docs/decisions/ADR-0020-the-scheduled-session-is-a-deterministic-caller.md),
 [ADR-0022](../../docs/decisions/ADR-0022-system-app-splits-into-purpose-named-packages.md)): the deterministic caller
-that carries Items of a `STATUS.md` through the [Host](../host-protocol/README.md). A library with no Cordis entry and
+that carries Items of `.system/items/` through the [Host](../host-protocol/README.md). A library with no Cordis entry and
 no DSH boot. The command line is `system items carry` in the
 [command table of the cli README](../cli/README.md#commands); its commander wiring is `items-command.ts` of
 [`@system/cli`](../cli/README.md), which depends on this package; this one does not depend on the CLI.
@@ -61,10 +61,9 @@ exit 1. `carryItem` prints one JSON record and exits 0 only when the Item ended 
 | File | Role |
 |---|---|
 | [`src/carry.ts`](src/carry.ts) | One Item from claim to merged or failed (`carryItem`; `prepareWork`, `runAndMaybeRetry`, `verdictOf`, `skipReason` for the Pass) |
-| [`src/migrate.ts`](src/migrate.ts) | `migrateItems`, `system items migrate`: the Item files of a STATUS.md written to the checkout |
 | [`src/docs-in-step.ts`](src/docs-in-step.ts) | The docs an Item's Task names to keep in step |
 | [`src/workflow-choice.ts`](src/workflow-choice.ts) | The Workflow an Item's line names and the Accounts that can run it |
-| [`src/candidates.ts`](src/candidates.ts) | Which STATUS.md Items a Pass may take, and the paths each names |
+| [`src/candidates.ts`](src/candidates.ts) | Which Items a Pass may take, and the paths each names |
 | [`src/pass.ts`](src/pass.ts) | `carryPass`, the loop over iterations with slots, the `work.show` cache and the Host wait |
 | [`src/lock.ts`](src/lock.ts) | `acquirePassLock`, the one-Pass-per-repository lock |
 | [`src/report.ts`](src/report.ts) | The pass report Markdown and the notifier line |

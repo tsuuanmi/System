@@ -1,18 +1,19 @@
 /**
- * `plan.items-check`: verify the `items` output of `plan.yaml` (ADR-0033 decision 6, Item itemf-8).
+ * `plan.items-check`: verify the `items` output of `plan.yaml` (ADR-0033 decision 6, Item itemf-8; YAML only since Item i-28).
  *
- * At admission, pins whether the Task's base commit has `.system/items/` (`format: 'item-files'`) or not
- * (`format: 'status-lines'`), and the first 12 hex digits of any `intent@1` Artifact in the Task's context.
- * At verification, checks that the `items` file Artifact parses in that format (a YAML stream of `itemSchema`
- * documents for `item-files`, or STATUS.md Item lines for `status-lines`), with no duplicate IDs, no dependency
- * cycles, and every Item carrying the Intent's 12 hex when one was pinned.
+ * At admission, requires a Task whose base commit tracks `.system/items/` (even when it holds only `.gitkeep`) and pins
+ * `format: 'item-files'` and the first 12 hex digits of any `intent@1` Artifact in the Task's context; a missing Task, base
+ * or directory refuses. At verification, checks that the `items` file Artifact parses in the pinned format: a YAML stream of
+ * `itemSchema` documents, with no duplicate IDs, no dependency cycles, and every Item carrying the Intent's 12 hex when one
+ * was pinned. Criteria pinned `status-lines` by version 1 still verify their stored subject, through `pinned-item-lines.ts`.
  */
 import { describeIssues, type Artifacts } from '@system/artifacts/contract'
 import { git } from '@system/git'
 import type { VerifyResult } from '@system/work'
-import { GIT_TREE_KIND, TASK_KIND, itemSchema, parseItemLines, type ItemFile, type VerifierPort } from '@system/work/contract'
+import { GIT_TREE_KIND, TASK_KIND, itemSchema, type ItemFile, type VerifierPort } from '@system/work/contract'
 import { parseAllDocuments } from 'yaml'
 import { z } from 'zod'
+import { decodePinnedItemLines } from './pinned-item-lines.ts'
 
 export const PLAN_ITEMS_CRITERIA = 'plan-items-v1'
 
@@ -111,31 +112,30 @@ export function planItemsCheck(artifacts: Artifacts): VerifierPort {
   const producer = { type: 'verifier' as const, ref: 'plan.items-check' }
   return {
     ref: 'plan.items-check',
-    version: '1',
+    version: '2',
     capabilities: ['plan.items-check'],
     accepts: ['file'],
     async criteria({ name, input }) {
       if (name !== PLAN_ITEMS_CRITERIA) throw new Error(`unknown criteria ${name} for plan.items-check; known: ${PLAN_ITEMS_CRITERIA}`)
-      let format: PlanItemsCriteria['format'] = 'status-lines'
+      const refuse = (why: string): never => {
+        throw new Error(`plan needs a Task whose base tracks .system/items/ with Item files: ${why}`)
+      }
+      const taskRead = input ? artifacts.get(input) : undefined
+      if (!taskRead || taskRead.state !== 'stored' || taskRead.envelope.kind !== TASK_KIND.kind) return refuse('no Task was given')
+      const task = taskRead.envelope.content as { base?: string; context?: string[] }
+      if (!task.base) return refuse('the Task has no base repository (give --repo and --ref)')
+      const baseRead = artifacts.get(task.base)
+      if (baseRead.state !== 'stored' || baseRead.envelope.kind !== GIT_TREE_KIND.kind) return refuse('the Task base is not a stored git tree')
+      const base = baseRead.envelope.content as { repository: string; commit: string }
+      if (!(await hasItemsDirectory(base.repository, base.commit)))
+        return refuse(`the directory .system/items/ is missing at ${base.commit.slice(0, 12)} of ${base.repository}; track it (a .gitkeep is enough)`)
+      const format: PlanItemsCriteria['format'] = 'item-files'
       let intent: string | undefined
-      if (input) {
-        const taskRead = artifacts.get(input)
-        if (taskRead.state === 'stored' && taskRead.envelope.kind === TASK_KIND.kind) {
-          const task = taskRead.envelope.content as { base?: string; context?: string[] }
-          if (task.base) {
-            const baseRead = artifacts.get(task.base)
-            if (baseRead.state === 'stored' && baseRead.envelope.kind === GIT_TREE_KIND.kind) {
-              const base = baseRead.envelope.content as { repository: string; commit: string }
-              if (await hasItemsDirectory(base.repository, base.commit)) format = 'item-files'
-            }
-          }
-          for (const id of task.context ?? []) {
-            const ctxRead = artifacts.get(id)
-            if (ctxRead.state === 'stored' && ctxRead.envelope.kind === 'intent') {
-              intent = id.slice('sha256:'.length, 'sha256:'.length + 12)
-              break
-            }
-          }
+      for (const id of task.context ?? []) {
+        const ctxRead = artifacts.get(id)
+        if (ctxRead.state === 'stored' && ctxRead.envelope.kind === 'intent') {
+          intent = id.slice('sha256:'.length, 'sha256:'.length + 12)
+          break
         }
       }
       return (
@@ -166,7 +166,7 @@ export function planItemsCheck(artifacts: Artifacts): VerifierPort {
       if (criteria.format === 'item-files') {
         ;({ items, problems } = checkItemStream(text, criteria.intent))
       } else {
-        const parsed = parseItemLines(text)
+        const parsed = decodePinnedItemLines(text)
         items = parsed.items.map((i) => i.id)
         problems = [...parsed.problems]
         if (criteria.intent) {

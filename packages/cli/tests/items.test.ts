@@ -147,7 +147,7 @@ test('sch-1: Ready Item claims, stores Task with status line, picks develop.yaml
       ['status', 'work.list', 'item.claim', 'task.new', 'work.submit'],
     )
     assert.deepEqual(calls[2]!.params, { repository: repo, item: 'a-1' })
-    assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of STATUS.md: ${statusLine}`, repository: repo, item: 'a-1' })
+    assert.deepEqual(calls[3]!.params, { instructions: `Carry out Item a-1 of .system/items/: ${statusLine}`, repository: repo, item: 'a-1' })
     const submitted = calls[4]!.params as { workflow: string; input: string; run: boolean }
     assert.match(submitted.workflow, /id:\s*develop/)
     assert.equal(submitted.input, 'sha256:task1')
@@ -1794,12 +1794,12 @@ test('brief-1: an Item naming a tracked path gets the docs covering it in its Ta
   try {
     const line = '[ ] b-1 Change `packages/app/src/cli.ts`, not packages/app/src/missing.ts (intent: abc) - todo: nobody'
     const instructions = await taskInstructions(repo, line)
-    assert.ok(instructions.startsWith(`Carry out Item b-1 of STATUS.md: ${line}`))
+    assert.ok(instructions.startsWith(`Carry out Item b-1 of .system/items/: ${line}`))
     assert.match(instructions, /docs\/operations\/recovery\.md/)
     assert.match(instructions, /docs\/a\.md/)
     assert.equal(instructions.split('\n').filter((l) => l.includes('recovery.md')).length, 1)
     const plain = await taskInstructions(repo, '[ ] b-1 Change packages/app/src/other.ts - todo: nobody')
-    assert.equal(plain, 'Carry out Item b-1 of STATUS.md: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
+    assert.equal(plain, 'Carry out Item b-1 of .system/items/: [ ] b-1 Change packages/app/src/other.ts - todo: nobody')
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }
@@ -1819,8 +1819,8 @@ test('brief-1: a repository without scripts/docs.py, or a failing tool, adds not
   const failing = gitRepoWith({ 'scripts/docs.py': 'import sys\nsys.exit(1)\n', 'packages/app/src/cli.ts': 'x' })
   try {
     const line = '[ ] b-1 Change packages/app/src/cli.ts - todo: nobody'
-    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of STATUS.md: ${line}`)
-    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of STATUS.md: ${line}`)
+    assert.equal(await taskInstructions(noTool, line), `Carry out Item b-1 of .system/items/: ${line}`)
+    assert.equal(await taskInstructions(failing, line), `Carry out Item b-1 of .system/items/: ${line}`)
   } finally {
     rmSync(noTool, { recursive: true, force: true })
     rmSync(failing, { recursive: true, force: true })

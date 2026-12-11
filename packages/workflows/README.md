@@ -153,11 +153,10 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   `report` and its `sources`, then `citations` (`research.citation-check`, criteria `citations-v5`) → `accept`. The last Item of a
   research of many `investigate` Items; a Task with no report in its context is answered `"answered": "none"`, which fails the check.
 - [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the
-  Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml` when `.system/items/` exists, else
-  the N-1 `STATUS.md`), and writes the output `items`: a YAML stream of `item@1` documents accepted by `itemSchema` (each with
-  the Intent's 12 hex as `intent`) when `.system/items/` exists, or, for a repository still on the N-1 STATUS.md, Item lines (`- [ ] <id> <text> (intent:
-  <12 hex>) (after: ...)`) → `check` (`plan.items-check`, `plan-items-v1`, refusing output that does not
-  parse or omits the Intent's 12 hex) → `accept`. It writes nothing to the repository: the caller shows `items` to the
+  Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml`), and writes the output `items`: a YAML
+  stream of `item@1` documents accepted by `itemSchema` (each with the Intent's 12 hex as `intent`). Only YAML is
+  proposed: the Task's base must track `.system/items/` (a `.gitkeep` is enough) or admission of `check` refuses → `check`
+  (`plan.items-check`, `plan-items-v1`, refusing output that does not parse or omits the Intent's 12 hex) → `accept`. It writes nothing to the repository: the caller shows `items` to the
   operator and only after the operator agrees writes them. The scheduled session never runs it.
 
 ### Observable outcomes and failures
