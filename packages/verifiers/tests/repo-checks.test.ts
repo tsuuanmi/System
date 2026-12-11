@@ -66,7 +66,7 @@ test('speed-3: upgrade and install-guide select the install, Host and update-pat
   for (const name of ['upgrade', 'install-guide']) {
     for (const file of ['packages/install/src/index.ts', 'packages/host/src/index.ts', 'packages/cli/src/bin.ts'])
       assert.ok(selects(name, file), `${name} ${file}`)
-    for (const file of ['packages/mcp/src/index.ts', 'packages/cli/src/program.ts', 'packages/workflows/ship.yaml', 'packages/effects/src/github.ts'])
+    for (const file of ['packages/mcp/src/index.ts', 'packages/cli/src/program.ts', 'packages/workflows/integrate.yaml', 'packages/effects/src/github.ts'])
       assert.ok(!selects(name, file), `${name} ${file}`)
   }
   assert.ok(selects('install-guide', 'packages/bundle/cordis.patch.yml') && !selects('upgrade', 'packages/bundle/cordis.patch.yml'))

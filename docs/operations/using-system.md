@@ -165,8 +165,8 @@ used after the client's own per-call prompt and each with its switch in the `wor
 Otherwise it cannot approve or deny, ask a verify step again, or approve a release commit (only the operator socket
 serves them, and the session does not reach it:
 [ADR-0016](../decisions/ADR-0016-the-gate-is-enforced-by-reachability.md)): a human runs `system approve`,
-`system deny`, `system work retry <work> --step ship.checks` for a check that failed outside the change
-(`system work retry --held --repo <path> --step ship.checks` does it for every Work of that repository held on that
+`system deny`, `system work retry <work> --step integrate.checks` for a check that failed outside the change
+(`system work retry --held --repo <path> --step integrate.checks` does it for every Work of that repository held on that
 step, after one typed confirmation of how many there are) or `system release approve <commit>`. In no case can it set
 credentials, sign an account in, or merge into `main`. `system workers` shows an account whose quota read failed with an authentication error as
 `unavailable` with the reason `signed out`; it takes no step until a later read succeeds (log in again, see

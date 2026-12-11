@@ -219,7 +219,7 @@ test('retry of a Worker step needs no confirmation', async () => {
   assert.deepEqual(retried, ['retry:implement'])
 })
 
-const heldRow = (id: string, repository: string, awaiting = 'ship.checks') => ({ id, status: 'held', repository, hold: 'inconclusive', awaiting })
+const heldRow = (id: string, repository: string, awaiting = 'integrate.checks') => ({ id, status: 'held', repository, hold: 'inconclusive', awaiting })
 
 function heldHost(rows: object[], verified: { workId: unknown; step: unknown }[]) {
   return fakeHost({
@@ -237,11 +237,11 @@ test('retry --held verifies again every Work of the repository held on the step,
     heldRow('work:1', '/r'),
     heldRow('work:2', '/r'),
     heldRow('work:3', '/other'),
-    heldRow('work:4', '/r', 'ship.publish'),
+    heldRow('work:4', '/r', 'integrate.publish'),
     { id: 'work:5', status: 'failed', repository: '/r' },
   ]
   const prompts: string[] = []
-  const res = await system(['work', 'retry', '--held', '--repo', '/r', '--step', 'ship.checks'], heldHost(rows, verified), async (_p, expected) => {
+  const res = await system(['work', 'retry', '--held', '--repo', '/r', '--step', 'integrate.checks'], heldHost(rows, verified), async (_p, expected) => {
     prompts.push(expected)
     return 'tan'
   })
@@ -250,8 +250,8 @@ test('retry --held verifies again every Work of the repository held on the step,
   assert.deepEqual(
     verified.map((v) => [v.workId, v.step]),
     [
-      ['work:1', 'ship.checks'],
-      ['work:2', 'ship.checks'],
+      ['work:1', 'integrate.checks'],
+      ['work:2', 'integrate.checks'],
     ],
   )
   assert.match(res.out, /work:1/)
@@ -259,9 +259,13 @@ test('retry --held verifies again every Work of the repository held on the step,
 
 test('retry --held with none held says so and asks nothing', async () => {
   const verified: { workId: unknown; step: unknown }[] = []
-  const res = await system(['work', 'retry', '--held', '--repo', '/r', '--step', 'ship.checks'], heldHost([heldRow('w', '/other')], verified), async () => {
-    throw new Error('asked')
-  })
+  const res = await system(
+    ['work', 'retry', '--held', '--repo', '/r', '--step', 'integrate.checks'],
+    heldHost([heldRow('w', '/other')], verified),
+    async () => {
+      throw new Error('asked')
+    },
+  )
   assert.equal(res.code, 0, res.err)
   assert.match(res.out, /no Work/i)
   assert.deepEqual(verified, [])

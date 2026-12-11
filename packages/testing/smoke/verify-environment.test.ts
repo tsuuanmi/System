@@ -61,9 +61,9 @@ test('a Work held inconclusive is verified again once when the Host starts with 
   writeFileSync(
     workflow,
     readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('uses: integrate.yaml', 'uses: checks.yaml')
       .replace('    with: { event: pull_request }\n', '')
-      .replace('ship.checks, ship.publish', 'ship.checks'),
+      .replace('integrate.checks, integrate.publish', 'integrate.checks'),
   )
   const ran = await system(['work', 'submit', '--workflow', workflow, '--input', task])
   assert.equal(ran.status, 3, `${ran.stdout}\n${ran.stderr}`)
@@ -112,9 +112,9 @@ test('failcount-1: through a real Host, a Work held on an inconclusive verdict a
   writeFileSync(
     workflow,
     readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('uses: integrate.yaml', 'uses: checks.yaml')
       .replace('    with: { event: pull_request }\n', '')
-      .replace('ship.checks, ship.publish', 'ship.checks'),
+      .replace('integrate.checks, integrate.publish', 'integrate.checks'),
   )
   const ran = await system(['work', 'submit', '--workflow', workflow, '--input', task])
   assert.equal(ran.status, 3, `${ran.stdout}\n${ran.stderr}`)

@@ -161,7 +161,7 @@ test('mcpappr-3: through a real Host, an approval at a terminal records channel 
     const ready = join(h.home, 'ready.yaml')
     writeFileSync(
       join(h.home, 'ship-ready.yaml'),
-      readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+      readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
     )
     writeFileSync(ready, readFileSync(h.SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
     const held = h.system(['work', 'submit', '--workflow', ready, '--input', p.task])
@@ -201,7 +201,7 @@ async function heldEnv(prefix: string, extra = '') {
   const ready = join(h.home, 'ready.yaml')
   writeFileSync(
     join(h.home, 'ship-ready.yaml'),
-    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+    readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
   )
   writeFileSync(ready, readFileSync(h.SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const hold = () => {
@@ -363,9 +363,9 @@ ${extra}`,
   writeFileSync(
     SE,
     readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('uses: integrate.yaml', 'uses: checks.yaml')
       .replace('    with: { event: pull_request }\n', '')
-      .replace('ship.checks, ship.publish', 'ship.checks'),
+      .replace('integrate.checks, integrate.publish', 'integrate.checks'),
   )
   const task = v.run(['task', 'new', '--text', 'FAKE:edit FAKE:append', '--repo', dir]).stdout.trim().split('\n').at(-1)!
   const failed = () => {
@@ -461,7 +461,7 @@ test('opsmcp-2: through a real Host, with approval.accounts off or a client not 
   }
 })
 
-const verifyArgs = (workId: string) => ({ workId, step: 'ship.checks', reason: 'the environment is fixed' })
+const verifyArgs = (workId: string) => ({ workId, step: 'integrate.checks', reason: 'the environment is fixed' })
 
 test('mcpappr-5: through a real Host, a client named claude-code asks a verify step again and approves a release commit over system mcp, each recorded with channel mcp', {
   timeout: 300_000,

@@ -34,9 +34,9 @@ before(async () => {
   writeFileSync(
     SE,
     readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-      .replace('uses: ship.yaml', 'uses: checks.yaml')
+      .replace('uses: integrate.yaml', 'uses: checks.yaml')
       .replace('    with: { event: pull_request }\n', '')
-      .replace('ship.checks, ship.publish', 'ship.checks'),
+      .replace('integrate.checks, integrate.publish', 'integrate.checks'),
   )
   writeFileSync(
     join(home, 'profiles', 'system', 'cordis.patch.yml'),

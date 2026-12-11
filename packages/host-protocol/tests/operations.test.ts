@@ -802,20 +802,20 @@ test('work.submit joins the Sub-workflows sent in uses: namespaced steps run and
   await assert.rejects(client.call('work.submit', { workflow: outer, input: input(f) }), /inline-checks\.yaml/)
 })
 
-test('develop.yaml ships through ship.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', {
+test('develop.yaml ships through integrate.yaml: a failed check, retried on its own, passes on the same subject and the Work is accepted; the failed verdict is kept', {
   timeout: 120_000,
 }, async () => {
   const { f, open } = await started()
   const client = await open()
   const se = f.files('develop.yaml')
-  assert.match(se, /uses: ship\.yaml/)
+  assert.match(se, /uses: integrate\.yaml/)
   // The Workflow's one automatic further attempt is checked too, and fails again.
   f.verdicts.push('fail', 'fail')
-  const work = (await client.call('work.submit', { workflow: se, uses: { 'ship.yaml': f.files('ship.yaml') }, input: input(f), run: false })) as {
+  const work = (await client.call('work.submit', { workflow: se, uses: { 'integrate.yaml': f.files('integrate.yaml') }, input: input(f), run: false })) as {
     id: string
     state: { steps: Record<string, unknown> }
   }
-  assert.deepEqual(Object.keys(work.state.steps), ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'])
+  assert.deepEqual(Object.keys(work.state.steps), ['implement', 'satisfied-check', 'integrate.checks', 'integrate.publish', 'accept'])
   await client.call('work.run', { workId: work.id })
   assert.equal((await terminal(client, work.id)).status, 'failed')
   type Shown = {
@@ -823,40 +823,43 @@ test('develop.yaml ships through ship.yaml: a failed check, retried on its own, 
     state: { status: string; reason?: string; steps: Record<string, { verdict?: string; state: string; attempts: string[] }> }
   }
   const failed = (await client.call('work.show', { workId: work.id })) as Shown
-  assert.match(failed.state.reason!, /ship\.checks=fail/)
+  assert.match(failed.state.reason!, /integrate\.checks=fail/)
   const implemented = failed.state.steps.implement!.attempts
 
   // Choosing among runs of a check is the operator's: an agent is refused, and tells the operator.
-  await assert.rejects((await open(agent)).call('work.retry', { workId: work.id, step: 'ship.checks' }), /only the Operator verifies again/)
+  await assert.rejects((await open(agent)).call('work.retry', { workId: work.id, step: 'integrate.checks' }), /only the Operator verifies again/)
   // The environment is fixed; the same change is verified again, with the same pinned criteria.
   // Whatever the caller says it is, host.sock does not verify again: the refusal names the operator command.
-  await assert.rejects(client.call('work.retry', { workId: work.id, step: 'ship.checks' }), /terminal with `system work retry .* --step ship\.checks`/)
+  await assert.rejects(
+    client.call('work.retry', { workId: work.id, step: 'integrate.checks' }),
+    /terminal with `system work retry .* --step integrate\.checks`/,
+  )
   const operator = await open(human, 'operator')
-  await assert.rejects((await open(agent, 'operator')).call('work.verifyAgain', { workId: work.id, step: 'ship.checks' }), /not allowed for agents/)
-  await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'ship.checks', worker: 'fake/claude' }), /unrecognized|worker/i)
+  await assert.rejects((await open(agent, 'operator')).call('work.verifyAgain', { workId: work.id, step: 'integrate.checks' }), /not allowed for agents/)
+  await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks', worker: 'fake/claude' }), /unrecognized|worker/i)
   await assert.rejects(operator.call('work.verifyAgain', { workId: work.id, step: 'implement' }), /not a verify step/)
   await assert.rejects(
-    client.call('work.verifyAgain', { workId: work.id, step: 'ship.checks' }),
+    client.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks' }),
     (error: { code: number; message: string }) => error.code === NOT_ALLOWED && /operator socket/.test(error.message),
   )
-  await operator.call('work.verifyAgain', { workId: work.id, step: 'ship.checks', reason: 'the Host had Node 22 on its PATH' })
+  await operator.call('work.verifyAgain', { workId: work.id, step: 'integrate.checks', reason: 'the Host had Node 22 on its PATH' })
   assert.equal((await terminal(client, work.id)).status, 'succeeded')
   const done = (await client.call('work.show', { workId: work.id })) as Shown
   const verdicts = done.events.filter((e) => e.type === 'verified')
   assert.deepEqual(
     verdicts.map((e) => [e.stepId, e.verdict]),
     [
-      ['ship.checks', 'fail'],
-      ['ship.checks', 'fail'],
-      ['ship.checks', 'pass'],
+      ['integrate.checks', 'fail'],
+      ['integrate.checks', 'fail'],
+      ['integrate.checks', 'pass'],
     ],
   )
   assert.equal(verdicts[1]!.subject, verdicts[2]!.subject, 'the same subject')
   assert.notEqual(verdicts[0]!.subject, verdicts[1]!.subject, 'the automatic attempt made a new change')
   assert.equal(implemented.length, 2, 'the automatic further attempt, once')
   assert.deepEqual(done.state.steps.implement!.attempts, implemented, 'no new implement attempt')
-  assert.deepEqual(done.events.findLast((e) => e.type === 'reopened')!.reset, ['ship.checks', 'ship.publish', 'accept'])
-  assert.equal(done.state.steps['ship.checks']!.verdict, 'pass')
+  assert.deepEqual(done.events.findLast((e) => e.type === 'reopened')!.reset, ['integrate.checks', 'integrate.publish', 'accept'])
+  assert.equal(done.state.steps['integrate.checks']!.verdict, 'pass')
   assert.equal(((await client.call('work.replay', { workId: work.id })) as { matches: boolean }).matches, true)
 })
 
@@ -868,8 +871,8 @@ test('work.submit without the content of the Sub-workflows: the Host reads them 
   assert.deepEqual(Object.keys((work as { state: { steps: Record<string, unknown> } }).state.steps), [
     'implement',
     'satisfied-check',
-    'ship.checks',
-    'ship.publish',
+    'integrate.checks',
+    'integrate.publish',
     'accept',
   ])
 })
@@ -937,12 +940,12 @@ test('workers.list reports busy Accounts across repositories, skips verifier che
   await host.slots.settle()
 
   // A verifier's check run is not an Account and is not listed in busy.
-  f.hold('ship.checks')
+  f.hold('integrate.checks')
   const se = f.files('develop.yaml')
-  const w3 = (await client.call('work.submit', { workflow: se, uses: { 'ship.yaml': f.files('ship.yaml') }, input: input(f) })) as { id: string }
-  await f.arrived('ship.checks', 1)
+  const w3 = (await client.call('work.submit', { workflow: se, uses: { 'integrate.yaml': f.files('integrate.yaml') }, input: input(f) })) as { id: string }
+  await f.arrived('integrate.checks', 1)
   assert.deepEqual(((await client.call('workers.list')) as { busy: unknown }).busy, [])
-  f.release('ship.checks')
+  f.release('integrate.checks')
   assert.equal((await terminal(client, w3.id)).status, 'succeeded')
 })
 

@@ -32,7 +32,7 @@ From the repository root.
 | Claim | Evidence |
 |---|---|
 | The checks pass on a commit | `task=$(system task new --repo . --ref <commit> --against <base> --text 'check <commit>')`, `system work submit --workflow checks --input "$task"`, then `system work show <work>` ends `pass`. A check that fails on the base too is `inconclusive`, not a pass ([recovery](../docs/operations/recovery.md#a-check-the-base-fails-too)) |
-| A Work succeeded | `system work show <id>`: status `succeeded`, and the `ship.checks` verdict names the change Artifact you mean |
+| A Work succeeded | `system work show <id>`: status `succeeded`, and the `integrate.checks` verdict names the change Artifact you mean |
 | Merged into `dev` | after `git fetch`: `git merge-base --is-ancestor <commit> origin/dev` |
 | An Item is done | `system status --json --item <id>`: state `done` (the checkout's STATUS.md marks lag `origin/dev`) |
 | Released, live | `readlink ~/.system/current` names `releases/<commit>` at or after your commit, and `system doctor --json` has `ok` and `host.answering` true; the checkout's build never reaches the live Host ([install and update](../docs/operations/install-and-update.md)) |
@@ -41,4 +41,4 @@ From the repository root.
 ## Rules
 
 - An Escaped defect is recorded with `system defect add <item-or-commit>`; its guard follows the Guardrail rule of [packages/workflows/README.md](../packages/workflows/README.md).
-- A System Worker follows its Workflow's instructions first ([develop.yaml](../packages/workflows/develop.yaml)): it runs the tests of the files it changes, build and typecheck, and leaves the full checks to the `ship.checks` step.
+- A System Worker follows its Workflow's instructions first ([develop.yaml](../packages/workflows/develop.yaml)): it runs the tests of the files it changes, build and typecheck, and leaves the full checks to the `integrate.checks` step.

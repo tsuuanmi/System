@@ -73,7 +73,7 @@ The Host owns every Work, so a Work's lock and its cancel request live in memory
 running Work is a request its run polls every 250 ms: the run aborts its attempt, records `observed` (`cancelled`,
 with partial output) and `terminal` (`cancelled`, with the caller). With no run, the cancel is recorded directly.
 `system work retry` appends `reopened` (caller, reason, optional Worker, the partial output as `previous`) and runs the
-step again as a new attempt: the Work keeps one history. On a verify step (`--step ship.checks`) the verifier is asked
+step again as a new attempt: the Work keeps one history. On a verify step (`--step integrate.checks`) the verifier is asked
 again on the same subject and pinned criteria; `reopened` clears the step's verdict in the state, and the earlier
 `verified` event stays. Only a human caller does this: an agent could keep asking until a run passes.
 

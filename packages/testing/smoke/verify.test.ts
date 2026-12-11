@@ -102,9 +102,9 @@ const SE = join(home, 'software-engineering-checks.yaml')
 writeFileSync(
   SE,
   readFileSync(join(repo, 'packages', 'workflows', 'develop.yaml'), 'utf8')
-    .replace('uses: ship.yaml', 'uses: checks.yaml')
+    .replace('uses: integrate.yaml', 'uses: checks.yaml')
     .replace('    with: { event: pull_request }\n', '')
-    .replace('ship.checks, ship.publish', 'ship.checks'),
+    .replace('integrate.checks, integrate.publish', 'integrate.checks'),
 )
 const RESEARCH = join(repo, 'packages', 'workflows', 'research.yaml')
 const CANARY = join(repo, 'packages', 'workflows', 'canary.yaml')
@@ -117,7 +117,7 @@ describe('verify', { concurrency: true }, () => {
     const record = await show(ran.stdout.trim())
     const verified = record.events.find((e) => e.type === 'verified')!
     assert.equal(verified.subject, record.state.steps.implement!.outputs.change)
-    assert.equal(verified.criteria, record.state.criteria['ship.checks'])
+    assert.equal(verified.criteria, record.state.criteria['integrate.checks'])
     const verdict = await artifact(verified.verdictId!)
     assert.equal(verdict.envelope.kind, 'verdict')
     assert.deepEqual(
@@ -126,7 +126,7 @@ describe('verify', { concurrency: true }, () => {
     )
     const run = await artifact(verified.evidence![0]!)
     assert.deepEqual([run.envelope.kind, run.envelope.content.name, run.envelope.content.exitCode], ['check-run', 'note-exists', 0])
-    assert.equal((await artifact(record.state.criteria['ship.checks']!)).envelope.kind, 'checks')
+    assert.equal((await artifact(record.state.criteria['integrate.checks']!)).envelope.kind, 'checks')
   })
 
   test('Software Engineering: a change failing a check fails the Work with the check named', async () => {
@@ -203,7 +203,7 @@ describe('verify', { concurrency: true }, () => {
     assert.equal(existsSync(marker), false, 'no check ran')
   })
 
-  test('Software Engineering: a check failed by the environment is verified again with work retry --step ship.checks, on the same change', async () => {
+  test('Software Engineering: a check failed by the environment is verified again with work retry --step integrate.checks, on the same change', async () => {
     // The checks run in the Sandbox, which shows a check no file of the test's home: the marker is in the repository's git directory, which it opens.
     const repository = gitRepo('checks:\n  - name: environment\n    run: test ! -f NOTE.md || test -f "$(git rev-parse --git-common-dir)/environment-fixed"\n')
     const marker = join(repository, '.git', 'environment-fixed')
@@ -212,7 +212,7 @@ describe('verify', { concurrency: true }, () => {
     assert.equal(ran.status, 1)
     const workId = ran.stdout.trim()
     writeFileSync(marker, '')
-    const again = cli.run(['work', 'retry', workId, '--step', 'ship.checks', '--reason', 'the environment is fixed'], {
+    const again = cli.run(['work', 'retry', workId, '--step', 'integrate.checks', '--reason', 'the environment is fixed'], {
       input: `${workId.replace(/^\w+:/, '').slice(0, 8)}\n`,
       terminal: true,
     })
@@ -229,7 +229,7 @@ describe('verify', { concurrency: true }, () => {
     assert.equal(
       record.events.filter((e) => e.type === 'dispatched' && e.stepId === 'implement').length,
       2,
-      'the automatic further attempt only, none for work retry --step ship.checks',
+      'the automatic further attempt only, none for work retry --step integrate.checks',
     )
     assert.equal(record.state.status, 'succeeded')
   })
@@ -255,7 +255,7 @@ describe('verify', { concurrency: true }, () => {
     assert.equal((await artifact(verified[0]!.evidence!.at(-1)!)).envelope.content.name, 't/ok.test.mjs "holds"')
     assert.deepEqual(
       record.events.filter((e) => e.type === 'skipped').map((e) => e.stepId),
-      ['ship.checks', 'accept'],
+      ['integrate.checks', 'accept'],
     )
     const line = (await system(['status', '--repo', repository])).stdout.split('\n')[0]
     assert.match(line!, /^\[x\] p-1 Already true \`STATUS.md\`: "Aim:" - done, satisfied; last work:/)

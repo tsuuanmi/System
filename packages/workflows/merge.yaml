@@ -14,7 +14,7 @@ steps:
       task: $work.input
     outputs: [change]
     # One further attempt on the new tip of `dev` when the publish is refused (a conflict, or `dev` moved and the checks failed on the merge).
-    retry: { onFail: [ship.publish], max: 1 }
+    retry: { onFail: [integrate.publish], max: 1 }
     instructions: |
       Your working directory is the tip of `dev`. The Task names the milestone branch to merge into it: run
       `git merge --no-commit --no-ff <branch>` on it (not `--squash`; it commits nothing, but git still wants a committer
@@ -29,13 +29,13 @@ steps:
       If your input has a base, your working directory is the tip of `dev` after your previous change was refused at
       the publish (a conflict, or the checks failed on the merge with a `dev` that moved): merge the branch again on
       this tip.
-  - id: ship
+  - id: integrate
     dependsOn: [implement]
-    uses: ship.yaml
+    uses: integrate.yaml
     inputs:
       input: $steps.implement.change
     with: { event: merge_group }
   - id: accept
-    dependsOn: [ship]
+    dependsOn: [integrate]
     accept:
-      requires: [ship.checks]
+      requires: [integrate.checks]
