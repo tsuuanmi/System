@@ -17,8 +17,7 @@ goal: "Intent 79907bcfe599 and GLOSSARY \"Independent\": two Items are
   operations say what `warnings` holds."
 anchors:
   - path: packages/work/src/index.ts
-    excerpt: "async writeItem(repository: string, file: ItemFile, mode: 'new' |
-      'update'): Promise<{ path: string; yaml: string }> {"
+    excerpt: "): Promise<{ path: string; yaml: string; id: string }> {"
   - path: packages/host-protocol/src/operations.ts
     excerpt: "handler: (_host, p) => services.writeItem(p.repository, p.item,
       'update'),"
