@@ -78,7 +78,7 @@ improvement. "Checked" means the calling session read the lines itself.
 |---|---|---|---|
 | P1 | After the MCP server execs into a new release, the client's listen is not in the SDK's table, so later `tools/list_changed` notices are dropped and the approval tools stay hidden. Reproduced by a smoke test. | SDK server 2.5.0 `StdioListenRouter._subs` | `mcp-relisten` |
 | P1 | Clients retry the connection for 3 s; the unit restarts the Host after `RestartSec=5`. Followers of a Work exit 1, the code of a failed Work. Reproduced. | `connectRetryMs`; `packages/install/bin/service.mjs` | `client-restart` |
-| P1 | Seven write operations accept a `commandId` and ignore it; the client resends writes after a lost connection. `item.new` then writes a second Item. | review host-mcp-cli, P1-4 | `command-id` (running when this was written) |
+| P1 | Seven write operations accept a `commandId` and ignore it; the client resends writes after a lost connection. `item.new` then writes a second Item. | review host-mcp-cli, P1-4 | `command-id` |
 | P2 | `work.list` over MCP is cut at 32 KiB in key order, not newest first. | review host-mcp-cli, P1-5 | none |
 | P2 | A failed upgrade can leave the Host alive with its sockets closed. | `packages/host/src/serve.ts:100` | none |
 
@@ -117,7 +117,7 @@ whole-table scans, 1853 `refs/system/artifacts` pins never deleted). They are in
 ## The prototypes
 
 All are branches of this checkout, based on `ae8491fb` (the tree of `be185aa4`). "Re-run" means the calling session
-ran the prototype's own tests again in its worktree and saw them pass. None ran the full `corepack pnpm check`, the
+ran the prototype's own tests again in its worktree and saw them pass. Only `command-id` ran the full `corepack pnpm check`; none ran the
 `.system/checks.yaml` checks or the upgrade rehearsal; that is the first thing an Item must do.
 
 | Branch `proto/` | Commit | What it shows | Agent's verdict | Open before Items |
@@ -140,7 +140,7 @@ ran the prototype's own tests again in its worktree and saw them pass. None ran 
 | `red-first` | `53757dc1` | `red-first-v1`: the change's tests on the base tree. On five real Item commits: two behaviour changes pass, three fixture rewrites fail, one named `redFirst` test does not exist. | advisory first | an exemption for Items that keep behaviour |
 | `attest` | `864d3013` | `@system/attest`: a Verdict as an unsigned in-toto Test Result Statement, byte-stable. | later | nobody reads an unsigned Statement today |
 | `otel` | `c76c9f76` | `@system/otel`: a Work record as an OTLP/JSON trace with deterministic IDs, and the `traceparent` of an attempt. Run on one real Work: 11 spans. | library only | nobody reads traces today |
-| `command-id` | pending | pending | pending | pending |
+| `command-id` | `899aa9ba` | `Host.command` reuses `Host.once` and keeps the first result in a new table `commands`; `item.new`, `defect.add`, `defect.withdraw`, `artifact.confirm` and `release.approve` go through it. Red through a real Host first: `item.new` twice with one `commandId` gave `i-1` and `i-2`. Each write row says `once` or `idempotent`, and the client resends only those. The agent ran the full `pnpm check`: green. | as is, three Items | a refusal that began nothing is no longer remembered; the table is never pruned; an N-1 Host reading a store with the new table was not run |
 | `web-parallel` | pending | pending | pending | pending |
 
 Two things worth saying about the two new packages: both agents built what was asked and then advised against
@@ -174,6 +174,10 @@ On the merge of the eleven the build passed and `node scripts/unit-affected.ts a
 - `no shipped Workflow outputs a checkout without repo.write` fails: the fixture of
   `packages/work/tests/roles.test.ts` does not resolve a `{release: <path>}` part. A fault of `portable-workflows`
   alone.
+
+Run alone, `node scripts/unit-affected.ts ae8491fb` on five of the conflicting branches passed with no failure
+(`failure-class`, `join-manifest`, `reference-check`, `red-first`, `otel`); `pass-reliability` had one failure, the
+guard that every Host operation is driven by a smoke test: its new operation `pass.record` has none.
 
 ## Order proposed for Items
 
@@ -215,7 +219,8 @@ lesson about write sets.
 
 ## What was not done
 
-- No prototype ran the full check suite, the checks of `.system/checks.yaml` or the upgrade rehearsal.
+- Only `command-id` ran the full check suite (by its agent's report); no prototype ran the checks of
+  `.system/checks.yaml` or the upgrade rehearsal.
 - No prototype ran against a real agent CLI, a real website, a real Crossref, a real trace backend or a real
   Claude Code client. Each note lists what it verified against a stand-in only.
 - The seven branches that conflict were not reconciled, and the three failures of the merged eleven were not fixed.
@@ -255,4 +260,5 @@ The reports and notes, as `file@1` Artifacts (read one with `system artifact cat
 | `proto-source-capture` | `sha256:5f0397c9d07fe29b1d62ad56c6cda52725ded161f3230417e5c75366a563b8bc` |
 | `proto-tolerant-read` | `sha256:ebbdc3df466aff12bc405bed89b09cb12e82d0087de45fb78d2a0d45cfed8691` |
 | `proto-write-set` | `sha256:e7c2ab687109f1f1ef4540b8ec92587ba74e6f6d1091e7701821d1ef7a81b725` |
+| `proto-command-id` | `sha256:871744c6e5847dc85d53f905a94291db4173c898a9e9c52bfd3f0ef39963b457` |
 <!-- artifacts:end -->
