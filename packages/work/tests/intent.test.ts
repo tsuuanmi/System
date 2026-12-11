@@ -66,12 +66,41 @@ test("in-2: task new --item puts the Item's Intent Artifact in the Task's contex
   const repo = makeRepo({
     branch: 'dev',
     files: {
-      'STATUS.md': `Aim: x\n- [ ] a-1 Plain \`STATUS.md\`: "Aim:"\n- [ ] a-2 Wanted \`STATUS.md\`: "Aim:" (intent: ${prefix})\n- [ ] a-3 Lost \`STATUS.md\`: "Aim:" (intent: 000000000000)\n`,
+      'README.md': 'hello\n',
+      ...Object.fromEntries(
+        [
+          ['a-1', 'Plain', undefined],
+          ['a-2', 'Wanted', prefix],
+          ['a-3', 'Lost', '000000000000'],
+        ].map(([id, title, intentPrefix]) => [
+          `.system/items/${id}.yaml`,
+          [
+            `id: ${id}`,
+            `title: ${title}`,
+            `goal: Carry out ${id}`,
+            'anchors:',
+            '  - path: README.md',
+            '    excerpt: hello',
+            'files: []',
+            'tests: []',
+            'entryNone: unit only',
+            'doneWhen: []',
+            ...(intentPrefix ? [`intent: '${intentPrefix}'`] : []),
+            '',
+          ].join('\n'),
+        ]),
+      ),
     },
   })
   const dir = repo.dir
   const service = new WorkService(undefined as never, artifacts, undefined as never)
-  const ctx = (id: string) => (artifacts.get(id) as { envelope: { content: { context?: string[] } } }).envelope.content.context
+  // An Item file's own item@1 Artifact is always in the context (itemf-3); what this test pins is the rest.
+  const ctx = (id: string) => {
+    const context = (artifacts.get(id) as { envelope: { content: { context?: string[] } } }).envelope.content.context ?? []
+    const rest = context.filter((c) => (artifacts.get(c) as { envelope: Envelope }).envelope.kind !== 'item')
+    assert.equal(context.length - rest.length, 1, 'one item@1 Artifact')
+    return rest.length ? rest : undefined
+  }
   assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-1')).task), undefined)
   assert.deepEqual(ctx((await service.newTask('x', dir, 'dev', { type: 'human', operatorId: 'tan' }, [], 'a-2')).task), [intent.id])
   // Already in context: not twice; others stay.

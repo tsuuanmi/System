@@ -1,24 +1,33 @@
-/** ProjectStatus: one STATUS.md reader; cyclic once per read, release holds only for `released:` dependencies of this repository. */
+/** ProjectStatus: one read of `.system/items/`; cyclic once per read, release holds only for `released:` dependencies of this repository. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkRecord } from '../src/record.ts'
 import { mergedWork } from '../../testing/support/records.ts'
 import { projectStatus } from '../src/project-status.ts'
-import { parseStatus, cyclic } from '../src/status-parse.ts'
+import { cyclic, type Item } from '../src/status-parse.ts'
 
 const REPO = '/repo/a'
 const OTHER = '/repo/b'
 const merged = (workId: string, item: string, repository: string, mergeCommit: string): WorkRecord =>
   mergedWork(workId, { item: { id: item, repository }, at: '2026-11-30T00:00:00.000Z', mergeCommit })
-const status = (text: string) => async () => ({ repository: REPO, commit: 'c0ffee'.repeat(2), ref: 'dev', note: 'read dev', ...parseStatus(text) })
+/** A read of the tip as `.system/items/` gives it: typed Items (`done` is derived from Works, never stored). */
+const status = (items: Array<Pick<Item, 'id' | 'title'> & Partial<Pick<Item, 'after' | 'released'>>>) => async () => ({
+  repository: REPO,
+  commit: 'c0ffee'.repeat(2),
+  ref: 'dev',
+  note: 'read dev',
+  aim: [],
+  problems: [],
+  items: items.map((i) => ({ ...i, done: false })),
+})
 
 test('a read with many blocked Items computes cyclic once', async () => {
-  const lines = ['# Status', '', 'Aim: x', '', '- [ ] a-0 First']
-  for (let i = 0; i < 30; i++) lines.push(`- [ ] b-${i} Blocked ${i} (after: a-0)`)
+  const items = [{ id: 'a-0', title: 'First' }]
+  for (let i = 0; i < 30; i++) items.push({ id: `b-${i}`, title: `Blocked ${i}`, after: ['a-0'] } as never)
   let calls = 0
   const result = await projectStatus(REPO, {
     records: [],
-    read: status(lines.join('\n') + '\n'),
+    read: status(items),
     cyclic: (items) => {
       calls += 1
       return cyclic(items)
@@ -32,7 +41,12 @@ test('a read with many blocked Items computes cyclic once', async () => {
 })
 
 test('release holds are asked only for the released: dependencies of this repository, once per read, and a true is remembered', async () => {
-  const text = ['# Status', '', 'Aim: x', '', '- [ ] a-1 First', '- [ ] a-2 Second (released: a-1)', '- [ ] a-3 Third', '- [ ] a-4 Fourth', ''].join('\n')
+  const text = [
+    { id: 'a-1', title: 'First' },
+    { id: 'a-2', title: 'Second', released: ['a-1'] },
+    { id: 'a-3', title: 'Third' },
+    { id: 'a-4', title: 'Fourth' },
+  ]
   const records = [merged('work:1', 'a-1', REPO, '1'.repeat(40)), merged('work:2', 'a-3', REPO, '3'.repeat(40)), merged('work:3', 'a-1', OTHER, '4'.repeat(40))]
   const asked: string[] = []
   const releaseHolds = async (repository: string, commit: string) => {
@@ -54,7 +68,10 @@ test('release holds are asked only for the released: dependencies of this reposi
 })
 
 test('itemf-6: a Claim with no Work for more than the idle days is flagged, a young one is not, and nothing is ended', async () => {
-  const text = ['# Status', '', 'Aim: x', '', '- [ ] a-1 Old claim', '- [ ] a-2 Young claim', ''].join('\n')
+  const text = [
+    { id: 'a-1', title: 'Old claim' },
+    { id: 'a-2', title: 'Young claim' },
+  ]
   const now = Date.now()
   const claim = (item: string, ageDays: number) => ({ repository: REPO, item, who: 'tan', at: new Date(now - ageDays * 86_400_000).toISOString() })
   const result = await projectStatus(REPO, { records: [], claims: [claim('a-1', 30), claim('a-2', 1)], read: status(text) })
