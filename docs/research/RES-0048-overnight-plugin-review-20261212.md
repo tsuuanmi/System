@@ -105,11 +105,11 @@ improvement. "Checked" means the calling session read the lines itself.
 | P | Finding | Anchor | Prototype |
 |---|---|---|---|
 | P1 | `plan` names files only System has; `merge` said `dev`. | `packages/workflows/plan.yaml`: "Read the skill item-line (.agents/skills/item-line/SKILL.md)" | `portable-workflows` |
-| P1 | A tab that does not close in 30 s ends the whole Chrome and every other attempt of the Account. Checked. | `packages/runtime-web/src/session.ts`: "the whole browser ends, and with it the Account's other tabs" | `web-parallel` (running) |
+| P1 | A tab that does not close in 30 s ends the whole Chrome and every other attempt of the Account. Checked. | `packages/runtime-web/src/session.ts`: "the whole browser ends, and with it the Account's other tabs" | `web-parallel` |
 | P1 | The citation verifier keeps a hash of what it fetched, not the text; `synthesise` fetches again every page the branches fetched. | `packages/verifiers/src/citations.ts` | `source-capture` |
-| P1 | `links.json` keeps bare URLs; the link text and its place in the answer are dropped. | review runtime-web, finding 2 | `web-parallel` (running) |
+| P1 | `links.json` keeps bare URLs; the link text and its place in the answer are dropped. | review runtime-web, finding 2 | `web-parallel` |
 | P2 | Unreadable sources are left out of the citation ratio: 1 readable source of 10 passes. | review verifiers | none |
-| P2 | A hung generation ends only at the 6 h backstop: a visible Stop button counts as progress. | review runtime-web, finding 5 | `web-parallel` (running) |
+| P2 | A hung generation ends only at the 6 h backstop: a visible Stop button counts as progress. | review runtime-web, finding 5 | `web-parallel` |
 
 Each review holds more (P3: dead code, compatibility paths with no removal release, duplicated instruction text,
 whole-table scans, 1853 `refs/system/artifacts` pins never deleted). They are in the stored reports.
@@ -141,7 +141,7 @@ ran the prototype's own tests again in its worktree and saw them pass. Only `com
 | `attest` | `864d3013` | `@system/attest`: a Verdict as an unsigned in-toto Test Result Statement, byte-stable. | later | nobody reads an unsigned Statement today |
 | `otel` | `c76c9f76` | `@system/otel`: a Work record as an OTLP/JSON trace with deterministic IDs, and the `traceparent` of an attempt. Run on one real Work: 11 spans. | library only | nobody reads traces today |
 | `command-id` | `899aa9ba` | `Host.command` reuses `Host.once` and keeps the first result in a new table `commands`; `item.new`, `defect.add`, `defect.withdraw`, `artifact.confirm` and `release.approve` go through it. Red through a real Host first: `item.new` twice with one `commandId` gave `i-1` and `i-2`. Each write row says `once` or `idempotent`, and the client resends only those. The agent ran the full `pnpm check`: green. | as is, three Items | a refusal that began nothing is no longer remembered; the table is never pruned; an N-1 Host reading a store with the new table was not run |
-| `web-parallel` | pending | pending | pending | pending |
+| `web-parallel` | `058ac8f4` | A tab that will not close is ended at its own target with CDP `Target.closeTarget` (a hung page on a real local Chrome: the other tab and the browser stay); `answer-links.json` keeps each link as a `url_citation` with its place in the answer; an optional `answerRunningStallMs` ends a generation that shows as running and grows nothing; the conversation URL is in the evidence while the answer is written. | four Items; A and D now | fake site only; whether a stuck tab holds the Site is unknown; the two link files are told apart by order; a chat address in `web-evidence@1`; no value chosen for the stall |
 
 Two things worth saying about the two new packages: both agents built what was asked and then advised against
 shipping it now, for the Charter's reason (use before expansion). The branches keep the mapping for the day a
@@ -149,7 +149,7 @@ consumer exists.
 
 ## The prototypes together
 
-The eighteen finished branches were merged one by one into a local branch `proto/integration` (not pushed), in the
+Eighteen of the twenty branches (all but `command-id` and `web-parallel`, which finished later) were merged one by one into a local branch `proto/integration` (not pushed), in the
 order proposed below. Eleven merged with no conflict: `attempt-hardening`, `selection-guard`, `mcp-relisten`,
 `base-broken`, `client-restart`, `tolerant-read`, `write-set`, `portable-workflows`, `source-capture`,
 `account-signals`, `attest`. Seven conflicted with a branch merged before them and were left out:
@@ -261,4 +261,5 @@ The reports and notes, as `file@1` Artifacts (read one with `system artifact cat
 | `proto-tolerant-read` | `sha256:ebbdc3df466aff12bc405bed89b09cb12e82d0087de45fb78d2a0d45cfed8691` |
 | `proto-write-set` | `sha256:e7c2ab687109f1f1ef4540b8ec92587ba74e6f6d1091e7701821d1ef7a81b725` |
 | `proto-command-id` | `sha256:871744c6e5847dc85d53f905a94291db4173c898a9e9c52bfd3f0ef39963b457` |
+| `proto-web-parallel` | `sha256:50d003669544d8b6f974fdc8e5b70088396ce8560499262ff9eef0bfa45ea9ec` |
 <!-- artifacts:end -->
