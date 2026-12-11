@@ -13,7 +13,6 @@ import {
   projectStatus,
   parseWorkflow,
   resolve,
-  traceWork,
   workStatus,
   CLASSIFICATIONS,
   ITEM_ID,
@@ -26,10 +25,10 @@ import {
   z,
   type Capabilities,
   type OperatorRecords,
-  type TraceStore,
 } from '@system/work/contract'
 import type { QuotaReading, Admission, Caller, Host, WorkRecord } from '@system/work'
 import { known } from './lookup.ts'
+import { traceWork, type TraceStore } from './trace.ts'
 import { workReport } from './work-report.ts'
 import { workersView } from './workers-view.ts'
 import { MAX_FRAME, NOT_ALLOWED, RpcError, fitsFrame, row, type Method, type Methods } from './index.ts'

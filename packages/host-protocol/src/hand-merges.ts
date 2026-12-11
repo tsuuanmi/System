@@ -4,8 +4,7 @@
  * at the start of a subject on the merged side). A merge naming no Item is left out.
  */
 import { git } from '@system/git'
-import { localRef, remoteRef, repoRef } from './refs.ts'
-import { ITEM_ID } from './status-parse.ts'
+import { ITEM_ID, localRef, remoteRef, repoRef } from '@system/work/contract'
 
 interface HandMerge {
   item: string

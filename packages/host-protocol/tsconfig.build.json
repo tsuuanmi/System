@@ -8,6 +8,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../git/tsconfig.build.json" },
     { "path": "../work/tsconfig.build.json" }
   ]
 }

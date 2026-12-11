@@ -2,7 +2,8 @@
  * Item trace-1: reconstruct what happened to a Work, in order, from its stored
  * events and Artifacts (`check-run`, Attempt logs) with no model.
  */
-import type { WorkEvent, WorkRecord } from './record.ts'
+import { type WorkEvent } from '@system/work/contract'
+import type { WorkRecord } from '@system/work'
 
 export interface TraceStore {
   artifact(id: string): { state: string; envelope?: { kind?: string; content?: unknown; blob?: { bytes: number } } } | undefined
