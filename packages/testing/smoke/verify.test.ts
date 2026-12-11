@@ -333,7 +333,7 @@ describe('verify', { concurrency: true }, () => {
     assert.match((await show(ran.stdout.trim())).state.reason!, /inconclusive verification needs an operator decision: citations/)
   })
 
-  test('Research: the canary Workflow fails an inconclusive citation check that research.yaml holds', async () => {
+  test('i-4: a canary Work through a real Host runs research.investigate and research.citations, and an inconclusive citation check fails it', async () => {
     const text = `FAKE:outputs FAKE:cite=${site}/gone`
     const held = await system(['work', 'submit', '--workflow', RESEARCH, '--input', await task(text)])
     assert.equal(held.status, 3)
@@ -342,7 +342,8 @@ describe('verify', { concurrency: true }, () => {
     const record = await show(ran.stdout.trim())
     assert.equal(record.state.status, 'failed')
     assert.match(record.state.reason!, /inconclusive/)
-    assert.match(record.state.reason!, /citations/)
+    assert.match(record.state.reason!, /research\.citations/)
+    assert.ok(record.state.steps['research.investigate'])
   })
 
   test('retry --held verifies again every Work held on a step of the repository, with one confirmation', async () => {
