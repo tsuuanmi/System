@@ -24,7 +24,9 @@ read the reports only if a caller added their Artifact IDs by hand.
 
 1. **A Work that merges nothing can finish an Item.** An Item is also done when a Work of it succeeded and the
    Workflow that Work pinned has no effect step. Its result is the Artifacts of the Work's result, not a commit, so
-   it has nothing to release.
+   it has nothing to release. The Work record gets no new key for it: the previous release refuses a record with a
+   key it does not know, so the Host reads it from the events (no effect was intended and no step was skipped).
+   A Workflow with no effect step in which a step was skipped therefore does not finish its Item.
 2. **The Host joins the results.** When a Task is made for an Item, the result Artifacts of each Item it comes
    after that is done by decision 1 are added to the Task's context, and the Task's instructions name them by
    Item. The Task is the same whoever asks for it.

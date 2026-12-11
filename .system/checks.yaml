@@ -145,9 +145,9 @@ checks:
     # Item speed-3 (ADR-0027 decision 3): the checks step now runs this on every Work whose files it selects, so `paths` are the install, Host and update-path files only
     # (a change elsewhere reaches the update path only through those, and `smoke` boots the rest): packages/install (the update, its records and service), packages/host and
     # host-protocol (the Host the update drains and starts), packages/cli/src/bin.ts and its package.json (`init`, `update`),
-    # packages/work's update-path files (profile migration, releases, release map, the checks file format, the home), packages/verifiers/src/install-check.ts (the afterInstall Verdict)
+    # packages/work's update-path files (profile migration, the Work record schema, which the previous release reads after a revert, releases, release map, the checks file format, the home), packages/verifiers/src/install-check.ts (the afterInstall Verdict)
     # and this file (the rehearsal reads it). Dropped: workflows, schedule, mcp and the rest of cli, verifiers and work.
-    paths: [packages/install/**, packages/host/**, packages/host-protocol/**, packages/cli/src/bin.ts, packages/cli/package.json, packages/work/src/profile-migration.ts, packages/work/src/releases.ts, packages/work/src/release-map.ts, packages/work/src/checks-file.ts, packages/work/src/home.ts, packages/verifiers/src/install-check.ts, .system/checks.yaml, '!**/*.md']
+    paths: [packages/install/**, packages/host/**, packages/host-protocol/**, packages/cli/src/bin.ts, packages/cli/package.json, packages/work/src/profile-migration.ts, packages/work/src/record.ts, packages/work/src/releases.ts, packages/work/src/release-map.ts, packages/work/src/checks-file.ts, packages/work/src/home.ts, packages/verifiers/src/install-check.ts, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs

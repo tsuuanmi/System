@@ -131,8 +131,6 @@ export const eventSchema = z.discriminatedUnion('type', [
       worker: z.string().optional(),
       /** The caller admitted it with `force` (past a busy or Blocked Item, or a missing STATUS.md line): an assisting act (GLOSSARY: Unassisted Item). */
       forced: z.literal(true).optional(),
-      /** The spec pinned at admission has no effect step (i-12): a Work that succeeds on it finishes its Item though it merges nothing. Absent in records written before, which read as having effect steps. */
-      effectless: z.literal(true).optional(),
       /** Each verify step's criteria Artifact, pinned at admission. */
       criteria: z.record(z.string(), contentIdSchema).optional(),
       /** Each verify step's verifier and version, pinned at admission (absent in records written before M6). */

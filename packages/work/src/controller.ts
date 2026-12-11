@@ -233,7 +233,6 @@ export class WorkController implements Core {
       ...(item ? { item } : {}),
       ...(admission.worker ? { worker: admission.worker } : {}),
       ...(admission.force ? { forced: true as const } : {}),
-      ...(admission.spec.steps.some(isEffectStep) ? {} : { effectless: true as const }),
       criteria,
       verifiers,
       source: admission.source,

@@ -948,7 +948,7 @@ test('i-13: an after-Item done by a merge adds nothing, a given Artifact is not 
     const effectless = (id: string, item: string, results: Record<string, string>) =>
       records.set(
         id,
-        workRecord(id, { item: { id: item, repository }, effectless: true })
+        workRecord(id, { item: { id: item, repository } })
           .dispatch('investigate')
           .observe('investigate')
           .finish('succeeded', { results })

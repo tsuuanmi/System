@@ -46,7 +46,6 @@ export class RecordBuilder {
       forced?: true
       worker?: string
       source?: Kind<'admitted'>['source']
-      effectless?: true
     },
   ) {
     this.id = id
@@ -59,7 +58,6 @@ export class RecordBuilder {
       ...(admission.item ? { item: admission.item } : {}),
       ...(admission.forced ? { forced: admission.forced } : {}),
       ...(admission.worker ? { worker: admission.worker } : {}),
-      ...(admission.effectless ? { effectless: admission.effectless } : {}),
     })
   }
 
@@ -200,8 +198,6 @@ export const workRecord = (
     forced?: true
     worker?: string
     source?: Kind<'admitted'>['source']
-    /** The pinned spec has no effect step. */
-    effectless?: true
   } = {},
 ): RecordBuilder => new RecordBuilder(id, admission)
 
