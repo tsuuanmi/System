@@ -35,6 +35,7 @@ a reopen and a second round of checks.
    - The checks step of a Workflow that publishes into a base builds the merge of the change with the base's current
      tip (`git merge-tree`, as the publish step does).
    - It checks that merge commit with the `merge_group` tier.
+   - A change that already contains the tip has no merge commit to build, and is checked as it is on the same two tiers (i-11).
    - Its verdict is bound to the merge commit's Artifact, an exact subject as ADR-0003 asks.
    - A conflict is a failing verdict that reopens the Worker step on the new tip, as a refused publish does today.
 2. **Publish pushes what was checked.**

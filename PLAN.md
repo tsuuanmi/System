@@ -120,6 +120,8 @@ Checks run in parallel (Item chk-par-1, 2026-11-27): measured, not adopted. Type
 
 Checks run in parallel, opt-in (Item chk-par-2, 2026-12-02, asked by the operator): the top-level `parallel: <n>` of `.system/checks.yaml` runs up to n checks at once, the setup checks keeping their order; each check is named in its environment, so the leak sweep blames the right one (the first blocker of chk-par-1), and the width is the file's, the load staying bounded by `maxConcurrentChecks` and psi-1 (the second). This repository's real pull_request checks on the change that added it (docs, ratchets, secrets, install, build, typecheck, lint, unit, smoke) took 193 s one after another and 119 s with `parallel: 4`, the same nine passing with about the same time each (load about 8). This repository's file sets the key only in a release after the one that knows it (Escaped defect 7).
 
+Checks of a develop Work (Item i-11, 2026-12-11): a change that already contains the base's tip is now checked on the `merge_group` tier too (lockkind-4 merged with `smoke-full` skipped), so the time a develop Work takes grows by the `merge_group` checks its files select (`smoke-full`, `upgrade`, `install-guide`); a check passed on byte-identical inputs is still reused at publish. Not yet measured.
+
 The `ratchets` check is retired (operator, 2026-12-02): the `as unknown as` baseline in `.system/ratchets` and
 `scripts/check-ratchets.ts` are deleted; a debt count that only fails is a petty failure while System is in development
 (AGENTS.md "No petty failures"), and `lint` remains the check of the sources.

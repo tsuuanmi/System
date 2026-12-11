@@ -169,7 +169,7 @@ the change), stores it as a `git-tree` Artifact whose parent is the tip and puts
 commit, so a check-run's `commit` is the merge commit. The verdict's subject stays the change, which is what the effect step requires a `pass` on.
 The checks are those of the step's event **and** of `merge_group`, so a Work's checks step also runs `smoke-full`, `upgrade` and `install-guide` where
 their `paths` select the files the merge changes against the tip (`.system/checks.yaml` keeps `upgrade` and `install-guide` to the install, Host and update-path files for that reason).
-A base that has not moved after the change (its tip is an ancestor of the change) or a repository with no remote is checked as it is. A conflict is a
+A base that has not moved after the change (its tip is an ancestor of the change) or a repository with no remote is checked as it is, but still on both tiers: a change to be merged never skips the `merge_group` checks that select its files (i-11); a step without `merge` runs the step's event alone. A conflict is a
 `fail` with `failure.kind: conflict`, naming the files; the result's `base` is the Artifact of the tip, recorded on the `verified` event, and the Worker
 step the Workflow's `retry.onFail` names is reopened on that tip with its previous change, as a refused publish does.
 
