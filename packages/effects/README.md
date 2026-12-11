@@ -83,6 +83,14 @@ only when the remote shows the effect `absent`. `unknown` holds the Work for the
   branch that targets another base makes `apply` `failed`, naming both bases; it is never merged or retargeted. A pull
   request merged into another base does not count as merged. Only the operator merges `dev` into `main`.
 
+### A remote with no forge ([ADR-0043](../../docs/decisions/ADR-0043-publishing-needs-no-forge.md))
+
+GitHub is the forge only when `repository` is set or the remote is on github.com. Any other remote (GitLab, Bitbucket,
+`file://`) is published over git alone: the branch is pushed and the merge queue below merges as it does on GitHub, but
+no pull request is opened or read, `ready` marks nothing, reconcile reads the branch (or, with `merge`, the base), the
+detail carries `forge: none` in place of `pullRequest`, and the GitHub token is never sent. Git authenticates to that
+host with the machine's own SSH key or credential helper.
+
 ### Merge (`merge: true`), the merge queue
 
 ([ADR-0008 amendment](../../docs/decisions/ADR-0008-dev-integration-branch.md)) One change at a time per base. A change
@@ -187,7 +195,8 @@ with the reason as input; `@system/work` and [workflows](../workflows/README.md)
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- **One provider** — `git.publish` for GitHub is the only effect.
+- **One provider** — `git.publish` is the only effect; it records a pull request on GitHub only. A GitLab or Bitbucket
+  pull request is not opened (ADR-0043); such a remote is published over git alone.
 - **One merge at a time** — the batch mode (ct-3) was removed (ct-4); a profile with `mergeBatchSize` stops the Host.
 - **Three merge rounds** — a base that keeps moving while the merge is checked is merged and checked again at most three
   times.

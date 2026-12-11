@@ -66,13 +66,18 @@ test('origin/dev alone is enough, and is read in preference to dev', async () =>
   assert.deepEqual(await failures(repository({ dev: 'origin' })), [])
 })
 
-test('item 1: no origin, or one outside github.com, fails', async () => {
-  for (const origin of [null, 'https://gitlab.com/o/r.git', 'https://example.com/github.com/r.git']) {
-    const failed = await failures(repository({ origin }))
-    assert.equal(failed.length, 1, String(origin))
-    assert.equal(failed[0]!.name, 'origin')
-  }
-  for (const origin of ['git@github.com:o/r.git', 'ssh://git@github.com/o/r.git', 'https://github.com/o/r'])
+test('item 1: no origin fails; an origin on any git host passes (ADR-0043)', async () => {
+  const failed = await failures(repository({ origin: null }))
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]!.name, 'origin')
+  for (const origin of [
+    'git@github.com:o/r.git',
+    'ssh://git@github.com/o/r.git',
+    'https://github.com/o/r',
+    'https://gitlab.com/o/r.git',
+    'git@bitbucket.org:o/r.git',
+    'file:///srv/git/r.git',
+  ])
     assert.deepEqual(await failures(repository({ origin })), [], origin)
 })
 
