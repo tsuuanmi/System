@@ -1,8 +1,9 @@
 /** mcp-1: a long-lived `system mcp` outlives a Host restart: its next call reconnects and is sent again, with no error. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
@@ -37,7 +38,21 @@ test('status and work.submit succeed at the first call after a Host restart, and
   const project = realpathSync(mkdtempSync(join(home, 'project-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '-q', '-b', 'dev')
-  writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`: "Aim:"\n')
+  writeFileSync(join(project, 'README.md'), 'Aim: a project\n')
+  mkdirSync(join(project, '.system', 'items'), { recursive: true })
+  writeFileSync(
+    join(project, '.system', 'items', 'n-1.yaml'),
+    stringify({
+      id: 'n-1',
+      title: 'Do the thing',
+      goal: 'Carry out n-1',
+      anchors: [{ path: 'README.md', excerpt: 'Aim:' }],
+      files: [{ path: 'README.md', why: 'smoke test' }],
+      tests: [{ path: 'tests/n-1.test.ts', name: 'n-1' }],
+      entryNone: 'smoke test',
+      doneWhen: [{ text: 'it passes' }],
+    }),
+  )
   git('add', '.')
   git('commit', '-qm', 'status')
 

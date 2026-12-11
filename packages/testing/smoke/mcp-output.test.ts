@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
@@ -23,9 +24,22 @@ before(async () => {
   project = realpathSync(mkdtempSync(join(home, 'repo-')))
   const git = (...args: string[]) => gitIn(project, args)
   git('init', '--quiet', '-b', 'dev')
-  mkdirSync(join(project, '.system'))
+  mkdirSync(join(project, '.system', 'items'), { recursive: true })
   writeFileSync(join(project, '.system', 'checks.yaml'), 'checks:\n  - name: ok\n    run: "true"\n')
-  writeFileSync(join(project, 'STATUS.md'), '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] o-1 Output `STATUS.md`: "Aim:"\n')
+  writeFileSync(join(project, 'README.md'), 'Aim: smoke test\n')
+  writeFileSync(
+    join(project, '.system', 'items', 'o-1.yaml'),
+    stringify({
+      id: 'o-1',
+      title: 'Output',
+      goal: 'Carry out o-1',
+      anchors: [{ path: 'README.md', excerpt: 'Aim:' }],
+      files: [{ path: 'README.md', why: 'smoke test' }],
+      tests: [{ path: 'tests/o-1.test.ts', name: 'o-1' }],
+      entryNone: 'smoke test',
+      doneWhen: [{ text: 'it passes' }],
+    }),
+  )
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
   client = (await connectMcp({ args: [entryOf(repo), 'mcp'], env: cli.env as Record<string, string>, name: 'mcp-output' })).client

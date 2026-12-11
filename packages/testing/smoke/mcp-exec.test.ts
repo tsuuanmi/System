@@ -4,11 +4,24 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { stringify } from 'yaml'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { codeVersionAt } from '../../host-protocol/src/index.ts'
 import { copyRelease, entryOf, repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn, makeRepo } from '../support/repo.ts'
+
+const itemYaml = (id: string, title: string) =>
+  stringify({
+    id,
+    title,
+    goal: `Carry out ${id}`,
+    anchors: [{ path: 'README.md', excerpt: 'Aim:' }],
+    files: [{ path: 'README.md', why: 'smoke test' }],
+    tests: [{ path: `tests/${id}.test.ts`, name: id }],
+    entryNone: 'smoke test',
+    doneWhen: [{ text: 'it passes' }],
+  })
 
 const FAKES = withFakes({ workers: ['repo.write', 'develop.implement', 'tier.standard'], verifiers: ['code.required-checks'], effects: ['git.publish'] })
 
@@ -64,7 +77,9 @@ test('after the install moves to a second release and the Host restarts, status 
     const project = mkdtempSync(join(base, 'project-'))
     const git = (...args: string[]) => gitIn(project, args)
     git('init', '-q', '-b', 'dev')
-    writeFileSync(join(project, 'STATUS.md'), 'Aim: a project\n- [ ] n-1 Do the thing `STATUS.md`: "Aim:"\n')
+    writeFileSync(join(project, 'README.md'), 'Aim: a project\n')
+    mkdirSync(join(project, '.system', 'items'), { recursive: true })
+    writeFileSync(join(project, '.system', 'items', 'n-1.yaml'), itemYaml('n-1', 'Do the thing'))
     git('add', '.')
     git('commit', '-qm', 'status')
 
@@ -73,7 +88,7 @@ test('after the install moves to a second release and the Host restarts, status 
     const { task } = await tool('task.new', { instructions: 'Carry out Item n-1', repository: project, ref: 'dev', item: 'n-1' })
 
     // carrybase-5: an `item` and no `ref`, through the MCP server, starts from the remote's integration tip, not the checkout.
-    const seed = makeRepo({ branch: 'dev', remote: true, files: { 'STATUS.md': 'Aim: a project\n- [ ] c-1 Carried `STATUS.md`: "Aim:"\n' } })
+    const seed = makeRepo({ branch: 'dev', remote: true, files: { 'README.md': 'Aim: a project\n', '.system/items/c-1.yaml': itemYaml('c-1', 'Carried') } })
     try {
       const local = seed.clone('local')
       const other = seed.clone('other')
