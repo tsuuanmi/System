@@ -134,3 +134,28 @@ test('i-1: item.new with an id is as before, and a hand-picked i-<n> raises the 
   assert.match(again.text, /i-20.*exists/i)
   assert.equal(done(await itemNew({ repository: project, item: noId() })).id, 'i-21')
 })
+
+test('i-2: item.new warns naming a todo Item that shares a file, not a done one nor one it comes after, and still writes the file', async () => {
+  const files = (...paths: string[]) => paths.map((path) => ({ path, why: 'edited', new: true }))
+  const base = noId()
+  const other = done(await itemNew({ repository: project, item: { ...base, files: files('src/a.ts', 'src/z.ts') } }))
+  const otherId = other.id as string
+  assert.deepEqual(other.warnings, [])
+
+  const made = done(await itemNew({ repository: project, item: { ...base, files: files('./src/a.ts') } }))
+  const warnings = made.warnings as string[]
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0]!.includes(otherId) && warnings[0]!.includes('src/a.ts'), warnings[0])
+  assert.equal(existsSync(join(itemsDir(), `${made.id}.yaml`)), true)
+
+  const after = done(await itemNew({ repository: project, item: { ...base, files: files('src/z.ts'), after: [otherId] } }))
+  assert.deepEqual(after.warnings, [])
+  assert.deepEqual((parse(after.yaml as string) as { after: string[] }).after, [otherId])
+
+  const none = done(await itemNew({ repository: project, item: { ...base, files: files('src/other.ts') } }))
+  assert.deepEqual(none.warnings, [])
+
+  const updated = done(await itemUpdate({ repository: project, item: { ...base, id: made.id, files: files('src/a.ts') } }))
+  assert.equal((updated.warnings as string[]).length, 1)
+  assert.ok((updated.warnings as string[])[0]!.includes(otherId))
+})

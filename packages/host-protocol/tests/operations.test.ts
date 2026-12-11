@@ -54,7 +54,7 @@ function services(f: Fixture, artifacts: Artifacts): Services & { seen: Record<s
       return { task: `task:${instructions}:${repository ?? ''}:${ref ?? ''}:${context.join(',')}` }
     },
     async writeItem(repository, file, mode) {
-      return { path: `.system/items/${file.id}.yaml`, yaml: `${mode}:${repository}:${file.id}\n`, id: file.id ?? 'i-1' }
+      return { path: `.system/items/${file.id}.yaml`, yaml: `${mode}:${repository}:${file.id}\n`, id: file.id ?? 'i-1', warnings: [] }
     },
     async milestoneTask(repository, branch) {
       return { task: input(f), items: [`item-of:${repository}:${branch}`] }
@@ -290,11 +290,17 @@ test('every method of the table round-trips over the socket', async () => {
   await assert.rejects(call('item.release', { repository: project, item: 'p-2' }), /no Claim/)
   // item.new and item.update take the Item as a `item@1` object, checked by the row; the Services write it.
   const file = { id: 'p-7', title: 't', goal: 'g', anchors: [], files: [], tests: [], entryNone: 'x', doneWhen: [] }
-  assert.deepEqual(await call('item.new', { repository: project, item: file }), { path: '.system/items/p-7.yaml', yaml: `new:${project}:p-7\n`, id: 'p-7' })
+  assert.deepEqual(await call('item.new', { repository: project, item: file }), {
+    path: '.system/items/p-7.yaml',
+    yaml: `new:${project}:p-7\n`,
+    id: 'p-7',
+    warnings: [],
+  })
   assert.deepEqual(await call('item.update', { repository: project, item: file }), {
     path: '.system/items/p-7.yaml',
     yaml: `update:${project}:p-7\n`,
     id: 'p-7',
+    warnings: [],
   })
   await assert.rejects(call('item.new', { repository: project, item: { ...file, goal: '' } }), /-32602|goal/)
   await assert.rejects(call('status', { repository: project, item: 'Bad' }), /-32602|invalid|item/i)

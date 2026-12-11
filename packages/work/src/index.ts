@@ -3,7 +3,7 @@
  * registry) and `ctx.work` (what the Host core is built over) over the DSH
  * storage domain `system_work`, one key per Work (ADR-0004 decision 9).
  */
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve as resolvePath } from 'node:path'
 import { z } from 'zod'
@@ -267,7 +267,7 @@ export class WorkService {
     repository: string,
     file: Omit<ItemFile, 'id'> & { id?: string },
     mode: 'new' | 'update',
-  ): Promise<{ path: string; yaml: string; id: string }> {
+  ): Promise<{ path: string; yaml: string; id: string; warnings: string[] }> {
     if (mode === 'update') {
       if (file.id === undefined) throw new WorkError('item.update needs the id of the Item to replace')
       return this.write(repository, file as ItemFile, mode)
@@ -281,7 +281,7 @@ export class WorkService {
     repository: string,
     given: Omit<ItemFile, 'id'> & { id?: string },
     mode: 'new' | 'update',
-  ): Promise<{ path: string; yaml: string; id: string }> {
+  ): Promise<{ path: string; yaml: string; id: string; warnings: string[] }> {
     const status = await readStatus(repository, { fetchAfterMs: 0 })
     const key = await repositoryIdentity(status.repository, (await repoRef(status.repository)).config.remote)
     const id = given.id ?? `i-${(await this.highestItemNumber(status, key)) + 1}`
@@ -299,7 +299,55 @@ export class WorkService {
     await writeFile(target, yaml)
     const n = Number(AUTO_ID.exec(id)?.[1] ?? 0)
     if (mode === 'new' && n > (this.storage.itemIds.get(key)?.n ?? 0)) await this.storage.itemIds.put(key, { n })
-    return { path, yaml, id }
+    return { path, yaml, id, warnings: await this.overlapWarnings(status, file) }
+  }
+
+  /**
+   * i-2: one warning for each other not-done Item whose `files` share a path with `file` (after normalising `./`) and that neither comes
+   * before nor after it through `after`. Items are the tip's Item files, replaced by the checkout's file of the same ID, and a file only in the checkout.
+   */
+  private overlapWarnings(status: Awaited<ReturnType<typeof readStatus>>, file: ItemFile): string[] {
+    const known = new Map<string, ItemFile>(status.itemFiles ?? [])
+    for (const done of status.items) if (done.done) known.delete(done.id)
+    const dir = join(status.repository, '.system', 'items')
+    const doneIds = new Set(status.items.filter((i) => i.done).map((i) => i.id))
+    if (existsSync(dir))
+      for (const name of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
+        const id = name.slice(0, -'.yaml'.length)
+        if (doneIds.has(id)) continue
+        try {
+          const parsed = itemSchema.safeParse(parseYaml(readFileSync(join(dir, name), 'utf8')))
+          if (parsed.success && parsed.data.id === id) known.set(id, parsed.data)
+        } catch {
+          // an unreadable file names no files
+        }
+      }
+    known.set(file.id, file)
+    const afters = (id: string) => known.get(id)?.after ?? status.items.find((i) => i.id === id)?.after ?? []
+    const reaches = (from: string, to: string): boolean => {
+      const seen = new Set<string>()
+      const stack = [from]
+      while (stack.length) {
+        const at = stack.pop()!
+        if (at === to) return true
+        if (seen.has(at)) continue
+        seen.add(at)
+        stack.push(...afters(at))
+      }
+      return false
+    }
+    const norm = (path: string) => (path.startsWith('./') ? path.slice(2) : path)
+    const mine = new Set((file.files ?? []).map((f) => norm(f.path)))
+    const warnings: string[] = []
+    for (const [id, other] of [...known].sort(([a], [b]) => a.localeCompare(b))) {
+      if (id === file.id) continue
+      const shared = [...new Set((other.files ?? []).map((f) => norm(f.path)).filter((p) => mine.has(p)))]
+      if (!shared.length || reaches(file.id, id) || reaches(id, file.id)) continue
+      warnings.push(
+        `Item ${id} is not done and names the same ${shared.length === 1 ? 'file' : 'files'}: ${shared.join(', ')}; the two are not Independent (add \`after\` if one must come first)`,
+      )
+    }
+    return warnings
   }
 
   /** The highest `n` of an `i-<n>` among the tip's Item files and STATUS.md lines, the checkout's files, this repository's Works and earlier allocations. */
