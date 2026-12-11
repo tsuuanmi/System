@@ -446,6 +446,9 @@ importers:
 
   packages/host-protocol:
     dependencies:
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
       '@system/work':
         specifier: workspace:*
         version: link:../work

@@ -144,6 +144,7 @@ reply to it, even an old Host's "unknown method", is a sign of life. `call` reje
 | [`src/operations.ts`](src/operations.ts) | The rows of the Work operations, over `Services` |
 | [`src/client.ts`](src/client.ts) | `@system/host-protocol/client`, the Host client the CLI, `system mcp` and `system items` call by (`hostClient`, `openCurrent`, `caller`, `explain`) |
 | [`src/work-report.ts`](src/work-report.ts), [`src/workers-view.ts`](src/workers-view.ts), [`src/lookup.ts`](src/lookup.ts) | The handlers of `work.report` and `workers.list`, and the Work lookup, that the table calls |
+| [`src/trace.ts`](src/trace.ts), [`src/hand-merges.ts`](src/hand-merges.ts), [`src/late-checks.ts`](src/late-checks.ts) | The report's inputs: a Work's trace rebuilt from its events and Artifacts with no model, merges no Work made, and checks a Work's checks step skips |
 | [`src/socket.ts`](src/socket.ts) | `@system/host-protocol/socket`, where a home's Host listens (`socketPath`, `operatorSocketPath`: the operator's socket is in a directory of mode 0700 that no sandbox binds) |
 | [`src/process.ts`](src/process.ts) | Re-exports `socket.ts` for the previous release's updater (N-1, removed in the release after this one) |
 

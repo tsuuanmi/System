@@ -39,16 +39,6 @@ export type {
 } from './registry.ts'
 export { profileMigration, profileMigrationOfFiles } from './profile-migration.ts'
 export { callerSchema, fold, TERMINAL, type WorkEvent } from './record.ts'
-export {
-  traceWork,
-  citationSupport,
-  type CitationSupport,
-  type AttemptLogTrace,
-  type FailedCheckTrace,
-  type TraceEntry,
-  type TraceStore,
-  type WorkTrace,
-} from './trace.ts'
 export { ITEM_ID } from './status-parse.ts'
 export { itemSchema, newItemSchema, type ItemFile } from './item.ts'
 export { WorkError, AnchorError, ItemFinishedError } from './errors.ts'
@@ -101,9 +91,7 @@ export { factsOf, type WorkFacts, type WorkUsage, type ItemRef } from './facts.t
 export { itemLines, itemStates, type ItemState, readyCount, countedFailedWorks, workStatus, whoHas } from './status.ts'
 export { rangeReport } from './measures.ts'
 export { releasesBy, releaseViolationPaths } from './releases.ts'
-export { lateChecks } from './late-checks.ts'
 export type { ConfirmationInput, DefectInput, DefectWithdrawal, EscapedDefect, Intent, OperatorRecords, RecordKind, StoredDefect } from './operator-records.ts'
-export { handMerges } from './hand-merges.ts'
 export { activeCoreLines } from './core-lines.ts'
 export { roomOf } from './headroom.ts'
 export { z } from 'zod'
