@@ -142,8 +142,11 @@ const finalArtifactOf = (record: WorkRecord): string | undefined => {
   return artifactsOf(record).at(-1)
 }
 
-/** Whether an Item is done: ticked by hand (done outside System), a Work for it was merged into `dev`, or one ended Satisfied. */
-const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || factsOf(r).satisfied)
+/** Whether a Work finishes its Item with nothing to release: it ended Satisfied, or succeeded on a spec with no effect step (i-12). */
+const finishesWithoutChange = (record: WorkRecord): boolean => factsOf(record).satisfied || factsOf(record).finishedItem
+
+/** Whether an Item is done: ticked by hand (done outside System), a Work for it was merged into `dev`, or one ended Satisfied or succeeded with no effect step. */
+const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || finishesWithoutChange(r))
 
 /** Whether an Item's last merged Work is known not to be in the running release. */
 const isNotYetReleased = (works: WorkRecord[], released?: (mergeCommit: string) => boolean | undefined): boolean => {
@@ -175,7 +178,7 @@ export function itemBlockedBy(
     const works = worksOf(other)
     // A release holds only what was merged: an Item ticked by hand with no merged Work has no commit to look for, so it
     // is not taken as released (an Item Satisfied with no change has nothing to release).
-    if (!works.some(wasMerged)) return works.some((r) => factsOf(r).satisfied)
+    if (!works.some(wasMerged)) return works.some(finishesWithoutChange)
     return isDone(i, works) && !isNotYetReleased(works, released)
   }
   const item = status.items.find((i) => i.id === id)
@@ -274,12 +277,13 @@ export function itemStates(
     const merged = works.filter(wasMerged)
     // Or a Work for it ended Satisfied: a test showed it already holds at the base (ro-15).
     const satisfied = works.filter((r) => factsOf(r).satisfied)
+    const answered = works.filter(finishesWithoutChange)
     const claim = claims.find((c) => c.item === item.id && c.repository === repository)
     const state = isDone(item, works) ? 'done' : active.length || claim ? 'doing' : 'todo'
     if (filter.state && filter.state !== state) continue
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
     const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released, context) : undefined
-    const last = merged.at(-1) ?? satisfied.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
+    const last = merged.at(-1) ?? answered.at(-1) ?? works.findLast((r) => r.state.status === 'succeeded')
     const text =
       state === 'done'
         ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outsideNote(works)}`
@@ -383,7 +387,7 @@ export function itemNote(
     .flatMap((r) => earlierText(r, commitOf))
   return [
     itemLines(status ?? { items: [] }, item.repository, records, undefined, { item: item.id }, [], released)[0]!,
-    `(Item ${item.id}${item.repository ? ` of ${item.repository}` : ''}, from STATUS.md on dev; done once a Work for it is merged into dev; a Work never ticks or edits its Item line in STATUS.md.)`,
+    `(Item ${item.id}${item.repository ? ` of ${item.repository}` : ''}, from STATUS.md on dev; done once a Work for it is merged into dev, ended Satisfied or succeeded on a Workflow with no effect step; a Work never ticks or edits its Item line in STATUS.md.)`,
     '',
     ...(earlier.length
       ? [

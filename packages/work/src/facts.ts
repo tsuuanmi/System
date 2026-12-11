@@ -46,6 +46,8 @@ export interface WorkFacts {
   mergeCommit?: string
   /** The operation ID of the merge effect. */
   mergeOperation?: string
+  /** The Work ended succeeded on a spec with no effect step: it merges nothing, so it finishes its Item by itself (i-12). */
+  finishedItem: boolean
   /** The Work ended Satisfied: the Item already held at the base (nothing published). */
   satisfied: boolean
   /** The Account of the Work's last Worker dispatch (verifier dispatches excluded). */
@@ -116,6 +118,7 @@ export function factsOf(record: WorkRecord): WorkFacts {
     merged: !!merge,
     ...(merge?.[1].detail?.mergeCommit ? { mergeCommit: merge[1].detail.mergeCommit } : {}),
     ...(merge ? { mergeOperation: merge[0] } : {}),
+    finishedItem: state.status === 'succeeded' && first.type === 'admitted' && first.effectless === true,
     satisfied: state.result === 'satisfied',
     ...(account ? { account } : {}),
     accounts,

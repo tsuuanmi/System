@@ -46,7 +46,7 @@ it makes the Item Blocked (`todo (blocked until released: <ids>)`, refused by
 `task.new` and `work.submit` without `force`, skipped by a Pass) until each
 named Item is done and its merge commit is in the running release (an Item ticked
 by hand with no merged Work has no merge commit, so it never counts as released;
-one Satisfied with no change does), with the same unknown-ID and cycle checks. `(intent: <12 hex>)` beside it
+one Satisfied with no change does, and so does one finished by a succeeded Work on a Workflow with no effect step, such as `investigate`, which `status` shows done with that Work and its result Artifacts), with the same unknown-ID and cycle checks. `(intent: <12 hex>)` beside it
 (either order, each once) names the `intent@1` Artifact the Item carries out, by
 the first 12 hex characters of its ID: `status` shows it, and `task new --item`
 adds that Intent to the Task's `context` (refused when the prefix is not exactly

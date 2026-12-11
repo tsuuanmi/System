@@ -205,6 +205,18 @@ function setup() {
     }
     return controller.admit(admission, { decide: await itemGate.deciding(controller.itemOf(admission), force) })
   }
+  /**
+   * `admit` for a Work whose Workflow has an effect step: the fixture's direct Task has none (it is `effectless`), so the pinned
+   * admission is rewritten to say it has one. A Work on it finishes its Item only by a merge (i-12).
+   */
+  const admitWithEffect = async (input: string) => {
+    const work = await admit(input)
+    const [first, ...rest] = work.events
+    const { effectless: _, ...admitted } = first as Extract<WorkEvent, { type: 'admitted' }>
+    const record = { ...work, events: [admitted as WorkEvent, ...rest] }
+    await table.put(work.id, record)
+    return record
+  }
   const hold = () => {
     let open!: () => void
     gate = new Promise<void>((resolve) => {
@@ -215,7 +227,7 @@ function setup() {
       open()
     }
   }
-  return { controller, table, specs, requests, task, admit, hold, itemGate }
+  return { controller, table, specs, requests, task, admit, admitWithEffect, hold, itemGate }
 }
 
 /** Wait until the Work's live progress shows (up to 5 s), not a fixed time: a loaded machine is slower than 20 ms. */
@@ -386,8 +398,8 @@ test('a second Work for an Item with a running Work is refused, naming it and it
 
 test("the Worker of a step that reads the Task also gets the Item's line and the earlier Works of the Item", async () => {
   const dir = repository(STATUS)
-  const { controller, specs, requests, task, admit } = setup()
-  const first = await controller.run((await admit(task(dir, 'df-3'))).id)
+  const { controller, specs, requests, task, admit, admitWithEffect } = setup()
+  const first = await controller.run((await admitWithEffect(task(dir, 'df-3'))).id)
   assert.equal(first.state.status, 'succeeded')
   const input = task(dir, 'df-3', 'carry on')
   const second = await admit(input)
@@ -621,10 +633,10 @@ test('a done Item falls back to the last result when the merge has no intended e
 
 test('an Item is done when a Work naming it was merged into dev, though STATUS.md still says [ ]; an unmerged or failed publish does not', async () => {
   const dir = repository(STATUS)
-  const { controller, table, task, admit } = setup()
+  const { controller, table, task, admitWithEffect } = setup()
   const status = await readStatus(dir)
   const line = () => itemLines(status, dir, controller.list(), () => [], { item: 'df-3' })[0]
-  const work = await admit(task(dir, 'df-3'))
+  const work = await admitWithEffect(task(dir, 'df-3'))
   await table.put(work.id, merged(work, false))
   assert.match(line()!, /^\[ \] df-3 .* - todo: nobody$/)
   await table.put(work.id, merged(work, true, 'failed'))
@@ -770,6 +782,49 @@ test('an Item whose Work ended Satisfied is done, says "satisfied" and names the
   // A Work that succeeded without the result is not done by itself.
   const plain: WorkRecord = { ...record, state: { ...record.state, result: undefined } }
   assert.match(itemLines(parseStatus(STATUS), dir, [plain], () => [], { item: 'df-3' })[0]!, /^\[ \] df-3 .* - todo: nobody$/)
+})
+
+test('i-12: done by a succeeded Work with no effect step; not by a failed one, nor by a succeeded Work whose Workflow has an effect step that was not applied', () => {
+  const dir = '/project'
+  const item = { id: 'df-3', repository: dir }
+  const answer = (id: string) => workRecord(id, { item, effectless: true }).dispatch('investigate').observe('investigate')
+  const line = (...records: WorkRecord[]) => itemLines(parseStatus(STATUS), dir, records, () => [], { item: 'df-3' })[0]!
+
+  // (4) done, with its last succeeded Work and that Work's result Artifacts; (3) nothing to release.
+  const ok = answer('work:ok')
+    .finish('succeeded', { results: { 'investigate.report': CHANGE } })
+    .build()
+  assert.equal(line(ok), `[x] df-3 The status of a project - done; last work:ok, ${CHANGE}`)
+  const chain = parseStatus(AFTER('- [ ] a-1 First', '- [ ] a-2 Second (after: a-1)', '- [ ] a-3 Third (released: a-1)'))
+  const a1 = workRecord('work:a1', { item: { id: 'a-1', repository: dir }, effectless: true })
+    .dispatch('investigate')
+    .observe('investigate')
+    .finish()
+    .build()
+  assert.deepEqual(
+    itemStates(chain, dir, [a1], undefined, {}, [], () => false).map((s) => [s.id, s.state, s.blocked]),
+    [
+      ['a-1', 'done', undefined],
+      ['a-2', 'todo', undefined],
+      ['a-3', 'todo', undefined],
+    ],
+    'no not-yet-released text, and a released: Item waits for nothing',
+  )
+  assert.doesNotMatch(itemLines(chain, dir, [a1], undefined, {}, [], () => false)[0]!, /not yet released/)
+
+  // (2) failed, cancelled or held does not finish it.
+  const failed = answer('work:failed').finish('failed').build()
+  const cancelled = answer('work:cancelled').finish('cancelled').build()
+  const held = workRecord('work:held', { item, effectless: true })
+    .finish('held', { extra: { hold: 'approval' } })
+    .build()
+  for (const r of [failed, cancelled, held]) assert.doesNotMatch(line(r), /^\[x\]/, r.id)
+
+  // (1) a Workflow with an effect step whose effect was not applied: merge and Satisfied decide.
+  const withEffect = workRecord('work:effect', { item }).dispatch('implement').observe('implement').finish('succeeded').build()
+  assert.match(line(withEffect), /^\[ \] df-3 .*todo: nobody$/)
+  // A record from before the field is read as it is: it does not finish the Item.
+  assert.match(line(workRecord('work:old', { item }).dispatch('investigate').observe('investigate').finish().build()), /^\[ \] /)
 })
 
 const AFTER = (...lines: string[]) => ['Aim: x', ...lines, ''].join('\n')

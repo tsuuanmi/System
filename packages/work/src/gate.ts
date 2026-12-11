@@ -291,7 +291,7 @@ export class ItemGate {
     const named = reading.status!.repository
     const finished = this.options.records().find((r) => {
       const facts = factsOf(r)
-      return r.state.status === 'succeeded' && facts.merged && facts.item?.id === item && facts.item.repository === named
+      return r.state.status === 'succeeded' && (facts.merged || facts.finishedItem) && facts.item?.id === item && facts.item.repository === named
     })
     if (finished) throw new ItemFinishedError(item, finished.id)
   }

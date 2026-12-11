@@ -19,7 +19,7 @@ const home = cli.home
 const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
 const log = join(home, 'fake-calls.log')
 const FAKES_ON = withFakes({
-  workers: ['repo.write', 'develop.implement', 'tier.standard'],
+  workers: ['repo.write', 'develop.implement', 'web.search', 'tier.standard'],
   verifiers: ['code.required-checks'],
   effects: ['git.publish'],
 })
@@ -222,6 +222,44 @@ test('anchorfix-2: an Item whose earlier Work merged is reported skipped with ex
   assert.match(cat.stdout, /- s-1 \([^)]*\): Item s-1 already finished in Work work:merged-s1/)
   assert.doesNotMatch(cat.stdout, /\| s-1 \|/)
   assert.deepEqual(calls(), [])
+})
+
+test('i-12: an Item with workflow: investigate is done after its Work succeeded, the Item after it is Ready, and a second Pass does not carry it out again', () => {
+  const dir = mkdtempSync(join(home, 'investigate-repo-'))
+  const git = (...args: string[]) => gitIn(dir, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(
+    join(dir, 'STATUS.md'),
+    '# Investigate\n\nAim: smoke test\n\n## Items\n\n- [ ] v-1 Look into it `STATUS.md`: "smoke test" (workflow: investigate)\n- [ ] v-2 Act on it `STATUS.md`: "smoke test" (after: v-1)\n',
+  )
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const states = () => {
+    const read = system(['status', '--repo', dir])
+    assert.equal(read.status, 0, read.stderr)
+    return read.stdout
+  }
+  assert.match(states(), /\[ \] v-2 .*blocked by v-1/)
+
+  rmSync(log, { force: true })
+  const carried = system(['items', 'carry', 'v-1', '--repo', dir])
+  assert.equal(JSON.parse(carried.stdout).outcome, 'succeeded', carried.stdout + carried.stderr)
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['investigate'],
+  )
+  const after = states()
+  assert.match(after, /\[x\] v-1 .*- done; last work:\S+, sha256:[0-9a-f]{64}/)
+  assert.doesNotMatch(after, /\[ \] v-2 .*blocked/)
+  assert.match(after, /\[ \] v-2 .*todo: nobody/)
+
+  rmSync(log, { force: true })
+  system(['items', 'carry', '--repo', dir])
+  assert.deepEqual(
+    calls().map((l) => l.split(' ')[1]),
+    ['implement'],
+    'only v-2 is carried out',
+  )
 })
 
 test('sch-5: system items carry --schedule <file> --check starts nothing and names a repository whose status cannot be read', () => {
