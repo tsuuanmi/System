@@ -1,0 +1,79 @@
+id: i-15
+title: Caller releases are read from the git trailer and merge commits, not from
+  merge message text
+goal: "Architecture review of 2026-12-11, issue 2. `releases.ts` decides whether
+  a release is a caller's by regex over the English merge message GitHub writes
+  (`Merge pull request #<n> `) and a hard-coded set of pull request numbers,
+  which breaks the rules of AGENTS.md ('No regex over English text in the output
+  of git', 'No hardcoded names'). Read the marker with git's own trailer parser:
+  the log format gains `%(trailers:key=Released-By,valueonly,separator=%x1d)`
+  and a release is a caller's when one value is `caller`. The releases made
+  before the marker existed are named by their merge commit, not by a number
+  parsed from text: `CALLER_RELEASE_PRS` becomes `CALLER_RELEASE_MERGES`, the
+  five full merge commit hashes 79b4f8da441ec4d466f2e9a373c5b09a5281125b (#466),
+  b85947c5996f6d5eb6db9de87996b11a7c7fb801 (#469),
+  262ec40d60bda34cd0b709b42f17759e0872d856 (#471),
+  5e9c6543438bf9036235ce6617715d96403f7851 (#478) and
+  71c24b97946144296042072a1b628090fb751e4e (#490), each with its number in a
+  comment. `isCallerRelease` takes the trailer values and the merge hash instead
+  of the message. Every count of `system work report` over the System repository
+  stays the same as before the change."
+anchors:
+  - path: packages/work/src/releases.ts
+    excerpt: const CALLER_RELEASE_MARKER = /^Released-By:\s*caller\s*$/im
+  - path: packages/work/src/releases.ts
+    excerpt: "const CALLER_RELEASE_PRS: ReadonlySet<number> = new Set([466, 469,
+      471, 478, 490])"
+  - path: packages/work/src/releases.ts
+    excerpt: "  const pr = /^Merge pull request #(\\d+) /.exec(message)"
+  - path: packages/work/src/releases.ts
+    excerpt: --format=%cI%x1f%P%x1f%B%x1f%H%x1e
+  - path: packages/work/tests/measures.test.ts
+    excerpt: "  for (const n of [466, 469, 471, 478, 490])
+      assert.equal(isCallerRelease(merge(n)), true, `#${n}`)"
+files:
+  - path: packages/work/src/releases.ts
+    why: the trailer from git's format, the legacy releases by merge commit
+  - path: packages/work/tests/releases.test.ts
+    why: a caller's release by trailer, by legacy merge commit, and an operator's
+      release whose message mentions Released-By in prose
+  - path: packages/work/tests/measures.test.ts
+    why: the ms-4 test reads the new signature
+  - path: packages/testing/smoke/confirm.test.ts
+    why: through a real Host, work report counts a caller's release from the trailer
+tests:
+  - path: packages/work/tests/releases.test.ts
+    name: a release is a caller's by its Released-By trailer or by one of the five
+      legacy merge commits; a merge message that only mentions Released-By in
+      its body text is not
+    redFirst: true
+  - path: packages/testing/smoke/confirm.test.ts
+    name: "through a real Host, work report counts a release whose merge commit
+      carries the trailer Released-By: caller as releasesByCaller"
+    redFirst: true
+entry: packages/testing/smoke/confirm.test.ts
+doneWhen:
+  - text: No regex in releases.ts reads a merge commit's message; the caller marker
+      comes from git's %(trailers) format and the legacy releases from their
+      merge hashes
+    test:
+      path: packages/work/tests/releases.test.ts
+      name: a release is a caller's by its Released-By trailer or by one of the five
+        legacy merge commits; a merge message that only mentions Released-By in
+        its body text is not
+  - text: Through a real Host, `system work report --since` counts a trailer release
+      as the caller's
+    test:
+      path: packages/testing/smoke/confirm.test.ts
+      name: "through a real Host, work report counts a release whose merge commit
+        carries the trailer Released-By: caller as releasesByCaller"
+tier: standard
+invariants:
+  - "`system work report` gives the same releasesByCaller, operator acts and
+    violations over the System repository's history as before"
+  - "The trailer stays `Released-By: caller` in a release pull request body; the
+    release runbook is unchanged"
+outOfScope:
+  - The not-delegated paths (NOT_DELEGATED); a per-repository setting for them
+    is a separate decision
+  - Moving releases.ts out of @system/work (a later Item)

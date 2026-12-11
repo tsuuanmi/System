@@ -1,0 +1,66 @@
+id: i-16
+title: Move the work report helpers only host-protocol uses out of @system/work
+goal: "Architecture review of 2026-12-11, issue 1 (the `@system/work` hub).
+  `trace.ts` (510 lines), `hand-merges.ts` and `late-checks.ts` are used by
+  nothing inside `@system/work` except the re-export in `contract.ts`; their
+  only callers are `packages/host-protocol/src/operations.ts` and
+  `packages/host-protocol/src/work-report.ts` (the CLI imports only the type
+  `WorkTrace`). Move the three modules and their tests to
+  `@system/host-protocol`, import them there by relative path, and drop their
+  lines from `packages/work/src/contract.ts`. A type the CLI needs is exported
+  from `@system/host-protocol`. Behaviour-keeping: no test changes what it
+  asserts, only where it lives; the tests named below already pass and must
+  still pass unchanged. Record the active core lines before and after in the
+  Item result (`packages/work/src/core-lines.ts` definition)."
+anchors:
+  - path: packages/work/src/contract.ts
+    excerpt: export { handMerges } from './hand-merges.ts'
+  - path: packages/work/src/contract.ts
+    excerpt: export { lateChecks } from './late-checks.ts'
+  - path: packages/work/src/contract.ts
+    excerpt: "} from './trace.ts'"
+  - path: packages/cli/src/cli.ts
+    excerpt: import { holdDecision, TERMINAL, type WorkTrace } from
+      '@system/work/contract'
+files:
+  - path: packages/work/src/trace.ts
+    why: moves to packages/host-protocol/src/trace.ts
+  - path: packages/work/src/hand-merges.ts
+    why: moves to packages/host-protocol/src/hand-merges.ts
+  - path: packages/work/src/late-checks.ts
+    why: moves to packages/host-protocol/src/late-checks.ts
+  - path: packages/work/src/contract.ts
+    why: drops the three re-exports
+  - path: packages/host-protocol/src/operations.ts
+    why: imports traceWork locally
+  - path: packages/host-protocol/src/work-report.ts
+    why: imports handMerges, lateChecks and citationSupport locally
+  - path: packages/cli/src/cli.ts
+    why: takes the type WorkTrace from @system/host-protocol
+  - path: packages/work/tests/trace.test.ts
+    why: moves with its module
+  - path: packages/work/tests/hand-merges.test.ts
+    why: moves with its module
+tests:
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "reportcause-1: through a real Host, work report gives a recurring class
+      its parts and when it was first and last seen"
+    redFirst: false
+  - path: packages/testing/smoke/confirm.test.ts
+    name: artifact.confirm stores a confirmation@1 and the report counts it, with a
+      settled Intent and not an unsettled one
+    redFirst: false
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: trace.ts, hand-merges.ts and late-checks.ts live in
+      packages/host-protocol/src; @system/work's contract no longer exports
+      them; build, typecheck, lint, layers, unit and smoke pass with no test
+      assertion changed
+tier: standard
+invariants:
+  - "`system work trace` and `system work report` print the same output for the
+    same records"
+  - The layer table of ADR-0025 is unchanged
+outOfScope:
+  - releases.ts, items-query.ts and project-status.ts (later Items)
+  - Any new package
