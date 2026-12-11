@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { stringify } from 'yaml'
 import { fakeAgent, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn } from '../support/repo.ts'
@@ -38,11 +39,25 @@ const notifier = { SYSTEM_SCHEDULE_NOTIFY_COMMAND: `printf '%s\\n' "$1" >> ${sen
 const system = (args: string[], env: Record<string, string> = {}) => cli.run(args, { env: { ...notifier, ...env } })
 const lines = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [])
 
-function repository(name: string, status: string): string {
+function repository(name: string, id: string, title: string): string {
   const dir = mkdtempSync(join(home, `${name}-`))
   const git = (...args: string[]) => gitIn(dir, args)
   git('init', '--quiet', '-b', 'dev')
-  writeFileSync(join(dir, 'STATUS.md'), status)
+  writeFileSync(join(dir, 'README.md'), 'Aim: smoke test\n')
+  mkdirSync(join(dir, '.system', 'items'), { recursive: true })
+  writeFileSync(
+    join(dir, '.system', 'items', `${id}.yaml`),
+    stringify({
+      id,
+      title,
+      goal: `Carry out ${id}`,
+      anchors: [{ path: 'README.md', excerpt: 'Aim:' }],
+      files: [{ path: 'README.md', why: 'smoke test' }],
+      tests: [{ path: `tests/${id}.test.ts`, name: id }],
+      entryNone: 'smoke test',
+      doneWhen: [{ text: 'it passes' }],
+    }),
+  )
   mkdirSync(join(dir, 'workflows'), { recursive: true })
   git('add', '.')
   git('commit', '--quiet', '-m', 'init')
@@ -75,7 +90,7 @@ test("split-8: the Pass code is @system/schedule's, not the thin client's", () =
 })
 
 test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker and sends one line', () => {
-  const repo = repository('pass', '# P\n\nAim: smoke test\n\n## Items\n\n- [ ] s-1 Ready item `STATUS.md`: "Aim:"\n')
+  const repo = repository('pass', 's-1', 'Ready item')
   rmSync(log, { force: true })
   rmSync(sent, { force: true })
   const res = system(['items', 'carry', '--schedule', schedule('pass', repo)])
@@ -94,7 +109,7 @@ test('smoke-1: a Pass from a Schedule file runs the Item with the stub Worker an
 })
 
 test('smoke-1: --check on the healthy path is silent and exits 0', () => {
-  const repo = repository('healthy', '# H\n\nAim: smoke test\n\n## Items\n\n- [ ] h-1 Ready item `STATUS.md`: "Aim:"\n')
+  const repo = repository('healthy', 'h-1', 'Ready item')
   rmSync(sent, { force: true })
   const res = system(['items', 'carry', '--schedule', schedule('healthy', repo), '--check'])
   assert.deepEqual({ status: res.status, stdout: res.stdout, stderr: res.stderr }, { status: 0, stdout: '', stderr: '' })
@@ -104,7 +119,7 @@ test('smoke-1: --check on the healthy path is silent and exits 0', () => {
 test('smoke-1: a Pass that only skips exits 0 and sends nothing', async () => {
   // An Item with two failed Works is skipped by the next Pass; the stub Worker fails its implement step.
   await cli.start({ env: { SYSTEM_FAKE_LOG: log, SYSTEM_FAKE_FAIL: 'implement' } })
-  const repo = repository('skip', '# S\n\nAim: smoke test\n\n## Items\n\n- [ ] k-1 Always fails `STATUS.md`: "Aim:"\n')
+  const repo = repository('skip', 'k-1', 'Always fails')
   const file = schedule('skip', repo)
   let res = system(['items', 'carry', '--schedule', file])
   for (let i = 0; i < 3 && !/skipping k-1/.test(res.stderr); i += 1) res = system(['items', 'carry', '--schedule', file])
