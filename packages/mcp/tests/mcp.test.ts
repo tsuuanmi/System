@@ -320,7 +320,7 @@ test('the server/discover result carries instructions: the steps, the checks fil
 test('the instructions name develop.yaml as the Workflow for any change and only the canonical others', { timeout: 120_000 }, async () => {
   const text = (await mcp()).getInstructions() ?? ''
   assert.ok(text.includes('Workflow name `develop`'))
-  for (const name of ['maintain', 'research', 'research-lanes', 'review', 'plan', 'brainstorm', 'investigate', 'verify'])
+  for (const name of ['maintain', 'research', 'research-lanes', 'review', 'plan', 'brainstorm', 'investigate', 'synthesise', 'verify'])
     assert.ok(text.includes(`${name} (`) || text.includes(`${name}, `) || text.includes(`${name}\n`), name)
   assert.ok(!text.includes('develop.yaml'), 'names, not files')
   assert.ok(!text.includes('current/workflows'))

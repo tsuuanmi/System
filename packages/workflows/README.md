@@ -72,7 +72,7 @@ capabilities: a step needing one is refused at admission.
 ### The bundled Workflows
 
 The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `canary.yaml`, `plan.yaml`,
-`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `merge.yaml` and the Sub-workflows `integrate.yaml` (also run on its own: Land), `verify.yaml`, and `checks.yaml` (see below).
+`research-lanes.yaml`, `review.yaml`, `brainstorm.yaml`, `investigate.yaml`, `synthesise.yaml`, `merge.yaml` and the Sub-workflows `integrate.yaml` (also run on its own: Land), `verify.yaml`, and `checks.yaml` (see below).
 
 - [prompts/investigate.md](prompts/investigate.md) — the instructions of `research.yaml`'s, `canary.yaml`'s and `investigate.yaml`'s `investigate`.
 - [prompts/implement.md](prompts/implement.md) — the instructions of `develop.yaml`'s `implement` (`instructions: { file }`).
@@ -147,6 +147,11 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
   `investigate`; `retry` once after its own failure) writes a `report` and its `sources` from the question. No verify and no accept:
   success means the two outputs exist, and the report is not checked. It is the gathering of a research of many searches, each
   an Item with `workflow: investigate`, followed by one checked synthesis; `research.yaml` stays the form whose report is checked.
+- [synthesise.yaml](synthesise.yaml) — `synthesise` (`research.synthesis`, `tier.frontier`, no `web.search`; the instructions of
+  [prompts/synthesise.md](prompts/synthesise.md), those of `research-lanes.yaml`'s `synthesis` for any number of reports; `retry` once
+  after its own failure and once after its failing check) merges the `report` and `sources` Artifacts of the Task's context into one
+  `report` and its `sources`, then `citations` (`research.citation-check`, criteria `citations-v5`) → `accept`. The last Item of a
+  research of many `investigate` Items; a Task with no report in its context is answered `"answered": "none"`, which fails the check.
 - [plan.yaml](plan.yaml) — `propose` (`repo.read`, never `repo.write`, `tier.standard`) reads the Intent in the
   Task's context, `PLAN.md`, and the repository's Items (`.system/items/*.yaml` when `.system/items/` exists, else
   the N-1 `STATUS.md`), and writes the output `items`: a YAML stream of `item@1` documents accepted by `itemSchema` (each with

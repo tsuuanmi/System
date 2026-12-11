@@ -155,6 +155,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'research-lanes.yaml',
       'research.yaml',
       'review.yaml',
+      'synthesise.yaml',
       'verify.yaml',
     ],
   )
@@ -179,6 +180,30 @@ test('i-6: investigate.yaml compiles to one Worker step with no verify and no ac
   assert.deepEqual(step.inputs, { question: '$work.input' })
   assert.deepEqual(step.outputs, ['report', 'sources'])
   assert.ok(!spec.steps.some((s) => 'verify' in s || isAcceptStep(s)))
+})
+
+test('i-14: synthesise.yaml compiles to a Worker step on research.synthesis and the frontier tier, a citations step and an accept step', () => {
+  const roles: AvailableCapabilities = { ...available, workers: new Set(['research.synthesis', 'tier.frontier']) }
+  const spec = resolve(parseWorkflow(fixture('synthesise.yaml')), roles, fixture)
+  assert.deepEqual(
+    spec.steps.map((s) => s.id),
+    ['synthesise', 'citations', 'accept'],
+  )
+  const step = spec.steps[0] as { capabilities: string[]; inputs: Record<string, string>; outputs: string[]; retry?: unknown }
+  assert.ok(isWorkerStep(spec.steps[0]!))
+  assert.deepEqual(step.capabilities, ['research.synthesis', 'tier.frontier'])
+  assert.ok(!step.capabilities.includes('web.search'))
+  assert.deepEqual(step.inputs, { question: '$work.input' })
+  assert.deepEqual(step.outputs, ['report', 'sources'])
+  assert.deepEqual(step.retry, { onFail: ['synthesise', 'citations'], max: 1 })
+  const check = spec.steps[1] as { verify: { capability: string; subject: string; criteria: string } }
+  assert.deepEqual(check.verify, {
+    capability: 'research.citation-check',
+    subject: '$steps.synthesise.sources',
+    criteria: 'citations-v5',
+    inputs: { report: '$steps.synthesise.report' },
+  })
+  assert.ok(isAcceptStep(spec.steps[2]!))
 })
 
 test('the Brainstorm file: two proposals from the brief alone, then a synthesis of both exact proposals', () => {
